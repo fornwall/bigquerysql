@@ -14,8 +14,7 @@ replays them against bigquerysql in two tiers:
 
 GoogleSQL records its output under its own language options, which differ from
 BigQuery's. Where BigQuery behaves differently, the expected output comes from
-BigQuery itself, observed through dry runs, or from GoogleSQL's reference
-implementation run with BigQuery's options.
+BigQuery itself, observed through dry runs.
 
 ## Running
 
@@ -67,25 +66,10 @@ change in behavior shows up in review. After a deliberate change, run
 `--update` and commit the regenerated file with it. The header of each
 `cases.txt` explains the reason prefixes people write by hand.
 
-The other files under `data/` hold the expected output that replaces the
-corpus's recorded output where it does not apply to BigQuery. Do not edit them
-by hand:
-
-- `parser/bigquery_verified.txt`, `analyzer/bigquery_syntax_verified.txt`:
-  BigQuery dry-run verdicts, written by `scripts/verify_with_bigquery.py` and
-  `scripts/verify_syntax_with_bigquery.py`.
-- `parser/upstream_trees.txt`: parse trees from the reference implementation
-  run with BigQuery's language options, written by
-  `scripts/ask_googlesql_frontend.py`.
-- `parser/bigquery_overrides.txt`: every parser override without such
-  evidence, with the output it expects; `--update` writes it.
-
-The run checks that each evidence row still names a corpus case, is still
-used, and, for the BigQuery files, holds the verdict its recorded reply
-supports; it fails otherwise. `PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo run -p
-bigquerysql-compliance` removes the rows of `parser/bigquery_verified.txt` that
-are no longer used, and prints each one. [AGENTS.md](AGENTS.md) has the rules
-for adding evidence.
+`data/parser/bigquery_verified.txt` has what BigQuery's parser answers for
+cases that fail against their recording: that it accepts the input, or its
+syntax error. `scripts/verify_with_bigquery.py` writes it. The rules in
+`src/analyzer/overrides.txt` do the same for the analyzer.
 
 ## Investigating failures
 
@@ -94,15 +78,11 @@ These environment variables refine a run's report:
 - `PARSER_GOLDEN_DETAIL`, `ANALYZER_GOLDEN_DETAIL`: print expected and actual
   output for failing cases whose reason contains the value, 20 or
   `*_DETAIL_LIMIT` of them.
-- `PARSER_GOLDEN_BY_BUCKET`: list the overridden parser cases whose cause contains the
-  value.
-- `PARSER_GOLDEN_VERIFY_SQL`, `ANALYZER_GOLDEN_VERIFY_SQL`,
-  `PARSER_GOLDEN_TREE_SQL`: export cases that still lack evidence to a file,
-  for `scripts/verify_with_bigquery.py`, `scripts/verify_syntax_with_bigquery.py`
-  and `scripts/ask_googlesql_frontend.py` respectively. The first two query
-  live BigQuery and need Google Cloud credentials.
+- `PARSER_GOLDEN_VERIFY_SQL`: write the failing parser cases without an answer of
+  BigQuery to a file, for `scripts/verify_with_bigquery.py`, which queries live
+  BigQuery and needs Google Cloud credentials.
 
-Comparing resolved trees with the reference implementation needs
+Comparing trees with the reference implementation needs
 [googlesql-frontend](https://github.com/fornwall/googlesql-frontend), a
 command-line wrapper around GoogleSQL's parser and analyzer, on `PATH`:
 
@@ -128,8 +108,7 @@ cargo run -p bigquerysql-compliance --example upstream_diff -- --cases cases.txt
 A cases file holds one input per line, skipping blank and `#` lines; `-`
 reads standard input. `--script`, `--type` and `--multiple` select the other
 parse roots, and `--resolve` compares resolved trees over GoogleSQL's sample
-catalog. `--show` prints equal trees too. `--answer <export>` answers a
-`PARSER_GOLDEN_TREE_SQL` export for `scripts/ask_googlesql_frontend.py`.
+catalog. `--show` prints equal trees too.
 
 `analyze_lines <file>` analyzes each line of a file of SQL statements, one per
 line with newlines escaped, against the table and the graph of

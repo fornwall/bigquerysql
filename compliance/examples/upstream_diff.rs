@@ -6,21 +6,16 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::ExitCode;
 
-use bigquerysql_compliance::corpus::format::{Expected, escape_one_line, unescape_one_line};
 use bigquerysql_compliance::harness::report::diff_block;
-use bigquerysql_compliance::parser::corpus::{Root, without_unread_content};
+use bigquerysql_compliance::parser::corpus::Root;
 use bigquerysql_compliance::parser::outcome::parse_as_googlesql_frontend;
 use bigquerysql_compliance::reference::catalog::sample_catalog;
 use bigquerysql_compliance::reference::dump::upstream_error;
-use bigquerysql_compliance::reference::googlesql_frontend::{
-    Client, compare, parse_request, resolved_tree,
-};
+use bigquerysql_compliance::reference::googlesql_frontend::{Client, compare, resolved_tree};
 
 const USAGE: &str = "\
 usage: upstream_diff [--expression|--script|--type|--multiple|--resolve] [--show]
-                     (--cases <file>|- | <sql>)
-       upstream_diff --answer <PARSER_GOLDEN_TREE_SQL export>
-       upstream_diff --print-request";
+                     (--cases <file>|- | <sql>)";
 
 fn read(path: Option<String>) -> String {
     let path = path.expect(USAGE);
@@ -48,14 +43,6 @@ fn main() -> ExitCode {
             "--resolve" => resolve = true,
             "--show" => show = true,
             "--cases" => cases = read(args.next()),
-            "--print-request" => {
-                println!("{}", parse_request());
-                return ExitCode::SUCCESS;
-            }
-            "--answer" => {
-                answer(&read(args.next()));
-                return ExitCode::SUCCESS;
-            }
             option if option.starts_with("--") => panic!("{USAGE}"),
             sql => cases = sql.replace('\n', " "),
         }
@@ -76,7 +63,7 @@ fn main() -> ExitCode {
         } else {
             (
                 parse_as_googlesql_frontend(sql, root),
-                client.parse(sql, root).map_tree(without_unread_content),
+                client.parse(sql, root),
             )
         };
         let comparison = compare(&ours, &theirs);
@@ -95,22 +82,5 @@ fn main() -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
-    }
-}
-
-/// Answers each `<key>\t<root>\t<sql>` line with `<key>\t<tree or error>\t<root>`, for
-/// `scripts/ask_googlesql_frontend.py`.
-fn answer(export: &str) {
-    let mut client = Client::spawn();
-    for line in export.lines() {
-        let [key, root, sql] = line.split('\t').collect::<Vec<_>>()[..] else {
-            panic!("no `<key>\\t<root>\\t<sql>`: {line}");
-        };
-        let parsed_as = Root::ALL.into_iter().find(|known| known.name() == root);
-        let theirs = client.parse(&unescape_one_line(sql), parsed_as.expect(root));
-        println!("{key}\t{}\t{root}", escape_one_line(theirs.text()));
-        if let Expected::Error(error) = theirs {
-            eprintln!("{key}: {error}");
-        }
     }
 }

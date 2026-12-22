@@ -13,9 +13,7 @@ pub struct Feature {
     pub enabled: bool,
     pub in_maximum: bool,
     pub evidence: &'static str,
-    /// How the syntax errors start that GoogleSQL reports only without the feature.
-    pub syntax_errors: Vec<&'static str>,
-    /// Other errors GoogleSQL reports only without the feature, or only with it.
+    /// The errors GoogleSQL reports only without the feature, and only with it.
     errors: [Vec<&'static str>; 2],
 }
 
@@ -36,12 +34,10 @@ impl Feature {
             enabled: settings.next() == Some("on"),
             in_maximum: settings.next() == Some("maximum"),
             evidence: lines.next().unwrap_or_default(),
-            syntax_errors: Vec::new(),
             errors: [Vec::new(), Vec::new()],
         };
         for line in lines {
             match line.split_once(": ") {
-                Some(("syntax", error)) => feature.syntax_errors.push(error),
                 Some(("off", error)) => feature.errors[0].push(error),
                 Some(("on", error)) => feature.errors[1].push(error),
                 _ => panic!("{line:?} of {} is no error", feature.name),
@@ -55,14 +51,8 @@ impl Feature {
         let Some(message) = split_position(error).0.strip_prefix("ERROR: ") else {
             return false;
         };
-        let syntax_error = message.strip_prefix("Syntax error: ").unwrap_or(message);
         let mut errors = self.errors[usize::from(on)].iter();
         errors.any(|error| wildcard(error, message).is_some())
-            || !on
-                && self
-                    .syntax_errors
-                    .iter()
-                    .any(|error| syntax_error.starts_with(error))
     }
 }
 

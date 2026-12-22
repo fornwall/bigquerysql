@@ -41,11 +41,6 @@ fn run() -> Result<ExitCode, String> {
             None => return Err(format!("argument {arg:?} is not valid UTF-8")),
         }
     }
-    let export = |variable: &str, write: &dyn Fn(&str)| {
-        if let Ok(path) = std::env::var(variable) {
-            write(&path);
-        }
-    };
 
     let parser_dir = corpus::testdata_dir(parser::TESTDATA)?;
     let analyzer_dir = corpus::testdata_dir(analyzer::TESTDATA)?;
@@ -86,34 +81,9 @@ fn run() -> Result<ExitCode, String> {
     }
     println!("{details}\n{}", analyzer::report::worklists(&analyzer_run));
 
-    export("PARSER_GOLDEN_VERIFY_SQL", &|path| {
-        parser::expectations::write_verify_sql(&parser_run, path);
-    });
-    export("PARSER_GOLDEN_TREE_SQL", &|path| {
-        parser::expectations::write_tree_sql(&parser_run, path);
-    });
-    export("PARSER_GOLDEN_PRUNE_VERIFIED", &|_| {
-        println!("{}", parser::evidence::prune_unused_verified(&parser_run));
-    });
-    export("PARSER_GOLDEN_BY_BUCKET", &|filter| {
-        for (key, entry) in &parser_run.overrides {
-            if entry.why.contains(filter) {
-                println!("{}: {key}", entry.why);
-            }
-        }
-    });
-    export("ANALYZER_GOLDEN_VERIFY_SQL", &|path| {
-        analyzer::expectations::write_verify_sql(&analyzer_run, path);
-    });
-
-    if update {
-        parser::expectations::write_overrides(&parser_run)
-            .map_err(|e| format!("could not write the parser overrides: {e}"))?;
-        return Ok(ExitCode::SUCCESS);
+    if let Ok(path) = std::env::var("PARSER_GOLDEN_VERIFY_SQL") {
+        parser_run.write_unverified(&path);
     }
-    failures.extend(parser::expectations::failure(&parser_run));
-    failures.extend(parser::evidence::failure(&parser_run));
-    failures.extend(analyzer::evidence::failure(&analyzer_run));
     for failure in &failures {
         println!("\n{failure}");
     }

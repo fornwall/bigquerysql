@@ -1,5 +1,4 @@
 use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
-use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax_evidence};
 use crate::analyzer::{overrides, pacific_time};
 use crate::harness::outcome::{Evaluation, Kind, Reason};
 use crate::harness::word::uses_word;
@@ -163,18 +162,14 @@ pub fn resolve_case(
 
 pub const RESOLVED_SUCCESSFULLY: &str = "(resolved successfully)";
 
-/// Compares our answer for `case` with its recording, or with the syntax error `bigquery_error`
-/// that BigQuery reports instead, and says why BigQuery answers as we do where they differ.
-pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>) -> Evaluation {
-    let mut evaluation = evaluate_against_recording(case, catalog, bigquery_error);
+/// Compares our answer for `case` with its recording, and says why BigQuery answers as we do where
+/// they differ.
+pub fn evaluate(case: &Case, catalog: &dyn Catalog) -> Evaluation {
+    let mut evaluation = evaluate_against_recording(case, catalog);
     if evaluation.kind() == Some(Kind::Inapplicable) {
         return evaluation;
     }
-    let missing_table = match bigquery_error {
-        None => missing_table(case),
-        Some(_) => None,
-    };
-    let found = missing_table.or_else(|| {
+    let found = missing_table(case).or_else(|| {
         evaluation.reason.filter(|reason| reason.is_comparison())?;
         let options = options_explaining(case, &evaluation);
         let Evaluation {
@@ -190,8 +185,6 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>
     if let Some((reason, actual)) = found {
         evaluation.reason = Some(reason);
         evaluation.actual = actual;
-    } else if evaluation.reason.is_none() && bigquery_error.is_some() {
-        evaluation.reason = Some(Reason::BigQuerySyntaxError);
     }
     if matches!(evaluation.kind(), Some(Kind::Library | Kind::Harness))
         && names_a_type_bigquery_lacks(case)
@@ -285,25 +278,8 @@ pub(super) fn options_explaining(case: &Case, evaluation: &Evaluation) -> Vec<&'
     options.filter(explains).collect()
 }
 
-pub(super) fn evaluate_against_recording(
-    case: &Case,
-    catalog: &dyn Catalog,
-    bigquery_error: Option<&str>,
-) -> Evaluation {
-    let overridden = bigquery_error.map(|error| {
-        assert!(
-            matches!(&case.expected, Some(Expected::Error(recorded))
-                if recording_allows_syntax_evidence(recorded)),
-            "a measured error may only displace a recorded SYNTAX ERROR, unlike that of {}",
-            case.key(),
-        );
-        assert!(
-            error.starts_with(SYNTAX_ERROR_PREFIX),
-            "{error:?} is no syntax error"
-        );
-        Expected::Error(error.to_owned())
-    });
-    let expected = overridden.as_ref().or(case.expected.as_ref());
+pub(super) fn evaluate_against_recording(case: &Case, catalog: &dyn Catalog) -> Evaluation {
+    let expected = case.expected.as_ref();
     let config = &case.config;
     let skipped = |reason, actual| Evaluation {
         reason: Some(reason),

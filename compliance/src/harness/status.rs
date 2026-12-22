@@ -183,40 +183,22 @@ pub fn render(tier: Tier, rows: &Rows) -> String {
         ..
     } = tier;
     let mut out = format!(
-        "# The pinned status of every upstream case in the `{name}` tier, sorted by key.\n\
+        "# The status of every upstream case in the `{name}` tier, sorted by key:\n\
          #\n\
-         #   <case key>\\t<status>\\t<reason>\n\
+         #   <case key>\\t<passing, passing(override), failing or ignored>\\t<reason>\n\
          #\n\
-         # `status` is passing, failing or ignored; a pass that substituted BigQuery's\n\
-         # answer for upstream's recorded one is `passing(override)`. A failing or\n\
-         # ignored row carries the actual message; a passing row carries nothing.\n\
-         #\n\
-         # ANY status change fails the run, in either direction — a case that starts\n\
-         # passing is as much a change to review as one that stops — and so does a\n\
-         # new reason under an unchanged status. Regenerate with:\n\
+         # `passing(override)` has BigQuery's answer in place of the recorded one. A run that\n\
+         # measures another status or reason fails, an improvement too. Write the file with:\n\
          #\n\
          #   {update_command}\n\
          #\n\
-         # Three reason prefixes mark a row a person wrote:\n\
+         # A person writes the reasons that start with\n\
          #\n\
-         #   `{NONDETERMINISTIC}` the case has no single answer on either engine, so\n\
-         #     its verdict is discarded rather than measured -- otherwise the gate\n\
-         #     would flap on a coin toss. Adding one is a hand edit.\n\
-         #   `{DECLINED}` the recording is not BigQuery's to reproduce: it turns on a\n\
-         #     behaviour the service does not have, so there is nothing to meet and\n\
-         #     nothing to fix. Its verdict is discarded too. Adding one is a hand edit.\n\
-         #     Only the engine tier discards a verdict, and only on an `ignored` row.\n\
-         #     On any other row the case is measured, so its measured reason replaces\n\
-         #     either prefix and the run fails until that is regenerated.\n\
-         #   `{DIVERGENCE}` the failure is argued: the corpus is the outlier, the live\n\
-         #     service was asked, and the row carries the answer with its date. This\n\
-         #     one is still MEASURED -- when the disagreement goes, the status changes\n\
-         #     and this file fails, which is why an argued failure stays `failing`.\n\
-         #     Regeneration keeps the argument while that status holds. It is\n\
-         #     followed by `{MEASURED}<the failure it answers>`, which\n\
-         #     regeneration rewrites: an argued row that starts failing for an\n\
-         #     unrelated reason fails this file rather than keeping a sentence about\n\
-         #     a disagreement nothing measures any more.\n"
+         #   `{NONDETERMINISTIC}` no engine has a single answer.\n\
+         #   `{DECLINED}` the recording needs what BigQuery does not have. A tier can\n\
+         #     discard its answer for an `ignored` row with either of the two.\n\
+         #   `{DIVERGENCE}` BigQuery was asked, and the corpus is wrong. It is followed by\n\
+         #     `{MEASURED}<the failure>`, which is measured like any other.\n"
     );
     for (key, row) in rows {
         assert!(
@@ -389,7 +371,7 @@ mod tests {
         ]);
         let text = render(TIER, &original);
         assert!(
-            text.starts_with("# The pinned status of every upstream case in the `engine` tier"),
+            text.starts_with("# The status of every upstream case in the `engine` tier"),
             "{text}"
         );
         assert!(

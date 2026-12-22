@@ -36,6 +36,17 @@ a table with others too (dry run of a call of a function of t TABLE<id INT64> wi
 + resolved
 + Required column *
 
+[configuration]
+BigQuery has += and -= for options (dry runs of the three cases, 2026-12-22).
++ Syntax error: Expected "+=" or "-=" or "=" but got "." [at *]
+~ "+=" or "-=" or "=" => "="
+
+[configuration]
+BigQuery counts the join conditions (dry runs of both cases, 2026-12-22).
+file: join.test
++ Syntax error: The number of join conditions is 2 but *
+~ The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected => Expected end of input but got
+
 [ignored configuration]
 [{recorded}] was disabled by this case's nonempty supported_statement_kinds list (run_analyzer_test.cc:660-679); BigQuery exposes no caller-defined statement-kind allowlist, so this driver rejection is not a service expectation
 - Statement not supported: * [at 1:1]

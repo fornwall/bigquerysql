@@ -1,37 +1,19 @@
-# The pinned status of every upstream case in the `analyzer` tier, sorted by key.
+# The status of every upstream case in the `analyzer` tier, sorted by key:
 #
-#   <case key>\t<status>\t<reason>
+#   <case key>\t<passing, passing(override), failing or ignored>\t<reason>
 #
-# `status` is passing, failing or ignored; a pass that substituted BigQuery's
-# answer for upstream's recorded one is `passing(override)`. A failing or
-# ignored row carries the actual message; a passing row carries nothing.
-#
-# ANY status change fails the run, in either direction — a case that starts
-# passing is as much a change to review as one that stops — and so does a
-# new reason under an unchanged status. Regenerate with:
+# `passing(override)` has BigQuery's answer in place of the recorded one. A run that
+# measures another status or reason fails, an improvement too. Write the file with:
 #
 #   cargo run -p bigquerysql-compliance -- --update
 #
-# Three reason prefixes mark a row a person wrote:
+# A person writes the reasons that start with
 #
-#   `nondeterministic: ` the case has no single answer on either engine, so
-#     its verdict is discarded rather than measured -- otherwise the gate
-#     would flap on a coin toss. Adding one is a hand edit.
-#   `declined: ` the recording is not BigQuery's to reproduce: it turns on a
-#     behaviour the service does not have, so there is nothing to meet and
-#     nothing to fix. Its verdict is discarded too. Adding one is a hand edit.
-#     Only the engine tier discards a verdict, and only on an `ignored` row.
-#     On any other row the case is measured, so its measured reason replaces
-#     either prefix and the run fails until that is regenerated.
-#   `divergence: ` the failure is argued: the corpus is the outlier, the live
-#     service was asked, and the row carries the answer with its date. This
-#     one is still MEASURED -- when the disagreement goes, the status changes
-#     and this file fails, which is why an argued failure stays `failing`.
-#     Regeneration keeps the argument while that status holds. It is
-#     followed by ` || measured: <the failure it answers>`, which
-#     regeneration rewrites: an argued row that starts failing for an
-#     unrelated reason fails this file rather than keeping a sentence about
-#     a disagreement nothing measures any more.
+#   `nondeterministic: ` no engine has a single answer.
+#   `declined: ` the recording needs what BigQuery does not have. A tier can
+#     discard its answer for an `ignored` row with either of the two.
+#   `divergence: ` BigQuery was asked, and the corpus is wrong. It is followed by
+#     ` || measured: <the failure>`, which is measured like any other.
 aggregate_filtering.test :: # Simple WHERE filtering works.\nSELECT\n  SUM(int64 WHERE bool IS NOT NULL) OVER ()\nFROM SimpleTypes;\n :: {{ OVER ()}}	passing(override)	
 aggregate_filtering.test :: # Simple WHERE filtering works.\nSELECT\n  SUM(int64 WHERE bool IS NOT NULL)\nFROM SimpleTypes;\n :: {{}}	passing	
 aggregate_filtering.test :: SELECT SUM(\n  AVG(\n    MAX(\n      ANY_VALUE(key)\n      GROUP BY TestEnum\n      HAVING AnotherTestEnum IS NOT NULL)\n    GROUP by AnotherTestEnum\n    HAVING COUNT(*) > 10)\n  GROUP by RowId\n  HAVING MAX(AnotherTestEnum) > 0)\nFROM EnumTable\nGROUP BY RowId;\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
@@ -14793,7 +14775,7 @@ match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE (\n  ORDER BY key
 match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE (\n  ORDER BY key\n  MEASURES max(length(value)) AS m\n  PATTERN (a a)\n  DEFINE\n    A AS length(value) < 10\n  OPTIONS (use_longest_match = false AND true)\n)\n :: {{false AND true}}	failing	wrong error position (message matches): got ERROR: MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter [at 7:12] (want ERROR: MATCH_RECOGNIZE option `use_longest_match` …
 match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE (\n  ORDER BY key\n  MEASURES max(length(value)) AS m\n  PATTERN (a a)\n  DEFINE\n    A AS length(value) < 10\n  OPTIONS (use_longest_match = true IS NOT NULL)\n)\n :: {{true IS NOT NULL}}	failing	wrong error position (message matches): got ERROR: MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter [at 7:12] (want ERROR: MATCH_RECOGNIZE option `use_longest_match` …
 match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE (\n  ORDER BY key\n  MEASURES max(length(value)) AS m\n  PATTERN (a a)\n  DEFINE\n    A AS length(value) < 10\n  OPTIONS (use_longest_match = true, use_longest_match = true)\n)\n	failing	wrong error position (message matches): got ERROR: MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times [at 7:38] (want ERROR: MATCH_RECOGNIZE option `use_longest_match` canno…
-match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE (\n  ORDER BY key\n  MEASURES max(length(value)) AS m\n  PATTERN (a a)\n  DEFINE\n    A AS length(value) < 10\n  OPTIONS (x.use_longest_match = true)\n)\n :: {{x.use_longest_match}}	failing	wrong error message (position matches): got ERROR: Syntax error: Expected "+=" or "-=" or "=" but got "." [at 7:13] (want ERROR: Syntax error: Expected "=" but got "." [at 7:13])
+match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE (\n  ORDER BY key\n  MEASURES max(length(value)) AS m\n  PATTERN (a a)\n  DEFINE\n    A AS length(value) < 10\n  OPTIONS (x.use_longest_match = true)\n)\n :: {{x.use_longest_match}}	passing(override)	
 match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE(\n    PARTITION BY Key\n    ORDER BY value\n    MEASURES max(length(value)) + Key AS m\n    PATTERN ( a )\n    DEFINE\n      a AS true\n  )\n	passing	
 match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE(\n  ORDER BY Key\n  MEASURES 1 AS one\n  PATTERN ( a a )\n  DEFINE\n    A AS length(value) < 10\n)\n	passing	
 match_recognize.test :: SELECT * FROM KeyValue MATCH_RECOGNIZE(\n  ORDER BY key\n  MEASURES 1 AS one\n  PATTERN (a)\n  DEFINE\n    a AS (select key > 0)\n)\n	passing	

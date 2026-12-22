@@ -2,11 +2,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::corpus::format::{
-    self, CaseConfig, expected_from_lines, head_line, joined_sections, read_cases, split_on_line,
-    test_files,
+    self, CaseConfig, expected_from_lines, head_line, joined_sections, read_cases, test_files,
 };
 pub use crate::corpus::format::{Expected, SECTION_SEPARATOR, escape_one_line};
-use crate::feature::FeatureSet;
 
 /// What a case or a request parses its SQL as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,11 +40,6 @@ impl Root {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     mode: Root,
-    pub features: FeatureSet,
-    pub reserved: BTreeSet<&'static str>,
-    pub generic_entity_types: String,
-    pub generic_sub_entity_types: String,
-    pub macro_expansion_mode: String,
     parse_multiple: bool,
     pub show_location_text: bool,
     strip_trailing_newline: bool,
@@ -57,11 +50,6 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             mode: Root::Statement,
-            features: FeatureSet::default(),
-            reserved: BTreeSet::from(["qualify", "align", "match_recognize"]),
-            generic_entity_types: String::new(),
-            generic_sub_entity_types: String::new(),
-            macro_expansion_mode: "none".to_string(),
             parse_multiple: false,
             show_location_text: true,
             strip_trailing_newline: false,
@@ -82,33 +70,17 @@ impl Config {
 
 pub type Case = format::Case<Config>;
 
-#[derive(Debug)]
-pub struct UnreadableFile {
-    pub file: String,
-    pub approximate_cases: usize,
-}
-
-pub fn read(dir: &Path) -> (Vec<Case>, Vec<UnreadableFile>) {
+pub fn read(dir: &Path) -> Vec<Case> {
     let mut cases = Vec::new();
-    let mut unreadable = Vec::new();
     for path in test_files(dir).expect("a corpus") {
         let file = format::file_name(&path);
-        match String::from_utf8(std::fs::read(&path).expect("read test file")) {
-            Ok(text) => cases.extend(read_cases(&file, &text)),
-            Err(e) => {
-                let text = String::from_utf8_lossy(e.as_bytes());
-                let has_input = |case: &Vec<&str>| case.iter().any(|line| !line.trim().is_empty());
-                unreadable.push(UnreadableFile {
-                    file,
-                    approximate_cases: split_on_line(&text, "==")
-                        .into_iter()
-                        .filter(has_input)
-                        .count(),
-                });
-            }
+        // Its bytes are no UTF-8, as SQL for BigQuery is.
+        if file != "literals_structurally_invalid.test" {
+            let text = std::fs::read_to_string(&path).expect("read test file");
+            cases.extend(read_cases(&file, &text));
         }
     }
-    (cases, unreadable)
+    cases
 }
 
 impl CaseConfig for Config {
@@ -124,24 +96,22 @@ impl CaseConfig for Config {
             }
             "no_show_parse_location_text" => self.show_location_text = false,
             "strip_trailing_newline" => self.strip_trailing_newline = true,
-            "language_features" => self.features = FeatureSet::parse(value),
-            "qualify_reserved" => _ = self.reserved.insert("qualify"),
-            "no_qualify_reserved" => _ = self.reserved.remove("qualify"),
-            "reserve_align" => _ = self.reserved.insert("align"),
-            "reserve_match_recognize" => _ = self.reserved.insert("match_recognize"),
-            "reserve_graph_table" => _ = self.reserved.insert("graph_table"),
-            "no_reserve_graph_table" => _ = self.reserved.remove("graph_table"),
-            "supported_generic_entity_types" => {
-                self.generic_entity_types = value.to_string();
-            }
-            "supported_generic_sub_entity_types" => {
-                self.generic_sub_entity_types = value.to_string();
-            }
-            "macro_expansion_mode" => self.macro_expansion_mode = value.to_string(),
             "parse_multiple" => self.parse_multiple = true,
             "no_parse_multiple" => self.parse_multiple = false,
 
             "node_kind" | "no_test_get_parse_tokens" | "no_test_unparse" => {}
+
+            // `bigquery_verified.txt` has BigQuery's answer where one of its own settings matters.
+            "language_features"
+            | "qualify_reserved"
+            | "no_qualify_reserved"
+            | "reserve_align"
+            | "reserve_match_recognize"
+            | "reserve_graph_table"
+            | "no_reserve_graph_table"
+            | "supported_generic_entity_types"
+            | "supported_generic_sub_entity_types"
+            | "macro_expansion_mode" => {}
 
             other => {
                 self.unrecognized_directives.insert(other.to_string());

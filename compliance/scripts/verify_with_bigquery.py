@@ -1,189 +1,88 @@
 #!/usr/bin/env python3
-"""Record BigQuery parser evidence for exported corpus cases.
+"""Ask BigQuery what its parser answers for corpus cases, for `data/parser/bigquery_verified.txt`.
 
     PARSER_GOLDEN_VERIFY_SQL=/tmp/unanswered.tsv cargo run -p bigquerysql-compliance
     python3 compliance/scripts/verify_with_bigquery.py /tmp/unanswered.tsv
 
-Requests go through scripts/bq_oracle.py and its cache. --project selects the
-billing project; --refresh rechecks cached replies. Ledger rows retain the
-observation date.
-
-`bq_oracle.parser_verdict` decides each verdict. Expression/type roots cannot be
-verified by a query dry run.
-
-The ledger merges observations atomically. Every compliance run checks each
-row's scope, evidence and use.
+The export has the failing cases without an answer, as `<key>\\t<sql>` lines. Dry runs go through
+`scripts/bq_oracle.py` and its cache, whose `parser_verdict` says how one shows what the parser did.
 """
 
 import argparse
-import os
 import pathlib
-import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import bq_oracle as oracle  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-LEDGER = os.path.join(HERE, os.pardir, "data", "parser", "bigquery_verified.txt")
+LEDGER = ROOT / "compliance/data/parser/bigquery_verified.txt"
 
 
-def with_request_context(evidence, project, observed):
-    """Keep a cached oracle probe's project and observation date in the ledger."""
-    return f"[project={project}; dry_run=true; observed={observed}] {evidence}"
-
-
-def read_ledger(path):
+def read_rows(path, columns):
+    """The tab-separated rows of a file by their first field."""
     rows = {}
-    try:
-        with open(path) as source:
-            for number, line in enumerate(source, start=1):
-                if line.startswith("#") or not line.strip():
-                    continue
-                line = line.rstrip("\n")
-                fields = line.split("\t")
-                if len(fields) != 3 or not fields[0]:
-                    raise ValueError(f"{path}:{number}: expected key, verdict and evidence")
-                if fields[0] in rows:
-                    raise ValueError(f"{path}:{number}: duplicate case key {fields[0]!r}")
-                rows[fields[0]] = line
-    except FileNotFoundError:
-        pass
+    for number, line in enumerate(path.read_text().splitlines(), start=1):
+        if not line or line.startswith("#"):
+            continue
+        key, *rest = line.split("\t")
+        if not key or key in rows or len(rest) != columns - 1:
+            raise ValueError(f"{path}:{number}: no {columns} fields, or a key that is there twice")
+        rows[key] = rest
     return rows
 
 
-def read_input(path):
-    """Read <key>\\t<sql> rows."""
-    rows, seen = [], set()
-    with open(path) as source:
-        for number, line in enumerate(source, start=1):
-            if not line.strip() or line.startswith("#"):
-                continue
-            fields = line.rstrip("\n").split("\t")
-            if len(fields) != 2:
-                raise ValueError(f"{path}:{number}: expected <key>\\t<sql>")
-            key, sql = fields
-            if not key or key in seen:
-                raise ValueError(f"{path}:{number}: empty or duplicate case key {key!r}")
-            seen.add(key)
-            rows.append((key, oracle.unescape(sql)))
-    return rows
-
-
-def write_ledger(ledger, path, header):
-    """Written to a temporary file and renamed over the ledger: a
-    truncate-in-place interrupted half-way would lose answers already paid for.
-    `mkstemp` opens at 0600, so the ledger's existing mode is put back."""
-    handle, temporary = tempfile.mkstemp(
-        dir=os.path.dirname(path), prefix=f".{os.path.basename(path)}."
-    )
-    try:
-        with os.fdopen(handle, "w") as f:
-            f.write(header)
-            for _, line in sorted(ledger.items()):
-                f.write(line + "\n")
-        try:
-            mode = os.stat(path).st_mode & 0o777
-        except FileNotFoundError:
-            mode = 0o644
-        os.chmod(temporary, mode)
-        os.replace(temporary, path)
-    except BaseException:
-        os.unlink(temporary)
-        raise
-
-
-def probe_rows(rows, cache, token):
-    """Use cached probes and refuse replies that cannot establish parser behavior."""
+def answers(asked, cache, token):
+    """The `(answer, where and when)` of each `(key, sql)`."""
     dry_run = oracle.make_cached_dry_run(token, cache, "")
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda row: oracle.dry_verdict(dry_run, row[1]), rows))
-    verified = []
-    for (key, sql), (answer, evidence) in zip(rows, results):
+        verdicts = pool.map(lambda case: oracle.dry_verdict(dry_run, case[1]), asked)
+    found = []
+    for (key, sql), (answer, evidence) in zip(asked, verdicts):
         if answer.startswith("POST_PARSE "):
             answer = "ACCEPTS"
-        if answer == "ACCOUNT" or (
-            answer.startswith("ERROR:") and " [at " not in answer
-        ):
-            raise ValueError(f"{key}: no parser evidence; ledger unchanged: {evidence}")
-        observed = cache.fetched_on("dry", "", sql) or "undated"
-        verified.append((answer, with_request_context(evidence, oracle.PROJECT, observed)))
-    return verified
-
-
-def verify_ledger(path, header):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("input", help="exported corpus cases (TSV)")
-    parser.add_argument("--project", default=oracle.DEFAULT_PROJECT)
-    parser.add_argument("--cache", default=str(oracle.DEFAULT_CACHE), help="oracle cache path")
-    parser.add_argument("--refresh", action="store_true", help="recheck cached replies")
-    args = parser.parse_args()
-    try:
-        rows = read_input(args.input)
-        ledger = read_ledger(path)
-        if not rows:
-            print("no cases to verify; ledger unchanged", file=sys.stderr)
-            return
-        print(f"verifying {len(rows)} cases in {args.project}", file=sys.stderr)
-        oracle.use_project(args.project)
-        cache = oracle.Cache(args.cache, refresh=args.refresh)
-        try:
-            results = probe_rows(rows, cache, oracle.access_token())
-        finally:
-            cache.close()
-        for (key, _), (answer, evidence) in zip(rows, results):
-            if (
-                answer == "UNCONFIRMED"
-                and key in ledger
-                and ledger[key].split("\t")[1] != "UNCONFIRMED"
-            ):
-                raise ValueError(f"{key}: inconclusive probe; existing evidence preserved")
-            ledger[key] = f"{key}\t{answer}\t{oracle.escape(evidence)}"
-        write_ledger(ledger, path, header)
-        unconfirmed = sum(answer == "UNCONFIRMED" for answer, _ in results)
-        print(f"{path}: {len(ledger)} cases; {len(rows)} probed, {unconfirmed} unconfirmed", file=sys.stderr)
-    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"error: {error}\n")
+        if answer != "ACCEPTS" and not (answer.startswith("ERROR:") and " [at " in answer):
+            raise ValueError(f"{key}: {answer}, which shows nothing about the parser: {evidence}")
+        when = cache.fetched_on("dry", "", sql) or "undated"
+        found.append((answer, f"{oracle.PROJECT} {when}"))
+    return found
 
 
 def main():
-    verify_ledger(LEDGER, HEADER)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("input", type=pathlib.Path, help="the exported cases")
+    parser.add_argument("--project", default=oracle.DEFAULT_PROJECT)
+    parser.add_argument("--cache", default=str(oracle.DEFAULT_CACHE), help="oracle cache path")
+    parser.add_argument("--refresh", action="store_true", help="ask again for cached replies")
+    args = parser.parse_args()
+    asked = [(key, oracle.unescape(sql)) for key, [sql] in read_rows(args.input, 2).items()]
+    if not asked:
+        sys.exit("no cases to ask about")
+    rows = read_rows(LEDGER, 3)
+    oracle.use_project(args.project)
+    cache = oracle.Cache(args.cache, refresh=args.refresh)
+    try:
+        found = answers(asked, cache, oracle.access_token())
+    finally:
+        cache.close()
+    rows.update((key, answer) for (key, _), answer in zip(asked, found))
+    lines = ("\t".join([key, *row]) + "\n" for key, row in sorted(rows.items()))
+    LEDGER.write_text(HEADER + "".join(lines))
+    print(f"{LEDGER}: {len(rows)} cases, {len(asked)} asked")
 
 
 HEADER = """\
-# What real BigQuery does with the corpus cases upstream's recording does not
-# cover, observed rather than reasoned about.
+# What BigQuery answers for parser corpus cases whose recording it contradicts, because upstream
+# recorded them under other settings than BigQuery's or its parser is another version.
 #
-# Every line here is a dry-run reply; a request-context prefix names its project
-# and observation date. Rows without a prefix use bigquerytest-503519. This is
-# what lets an entry in bigquery_overrides.txt stop being a placeholder. Nothing
-# may be added by hand or by inference, only by
-# `compliance/scripts/verify_with_bigquery.py`; `scripts/bq_oracle.py`'s
-# `parser_verdict` documents the method.
+# Only `compliance/scripts/verify_with_bigquery.py` adds rows, from dry runs. Delete the row of a
+# case that is not in the corpus any more.
 #
-# One entry per line, sorted, tab-separated:
+#   <case key>\\t<`ERROR: <syntax error>`, or `ACCEPTS`>\\t<project and date of the dry run>
 #
-#   <case key>\\t<what BigQuery does>\\t<the reply it is read from>
-#
-# The verdict is one of:
-#   ERROR: ...    a syntax error, rewritten into `upstream_error()` shape
-#   ACCEPTS       the parser consumed the whole input; whatever rejected it
-#                 afterwards is in the evidence, as is the trailing-`@@@@` reply
-#   UNCONFIRMED   neither could be shown — carries no weight, and leaves the
-#                 case behind whichever placeholder it already had
-#
-# An evidence column reading `not probed: a syntax error at end of input` is the
-# one shape the `@@@@` reply says nothing about; see `rejected_at_end_of_input`
-# in `scripts/bq_oracle.py`.
-#
-# The evidence column is not commentary: every compliance run re-derives each
-# verdict from it, and fails on a row whose verdict does not follow, on a row
-# for a case a dry run cannot test, and on a row no override uses. A row that
-# is no longer needed is removed with `PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo run
-# -p bigquerysql-compliance`, and asked again if its case comes back.
+# `ACCEPTS` is about the parser: something after it can still refuse the statement.
 """
 
 if __name__ == "__main__":

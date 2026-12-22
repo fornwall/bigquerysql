@@ -13,17 +13,17 @@ Scores the parser and analyzer against GoogleSQL corpora; reports track measured
   `nondeterministic:` and `declined:` are valid only on `ignored` rows of a tier
   that discards their verdict; the parser and analyzer measure every case.
 - Score or consume every corpus chunk by name; unknown shapes fail parsing.
-- `passing(override)` requires external evidence. Keep tier evidence separate;
-  only ledger scripts write it. Reject stale, unused, moved or unsupported rows.
+- `passing(override)` requires external evidence: a row of `data/parser/bigquery_verified.txt`,
+  which only `scripts/verify_with_bigquery.py` writes, or a rule or feature of the analyzer tier.
+  Ask BigQuery about every failing parser case.
 - Notes citing `spectests` or a `<area>/<name>.yml` path mean smallquery's
   `crates/smallquery-spectests/testdata`.
 
 ## Tiers and reference tooling
 
 - Compare parser output byte-for-byte, except inside `NODES_WITHOUT_CONTENT` of
-  `src/parser/corpus.rs`, whose content bigquerysql does not keep; substitute only
-  evidence from BigQuery, upstream tooling, or sibling corpora. Parser `ignored` rows cover only
-  unrepresentable Rust inputs or absent recorded output; growth is a regression.
+  `src/parser/corpus.rs`, whose content bigquerysql does not keep. Parser `ignored` rows cover
+  only absent recorded output; growth is a regression.
 - Compare analyzer trees/errors byte-for-byte with `src/reference/`'s catalog, except for
   the `OMITTED_FIELDS` of `src/reference/dump.rs`, which only GoogleSQL's rewriters read.
   Explain a recording BigQuery contradicts by a rule in `src/analyzer/overrides.txt`

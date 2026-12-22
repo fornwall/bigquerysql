@@ -1,19 +1,16 @@
 //! Scores the parser on the corpus GoogleSQL's parser tests record.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::harness::outcome::{self as shared, Evaluation, Evaluations, Reason};
-use crate::harness::status;
+use crate::corpus::format::escape_one_line;
+use crate::harness::outcome::{self as shared, Evaluations, Kind};
+use crate::harness::{ledger, status};
 
-pub mod applicability;
 pub mod corpus;
-pub mod evidence;
-pub mod expectations;
 pub mod outcome;
 
-use corpus::Case;
-use expectations::Override;
+use corpus::{Case, Expected, Root};
 
 pub const TIER: status::Tier = status::Tier {
     name: "parser",
@@ -23,110 +20,48 @@ pub const TIER: status::Tier = status::Tier {
 
 pub const TESTDATA: &str = "googlesql/parser/testdata";
 
+/// What BigQuery answers for cases whose recording it contradicts: `ACCEPTS` or an error.
+const VERIFIED_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/data/parser/bigquery_verified.txt"
+);
+
+pub const ACCEPTS: &str = "ACCEPTS";
+
 pub fn testdata_dir() -> PathBuf {
     crate::corpus::testdata_dir(TESTDATA).unwrap_or_else(|why| panic!("{why}"))
 }
 
-/// How many cases are scored against BigQuery for each reason, which `cases.txt` does not record.
-pub const OVERRIDE_CENSUS: &[(&str, usize)] = &[
-    ("+ALLOW_SLASH_PATHS (BigQuery lacks)", 2),
-    ("+ALLOW_SLASH_PATHS, +FOR_UPDATE (BigQuery lacks)", 26),
-    (
-        "+ALLOW_SLASH_PATHS, +FOR_UPDATE, +OPTIONS_FROM_STRUCT (BigQuery lacks)",
-        1,
-    ),
-    ("+FOR_UPDATE (BigQuery lacks)", 37),
-    ("+ORDERED_PRIMARY_KEYS (BigQuery lacks)", 5),
-    (
-        "+RUN_STATEMENT, +STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)",
-        9,
-    ),
-    ("+SPANNER_LEGACY_DDL (BigQuery lacks)", 22),
-    ("+STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)", 2),
-    ("+TTL (BigQuery lacks)", 9),
-    ("-ALLOW_CONSECUTIVE_ON (BigQuery has it)", 3),
-    ("-ALLOW_DASHES_IN_TABLE_NAME (BigQuery has it)", 20),
-    (
-        "-CREATE_FUNCTION_LANGUAGE_WITH_CONNECTION (BigQuery has it)",
-        2,
-    ),
-    ("-ENABLE_ALTER_ARRAY_OPTIONS (BigQuery has it)", 13),
-    ("-FOR_IN (BigQuery has it)", 1),
-    ("-IS_DISTINCT (BigQuery has it)", 2),
-    ("-PIPES (BigQuery has it)", 35),
-    ("-QUALIFY (BigQuery has it)", 3),
-    ("-REMOTE_FUNCTION (BigQuery has it)", 4),
-    ("-REPEAT (BigQuery has it)", 1),
-    ("ALIGN reserved differently", 77),
-    ("GRAPH_TABLE reserved differently", 3),
-    (
-        "PARTITION BY inside a TABLE argument (newer than BigQuery's parser)",
-        3,
-    ),
-    ("QUALIFY reserved differently", 9),
-    ("macro expansion", 42),
-    ("supported_generic_entity_types", 6),
-    ("supported_generic_sub_entity_types", 4),
-];
+/// BigQuery's answers by case key.
+pub fn verified() -> BTreeMap<String, String> {
+    let rows = ledger::read_rows(Path::new(VERIFIED_PATH));
+    rows.into_iter().map(|row| (row.key, row.verdict)).collect()
+}
 
 #[derive(Debug)]
 pub struct Run {
     pub cases: Vec<Case>,
     pub evaluations: Evaluations,
-    /// The cases scored against BigQuery instead of their recording.
-    pub overrides: BTreeMap<String, Override>,
 }
 
 pub fn score() -> Run {
-    let (cases, unreadable) = corpus::read(&testdata_dir());
-    let verified = expectations::read_verified();
-    let upstream_trees = expectations::upstream_trees();
-    let mut evaluations = Evaluations::new();
-    let mut overrides = BTreeMap::new();
-    for case in &cases {
-        let mut evaluation = outcome::evaluate(case);
+    let cases = corpus::read(&testdata_dir());
+    let verified = verified();
+    let evaluate = |case: &Case| {
         let key = case.key();
-        let matches_recording = evaluation.reason.is_none();
-        if let Some(cause) = applicability::needs_override(case)
-            && (!matches_recording || cause.is_certain)
-        {
-            let sibling = expectations::sibling_tree(case, &cases);
-            let upstream_tree = upstream_trees.get(&key).map(String::as_str);
-            let mut entry = expectations::bigquery_output(
-                case,
-                cause,
-                verified.get(&key),
-                sibling,
-                upstream_tree,
-            );
-            entry.matches_recording = matches_recording;
-            evaluation.reason = entry.reason.or(Some(Reason::ParserSettings));
-            evaluation.expected.clone_from(&entry.output);
-            overrides.insert(key.clone(), entry);
-        }
-        evaluations.insert(key, evaluation);
-    }
-    for file in unreadable {
-        for n in 1..=file.approximate_cases {
-            let (file, total) = (&file.file, file.approximate_cases);
-            evaluations.insert(
-                format!(
-                    "{file}{}(unreadable case {n} of {total})",
-                    status::KEY_SEPARATOR
-                ),
-                Evaluation {
-                    reason: Some(Reason::NotUtf8),
-                    expected: String::new(),
-                    actual: String::new(),
-                },
-            );
-        }
-    }
-    Run {
-        cases,
-        evaluations,
-        overrides,
-    }
+        let evaluation = match verified.get(&key) {
+            // BigQuery's answer has no tree, so a recorded one stays.
+            Some(answer)
+                if answer != ACCEPTS || !matches!(case.expected, Some(Expected::Tree(_))) =>
+            {
+                outcome::evaluate_against_bigquery(case, answer)
+            }
+            _ => outcome::evaluate(case),
+        };
+        (key, evaluation)
+    };
+    let evaluations = cases.iter().map(evaluate).collect();
+    Run { cases, evaluations }
 }
 
 impl Run {
@@ -134,12 +69,17 @@ impl Run {
         shared::rows(&self.evaluations)
     }
 
-    /// How many cases are scored against BigQuery for each cause.
-    pub fn override_census(&self) -> BTreeMap<&str, usize> {
-        let mut census = BTreeMap::new();
-        for entry in self.overrides.values() {
-            *census.entry(entry.why.as_str()).or_default() += 1;
-        }
-        census
+    /// Writes the failing cases that BigQuery was not asked about, for `verify_with_bigquery.py`.
+    pub fn write_unverified(&self, path: &str) {
+        let verified = verified();
+        let is_unverified = |case: &&Case| {
+            let key = case.key();
+            self.evaluations[&key].kind() == Some(Kind::Library)
+                && matches!(case.config.root(), Root::Statement | Root::Script)
+                && !verified.contains_key(&key)
+        };
+        let row = |case: &Case| format!("{}\t{}\n", case.key(), escape_one_line(&case.sql));
+        let rows: String = self.cases.iter().filter(is_unverified).map(row).collect();
+        std::fs::write(path, rows).expect("write the verifier's input");
     }
 }

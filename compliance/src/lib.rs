@@ -5,7 +5,6 @@
 
 pub mod analyzer;
 pub mod corpus;
-pub mod evidence;
 pub mod feature;
 pub mod harness;
 pub mod parser;

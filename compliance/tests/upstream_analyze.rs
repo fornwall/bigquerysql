@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 
-//! Compares the resolved trees of `upstream_analyze/cases.txt` with GoogleSQL's.
+//! Compares the resolved trees of `upstream_analyze/cases.txt`, and parse trees that no corpus
+//! case records, with GoogleSQL's.
 
 use bigquerysql::ErrorKind;
 use bigquerysql_compliance::harness::report::diff_block;
+use bigquerysql_compliance::parser::{self, outcome::parse_as_googlesql_frontend};
 use bigquerysql_compliance::reference::catalog::sample_catalog;
 use bigquerysql_compliance::reference::dump::upstream_error;
 use bigquerysql_compliance::reference::googlesql_frontend::{Client, compare, resolved_tree};
@@ -61,6 +63,25 @@ fn resolved_trees_match_the_reference_implementation() {
         "Fix each difference (- ours, + GoogleSQL's), or expect it with a KNOWN line, whose \
          prefix goes when there is no difference any more:\n{wrong}"
     );
+}
+
+/// A dry run shows that BigQuery accepts a parser case whose recording is an error, but no tree.
+#[test]
+#[ignore = "runs googlesql-frontend"]
+fn parse_trees_without_a_recording_match_the_reference_implementation() {
+    let answers = parser::verified();
+    let mut client = Client::spawn();
+    let mut compared = 0;
+    for case in parser::corpus::read(&parser::testdata_dir()) {
+        let root = case.config.root();
+        if answers.get(&case.key()).is_some_and(|answer| answer == parser::ACCEPTS)
+            && let Ok(tree) = parse_as_googlesql_frontend(&case.sql, root)
+        {
+            compared += 1;
+            assert_eq!(tree, client.parse(&case.sql, root).text(), "{}", case.sql);
+        }
+    }
+    assert!(compared > 50, "{compared}");
 }
 
 #[test]

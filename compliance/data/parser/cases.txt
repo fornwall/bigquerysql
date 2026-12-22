@@ -1,37 +1,19 @@
-# The pinned status of every upstream case in the `parser` tier, sorted by key.
+# The status of every upstream case in the `parser` tier, sorted by key:
 #
-#   <case key>\t<status>\t<reason>
+#   <case key>\t<passing, passing(override), failing or ignored>\t<reason>
 #
-# `status` is passing, failing or ignored; a pass that substituted BigQuery's
-# answer for upstream's recorded one is `passing(override)`. A failing or
-# ignored row carries the actual message; a passing row carries nothing.
-#
-# ANY status change fails the run, in either direction — a case that starts
-# passing is as much a change to review as one that stops — and so does a
-# new reason under an unchanged status. Regenerate with:
+# `passing(override)` has BigQuery's answer in place of the recorded one. A run that
+# measures another status or reason fails, an improvement too. Write the file with:
 #
 #   cargo run -p bigquerysql-compliance -- --update
 #
-# Three reason prefixes mark a row a person wrote:
+# A person writes the reasons that start with
 #
-#   `nondeterministic: ` the case has no single answer on either engine, so
-#     its verdict is discarded rather than measured -- otherwise the gate
-#     would flap on a coin toss. Adding one is a hand edit.
-#   `declined: ` the recording is not BigQuery's to reproduce: it turns on a
-#     behaviour the service does not have, so there is nothing to meet and
-#     nothing to fix. Its verdict is discarded too. Adding one is a hand edit.
-#     Only the engine tier discards a verdict, and only on an `ignored` row.
-#     On any other row the case is measured, so its measured reason replaces
-#     either prefix and the run fails until that is regenerated.
-#   `divergence: ` the failure is argued: the corpus is the outlier, the live
-#     service was asked, and the row carries the answer with its date. This
-#     one is still MEASURED -- when the disagreement goes, the status changes
-#     and this file fails, which is why an argued failure stays `failing`.
-#     Regeneration keeps the argument while that status holds. It is
-#     followed by ` || measured: <the failure it answers>`, which
-#     regeneration rewrites: an argued row that starts failing for an
-#     unrelated reason fails this file rather than keeping a sentence about
-#     a disagreement nothing measures any more.
+#   `nondeterministic: ` no engine has a single answer.
+#   `declined: ` the recording needs what BigQuery does not have. A tier can
+#     discard its answer for an `ignored` row with either of the two.
+#   `divergence: ` BigQuery was asked, and the corpus is wrong. It is followed by
+#     ` || measured: <the failure>`, which is measured like any other.
 aggregation.test :: select * from (select a from T having a > 5);\n	passing	
 aggregation.test :: select ANON_COUNT(*, 0, 1 having max 1) as a from T having a;\n	passing	
 aggregation.test :: select ANY_VALUE(true having max 1) as a from T having a;\n	passing	
@@ -287,7 +269,7 @@ alter_row_access_policy.test :: alter row access policy p1  on t1  to ("foo@goog
 alter_row_access_policy.test :: alter row access policy p1  on t1  to ("foo@google.com"),\nfilter using (c1 = 1);\n :: {{access,,,("foo@google.com"),,filter}}	passing	
 alter_row_access_policy.test :: alter row access policy p1  on t1 grant to "foo@google.com"\n using (c1 = 1);\n :: {{access,,grant,"foo@google.com",}}	passing	
 alter_row_access_policy.test :: alter row access policy p1  on t1 grant to "foo@google.com"\nfilter using (c1 = 1);\n :: {{access,,grant,"foo@google.com",filter}}	passing	
-alter_row_access_policy.test :: alter row access policy p1  on t1 grant to ("foo@google.com"),\n using (c1 = 1);\n :: {{access,,grant,("foo@google.com"),,}}	failing	wrong error message (position matches): got ERROR: Syntax error: Unexpected keyword USING [at 2:2] (want ERROR: Syntax error: Expected keyword FILTER or keyword GRANT or keyword RENAME or keyword REVO…
+alter_row_access_policy.test :: alter row access policy p1  on t1 grant to ("foo@google.com"),\n using (c1 = 1);\n :: {{access,,grant,("foo@google.com"),,}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected keyword USING [at 2:2] (want ERROR: Syntax error: Expected keyword FILTER or keyword GRANT or keyword RENAME or keyword REVOKE but got …
 alter_row_access_policy.test :: alter row access policy p1  on t1 grant to ("foo@google.com"),\nfilter using (c1 = 1);\n :: {{access,,grant,("foo@google.com"),,filter}}	passing	
 alter_row_access_policy.test :: alter row access policy p1 grant to ('mdbuser/foo');\n	passing	
 alter_row_access_policy.test :: alter row access policy p1 n1.t1 grant to ("foo@google.com");\n	passing	
@@ -1729,7 +1711,7 @@ create_function.test :: create function myfunc ( ) returns string with connectio
 create_function.test :: create function myfunc ( ) returns string with connection c;\n :: {{}}	passing(override)	
 create_function.test :: create function myfunc ( )\n  returns string language testlang ;\n	passing	
 create_function.test :: create function myfunc ( )\n  returns string remote with connection myconn OPTIONS (a = b, bruce = lee);\n	passing	
-create_function.test :: create function myfunc ;\n	failing	wrong error message (position matches): got ERROR: Syntax error: Expected "(" but got ";" [at 1:24] (want ERROR: Syntax error: Expected "(" or "." but got ";" [at 1:24])
+create_function.test :: create function myfunc ;\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected "(" but got ";" [at 1:24] (want ERROR: Syntax error: Expected "(" or "." but got ";" [at 1:24])
 create_function.test :: create function myfunc()  returns interval\n	passing	
 create_function.test :: create function myfunc(a int64, b string default "abc") returns double\n	passing	
 create_function.test :: create function mypackage.myfunc (  )\n  returns string language testlang ;\n	passing	
@@ -2172,7 +2154,7 @@ create_sql_function.test :: create function myfunc ( string )\n  returns string\
 create_sql_function.test :: create function myfunc ( string, s string, int32, i int32 )\n  returns string\n  as ( 'hello world' ) ;\n	passing	
 create_sql_function.test :: create function myfunc ( x int32, y int32 )\n  returns int32\n  as ( x * y ) ;\n	passing	
 create_sql_function.test :: create function myfunc(x interval) returns interval\nas (x)\n	passing	
-create_sql_function.test :: create function myfunc\n  as ( ) ;\n	failing	wrong error message (position matches): got ERROR: Syntax error: Expected "(" but got keyword AS [at 2:3] (want ERROR: Syntax error: Expected "(" or "." but got keyword AS [at 2:3])
+create_sql_function.test :: create function myfunc\n  as ( ) ;\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected "(" but got keyword AS [at 2:3] (want ERROR: Syntax error: Expected "(" or "." but got keyword AS [at 2:3])
 create_sql_function.test :: create function mypackage.myfunc ( )\n  as ( 42 ) ;\n	passing	
 create_sql_function.test :: create function mypackage.myfunc ( )\n  as ( 42 )\n  options ( a=b, bruce=lee ) ;\n	passing	
 create_sql_function.test :: create function mypackage.myfunc ( )\n  options ( a=b, bruce=lee )\n  as ( 42 ) ;\n	passing	
@@ -3364,8 +3346,8 @@ define_table.test :: define table t1 (x=y.z)\n	passing
 define_table.test :: define table t1 OPTIONS (x,y,z)\n	passing	
 define_table.test :: define table t1\n	passing	
 define_table.test :: define table x.all(a=1)\n	passing	
-describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:10] (want DIVERGES(bigquery: ERROR: Syntax error: Table name contains '/' character. The slashed identifier part of the table…
-describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{}}	failing	wrong error message (position matches): got ERROR: Syntax error: Unexpected "/" [at 1:10] (want ERROR: Syntax error: Table name contains '/' character. The slashed identifier part of the table name ne…
+describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:10] (want ERROR: Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be q…
+describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:10] (want ERROR: Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be q…
 describe.test :: DESCRIBE my-project.dataset.table;\n :: {{+ALLOW_DASHES_IN_TABLE_NAME}}	passing	
 describe.test :: DESCRIBE my-project.dataset.table;\n :: {{}}	passing(override)	
 describe.test :: desc COLUMN foo FROM T.suffix;\n :: {{desc}}	passing	
@@ -3444,7 +3426,7 @@ dml_delete.test :: DELETE target USING source1 LEFT JOIN source2 ON source1.k = 
 dml_delete.test :: DELETE target USING source1 LEFT JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{LEFT JOIN,USING (k)}}	passing	
 dml_delete.test :: DELETE target USING source1 RIGHT JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{RIGHT JOIN,ON source1.k = source2.k}}	passing	
 dml_delete.test :: DELETE target USING source1 RIGHT JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{RIGHT JOIN,USING (k)}}	passing	
-dml_delete.test :: DELETE target USING source1 USING source2 WHERE target.k = 1\n	failing	wrong error message (position matches): got ERROR: Syntax error: Expected end of input but got keyword USING [at 1:29] (want ERROR: Syntax error: Expected keyword JOIN but got keyword USING [at 1:29])
+dml_delete.test :: DELETE target USING source1 USING source2 WHERE target.k = 1\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword USING [at 1:29] (want ERROR: Syntax error: Expected keyword JOIN but got keyword USING [at 1:29])
 dml_delete.test :: DELETE target USING source1, source2 WHERE target.k = source1.k AND source1.x = source2.x\n	passing	
 dml_delete.test :: DELETE target USING tvf_key_value() AS tvf WHERE target.k = tvf.k\n	passing	
 dml_delete.test :: DELETE target USING tvf_key_value() WHERE target.k = tvf_key_value.k\n	passing	
@@ -5594,12 +5576,6 @@ literals.test :: select rb'...\n          ...'\n	passing
 literals.test :: select x0\n	passing	
 literals.test :: select\n  'Sentence with ) in it',\n  "Also with ) and in double quotes",\n  """with ) and in triple double quotes""",\n  '''with ) and in triple single quotes'''\n	passing	
 literals.test :: select\n"""line1""",\n"""line2""",\n"""line3"""\n	passing	
-literals_structurally_invalid.test :: (unreadable case 1 of 6)	ignored	input is not valid UTF-8
-literals_structurally_invalid.test :: (unreadable case 2 of 6)	ignored	input is not valid UTF-8
-literals_structurally_invalid.test :: (unreadable case 3 of 6)	ignored	input is not valid UTF-8
-literals_structurally_invalid.test :: (unreadable case 4 of 6)	ignored	input is not valid UTF-8
-literals_structurally_invalid.test :: (unreadable case 5 of 6)	ignored	input is not valid UTF-8
-literals_structurally_invalid.test :: (unreadable case 6 of 6)	ignored	input is not valid UTF-8
 lock_mode_ddl.test :: create aggregate function sql_func(x int32 as type_alias, y type_alias)\n  returns int32 as ((select cast(1 as type_alias) + x - y for update));\n :: {{aggregate }}	passing(override)	
 lock_mode_ddl.test :: create function sql_func(x int32 as type_alias, y type_alias)\n  returns int32 as ((select cast(1 as type_alias) + x - y for update));\n :: {{}}	passing(override)	
 lock_mode_ddl.test :: create materialized view v1 as (select * from t where a=1 for update);\n :: {{materialized view}}	passing(override)	
@@ -5909,7 +5885,7 @@ named_arguments.test :: SELECT * FROM mytvf(proto => INPUT TABLE)\n :: {{INPUT T
 named_arguments.test :: SELECT * FROM mytvf(proto => MODEL m)\n :: {{MODEL m}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:21] (want QueryStatement [0-37] [SELECT * FROM...> MODEL m)] ⏎   Query [0-37] [SELECT * FROM...> MODEL m)] …
 named_arguments.test :: SELECT * FROM mytvf(proto => SEQUENCE s)\n :: {{SEQUENCE s}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:21] (want QueryStatement [0-40] [SELECT * FROM...SEQUENCE s)] ⏎   Query [0-40] [SELECT * FROM...SEQUENCE s)…
 named_arguments.test :: SELECT * FROM mytvf(proto => TABLE keyvalue)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:21] (want QueryStatement [0-44] [SELECT * FROM...keyvalue)] ⏎   Query [0-44] [SELECT * FROM...keyvalue)] ⏎ …
-named_arguments.test :: SELECT * FROM mytvf(proto)\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:21] (want ERROR: Syntax error: Expected => but got ")" [at 1:26])
+named_arguments.test :: SELECT * FROM mytvf(proto)\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:21] (want ERROR: Syntax error: Expected => but got ")" [at 1:26])
 named_arguments.test :: SELECT * FROM mytvf(select => 1)\n :: {{select}}	passing	
 named_arguments.test :: SELECT * FROM mytvf(struct => 1)\n :: {{struct}}	passing	
 named_arguments.test :: SELECT * FROM tvf_relation_arg_scalar_arg_named_lambda(\n    (SELECT 1 AS X), 1, named_lambda => e -> e)\n	passing	
@@ -5921,7 +5897,7 @@ named_arguments.test :: SELECT fn_named_lambda(1, named_lambda => e -> e)\n	pass
 named_arguments.test :: SELECT myfunc(proto => 'my.pkg.Event')\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:15] (want QueryStatement [0-38] [SELECT myfunc...pkg.Event')] ⏎   Query [0-38] [SELECT myfunc...pkg.Event')…
 named_arguments.test :: SELECT myfunc(proto => (e) -> e)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:15] (want QueryStatement [0-32] [SELECT myfunc...(e) -> e)] ⏎   Query [0-32] [SELECT myfunc...(e) -> e)] ⏎ …
 named_arguments.test :: SELECT myfunc(proto => FUNCTION f)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:15] (want QueryStatement [0-34] [SELECT myfunc...FUNCTION f)] ⏎   Query [0-34] [SELECT myfunc...FUNCTION f)…
-named_arguments.test :: SELECT myfunc(proto)\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:15] (want ERROR: Syntax error: Expected => but got ")" [at 1:20])
+named_arguments.test :: SELECT myfunc(proto)\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PROTO [at 1:15] (want ERROR: Syntax error: Expected => but got ")" [at 1:20])
 named_arguments.test :: SELECT myfunc(x, proto => 'my.pkg.Event')\n	failing	tree expected, we errored: got ERROR: Syntax error: Unexpected keyword PROTO [at 1:18] (want QueryStatement [0-41] [SELECT myfunc...pkg.Event')] ⏎   Query [0-41] [SELECT myfunc...pkg.Event')] ⏎     Se…
 named_arguments.test :: select * from mytvf("%x", date_string => (select 'abc' as input))\n	passing	
 named_arguments.test :: select * from mytvf((date_string => "12/25/08"));\n	passing	
@@ -7052,10 +7028,10 @@ pipe_call_tvf.test :: select 1\n|> call f() AS x\n|> call g() y\n|> call h() @{h
 pipe_call_tvf.test :: select 1\n|> call f() OVER ()\n	passing	
 pipe_call_tvf.test :: select 1\n|> call f() PIVOT(x FOR y IN (5))\n	passing	
 pipe_call_tvf.test :: select 1\n|> call f() TABLESAMPLE bernoulli(5 rows)\n	passing	
-pipe_call_tvf.test :: select 1\n|> call f() order by b as alias\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword ORDER [at 2:13] (want ERROR: Syntax error: Expected end of input but got keyword AS [at 2:24])
-pipe_call_tvf.test :: select 1\n|> call f() order by b partition by a\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword ORDER [at 2:13] (want ERROR: Syntax error: Expected end of input but got keyword PARTITION [at 2:24])
-pipe_call_tvf.test :: select 1\n|> call f() partition by a as alias\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword PARTITION [at 2:13] (want ERROR: Syntax error: Expected end of input but got keyword AS [at 2:28])
-pipe_call_tvf.test :: select 1\n|> call f() partition by a\n|> call f() order by b desc\n|> call f() partition by a, b + 1 order by c asc, d desc nulls last\n|> call f(1, TABLE(t partition by x order by y)) as alias partition by a order by b\n|> call f() @{hint=1} as alias partition by a order by b\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword PARTITION [at 2:13] (want DIVERGES(bigquery: accepts this input): ERROR: Syntax error: Expected end of input…
+pipe_call_tvf.test :: select 1\n|> call f() order by b as alias\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword ORDER [at 2:13] (want ERROR: Syntax error: Expected end of input but got keyword AS [at 2:24])
+pipe_call_tvf.test :: select 1\n|> call f() order by b partition by a\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword ORDER [at 2:13] (want ERROR: Syntax error: Expected end of input but got keyword PARTITION [at 2:24])
+pipe_call_tvf.test :: select 1\n|> call f() partition by a as alias\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword PARTITION [at 2:13] (want ERROR: Syntax error: Expected end of input but got keyword AS [at 2:28])
+pipe_call_tvf.test :: select 1\n|> call f() partition by a\n|> call f() order by b desc\n|> call f() partition by a, b + 1 order by c asc, d desc nulls last\n|> call f(1, TABLE(t partition by x order by y)) as alias partition by a order by b\n|> call f() @{hint=1} as alias partition by a order by b\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected end of input but got keyword PARTITION [at 2:13] (want QueryStatement [0-272] [select 1 |...order by b] ⏎   Query [0-272] [select 1 |...ord…
 pipe_call_tvf.test :: select 1\n|> call f()+1\n	passing	
 pipe_call_tvf.test :: select 1\n|> call f(), g()\n	passing	
 pipe_call_tvf.test :: select 1\n|> call f(),\n	passing	
@@ -7627,8 +7603,8 @@ pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1)) t_a
 pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1)) t_alias\nWITH OFFSET t_alias;\n :: {{t_alias,t_alias}}	passing	
 pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR SYSTEM TIME AS OF '2018-01-01';\n :: {{SYSTEM TIME}}	passing	
 pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR SYSTEM_TIME AS OF '2018-01-01';\n :: {{SYSTEM_TIME}}	passing	
-pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR TIMESTAMP AS OF '2018-01-01';\n :: {{TIMESTAMP}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 4:5] (want ERROR: Syntax error: PIVOT and FOR TIMESTAMP AS OF may not …
-pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR VERSION AS OF '2018-01-01';\n :: {{VERSION}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 4:5] (want ERROR: Syntax error: PIVOT and FOR VERSION AS OF may not be c…
+pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR TIMESTAMP AS OF '2018-01-01';\n :: {{TIMESTAMP}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 4:5] (want ERROR: Syntax error: PIVOT and FOR TIMESTAMP AS OF may not be comb…
+pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR VERSION AS OF '2018-01-01';\n :: {{VERSION}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 4:5] (want ERROR: Syntax error: PIVOT and FOR VERSION AS OF may not be combined…
 pivot.test :: SELECT * from MyTVF((SELECT * FROM t PIVOT(SUM(a) FOR b IN (0, 1))));\n	passing	
 pivot.test :: SELECT PIVOT;\n	passing	
 proto_braced_constructors.test :: # Braced constructors disabled\nSELECT NEW x {}\n	passing	
@@ -8091,8 +8067,8 @@ show.test :: SHOW MATERIALIZED VIEWS from KitchenSync like '%foo%';\n	passing
 show.test :: SHOW MATERIALIZED VIEWS from KitchenSync;\n	passing	
 show.test :: SHOW MATERIALIZED VIEWS like 'KitchenSync%';\n	passing	
 show.test :: SHOW MATERIALIZED VIEWS;\n	passing	
-show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:18] (want DIVERGES(bigquery: ERROR: Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-…
-show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{}}	failing	wrong error message (position matches): got ERROR: Syntax error: Unexpected "/" [at 1:18] (want ERROR: Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-grp:my_d…
+show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:18] (want ERROR: Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-grp:my_db` [at 1:18…
+show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:18] (want ERROR: Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-grp:my_db` [at 1:18…
 show.test :: SHOW TABLES FROM my-project.dataset.table;\n :: {{+ALLOW_DASHES_IN_TABLE_NAME}}	passing	
 show.test :: SHOW TABLES FROM my-project.dataset.table;\n :: {{}}	passing(override)	
 show.test :: SHOW `MATERIALIZED VIEWS`;\n	passing	
@@ -8689,7 +8665,7 @@ string_literal_table_references.test :: TABLE 'a.csv' AT SYSTEM_TIME 1\n :: {{TA
 string_literal_table_references.test :: TABLE 'a.csv' UNION ALL TABLE 'b.csv'\n	passing(override)	
 string_literal_table_references.test :: TABLE 'a.csv'.x\n :: {{TABLE 'a.csv'.x}}	passing(override)	
 string_literal_table_references.test :: TABLE 'a.csv'\n :: {{TABLE 'a.csv'}}	passing(override)	
-string_literal_table_references.test :: TABLE ('a.csv')\n :: {{TABLE ('a.csv')}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "(" [at 1:7] (want DIVERGES(bigquery: ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:8]): ERROR: Syntax error: Unexpected…
+string_literal_table_references.test :: TABLE ('a.csv')\n :: {{TABLE ('a.csv')}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "(" [at 1:7] (want ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:8])
 string_literal_table_references.test :: TABLE b'a.csv'\n :: {{TABLE b'a.csv'}}	passing	
 string_literal_table_references.test :: TABLE r'a' "b"\n :: {{TABLE r'a' "b"}}	passing(override)	
 string_literal_table_references.test :: UPDATE 'a.csv' SET x = 1 WHERE true\n :: {{UPDATE 'a.csv' SET x = 1 WHERE true}}	passing	
@@ -8765,9 +8741,9 @@ string_literal_table_references.test :: select * from t JOIN @p\n :: {{t JOIN @p
 string_literal_table_references.test :: select * from t, 'a.csv'\n :: {{t, 'a.csv'}}	passing	
 string_literal_table_references.test :: select * from t, @p\n :: {{t, @p}}	passing	
 string_literal_table_references.test :: select * from tvf(TABLE 'a.csv')\n :: {{select * from tvf(TABLE 'a.csv')}}	passing(override)	
-string_literal_table_references.test :: select * from tvf(TABLE ("a" ORDER BY y))\n :: {{ORDER BY y}}	failing	diverges from real BigQuery: got QueryStatement [0-41] [select * from...ORDER BY y))] ⏎   Query [0-41] [select * from...ORDER BY y))] ⏎     Select [0-41] [select * from...ORDER BY y))] ⏎       SelectL…
-string_literal_table_references.test :: select * from tvf(TABLE ("a" PARTITION BY x))\n :: {{PARTITION BY x}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:30] (want DIVERGES(bigquery: ERROR: Syntax error: Unexpected string literal "a" [at 1:26]): ERROR: Sy…
-string_literal_table_references.test :: select * from tvf(TABLE (r'a' "b" PARTITION BY x ORDER BY y))\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:35] (want DIVERGES(bigquery: ERROR: Syntax error: Unexpected string literal r'a' [at 1:26]): ERROR: S…
+string_literal_table_references.test :: select * from tvf(TABLE ("a" ORDER BY y))\n :: {{ORDER BY y}}	failing	diverges from real BigQuery: got ACCEPTS (want ERROR: Syntax error: Unexpected string literal "a" [at 1:26])
+string_literal_table_references.test :: select * from tvf(TABLE ("a" PARTITION BY x))\n :: {{PARTITION BY x}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:30] (want ERROR: Syntax error: Unexpected string literal "a" [at 1:26])
+string_literal_table_references.test :: select * from tvf(TABLE (r'a' "b" PARTITION BY x ORDER BY y))\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:35] (want ERROR: Syntax error: Unexpected string literal r'a' [at 1:26])
 string_literal_table_references.test :: select * from tvf(arg => TABLE 'a.csv')\n :: {{select * from tvf(arg => TABLE 'a.csv')}}	passing(override)	
 struct.test :: select ( (1, 2), (4, 5, 6), ( (7, 8), (9, 10, 11) ) )\n	passing	
 struct.test :: select ((1), (2))\n	passing	
@@ -8906,7 +8882,7 @@ time_travel.test :: SELECT * FROM a FOR SYSTEM TIME t\n	passing
 time_travel.test :: SELECT * FROM a FOR SYSTEM VERSION AS OF t\n :: {{SYSTEM VERSION}}	passing	
 time_travel.test :: SELECT * FROM a FOR SYSTEM_TIME AS OF t @{key=value}\n	passing	
 time_travel.test :: SELECT * FROM a FOR SYSTEM_TIME AS OF t1 LEFT OUTER JOIN b FOR SYSTEM_TIME AS OF t2\n	passing	
-time_travel.test :: SELECT * FROM a FOR other_property AS OF t\n :: {{other_property}}	failing	wrong error message (position matches): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got identifier "other_property" [at 1:21] (want ERROR: Syntax error: Expected SYSTEM_TIME or…
+time_travel.test :: SELECT * FROM a FOR other_property AS OF t\n :: {{other_property}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got identifier "other_property" [at 1:21] (want ERROR: Syntax error: Expected SYSTEM_TIME or keyword SY…
 time_travel.test :: SELECT * FROM a.b.c @{key=value} AS y FOR SYSTEM_TIME AS OF ts\n	passing	
 time_travel.test :: SELECT * FROM a.b.c.d.e FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP TABLESAMPLE RESERVOIR(100 ROWS) REPEATABLE (10)\n	passing	
 time_travel.test :: SELECT * FROM a.b.c.d.e FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP WITH OFFSET\n	passing	
@@ -9419,8 +9395,8 @@ unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c)) t_alias\nWITH OFFSET A
 unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c)) t_alias\nWITH OFFSET t_alias;\n :: {{t_alias,t_alias}}	passing	
 unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR SYSTEM TIME AS OF '2018-01-01';\n :: {{SYSTEM TIME}}	passing	
 unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR SYSTEM_TIME AS OF '2018-01-01';\n :: {{SYSTEM_TIME}}	passing	
-unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR TIMESTAMP AS OF '2018-01-01';\n :: {{TIMESTAMP}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 4:5] (want ERROR: Syntax error: UNPIVOT and FOR TIMESTAMP AS OF may no…
-unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR VERSION AS OF '2018-01-01';\n :: {{VERSION}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 4:5] (want ERROR: Syntax error: UNPIVOT and FOR VERSION AS OF may not be…
+unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR TIMESTAMP AS OF '2018-01-01';\n :: {{TIMESTAMP}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 4:5] (want ERROR: Syntax error: UNPIVOT and FOR TIMESTAMP AS OF may not be co…
+unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR VERSION AS OF '2018-01-01';\n :: {{VERSION}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 4:5] (want ERROR: Syntax error: UNPIVOT and FOR VERSION AS OF may not be combin…
 unpivot.test :: SELECT * from MyTVF((SELECT * FROM t UNPIVOT(a for b in (c))));\n	passing	
 unpivot.test :: SELECT UNPIVOT;\n	passing	
 variable_declarations.test :: BEGIN\n  DECLARE x INT32;\n  SELECT x;\nEND\n	passing	
@@ -9465,10 +9441,10 @@ variable_declarations.test :: IF true THEN\n  DECLARE x INT32;\nEND IF;\n	passin
 variable_declarations.test :: SELECT * from declare\n	passing	
 variable_declarations.test :: SELECT 5;\nDECLARE x INT32;\n	passing	
 versioning_clause_at.test :: SELECT * FROM t AS alias AT (version => 1);\n	passing	
-versioning_clause_at.test :: SELECT * FROM t AT ();\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Unexpected ")" [at 1:21])
-versioning_clause_at.test :: SELECT * FROM t AT (123);\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Unexpected integer literal "123" [at 1:21])
-versioning_clause_at.test :: SELECT * FROM t AT (other_property => (x) -> x);\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Expected ")" or "," but got "->" [at 1:43])
-versioning_clause_at.test :: SELECT * FROM t AT (ts_col);\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Expected => but got ")" [at 1:27])
+versioning_clause_at.test :: SELECT * FROM t AT ();\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Unexpected ")" [at 1:21])
+versioning_clause_at.test :: SELECT * FROM t AT (123);\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Unexpected integer literal "123" [at 1:21])
+versioning_clause_at.test :: SELECT * FROM t AT (other_property => (x) -> x);\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Expected ")" or "," but got "->" [at 1:43])
+versioning_clause_at.test :: SELECT * FROM t AT (ts_col);\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Expected => but got ")" [at 1:27])
 versioning_clause_at.test :: SELECT *\nFROM d.t AT (version => 123, timestamp => "2026-01-01", other_property => @p);\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected end of input but got keyword AT [at 2:10] (want QueryStatement [0-86] [SELECT * FROM...roperty => @p)] ⏎   Query [0-86] [SELECT * FROM...ro…
 versioning_clause_at.test :: SELECT *\nFROM t, t.arr AT (version => 1), UNNEST(t.arr) AT (version => 2);\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected end of input but got keyword AT [at 2:15] (want QueryStatement [0-73] [SELECT * FROM...version => 2)] ⏎   Query [0-73] [SELECT * FROM...ver…
 versioning_clause_at.test :: SELECT *\nFROM\n  t @{hint=foo} AT (version => 2) AS a WITH OFFSET AS off\n  FOR VERSION AS OF 3;\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected end of input but got keyword AT [at 3:17] (want QueryStatement [0-93] [SELECT * FROM...ERSION AS OF 3] ⏎   Query [0-93] [SELECT * FROM...ER…

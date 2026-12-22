@@ -1,6 +1,7 @@
 //! Parses corpus cases and renders the trees as the corpus does.
 
 use crate::harness::outcome::{Evaluation, Reason};
+use crate::parser::ACCEPTS;
 use crate::parser::corpus::{self, Case, Root};
 use crate::reference::{dump::upstream_error, googlesql_frontend};
 use bigquerysql as fe;
@@ -53,6 +54,28 @@ fn parse_multiple(sql: &str, snippets: bool, separator: &str) -> Result<String, 
         .map(|s| s.trim_end_matches('\n'))
         .collect::<Vec<&str>>()
         .join(separator))
+}
+
+/// Compares our answer with BigQuery's, which is `ACCEPTS` or an error.
+pub fn evaluate_against_bigquery(case: &Case, answer: &str) -> Evaluation {
+    let ours = match parse_case(case, false) {
+        Ok(_) => ACCEPTS.to_owned(),
+        Err(e) => upstream_error(&e),
+    };
+    let theirs = match case.config.root() {
+        // A dry run parses a script.
+        Root::Statement => answer.replace("end of script", "end of statement"),
+        _ => answer.to_owned(),
+    };
+    Evaluation {
+        reason: Some(if ours == theirs {
+            Reason::MatchesBigQuery
+        } else {
+            Reason::BigQueryDiverges
+        }),
+        expected: theirs,
+        actual: ours,
+    }
 }
 
 pub fn evaluate(case: &Case) -> Evaluation {

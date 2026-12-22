@@ -11,16 +11,12 @@ use bigquerysql_compliance::parser;
 use bigquerysql_compliance::reference::{catalog, dump};
 
 #[test]
-fn the_parser_overrides_are_counted_by_cause() {
-    assert!(
-        parser::score()
-            .override_census()
-            .into_iter()
-            .eq(parser::OVERRIDE_CENSUS.iter().copied()),
-        "Review the cases of a changed cause against BigQuery before updating OVERRIDE_CENSUS, \
-         listed by:\n  \
-         PARSER_GOLDEN_BY_BUCKET=<part of the cause> cargo run -p bigquerysql-compliance",
-    );
+fn every_answer_of_bigquery_is_for_a_parser_case() {
+    let mut answers = parser::verified();
+    for case in parser::corpus::read(&parser::testdata_dir()) {
+        answers.remove(&case.key());
+    }
+    assert!(answers.is_empty(), "without a case: {answers:#?}");
 }
 
 /// Checks that every variant has the output its file records for it, and that every directive is
@@ -53,17 +49,12 @@ fn check_reading<C>(
 
 #[test]
 fn every_parser_directive_and_variant_is_read() {
-    let (cases, _) = parser::corpus::read(&parser::testdata_dir());
     check_reading(
-        &cases,
+        &parser::corpus::read(&parser::testdata_dir()),
         8_000,
         |case| case.expected.is_some(),
         |config| &config.unrecognized_directives,
     );
-    for case in &cases {
-        let unlisted = &case.config.features.unlisted;
-        assert!(unlisted.is_empty(), "src/features.txt lacks {unlisted:?}");
-    }
 }
 
 #[test]

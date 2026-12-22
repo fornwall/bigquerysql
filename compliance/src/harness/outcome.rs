@@ -47,7 +47,6 @@ macro_rules! reasons {
 }
 
 reasons! {
-    NotUtf8: Inapplicable, "input is not valid UTF-8";
     NoExpectedOutput: Inapplicable, "no expected output recorded";
     ForeignCatalog: Inapplicable, "recorded against another catalog (use_database)";
     ReservedKeywordBigQueryLacks: Inapplicable,
@@ -68,8 +67,6 @@ reasons! {
     PropertyGraphGap: Harness, "catalog fixture does not model the property graph";
     TableValuedFunctionGap: Harness, "catalog fixture does not model the table-valued function";
     FunctionGap: Harness, "catalog fixture does not model the sample catalog's function";
-    UnverifiedExpectation: Harness, "unverified against real BigQuery";
-    GooglesqlFrontendUnasked: Harness, "googlesql-frontend not asked, and its answer is free";
 
     Unsupported: Library, "Unsupported (not implemented yet)";
     UnsupportedInvalidSql: Library,
@@ -89,9 +86,7 @@ reasons! {
     FeatureOnBigQueryLacksIt: Override, "recorded with a feature on that BigQuery lacks";
     ProductModeInternal: Override,
         "recorded under PRODUCT_INTERNAL (BigQuery is PRODUCT_EXTERNAL)";
-    BigQuerySyntaxError: Override,
-        "BigQuery's own syntax error (data/analyzer/bigquery_syntax_verified.txt)";
-    ParserSettings: Override, "recorded under parser settings BigQuery does not have";
+    MatchesBigQuery: Override, "BigQuery's answer (data/parser/bigquery_verified.txt)";
 }
 
 impl Reason {

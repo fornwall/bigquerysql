@@ -224,7 +224,7 @@ fn every_rule_and_pattern_accounts_for_a_corpus_case() {
         .filter(|(_, (kind, _))| !matches!(*kind, "~" | "despite:"))
         .collect();
     for case in corpus::read(&testdata_dir()) {
-        let evaluation = outcome::evaluate_against_recording(&case, &catalog, None);
+        let evaluation = outcome::evaluate_against_recording(&case, &catalog);
         if !evaluation.reason.is_some_and(Reason::is_comparison) {
             continue;
         }

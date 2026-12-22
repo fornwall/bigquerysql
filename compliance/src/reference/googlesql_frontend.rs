@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::corpus::format::Expected;
 use crate::feature::upstream_feature_spec;
-use crate::parser::corpus::Root;
+use crate::parser::corpus::{Root, without_unread_content};
 use crate::reference::catalog;
 use crate::reference::dump::{upstream_debug_string, upstream_error, without_omitted_fields};
 
@@ -88,6 +88,7 @@ impl Client {
             "renderOptions": {"outputAscExplicitly": true},
         });
         self.ask("parse", sql, &body)
+            .map_tree(without_unread_content)
     }
 
     /// The resolved tree of `sql` over the sample catalog, which GoogleSQL builds for the same
@@ -190,18 +191,6 @@ fn language_options() -> [(&'static str, Vec<String>); 3] {
             names(dialect::GENERIC_SUB_ENTITY_TYPES),
         ),
     ]
-}
-
-/// What [`Client::parse`] asks, for the header of `data/parser/upstream_trees.txt`.
-pub fn parse_request() -> String {
-    let options = language_options();
-    let options = options.map(|(name, values)| format!("{name}={}, ", values.join(",")));
-    format!(
-        "parse, renderOptions.outputAscExplicitly, languageOptionsPreset.features={NO_FEATURES}, \
-         {}enabledLanguageFeatures={}",
-        options.concat(),
-        upstream_feature_spec(),
-    )
 }
 
 fn type_proto(ty: &Type) -> Value {
