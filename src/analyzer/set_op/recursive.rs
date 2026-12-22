@@ -1,7 +1,7 @@
 use super::by_name::{BranchNames, names_from_branches, reject_value_tables};
 use super::{
-    Branch, CombinedBranches, Inputs, SetOperationSyntax, computed_exprs, mismatched_column_count,
-    operation_type, pipe_input_span, set_operation_scan, validate_operators, value_of,
+    Branch, Inputs, SetOperationSyntax, computed_exprs, mismatched_column_count, pipe_input_span,
+    set_operation_scan, validate_operators, value_of,
 };
 use crate::analyzer::types::implicitly_coerces_to;
 use crate::analyzer::with::{NamedSubquery, SubqueryName, SubqueryState, WithClauses};
@@ -10,7 +10,6 @@ use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::types::Collation;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_recursive_query(
@@ -28,13 +27,12 @@ impl Analyzer<'_> {
             namelist: no_columns(),
             state: SubqueryState::NonRecursiveTerm,
         });
-        let op_type = operation_type(syntax.first());
         let by_name = syntax.first().column_match.is_some();
         let mut seeds = Vec::new();
         if let Inputs::Pipe(arguments) = syntax.inputs {
             let (scan, scope) = self.resolve_query_with_operators(
                 query,
-                &format!("{}1", op_type.producer()),
+                &format!("{}1", syntax.op_type.producer()),
                 &query.pipe_operators[..query.pipe_operators.len() - 1],
             )?;
             if let Some(extra) = arguments.get(1) {
@@ -50,18 +48,14 @@ impl Analyzer<'_> {
         let hint_list = self.resolve_hint(syntax.first().hint.as_ref())?;
         let recursive_input = syntax.inputs.len() - 1;
         for index in 0..recursive_input {
-            seeds.push(self.resolve_set_operation_input(syntax.inputs, index, op_type)?);
+            seeds.push(self.resolve_set_operation_input(&syntax, index)?);
         }
         let seed_count = seeds.len();
-        let CombinedBranches {
-            items: mut seeds,
-            column_list,
-            namelist,
-        } = self.combine_branches(&syntax, seeds, op_type)?;
+        let (mut seeds, column_list, namelist) = self.combine_branches(&syntax, seeds)?;
         let non_recursive_term = if seed_count == 1 {
             seeds.pop().expect("one seed item")
         } else {
-            self.union_of_seeds(&syntax, seeds, &column_list, op_type)
+            self.union_of_seeds(&syntax, seeds, &column_list)
         };
 
         let active = &mut self.with_clauses.subqueries[own];
@@ -70,8 +64,7 @@ impl Analyzer<'_> {
         active.state = SubqueryState::RecursiveTerm;
 
         let first_reference = self.with_clauses.recursive_refs.len();
-        let mut branch =
-            self.resolve_set_operation_input(syntax.inputs, recursive_input, op_type)?;
+        let mut branch = self.resolve_set_operation_input(&syntax, recursive_input)?;
         validate_recursive_term(&branch.scan, &self.with_clauses, first_reference)?;
         self.with_clauses.subqueries.truncate(own);
 
@@ -88,19 +81,17 @@ impl Analyzer<'_> {
                 .map(|column| names[1].position(&column.name));
             branch.positions = Some(positions.collect());
         } else if branch.namelist.len() != column_list.len() {
-            return Err(mismatched_column_count(
-                at,
-                op_type,
-                &syntax,
-                &namelist,
-                (seed_count, &branch.namelist),
-            ));
+            let branch = (seed_count, &*branch.namelist);
+            return Err(mismatched_column_count(&syntax, &namelist, branch));
         }
         reject_uncoercible_recursive_columns(&branch, &namelist, at)?;
         self.recorded_column_access
             .extend(branch.namelist.iter().map(|c| c.column.id));
-        let recursive_term =
-            self.cast_branch(branch, &column_list, (op_type.producer(), seed_count))?;
+        let recursive_term = self.cast_branch(
+            branch,
+            &column_list,
+            (syntax.op_type.producer(), seed_count),
+        )?;
         let recursive_term = self.finish_item(recursive_term, &column_list);
         check_recursive_scan_collations(
             syntax.span,
@@ -128,13 +119,12 @@ impl Analyzer<'_> {
         syntax: &SetOperationSyntax<'_>,
         seeds: Vec<r::SetOperationItem>,
         column_list: &[r::ResolvedColumn],
-        op_type: r::SetOperationType,
     ) -> r::SetOperationItem {
         let columns: Vec<r::ResolvedColumn> = column_list
             .iter()
             .map(|column| {
                 self.new_column_with_collation(
-                    op_type.producer(),
+                    syntax.op_type.producer(),
                     column.name.clone(),
                     column.ty.clone(),
                     column.collation.clone(),
@@ -143,7 +133,7 @@ impl Analyzer<'_> {
             .collect();
         self.recorded_column_access
             .extend(columns.iter().map(|column| column.id));
-        let scan = set_operation_scan(syntax, op_type, Vec::new(), seeds, columns.clone());
+        let scan = set_operation_scan(syntax, Vec::new(), seeds, columns.clone());
         r::SetOperationItem {
             scan: r::ScanSpine::new(scan),
             output_column_list: columns,
@@ -230,9 +220,7 @@ fn check_recursive_scan_collations(
 ) -> Result<()> {
     let pairs = || non_recursive.iter().zip(recursive).enumerate();
     for (index, (seed, term)) in pairs() {
-        let mut merged = Collation::Unspecified;
-        functions::merge_collation(&mut merged, &seed.collation)
-            .expect("the first item merges into an empty annotation map without conflicting");
+        let mut merged = seed.collation.clone();
         if let Err((incoming, accumulated)) =
             functions::merge_collation(&mut merged, &term.collation)
         {

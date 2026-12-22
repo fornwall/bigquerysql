@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 /// A set operation in standard or pipe syntax.
 struct SetOperationSyntax<'a> {
+    op_type: r::SetOperationType,
     metadata: &'a [ast::SetOperationMetadata],
     inputs: Inputs<'a>,
     span: Span,
@@ -44,6 +45,7 @@ impl Inputs<'_> {
 impl<'a> SetOperationSyntax<'a> {
     fn standard(op: &'a ast::SetOperation) -> Self {
         SetOperationSyntax {
+            op_type: operation_type(&op.metadata[0]),
             metadata: &op.metadata,
             inputs: Inputs::Standard(&op.inputs),
             span: op.span,
@@ -56,6 +58,7 @@ impl<'a> SetOperationSyntax<'a> {
         span: Span,
     ) -> Self {
         SetOperationSyntax {
+            op_type: operation_type(metadata),
             metadata: std::slice::from_ref(metadata),
             inputs: Inputs::Pipe(arguments),
             span,
@@ -63,9 +66,7 @@ impl<'a> SetOperationSyntax<'a> {
     }
 
     fn first(&self) -> &'a ast::SetOperationMetadata {
-        self.metadata
-            .first()
-            .expect("a set operation has at least one operator")
+        &self.metadata[0]
     }
 
     fn branch_span(&self, index: usize) -> Span {
@@ -122,12 +123,6 @@ impl Branch {
     }
 }
 
-struct CombinedBranches {
-    items: Vec<r::SetOperationItem>,
-    column_list: Vec<r::ResolvedColumn>,
-    namelist: SharedNames,
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_set_operation(
         &mut self,
@@ -156,32 +151,24 @@ impl Analyzer<'_> {
         pipe_input: Option<Branch>,
     ) -> Result<(r::Scan, Scope)> {
         validate_operators(syntax, false)?;
-        let op_type = operation_type(syntax.first());
         let hint_list = self.resolve_hint(syntax.first().hint.as_ref())?;
         let mut branches = Vec::with_capacity(syntax.inputs.len() + 1);
         branches.extend(pipe_input);
         for index in 0..syntax.inputs.len() {
-            branches.push(self.resolve_set_operation_input(syntax.inputs, index, op_type)?);
+            branches.push(self.resolve_set_operation_input(syntax, index)?);
         }
-        let combined = self.combine_branches(syntax, branches, op_type)?;
-        let scan = set_operation_scan(
-            syntax,
-            op_type,
-            hint_list,
-            combined.items,
-            combined.column_list,
-        );
-        Ok((scan, self.scope_of(combined.namelist)))
+        let (items, columns, names) = self.combine_branches(syntax, branches)?;
+        let scan = set_operation_scan(syntax, hint_list, items, columns);
+        Ok((scan, self.scope_of(names)))
     }
 
     fn resolve_set_operation_input(
         &mut self,
-        inputs: Inputs<'_>,
+        syntax: &SetOperationSyntax<'_>,
         index: usize,
-        op_type: r::SetOperationType,
     ) -> Result<Branch> {
-        let alias = format!("{}{}", op_type.producer(), index + 1);
-        let (scan, scope) = match inputs {
+        let alias = format!("{}{}", syntax.op_type.producer(), index + 1);
+        let (scan, scope) = match syntax.inputs {
             Inputs::Standard(inputs) => match &inputs[index] {
                 ast::QueryPrimary::Select(select) => {
                     self.resolve_select(select, None, None, &alias, false)
@@ -200,13 +187,17 @@ impl Analyzer<'_> {
         Ok(Branch::new((scan, scope.columns)))
     }
 
-    /// Matches the branches' columns and casts each branch to the types they share.
+    /// Matches the branches' columns and casts each branch to the types they share. Returns the
+    /// branches, and the set operation's columns without and with their names.
     fn combine_branches(
         &mut self,
         syntax: &SetOperationSyntax<'_>,
         mut branches: Vec<Branch>,
-        op_type: r::SetOperationType,
-    ) -> Result<CombinedBranches> {
+    ) -> Result<(
+        Vec<r::SetOperationItem>,
+        Vec<r::ResolvedColumn>,
+        SharedNames,
+    )> {
         for branch in &branches {
             self.recorded_column_access
                 .extend(branch.namelist.iter().map(|nc| nc.column.id));
@@ -215,7 +206,7 @@ impl Analyzer<'_> {
         let names = if by_name {
             by_name::match_branches(syntax, &mut branches)?
         } else {
-            check_same_column_number(syntax, &branches, op_type)?;
+            check_same_column_number(syntax, &branches)?;
             branches[0]
                 .namelist
                 .iter()
@@ -231,19 +222,19 @@ impl Analyzer<'_> {
                     Cow::Owned((index + 1).to_string())
                 }
             }),
-            op_type,
+            syntax.op_type,
             syntax.branch_span(1),
         )?;
         let collations = merge_collations(syntax, &branches, names.len())?;
 
+        let producer = syntax.op_type.producer();
         let value_table = branches[0].namelist.is_value_table();
         let columns = names
             .into_iter()
             .zip(supertypes.into_iter().zip(collations))
             .enumerate();
         let namelist = shared_names(columns.map(|(index, (name, (ty, collation)))| {
-            let column =
-                self.new_column_with_collation(op_type.producer(), name.clone(), ty, collation);
+            let column = self.new_column_with_collation(producer, name.clone(), ty, collation);
             match branches[0].column(index) {
                 None => NamedColumn::implicit_of(column),
                 Some(_) if value_table => NamedColumn::value_table_of(column),
@@ -257,17 +248,13 @@ impl Analyzer<'_> {
         // Every branch is cast before one is padded, which the column ids show.
         let mut cast = Vec::with_capacity(branches.len());
         for (index, branch) in branches.into_iter().enumerate() {
-            cast.push(self.cast_branch(branch, &column_list, (op_type.producer(), index))?);
+            cast.push(self.cast_branch(branch, &column_list, (producer, index))?);
         }
         let items = cast
             .into_iter()
             .map(|branch| self.finish_item(branch, &column_list))
             .collect();
-        Ok(CombinedBranches {
-            items,
-            column_list,
-            namelist,
-        })
+        Ok((items, column_list, namelist))
     }
 
     /// Casts the columns `branch` gives the set operation to the types of `column_list`, keeping
@@ -402,7 +389,6 @@ impl Analyzer<'_> {
 
 fn set_operation_scan(
     syntax: &SetOperationSyntax<'_>,
-    op_type: r::SetOperationType,
     hint_list: Vec<r::ResolvedOption>,
     input_item_list: Vec<r::SetOperationItem>,
     column_list: Vec<r::ResolvedColumn>,
@@ -410,7 +396,7 @@ fn set_operation_scan(
     use r::SetOperationColumnMatchMode as Match;
     r::Scan::SetOperation(r::SetOperationScan {
         hint_list,
-        op_type,
+        op_type: syntax.op_type,
         column_match_mode: match syntax.first().column_match.as_ref().map(|m| m.mode) {
             None => Match::ByPosition,
             Some(ast::ColumnMatchMode::Corresponding | ast::ColumnMatchMode::ByName) => {
@@ -655,16 +641,14 @@ pub(super) fn operation_type(metadata: &ast::SetOperationMetadata) -> r::SetOper
 }
 
 fn mismatched_column_count(
-    at: Span,
-    op_type: r::SetOperationType,
     syntax: &SetOperationSyntax<'_>,
     first: &NameList,
     (index, branch): (usize, &NameList),
 ) -> Error {
     invalid!(
-        at,
+        syntax.branch_span(index),
         "Queries in {} have mismatched column count; {}{}, {}{}",
-        op_type.sql(),
+        syntax.op_type.sql(),
         syntax.branch_label(0),
         format_column_count(first),
         syntax.branch_label(index),
@@ -672,21 +656,11 @@ fn mismatched_column_count(
     )
 }
 
-fn check_same_column_number(
-    syntax: &SetOperationSyntax<'_>,
-    branches: &[Branch],
-    op_type: r::SetOperationType,
-) -> Result<()> {
+fn check_same_column_number(syntax: &SetOperationSyntax<'_>, branches: &[Branch]) -> Result<()> {
     let first = &branches[0].namelist;
     for (index, Branch { namelist, .. }) in branches.iter().enumerate() {
         if namelist.len() != first.len() {
-            return Err(mismatched_column_count(
-                syntax.branch_span(index),
-                op_type,
-                syntax,
-                first,
-                (index, namelist),
-            ));
+            return Err(mismatched_column_count(syntax, first, (index, namelist)));
         }
     }
     Ok(())
