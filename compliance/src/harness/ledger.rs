@@ -84,56 +84,39 @@ pub fn verdicts(path: &Path) -> BTreeMap<String, Verified> {
     out
 }
 
-#[cfg(test)]
-fn fixture(contents: &str) -> tempfile::NamedTempFile {
-    let file = tempfile::NamedTempFile::new().expect("create the fixture");
-    std::fs::write(file.path(), contents).expect("write the fixture");
-    file
-}
-
 #[test]
-fn a_ledger_row_keeps_its_three_columns_and_skips_the_header() {
-    let file = fixture(
+fn a_file_has_rows_of_three_fields_with_unique_keys() {
+    let file = |contents: &str| {
+        let file = tempfile::NamedTempFile::new().expect("create a file");
+        std::fs::write(file.path(), contents).expect("write the file");
+        file
+    };
+    let rows = file(
         "# a header\n\nk1\tACCEPTS\treply one\nk2\tERROR: Syntax error: x [at 1:1]\treply\\ntwo\n\
          k3\tUNCONFIRMED\tbilling\n",
     );
+    let [first, second, third] = &read_rows(rows.path())[..] else {
+        panic!("not three rows");
+    };
+    assert_eq!((&*first.key, &*second.evidence), ("k1", "reply\\ntwo"));
+    let error = Verified::Rejects("ERROR: Syntax error: x [at 1:1]".to_owned());
+    let settled = [("k1", Verified::Accepts), ("k2", error)];
+    let settled = settled.map(|(key, verdict)| (key.to_owned(), verdict));
+    assert_eq!(verdicts(rows.path()), BTreeMap::from(settled));
+    assert_eq!(third.verdict, "UNCONFIRMED");
+    assert!(read_rows(Path::new("no such file")).is_empty());
 
-    let rows = read_rows(file.path());
-    assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0].key, "k1");
-    assert_eq!(rows[1].evidence, "reply\\ntwo");
-
-    let map = verdicts(file.path());
-    assert_eq!(map.get("k1"), Some(&Verified::Accepts));
-    assert_eq!(
-        map.get("k2"),
-        Some(&Verified::Rejects(
-            "ERROR: Syntax error: x [at 1:1]".to_string()
-        )),
-    );
-    assert_eq!(map.get("k3"), None);
-
-    let directory = tempfile::tempdir().expect("create the fixture directory");
-    assert!(read_rows(&directory.path().join("no_such_ledger")).is_empty());
-}
-
-#[test]
-#[should_panic(expected = "duplicate key")]
-fn a_ledger_rejects_a_duplicate_key_instead_of_silently_taking_the_last_verdict() {
-    let file = fixture("k\tACCEPTS\tone\nk\tERROR: nope\ttwo\n");
-    read_rows(file.path());
-}
-
-#[test]
-fn a_ledger_rejects_a_missing_or_extra_field() {
-    for contents in ["k\tACCEPTS\n", "k\tACCEPTS\tevidence\textra\n"] {
-        let file = fixture(contents);
-        let panic = std::panic::catch_unwind(|| read_fields(file.path()))
-            .expect_err("a malformed line must not be read");
-        let message = panic.downcast_ref::<String>().expect("a formatted panic");
-        assert!(
-            message.contains("want exactly three tab-separated fields"),
-            "{message}"
-        );
+    for (contents, message) in [
+        ("k\tACCEPTS\tone\nk\tERROR: nope\ttwo\n", "duplicate key"),
+        ("k\tACCEPTS\n", "want exactly three tab-separated fields"),
+        (
+            "k\tACCEPTS\tevidence\textra\n",
+            "want exactly three tab-separated fields",
+        ),
+    ] {
+        let file = file(contents);
+        let panic = std::panic::catch_unwind(|| read_fields(file.path())).expect_err(contents);
+        let panic = panic.downcast_ref::<String>().expect("a message");
+        assert!(panic.contains(message), "{panic}");
     }
 }

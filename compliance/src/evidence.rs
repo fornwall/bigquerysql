@@ -2,6 +2,8 @@
 //! as `scripts/bq_oracle.py` records it, supports a verdict, and how a run
 //! reports rows that are wrong or no longer needed.
 
+use bigquerysql::encoding::temporal::parse_date;
+
 use crate::corpus::format::{split_bigquery_position, unescape_one_line};
 use crate::harness::ledger;
 use crate::harness::report::some_of;
@@ -67,132 +69,80 @@ pub fn dry_run_problems(row: &ledger::Row, sql: Option<&str>) -> Vec<String> {
     wrong
 }
 
-const PROBE: &str = "@@@@";
-const PROBE_JOIN: &str = "; with `@@@@` appended: ";
 const NOT_PROBED: &str =
     "; not probed: a syntax error at end of input, which `@@@@` cannot leave alone";
-const ACCEPTED_OUTRIGHT: &str = "accepted outright";
-const NO_REPLY: &str = "None";
 
-/// What BigQuery appends after `Unexpected "["`'s position. The parser does not write it,
+/// What BigQuery appends after the position of `Unexpected "["`. The parser does not write it,
 /// and bigquerysql renders it outside `Error::upstream_string()`.
 const BRACKET_HINT: &str = ". If this is a table identifier, escape the name with `, e.g. \
      `table.name` rather than [table.name].";
 
-fn without_bracket_hint(reply: &str) -> &str {
-    reply.strip_suffix(BRACKET_HINT).unwrap_or(reply)
+/// The message of an error reply and its position.
+fn message_and_position(reply: &str) -> (&str, Option<&str>) {
+    split_bigquery_position(reply.strip_suffix(BRACKET_HINT).unwrap_or(reply))
 }
 
-fn upstream_shape(reply: &str) -> String {
-    let reply = without_bracket_hint(reply);
-    match split_bigquery_position(reply) {
-        (head, Some(position)) => format!("ERROR: {head} [at {position}]"),
-        (_, None) => format!("ERROR: {reply}"),
+fn upstream_error(reply: &str) -> String {
+    match message_and_position(reply) {
+        (message, Some(position)) => format!("ERROR: {message} [at {position}]"),
+        (message, None) => format!("ERROR: {message}"),
     }
 }
 
-const END_OF_INPUT: [&str; 3] = ["end of script", "end of statement", "end of input"];
-
-fn rejected_at_end_of_input(sql: Option<&str>, reply: &str) -> Truncated {
-    if !reply.starts_with("Syntax error:") {
-        return Truncated::No;
-    }
-    if !END_OF_INPUT.iter().any(|eoi| {
-        reply.contains(&format!("Unexpected {eoi}")) || reply.contains(&format!("but got {eoi}"))
-    }) {
-        return Truncated::No;
-    }
-    match (sql, reported_position(reply)) {
-        (Some(sql), Some(reported)) if reported == end_position(sql) => Truncated::Yes,
-        _ => Truncated::Unconfirmed,
-    }
+/// The position after the last character of `sql` that is no whitespace.
+fn end_position(sql: &str) -> String {
+    let sql = sql.trim_end();
+    let end = bigquerysql::Position::in_source(sql, sql.len());
+    format!("{}:{}", end.line, end.column)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Truncated {
-    Yes,
-    No,
-    Unconfirmed,
-}
-
-fn end_position(sql: &str) -> (u32, u32) {
-    let text = sql.trim_end();
-    let position = bigquerysql::Position::in_source(text, text.len());
-    (position.line, position.column)
-}
-
-fn reported_position(reply: &str) -> Option<(u32, u32)> {
-    let (line, column) = split_bigquery_position(without_bracket_hint(reply))
-        .1?
-        .split_once(':')?;
-    Some((line.parse().ok()?, column.parse().ok()?))
-}
-
-fn without_request_context(evidence: &str) -> Result<&str, String> {
+/// The reply in `evidence`, without the project and the date of the request.
+fn without_request_context(evidence: &str) -> Option<&str> {
     let Some(context) = evidence.strip_prefix("[project=") else {
-        return Ok(evidence);
+        return Some(evidence);
     };
-    let invalid = || "invalid syntax-evidence request context".to_string();
-    let (context, reply) = context.split_once("] ").ok_or_else(invalid)?;
-    let (project, date) = context
-        .split_once("; dry_run=true; observed=")
-        .ok_or_else(invalid)?;
-    if project.is_empty()
-        || !project
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        || (date != "undated"
-            && (date.len() != 10
-                || !date.bytes().enumerate().all(|(at, b)| {
-                    if matches!(at, 4 | 7) {
-                        b == b'-'
-                    } else {
-                        b.is_ascii_digit()
-                    }
-                })))
-    {
-        return Err(invalid());
-    }
-    Ok(reply)
+    let (context, reply) = context.split_once("] ")?;
+    let (project, date) = context.split_once("; dry_run=true; observed=")?;
+    let is_project = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+    let is_date = date == "undated" || date.len() == 10 && parse_date(date).is_some();
+    (!project.is_empty() && project.bytes().all(is_project) && is_date).then_some(reply)
 }
 
-/// The verdict a dry-run reply supports, in the evidence file's spelling: `ACCEPTS`,
-/// `UNCONFIRMED` or the syntax error. `sql` is the input that was asked about, if known.
+/// The verdict that a dry-run reply supports: `ACCEPTS`, `UNCONFIRMED` or the syntax error. `sql`
+/// is the input that was asked about, if known.
+///
+/// The evidence has the reply for `sql` and the one for `sql` with `@@@@` after it, which is no
+/// valid token: an error about that shows that the parser accepts `sql`.
 fn verdict_supported_by(evidence: &str, sql: Option<&str>) -> Result<String, String> {
     let evidence = unescape_one_line(evidence);
-    let evidence = without_request_context(&evidence)?;
-    if let Some(raw) = evidence.strip_suffix(NOT_PROBED) {
-        return match rejected_at_end_of_input(sql, raw) {
-            Truncated::Yes => Ok(upstream_shape(raw)),
-            Truncated::Unconfirmed => Ok("UNCONFIRMED".to_string()),
-            Truncated::No => Err(
-                "the evidence says the probe was declined for a syntax error at end of input, \
-                 but the reply it records is not one"
-                    .to_string(),
-            ),
-        };
-    }
-    let Some(split) = evidence.find(PROBE_JOIN) else {
-        return Err(
-            "the evidence is in neither shape `verify_with_bigquery.py` writes — it records \
-             neither a `@@@@` probe nor a declined one, so no verdict follows from it"
-                .to_string(),
-        );
+    let evidence = without_request_context(&evidence).ok_or("invalid request context")?;
+    let (reply, probed) = match evidence.strip_suffix(NOT_PROBED) {
+        Some(reply) => (reply, None),
+        None => evidence
+            .split_once("; with `@@@@` appended: ")
+            .map(|(reply, probed)| (reply, Some(probed)))
+            .ok_or("not in the format of `verify_with_bigquery.py`")?,
     };
-    let raw = &evidence[..split];
-    let probed = &evidence[split + PROBE_JOIN.len()..];
-    match rejected_at_end_of_input(sql, raw) {
-        Truncated::Yes => return Ok(upstream_shape(raw)),
-        Truncated::Unconfirmed => return Ok("UNCONFIRMED".to_string()),
-        Truncated::No => {}
-    }
-    if probed != NO_REPLY && probed.starts_with("Syntax error:") && probed.contains(&PROBE[..2]) {
-        return Ok("ACCEPTS".to_string());
-    }
-    if raw != ACCEPTED_OUTRIGHT && probed == raw && reported_position(raw).is_some() {
-        return Ok(upstream_shape(raw));
-    }
-    Ok("UNCONFIRMED".to_string())
+    let is_syntax_error = |reply: &str| reply.starts_with("Syntax error:");
+    let is_at_end = ["end of script", "end of statement", "end of input"]
+        .iter()
+        .flat_map(|end| [format!("Unexpected {end}"), format!("but got {end}")])
+        .any(|error| is_syntax_error(reply) && reply.contains(&error));
+    let position = message_and_position(reply).1;
+    let is_reliable = if is_at_end {
+        sql.map(end_position).as_deref() == position && position.is_some()
+    } else {
+        let probed = probed.ok_or("not probed, but the error is not at the end of the input")?;
+        if is_syntax_error(probed) && probed.contains("@@") {
+            return Ok("ACCEPTS".to_owned());
+        }
+        probed == reply && position.is_some()
+    };
+    Ok(if is_reliable {
+        upstream_error(reply)
+    } else {
+        "UNCONFIRMED".to_owned()
+    })
 }
 
 /// Replies about the account, billing, quota or availability, which say nothing about the SQL.
@@ -209,121 +159,115 @@ const NON_LANGUAGE_REPLIES: &[&str] = &[
 ];
 
 #[test]
-fn a_verdict_is_re_derivable_from_its_evidence() {
+fn evidence_supports_one_verdict() {
     let billing = "Billing has not been enabled for this project. Enable billing at \
         https://console.cloud.google.com/billing. DML queries are not allowed in the free tier. \
         Set up a billing account to remove this restriction.; with `@@@@` appended: \
         Syntax error: Expected end of input but got \"@@\" at [1:28]";
-    assert_eq!(
-        verdict_supported_by(billing, Some("delete db-1-2.T where true")).unwrap(),
-        "ACCEPTS",
-    );
-
     let transient = "An internal error occurred and the request could not be completed. \
         This is usually caused by a transient issue. Error: 80038528; with `@@@@` appended: \
         Syntax error: Unexpected \"@@\" at [3:26]";
-    assert_eq!(
-        verdict_supported_by(transient, Some("select 1")).unwrap(),
-        "ACCEPTS",
-    );
+    let using = "Syntax error: Expected end of input but got keyword USING at [1:20]; with `@@@@` \
+        appended: Syntax error: Expected end of input but got keyword USING at [1:20]";
+    let using_error = "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]";
+    let from = |context: &str| format!("[project={context}] {using}");
+    let delete = "DELETE SimpleTypes USING KeyValue WHERE true";
 
-    let unmoved = "Syntax error: Expected end of input but got \"(\" at [1:30]; \
-        with `@@@@` appended: Syntax error: Expected end of input but got \"(\" at [1:30]";
-    assert_eq!(
-        verdict_supported_by(unmoved, Some("select 1 from t align (x) with y")).unwrap(),
-        "ERROR: Syntax error: Expected end of input but got \"(\" [at 1:30]",
-    );
+    let qualify = "select f1, f2 from T QUALIFY";
+    let longer = "select f1, f2 from T QUALIFY and more";
+    let end_error = "ERROR: Syntax error: Unexpected end of script [at 1:29]";
+    let not_probed = "Syntax error: Unexpected end of script at [1:29]; not probed: a syntax \
+        error at end of input, which `@@@@` cannot leave alone";
+    let probed = "Syntax error: Unexpected end of script at [1:29]; with `@@@@` appended: \
+        Syntax error: Unexpected \"@@\" at [1:32]";
 
-    let positionless = "FOR UPDATE is not supported; with `@@@@` appended: \
-        FOR UPDATE is not supported";
-    assert_eq!(
-        verdict_supported_by(positionless, Some("select 1 for update")).unwrap(),
-        "UNCONFIRMED",
-    );
-
-    let clean =
-        "accepted outright; with `@@@@` appended: Syntax error: Unexpected \"@@\" at [1:10]";
-    assert_eq!(
-        verdict_supported_by(clean, Some("select 1")).unwrap(),
-        "ACCEPTS",
-    );
-
-    assert!(verdict_supported_by("looks fine to me", None).is_err());
-}
-
-#[test]
-fn a_truncated_rejection_can_never_re_derive_to_accepts() {
-    let sql = "select f1, f2 from T QUALIFY";
-    let raw = "Syntax error: Unexpected end of script at [1:29]";
-
-    let declined = format!(
-        "{raw}; not probed: a syntax error at end of input, which `@@@@` cannot leave alone"
-    );
-    assert_eq!(
-        verdict_supported_by(&declined, Some(sql)).unwrap(),
-        "ERROR: Syntax error: Unexpected end of script [at 1:29]",
-    );
-
-    let probed = format!("{raw}; with `@@@@` appended: Syntax error: Unexpected \"@@\" at [1:32]");
-    assert_eq!(
-        verdict_supported_by(&probed, Some(sql)).unwrap(),
-        "ERROR: Syntax error: Unexpected end of script [at 1:29]",
-    );
-
-    for sql in [Some("select f1, f2 from T QUALIFY and more"), None] {
-        for evidence in [&declined, &probed] {
-            let supported = verdict_supported_by(evidence, sql).unwrap();
-            assert_eq!(supported, "UNCONFIRMED", "{evidence}");
-        }
+    for (evidence, sql, verdict) in [
+        (billing, "delete db-1-2.T where true", "ACCEPTS"),
+        (transient, "select 1", "ACCEPTS"),
+        (
+            "accepted outright; with `@@@@` appended: Syntax error: Unexpected \"@@\" at [1:10]",
+            "select 1",
+            "ACCEPTS",
+        ),
+        (
+            "Syntax error: Unexpected \")\" at [1:8]; with `@@@@` appended: \
+             Syntax error: Unexpected \"@@\" at [1:20]",
+            "select ) from t",
+            "ACCEPTS",
+        ),
+        (
+            "Syntax error: Unexpected \")\" at [1:8]; with `@@@@` appended: \
+             Syntax error: Unexpected \"foo\" at [1:20]",
+            "select ) from t",
+            "UNCONFIRMED",
+        ),
+        (
+            "Syntax error: Expected end of input but got \"(\" at [1:30]; with `@@@@` appended: \
+             Syntax error: Expected end of input but got \"(\" at [1:30]",
+            "select 1 from t align (x) with y",
+            "ERROR: Syntax error: Expected end of input but got \"(\" [at 1:30]",
+        ),
+        (
+            "FOR UPDATE is not supported; with `@@@@` appended: FOR UPDATE is not supported",
+            "select 1 for update",
+            "UNCONFIRMED",
+        ),
+        (not_probed, qualify, end_error),
+        (probed, qualify, end_error),
+        (not_probed, longer, "UNCONFIRMED"),
+        (probed, longer, "UNCONFIRMED"),
+        (
+            &from("smallquery-billing; dry_run=true; observed=2026-09-15"),
+            delete,
+            using_error,
+        ),
+        // A reply that the cache has without a date.
+        (
+            &from("smallquery-billing; dry_run=true; observed=undated"),
+            delete,
+            using_error,
+        ),
+    ] {
+        let supported = verdict_supported_by(evidence, Some(sql));
+        assert_eq!(supported.as_deref(), Ok(verdict), "{evidence}");
     }
-
-    let inside = "Syntax error: Unexpected \")\" at [1:8]; with `@@@@` appended: \
-        Syntax error: Unexpected \"@@\" at [1:20]";
-    assert_eq!(
-        verdict_supported_by(inside, Some("select ) from t")).unwrap(),
-        "ACCEPTS",
-    );
-    let moved = "Syntax error: Unexpected \")\" at [1:8]; with `@@@@` appended: \
-        Syntax error: Unexpected \"foo\" at [1:20]";
-    assert_eq!(
-        verdict_supported_by(moved, Some("select ) from t")).unwrap(),
-        "UNCONFIRMED",
-    );
+    for evidence in [not_probed, probed] {
+        let supported = verdict_supported_by(evidence, None);
+        assert_eq!(supported.as_deref(), Ok("UNCONFIRMED"), "{evidence}");
+    }
+    for evidence in [
+        "looks fine to me",
+        &from("smallquery-billing; dry_run=false; observed=2026-09-15"),
+        &from("smallquery-billing; dry_run=true; observed=yesterday"),
+    ] {
+        assert!(verdict_supported_by(evidence, Some(delete)).is_err());
+    }
 }
 
 #[test]
-fn the_end_position_is_one_past_the_last_non_whitespace_character() {
-    assert_eq!(end_position("select 1 from t\n"), (1, 16));
-    assert_eq!(end_position("select 1\nfrom t  \n\n"), (2, 7));
-    assert_eq!(end_position("select f1, f2 from T QUALIFY"), (1, 29));
-    assert_eq!(end_position("\tx"), (1, 10));
-    assert_eq!(reported_position("Syntax error: x at [3:7]"), Some((3, 7)));
-    assert_eq!(reported_position("FOR UPDATE is not supported"), None);
-    let bracketed = format!("Syntax error: Unexpected \"[\" at [3:19]{BRACKET_HINT}");
-    assert_eq!(reported_position(&bracketed), Some((3, 19)));
-    assert_eq!(
-        upstream_shape(&bracketed),
-        "ERROR: Syntax error: Unexpected \"[\" [at 3:19]"
-    );
-}
-
-#[test]
-fn request_provenance_preserves_the_probe_verdict_and_rejects_a_non_dry_request() {
-    let measured = "Syntax error: Expected end of input but got keyword USING at [1:20]";
-    let evidence = format!(
-        "[project=smallquery-billing; dry_run=true; observed=2026-09-15] \
-         {measured}; with `@@@@` appended: {measured}"
-    );
-    let sql = Some("DELETE SimpleTypes USING KeyValue WHERE true");
-    assert_eq!(
-        verdict_supported_by(&evidence, sql).unwrap(),
-        "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]",
-    );
-    // Cached replies predating fetch timestamps retain evidence without inventing a date.
-    assert_eq!(
-        verdict_supported_by(&evidence.replace("2026-09-15", "undated"), sql).unwrap(),
-        "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]",
-    );
-    assert!(verdict_supported_by(&evidence.replace("dry_run=true", "dry_run=false"), sql).is_err());
-    assert!(verdict_supported_by(&evidence.replace("2026-09-15", "yesterday"), sql).is_err());
+fn the_end_position_is_after_the_last_character_that_is_no_whitespace() {
+    for (sql, end) in [
+        ("select 1 from t\n", "1:16"),
+        ("select 1\nfrom t  \n\n", "2:7"),
+        ("select f1, f2 from T QUALIFY", "1:29"),
+        ("\tx", "1:10"),
+    ] {
+        assert_eq!(end_position(sql), end);
+    }
+    for (reply, error) in [
+        (
+            "Syntax error: x at [3:7]",
+            "ERROR: Syntax error: x [at 3:7]",
+        ),
+        (
+            "FOR UPDATE is not supported",
+            "ERROR: FOR UPDATE is not supported",
+        ),
+        (
+            &format!("Syntax error: Unexpected \"[\" at [3:19]{BRACKET_HINT}"),
+            "ERROR: Syntax error: Unexpected \"[\" [at 3:19]",
+        ),
+    ] {
+        assert_eq!(upstream_error(reply), error);
+    }
 }

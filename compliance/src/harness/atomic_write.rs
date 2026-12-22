@@ -2,124 +2,60 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
+/// Replaces a file as a whole or not at all, and keeps its permissions.
 pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    write_before_rename(path.as_ref(), contents.as_ref(), || Ok(()))
-}
-
-fn write_before_rename(
-    path: &Path,
-    contents: &[u8],
-    before_rename: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
-    let permissions = match fs::metadata(path) {
-        Ok(metadata) => Some(metadata.permissions()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
-    };
-    if path.file_name().is_none() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} has no file name", path.display()),
-        ));
-    }
+    let path = path.as_ref();
     let mut builder = tempfile::Builder::new();
     builder.prefix(".bigquerysql-compliance-");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        // Without the bits of the umask, as for any other new file.
         builder.permissions(fs::Permissions::from_mode(0o666));
     }
     let mut temporary = builder.tempfile_in(path.parent().unwrap_or_else(|| Path::new("")))?;
-    temporary.write_all(contents)?;
-    let temporary = temporary.into_temp_path();
-    if let Some(permissions) = permissions {
-        fs::set_permissions(&temporary, permissions)?;
+    temporary.write_all(contents.as_ref())?;
+    match fs::metadata(path) {
+        Ok(metadata) => fs::set_permissions(temporary.path(), metadata.permissions())?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
-    before_rename()?;
-    temporary.persist(path).map_err(|error| error.error)
+    temporary.persist(path)?;
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::ffi::OsString;
+#[cfg(unix)]
+#[test]
+fn a_file_is_replaced_with_its_permissions_or_left_alone() {
+    use std::os::unix::fs::PermissionsExt;
 
-    fn entries(directory: &Path) -> Vec<OsString> {
-        fs::read_dir(directory)
-            .expect("read test directory")
-            .map(|entry| entry.expect("read directory entry").file_name())
-            .collect()
-    }
+    let directory = tempfile::tempdir().expect("create a directory");
+    let path = |name: &str| directory.path().join(name);
+    let mode = |name: &str| {
+        let metadata = fs::metadata(path(name)).expect("read the mode");
+        metadata.permissions().mode() & 0o777
+    };
+    fs::write(path("old"), "old\n").expect("create a file");
+    fs::set_permissions(path("old"), fs::Permissions::from_mode(0o640)).expect("set the mode");
+    write(path("old"), "header\nz\na\n").expect("replace the file");
+    assert_eq!(
+        fs::read(path("old")).expect("read the file"),
+        b"header\nz\na\n"
+    );
+    assert_eq!(mode("old"), 0o640);
 
-    #[cfg(unix)]
-    fn set_mode(path: &Path, mode: u32) {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("set target mode");
-    }
+    fs::write(path("ordinary"), "").expect("create a file");
+    write(path("new"), "new").expect("create the file");
+    assert_eq!(fs::read(path("new")).expect("read the file"), b"new");
+    assert_eq!(mode("new"), mode("ordinary"));
 
-    #[cfg(not(unix))]
-    fn set_mode(_path: &Path, _mode: u32) {}
-
-    #[cfg(unix)]
-    fn mode(path: &Path) -> u32 {
-        use std::os::unix::fs::PermissionsExt;
-        fs::metadata(path)
-            .expect("read target mode")
-            .permissions()
-            .mode()
-            & 0o777
-    }
-
-    #[cfg(not(unix))]
-    fn mode(_path: &Path) -> u32 {
-        0o640
-    }
-
-    #[test]
-    fn success_replaces_exact_bytes_and_preserves_the_mode() {
-        let directory = tempfile::tempdir().expect("create test directory");
-        let target = directory.path().join("ledger.txt");
-        fs::write(&target, b"old\n").expect("seed target");
-        set_mode(&target, 0o640);
-
-        write(&target, b"header\nz\na\n").expect("replace target");
-
-        assert_eq!(fs::read(&target).expect("read target"), b"header\nz\na\n");
-        assert_eq!(mode(&target), 0o640);
-        assert_eq!(entries(directory.path()), [OsString::from("ledger.txt")]);
-    }
-
-    #[test]
-    fn a_new_target_uses_the_same_permissions_as_an_ordinary_file() {
-        let directory = tempfile::tempdir().expect("create test directory");
-        let baseline = directory.path().join("ordinary.txt");
-        fs::write(&baseline, b"baseline").expect("create ordinary file");
-        let target = directory.path().join("ledger.txt");
-
-        write(&target, b"new ledger").expect("create target");
-
-        assert_eq!(fs::read(&target).expect("read target"), b"new ledger");
-        assert_eq!(mode(&target), mode(&baseline));
-    }
-
-    #[test]
-    fn failure_before_rename_preserves_the_target_and_removes_the_temporary() {
-        let directory = tempfile::tempdir().expect("create test directory");
-        let target = directory.path().join("ledger.txt");
-        fs::write(&target, b"settled evidence\n").expect("seed target");
-        set_mode(&target, 0o640);
-
-        let error = write_before_rename(&target, b"replacement\n", || {
-            Err(io::Error::other("injected before rename"))
-        })
-        .expect_err("injected failure must escape");
-
-        assert_eq!(error.to_string(), "injected before rename");
-        assert_eq!(
-            fs::read(&target).expect("read target"),
-            b"settled evidence\n"
-        );
-        assert_eq!(mode(&target), 0o640);
-        assert_eq!(entries(directory.path()), [OsString::from("ledger.txt")]);
-    }
+    // The last step fails for a directory.
+    fs::create_dir(path("directory")).expect("create a directory");
+    write(path("directory"), "contents").expect_err("a directory is no file");
+    let entries = fs::read_dir(directory.path()).expect("read the directory");
+    let mut names: Vec<_> = entries
+        .map(|entry| entry.expect("read an entry").file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["directory", "new", "old", "ordinary"]);
 }
