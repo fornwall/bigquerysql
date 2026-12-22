@@ -477,7 +477,7 @@ CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2) C
   Differential Privacy Epsilon option must be a FLOAT64 literal.
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
 
-# An error about the unit column is positioned at the innermost query that is only a SELECT
+# An error about the unit column is positioned at the innermost query that ends in a select list
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i)
   A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
 SELECT 1 AS a UNION ALL SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i)
@@ -495,8 +495,25 @@ SELECT 1 FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) CO
 WITH w AS (SELECT 1 AS x) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i)
   A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column
 WITH w AS (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i)) SELECT a FROM w
-  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:12]
-  BigQuery: A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:11]
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:11]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) |> SELECT a
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) |> WHERE a > 0 |> SET a = a + 1 |> AS z
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) |> SELECT a |> LIMIT 1
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) |> SELECT DISTINCT a
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column
+SELECT 1 FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) |> RENAME a AS b)
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:16]
+SELECT 1 FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) |> WHERE a > 0)
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT DISTINCT a FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) LIMIT 1)
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column
+SELECT 1 FROM (SELECT DISTINCT a FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM (SELECT 1 AS i) LIMIT 1))
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT 1 AS i |> WITH w AS (SELECT 1 AS x) |> EXTEND (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1) COUNT(*) AS a FROM w LIMIT 1) AS a
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1, privacy_unit_column=i, group_selection_epsilon=0.5) COUNT(*) AS a FROM (SELECT 1 AS i) LIMIT 1
   Option group_selection_epsilon is not supported
 SELECT 1 AS a UNION ALL (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1, privacy_unit_column=i, group_selection_epsilon=0.5) COUNT(*) AS a FROM (SELECT 1 AS i))

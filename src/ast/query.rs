@@ -1,7 +1,8 @@
 use super::node::node;
 use super::{
     Alias, Collate, Expr, FromClause, GqlGraphPatternQuery, GqlLinearOpsQuery, GqlQuery, Hint,
-    Identifier, IdentifierOrUnpackList, OptionsList, PipeOperator, Select, TableClause,
+    Identifier, IdentifierOrUnpackList, OptionsList, PipeOperator, PipeOperatorKind, Select,
+    TableClause,
 };
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
@@ -31,18 +32,27 @@ impl Query {
         }
     }
 
-    /// The query's SELECT if it has no other clause, operator or operand.
-    pub(crate) fn as_select(&self) -> Option<&Select> {
-        match self {
-            Query {
-                with_clause: None,
-                body: QueryBody::Primary(QueryPrimary::Select(select)),
-                order_by: None,
-                limit_offset: None,
-                pipe_operators,
-                ..
-            } if pipe_operators.is_empty() => Some(select),
-            _ => None,
+    /// Whether the query ends in computing a select list: that of its last pipe operator other
+    /// than AS, or else of its SELECT.
+    pub(crate) fn ends_in_projection(&self) -> bool {
+        use PipeOperatorKind as Kind;
+        let mut operators = self.pipe_operators.iter().rev().map(|pipe| &pipe.kind);
+        if self.with_clause.is_some() || operators.clone().any(|kind| matches!(kind, Kind::With(_)))
+        {
+            return false;
+        }
+        match operators.find(|kind| !matches!(kind, Kind::As(_))) {
+            Some(Kind::Select(select)) => !select.distinct,
+            Some(kind) => matches!(
+                kind,
+                Kind::Extend(_) | Kind::Set(_) | Kind::Rename(_) | Kind::Drop(_)
+            ),
+            None => match &self.body {
+                QueryBody::Primary(QueryPrimary::Select(select)) => {
+                    !select.distinct && self.order_by.is_none() && self.limit_offset.is_none()
+                }
+                _ => false,
+            },
         }
     }
 }

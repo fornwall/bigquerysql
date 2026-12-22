@@ -46,11 +46,11 @@ pub(crate) fn aggregation_threshold_error(
 
 pub(crate) fn missing_privacy_unit_column(
     options: &[r::ResolvedOption],
-    select_query: Option<Span>,
+    projecting_query: Option<Span>,
 ) -> Option<Error> {
     (!has_option(options, "privacy_unit_column")).then(|| {
         Error::product_restriction(
-            select_query,
+            projecting_query,
             "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy \
              unit column",
         )
@@ -139,7 +139,7 @@ pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option
 pub(crate) fn option_value_not_enabled(
     list: &ast::OptionsList,
     resolved: &[r::ResolvedOption],
-    select_query: Option<Span>,
+    projecting_query: Option<Span>,
 ) -> Option<Error> {
     let named = |name: &str| {
         list.iter()
@@ -175,7 +175,7 @@ pub(crate) fn option_value_not_enabled(
     }
     named("group_selection_epsilon").map(|(entry, _)| {
         Error::product_restriction(
-            select_query,
+            projecting_query,
             format!("Option {} is not supported", entry.name.name),
         )
     })

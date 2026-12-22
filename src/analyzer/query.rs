@@ -74,8 +74,8 @@ impl Analyzer<'_> {
         self.enclosed(
             |enclosing| {
                 enclosing.expression_subquery = role == QueryRole::ExpressionSubquery;
-                if let Some(select) = query.as_select() {
-                    enclosing.select_query = Some(select.span);
+                if query.ends_in_projection() {
+                    enclosing.projecting_query = Some(query.span);
                 }
             },
             |analyzer| {

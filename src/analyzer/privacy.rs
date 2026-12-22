@@ -187,7 +187,7 @@ impl Analyzer<'_> {
             options.value_error = privacy_option::option_value_not_enabled(
                 entries,
                 &options.resolved,
-                self.enclosing.select_query,
+                self.enclosing.projecting_query,
             );
         }
         Ok(options)
@@ -219,7 +219,7 @@ impl Analyzer<'_> {
                 options.value_error.take().or_else(|| {
                     privacy_option::missing_privacy_unit_column(
                         resolved,
-                        self.enclosing.select_query,
+                        self.enclosing.projecting_query,
                     )
                 }),
             ),
