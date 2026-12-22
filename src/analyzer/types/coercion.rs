@@ -22,7 +22,7 @@ pub(crate) fn coercion_cost(a: &Type, b: &Type) -> u32 {
 
 pub(super) fn kind_cost(ty: &Type) -> i32 {
     match ty {
-        Type::DatePart | Type::NormalizeMode | Type::Enum(_) => 1,
+        Type::DatePart | Type::Enum(_) => 1,
         Type::Time => 2,
         Type::Datetime => 3,
         Type::Timestamp => 8,

@@ -8,8 +8,10 @@ use crate::resolved as r;
 use crate::types::{EnumType, Type};
 
 pub(super) fn declared() -> Vec<Argument> {
-    static MODE: EnumType =
-        EnumType::new("RANGE_SESSIONIZE_MODE", &[("OVERLAPS", 1), ("MEETS", 2)]);
+    static MODE: EnumType = EnumType {
+        name: "RANGE_SESSIONIZE_MODE",
+        values: &[("OVERLAPS", 1), ("MEETS", 2)],
+    };
     vec![
         Argument::new(Kind::AnyRelation),
         Argument::positional(Type::String),

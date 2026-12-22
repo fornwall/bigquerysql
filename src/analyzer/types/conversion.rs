@@ -225,7 +225,7 @@ fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, mut error: Er
     // Every value is in upper case.
     if let Some(suggestion) = crate::analyzer::expr::suggestion::closest_name(
         &name.to_upper(),
-        enum_type.values().iter().map(|(value, _)| *value),
+        enum_type.values.iter().map(|(value, _)| *value),
     ) {
         let _ = write!(error.message_mut(), "; Did you mean '{suggestion}'?");
         if suggestion.eq_ignore_case(name) {

@@ -230,7 +230,7 @@ impl Analyzer<'_> {
                     identifier.span,
                     "Invalid enum value {} for type {}",
                     identifier.name,
-                    enum_type.name()
+                    enum_type.name
                 );
             };
             return Ok(r::Expr::literal(r::Value::Enum(number), ty.clone()));

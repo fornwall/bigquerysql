@@ -389,9 +389,7 @@ pub enum Type {
     Date,
     /// The date part argument of functions like `DATE_TRUNC`, such as `YEAR`.
     DatePart,
-    /// The mode argument of `NORMALIZE`, such as `NFC`.
-    NormalizeMode,
-    /// The type of an argument such as the rounding mode of `ROUND`.
+    /// The type of an argument such as the rounding mode of `ROUND` or the mode of `NORMALIZE`.
     Enum(&'static EnumType),
     /// `ARRAY<T>`.
     Array(Arc<Type>),
@@ -441,25 +439,13 @@ impl Hash for Type {
 /// such as `ROUNDING_MODE`.
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub struct EnumType {
-    name: &'static str,
-    values: &'static [(&'static str, i32)],
+    /// The type's name in BigQuery's messages.
+    pub name: &'static str,
+    /// The names of the values, each with its number.
+    pub values: &'static [(&'static str, i32)],
 }
 
 impl EnumType {
-    pub(crate) const fn new(name: &'static str, values: &'static [(&'static str, i32)]) -> Self {
-        EnumType { name, values }
-    }
-
-    /// The type's name in BigQuery's messages.
-    pub fn name(&self) -> &'static str {
-        self.name
-    }
-
-    /// The names of the values, each with its number.
-    pub fn values(&self) -> &'static [(&'static str, i32)] {
-        self.values
-    }
-
     /// The number of the value named exactly `name`.
     pub fn find_number(&self, name: &str) -> Option<i32> {
         let mut values = self.values.iter();
@@ -559,37 +545,6 @@ date_timestamp_parts! {
     }
 }
 
-/// The Unicode normalization form `NORMALIZE` and `NORMALIZE_AND_CASEFOLD` apply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NormalizeMode {
-    /// Canonical composition.
-    Nfc = 0,
-    /// Compatibility composition.
-    Nfkc = 1,
-    /// Canonical decomposition.
-    Nfd = 2,
-    /// Compatibility decomposition.
-    Nfkd = 3,
-}
-
-impl NormalizeMode {
-    /// The SQL keyword, such as `NFC`.
-    pub fn to_sql(self) -> &'static str {
-        match self {
-            Self::Nfc => "NFC",
-            Self::Nfkc => "NFKC",
-            Self::Nfd => "NFD",
-            Self::Nfkd => "NFKD",
-        }
-    }
-
-    pub(crate) fn parse(name: &str) -> Option<NormalizeMode> {
-        [Self::Nfc, Self::Nfkc, Self::Nfd, Self::Nfkd]
-            .into_iter()
-            .find(|mode| mode.to_sql().eq_ignore_case(name))
-    }
-}
-
 impl DateTimestampPart {
     pub(crate) fn to_sql(self) -> &'static str {
         match self {
@@ -655,7 +610,7 @@ impl Type {
             Type::String => (8, "STRING"),
             Type::Bytes => (9, "BYTES"),
             Type::Date => (10, "DATE"),
-            Type::DatePart | Type::NormalizeMode | Type::Enum(_) => (15, "ENUM"),
+            Type::DatePart | Type::Enum(_) => (15, "ENUM"),
             Type::Array(_) => (16, "ARRAY"),
             Type::Struct(_) => (17, "STRUCT"),
             Type::Timestamp => (19, "TIMESTAMP"),
@@ -693,7 +648,6 @@ impl Type {
         !matches!(
             self,
             Type::DatePart
-                | Type::NormalizeMode
                 | Type::Enum(_)
                 | Type::Array(_)
                 | Type::Struct(_)
@@ -784,10 +738,13 @@ impl Type {
             Type::DatePart => {
                 return enum_name("DATE_TIME_PART", "googlesql.functions.DateTimestampPart");
             }
-            Type::NormalizeMode => {
-                return enum_name("NORMALIZE_MODE", "googlesql.functions.NormalizeMode");
+            Type::Enum(enum_type) => {
+                let descriptor_name = match enum_type.name {
+                    "NORMALIZE_MODE" => "googlesql.functions.NormalizeMode",
+                    name => name,
+                };
+                return enum_name(enum_type.name, descriptor_name);
             }
-            Type::Enum(enum_type) => return enum_name(enum_type.name, enum_type.name),
             scalar => {
                 return Cow::Borrowed(match style {
                     NameStyle::Sql | NameStyle::Message => scalar.external_name(),

@@ -21,7 +21,6 @@ fn comparison(ty: &Type) -> Comparison {
         | Type::Bytes
         | Type::Date
         | Type::DatePart
-        | Type::NormalizeMode
         | Type::Enum(_)
         | Type::Timestamp
         | Type::Time

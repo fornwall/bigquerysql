@@ -206,9 +206,9 @@ pub(super) fn supertypes(ty: &Type) -> &'static [Type] {
         Numeric => &[BigNumeric, Float64],
         BigNumeric => &[Float64],
         Date => &[Datetime],
-        Bool | Float64 | String | Bytes | DatePart | NormalizeMode | Enum(_) | Array(_)
-        | Struct(_) | Timestamp | Time | Datetime | Geography | Json | Interval | Range(_)
-        | GraphElement(_) | GraphPath(_) | Measure(_) => &[],
+        Bool | Float64 | String | Bytes | DatePart | Enum(_) | Array(_) | Struct(_) | Timestamp
+        | Time | Datetime | Geography | Json | Interval | Range(_) | GraphElement(_)
+        | GraphPath(_) | Measure(_) => &[],
     }
 }
 

@@ -37,8 +37,7 @@ pub(super) fn resolve(
         | Type::GraphElement(_)
         | Type::GraphPath(_)
         | Type::Measure(_)
-        | Type::DatePart
-        | Type::NormalizeMode => format!("Type {name} does not support type parameters"),
+        | Type::DatePart => format!("Type {name} does not support type parameters"),
         _ => format!("{name} does not support type parameters"),
     };
     Err(invalid!(at, "{message}"))

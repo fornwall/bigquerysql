@@ -2,7 +2,7 @@ use std::sync::{Arc, LazyLock};
 
 use crate::analyzer::types::{
     BITWISE_AGG_MODE, DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY,
-    ROUNDING_MODE,
+    NORMALIZE_MODE, ROUNDING_MODE,
 };
 use crate::types::{GraphElementKind, StructField, Type};
 
@@ -49,7 +49,7 @@ macro_rules! builtin_argument_types {
 builtin_argument_types! {
     scalars {
         Bool Int64 Float64 Numeric BigNumeric String Bytes Json Interval Geography
-        Date Timestamp Time Datetime DatePart NormalizeMode
+        Date Timestamp Time Datetime DatePart
     }
     composites {
         RangeDate = range(Type::Date);
@@ -114,6 +114,7 @@ builtin_argument_types! {
             ("status", Type::String),
             ("details", Type::Json),
         ]);
+        NormalizeMode = Type::Enum(&NORMALIZE_MODE);
         RoundingMode = Type::Enum(&ROUNDING_MODE);
         BitwiseAggMode = Type::Enum(&BITWISE_AGG_MODE);
         DifferentialPrivacyCountDistinctContributionBoundingStrategy =

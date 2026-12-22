@@ -77,7 +77,8 @@ experimental: any release may change its API.
   variants `MaxStringLength` and `MaxNumericDigits`. `StoredColumn::type_params` of
   `column_schema` is a `types::TypeParameterTree`.
 - `types::EnumType` is one of BigQuery's few builtin enums. `Type::Enum` holds a
-  `&'static EnumType`, and `values()` lists names with their numbers.
+  `&'static EnumType`, and its field `values` lists names with their numbers. The mode
+  of `NORMALIZE` is one of them in place of `types::NormalizeMode`.
 - `encoding::interval::Interval` is always within BigQuery's limits. Build one with
   `Interval::new`, read it with `months()`, `days()` and `nanos()`, and print it
   with `Display`; the functions `render` and `validate` and the `MAX_*` limits are

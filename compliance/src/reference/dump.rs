@@ -1694,7 +1694,6 @@ pub fn value_string(value: &r::Value, ty: &Type) -> String {
         r::Value::Range(range) => range.sql_text(0, 0),
         r::Value::Geography(value) => value.clone().to_text(),
         r::Value::DatePart(part) => part.name().to_string(),
-        r::Value::NormalizeMode(mode) => mode.to_sql().to_string(),
         r::Value::Enum(number) => match ty {
             Type::Enum(enum_type) => enum_type
                 .find_name(*number)

@@ -39,24 +39,31 @@ pub(crate) use type_syntax::{resolve_standalone_type, resolve_variable_type};
 use crate::column_schema::RoundingMode;
 use crate::types::EnumType;
 
-pub(crate) static DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY: EnumType = EnumType::new(
-    "DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY",
-    &[("LAPLACE_THRESHOLD", 1), ("PUBLIC_GROUPS", 2)],
-);
+pub(crate) static DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY: EnumType = EnumType {
+    name: "DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY",
+    values: &[("LAPLACE_THRESHOLD", 1), ("PUBLIC_GROUPS", 2)],
+};
 
 pub(crate) static DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY: EnumType =
-    EnumType::new(
-        "DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY",
-        &[("AUTO", 1), ("SAMPLING", 2), ("GREEDY", 3), ("MATCHING", 4)],
-    );
+    EnumType {
+        name: "DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY",
+        values: &[("AUTO", 1), ("SAMPLING", 2), ("GREEDY", 3), ("MATCHING", 4)],
+    };
 
-pub(crate) static BITWISE_AGG_MODE: EnumType =
-    EnumType::new("BITWISE_AGG_MODE", &[("STRICT", 1), ("PAD", 2)]);
+pub(crate) static BITWISE_AGG_MODE: EnumType = EnumType {
+    name: "BITWISE_AGG_MODE",
+    values: &[("STRICT", 1), ("PAD", 2)],
+};
 
-pub(crate) static ROUNDING_MODE: EnumType = EnumType::new(
-    "ROUNDING_MODE",
-    &[
+pub(crate) static ROUNDING_MODE: EnumType = EnumType {
+    name: "ROUNDING_MODE",
+    values: &[
         (RoundingMode::HalfAwayFromZero.as_str(), 1),
         (RoundingMode::HalfEven.as_str(), 2),
     ],
-);
+};
+
+pub(crate) static NORMALIZE_MODE: EnumType = EnumType {
+    name: "NORMALIZE_MODE",
+    values: &[("NFC", 0), ("NFKC", 1), ("NFD", 2), ("NFKD", 3)],
+};

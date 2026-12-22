@@ -52,7 +52,6 @@ pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
         V::Range(range) => range.sql_text(0, 0),
         V::Geography(value) => value.clone().to_text(),
         V::DatePart(part) => part.name().to_owned(),
-        V::NormalizeMode(mode) => mode.to_sql().to_owned(),
         V::Enum(value) => match ty {
             Type::Enum(ty) => ty
                 .find_name(*value)

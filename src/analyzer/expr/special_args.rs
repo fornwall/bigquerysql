@@ -1,7 +1,7 @@
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::functions::{self, ArgumentSpans, SpecialArgument, argument_value};
-use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
+use crate::analyzer::types::{NORMALIZE_MODE, add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -160,11 +160,12 @@ fn normalize_mode_argument(arg: &ast::Expr) -> Result<r::Expr> {
         );
     }
     let name = &path.names[0].name;
-    let Some(mode) = crate::types::NormalizeMode::parse(name) else {
+    let mut modes = NORMALIZE_MODE.values.iter();
+    let Some((_, mode)) = modes.find(|(mode, _)| mode.eq_ignore_case(name)) else {
         reject!(arg.span(), "Argument is not a valid NORMALIZE mode: {name}");
     };
     Ok(r::Expr::literal(
-        r::Value::NormalizeMode(mode),
-        Type::NormalizeMode,
+        r::Value::Enum(*mode),
+        Type::Enum(&NORMALIZE_MODE),
     ))
 }

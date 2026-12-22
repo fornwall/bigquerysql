@@ -630,8 +630,6 @@ pub enum Value {
     Range(crate::encoding::range::RangeValue),
     /// A date or time part argument such as `DAY` in `DATE_TRUNC(d, DAY)`.
     DatePart(DateTimestampPart),
-    /// The mode argument of `NORMALIZE`.
-    NormalizeMode(crate::types::NormalizeMode),
     /// The number of an enum value.
     Enum(i32),
 }
@@ -658,7 +656,6 @@ impl Value {
                 Value::Geography(_) => *ty == Type::Geography,
                 Value::Interval(_) => *ty == Type::Interval,
                 Value::DatePart(_) => *ty == Type::DatePart,
-                Value::NormalizeMode(_) => *ty == Type::NormalizeMode,
                 Value::Enum(_) => matches!(ty, Type::Enum(_)),
                 Value::Range(value) => {
                     matches!(ty, Type::Range(element) if element.external_name() == value.element.name())

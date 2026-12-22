@@ -477,9 +477,6 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
         (r::Value::DatePart(part), Type::DatePart) => {
             out.push_str(part.name());
         }
-        (r::Value::NormalizeMode(mode), Type::NormalizeMode) => {
-            out.push_str(mode.to_sql());
-        }
         _ => {
             reject!(
                 at,
