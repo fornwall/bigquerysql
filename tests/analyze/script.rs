@@ -1,8 +1,8 @@
 use super::{assert_cases, assert_well_formed, catalog};
 use bigquerysql::ast::{Expr, StatementKind};
 use bigquerysql::service::script::{
-    analyze_expression, analyze_variable_type, expression_evaluation,
-    unsupported_dynamic_statement, validate,
+    StatementCheck, analyze_expression, analyze_variable_type, expression_evaluation,
+    statement_check, unsupported_dynamic_statement, validate,
 };
 use bigquerysql::types::StructField;
 use bigquerysql::{AnalyzeOptions, Error, Type, parse_expression, parse_script};
@@ -120,5 +120,30 @@ fn a_script_value_is_folded_once_after_its_coercion() {
     for sql in ["SAFE.ARRAY_LENGTH([1])", "ARRAY_IS_DISTINCT([1.0, 2.0])"] {
         assert!(analyze(sql, None, true).0, "{sql}");
         assert!(!analyze(sql, None, false).0, "{sql}");
+    }
+}
+
+/// Measured by dry runs of each statement, with and without an error in it, before a statement
+/// that has one.
+#[test]
+fn a_check_of_a_script_ends_at_a_statement_that_changes_what_later_ones_read() {
+    use StatementCheck::{Continue, Skip, Stop};
+    for (sql, expected) in [
+        ("CREATE TEMP TABLE t (a INT64)", Skip),
+        ("CREATE TEMP FUNCTION f() AS (1)", Continue),
+        ("CREATE MATERIALIZED VIEW v AS SELECT 1 AS a", Skip),
+        ("CREATE SEARCH INDEX i ON t(ALL COLUMNS)", Skip),
+        ("ALTER TABLE t ADD COLUMN b INT64", Stop),
+        ("ALTER TABLE t ALTER COLUMN a SET DATA TYPE NUMERIC", Stop),
+        ("ALTER TABLE t ALTER COLUMN a SET DEFAULT 1", Continue),
+        ("ALTER TABLE t SET OPTIONS (description = 'd')", Continue),
+        ("ALTER SCHEMA d SET OPTIONS (description = 'd')", Skip),
+        ("DROP TABLE t", Stop),
+        ("DROP MATERIALIZED VIEW v", Skip),
+        ("DROP INDEX i", Stop),
+        ("EXECUTE IMMEDIATE 'SELECT 1'", Stop),
+    ] {
+        let script = parse_script(sql).expect(sql);
+        assert_eq!(statement_check(&script.statements[0]), expected, "{sql}");
     }
 }
