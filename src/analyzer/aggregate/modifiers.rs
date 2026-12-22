@@ -115,7 +115,8 @@ impl Analyzer<'_> {
         }
         if resolved.distinct {
             for (item, expr) in &resolved_order {
-                if !(resolved.args.iter()).any(|arg| same_expression_for_group_by(arg, expr)) {
+                // BigQuery's message says "arguments", and the delimiter of STRING_AGG does not count.
+                if !same_expression_for_group_by(&resolved.args[0], expr) {
                     return Err(Error::invalid_clause_argument(
                         Some(item.span),
                         "An aggregate function that has both DISTINCT and ORDER BY arguments \

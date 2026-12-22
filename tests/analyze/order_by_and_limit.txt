@@ -208,6 +208,8 @@ SELECT ARRAY_AGG(DISTINCT x ORDER BY y, 'abc') FROM UNNEST([STRUCT(1 AS x, 2 AS 
   Cannot ORDER BY literal values at [1:41]
 SELECT STRING_AGG(DISTINCT s ORDER BY t, s COLLATE 'und:ci') FROM UNNEST([STRUCT('a' AS s, 'b' AS t)])
   An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY expressions that are arguments to the function at [1:39]
+SELECT STRING_AGG(DISTINCT s, ',' ORDER BY CAST(',' AS STRING)) FROM UNNEST(['a']) AS s
+  An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY expressions that are arguments to the function at [1:44]
 SELECT ARRAY_AGG(DISTINCT x ORDER BY y, JSON '1') FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
   An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY expressions that are arguments to the function at [1:38]
 SELECT ARRAY_AGG(x ORDER BY x, x COLLATE 'und:ci', JSON '1') FROM UNNEST([1,2]) AS x
