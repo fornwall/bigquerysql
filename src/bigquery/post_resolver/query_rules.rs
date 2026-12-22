@@ -30,7 +30,7 @@ pub(super) struct LaterChecks {
     /// The error of the first aggregate call of a form BigQuery does not support.
     pub(super) unsupported_aggregate: Option<String>,
     /// The error of the first call of an AI function with an argument that BigQuery refuses.
-    pub(super) refused_ai_argument: Option<String>,
+    pub(super) refused_ai_argument: Option<(simplified::Rule, String)>,
 }
 
 /// Walks `stmt` for the query rules `checking` applies, reporting the first violation in
@@ -252,7 +252,7 @@ impl<'a> Walk<'a, '_> {
                 self.rewrites.observe_call(call);
                 if !self.folded_script && self.later.unsupported_aggregate.is_none() {
                     self.later.unsupported_aggregate =
-                        unsupported_calls::unsupported_aggregate_form(expr);
+                        unsupported_calls::unsupported_aggregate_form(call);
                 }
                 reject_if(multilevel::unsupported_form(call))?;
             }

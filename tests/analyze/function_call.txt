@@ -812,6 +812,22 @@ SELECT AI.CLASSIFY('a', ['b', NULL])
   The category list contains a null element.
 SELECT EXISTS(SELECT AI.CLASSIFY('a', ['b']))
 
+# BigQuery checks the arguments of an AI function once it has simplified the expressions, and the
+# categories only where the query may return rows
+SELECT TYPEOF(AI.CLASSIFY('a', ['b'])), IF(TRUE, 'x', AI.CLASSIFY('a', ['b'], max_error_ratio => 2.0))
+SELECT IF(AI.IF('a', max_error_ratio => 2.0), 'x', 'x')
+SELECT 1 FROM UNNEST([1]) AS x WHERE x > 1 AND FALSE AND AI.IF('a', max_error_ratio => 2.0)
+SELECT 1 FROM UNNEST([1]) AS x WHERE x > 1 AND AI.IF('a', max_error_ratio => 2.0)
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+SELECT AI.CLASSIFY('a', ['b']) FROM UNNEST([1]) AS x LIMIT 0
+SELECT AI.CLASSIFY('a', ['b']) FROM UNNEST([1]) AS x WHERE 1 = 2
+SELECT AI.CLASSIFY('a', ['b']) FROM UNNEST([1]) AS x WHERE x = 2
+  categories must be an array containing at least 2 and at most 100 elements.
+SELECT AI.CLASSIFY('a', ['b']), AI.IF('a', max_error_ratio => 2.0) FROM UNNEST([1]) AS x WHERE FALSE
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+SELECT AI.CLASSIFY('a', ['b']), AI.IF('a', max_error_ratio => 2.0)
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+
 # The access mode of OBJ.GET_ACCESS_URL is a string literal, whose value is read when the call runs
 SELECT OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), 'x'), OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), CAST('r' AS STRING))
 SELECT 1 FROM (SELECT IF(FALSE, OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), NULL), NULL))

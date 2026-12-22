@@ -238,6 +238,12 @@ WITH w AS (SELECT ELEMENTWISE_SUM([x]) AS e FROM UNNEST([1, 2]) x) SELECT * FROM
   elementwise_sum aggregate function is not supported.
 SELECT ARRAY(SELECT TO_JSON_STRING(ELEMENTWISE_SUM([x])) FROM UNNEST([1, 2]) x)
   elementwise_sum aggregate function is not supported.
+SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) AS x LIMIT 0
+SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) AS x WHERE FALSE HAVING FALSE
+SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) AS x WHERE FALSE GROUP BY x
+SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) AS x WHERE FALSE
+  elementwise_sum aggregate function is not supported.
+SELECT IF(FALSE, (SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) AS x), NULL), TYPEOF((SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) AS x))
 SELECT EXISTS(SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1, 2]) x)
 SELECT APPROX_TOP_SUM(DISTINCT x, x, 1) FROM UNNEST([1, 2]) AS x
   DISTINCT aggregator 'approx_top_sum' with 3 arguments is not supported.

@@ -1,4 +1,4 @@
-use super::liveness::{Liveness, Location};
+use super::simplified::Rule;
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
@@ -87,31 +87,9 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
     }
 }
 
-/// Refuses the first call that has an error whose result the query reads. `first` is the error of
-/// the first in `stmt` or in a function body it calls.
-pub(super) fn first_read_call(
-    stmt: &r::Statement,
-    first: &str,
-    error_of: fn(&r::Expr) -> Option<String>,
-) -> Result<()> {
-    let mut errors = Vec::new();
-    let liveness = Liveness::of(stmt, |node, ancestors| {
-        let error = node.as_expr().and_then(error_of);
-        errors.extend(error.map(|error| (Location::of(ancestors), error)));
-    });
-    if errors.is_empty() {
-        reject!("{first}");
-    }
-    let read = (errors.into_iter()).find(|(location, _)| liveness.surely_reads(location));
-    reject_if(read.map(|(_, error)| error))
-}
-
 /// An aggregate call to a function BigQuery supports only as a scalar or analytic function, or
 /// only without DISTINCT.
-pub(super) fn unsupported_aggregate_form(expr: &r::Expr) -> Option<String> {
-    let r::Expr::AggregateFunctionCall(call) = expr else {
-        return None;
-    };
+pub(super) fn unsupported_aggregate_form(call: &r::AggregateCall) -> Option<String> {
     match call.function {
         Function::Builtin(BuiltinFunction::ApproxTopSum) if call.distinct => Some(format!(
             "DISTINCT aggregator 'approx_top_sum' with {} arguments is not supported.",
@@ -132,7 +110,7 @@ pub(super) fn unsupported_aggregate_form(expr: &r::Expr) -> Option<String> {
 }
 
 /// Why BigQuery refuses the value of an argument when it plans the call of an AI function.
-pub(super) fn refused_ai_argument(expr: &r::Expr) -> Option<String> {
+pub(super) fn refused_ai_argument(expr: &r::Expr) -> Option<(Rule, String)> {
     use BuiltinFunction as B;
     let r::Expr::FunctionCall {
         function: Function::Builtin(function @ (B::AiIf | B::AiScore | B::AiClassify)),
@@ -154,21 +132,23 @@ pub(super) fn refused_ai_argument(expr: &r::Expr) -> Option<String> {
     if let Some(r::Value::Float64(ratio)) = literal("max_error_ratio")
         && !(0.0..=1.0).contains(ratio)
     {
-        return Some(format!(
+        let error = format!(
             "The max_error_ratio argument to {} must be between 0.0 and 1.0.",
             function.name()
-        ));
+        );
+        return Some((Rule::ErrorRatio, error));
     }
     let Some(r::Value::Array(categories)) = literal("categories") else {
         return None;
     };
-    if !(2..=100).contains(&categories.len()) {
-        return Some(
-            "categories must be an array containing at least 2 and at most 100 elements.".into(),
-        );
-    }
-    let has_null = categories.contains(&r::Value::Null);
-    has_null.then(|| "The category list contains a null element.".to_owned())
+    let error = if !(2..=100).contains(&categories.len()) {
+        "categories must be an array containing at least 2 and at most 100 elements."
+    } else if categories.contains(&r::Value::Null) {
+        "The category list contains a null element."
+    } else {
+        return None;
+    };
+    Some((Rule::Categories, error.to_owned()))
 }
 
 /// Whether BigQuery does not support `SAFE.` on the overload of `builtin` with this first

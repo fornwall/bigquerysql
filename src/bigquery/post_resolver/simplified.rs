@@ -1,15 +1,18 @@
-//! The rules BigQuery checks once it has simplified the query: the arguments that must be constant
-//! (the default of LAG and LEAD, and the point and count of ST_NEAREST_NEIGHBORS), and that a FULL
-//! JOIN compares its sides for equality.
+//! The rules BigQuery checks once it has simplified the query: the values of some arguments of the
+//! AI functions, the arguments that must be constant (the default of LAG and LEAD, and the point
+//! and count of ST_NEAREST_NEIGHBORS), that a FULL JOIN compares its sides for equality, and the
+//! aggregate calls that BigQuery does not support.
 //!
 //! Simplifying replaces a column by the expression that an inner query computes it from, a scalar
 //! subquery by the expression that it selects if it surely returns one row, and a conditional by
 //! a branch if its condition is constant. The error about an argument names what is left of it, a
-//! column (`Deref`) or a call (`Function`). BigQuery reports neither error if it drops the call or
+//! column (`Deref`) or a call (`Function`). BigQuery reports none of the errors if it drops the call or
 //! the join, because nothing reads the result or because the query surely returns no rows. A query
 //! passes unless this module can tell that BigQuery refuses it.
 
 use super::liveness::{Liveness, Location};
+use super::query_rules::LaterChecks;
+use super::unsupported_calls::{refused_ai_argument, unsupported_aggregate_form};
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
 use crate::catalog::TableKind;
@@ -31,13 +34,34 @@ pub(super) fn constant_arguments(
         .filter(|(_, arg)| !matches!(arg, r::Expr::Literal { .. } | r::Expr::Parameter { .. }))
 }
 
-pub(super) fn validate(stmt: &r::Statement) -> Result<()> {
+/// The rules in the order in which BigQuery checks them.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Rule {
+    ErrorRatio,
+    Categories,
+    ConstantArgument,
+    FullJoin,
+    Aggregate,
+}
+
+struct Finding<'a> {
+    rule: Rule,
+    location: Location<'a>,
+    /// Whether a constant replaces an expression around it.
+    is_replaced: bool,
+    /// What drops rows only before an aggregation that returns a row even without them.
+    drops_before: usize,
+    error: String,
+}
+
+/// Checks these rules in `stmt`, where `later` has the first error about an AI function and about
+/// an aggregate function, which may be in the body of a function that `stmt` calls.
+pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
     let mut query = Simplifier::default();
-    let mut arguments = Vec::new();
-    let mut joins = Vec::new();
+    let mut findings = Vec::new();
     let liveness = Liveness::of(stmt, |node, ancestors| {
         query.read(node, ancestors);
-        match node {
+        let (rule, error) = match node {
             Node::Expr(r::Expr::AnalyticFunctionCall(call)) => {
                 let error = constant_arguments(call).find_map(|(position, arg)| {
                     let found = match query.simplify(arg, inside_expression(ancestors)) {
@@ -51,27 +75,70 @@ pub(super) fn validate(stmt: &r::Statement) -> Result<()> {
                         call.function.name()
                     ))
                 });
-                arguments.extend(error.map(|error| (Location::of(ancestors), error)));
+                (Rule::ConstantArgument, error)
             }
+            Node::Expr(r::Expr::AggregateFunctionCall(call)) => {
+                (Rule::Aggregate, unsupported_aggregate_form(call))
+            }
+            Node::Expr(expr) => match refused_ai_argument(expr) {
+                Some((rule, error)) => (rule, Some(error)),
+                None => return,
+            },
             Node::Scan(r::Scan::Join(join)) if query.lacks_an_equality(join, ancestors) => {
                 let error = "FULL OUTER JOIN cannot be used without a condition that is an \
                              equality of fields from both sides of the join.";
-                joins.push((Location::of(ancestors), error.to_owned()));
+                (Rule::FullJoin, Some(error.to_owned()))
             }
-            _ => {}
+            _ => return,
+        };
+        if let Some(error) = error {
+            let mut enclosing = ancestors.iter().filter_map(|node| node.as_expr());
+            let scan = ancestors.iter().rev().find_map(|node| node.as_scan());
+            let aggregation = scan.and_then(r::Scan::aggregate_base);
+            let always_returns = aggregation.is_some_and(|base| base.group_by_list.is_empty());
+            findings.push(Finding {
+                rule,
+                location: Location::of(ancestors),
+                is_replaced: enclosing.any(|expr| query.replaces(expr)),
+                drops_before: if always_returns { query.row_drops } else { 0 },
+                error,
+            });
         }
     });
-    // BigQuery filters the rows of `SELECT 1 UNION ALL SELECT 2`, and may leave constants.
-    if query.may_drop_rows || query.narrows && query.unites_constant_rows {
+    if query.may_drop_operands {
         return Ok(());
     }
-    // A reader may filter a WITH entry's rows.
-    joins.retain(|(location, _)| !(query.narrows && location.is_in_a_with_entry()));
-    let error = arguments
-        .into_iter()
-        .chain(joins)
-        .find(|(location, _)| liveness.surely_reads(location));
-    reject_if(error.map(|(_, error)| error))
+    let aggregate = later.unsupported_aggregate.as_ref();
+    let first = aggregate.map(|error| (Rule::Aggregate, error.clone()));
+    for (rule, error) in later.refused_ai_argument.iter().cloned().chain(first) {
+        if findings.iter().all(|finding| finding.rule != rule) {
+            findings.push(Finding {
+                rule,
+                location: Location::of(&[]),
+                is_replaced: false,
+                drops_before: 0,
+                error,
+            });
+        }
+    }
+    findings.sort_by_key(|finding| finding.rule);
+    let refused = findings.into_iter().find(|finding| {
+        // BigQuery filters the rows of `SELECT 1 UNION ALL SELECT 2`, and may leave constants. A
+        // reader may filter a WITH entry's rows.
+        let filters_constants = query.narrows && query.unites_constant_rows;
+        let may_drop_rows = query.row_drops > finding.drops_before;
+        let may_be_without_rows = match finding.rule {
+            Rule::ErrorRatio => false,
+            Rule::Categories | Rule::Aggregate => may_drop_rows,
+            Rule::ConstantArgument => may_drop_rows || filters_constants,
+            Rule::FullJoin => {
+                let is_in_an_entry = finding.location.is_in_a_with_entry();
+                may_drop_rows || filters_constants || query.narrows && is_in_an_entry
+            }
+        };
+        !finding.is_replaced && !may_be_without_rows && liveness.surely_reads(&finding.location)
+    });
+    reject_if(refused.map(|finding| finding.error))
 }
 
 /// What simplifying leaves of an expression.
@@ -124,8 +191,11 @@ struct Simplifier<'a> {
     computed: HashMap<usize, Simplified<'a>>,
     /// The columns of each `WITH` entry, and whether it may return one row.
     with_entries: HashMap<&'a str, (&'a [r::ResolvedColumn], bool)>,
-    /// Whether BigQuery may drop calls whose result is read, or a whole input.
-    may_drop_rows: bool,
+    /// The scans that may leave no rows, for which BigQuery may drop a whole input or the calls
+    /// that compute its columns.
+    row_drops: usize,
+    /// Whether BigQuery may drop a branch or an operand of a call.
+    may_drop_operands: bool,
     /// Whether a condition filters rows somewhere in the statement.
     narrows: bool,
     unites_constant_rows: bool,
@@ -135,7 +205,7 @@ impl<'a> Simplifier<'a> {
     /// Reads a node after its children.
     fn read(&mut self, node: Node<'a>, ancestors: &[Node<'a>]) {
         self.narrows |= self.may_reject_nulls(node);
-        self.may_drop_rows |= match node {
+        self.row_drops += usize::from(match node {
             Node::ComputedColumn(r::ComputedColumn { column, expr }) => {
                 let mut simplified = self.simplify(expr, inside_expression(ancestors));
                 // Only a projection's expression replaces the column.
@@ -190,7 +260,7 @@ impl<'a> Simplifier<'a> {
             }) if !(ancestors.iter())
                 .any(|node| matches!(node, Node::Expr(r::Expr::AnalyticFunctionCall(_)))) =>
             {
-                match function {
+                self.may_drop_operands |= match function {
                     B::InternalAnd => args.iter().any(|arg| self.may_differ_from(true, arg)),
                     B::InternalOr => args.iter().any(|arg| self.may_differ_from(false, arg)),
                     B::If | B::InternalCaseNoValue => {
@@ -200,10 +270,17 @@ impl<'a> Simplifier<'a> {
                             .any(|[condition, _]| !self.simplify(condition, true).varies())
                     }
                     _ => false,
-                }
+                };
+                false
             }
             _ => false,
-        };
+        });
+    }
+
+    /// Whether a constant replaces `expr` with all that it holds.
+    fn replaces(&self, expr: &r::Expr) -> bool {
+        let simplified = self.simplify(expr, true);
+        matches!(simplified, Simplified::Constant(_) | Simplified::NotNull)
     }
 
     /// Whether `condition` may be a constant other than `value`.
@@ -483,6 +560,8 @@ impl<'a> Simplifier<'a> {
                 }
                 (otherwise.first()).map_or(Simplified::Unknown, |arg| self.simplify(arg, is_late))
             }
+            B::Typeof => Simplified::NotNull,
+            B::AiClassify | B::AiIf | B::AiScore => Simplified::Call,
             _ if function.is_volatile() => Simplified::Column,
             _ => {
                 let is_computed_late = matches!(
