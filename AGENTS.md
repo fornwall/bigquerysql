@@ -60,7 +60,7 @@ scripts/fuzz.sh [seconds]
   `nodes_through_called_bodies` of `src/bigquery/post_resolver/walk.rs`. Walk separately
   only for ancestry, query-block scope, or another order, using
   `push_children_except_options`. Query rules must not read option or hint values.
-- Evaluate options through `OptionEvaluator`; record builtin refusals in the
+- Evaluate options through `ConstantEvaluator`; record builtin refusals in the
   registry's `constant_expression`.
 - Collect deferred rejections without pre-empting resolver errors; test priority.
 - Stored view/table-function creation defers some query rules. Analyze readers with

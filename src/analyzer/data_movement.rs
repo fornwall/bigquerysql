@@ -7,7 +7,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::file_options::FileOptions;
 use crate::bigquery::option_setting::failed_to_set;
-use crate::catalog::DdlOptionEvaluation;
+use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -194,13 +194,13 @@ impl Analyzer<'_> {
         if let r::Expr::Literal { value, .. } = value {
             return Ok(Some(value.clone()));
         }
-        match crate::catalog::evaluated_ddl_option(self.catalog, value)? {
-            DdlOptionEvaluation::Evaluated(value) => Ok(Some(value)),
-            DdlOptionEvaluation::EvaluationError(error) => {
-                let message = format!("{error}; {}", failed_to_set(name));
-                Err(invalid!("{message}"))
+        match crate::catalog::evaluated_constant(self.catalog, value, ConstantEvaluator::Statement)?
+        {
+            ConstantEvaluation::Evaluated(value) => Ok(Some(value)),
+            ConstantEvaluation::EvaluationError(error) => {
+                Err(invalid!("{error}; {}", failed_to_set(name)))
             }
-            DdlOptionEvaluation::NotEvaluated => Ok(None),
+            ConstantEvaluation::NotEvaluated => Ok(None),
         }
     }
 }

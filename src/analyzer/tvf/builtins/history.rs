@@ -2,7 +2,7 @@ use super::Arguments;
 use super::gap_fill::{interval_literal, interval_of_parts};
 use crate::AnalyzeOptions;
 use crate::analyzer::value::{FoldEnv, fold_cast};
-use crate::analyzer::{Analyzer, folded_constant};
+use crate::analyzer::{Analyzer, known_value};
 use crate::catalog::{
     Column, TableKind, TableValuedFunctionArgument as Argument,
     TableValuedFunctionArgumentKind as Kind,
@@ -159,7 +159,7 @@ struct KnownTimestamp {
 fn timestamp(mut expr: &r::Expr, options: &AnalyzeOptions) -> Option<KnownTimestamp> {
     let mut shifts = Vec::new();
     let literal = loop {
-        if let Some(constant) = folded_constant(expr) {
+        if let Some(constant) = known_value(expr, options) {
             let r::Value::Timestamp(value) = *constant else {
                 return None;
             };

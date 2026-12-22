@@ -1,8 +1,8 @@
 use super::analyzed_against;
 use crate::schema::table;
 use bigquerysql::catalog::{
-    CatalogError, CatalogFailure, Constant, DdlOptionEvaluation, MaterializedViewPredicate, Table,
-    TableSnapshot,
+    CatalogError, CatalogFailure, Constant, ConstantEvaluation, ConstantEvaluator,
+    MaterializedViewPredicate, Table, TableSnapshot,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
@@ -26,8 +26,7 @@ impl std::error::Error for Refusal {}
 enum CallSite {
     Table,
     Snapshot,
-    RequestOption,
-    DdlOption,
+    Constant(ConstantEvaluator),
     Predicate,
 }
 
@@ -56,17 +55,13 @@ impl Catalog for FailingCatalog {
         self.check(CallSite::Snapshot)
     }
 
-    fn evaluate_request_option(
+    fn evaluate_constant(
         &self,
-        _option: &r::ResolvedOption,
-    ) -> Result<Option<r::Value>, CatalogError> {
-        self.check(CallSite::RequestOption)?;
-        Ok(None)
-    }
-
-    fn evaluate_ddl_option(&self, _value: &r::Expr) -> Result<DdlOptionEvaluation, CatalogError> {
-        self.check(CallSite::DdlOption)?;
-        Ok(DdlOptionEvaluation::NotEvaluated)
+        _value: &r::Expr,
+        evaluator: ConstantEvaluator,
+    ) -> Result<ConstantEvaluation, CatalogError> {
+        self.check(CallSite::Constant(evaluator))?;
+        Ok(ConstantEvaluation::NotEvaluated)
     }
 
     fn materialized_view_predicate(
@@ -87,11 +82,11 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
             "SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
         ),
         (
-            CallSite::RequestOption,
+            CallSite::Constant(ConstantEvaluator::Request),
             "CREATE TABLE d.t OPTIONS(kms_key_name = REVERSE('')) AS SELECT 1 x",
         ),
         (
-            CallSite::DdlOption,
+            CallSite::Constant(ConstantEvaluator::Statement),
             "CREATE TABLE d.t (x INT64 OPTIONS(description = REVERSE('a')))",
         ),
         (

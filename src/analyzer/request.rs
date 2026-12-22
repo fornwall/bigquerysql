@@ -1,7 +1,7 @@
 //! What BigQuery reads and evaluates for a request before it analyzes the statement.
 
 use super::table_prefetch::{sort_tables_in_path_order, statement_catalog_tables};
-use super::{Analyzer, folded_constant, statement};
+use super::{Analyzer, known_value, statement};
 use crate::analysis::Analysis;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -16,7 +16,7 @@ use crate::bigquery::tables_before_analysis::{
     location_read_before_analysis, string_literal_table_error_or, tables_looked_up_before_analysis,
     unrecognized_location_name,
 };
-use crate::catalog::{Catalog, SnapshotChecks};
+use crate::catalog::{Catalog, SnapshotChecks, evaluated_request_option};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
@@ -116,13 +116,8 @@ impl<'a> Request<'a> {
                     .analyzer()
                     .resolve_request_option(entry, OptionTarget::Table)
                     .map_err(|error| error.with_source(self.sql))?;
-                match crate::catalog::evaluated_request_option(self.catalog, &option)? {
-                    value @ (r::Value::String(_) | r::Value::Null) => Ok(value),
-                    _ => Err(Error::analysis(
-                        AnalysisKind::CatalogFailure,
-                        "Request option evaluator returned a non-STRING kms_key_name",
-                    )),
-                }
+                let failed = failed_to_set("kms_key_name");
+                evaluated_request_option(self.catalog, &option.value, &failed)
             })
             .collect()
     }
@@ -212,13 +207,14 @@ impl<'a> Request<'a> {
                 _ => error,
             })?;
         constant_value_set_before_analysis(&option)?;
-        let Some(value) = folded_constant(&option.value) else {
-            return Err(Error::unsupported(
-                "a location BigQuery evaluates before it analyzes the statement, written as an \
-                 expression this analyzer cannot fold",
-            ));
+        let value = match known_value(&option.value, self.options) {
+            Some(value) => value.clone(),
+            None => {
+                let failed = failed_to_set("location");
+                evaluated_request_option(self.catalog, &option.value, &failed)?
+            }
         };
-        match &*value {
+        match &value {
             r::Value::String(text)
                 if crate::system_variable::canonical_location(text).is_none() =>
             {

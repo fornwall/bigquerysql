@@ -188,7 +188,7 @@ fn rules(
         unsupported_calls::unsupported_aggregate(stmt, first)?;
     }
     if later.encryption {
-        encryption::validate(stmt, context.options)?;
+        encryption::validate(stmt, &context)?;
     }
     fields::field_repeated_in_another_case(stmt)?;
     match declared_columns(stmt) {

@@ -8,7 +8,7 @@
 //! as its documentation shows.
 
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
-use crate::resolved::{Expr, ProcedureSignature, ResolvedOption, Value};
+use crate::resolved::{Expr, ProcedureSignature, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use crate::{AnalysisKind, Error};
 use std::any::Any;
@@ -222,29 +222,25 @@ pub trait Catalog {
         Ok(())
     }
 
-    /// The default time zone for resolving options evaluated before analysis, overriding the
+    /// The default time zone of [`ConstantEvaluator::Request`], overriding the
     /// one in [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
     fn request_option_time_zone(&self) -> Option<crate::TimeZone> {
         None
     }
 
-    /// Evaluates an option needed before analysis, such as a `CREATE TABLE AS SELECT`
-    /// encryption key. Returning `None` makes analysis report the option as unsupported.
-    fn evaluate_request_option(
+    /// Evaluates a constant expression whose value a rule of analysis depends on: the value of
+    /// an option, or a key argument of `KEYS.NEW_WRAPPED_KEYSET`. The default leaves it
+    /// unevaluated, which makes analysis report a value it cannot do without as unsupported.
+    fn evaluate_constant(
         &self,
-        _option: &ResolvedOption,
-    ) -> Result<Option<Value>, CatalogError> {
-        Ok(None)
+        _value: &Expr,
+        _evaluator: ConstantEvaluator,
+    ) -> Result<ConstantEvaluation, CatalogError> {
+        Ok(ConstantEvaluation::NotEvaluated)
     }
 
-    /// Evaluates a DDL option value that is not a literal, such as an expression over
-    /// `CURRENT_TIMESTAMP()`. The default leaves it unevaluated.
-    fn evaluate_ddl_option(&self, _value: &Expr) -> Result<DdlOptionEvaluation, CatalogError> {
-        Ok(DdlOptionEvaluation::NotEvaluated)
-    }
-
-    /// Evaluates a filter predicate in a materialized view's query. `None` makes analysis fold
-    /// the predicate itself, which succeeds only for constants.
+    /// Evaluates a filter predicate in a materialized view's query. `None` makes analysis read
+    /// the predicate itself, which it can only if that is a literal.
     fn materialized_view_predicate(
         &self,
         _expression: &Expr,
@@ -288,9 +284,21 @@ pub trait Catalog {
     }
 }
 
-/// Outcome of [`Catalog::evaluate_ddl_option`].
+/// The two evaluators of constant expressions in BigQuery, which differ in the functions they
+/// know and in their default time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstantEvaluator {
+    /// Evaluates what the analysis of a statement reads.
+    Statement,
+    /// Evaluates what a request needs before its statement is analyzed, such as the encryption
+    /// key of a `CREATE TABLE AS SELECT` or the location of a `CREATE SCHEMA`, and the options
+    /// of a materialized view.
+    Request,
+}
+
+/// Outcome of [`Catalog::evaluate_constant`].
 #[derive(Debug, Clone, PartialEq)]
-pub enum DdlOptionEvaluation {
+pub enum ConstantEvaluation {
     /// The expression's value.
     Evaluated(Value),
     /// Evaluation failed with this message.
@@ -318,25 +326,39 @@ pub(crate) fn evaluated_predicate(
         .map_err(|error| evaluator_failure(error, "The materialized view predicate"))
 }
 
-pub(crate) fn evaluated_ddl_option(
+pub(crate) fn evaluated_constant(
     catalog: &dyn Catalog,
     value: &Expr,
-) -> crate::Result<DdlOptionEvaluation> {
-    catalog
-        .evaluate_ddl_option(value)
-        .map_err(|error| evaluator_failure(error, "DDL option"))
+    evaluator: ConstantEvaluator,
+) -> crate::Result<ConstantEvaluation> {
+    let evaluation = catalog
+        .evaluate_constant(value, evaluator)
+        .map_err(|error| evaluator_failure(error, "The constant"))?;
+    match &evaluation {
+        ConstantEvaluation::Evaluated(result) if !result.has_type(value.ty()) => {
+            Err(Error::analysis(
+                AnalysisKind::CatalogFailure,
+                "The catalog evaluated a constant to a value of another type",
+            ))
+        }
+        _ => Ok(evaluation),
+    }
 }
 
+/// The value of an option that a request needs; `failed` ends the error of an evaluation that
+/// fails.
 pub(crate) fn evaluated_request_option(
     catalog: &dyn Catalog,
-    option: &ResolvedOption,
+    value: &Expr,
+    failed: &str,
 ) -> crate::Result<Value> {
-    catalog
-        .evaluate_request_option(option)
-        .map_err(|error| evaluator_failure(error, "Request option"))?
-        .ok_or_else(|| {
-            Error::unsupported("request option evaluation requires a Catalog runtime evaluator")
-        })
+    match evaluated_constant(catalog, value, ConstantEvaluator::Request)? {
+        ConstantEvaluation::Evaluated(value) => Ok(value),
+        ConstantEvaluation::EvaluationError(error) => Err(invalid!("{error}; {failed}")),
+        ConstantEvaluation::NotEvaluated => Err(Error::unsupported(
+            "an option value that the catalog did not evaluate",
+        )),
+    }
 }
 
 /// A materialized view filter predicate as [`Catalog::materialized_view_predicate`] evaluates

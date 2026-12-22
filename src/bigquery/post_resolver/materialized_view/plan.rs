@@ -348,7 +348,7 @@ fn predicate(expression: &r::Expr, catalog: &dyn Catalog) -> Result<Materialized
     if let Some(value) = evaluated_predicate(catalog, expression)? {
         return Ok(value);
     }
-    let value = crate::analyzer::folded_constant(expression).and_then(|value| match &*value {
+    let value = expression.as_literal().and_then(|value| match value {
         r::Value::Bool(value) => Some(Some(*value)),
         r::Value::Null => Some(None),
         _ => None,

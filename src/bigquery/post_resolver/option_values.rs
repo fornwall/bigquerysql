@@ -3,11 +3,11 @@ use std::borrow::Cow;
 use super::*;
 use crate::bigquery::ddl_option::{OptionTarget, lookup};
 use crate::bigquery::option_setting::{
-    OptionEvaluator, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
+    PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
     invalid_option_value, not_constant, options_for_field, specified_more_than_once,
 };
 use crate::bigquery::resource::validate_kms_key_name;
-use crate::catalog::DdlOptionEvaluation;
+use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::error::{AnalysisKind, ErrorKind};
 
 pub(super) struct OptionValueChecker<'c> {
@@ -50,16 +50,20 @@ impl<'c> OptionValueChecker<'c> {
             return Ok(Some(Cow::Borrowed(value)));
         }
         let evaluation = match self.request_catalog {
-            Some(catalog) => crate::catalog::evaluated_ddl_option(catalog, &option.value)?,
-            None => DdlOptionEvaluation::NotEvaluated,
+            Some(catalog) => crate::catalog::evaluated_constant(
+                catalog,
+                &option.value,
+                ConstantEvaluator::Statement,
+            )?,
+            None => ConstantEvaluation::NotEvaluated,
         };
         match evaluation {
-            DdlOptionEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
-            DdlOptionEvaluation::EvaluationError(error) => match list.error_suffix(&option.name) {
+            ConstantEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
+            ConstantEvaluation::EvaluationError(error) => match list.error_suffix(&option.name) {
                 Some(suffix) => Err(invalid!("{error}; {suffix}")),
                 None => Ok(None),
             },
-            DdlOptionEvaluation::NotEvaluated => {
+            ConstantEvaluation::NotEvaluated => {
                 self.skipped_a_value = true;
                 Ok(None)
             }
@@ -376,7 +380,7 @@ impl OptionsClause<'_> {
     }
 
     fn constant_value(&self, option: &r::ResolvedOption) -> Result<()> {
-        if let Some(problem) = not_constant(&option.value, OptionEvaluator::Ddl)
+        if let Some(problem) = not_constant(&option.value, ConstantEvaluator::Statement)
             && let Some(suffix) = self.error_suffix(&option.name)
         {
             reject!("{problem}; {suffix}");

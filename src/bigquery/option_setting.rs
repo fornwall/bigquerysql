@@ -1,5 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
-
+use crate::catalog::ConstantEvaluator;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
 use crate::resolved as r;
@@ -95,26 +95,20 @@ pub(crate) fn failed_to_set(option: &str) -> String {
 }
 
 pub(crate) fn constant_value_set_before_analysis(option: &r::ResolvedOption) -> Result<()> {
-    match not_constant(&option.value, OptionEvaluator::Request) {
+    match not_constant(&option.value, ConstantEvaluator::Request) {
         Some(problem) => Err(invalid!("{problem}; {}", failed_to_set(&option.name))),
         None => Ok(()),
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OptionEvaluator {
-    Ddl,
-    Request,
-}
-
 /// Why `value` is no constant expression that `evaluator` evaluates.
-pub(crate) fn not_constant(value: &r::Expr, evaluator: OptionEvaluator) -> Option<String> {
+pub(crate) fn not_constant(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String> {
     unsupported_part(value, evaluator).or_else(|| failing_call(value, evaluator))
 }
 
-fn unsupported_part(value: &r::Expr, evaluator: OptionEvaluator) -> Option<String> {
+fn unsupported_part(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String> {
+    use ConstantEvaluator::{Request, Statement};
     use OptionConstantExpressionSupport as S;
-    use OptionEvaluator::{Ddl, Request};
     let mut nodes = r::visit::Node::Expr(value).descendants();
     nodes.find_map(|node| match node.as_expr()? {
         r::Expr::SubqueryExpr(_) => Some(NOT_A_CONSTANT_EXPRESSION.to_string()),
@@ -124,14 +118,14 @@ fn unsupported_part(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Strin
             };
             match (builtin.definition().constant_expression, evaluator) {
                 (S::Evaluated | S::RejectedWhenCollated, _)
-                | (S::RequestStatementOrClause, Ddl) => None,
+                | (S::RequestStatementOrClause, Statement) => None,
                 (S::StatementOrClause, _)
                 | (
                     S::RequestStatementOrClause | S::RejectedOrRequestStatementOrClause,
                     Request,
                 ) => Some(NOT_A_CONSTANT_EXPRESSION.to_string()),
                 (S::Rejected | S::Unavailable, _)
-                | (S::RejectedOrRequestStatementOrClause, Ddl) => {
+                | (S::RejectedOrRequestStatementOrClause, Statement) => {
                     Some(unsupported_function_call(&builtin.sql_name()))
                 }
                 (S::ArrayLiteralOnly, _) if args.iter().all(is_built_from_literals) => None,
@@ -143,7 +137,7 @@ fn unsupported_part(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Strin
 }
 
 /// The first call that fails when `evaluator` evaluates `value`, arguments first.
-fn failing_call(value: &r::Expr, evaluator: OptionEvaluator) -> Option<String> {
+fn failing_call(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String> {
     let mut stack = vec![(r::visit::Node::Expr(value), false)];
     let mut children = Vec::new();
     while let Some((node, leaving)) = stack.pop() {
@@ -162,7 +156,7 @@ fn failing_call(value: &r::Expr, evaluator: OptionEvaluator) -> Option<String> {
         else {
             continue;
         };
-        if let (Some(at), OptionEvaluator::Ddl) = (*alias, evaluator) {
+        if let (Some(at), ConstantEvaluator::Statement) = (*alias, evaluator) {
             let alias = builtin.aliases()[usize::from(at)];
             return Some(format!("Unsupported built-in function: {alias}"));
         }

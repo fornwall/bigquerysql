@@ -1,5 +1,5 @@
 use super::{catalog, tree};
-use bigquerysql::catalog::{CatalogError, DdlOptionEvaluation};
+use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
 use bigquerysql::{Catalog, ErrorKind, resolved as r};
 
 fn load(options: &str) -> String {
@@ -70,11 +70,15 @@ fn load_data_takes_only_the_options_of_its_format() {
     }
 }
 
-/// Evaluates every computed option to this.
-struct Evaluates(DdlOptionEvaluation);
+/// Evaluates every computed constant to this.
+pub(crate) struct Evaluates(pub(crate) ConstantEvaluation);
 
 impl Catalog for Evaluates {
-    fn evaluate_ddl_option(&self, _value: &r::Expr) -> Result<DdlOptionEvaluation, CatalogError> {
+    fn evaluate_constant(
+        &self,
+        _value: &r::Expr,
+        _evaluator: ConstantEvaluator,
+    ) -> Result<ConstantEvaluation, CatalogError> {
         Ok(self.0.clone())
     }
 }
@@ -82,8 +86,8 @@ impl Catalog for Evaluates {
 #[test]
 fn load_data_checks_a_computed_option_once_the_catalog_evaluates_it() {
     let sql = load("format = 'CSV', skip_leading_rows = CAST(1/0 AS INT64)");
-    let failed = DdlOptionEvaluation::EvaluationError("division by zero: 1 / 0".into());
-    let negative = DdlOptionEvaluation::Evaluated(r::Value::Int64(-1));
+    let failed = ConstantEvaluation::EvaluationError("division by zero: 1 / 0".into());
+    let negative = ConstantEvaluation::Evaluated(r::Value::Int64(-1));
     for (evaluation, message) in [
         (
             failed,

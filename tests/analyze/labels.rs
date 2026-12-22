@@ -2,7 +2,7 @@ use super::tree;
 use super::*;
 use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
-use bigquerysql::catalog::{CatalogError, DdlOptionEvaluation};
+use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
 use bigquerysql::resolved as r;
 
 const UPPER_KEY: &str = "Label key \"A\" has invalid characters.";
@@ -31,10 +31,14 @@ fn a_refused_label_is_an_invalid_value() {
 struct EvaluatesToOneLabel(Option<&'static str>, Option<&'static str>);
 
 impl Catalog for EvaluatesToOneLabel {
-    fn evaluate_ddl_option(&self, _value: &r::Expr) -> Result<DdlOptionEvaluation, CatalogError> {
+    fn evaluate_constant(
+        &self,
+        _value: &r::Expr,
+        _evaluator: ConstantEvaluator,
+    ) -> Result<ConstantEvaluation, CatalogError> {
         let text =
             |text: Option<&str>| text.map_or(r::Value::Null, |text| r::Value::String(text.into()));
-        Ok(DdlOptionEvaluation::Evaluated(r::Value::Array(vec![
+        Ok(ConstantEvaluation::Evaluated(r::Value::Array(vec![
             r::Value::Struct(vec![text(self.0), text(self.1)]),
         ])))
     }

@@ -1,6 +1,7 @@
 use super::liveness::{Liveness, Location};
 use super::*;
 use crate::analyzer::FPE_KEY_TYPE;
+use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn has_checked_arguments(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
@@ -19,7 +20,7 @@ fn is_wrapped_keyset_function(builtin: BuiltinFunction) -> bool {
     )
 }
 
-pub(super) fn validate(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
+pub(super) fn validate(stmt: &r::Statement, context: &Context<'_>) -> Result<()> {
     let mut has_wrapped_key_call = false;
     for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
         if let Some(r::Expr::FunctionCall {
@@ -35,12 +36,12 @@ pub(super) fn validate(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> 
         }
     }
     if has_wrapped_key_call {
-        check_destination_kms_names(stmt, options)?;
+        check_destination_kms_names(stmt, context)?;
     }
     Ok(())
 }
 
-fn check_destination_kms_names(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
+fn check_destination_kms_names(stmt: &r::Statement, context: &Context<'_>) -> Result<()> {
     let mut calls = Vec::new();
     let liveness = Liveness::of(stmt, |node, ancestors| {
         if let Some(r::Expr::FunctionCall {
@@ -56,7 +57,7 @@ fn check_destination_kms_names(stmt: &r::Statement, options: &crate::AnalyzeOpti
     let mut malformed = Vec::new();
     for (builtin, args, location) in calls {
         if !liveness.surely_ignores(&location)
-            && let Some(name) = malformed_destination(builtin, args, options)?
+            && let Some(name) = malformed_destination(builtin, args, context)?
         {
             malformed.push((name, liveness.surely_reads(&location)));
         }
@@ -138,7 +139,7 @@ fn keyset_argument_error(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&
 fn malformed_destination(
     builtin: BuiltinFunction,
     args: &[r::Expr],
-    options: &crate::AnalyzeOptions,
+    context: &Context<'_>,
 ) -> Result<Option<String>> {
     let checked = match builtin {
         BuiltinFunction::KeysNewWrappedKeyset => args.len(),
@@ -157,21 +158,31 @@ fn malformed_destination(
         if !crate::analyzer::is_constant_expression(argument) {
             return required("a constant");
         }
-        let Some(value) = crate::analyzer::folded_constant_with_parameters(argument, options)
-        else {
-            return Err(Error::unsupported(format!(
-                "Constant folding for argument at index {index} to {}",
-                builtin.name()
-            )));
+        let value = match crate::analyzer::known_value(argument, context.options) {
+            Some(value) => value.clone(),
+            None => match crate::catalog::evaluated_constant(
+                context.catalog,
+                argument,
+                ConstantEvaluator::Statement,
+            )? {
+                ConstantEvaluation::Evaluated(value) => value,
+                ConstantEvaluation::EvaluationError(_) => return required("a constant"),
+                ConstantEvaluation::NotEvaluated => {
+                    return Err(Error::unsupported(format!(
+                        "Constant folding for argument at index {index} to {}",
+                        builtin.name()
+                    )));
+                }
+            },
         };
-        match &*value {
+        match value {
             r::Value::Null => return required("non null"),
             r::Value::String(name)
                 if builtin == BuiltinFunction::KeysRewrapKeyset
                     && index == 1
-                    && !is_kms_crypto_key_uri(name) =>
+                    && !is_kms_crypto_key_uri(&name) =>
             {
-                destination = Some(name.clone());
+                destination = Some(name);
             }
             _ => {}
         }

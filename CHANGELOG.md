@@ -61,6 +61,10 @@ experimental: any release may change its API.
   gone from it: printing a `RANGE` as JSON or `%T`, `parse_decimal`, rounding digits and
   simple case mapping. `rfc4648::Base` has `encode` and `decode`, and `range::parse`
   returns the caller's error type.
+- Analysis evaluates no function calls itself. `Catalog::evaluate_constant` replaces
+  `evaluate_request_option` and `evaluate_ddl_option`, its `ConstantEvaluator` says which
+  it was, and it also gets the location of a `CREATE SCHEMA` and the key arguments of
+  `KEYS.NEW_WRAPPED_KEYSET` and its like.
 - `types::Collation::nested` builds the collation of an `ARRAY` or `STRUCT`, which is
   `Unspecified` when no element or field has one, and `Collation::child` returns a
   reference. `CollationSpec` is an `Arc<str>`, and `TypeParameters::validate` is gone:

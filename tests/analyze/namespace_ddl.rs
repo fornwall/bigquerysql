@@ -1,5 +1,4 @@
 use super::{catalog, request};
-use bigquerysql::ErrorKind;
 
 #[test]
 fn a_request_checks_the_schema_location_before_analysis() {
@@ -35,17 +34,7 @@ fn a_request_checks_the_schema_location_before_analysis() {
         "CREATE SCHEMA sq_zz_s OPTIONS(location=NULL)",
         "CREATE SCHEMA sq_zz_s OPTIONS(location='Us')",
         "CREATE SCHEMA sq_zz_s OPTIONS(location='northamerica-south1')",
-        "CREATE SCHEMA sq_zz_s OPTIONS(location=LOWER('US'))",
-        "CREATE SCHEMA sq_zz_s OPTIONS(location=UPPER('us'))",
     ] {
         request(sql, &catalog()).unwrap_or_else(|e| panic!("`{sql}` should be accepted: {e:?}"));
     }
-    // BigQuery accepts the collated location, which cannot be folded before analysis.
-    assert!(
-        request(
-            "CREATE SCHEMA sq_zz_s OPTIONS(location=LOWER(COLLATE('US','und:ci')))",
-            &catalog()
-        )
-        .is_err_and(|e| e.kind() == ErrorKind::Unsupported)
-    );
 }

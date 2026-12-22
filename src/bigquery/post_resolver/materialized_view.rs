@@ -3,6 +3,7 @@ mod plan;
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::materialized_view_sources::read_resolved;
+use crate::bigquery::option_setting::failed_to_evaluate;
 use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
 use crate::resolved::visit::{Node, Visitable as _};
 use plan::{Plan, Step};
@@ -16,13 +17,8 @@ pub(super) fn evaluate_options(
         if option.name.eq_ignore_case("kms_key_name") {
             continue;
         }
-        let value = crate::catalog::evaluated_request_option(catalog, option)?;
-        if !value.has_type(option.value.ty()) {
-            return Err(Error::analysis(
-                AnalysisKind::CatalogFailure,
-                "The request option evaluator returned a value with an incompatible type",
-            ));
-        }
+        let failed = failed_to_evaluate(&option.name, "materialized view OPTIONS");
+        let value = crate::catalog::evaluated_request_option(catalog, &option.value, &failed)?;
         option.set_evaluated_value(value);
     }
     Ok(())
@@ -404,7 +400,7 @@ fn allows_non_incremental(options: &[r::ResolvedOption]) -> Result<bool> {
     let Some(option) = named_option(options, "allow_non_incremental_definition") else {
         return Ok(false);
     };
-    match crate::analyzer::folded_constant(&option.value).as_deref() {
+    match option.value.as_literal() {
         Some(r::Value::Bool(value)) => Ok(*value),
         Some(r::Value::Null) => Ok(false),
         _ => Err(Error::unsupported(

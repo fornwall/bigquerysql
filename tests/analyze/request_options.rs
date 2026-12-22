@@ -3,7 +3,9 @@ use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
     Catalog, SimpleCatalog, Type,
-    catalog::{CatalogError, SnapshotChecks, Table, TableSnapshot},
+    catalog::{
+        CatalogError, ConstantEvaluation, ConstantEvaluator, SnapshotChecks, Table, TableSnapshot,
+    },
     resolved as r,
 };
 use std::cell::RefCell;
@@ -48,19 +50,19 @@ impl Catalog for RequestCatalog {
         Ok(())
     }
 
-    fn evaluate_request_option(
+    fn evaluate_constant(
         &self,
-        option: &r::ResolvedOption,
-    ) -> Result<Option<r::Value>, CatalogError> {
-        assert_eq!(option.value.ty(), &Type::String);
-        self.events
-            .borrow_mut()
-            .push(format!("key:{:?}", option.value));
+        value: &r::Expr,
+        evaluator: ConstantEvaluator,
+    ) -> Result<ConstantEvaluation, CatalogError> {
+        assert_eq!(value.ty(), &Type::String);
+        assert_eq!(evaluator, ConstantEvaluator::Request);
+        self.events.borrow_mut().push(format!("key:{value:?}"));
         self.values
             .borrow_mut()
             .pop_front()
             .expect("one answer per key")
-            .map(Some)
+            .map(ConstantEvaluation::Evaluated)
     }
 }
 
@@ -82,11 +84,7 @@ fn only_request_analysis_needs_a_key_evaluator() {
     assert!(bigquerysql::analyze(sql, &catalog).is_ok());
     let error = request(sql, &catalog).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
-    assert!(
-        error
-            .to_string()
-            .contains("requires a Catalog runtime evaluator")
-    );
+    assert!(error.to_string().contains("the catalog did not evaluate"));
 }
 
 #[test]
@@ -110,6 +108,16 @@ fn successful_request_keeps_the_evaluated_key_as_a_literal() {
         }
     );
     assert_eq!(catalog.events.borrow().len(), 1);
+}
+
+#[test]
+fn a_location_that_is_no_literal_is_evaluated_before_analysis() {
+    let sql = "CREATE SCHEMA s OPTIONS(location=LOWER('NOWHERE'), description=1)";
+    let location = r::Value::String("nowhere".to_owned());
+    let error = request(sql, &RequestCatalog::answering(vec![Ok(location)], false)).unwrap_err();
+    assert_eq!(error.to_string(), "Invalid location 'nowhere' at [1:1]");
+    let error = request(sql, &SimpleCatalog::new()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
 }
 
 #[test]
@@ -222,7 +230,7 @@ fn a_request_evaluator_cannot_return_the_wrong_option_type() {
     .unwrap_err();
     assert_eq!(
         error.message(),
-        "Request option evaluator returned a non-STRING kms_key_name"
+        "The catalog evaluated a constant to a value of another type"
     );
 }
 
@@ -233,12 +241,13 @@ fn request_option_literals_use_the_evaluators_time_zone() {
         fn request_option_time_zone(&self) -> Option<bigquerysql::TimeZone> {
             Some(bigquerysql::TimeZone::parse("+03").unwrap())
         }
-        fn evaluate_request_option(
+        fn evaluate_constant(
             &self,
-            option: &r::ResolvedOption,
-        ) -> Result<Option<r::Value>, CatalogError> {
+            value: &r::Expr,
+            _evaluator: ConstantEvaluator,
+        ) -> Result<ConstantEvaluation, CatalogError> {
             assert!(
-                r::visit::Node::Expr(&option.value)
+                r::visit::Node::Expr(value)
                     .descendants()
                     .any(|node| matches!(
                         node,
@@ -248,7 +257,7 @@ fn request_option_literals_use_the_evaluators_time_zone() {
                         })
                     ))
             );
-            Ok(Some(r::Value::Null))
+            Ok(ConstantEvaluation::Evaluated(r::Value::Null))
         }
     }
     request(
@@ -265,11 +274,12 @@ fn an_evaluated_option_must_keep_its_composite_type() {
         fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
             Ok(Arc::new(table("source", "x INT64")))
         }
-        fn evaluate_request_option(
+        fn evaluate_constant(
             &self,
-            _option: &r::ResolvedOption,
-        ) -> Result<Option<r::Value>, CatalogError> {
-            Ok(Some(self.0.clone()))
+            _value: &r::Expr,
+            _evaluator: ConstantEvaluator,
+        ) -> Result<ConstantEvaluation, CatalogError> {
+            Ok(ConstantEvaluation::Evaluated(self.0.clone()))
         }
     }
     let sql =
@@ -286,7 +296,7 @@ fn an_evaluated_option_must_keep_its_composite_type() {
     ] {
         assert_eq!(
             request(sql, &TypedCatalog(value)).unwrap_err().to_string(),
-            "The request option evaluator returned a value with an incompatible type"
+            "The catalog evaluated a constant to a value of another type"
         );
     }
     request(
