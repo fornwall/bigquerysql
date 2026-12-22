@@ -80,9 +80,30 @@ experimental: any release may change its API.
   replaces `one()` and `with_result()`.
 - `resolved::GraphExpandCall` and `GraphExpandJoin` have public fields instead
   of accessors, `entered_keys` is `from_keys`, and `left_keys` is `to_keys`.
+- `AnalysisKind::ProductRestriction` is now `BigQueryRestriction`.
+- `StoredBodies::AsRead` also covers a `CREATE PROPERTY GRAPH`: an edge may have
+  keys of other types than its nodes' keys, which `analyze_with` then accepts.
+- In `service`, `RequestShape` and `request_shape` are now `RequestKind` and
+  `request_kind`. In `service::script`, `query_behind_temporary_functions` is
+  `query_after_temporary_functions`, `reject_unsupplied_placeholders` is
+  `reject_missing_parameters`, and `statement_kind_rejected_by_dynamic_sql` is
+  `unsupported_dynamic_statement`.
+- `service::session::session_reading` is now `session_path` and returns an
+  `Option<SessionPath>`, which is `None` where `SessionReading` was
+  `NotTheSessionDataset`.
+- `catalog::written_path_segments` is now `path_segments`, and
+  `service::message::SESSION_IS_NOT_ALLOWED_HERE` is `SESSION_NOT_ALLOWED`.
+- `service::message::invalid_option_value` and `option_evaluation_failed` take the
+  name of the option list as text, such as `table OPTIONS`. For the options of a
+  field, the new `options_for_field` gives that text.
+- In `resolved`, `AlterObject::written()` and `AlterAction::written()` are now
+  `sql()`, and `AlterObject::admits()` is `supports()`.
 
 ### Removed
 
+- `service::message::OptionList`; pass the text of the option list.
+- `service::stored_body::analyze_property_graph`; use `analyze_with` with
+  `StoredBodies::AsRead`.
 - `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
 - `BuiltinFunction::bare_name` and `name_group`; split `name()` at its last `.`
   instead.
