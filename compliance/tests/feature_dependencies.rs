@@ -17,7 +17,7 @@ fn tested_feature(cc: &str) -> Option<&str> {
 #[test]
 fn every_enabled_feature_has_the_features_it_needs() {
     let path = "googlesql/public/analyzer_options.cc";
-    let path = corpus::checkout_root().expect("a corpus").join(path);
+    let path = corpus::checkout_root().join(path);
     let text = std::fs::read_to_string(&path).expect("read analyzer_options.cc");
     let (_, body) = text
         .split_once("absl::Status ValidateAnalyzerOptions(")

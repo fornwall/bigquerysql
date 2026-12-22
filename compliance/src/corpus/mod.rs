@@ -1,102 +1,41 @@
-use std::path::PathBuf;
+//! Finds GoogleSQL's test corpora.
+
+use std::path::{Path, PathBuf};
 
 pub mod format;
 
-const PIN: &str = "googlesql.pin";
-
-const CORPUS: &str = "googlesql/compliance/testdata";
-
-fn ancestors_find(suffix: &str) -> Option<PathBuf> {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .map(|dir| dir.join(suffix))
-        .find(|p| p.exists())
-}
-
-fn override_dir() -> Option<PathBuf> {
-    std::env::var_os("GOOGLESQL_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-}
-
-fn pin_field(text: &str, key: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let mut words = line.split_whitespace();
-        (words.next()? == key)
-            .then(|| words.next())?
-            .map(str::to_owned)
+/// `GOOGLESQL_DIR`, or where `scripts/fetch-googlesql.sh` checks out the commit in googlesql.pin.
+pub fn checkout_root() -> PathBuf {
+    let dir = |variable| {
+        let dir = std::env::var_os(variable).filter(|dir| !dir.is_empty());
+        dir.map(PathBuf::from)
+    };
+    let pin = include_str!("../../../googlesql.pin");
+    let commit = pin.lines().find_map(|line| line.strip_prefix("commit "));
+    let commit = commit.expect("googlesql.pin has a commit").trim();
+    dir("GOOGLESQL_DIR").unwrap_or_else(|| {
+        dir("XDG_CACHE_HOME")
+            .unwrap_or_else(|| dir("HOME").unwrap_or_default().join(".cache"))
+            .join(format!("googlesql-src/googlesql-{commit}"))
     })
 }
 
-fn pinned_commit() -> Option<String> {
-    let text = std::fs::read_to_string(ancestors_find(PIN)?).ok()?;
-    pin_field(&text, "commit")
-}
-
-fn cache_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("XDG_CACHE_HOME").filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(dir).join("googlesql-src"));
-    }
-    let home = std::env::var_os("HOME").filter(|d| !d.is_empty())?;
-    Some(PathBuf::from(home).join(".cache/googlesql-src"))
-}
-
-pub fn checkout_root() -> Option<PathBuf> {
-    if let Some(dir) = override_dir() {
-        return Some(dir);
-    }
-    let commit = pinned_commit()?;
-    let cache = cache_dir()?;
-    let tree = cache.join(format!("googlesql-{commit}"));
-    tree.join(".git").exists().then_some(tree)
-}
-
-/// `name` under this repository's root, absolute so that the hint also reads
-/// correctly from a downstream checkout that links this crate by path.
-fn in_repository(name: &str) -> String {
-    ancestors_find(PIN)
-        .and_then(|pin| Some(pin.parent()?.join(name)))
-        .map_or_else(|| name.to_owned(), |path| path.display().to_string())
-}
-
-pub fn missing() -> String {
-    format!(
-        "no upstream GoogleSQL checkout. Run `{}` to check out the commit \
-         pinned in {}, or set GOOGLESQL_DIR=/path/to/googlesql.",
-        in_repository("scripts/fetch-googlesql.sh"),
-        in_repository(PIN),
-    )
-}
-
-pub fn incomplete() -> String {
-    let fetch = in_repository("scripts/fetch-googlesql.sh");
-    if override_dir().is_some() {
-        format!(
-            "GOOGLESQL_DIR points at a checkout without it: point it at a complete \
-             googlesql checkout, or unset it for the tree `{fetch}` fetches."
-        )
-    } else {
-        format!(
-            "The checkout is incomplete — re-run `{fetch}`, which repairs it in \
-             place from the local objects, or set GOOGLESQL_DIR=/path/to/googlesql."
-        )
-    }
-}
-
-/// The directory `relative` names under the upstream checkout.
+/// The directory `relative` of the checkout.
 pub fn testdata_dir(relative: &str) -> Result<PathBuf, String> {
-    let root = checkout_root().ok_or_else(missing)?;
-    let dir = root.join(relative);
+    let dir = checkout_root().join(relative);
     if dir.is_dir() {
         return Ok(dir);
     }
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent();
+    let repository = repository.expect("compliance/ has a parent").display();
     Err(format!(
-        "the upstream checkout at {} has no {relative}. {}",
-        root.display(),
-        incomplete(),
+        "{} is missing. Run {repository}/scripts/fetch-googlesql.sh, or set GOOGLESQL_DIR to a \
+         complete checkout of the commit in {repository}/googlesql.pin.",
+        dir.display(),
     ))
 }
 
+/// The files of the corpus that GoogleSQL's reference implementation executes.
 pub fn corpus_files() -> Result<Vec<PathBuf>, String> {
-    format::test_files(&testdata_dir(CORPUS)?)
+    format::test_files(&testdata_dir("googlesql/compliance/testdata")?)
 }
