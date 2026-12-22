@@ -209,6 +209,43 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', ur
 CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', format = NULL, uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = NULL, uris = ['gs://sq-probe-bucket/b.csv'])
   required option format missing
+# The other options follow the rules of FROM FILES, which `data_movement.txt` pins, in the same order.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'CSV', ENCODING = 'nope', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  'nope' is not a valid value; failed to set 'ENCODING' in external table OPTIONS
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CSV', object_metadata = 'BAD', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  'BAD' is not a valid value; failed to set 'object_metadata' in external table OPTIONS
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'ICEBERG', field_delimiter = ',', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  field_delimiter option not valid for format ICEBERG.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'CSV', hive_partition_uri_prefix = 'x', field_delimiter = 'ab', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  hive_partition_uri_prefix needs to be used with WITH PARTITION COLUMNS.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'CSV', source_column_match = 'POSITION', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'CSV', source_column_match = 'NAME', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  source_column_match cannot be set to NAME when providing the table schema.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'AVRO', bigtable_options = 'x', field_delimiter = ',', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  field_delimiter option not valid for format AVRO.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'AVRO', enable_logical_types = true, bigtable_options = 'x', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  bigtable_options option not valid for format AVRO.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'CSV', reference_file_schema_uri = 'x', require_partition_filter = true, uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  require_partition_filter option not valid for format CSV.
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'ICEBERG', require_partition_filter = true, uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (format = 'CSV', column_name_character_map = 'V1', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  column_name_character_map is not allowed when table schema is specified
+# Only an external table takes these formats, and only LOAD DATA maps the names of its columns.
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CLOUD_BIGTABLE', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  format CLOUD_BIGTABLE needs a valid bigtable_option.
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CSV', column_name_character_map = 'V1', sheet_range = 'a', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  sheet_range option not valid for format CSV.
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CSV', column_name_character_map = 'V1', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  column_name_character_map is not allowed in CREATE EXTERNAL TABLE.
+# An object table has a format of its own.
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CSV', object_metadata = 'SIMPLE', field_delimiter = 'ab', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  cannot explicitly specify format for object table
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', field_delimiter = 'ab', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  Field delimiter must be a single character, found:"ab".
+CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', max_bad_records = 1, uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  max_bad_records option not valid for format UNKNOWN_FORMAT.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING) OPTIONS (object_metadata = 'SIMPLE', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  Specifying a schema is disallowed for STORAGE_FORMAT_OBJECT
 # After the columns, a format that carries its own schema rejects declared ones.
 CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'ICEBERG', uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'ICEBERG', uris = ['gs://sq-probe-bucket/b.csv'])

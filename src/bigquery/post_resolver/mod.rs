@@ -138,7 +138,7 @@ fn rules(
     dml_subquery::merge_clause_subqueries(stmt)?;
     dml::column_writes(stmt)?;
     deferred.report(ErrorPriority::GraphPathModeSimple)?;
-    declaration(stmt, deferred, values)?;
+    declaration(stmt, context, deferred, values)?;
     deferred.report(ErrorPriority::BuiltinTvf)?;
     if let S::CreateTable(create) = stmt {
         partition_by::clone_or_copy_partition_options(create)?;
@@ -240,6 +240,7 @@ fn rules(
 /// The rules on what each kind of statement declares, which precede most of those on its query.
 fn declaration(
     stmt: &mut r::Statement,
+    context: Context<'_>,
     deferred: &mut DeferredErrors,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
@@ -277,12 +278,12 @@ fn declaration(
         }
         S::CreateExternalTable(create) => {
             external_table::default_collation(create)?;
-            external_table::option_values(create, values)?;
-            external_table::required_options(create, values)?;
+            let time_zones = context.options.time_zone_offsets.as_deref();
+            let files = external_table::options(create, values, time_zones)?;
             let columns = &create.base.column_definition_list;
             let mut walk = ColumnWalk::new(OptionTarget::ExternalTableColumn, values, deferred);
             walk.visible_columns(columns)?;
-            external_table::declared_schema(create, values)
+            external_table::declared_schema(create, &files)
         }
         S::CreateSnapshotTable(snapshot) => {
             deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;

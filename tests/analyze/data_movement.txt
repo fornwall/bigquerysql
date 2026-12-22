@@ -192,6 +192,15 @@ LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples
   null_marker and null_markers are mutually exclusive and should not be set together.
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', source_column_match = 'POSITION', time_zone = 'UTC')
   source_column_match cannot be set to POSITION when using autodetect.
+# Declared columns take neither a mapping of the files' names nor a match by name.
+LOAD DATA INTO sq_scratch.ld_new (a STRING) FROM FILES (format = 'CSV', source_column_match = 'NAME', skip_leading_rows = -1, uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  skip_leading_rows may not be negative.
+LOAD DATA INTO sq_scratch.ld_new (a STRING) FROM FILES (format = 'CSV', source_column_match = 'NAME', time_zone = 'nope', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  source_column_match cannot be set to NAME when providing the table schema.
+LOAD DATA INTO sq_scratch.ld_new (a STRING) FROM FILES (format = 'CSV', column_name_character_map = 'V1', skip_leading_rows = -1, uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  column_name_character_map is not allowed when table schema is specified
+LOAD DATA INTO sq_scratch.ld_new (a STRING) FROM FILES (column_name_character_map = 'V1', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  required option format missing
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', date_format = 'YYYY-MM-DD', time_zone = 'UTC')
   option 'time_zone' is not supported for format AVRO
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', time_format = 'HH24:MI:SS')

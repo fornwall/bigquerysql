@@ -192,6 +192,9 @@ experimental: any release may change its API.
   does not take, and a missing `format`.
 - `EXPORT DATA` rejects a `uri`, a `format` and a `compression` that BigQuery does
   not take, and an option that the format does not have.
+- `CREATE EXTERNAL TABLE` checks its options by the same rules as `LOAD DATA`, with
+  BigQuery's differences. Both reject declared columns together with
+  `column_name_character_map` or `source_column_match = 'NAME'`.
 - `CREATE SEARCH INDEX` and `CREATE VECTOR INDEX` check their options and the types
   of their columns, and `CREATE EXTERNAL TABLE` the names and defaults of its
   columns.

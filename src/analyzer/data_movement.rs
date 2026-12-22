@@ -5,7 +5,7 @@ use super::output_columns;
 use super::query::QueryRole;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::ddl_option::{OptionTarget, lookup};
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::file_options::FileOptions;
 use crate::bigquery::option_setting::failed_to_set;
 use crate::catalog::DdlOptionEvaluation;
@@ -124,11 +124,13 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let from_files = &stmt.from_files.options;
         reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
-        let mut files = FileOptions::default();
+        let mut files = FileOptions::new(OptionTarget::LoadDataFromFiles);
         let mut from_files_option_list = Vec::with_capacity(from_files.len());
         for entry in from_files {
             let option = self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles)?;
-            self.push_file_option(&mut files, entry, &option)?;
+            let name = option.name.to_ascii_lowercase();
+            let value = self.value_set(&name, &option.value)?;
+            files.push(&name, value, Some(entry.name.span))?;
             from_files_option_list.push(option);
         }
         let options = option_entries(stmt.options.as_ref());
@@ -192,18 +194,6 @@ impl Analyzer<'_> {
             cluster_by_list,
             from_files_option_list,
         }))
-    }
-
-    fn push_file_option(
-        &self,
-        files: &mut FileOptions,
-        entry: &ast::OptionsEntry,
-        option: &r::ResolvedOption,
-    ) -> Result<()> {
-        let name = lookup(OptionTarget::LoadDataFromFiles, &option.name)
-            .expect("a FROM FILES list with an undeclared option is rejected by its names")
-            .name;
-        files.push(name, self.value_set(name, &option.value)?, entry.name.span)
     }
 
     /// The value that the option `name` is set to, or `None` if the catalog does not evaluate it.

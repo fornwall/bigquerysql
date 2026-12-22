@@ -1,8 +1,9 @@
-//! The formats of the files BigQuery reads, and its rules for the `FROM FILES` options of
-//! `LOAD DATA`.
+//! The formats of the files BigQuery reads, and its rules for the options of `LOAD DATA ... FROM
+//! FILES` and `CREATE EXTERNAL TABLE`.
 
 use crate::ascii::EqIgnoreCase as _;
-use crate::bigquery::option_setting::{failed_to_set, invalid_option_value};
+use crate::bigquery::ddl_option::{OptionTarget, lookup};
+use crate::bigquery::option_setting::invalid_option_value;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::error::{Error, Result, Span};
 use crate::resolved::Value;
@@ -21,11 +22,14 @@ const FORMATS: [&str; 10] = [
     "PARQUET",
 ];
 
+/// What errors call the format of an object table.
+pub(crate) const OBJECT_TABLE_FORMAT: &str = "UNKNOWN_FORMAT";
+
 /// The formats a table can be defined over but not loaded from.
 const NOT_LOADED: [&str; 3] = ["CLOUD_BIGTABLE", "DATASTORE_BACKUP", "GOOGLE_SHEETS"];
 
 /// The options besides `format` that name one of a few values, matched without case.
-const VALUES: [(&str, &[&str]); 6] = [
+const VALUES: [(&str, &[&str]); 9] = [
     ("column_name_character_map", &["STRICT", "V1", "V2"]),
     ("compression", &["GZIP"]),
     ("decimal_target_types", &["BIGNUMERIC", "NUMERIC", "STRING"]),
@@ -46,7 +50,13 @@ const VALUES: [(&str, &[&str]); 6] = [
             "UTF8",
         ],
     ),
+    (
+        "file_set_spec_type",
+        &["FILE_SYSTEM_MATCH", "NEW_LINE_DELIMITED_MANIFEST"],
+    ),
     ("json_extension", &["GEOJSON"]),
+    ("metadata_cache_mode", &["AUTOMATIC", "MANUAL"]),
+    ("object_metadata", &["DIRECTORY", "SIMPLE"]),
     ("source_column_match", &["NAME", "POSITION"]),
 ];
 
@@ -59,7 +69,7 @@ const TIME_FORMATS: [&str; 4] = [
 ];
 
 /// The options only some formats take, with those formats, in the order BigQuery checks them.
-const FORMAT_OPTIONS: [(&str, &[&str]); 21] = [
+const FORMAT_OPTIONS: [(&str, &[&str]); 23] = [
     ("compression", &["CSV", "JSON"]),
     ("allow_jagged_rows", &["CSV"]),
     ("allow_quoted_newlines", &["CSV"]),
@@ -74,10 +84,12 @@ const FORMAT_OPTIONS: [(&str, &[&str]); 21] = [
     ("ignore_unknown_values", &["CSV", "JSON"]),
     ("projection_fields", &["DATASTORE_BACKUP"]),
     ("enable_logical_types", &["AVRO"]),
+    ("bigtable_options", &["CLOUD_BIGTABLE"]),
     ("json_extension", &["JSON"]),
     ("enum_as_string", &["PARQUET"]),
     ("enable_list_inference", &["PARQUET"]),
     ("preserve_ascii_control_characters", &["CSV"]),
+    ("require_partition_filter", &["DELTA_LAKE", "ICEBERG"]),
     ("reference_file_schema_uri", &["AVRO", "ORC", "PARQUET"]),
     ("column_name_character_map", &["CSV", "PARQUET"]),
     ("source_column_match", &["CSV"]),
@@ -93,19 +105,19 @@ pub(crate) fn file_format(written: &str) -> Option<&'static str> {
         .find(|format| format.eq_ignore_case(written))
 }
 
-/// What is wrong with the `value` of a `FROM FILES` option, whatever the other options are.
-fn value_error(option: &str, value: &Value) -> Option<String> {
+/// What is wrong with the `value` of `option`, written as `name` in `list`, whatever the other
+/// options are.
+fn value_error(option: &str, value: &Value, name: &str, list: &str) -> Option<String> {
     let (elements, is_list) = match value {
         Value::Array(elements) => (&elements[..], true),
         value => (std::slice::from_ref(value), false),
     };
     elements.iter().find_map(|element| match element {
         Value::Null if is_list && option != "decimal_target_types" => Some(format!(
-            "NULL elements are not allowed; {}",
-            failed_to_set(option)
+            "NULL elements are not allowed; failed to set '{name}' in {list}"
         )),
         Value::String(written) if !is_accepted(option, written) => {
-            Some(invalid_option_value(written, option, "OPTIONS()"))
+            Some(invalid_option_value(written, name, list))
         }
         _ => None,
     })
@@ -119,29 +131,42 @@ fn is_accepted(option: &str, written: &str) -> bool {
     values.is_none_or(|(_, values)| values.iter().any(|value| value.eq_ignore_case(written)))
 }
 
-/// The options a `FROM FILES` list sets, by their declared names. `NULL` and an empty list
-/// leave an option unset.
-#[derive(Default)]
+/// The options a list sets, by their declared names. `NULL` and an empty list leave an option
+/// unset.
 pub(crate) struct FileOptions {
+    target: OptionTarget,
     values: Vec<(&'static str, Value)>,
     skipped_a_value: bool,
 }
 
 impl FileOptions {
-    /// Adds the value written at `span`, or `None` if the catalog did not evaluate it.
+    pub(crate) fn new(target: OptionTarget) -> Self {
+        FileOptions {
+            target,
+            values: Vec::new(),
+            skipped_a_value: false,
+        }
+    }
+
+    /// Adds the value of the option that errors call `name`, or `None` if the catalog did not
+    /// evaluate it. An error is at `span`.
     pub(crate) fn push(
         &mut self,
-        option: &'static str,
+        name: &str,
         value: Option<Value>,
-        span: Span,
+        span: Option<Span>,
     ) -> Result<()> {
+        let option = lookup(self.target, name)
+            .expect("a list with an undeclared option is rejected by its names")
+            .name;
         match value {
             None => self.skipped_a_value = true,
             Some(Value::Null) => {}
             Some(Value::Array(elements)) if elements.is_empty() => {}
             Some(value) => {
-                if let Some(message) = value_error(option, &value) {
-                    return self.unless_skipped(Error::bigquery_restriction(Some(span), message));
+                let list = self.target.list_name();
+                if let Some(message) = value_error(option, &value, name, list) {
+                    return self.unless_skipped(Error::bigquery_restriction(span, message));
                 }
                 self.values.push((option, value));
             }
@@ -165,7 +190,7 @@ impl FileOptions {
     fn unless_skipped(&self, error: Error) -> Result<()> {
         Err(if self.skipped_a_value {
             Error::unsupported(
-                "a rejection that depends on a FROM FILES option computed by an expression the \
+                "a rejection that depends on an option value computed by an expression the \
                  catalog did not evaluate",
             )
         } else {
@@ -188,8 +213,16 @@ impl FileOptions {
             "hive_partition_uri_prefix needs to be used with WITH PARTITION COLUMNS.",
         )?;
         reject_if(!self.is_set("uris"), "required option uris missing")?;
-        let format = self.string("format").and_then(file_format);
-        let format = format.ok_or("required option format missing")?;
+        reject_if(
+            self.is_set("object_metadata") && self.is_set("format"),
+            "cannot explicitly specify format for object table",
+        )?;
+        let format = self.format().ok_or("required option format missing")?;
+        let maps_column_names = self.is_set("column_name_character_map");
+        reject_if(
+            maps_column_names && declares_columns,
+            "column_name_character_map is not allowed when table schema is specified",
+        )?;
         reject_if(
             self.is_negative("max_bad_records"),
             "max_bad_records may not be negative.",
@@ -224,6 +257,10 @@ impl FileOptions {
             !declares_columns && column_match.eq_ignore_case("POSITION"),
             "source_column_match cannot be set to POSITION when using autodetect.",
         )?;
+        reject_if(
+            declares_columns && column_match.eq_ignore_case("NAME"),
+            "source_column_match cannot be set to NAME when providing the table schema.",
+        )?;
         let is_text = matches!(format, "CSV" | "JSON");
         if let Some(zone) = self.string("time_zone") {
             reject_if(
@@ -246,10 +283,28 @@ impl FileOptions {
                 format!("{option} option not valid for format {format}."),
             )?;
         }
+        if self.target != OptionTarget::ExternalTable {
+            return reject_if(
+                NOT_LOADED.contains(&format),
+                format!("Unknown storage format: {format}"),
+            );
+        }
         reject_if(
-            NOT_LOADED.contains(&format),
-            format!("Unknown storage format: {format}"),
+            maps_column_names,
+            "column_name_character_map is not allowed in CREATE EXTERNAL TABLE.",
+        )?;
+        reject_if(
+            format == "CLOUD_BIGTABLE" && !self.is_set("bigtable_options"),
+            "format CLOUD_BIGTABLE needs a valid bigtable_option.",
         )
+    }
+
+    /// The format that errors name, which an object table does not set.
+    pub(crate) fn format(&self) -> Option<&'static str> {
+        if self.is_set("object_metadata") {
+            return Some(OBJECT_TABLE_FORMAT);
+        }
+        self.string("format").and_then(file_format)
     }
 
     /// The value that counts, which is the last one set.
@@ -295,7 +350,6 @@ fn is_time_zone_name(written: &str, zones: &dyn TimeZoneOffsets) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bigquery::ddl_option::{OptionTarget, lookup};
 
     #[test]
     fn the_rules_name_declared_options_and_formats() {
@@ -304,7 +358,7 @@ mod tests {
             .into_iter()
             .chain(FORMAT_OPTIONS.map(|(name, _)| name))
         {
-            let declared = lookup(OptionTarget::LoadDataFromFiles, name);
+            let declared = lookup(OptionTarget::ExternalTable, name);
             assert_eq!(declared.map(|option| option.name), Some(name));
         }
         for format in FORMAT_OPTIONS.iter().flat_map(|(_, formats)| *formats) {

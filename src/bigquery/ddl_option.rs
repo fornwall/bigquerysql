@@ -112,7 +112,7 @@ impl OptionTarget {
             O::VectorIndexColumn => ("VECTOR INDEX COLUMN OPTIONS", &[], ""),
             O::ExportData => ("EXPORT DATA OPTIONS", &[EXPORT_DATA], "uri"),
             O::ExportModel => ("table OPTIONS", &[EXPORT_MODEL], ""),
-            O::LoadDataFromFiles => ("table OPTIONS", &[FILES], ""),
+            O::LoadDataFromFiles => ("OPTIONS()", &[FILES], ""),
             O::Connection => (
                 "Create Connection OPTIONS",
                 &[CONNECTION, CREATE_CONNECTION],
