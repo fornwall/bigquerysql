@@ -91,22 +91,12 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let name_literal = r::Expr::Literal {
-            value: r::Value::String(name.to_owned()),
-            ty: Type::String,
-            has_explicit_type: false,
-            float_literal_id: crate::resolved::FloatLiteralId::default(),
-        };
-        Ok(r::Expr::FunctionCall {
-            hint_list: Vec::new(),
-            function: Function::Builtin(BuiltinFunction::PropertyExists),
-            alias: None,
-            signature: r::CallSignature::each_argument_required(),
-            args: vec![resolved_element, name_literal],
-            ty: Type::Bool,
-            error_mode: r::ErrorMode::DefaultErrorMode,
-            collation_list: r::OperationCollation::default(),
-        })
+        let name = r::Expr::literal(r::Value::String(name.to_owned()), Type::String);
+        Ok(r::Expr::call(
+            Function::Builtin(BuiltinFunction::PropertyExists),
+            vec![resolved_element, name],
+            Type::Bool,
+        ))
     }
 }
 

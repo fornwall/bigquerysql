@@ -458,12 +458,36 @@ impl Expr {
         }
     }
 
-    pub(crate) fn int64_literal(value: i64) -> Expr {
+    /// A bare constant, which coercion may give another type.
+    pub fn literal(value: Value, ty: Type) -> Expr {
+        Expr::literal_with(value, ty, false)
+    }
+
+    /// A constant whose type coercion must keep.
+    pub fn typed_literal(value: Value, ty: Type) -> Expr {
+        Expr::literal_with(value, ty, true)
+    }
+
+    pub(crate) fn literal_with(value: Value, ty: Type, has_explicit_type: bool) -> Expr {
         Expr::Literal {
-            value: Value::Int64(value),
-            ty: Type::Int64,
-            has_explicit_type: false,
+            value,
+            ty,
+            has_explicit_type,
             float_literal_id: FloatLiteralId::default(),
+        }
+    }
+
+    /// A plain call of `function` whose signature requires each of `args`.
+    pub fn call(function: Function, args: Vec<Expr>, ty: Type) -> Expr {
+        Expr::FunctionCall {
+            hint_list: Vec::new(),
+            function,
+            alias: None,
+            signature: CallSignature::each_argument_required(),
+            args,
+            ty,
+            error_mode: ErrorMode::DefaultErrorMode,
+            collation_list: OperationCollation::default(),
         }
     }
 

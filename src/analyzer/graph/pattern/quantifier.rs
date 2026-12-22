@@ -19,7 +19,7 @@ impl Analyzer<'_> {
                 .map(|bound| self.resolve_graph_quantifier_bound(bound))
                 .transpose()
         };
-        let literal = r::Expr::int64_literal;
+        let literal = |n| r::Expr::literal(r::Value::Int64(n), Type::Int64);
         let (lower_bound, upper_bound) = match &quantifier.kind {
             Kind::Fixed(bound) => {
                 let bound = resolve(Some(bound))?;

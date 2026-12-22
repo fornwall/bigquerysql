@@ -84,7 +84,7 @@ fn supertype_memoization_keeps_expression_field_contexts_distinct() {
         (Some("second"), string.clone()),
     ]);
     let first = r::Expr::MakeStruct {
-        fields: vec![lit(
+        fields: vec![r::Expr::literal(
             r::Value::String("2025-01-01".to_string()),
             Type::String,
         )],
@@ -109,7 +109,7 @@ fn supertype_memoization_keeps_expression_field_contexts_distinct() {
 #[test]
 fn untyped_dominant_fields_strip_shared_aliases_without_expanding_the_type() {
     let dominant = r::Expr::MakeStruct {
-        fields: vec![lit(r::Value::Null, Type::Int64)],
+        fields: vec![r::Expr::literal(r::Value::Null, Type::Int64)],
         ty: structure(vec![(Some("outer"), Type::Int64)]),
     };
     let other = structure(vec![(Some("other"), dag(DEEP, Type::Int64))]);
@@ -391,7 +391,12 @@ fn a_struct_coercion_of_unequal_arity_is_rejected_rather_than_truncated() {
     };
     let make_struct = |count: usize| r::Expr::MakeStruct {
         fields: (0..count)
-            .map(|_| r::Expr::cast(lit(r::Value::Int64(1), Type::Int64), Type::Int64))
+            .map(|_| {
+                r::Expr::cast(
+                    r::Expr::literal(r::Value::Int64(1), Type::Int64),
+                    Type::Int64,
+                )
+            })
             .collect(),
         ty: fields_of(count, &Type::Int64),
     };

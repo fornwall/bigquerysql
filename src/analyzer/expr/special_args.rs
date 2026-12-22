@@ -170,12 +170,7 @@ impl Analyzer<'_> {
                         }
                         _ => unreachable!("a STRING literal contains text or NULL"),
                     };
-                    Ok(r::Expr::Literal {
-                        value,
-                        ty: Type::Int64,
-                        has_explicit_type,
-                        float_literal_id: r::FloatLiteralId::default(),
-                    })
+                    Ok(r::Expr::literal_with(value, Type::Int64, has_explicit_type))
                 }
                 parameter => Ok(r::Expr::cast(parameter, Type::Int64)),
             };
@@ -220,7 +215,7 @@ fn normalize_mode_argument(arg: &ast::Expr) -> Result<r::Expr> {
             format!("Argument is not a valid NORMALIZE mode: {name}"),
         ));
     };
-    Ok(crate::analyzer::types::lit(
+    Ok(r::Expr::literal(
         r::Value::NormalizeMode(mode),
         Type::NormalizeMode,
     ))

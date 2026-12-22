@@ -183,6 +183,8 @@ experimental: any release may change its API.
 
 ### Added
 
+- `resolved::Expr::literal`, `typed_literal` and `call` build a constant and a plain
+  function call.
 - `GENERATED ... AS IDENTITY` in `CREATE TABLE` and `ALTER COLUMN ... SET GENERATED`:
   `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
   `AlterAction` has the variant `AlterColumnSetGenerated`.

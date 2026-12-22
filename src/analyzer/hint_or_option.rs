@@ -193,7 +193,10 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                Ok(types::lit(r::Value::String(name.clone()), Type::String))
+                Ok(r::Expr::literal(
+                    r::Value::String(name.clone()),
+                    Type::String,
+                ))
             }
             _ => self.resolve_expr_in(clause, value, &Scope::default()),
         }
@@ -271,5 +274,5 @@ fn resolve_num_shards(expr: &ast::Expr, src: &str) -> Result<r::Expr> {
                 ),
             )
         })?;
-    Ok(types::lit(r::Value::Int64(value), Type::Int64))
+    Ok(r::Expr::literal(r::Value::Int64(value), Type::Int64))
 }

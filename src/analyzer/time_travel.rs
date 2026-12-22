@@ -111,12 +111,11 @@ impl Analyzer<'_> {
         } = expression
         {
             if let Ok(value) = value::fold_cast(&expression, &Type::Timestamp, self.fold_env()) {
-                return Ok(r::Expr::Literal {
+                return Ok(r::Expr::literal_with(
                     value,
-                    ty: Type::Timestamp,
+                    Type::Timestamp,
                     has_explicit_type,
-                    float_literal_id: Default::default(),
-                });
+                ));
             }
             return Ok(r::Expr::cast(expression, Type::Timestamp));
         }

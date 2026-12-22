@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::analyzer::types::{
     Arg, Operand, Untyped, add_cast_or_convert_literal, coerces_by_value, coerces_implicitly,
     coercion_cost, folded_cast_value, implicitly_coerces_to, is_literal, is_untyped_argument,
-    is_untyped_empty_array, lit, unify_args,
+    is_untyped_empty_array, unify_args,
 };
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
@@ -556,7 +556,7 @@ pub(super) fn apply(
                 ),
             ));
         }
-        let given = std::mem::replace(arg, lit(r::Value::Null, Type::Int64));
+        let given = std::mem::replace(arg, r::Expr::literal(r::Value::Null, Type::Int64));
         *arg = if param.concat_coercible && !untyped {
             coerce_argument(given, target, env)?
         } else {
@@ -632,12 +632,12 @@ fn coerce_argument(arg: r::Expr, target: &Type, env: FoldEnv<'_>) -> Result<r::E
     else {
         return Ok(r::Expr::cast(arg, target.clone()));
     };
-    Ok(r::Expr::Literal {
-        value: folded_cast_value(&arg, target, env, unsupported)?,
-        ty: target.clone(),
-        has_explicit_type: *has_explicit_type,
-        float_literal_id: r::FloatLiteralId::default(),
-    })
+    let value = folded_cast_value(&arg, target, env, unsupported)?;
+    Ok(r::Expr::literal_with(
+        value,
+        target.clone(),
+        *has_explicit_type,
+    ))
 }
 
 #[cfg(test)]

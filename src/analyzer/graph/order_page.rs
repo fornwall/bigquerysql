@@ -5,7 +5,7 @@ use crate::types::Type;
 
 use super::super::limit::{LimitOperandClause, limit_offset_scan};
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, OrderByOrdinals, columns_of, types, wrap_in_order_by,
+    AnalyticContext, Analyzer, ExprContext, OrderByOrdinals, columns_of, wrap_in_order_by,
 };
 use super::operator::WorkingTable;
 
@@ -44,7 +44,7 @@ impl Analyzer<'_> {
             Some(limit) => {
                 self.resolve_limit_operand(&limit.value, &scope, LimitOperandClause::Limit)?
             }
-            None => types::lit(r::Value::Int64(i64::MAX / 2), Type::Int64),
+            None => r::Expr::literal(r::Value::Int64(i64::MAX / 2), Type::Int64),
         };
         let offset = page
             .offset

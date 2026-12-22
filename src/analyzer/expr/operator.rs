@@ -1,6 +1,6 @@
 use super::cast::cast_operators_are_not_supported;
 use crate::analyzer::functions;
-use crate::analyzer::types::{coerce_null, explicit_lit, is_untyped_null};
+use crate::analyzer::types::{coerce_null, is_untyped_null};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast::{self, BinaryOp, UnaryOp};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -73,7 +73,7 @@ impl Analyzer<'_> {
                 },
             )?;
             match inner {
-                r::Expr::Literal { value, ty, .. } => explicit_lit(value, ty),
+                r::Expr::Literal { value, ty, .. } => r::Expr::typed_literal(value, ty),
                 other => other,
             }
         } else {

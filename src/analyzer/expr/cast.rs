@@ -1,7 +1,7 @@
 use super::literal;
 use crate::analyzer::types::{
-    cast_resolution_error, collapse_explicit_literal_struct, explicit_cast_allowed, explicit_lit,
-    is_error_call, is_untyped_empty_array, is_untyped_null, resolve_cast_type, retype_error_call,
+    cast_resolution_error, collapse_explicit_literal_struct, explicit_cast_allowed, is_error_call,
+    is_untyped_empty_array, is_untyped_null, resolve_cast_type, retype_error_call,
 };
 use crate::analyzer::value::{self, CastFailure};
 use crate::analyzer::{Analyzer, Scope};
@@ -153,11 +153,14 @@ impl Analyzer<'_> {
         format: Option<Box<r::CastFormat>>,
     ) -> Result<Cast> {
         if is_untyped_null(&inner) {
-            return Ok(Cast::ConvertedUntyped(explicit_lit(r::Value::Null, target)));
+            return Ok(Cast::ConvertedUntyped(r::Expr::typed_literal(
+                r::Value::Null,
+                target,
+            )));
         }
         if is_untyped_empty_array(&inner) {
             if matches!(target, Type::Array(_)) {
-                return Ok(Cast::ConvertedUntyped(explicit_lit(
+                return Ok(Cast::ConvertedUntyped(r::Expr::typed_literal(
                     r::Value::Array(Vec::new()),
                     target,
                 )));
@@ -240,7 +243,7 @@ impl Analyzer<'_> {
             }
         };
         Ok(Some(match converted {
-            Some(value) => Cast::Converted(explicit_lit(value, target.clone())),
+            Some(value) => Cast::Converted(r::Expr::typed_literal(value, target.clone())),
             None => Cast::Failed(literal.clone()),
         }))
     }
@@ -331,9 +334,9 @@ fn infer_untyped_struct_fields(operand: r::Expr, target: &Type) -> r::Expr {
         .zip(wanted.iter())
         .map(|(field, want)| {
             if is_untyped_null(&field) {
-                explicit_lit(r::Value::Null, want.ty.clone())
+                r::Expr::typed_literal(r::Value::Null, want.ty.clone())
             } else if is_untyped_empty_array(&field) && matches!(want.ty, Type::Array(_)) {
-                explicit_lit(r::Value::Array(Vec::new()), want.ty.clone())
+                r::Expr::typed_literal(r::Value::Array(Vec::new()), want.ty.clone())
             } else {
                 infer_untyped_struct_fields(field, &want.ty)
             }

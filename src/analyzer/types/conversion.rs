@@ -1,6 +1,6 @@
 use super::coercion::{coerces_implicitly, is_literal_only_coercion};
 use super::literal::{
-    collapse_explicit_literal_struct, is_error_call, is_untyped_null, lit, retype_error_call,
+    collapse_explicit_literal_struct, is_error_call, is_untyped_null, retype_error_call,
 };
 use crate::analyzer::value::{
     CastFailure, FoldEnv, decimal_value, fold_cast, literal_debug_string, zone_offsets_unsupported,
@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 
 pub(in crate::analyzer) fn coerce_null(e: r::Expr, target: &Type, env: FoldEnv<'_>) -> r::Expr {
     if is_untyped_null(&e) {
-        lit(r::Value::Null, target.clone())
+        r::Expr::literal(r::Value::Null, target.clone())
     } else if is_error_call(&e) && e.ty() != target {
         retype_error_call(e, target, false)
     } else if let Some(inferred) = env.infer_undeclared_parameter(&e, target) {
@@ -30,7 +30,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
     at: Option<Span>,
 ) -> Result<r::Expr> {
     if is_untyped_null(&e) {
-        return Ok(lit(r::Value::Null, target.clone()));
+        return Ok(r::Expr::literal(r::Value::Null, target.clone()));
     }
     if e.ty().equals(target) {
         return Ok(e);
@@ -91,7 +91,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                     .zip(source_fields.iter())
                     .zip(target_fields.iter())
                 {
-                    let field = lit(field_value.clone(), source.ty.clone());
+                    let field = r::Expr::literal(field_value.clone(), source.ty.clone());
                     let converted_field =
                         add_cast_or_convert_literal(field, &target_field.ty, env, at).map_err(
                             |error| {
@@ -143,12 +143,11 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                 })?
             }
         };
-        return Ok(r::Expr::Literal {
-            value: converted,
-            ty: target.clone(),
-            has_explicit_type: *has_explicit_type,
-            float_literal_id: r::FloatLiteralId::default(),
-        });
+        return Ok(r::Expr::literal_with(
+            converted,
+            target.clone(),
+            *has_explicit_type,
+        ));
     }
     let collation = e.value_collation();
     let collation = if collation.is_compatible_with(target) {

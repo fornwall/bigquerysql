@@ -2,7 +2,7 @@ use crate::analyzer::array::ArraySource;
 use crate::analyzer::index::Names;
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
-use crate::analyzer::{Analyzer, NamedColumn, Scope, types};
+use crate::analyzer::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
@@ -45,7 +45,7 @@ impl Analyzer<'_> {
             hints.push(r::ResolvedOption {
                 qualifier: None,
                 name: "join_type".to_string(),
-                value: types::lit(
+                value: r::Expr::literal(
                     r::Value::String(format!("{}_JOIN", keyword.label())),
                     crate::types::Type::String,
                 ),

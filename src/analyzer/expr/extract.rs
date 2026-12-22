@@ -98,7 +98,7 @@ fn unsupported_date_part(source: &Type, part: DateTimestampPart, span: Span) -> 
 }
 
 pub(super) fn date_part_literal(part: DateTimestampPart) -> r::Expr {
-    types::lit(r::Value::DatePart(part), Type::DatePart)
+    r::Expr::literal(r::Value::DatePart(part), Type::DatePart)
 }
 
 fn source_has_part(source: &Type, part: DateTimestampPart) -> bool {

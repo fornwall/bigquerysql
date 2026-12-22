@@ -405,7 +405,7 @@ mod tests {
     }
 
     fn literal(value: r::Value, ty: Type) -> r::Expr {
-        crate::analyzer::types::explicit_lit(value, ty)
+        r::Expr::typed_literal(value, ty)
     }
 
     fn text(value: &str) -> r::Expr {

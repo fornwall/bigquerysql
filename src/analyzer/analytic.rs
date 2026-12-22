@@ -917,8 +917,10 @@ impl<'a> Analyzer<'a> {
                 clause.columns.reserve_exact(clause.keys.len());
                 for key in &mut clause.keys {
                     *num_keys += 1;
-                    let expr =
-                        std::mem::replace(&mut key.expr, types::lit(r::Value::Null, Type::Int64));
+                    let expr = std::mem::replace(
+                        &mut key.expr,
+                        r::Expr::literal(r::Value::Null, Type::Int64),
+                    );
                     clause.columns.push(match expr {
                         r::Expr::ColumnRef {
                             column,

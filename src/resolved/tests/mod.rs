@@ -14,7 +14,7 @@ mod validate;
 mod walk;
 
 fn int64(value: i64) -> Expr {
-    Expr::int64_literal(value)
+    Expr::literal(Value::Int64(value), Type::Int64)
 }
 
 fn literal(value: Value, ty: Type) -> Expr {

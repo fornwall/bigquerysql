@@ -5,7 +5,7 @@ mod recursive;
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::types::{
-    add_cast_or_convert_literal, is_untyped_null, lit, set_operation_column_supertype,
+    add_cast_or_convert_literal, is_untyped_null, set_operation_column_supertype,
 };
 use crate::analyzer::{
     Analyzer, NameList, NamedColumn, Scope, SharedNames, columns_of, functions, project_scan,
@@ -328,7 +328,7 @@ impl Analyzer<'_> {
                 self.recorded_column_access.insert(null.id);
                 exprs.push(r::ComputedColumn {
                     column: null.clone(),
-                    expr: lit(r::Value::Null, column.ty.clone()),
+                    expr: r::Expr::literal(r::Value::Null, column.ty.clone()),
                 });
                 null
             })
@@ -374,7 +374,7 @@ impl Analyzer<'_> {
             }
             let value = value_of(computed.get_or_insert_with(|| computed_exprs(scan)), column);
             let expr = if is_untyped_null(&value) {
-                lit(r::Value::Null, (*target).clone())
+                r::Expr::literal(r::Value::Null, (*target).clone())
             } else {
                 let (source, literal_at) = if matches!(*value, r::Expr::Literal { .. }) {
                     (
@@ -447,7 +447,7 @@ pub(super) fn column_supertypes(
             .zip(&computed)
             .map(|(branch, computed)| match branch.column(index) {
                 Some(named) => value_of(computed, &named.column),
-                None => Cow::Owned(lit(r::Value::Null, Type::Int64)),
+                None => Cow::Owned(r::Expr::literal(r::Value::Null, Type::Int64)),
             })
             .collect();
         let values: Vec<&r::Expr> = values.iter().map(AsRef::as_ref).collect();

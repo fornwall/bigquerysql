@@ -2,33 +2,6 @@ use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
 
-pub(in crate::analyzer) fn lit(value: r::Value, ty: Type) -> r::Expr {
-    r::Expr::Literal {
-        value,
-        ty,
-        has_explicit_type: false,
-        float_literal_id: r::FloatLiteralId::default(),
-    }
-}
-
-pub(in crate::analyzer) fn explicit_lit(value: r::Value, ty: Type) -> r::Expr {
-    r::Expr::Literal {
-        value,
-        ty,
-        has_explicit_type: true,
-        float_literal_id: r::FloatLiteralId::default(),
-    }
-}
-
-pub(in crate::analyzer) fn float_lit(value: f64, float_literal_id: r::FloatLiteralId) -> r::Expr {
-    r::Expr::Literal {
-        value: r::Value::Float64(value),
-        ty: Type::Float64,
-        has_explicit_type: false,
-        float_literal_id,
-    }
-}
-
 pub(in crate::analyzer) fn is_untyped_null(e: &r::Expr) -> bool {
     matches!(
         e,
@@ -113,7 +86,7 @@ pub(in crate::analyzer) fn collapse_explicit_literal_struct(
         })
         .collect();
     match values {
-        Some(values) => explicit_lit(r::Value::Struct(values), ty),
+        Some(values) => r::Expr::typed_literal(r::Value::Struct(values), ty),
         None => r::Expr::MakeStruct { fields, ty },
     }
 }

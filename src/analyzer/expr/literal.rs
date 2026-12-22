@@ -1,4 +1,4 @@
-use crate::analyzer::types::{explicit_lit, lit, range_element, resolve_constructor_type};
+use crate::analyzer::types::{range_element, resolve_constructor_type};
 use crate::analyzer::value;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -118,7 +118,7 @@ impl crate::analyzer::Analyzer<'_> {
         };
 
         if matches!(string_value, r::Value::Null) {
-            return Ok(lit(r::Value::Null, Type::Interval));
+            return Ok(r::Expr::literal(r::Value::Null, Type::Interval));
         }
         let r::Value::String(text) = string_value else {
             return Err(Error::unsupported(
@@ -130,7 +130,10 @@ impl crate::analyzer::Analyzer<'_> {
             Some(to) => interval::parse_range_from_string(text, date_part, to),
         };
         match parsed {
-            Ok(interval) => Ok(lit(r::Value::Interval(interval), Type::Interval)),
+            Ok(interval) => Ok(r::Expr::literal(
+                r::Value::Interval(interval),
+                Type::Interval,
+            )),
             Err(message) => Err(Error::invalid_literal(Some(span), message)),
         }
     }
@@ -154,7 +157,7 @@ impl crate::analyzer::Analyzer<'_> {
             ));
         };
         match value::parse_range(text, element, self.fold_env()) {
-            Ok(value) => Ok(explicit_lit(r::Value::Range(value), resolved_ty)),
+            Ok(value) => Ok(r::Expr::typed_literal(r::Value::Range(value), resolved_ty)),
             Err(range::ParseFailure::Invalid(message)) => Err(Error::invalid_literal(
                 Some(span),
                 format!("Invalid RANGE literal value: {message}"),
@@ -180,13 +183,14 @@ impl crate::analyzer::Analyzer<'_> {
         };
         match kind {
             ast::TypedLiteralKind::Date => value::parse_date(text)
-                .map(|days| explicit_lit(r::Value::Date(days), Type::Date))
+                .map(|days| r::Expr::typed_literal(r::Value::Date(days), Type::Date))
                 .ok_or_else(|| invalid_temporal_literal("DATE", span)),
             ast::TypedLiteralKind::Timestamp => {
                 match value::parse_timestamp(text, self.fold_env()) {
-                    range::Decoded::To(micros) => {
-                        Ok(explicit_lit(r::Value::Timestamp(micros), Type::Timestamp))
-                    }
+                    range::Decoded::To(micros) => Ok(r::Expr::typed_literal(
+                        r::Value::Timestamp(micros),
+                        Type::Timestamp,
+                    )),
                     range::Decoded::Invalid | range::Decoded::OutOfRange => {
                         Err(invalid_temporal_literal("TIMESTAMP", span))
                     }
@@ -198,10 +202,10 @@ impl crate::analyzer::Analyzer<'_> {
                 }
             }
             ast::TypedLiteralKind::Time => temporal::time_micros(text)
-                .map(|micros| explicit_lit(r::Value::Time(micros), Type::Time))
+                .map(|micros| r::Expr::typed_literal(r::Value::Time(micros), Type::Time))
                 .ok_or_else(|| invalid_temporal_literal("TIME", span)),
             ast::TypedLiteralKind::Datetime => temporal::datetime_micros(text)
-                .map(|micros| explicit_lit(r::Value::Datetime(micros), Type::Datetime))
+                .map(|micros| r::Expr::typed_literal(r::Value::Datetime(micros), Type::Datetime))
                 .ok_or_else(|| invalid_temporal_literal("DATETIME", span)),
             ast::TypedLiteralKind::Numeric | ast::TypedLiteralKind::BigNumeric => {
                 let (decimal, ty) = if kind == ast::TypedLiteralKind::Numeric {
@@ -211,7 +215,7 @@ impl crate::analyzer::Analyzer<'_> {
                 };
                 let spelling = prefixed_literal_type_name(self.src, span);
                 match decimal::from_string_strict(text, decimal) {
-                    Some(image) => Ok(explicit_lit(r::Value::Decimal(image), ty)),
+                    Some(image) => Ok(r::Expr::typed_literal(r::Value::Decimal(image), ty)),
                     None => Err(Error::invalid_literal(
                         Some(span),
                         format!(
@@ -225,7 +229,7 @@ impl crate::analyzer::Analyzer<'_> {
                 text,
                 crate::encoding::json::WideNumberMode::Round,
             ) {
-                Ok(image) => Ok(explicit_lit(r::Value::Json(image), Type::Json)),
+                Ok(image) => Ok(r::Expr::typed_literal(r::Value::Json(image), Type::Json)),
                 Err(message) => Err(Error::invalid_literal(
                     Some(span),
                     format!("Invalid JSON literal: {message}"),
@@ -250,7 +254,7 @@ impl crate::analyzer::Analyzer<'_> {
                 span: digits,
             } => {
                 let value = int_literal(*value, digits.text(self.src), negated, span)?;
-                Some(lit(r::Value::Int64(value), Type::Int64))
+                Some(r::Expr::literal(r::Value::Int64(value), Type::Int64))
             }
             ast::Expr::FloatLiteral { span: digits } => {
                 let text = digits.text(self.src);
@@ -261,10 +265,12 @@ impl crate::analyzer::Analyzer<'_> {
                         format!("Invalid floating point literal: {sign}{text}"),
                     )
                 })?;
-                Some(crate::analyzer::types::float_lit(
-                    if negated { -value } else { value },
-                    self.float_literals.record(*digits, negated),
-                ))
+                Some(r::Expr::Literal {
+                    value: r::Value::Float64(if negated { -value } else { value }),
+                    ty: Type::Float64,
+                    has_explicit_type: false,
+                    float_literal_id: self.float_literals.record(*digits, negated),
+                })
             }
             _ => None,
         })
@@ -275,14 +281,18 @@ impl crate::analyzer::Analyzer<'_> {
             return Ok(number);
         }
         match expr {
-            ast::Expr::StringLiteral { value, .. } => {
-                Ok(lit(r::Value::String(value.clone()), Type::String))
+            ast::Expr::StringLiteral { value, .. } => Ok(r::Expr::literal(
+                r::Value::String(value.clone()),
+                Type::String,
+            )),
+            ast::Expr::BytesLiteral { value, .. } => Ok(r::Expr::literal(
+                r::Value::Bytes(value.clone()),
+                Type::Bytes,
+            )),
+            ast::Expr::BoolLiteral { value, .. } => {
+                Ok(r::Expr::literal(r::Value::Bool(*value), Type::Bool))
             }
-            ast::Expr::BytesLiteral { value, .. } => {
-                Ok(lit(r::Value::Bytes(value.clone()), Type::Bytes))
-            }
-            ast::Expr::BoolLiteral { value, .. } => Ok(lit(r::Value::Bool(*value), Type::Bool)),
-            ast::Expr::NullLiteral { .. } => Ok(lit(r::Value::Null, Type::Int64)),
+            ast::Expr::NullLiteral { .. } => Ok(r::Expr::literal(r::Value::Null, Type::Int64)),
             _ => unreachable!("only primitive literals reach this resolver"),
         }
     }

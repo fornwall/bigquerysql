@@ -10,7 +10,7 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::scope::{CorrelationScope, Lookup};
-use super::super::{Analyzer, NamedColumn, Scope, project_scan, shared_names, types};
+use super::super::{Analyzer, NamedColumn, Scope, project_scan, shared_names};
 use super::operator::{WorkingTable, check_unambiguous};
 use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
@@ -87,7 +87,7 @@ impl Analyzer<'_> {
             }),
             vec![r::ComputedColumn {
                 column: column.clone(),
-                expr: types::lit(r::Value::Bool(true), Type::Bool),
+                expr: r::Expr::literal(r::Value::Bool(true), Type::Bool),
             }],
             vec![column.clone()],
         );

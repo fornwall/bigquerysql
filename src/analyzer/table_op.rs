@@ -249,7 +249,7 @@ impl Analyzer<'_> {
 
             let label = match &item.label {
                 Some(label) => resolve_unpivot_label(&label.value)?,
-                None => types::lit(r::Value::String(column_names.join("_")), Type::String),
+                None => r::Expr::literal(r::Value::String(column_names.join("_")), Type::String),
             };
             if label_list
                 .first()
@@ -390,16 +390,17 @@ fn only_name<'a>(path: &'a ast::PathExpression, message: &str) -> Result<&'a str
 
 fn resolve_unpivot_label(expr: &ast::Expr) -> Result<r::Expr> {
     match expr {
-        ast::Expr::StringLiteral { value, .. } => {
-            Ok(types::lit(r::Value::String(value.clone()), Type::String))
-        }
+        ast::Expr::StringLiteral { value, .. } => Ok(r::Expr::literal(
+            r::Value::String(value.clone()),
+            Type::String,
+        )),
         ast::Expr::IntLiteral { value, span } => {
             let value = value
                 .and_then(|value| i64::try_from(value).ok())
                 .ok_or_else(|| {
                     Error::invalid_literal(Some(*span), "Invalid integer label for UNPIVOT clause")
                 })?;
-            Ok(types::lit(r::Value::Int64(value), Type::Int64))
+            Ok(r::Expr::literal(r::Value::Int64(value), Type::Int64))
         }
         _ => unreachable!("the parser restricts UNPIVOT labels to string and integer literals"),
     }

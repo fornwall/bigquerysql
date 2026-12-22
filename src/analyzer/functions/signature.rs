@@ -98,7 +98,7 @@ impl DefaultArgument {
             DefaultArgument::Float64(value) => (r::Value::Float64(value), Type::Float64),
             DefaultArgument::String(value) => (r::Value::String(value.to_string()), Type::String),
         };
-        crate::analyzer::types::lit(value, ty)
+        r::Expr::literal(value, ty)
     }
 }
 

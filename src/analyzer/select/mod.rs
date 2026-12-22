@@ -657,7 +657,7 @@ impl Analyzer<'_> {
                     .and_then(|_| group_by_modifier_calls(expr, self.src));
                 let resolved = if group_by_modifier_calls.is_some() {
                     self.mark_deferred_aggregation();
-                    types::lit(r::Value::Null, Type::Int64)
+                    r::Expr::literal(r::Value::Null, Type::Int64)
                 } else {
                     self.resolve_expr_in(kind.item_context(&name, Some(expr)), expr, scope)?
                 };

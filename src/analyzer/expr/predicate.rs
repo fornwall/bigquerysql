@@ -1,7 +1,7 @@
 use crate::analyzer::functions;
 use crate::analyzer::types::{
-    Arg, add_cast_or_convert_literal, is_untyped_argument, is_untyped_parameter, lit,
-    supports_equality, unify_args,
+    Arg, add_cast_or_convert_literal, is_untyped_argument, is_untyped_parameter, supports_equality,
+    unify_args,
 };
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
@@ -115,7 +115,7 @@ impl Analyzer<'_> {
         let mut args = self.resolve_exprs(operand.into_iter().chain(arms), scope)?;
         args.push(match else_result {
             Some(result) => self.resolve_expr(result, scope)?,
-            None => lit(r::Value::Null, Type::Int64),
+            None => r::Expr::literal(r::Value::Null, Type::Int64),
         });
         self.finish_case(operand, when_thens, else_result, args, span)
     }

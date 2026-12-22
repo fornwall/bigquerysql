@@ -233,12 +233,11 @@ fn default_argument(
                     ));
                 }
             };
-            let literal = r::Expr::Literal {
-                value: value.clone(),
+            let literal = r::Expr::literal_with(
+                value.clone(),
                 ty,
-                has_explicit_type: !is_catalog_function && argument.kind.scalar_type().is_some(),
-                float_literal_id: r::FloatLiteralId::default(),
-            };
+                !is_catalog_function && argument.kind.scalar_type().is_some(),
+            );
             Ok(plain(r::TvfArgument::Expr(literal), call.tvf.span))
         }
         None if !is_catalog_function || argument.kind.is_relation() => {

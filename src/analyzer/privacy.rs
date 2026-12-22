@@ -250,7 +250,7 @@ impl Analyzer<'_> {
                     ),
                 ));
             };
-            return Ok(types::lit(r::Value::Enum(number), ty.clone()));
+            return Ok(r::Expr::literal(r::Value::Enum(number), ty.clone()));
         }
         let empty = Scope::default();
         let resolved = self.resolve_expr(expr, &empty)?;

@@ -948,7 +948,7 @@ impl Analyzer<'_> {
         quantifier: &ast::Quantifier,
         scope: &Scope,
     ) -> Result<(r::Expr, Option<r::Expr>)> {
-        let literal = |n| super::types::lit(r::Value::Int64(n), Type::Int64);
+        let literal = |n| r::Expr::literal(r::Value::Int64(n), Type::Int64);
         match &quantifier.kind {
             ast::QuantifierKind::Symbol { symbol } => Ok(match symbol {
                 ast::QuantifierSymbol::QuestionMark => (literal(0), Some(literal(1))),

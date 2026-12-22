@@ -133,12 +133,11 @@ impl Analyzer<'_> {
 
         let literal_ty = Type::Array(Arc::new(element_ty.clone()));
         match literal_values(&args) {
-            Some(values) => Ok(r::Expr::Literal {
-                value: r::Value::Array(values),
-                ty: literal_ty,
+            Some(values) => Ok(r::Expr::literal_with(
+                r::Value::Array(values),
+                literal_ty,
                 has_explicit_type,
-                float_literal_id: r::FloatLiteralId::default(),
-            }),
+            )),
             None => {
                 let element_ty = args.first().map_or(&element_ty, r::Expr::ty).clone();
                 let elements = r::SignatureArgument::repeated(element_ty.clone(), args.len());
@@ -255,12 +254,11 @@ impl Analyzer<'_> {
 
         let ty = Type::Struct(declared_fields.unwrap_or(inferred_fields).into());
         match struct_literal_values(&exprs, declared_type.is_some()) {
-            Some((values, has_explicit_type)) => Ok(r::Expr::Literal {
-                value: r::Value::Struct(values),
+            Some((values, has_explicit_type)) => Ok(r::Expr::literal_with(
+                r::Value::Struct(values),
                 ty,
                 has_explicit_type,
-                float_literal_id: r::FloatLiteralId::default(),
-            }),
+            )),
             None => {
                 let field_spans = args.iter().map(|(arg, _)| arg.span()).collect();
                 self.struct_field_spans.insert(span.start, field_spans);

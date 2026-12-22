@@ -401,11 +401,6 @@ labelled_enum! {
 
 impl ResolvedOption {
     pub(crate) fn set_evaluated_value(&mut self, value: Value) {
-        self.value = Expr::Literal {
-            value,
-            ty: self.value.ty().clone(),
-            has_explicit_type: true,
-            float_literal_id: FloatLiteralId::default(),
-        };
+        self.value = Expr::typed_literal(value, self.value.ty().clone());
     }
 }
