@@ -10,7 +10,6 @@ pub mod civil;
 pub mod decimal;
 pub mod double;
 pub mod geography;
-pub mod hex;
 pub mod int64;
 pub mod interval;
 pub mod json;
@@ -18,10 +17,8 @@ mod json_dtoa;
 pub mod literal;
 pub mod project;
 pub mod range;
-pub mod rfc4648;
 pub mod temporal;
-pub mod text;
-pub(crate) mod unicode_version;
+pub mod unicode_version;
 
 use crate::ascii::is_space_char;
 

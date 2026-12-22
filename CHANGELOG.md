@@ -58,9 +58,8 @@ experimental: any release may change its API.
 - `TIME`, `DATETIME`, `TIMESTAMP` and `RANGE` values count microseconds, the only
   precision BigQuery has; the functions and variants for nanoseconds are gone.
 - `encoding` holds only what analysis and an engine share. What only an engine needs is
-  gone from it: printing a `RANGE` as JSON or `%T`, `parse_decimal`, rounding digits and
-  simple case mapping. `rfc4648::Base` has `encode` and `decode`, and `range::parse`
-  returns the caller's error type.
+  gone from it: printing a `RANGE` as JSON or `%T`, `parse_decimal`, rounding digits, and
+  the modules `text`, `hex` and `rfc4648`. `range::parse` returns the caller's error type.
 - Analysis evaluates no function calls itself. `Catalog::evaluate_constant` replaces
   `evaluate_request_option` and `evaluate_ddl_option`, its `ConstantEvaluator` says which
   it was, and it also gets the location of a `CREATE SCHEMA` and the key arguments of

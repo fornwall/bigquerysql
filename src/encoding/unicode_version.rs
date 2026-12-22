@@ -23,7 +23,7 @@ const ASSIGNED_AFTER_UNICODE_17: &[(u32, u32)] = &[
 
 /// Whether `c` was unassigned in Unicode 17 and is assigned in Unicode 18, so
 /// BigQuery treats it as unassigned.
-pub(crate) fn assigned_after_unicode_17(c: char) -> bool {
+pub fn assigned_after_unicode_17(c: char) -> bool {
     in_ranges(ASSIGNED_AFTER_UNICODE_17, c)
 }
 
