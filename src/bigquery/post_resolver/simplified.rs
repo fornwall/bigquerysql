@@ -93,10 +93,9 @@ impl Simplified<'_> {
         match (self, other) {
             (Simplified::Constant(V::Null), _) => self,
             (_, Simplified::Constant(V::Null)) => other,
-            (
-                Simplified::Constant(left @ (V::Bool(_) | V::Int64(_) | V::String(_))),
-                Simplified::Constant(right @ (V::Bool(_) | V::Int64(_) | V::String(_))),
-            ) => Simplified::bool(left == right),
+            (Simplified::Constant(left), Simplified::Constant(right)) => {
+                Simplified::bool(left == right)
+            }
             (Simplified::Unknown, _) | (_, Simplified::Unknown) => Simplified::Unknown,
             _ if self.varies() || other.varies() => Simplified::Call,
             _ => Simplified::Unknown,
@@ -123,8 +122,8 @@ impl Simplified<'_> {
 #[derive(Default)]
 struct Simplifier<'a> {
     computed: HashMap<usize, Simplified<'a>>,
-    /// The columns of each `WITH` entry, and whether it returns one row.
-    with_entries: HashMap<&'a str, (&'a [r::ResolvedColumn], Option<bool>)>,
+    /// The columns of each `WITH` entry, and whether it may return one row.
+    with_entries: HashMap<&'a str, (&'a [r::ResolvedColumn], bool)>,
     /// Whether BigQuery may drop calls whose result is read, or a whole input.
     may_drop_rows: bool,
     /// Whether a condition filters rows somewhere in the statement.
@@ -149,9 +148,10 @@ impl<'a> Simplifier<'a> {
                 false
             }
             Node::WithEntry(entry) => {
-                let one_row = self.returns_one_row(&entry.subquery);
+                let one_row = self.may_return_one_row(&entry.subquery);
                 let columns = entry.subquery.column_list();
-                (self.with_entries.insert(&entry.name, (columns, one_row))).is_some()
+                self.with_entries.insert(&entry.name, (columns, one_row));
+                false
             }
             Node::Scan(r::Scan::WithRef(with_ref)) => {
                 let entry = self.with_entries.get(with_ref.with_query_name.as_str());
@@ -164,19 +164,21 @@ impl<'a> Simplifier<'a> {
                 false
             }
             Node::Scan(r::Scan::Join(join)) => {
-                (join.join_expr.as_ref()).is_some_and(|on| self.may_reject_every_row(on))
+                (join.join_expr.as_ref()).is_some_and(|on| self.may_differ_from(true, on))
             }
             Node::Scan(r::Scan::Array(array)) => {
-                (array.join_expr.as_ref()).is_some_and(|on| self.may_reject_every_row(on))
+                (array.join_expr.as_ref()).is_some_and(|on| self.may_differ_from(true, on))
             }
-            Node::Scan(r::Scan::Filter(filter)) => self.may_reject_every_row(&filter.predicate),
+            Node::Scan(r::Scan::Filter(filter)) => self.may_differ_from(true, &filter.predicate),
             Node::Scan(r::Scan::LimitOffset(scan)) => {
                 !matches!(scan.limit.as_literal(), Some(r::Value::Int64(1..)))
             }
             Node::Scan(r::Scan::Table(scan)) => scan.table.kind() == Some(TableKind::View),
-            Node::Scan(r::Scan::Tvf(_)) => true,
+            Node::Scan(r::Scan::Tvf(scan)) => {
+                matches!(scan.tvf, r::TableValuedFunctionIdentity::Catalog(_))
+            }
             Node::SetOperationItem(item) => {
-                self.unites_constant_rows |= self.returns_one_row(&item.scan) == Some(true);
+                self.unites_constant_rows |= self.may_return_one_row(&item.scan);
                 false
             }
             // A branch or an operand that BigQuery drops may hold a query. One in an analytic
@@ -188,13 +190,9 @@ impl<'a> Simplifier<'a> {
             }) if !(ancestors.iter())
                 .any(|node| matches!(node, Node::Expr(r::Expr::AnalyticFunctionCall(_)))) =>
             {
-                let may_be = |condition, unlike| {
-                    let condition = self.simplify(condition, true);
-                    !condition.varies() && condition.as_bool() != unlike
-                };
                 match function {
-                    B::InternalAnd => args.iter().any(|arg| may_be(arg, Some(true))),
-                    B::InternalOr => args.iter().any(|arg| may_be(arg, Some(false))),
+                    B::InternalAnd => args.iter().any(|arg| self.may_differ_from(true, arg)),
+                    B::InternalOr => args.iter().any(|arg| self.may_differ_from(false, arg)),
                     B::If | B::InternalCaseNoValue => {
                         let (branches, _) = args.as_chunks::<2>();
                         branches
@@ -208,9 +206,10 @@ impl<'a> Simplifier<'a> {
         };
     }
 
-    fn may_reject_every_row(&self, condition: &r::Expr) -> bool {
+    /// Whether `condition` may be a constant other than `value`.
+    fn may_differ_from(&self, value: bool, condition: &r::Expr) -> bool {
         let condition = self.simplify(condition, true);
-        !condition.varies() && condition.as_bool() != Some(true)
+        !condition.varies() && condition.as_bool() != Some(value)
     }
 
     /// Whether `node` may leave out rows whose columns are NULL, which turns an outer join below it
@@ -221,7 +220,6 @@ impl<'a> Simplifier<'a> {
             Node::Scan(r::Scan::Join(join)) if join.join_type == r::JoinType::Inner => {
                 join.join_expr.as_ref()
             }
-            Node::Scan(r::Scan::Array(array)) => array.join_expr.as_ref(),
             _ => None,
         };
         condition.is_some_and(|condition| self.simplify(condition, true).as_bool() != Some(true))
@@ -243,17 +241,15 @@ impl<'a> Simplifier<'a> {
         if !simplify(condition).varies() {
             return false;
         }
-        let r::Expr::FunctionCall {
-            function: Function::Builtin(function),
-            args,
-            ..
-        } = condition
-        else {
-            return match condition {
-                r::Expr::ColumnRef { column, .. } => !self.computed.contains_key(&column.id),
-                r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_) => false,
-                _ => true,
-            };
+        let (function, args) = match condition {
+            r::Expr::FunctionCall {
+                function: Function::Builtin(function),
+                args,
+                ..
+            } => (function, args),
+            r::Expr::Cast { .. } => return true,
+            r::Expr::ColumnRef { column, .. } => return !self.computed.contains_key(&column.id),
+            _ => return false,
         };
         match function {
             B::InternalAnd => (args.iter())
@@ -277,12 +273,10 @@ impl<'a> Simplifier<'a> {
                 match (sides(&args[0]), sides(&args[1])) {
                     _ if is_true(&args[0]) => lacks_key(&args[1]),
                     _ if is_true(&args[1]) => lacks_key(&args[0]),
-                    _ if matches!(args[0].ty(), Type::Struct(_)) => false,
                     ([true, true], _) | (_, [true, true]) => true,
                     (left, right) => left == right && left != [false; 2],
                 }
             }
-            B::If | B::InternalCaseNoValue => simplify(&args[0]).varies(),
             B::InternalCaseWithValue => simplify(&args[0]).equal(simplify(&args[1])).varies(),
             _ => true,
         }
@@ -298,13 +292,10 @@ impl<'a> Simplifier<'a> {
         })
     }
 
-    /// Whether `scan` returns one row, `None` if that is not known.
-    fn returns_one_row(&self, scan: &r::Scan) -> Option<bool> {
-        let mut all_known = true;
+    fn may_return_one_row(&self, scan: &r::Scan) -> bool {
         let mut inputs = vec![scan];
         while let Some(scan) = inputs.pop() {
             match scan {
-                r::Scan::SingleRow => {}
                 r::Scan::Aggregate(aggregate)
                     if aggregate.base.group_by_list.is_empty()
                         && aggregate.base.grouping_set_list.is_empty() => {}
@@ -313,25 +304,22 @@ impl<'a> Simplifier<'a> {
                 r::Scan::OrderBy(order_by) => inputs.push(&order_by.input),
                 r::Scan::LimitOffset(limit) => inputs.push(&limit.input),
                 r::Scan::With(with) => inputs.push(&with.query),
-                r::Scan::Join(join) => {
-                    all_known &= join.join_expr.is_none();
-                    inputs.extend([&*join.left, &*join.right]);
-                }
+                r::Scan::Join(join) => inputs.extend([&*join.left, &*join.right]),
                 r::Scan::WithRef(with_ref) => {
-                    match self.with_entries.get(with_ref.with_query_name.as_str())?.1 {
-                        Some(true) => {}
-                        not_one_row => return not_one_row,
+                    let entry = self.with_entries.get(with_ref.with_query_name.as_str());
+                    if entry.is_some_and(|(_, one_row)| !one_row) {
+                        return false;
                     }
                 }
                 r::Scan::Table(_)
                 | r::Scan::Array(_)
                 | r::Scan::Aggregate(_)
                 | r::Scan::Filter(_)
-                | r::Scan::SetOperation(_) => return Some(false),
-                _ => all_known = false,
+                | r::Scan::SetOperation(_) => return false,
+                _ => {}
             }
         }
-        all_known.then_some(true)
+        true
     }
 
     /// What is left of `expr`. `inside_expression` is whether `expr` is in a subquery or a `WITH`
@@ -352,14 +340,10 @@ impl<'a> Simplifier<'a> {
                 args,
                 ..
             } => self.call(*function, args, inside_expression),
-            r::Expr::Cast { expr, ty, .. } => {
-                let varies =
-                    !inside_expression && is_replaced_late(expr) || simplify(expr).varies();
-                if varies && !matches!(ty, Type::Struct(_) | Type::Array(_)) {
-                    Simplified::Call
-                } else {
-                    Simplified::Unknown
-                }
+            r::Expr::Cast { expr, .. }
+                if !inside_expression && is_replaced_late(expr) || simplify(expr).varies() =>
+            {
+                Simplified::Call
             }
             r::Expr::MakeStruct { fields, .. } => {
                 let mut fields = fields.iter().map(simplify);
@@ -377,25 +361,17 @@ impl<'a> Simplifier<'a> {
                 }
             }
             r::Expr::SubqueryExpr(subquery) => match subquery.subquery_type {
-                r::SubqueryType::Scalar => match self.returns_one_row(&subquery.subquery) {
-                    None => Simplified::Unknown,
-                    Some(one_row) => match subquery.subquery.column_list() {
-                        [column] if one_row => self.column(column),
-                        _ => Simplified::Column,
-                    },
+                r::SubqueryType::Scalar => match subquery.subquery.column_list() {
+                    [column] if self.may_return_one_row(&subquery.subquery) => self.column(column),
+                    _ => Simplified::Column,
                 },
                 r::SubqueryType::Array => {
-                    let has = |scan: fn(&r::Scan) -> bool| {
-                        let mut nodes = subquery.subquery.descendants();
-                        nodes.any(|node| matches!(node, Node::Scan(s) if scan(s)))
-                    };
+                    let mut nodes = subquery.subquery.descendants();
                     // BigQuery may replace `ARRAY(SELECT x FROM UNNEST(a) x)` by `a`.
-                    if has(|scan| matches!(scan, r::Scan::Table(_)))
-                        || !has(|scan| matches!(scan, r::Scan::Array(_)))
-                    {
-                        Simplified::Column
-                    } else {
+                    if nodes.any(|node| matches!(node, Node::Scan(r::Scan::Array(_)))) {
                         Simplified::Unknown
+                    } else {
+                        Simplified::Column
                     }
                 }
                 r::SubqueryType::Exists => Simplified::Call,
@@ -405,7 +381,8 @@ impl<'a> Simplifier<'a> {
                 },
             },
             r::Expr::WithExpr(with) => self.simplify(&with.expr, true),
-            r::Expr::Parameter { .. }
+            r::Expr::Cast { .. }
+            | r::Expr::Parameter { .. }
             | r::Expr::Constant { .. }
             | r::Expr::SystemVariable { .. }
             | r::Expr::FunctionCall { .. }
@@ -434,8 +411,8 @@ impl<'a> Simplifier<'a> {
                 for arg in args {
                     let right = match simplify(arg) {
                         value if value.as_bool() == Some(!neutral) => return value,
-                        _ if stays(arg) => Simplified::Call,
-                        value => value,
+                        value if value.varies() || !stays(arg) => value,
+                        _ => Simplified::Call,
                     };
                     left = match (left, right) {
                         _ if left.as_bool().is_some() => right,
@@ -488,13 +465,7 @@ impl<'a> Simplifier<'a> {
                 }
                 (otherwise.first()).map_or(Simplified::Unknown, |arg| self.simplify(arg, is_late))
             }
-            _ if function.is_volatile() => {
-                if args.is_empty() {
-                    Simplified::Column
-                } else {
-                    Simplified::Unknown
-                }
-            }
+            _ if function.is_volatile() => Simplified::Column,
             _ => {
                 let is_computed_late = matches!(
                     function,
