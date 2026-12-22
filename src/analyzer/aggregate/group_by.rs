@@ -38,24 +38,18 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let pipe_aggregate = select_list.is_none();
 
-        let only_grouping_item = |name: &str, at: Span| {
-            if items.len() == 1 {
-                return Ok(());
+        let check_grouping_sets = |name: &str, item: Span, at: Span| {
+            if and_order_by {
+                reject!(item, "GROUP AND ORDER BY cannot be used with {name}");
             }
-            Err(invalid!(
-                at,
-                "The GROUP BY clause only supports {name} when there are no other grouping \
-                 elements"
-            ))
-        };
-        let not_with_and_order_by = |name: &str, at: Span| {
-            if !and_order_by {
-                return Ok(());
+            if items.len() > 1 {
+                reject!(
+                    at,
+                    "The GROUP BY clause only supports {name} when there are no other grouping \
+                     elements"
+                );
             }
-            Err(invalid!(
-                at,
-                "GROUP AND ORDER BY cannot be used with {name}"
-            ))
+            Ok(())
         };
 
         for item in items {
@@ -92,22 +86,15 @@ impl Analyzer<'_> {
                             "GROUP BY () is only allowed when there are no other grouping items"
                         );
                     }
-                    not_with_and_order_by("GROUP BY ()", item.span)?;
+                    check_grouping_sets("GROUP BY ()", item.span, item.span)?;
                 }
                 ast::GroupingItemKind::RollupOrCube(node) => {
-                    not_with_and_order_by(node.kind.keyword(), item.span)?;
-                    only_grouping_item(node.kind.keyword(), node.span)?;
-                    let before = self.aggregation().group_by_list.len();
+                    check_grouping_sets(node.kind.keyword(), item.span, node.span)?;
                     let set = self.resolve_rollup_or_cube(node, scope, select_list)?;
                     self.aggregation_mut().grouping_set_list.push(set);
-                    if pipe_aggregate {
-                        self.append_pipe_group_columns_since(before);
-                    }
                 }
                 ast::GroupingItemKind::GroupingSets(list) => {
-                    not_with_and_order_by("GROUPING SETS", item.span)?;
-                    only_grouping_item("GROUPING SETS", list.span)?;
-                    let before = self.aggregation().group_by_list.len();
+                    check_grouping_sets("GROUPING SETS", item.span, list.span)?;
                     for set in list {
                         let resolved = match &set.kind {
                             ast::GroupingSetKind::Empty => r::GroupingSet::Set(Vec::new()),
@@ -120,27 +107,15 @@ impl Analyzer<'_> {
                         };
                         self.aggregation_mut().grouping_set_list.push(resolved);
                     }
-                    if pipe_aggregate {
-                        self.append_pipe_group_columns_since(before);
-                    }
                 }
             }
         }
+        if pipe_aggregate && !self.aggregation().grouping_set_list.is_empty() {
+            let keys = self.aggregation().group_by_list.iter();
+            let columns = keys.map(|key| NamedColumn::explicit_of(key.column.clone()));
+            self.block.projects.pipe_aggregate_group_columns = columns.collect();
+        }
         Ok(())
-    }
-
-    fn append_pipe_group_columns_since(&mut self, before: usize) {
-        let keys = &self
-            .block
-            .aggregation
-            .as_ref()
-            .expect("an open aggregation")
-            .group_by_list;
-        let columns = keys[before..].iter().map(|key| key.column.clone());
-        self.block
-            .projects
-            .pipe_aggregate_group_columns
-            .extend(columns.map(NamedColumn::explicit_of));
     }
 
     fn resolve_rollup_or_cube(
