@@ -137,12 +137,19 @@ fn tree_matches(tree: &str, expected: &str) -> bool {
 
 /// Whether `text` is `expected`, in which `…` stands for any text.
 fn matches(text: &str, expected: &str) -> bool {
-    match expected.split_once('…') {
-        Some((start, end)) => text
-            .strip_prefix(start)
-            .is_some_and(|rest| rest.ends_with(end)),
-        None => text == expected,
-    }
+    let Some((start, rest)) = expected.split_once('…') else {
+        return text == expected;
+    };
+    let (middle, end) = rest.rsplit_once('…').unwrap_or(("", rest));
+    let inside = text
+        .strip_prefix(start)
+        .and_then(|text| text.strip_suffix(end));
+    let mut parts = middle.split('…');
+    inside.is_some_and(|text| {
+        parts
+            .try_fold(text, |text, part| Some(text.split_once(part)?.1))
+            .is_some()
+    })
 }
 
 /// [`ACCEPTED`], or the error with its kind where a case must name that.

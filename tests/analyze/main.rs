@@ -43,7 +43,6 @@ mod namespace_ddl;
 #[path = "../support/nest.rs"]
 mod nest;
 mod nesting_depth;
-mod operator;
 mod option_constant_expression;
 mod options;
 mod order_by_and_limit;

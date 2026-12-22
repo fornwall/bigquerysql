@@ -201,3 +201,11 @@ none: SELECT 1
 # A parameter in the bounds of a range partition is accepted
 @p INT64: CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, @p, 10))
   BigQuery: PARTITION_SHAPE
+
+# A list of input types keeps literals and parameters apart
+@p STRING: SELECT COALESCE(@p, x, 1) FROM (SELECT 'a' AS x)
+  …Input types for <T1>: {INT64, STRING, STRING} at [1:8]
+@p STRING: SELECT 1 BETWEEN @p AND x FROM (SELECT 'a' AS x)
+  …Input types for <T1>: {INT64, STRING, STRING} at [1:10]
+@p STRING: SELECT [@p] || [x] || [1] FROM (SELECT 'a' AS x)
+  …Input types for <T1>: {INT64, STRING}…Argument 1: expected GRAPH_PATH, found ARRAY<STRING> at [1:8]
