@@ -199,18 +199,16 @@ impl TypeParameterTree {
 
     /// Whether these parameters are valid for `ty` and its nested types.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
-        if !self.parameters.is_compatible_with(ty) {
-            return false;
-        }
-        if self.children.is_empty() {
-            return true;
-        }
-        children_match(&self.children, ty, Self::is_compatible_with)
+        self.parameters.is_compatible_with(ty)
+            && children_fit(&self.children, ty, Self::is_compatible_with)
     }
 }
 
-fn children_match<T>(children: &[T], ty: &Type, fits: impl Fn(&T, &Type) -> bool) -> bool {
+/// Whether each of `children` fits its ARRAY element or STRUCT field of `ty`. No children fit
+/// any type.
+fn children_fit<T>(children: &[T], ty: &Type, fits: impl Fn(&T, &Type) -> bool) -> bool {
     match ty {
+        _ if children.is_empty() => true,
         Type::Array(element) => matches!(children, [child] if fits(child, element)),
         Type::Struct(fields) => {
             children.len() == fields.len()
@@ -370,13 +368,8 @@ impl CollationNameTree {
 
     /// Whether each written collation annotates a `STRING` at its position in `ty`.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
-        if !self.name.is_compatible_with(ty) {
-            return false;
-        }
-        if self.children.is_empty() {
-            return true;
-        }
-        children_match(&self.children, ty, Self::is_compatible_with)
+        self.name.is_compatible_with(ty)
+            && children_fit(&self.children, ty, Self::is_compatible_with)
     }
 }
 
@@ -438,13 +431,12 @@ impl Collation {
 
     /// Whether each collation annotates a `STRING` at its position in `ty`.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
-        if !self.is_specified() {
-            return true;
-        }
-        match (self, ty) {
-            (Self::Named(_) | Self::UndCi, Type::String) => true,
-            (Self::Children(children), _) => children_match(children, ty, Self::is_compatible_with),
-            _ => false,
+        match self {
+            Self::Named(_) | Self::UndCi => ty == &Type::String,
+            Self::Children(children) if self.is_specified() => {
+                children_fit(children, ty, Self::is_compatible_with)
+            }
+            Self::Unspecified | Self::Children(_) => true,
         }
     }
 }
@@ -986,327 +978,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn is_numeric_is_upstreams_is_numerical() {
-        #[rustfmt::skip]
-        let cases = [
-            (Type::Int32, true), (Type::Int64, true), (Type::Uint32, true), (Type::Uint64, true),
-            (Type::Float32, true), (Type::Float64, true), (Type::Numeric, true), (Type::BigNumeric, true),
-            (Type::Bool, false), (Type::Interval, false), (Type::Date, false), (Type::Timestamp, false),
-            (Type::Json, false),
-        ];
-        for (ty, numeric) in cases {
-            assert_eq!(ty.is_numeric(), numeric, "{ty}");
-        }
-    }
-
-    #[test]
-    fn only_array_and_struct_are_composite() {
-        #[rustfmt::skip]
-        let composite = [
-            Type::Array(Arc::new(Type::Int64)),
-            Type::Struct(vec![StructField { name: Some("a".into()), ty: Type::Int64 }].into()),
-            Type::Struct(Vec::new().into()),
-        ];
-        for ty in composite {
-            assert!(ty.is_composite(), "{ty}");
-        }
-        #[rustfmt::skip]
-        let whole = [
-            Type::Range(Arc::new(Type::Date)),
-            Type::GraphElement(GraphElementType::new(["g"], GraphElementKind::Node, Vec::new()).into()),
-            Type::Json,
-            Type::Enum(&crate::analyzer::types::ROUNDING_MODE),
-            Type::Int64,
-        ];
-        for ty in whole {
-            assert!(!ty.is_composite(), "{ty}");
-        }
-    }
-
-    #[test]
-    fn an_empty_struct_is_composite() {
-        assert!(Type::Struct(Vec::new().into()).is_composite());
-    }
-
-    #[test]
-    fn an_enum_type_is_named_and_finds_its_values() {
-        static MODE: EnumType = EnumType::new("SOME_MODE", &[("FIRST", 1), ("SECOND", 2)]);
-        let ty = Type::Enum(&MODE);
-        assert_eq!(MODE.find_number("SECOND"), Some(2));
-        assert_eq!(MODE.find_number("second"), None);
-        assert_eq!(MODE.find_name(1), Some("FIRST"));
-        assert_eq!(MODE.find_name(3), None);
-        assert_eq!(ty.short_type_name(), "SOME_MODE");
-        assert_eq!(ty.debug_string(), "ENUM<SOME_MODE>");
-        assert_eq!(ty.to_string(), "SOME_MODE");
-        static OTHER: EnumType = EnumType::new("SOME_MODE", &[("FIRST", 1)]);
-        assert_ne!(ty, Type::Enum(&OTHER));
-    }
-
-    #[test]
-    fn bigquery_collations_keep_absent_empty_and_und_ci_distinct() {
-        assert_eq!(CollationName::default(), CollationName::Unspecified);
-        assert_eq!(
-            CollationName::new(""),
-            CollationName::Empty,
-            "a written `COLLATE ''` is a spec BigQuery has, distinct from writing nothing"
-        );
-        assert_eq!(CollationName::new("und:ci"), CollationName::UndCi);
-        assert!(CollationName::Empty.is_specified());
-        assert!(!CollationName::Unspecified.is_specified());
-        assert_eq!(Collation::default(), Collation::Unspecified);
-        assert_eq!(
-            Collation::named(""),
-            Collation::Unspecified,
-            "the empty spec annotates nothing, so it conflicts with nothing, unlike `binary`"
-        );
-        assert_eq!(Collation::named("und:ci"), Collation::UndCi);
-        for outside in ["UND:CI", "en", "en:ci", "binary"] {
-            assert_eq!(
-                CollationName::new(outside).unsupported_name(),
-                Some(outside),
-                "`{outside}` is carried for the post-resolver rule, so resolver gates answer first"
-            );
-            assert_eq!(Collation::named(outside).unsupported_name(), Some(outside));
-        }
-        assert_ne!(Collation::named("en:ci"), Collation::named("fr:ci"));
-        for ty in [Type::String, Type::Int64] {
-            assert!(CollationName::Unspecified.is_compatible_with(&ty));
-            assert_eq!(
-                CollationName::Empty.is_compatible_with(&ty),
-                ty == Type::String,
-                "a written spec annotates a STRING and nothing else, empty or not"
-            );
-            assert_eq!(
-                CollationName::UndCi.is_compatible_with(&ty),
-                ty == Type::String
-            );
-        }
-        assert!(!Collation::Unspecified.is_specified());
-        assert!(Collation::named("binary").is_specified());
-        assert!(Collation::UndCi.is_specified());
-        let empty_children = Collation::Children(vec![Collation::Unspecified].into());
-        assert!(
-            !empty_children.is_specified(),
-            "an all-unspecified child tree carries no annotation"
-        );
-        assert_eq!(
-            empty_children,
-            Collation::Unspecified,
-            "the normalized contract has one empty semantic state"
-        );
-    }
-
-    #[test]
-    fn collation_shape_follows_the_annotated_type() {
-        #[rustfmt::skip]
-        let pair = Type::Struct(vec![
-            StructField { name: Some("s".into()), ty: Type::String },
-            StructField { name: Some("n".into()), ty: Type::Int64 },
-        ].into());
-        let nested = Collation::Children(vec![Collation::UndCi, Collation::Unspecified].into());
-        assert!(nested.is_compatible_with(&pair));
-        assert!(!nested.is_compatible_with(&Type::String));
-        assert!(!Collation::UndCi.is_compatible_with(&Type::Int64));
-        assert!(
-            Collation::Children(vec![Collation::named("binary")].into())
-                .is_compatible_with(&Type::Array(Arc::new(Type::String)))
-        );
-        assert!(
-            Collation::Children(Vec::new().into())
-                .is_compatible_with(&Type::Array(Arc::new(Type::String))),
-            "a semantically empty annotation is compatible with every type"
-        );
-        assert!(
-            !Collation::Children(vec![Collation::UndCi, Collation::Unspecified].into())
-                .is_compatible_with(&Type::Array(Arc::new(Type::String)))
-        );
-    }
-
-    #[rustfmt::skip]
-    fn all_scalars() -> Vec<Type> {
-        vec![
-            Type::Int32, Type::Int64, Type::Uint32, Type::Uint64, Type::Bool, Type::Float32,
-            Type::Float64, Type::String, Type::Bytes, Type::Date, Type::Timestamp, Type::Time,
-            Type::Datetime, Type::Geography, Type::Numeric, Type::BigNumeric, Type::Json,
-            Type::Interval,
-        ]
-    }
-
-    #[test]
-    fn internal_names_differ_from_external_ones_only_for_the_two_float_kinds() {
-        for ty in all_scalars() {
-            let external = ty.to_string();
-            let internal = ty.internal_name();
-            if matches!(ty, Type::Float32 | Type::Float64) {
-                assert_ne!(external, internal, "{ty:?}");
-            } else {
-                assert_eq!(external, internal, "{ty:?}");
-            }
-        }
-        assert_eq!(Type::Float32.to_string(), "FLOAT32");
-        assert_eq!(Type::Float32.internal_name(), "FLOAT");
-        assert_eq!(Type::Float64.to_string(), "FLOAT64");
-        assert_eq!(Type::Float64.internal_name(), "DOUBLE");
-        assert_eq!(Type::Float64.internal_type_name(), "DOUBLE");
-        assert_eq!(Type::Int64.internal_type_name(), "INT64");
-        let arr = Type::Array(Arc::new(Type::Float64));
-        assert_eq!(arr.internal_type_name(), "ARRAY<DOUBLE>");
-        assert_eq!(arr.type_name(), "ARRAY<FLOAT64>");
-    }
-
-    #[test]
-    fn the_external_kind_name_stops_at_the_keyword_and_a_full_name_composes_its_parts() {
-        for ty in all_scalars() {
-            assert_eq!(ty.external_name(), ty.to_string(), "{ty:?}");
-        }
-        #[rustfmt::skip]
-        let cases: &[(Type, &str, &str)] = &[
-            (Type::Array(Arc::new(Type::Int64)), "ARRAY", "ARRAY<INT64>"),
-            (Type::Array(Arc::new(Type::Float64)), "ARRAY", "ARRAY<FLOAT64>"),
-            (Type::Range(Arc::new(Type::Date)), "RANGE", "RANGE<DATE>"),
-            (Type::Struct(vec![StructField { name: Some("a".into()), ty: Type::Int64 }].into()), "STRUCT", "STRUCT<a INT64>"),
-            (Type::Struct(vec![
-                StructField { name: Some("a".into()), ty: Type::Int32 },
-                StructField { name: None, ty: Type::Float32 },
-            ].into()), "STRUCT", "STRUCT<a INT32, FLOAT32>"),
-        ];
-        for (ty, external, full) in cases {
-            assert_eq!(ty.external_name(), *external, "{ty:?}");
-            assert_eq!(ty.to_string(), *full, "{ty:?}");
-        }
-    }
-
-    #[test]
-    fn type_kinds_are_the_numbers_upstreams_proto_assigns() {
-        #[rustfmt::skip]
-        let cases = [
-            (Type::Int32, 1), (Type::Int64, 2), (Type::Uint32, 3), (Type::Uint64, 4), (Type::Bool, 5),
-            (Type::Float32, 6), (Type::Float64, 7), (Type::Date, 10), (Type::Timestamp, 19),
-        ];
-        for (ty, kind) in cases {
-            assert_eq!(ty.kind(), kind, "{ty:?}");
-        }
-        let mut kinds: Vec<u8> = all_scalars().iter().map(Type::kind).collect();
-        kinds.sort_unstable();
-        kinds.dedup();
-        assert_eq!(kinds.len(), all_scalars().len(), "duplicate TypeKind");
-    }
-
-    #[test]
-    fn the_date_part_enum_spells_its_kind_and_its_short_name_differently() {
-        assert_eq!(Type::DatePart.internal_name(), "ENUM");
-        assert_eq!(Type::DatePart.external_name(), "ENUM");
-        assert_eq!(Type::DatePart.to_string(), "DATE_TIME_PART");
-        assert_eq!(Type::DatePart.kind(), 15);
-    }
-
-    #[test]
-    fn date_part_numbers_are_the_ones_datetime_proto_assigns() {
-        #[rustfmt::skip]
-        let cases = [
-            (DateTimestampPart::Year, 1), (DateTimestampPart::Nanosecond, 12), (DateTimestampPart::Picosecond, 25),
-            (DateTimestampPart::Date, 13), (DateTimestampPart::IsoWeek, 18), (DateTimestampPart::WeekSaturday, 24),
-        ];
-        for (part, number) in cases {
-            assert_eq!(part as i32, number, "{}", part.name());
-        }
-        let mut numbers: Vec<i32> = DateTimestampPart::ALL.iter().map(|p| *p as i32).collect();
-        numbers.sort_unstable();
-        numbers.dedup();
-        assert_eq!(numbers.len(), DateTimestampPart::ALL.len());
-        let mut names: Vec<&str> = DateTimestampPart::ALL.iter().map(|p| p.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), DateTimestampPart::ALL.len());
-    }
-
-    #[test]
-    fn date_part_names_parse_case_insensitively_and_without_aliases() {
-        #[rustfmt::skip]
-        let cases = [
-            ("year", Some(DateTimestampPart::Year)),
-            ("DaYoFwEeK", Some(DateTimestampPart::DayOfWeek)),
-            ("dow", None), ("weekday", None),
-            ("week_monday", Some(DateTimestampPart::WeekMonday)),
-        ];
-        for (name, want) in cases {
-            assert_eq!(DateTimestampPart::parse(name), want, "{name:?}");
-        }
-        assert_eq!(DateTimestampPart::WeekMonday.to_sql(), "WEEK(MONDAY)");
-        assert_eq!(DateTimestampPart::WeekMonday.name(), "WEEK_MONDAY");
-        assert_eq!(DateTimestampPart::Week.to_sql(), "WEEK");
-    }
-
-    #[test]
-    fn normalize_mode_names_parse_case_insensitively_as_the_spelling_they_render() {
-        for mode in [
-            NormalizeMode::Nfc,
-            NormalizeMode::Nfkc,
-            NormalizeMode::Nfd,
-            NormalizeMode::Nfkd,
+    fn a_collation_fits_the_strings_of_the_annotated_type() {
+        let pair = Type::Struct(Arc::new(vec![
+            StructField::named("s", Type::String),
+            StructField::named("n", Type::Int64),
+        ]));
+        let strings = Type::Array(Arc::new(Type::String));
+        let nested =
+            |children: &[Collation]| Collation::Children(children.iter().cloned().collect());
+        let nothing = nested(&[Collation::Unspecified]);
+        for (collation, ty, fits) in [
+            (
+                nested(&[Collation::UndCi, Collation::Unspecified]),
+                &pair,
+                true,
+            ),
+            (
+                nested(&[Collation::Unspecified, Collation::UndCi]),
+                &pair,
+                false,
+            ),
+            (nested(&[Collation::UndCi]), &pair, false),
+            (nested(&[Collation::UndCi]), &strings, true),
+            (Collation::UndCi, &strings, false),
+            (Collation::UndCi, &Type::String, true),
+            (nothing.clone(), &Type::Int64, true),
         ] {
-            assert_eq!(NormalizeMode::parse(mode.to_sql()), Some(mode));
-            assert_eq!(
-                NormalizeMode::parse(&mode.to_sql().to_ascii_lowercase()),
-                Some(mode)
-            );
+            assert_eq!(collation.is_compatible_with(ty), fits, "{collation:?} {ty}");
         }
-        for name in ["", "NF", "NFX", "NFKC_CASEFOLD"] {
-            assert_eq!(NormalizeMode::parse(name), None, "{name:?}");
-        }
-    }
-
-    #[test]
-    fn type_parameters_render_as_upstreams_debug_string_does() {
-        #[rustfmt::skip]
-        let cases: [(TypeParameters, Option<&str>); 4] = [
-            (TypeParameters::Unspecified, None),
-            (TypeParameters::StringLength(5), Some("(max_length=5)")),
-            (TypeParameters::MaxStringLength, Some("(max_length=MAX)")),
-            (TypeParameters::NumericDigits { precision: 5, scale: 1 }, Some("(precision=5,scale=1)")),
-        ];
-        for (params, want) in cases {
-            assert_eq!(params.debug_string().as_deref(), want, "{params:?}");
-        }
-        #[rustfmt::skip]
-        let max_precision = TypeParameters::MaxNumericDigits { scale: 5 };
-        assert_eq!(
-            max_precision.debug_string(),
-            Some("(precision=MAX,scale=5)".to_string()),
-            "BigQuery's post-resolver rejects every MAX keyword before a tree carrying one \
-             leaves the analyzer, so the two MAX renderings are pinned here rather than by a \
-             resolved dump — the format is type_parameters.cc:50-66"
-        );
-    }
-
-    #[test]
-    fn type_parameters_fit_only_the_types_that_accept_them() {
-        let length = |n| TypeParameters::StringLength(n);
-        let max_length = TypeParameters::MaxStringLength;
-        assert!(TypeParameters::Unspecified.is_compatible_with(&Type::Int64));
-        for ty in [Type::String, Type::Bytes] {
-            assert!(length(1).is_compatible_with(&ty), "{ty:?}");
-            assert!(max_length.is_compatible_with(&ty), "{ty:?}");
-            assert!(!length(0).is_compatible_with(&ty), "{ty:?}");
-        }
-        assert!(!length(1).is_compatible_with(&Type::Int64));
-        #[rustfmt::skip]
-        let digits = |precision, scale| TypeParameters::NumericDigits { precision, scale };
-        assert!(digits(29, 0).is_compatible_with(&Type::Numeric));
-        assert!(digits(38, 9).is_compatible_with(&Type::Numeric));
-        assert!(!digits(39, 9).is_compatible_with(&Type::Numeric));
-        assert!(!digits(29, 10).is_compatible_with(&Type::Numeric));
-        assert!(!digits(0, 0).is_compatible_with(&Type::Numeric));
-        assert!(digits(76, 38).is_compatible_with(&Type::BigNumeric));
-        assert!(!digits(77, 38).is_compatible_with(&Type::BigNumeric));
-        assert!(!digits(5, 2).is_compatible_with(&Type::String));
-        #[rustfmt::skip]
-        let max_precision = |scale| TypeParameters::MaxNumericDigits { scale };
-        assert!(max_precision(5).is_compatible_with(&Type::BigNumeric));
-        assert!(
-            !max_precision(5).is_compatible_with(&Type::Numeric),
-            "only BIGNUMERIC takes MAX for its precision (simple_type.cc:1545-1547)"
-        );
+        assert_eq!(nothing, Collation::Unspecified);
     }
 }

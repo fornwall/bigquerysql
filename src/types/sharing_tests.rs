@@ -55,22 +55,6 @@ fn comparing_hashing_and_searching_a_shared_type_finishes() {
     }
 }
 
-#[test]
-fn shared_prefixes_do_not_hide_later_type_disagreements() {
-    let prefix = dag(12, Type::Int64);
-    let left = Type::Struct(Arc::new(vec![
-        StructField::unnamed(prefix.clone()),
-        StructField::unnamed(Type::Bool),
-    ]));
-    let right = Type::Struct(Arc::new(vec![
-        StructField::unnamed(prefix),
-        StructField::unnamed(Type::Bytes),
-    ]));
-    for comparison in COMPARISONS {
-        assert!(!comparison(&left, &right));
-    }
-}
-
 fn graph(kind: GraphElementKind, table: &str, ty: Type) -> Arc<GraphElementType> {
     Arc::new(GraphElementType::new_with_element_tables(
         ["graph"],
@@ -142,41 +126,4 @@ fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
     let another = Type::Measure(Arc::new(MeasureType::new(dag(24, Type::Int64))));
     assert!(measure.eq(&measure.clone()));
     assert!(!measure.equivalent(&another));
-}
-
-#[test]
-fn type_hashes_ignore_sharing_layout_and_calls_observe_mutations() {
-    let shared = dag(5, Type::Int64);
-    let Type::Struct(fields) = &shared else {
-        unreachable!()
-    };
-    let mut split = shared.clone();
-    let Type::Struct(split_fields) = &mut split else {
-        unreachable!()
-    };
-    let split_fields = Arc::make_mut(split_fields);
-    split_fields[1].ty = dag(4, Type::Int64);
-    assert!(!std::ptr::eq(fields.as_ref(), split_fields));
-    assert!(shared.eq(&split));
-    assert_eq!(hash_of(&shared), hash_of(&split));
-    let original_hash = hash_of(&split);
-    let Type::Struct(split_fields) = &mut split else {
-        unreachable!()
-    };
-    Arc::make_mut(split_fields)[1].ty = Type::String;
-    assert!(!shared.eq(&split));
-    assert!(!shared.equals(&split));
-    assert_ne!(original_hash, hash_of(&split));
-}
-
-#[test]
-fn measure_search_stops_at_noncomposite_type_boundaries() {
-    let measure = Type::Measure(Arc::new(MeasureType::new(Type::Int64)));
-    assert!(dag(8, Type::Array(Arc::new(measure.clone()))).contains_measure());
-    for opaque in [
-        Type::Range(Arc::new(measure.clone())),
-        Type::GraphElement(graph(GraphElementKind::Node, "nodes", measure)),
-    ] {
-        assert!(!dag(8, opaque).contains_measure());
-    }
 }

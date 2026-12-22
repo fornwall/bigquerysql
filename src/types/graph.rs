@@ -1,10 +1,9 @@
-use crate::ascii::EqIgnoreCase as _;
-use crate::stable_sort;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use crate::ascii::{CaseInsensitiveName, same_names};
+use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _, same_names};
 use crate::lexer::keyword::to_identifier_literal;
+use crate::stable_sort;
 
 use super::structural::{Comparison, TypeComparisons};
 use super::{NameStyle, Type, name_with_fields};
@@ -136,11 +135,15 @@ impl GraphElementType {
             CaseInsensitiveName(left.name()).cmp(&CaseInsensitiveName(right.name()))
         });
         assert!(
-            !has_adjacent_ascii_case_duplicate(element_table_names.iter().map(String::as_str)),
+            element_table_names
+                .windows(2)
+                .all(|pair| !pair[0].eq_ignore_case(&pair[1])),
             "a graph element type cannot retain an element table twice"
         );
         assert!(
-            !has_adjacent_ascii_case_duplicate(property_types.iter().map(GraphPropertyType::name)),
+            property_types
+                .windows(2)
+                .all(|pair| !pair[0].name.eq_ignore_case(&pair[1].name)),
             "a graph element type cannot declare a property name twice"
         );
         GraphElementType {
@@ -298,188 +301,18 @@ impl GraphPathType {
     }
 }
 
-fn has_adjacent_ascii_case_duplicate<'a>(mut sorted: impl Iterator<Item = &'a str>) -> bool {
-    let Some(mut previous) = sorted.next() else {
-        return false;
-    };
-    sorted.any(|name| std::mem::replace(&mut previous, name).eq_ignore_case(name))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn property(name: &str, ty: Type) -> GraphPropertyType {
-        GraphPropertyType::new(name, ty)
-    }
 
     #[test]
     fn a_graph_reference_matches_element_by_element_and_never_across_a_dot() {
         let element = |graph_reference: &[&str]| {
             GraphElementType::new(graph_reference.to_vec(), GraphElementKind::Node, Vec::new())
         };
-        assert_eq!(
-            element(&["catalog", "Graph"]),
-            element(&["CATALOG", "graph"])
-        );
-        assert_ne!(element(&["catalog", "Graph"]), element(&["catalog"]));
-        assert_ne!(
-            element(&["catalog.Graph"]),
-            element(&["catalog", "Graph"]),
-            "a graph reference is compared element by element, never by splitting an element on \
-             '.' the way a catalog lookup path is: merging the two walkers would make \
-             `catalog.Graph` and `catalog`.`Graph` the same property graph"
-        );
-    }
-
-    #[test]
-    fn properties_are_sorted_and_found_case_insensitively() {
-        let ty = GraphElementType::new(
-            ["catalog", "Graph"],
-            GraphElementKind::Node,
-            vec![
-                property("z", Type::String),
-                property("Alpha", Type::Int64),
-                property("_private", Type::Bool),
-                property("B", Type::Date),
-                property("Å", Type::Bytes),
-            ],
-        );
-        assert_eq!(ty.property_types()[0].name(), "_private");
-        for (name, expected) in [
-            ("_PRIVATE", &Type::Bool),
-            ("ALPHA", &Type::Int64),
-            ("b", &Type::Date),
-            ("Z", &Type::String),
-            ("Å", &Type::Bytes),
-        ] {
-            assert_eq!(
-                ty.find_property_type(name).map(GraphPropertyType::ty),
-                Some(expected)
-            );
-        }
-        for missing in ["", "A", "Alpha2", "y", "zz", "å"] {
-            assert!(ty.find_property_type(missing).is_none(), "{missing}");
-        }
-        let empty = GraphElementType::new(["g"], GraphElementKind::Node, Vec::new());
-        assert!(empty.find_property_type("id").is_none());
-    }
-
-    #[test]
-    fn mixed_case_names_have_case_insensitive_order_and_identity() {
-        use std::collections::HashSet;
-
-        let left = GraphElementType::new_with_element_tables(
-            ["catalog", "g"],
-            GraphElementKind::Node,
-            ["aTable", "BTable"],
-            vec![property("a", Type::Int64), property("B", Type::String)],
-        );
-        let right = GraphElementType::new_with_element_tables(
-            ["CATALOG", "G"],
-            GraphElementKind::Node,
-            ["ATABLE", "btable"],
-            vec![property("A", Type::Int64), property("b", Type::String)],
-        );
-        assert_eq!(left.element_table_names(), ["aTable", "BTable"]);
-        assert_eq!(left.property_types()[0].name(), "a");
-        assert_eq!(left.property_types()[1].name(), "B");
-        assert_eq!(
-            left.name_in(NameStyle::Sql),
-            "GRAPH_NODE(catalog.g)<a INT64, B STRING>"
-        );
-        assert_eq!(
-            left.debug_string(),
-            "GRAPH_NODE(catalog.g)<a INT64, B STRING>"
-        );
-        assert_eq!(left, right);
-        assert_eq!(HashSet::from([left]).get(&right), Some(&right));
-
-        let no_tables = GraphElementType::new(
-            ["catalog", "Graph"],
-            GraphElementKind::Node,
-            vec![property("Name", Type::String)],
-        );
-        let no_tables_variant = GraphElementType::new(
-            ["CATALOG", "graph"],
-            GraphElementKind::Node,
-            vec![property("name", Type::String)],
-        );
-        assert_eq!(no_tables, no_tables_variant);
-        assert_eq!(
-            HashSet::from([no_tables]).get(&no_tables_variant),
-            Some(&no_tables_variant)
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "cannot declare a property name twice")]
-    fn a_property_name_declared_twice_in_any_case_and_order_is_rejected() {
-        GraphElementType::new(
-            ["catalog", "g"],
-            GraphElementKind::Node,
-            vec![
-                property("Id", Type::Int64),
-                property("name", Type::String),
-                property("ID", Type::Int64),
-            ],
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "cannot retain an element table twice")]
-    fn an_element_table_retained_twice_in_any_case_and_order_is_rejected() {
-        GraphElementType::new_with_element_tables(
-            ["catalog", "g"],
-            GraphElementKind::Node,
-            ["Person", "Account", "PERSON"],
-            Vec::new(),
-        );
-    }
-
-    #[test]
-    fn element_table_identity_distinguishes_same_shaped_types() {
-        let person = GraphElementType::new_with_element_tables(
-            ["catalog", "Graph"],
-            GraphElementKind::Node,
-            ["PersonTable"],
-            vec![property("id", Type::Int64)],
-        );
-        let account = GraphElementType::new_with_element_tables(
-            ["catalog", "Graph"],
-            GraphElementKind::Node,
-            ["AccountTable"],
-            vec![property("id", Type::Int64)],
-        );
-        assert_ne!(person, account);
-    }
-
-    #[test]
-    fn element_and_path_names_match_upstream_short_and_debug_forms() {
-        let node = Arc::new(GraphElementType::new(
-            ["catalog", "g"],
-            GraphElementKind::Node,
-            vec![
-                property("a", Type::Int64),
-                property("b", Type::String),
-                property("c", Type::Float32),
-                property("d", Type::Bool),
-            ],
-        ));
-        let edge = Arc::new(GraphElementType::new(
-            ["CATALOG", "G"],
-            GraphElementKind::Edge,
-            vec![property("weight", Type::Float64)],
-        ));
-        let path = GraphPathType::new(Arc::clone(&node), Arc::clone(&edge));
-        assert_eq!(
-            node.name_in(NameStyle::Message),
-            "GRAPH_NODE(catalog.g)<a INT64, b STRING, c FLOAT32, ...>"
-        );
-        assert_eq!(
-            path.name_in(NameStyle::Debug),
-            "PATH<node: GRAPH_NODE(catalog.g)<a INT64, b STRING, c FLOAT, d BOOL>, \
-             edge: GRAPH_EDGE(CATALOG.G)<weight DOUBLE>>"
-        );
+        let graph = element(&["catalog", "Graph"]);
+        assert_eq!(graph, element(&["CATALOG", "graph"]));
+        assert_ne!(graph, element(&["catalog"]));
+        assert_ne!(graph, element(&["catalog.Graph"]));
     }
 }

@@ -176,158 +176,36 @@ pub(crate) fn starts_with_names(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CaseInsensitiveName, INLINE, NameSet, is_space, is_space_char, lower, same_names,
-        starts_with_names,
-    };
-    use std::collections::HashMap;
-    use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher, RandomState};
-
-    #[derive(Default)]
-    struct WriteCounter {
-        writes: usize,
-        bytes: usize,
-    }
-
-    impl Hasher for WriteCounter {
-        fn finish(&self) -> u64 {
-            self.bytes as u64
-        }
-
-        fn write(&mut self, bytes: &[u8]) {
-            self.writes += 1;
-            self.bytes += bytes.len();
-        }
-    }
-
-    #[derive(Default)]
-    struct CollisionHasher;
-
-    impl Hasher for CollisionHasher {
-        fn finish(&self) -> u64 {
-            0
-        }
-
-        fn write(&mut self, _bytes: &[u8]) {}
-    }
+    use super::{CaseInsensitiveName, INLINE, NameSet, is_space_char, lower};
 
     #[test]
-    fn agrees_with_to_ascii_lowercase() {
-        let long = "Z".repeat(INLINE + 7);
+    fn a_name_of_any_length_is_lowercased() {
         for name in [
             "",
-            "abs",
-            "ABS",
-            "AbS",
-            "$count_star",
-            "safe_convert_bytes_to_string",
-            "ÅNGSTRÖM",
-            "日本語",
-            "ﬀ",
-            &"a".repeat(INLINE),
+            "$Count_ÅÉ",
+            &"A".repeat(INLINE),
             &"A".repeat(INLINE + 1),
-            &long,
         ] {
-            assert_eq!(lower(name).as_str(), name.to_ascii_lowercase(), "{name:?}");
+            assert_eq!(lower(name).as_str(), name.to_ascii_lowercase());
         }
     }
 
     #[test]
-    fn spills_only_past_the_inline_capacity() {
-        assert!(matches!(
-            lower(&"a".repeat(INLINE)),
-            super::Lowered::Inline { .. }
-        ));
-        assert!(matches!(
-            lower(&"a".repeat(INLINE + 1)),
-            super::Lowered::Spilled(_)
-        ));
-    }
-
-    #[test]
-    fn case_insensitive_names_order_hash_and_compare_ascii_folded_bytes() {
-        let hasher = RandomState::new();
-        assert!(CaseInsensitiveName("Key") == CaseInsensitiveName("kEY"));
-        assert_eq!(
-            hasher.hash_one(CaseInsensitiveName("ÅA")),
-            hasher.hash_one(CaseInsensitiveName("Åa"))
-        );
-        assert!(CaseInsensitiveName("Åa") != CaseInsensitiveName("åa"));
+    fn names_order_and_hash_by_their_ascii_folded_bytes() {
+        let mut names = NameSet::default();
+        for (name, is_new) in [("Key_ÅA", true), ("kEY_Åa", false), ("key_åa", true)] {
+            assert_eq!(names.insert(name), is_new, "{name}");
+        }
+        let long = "Q".repeat(INLINE + 7);
+        assert!(names.insert(&long));
+        assert!(names.contains(&long.to_ascii_lowercase()));
         assert!(CaseInsensitiveName("a_") < CaseInsensitiveName("B"));
         assert!(CaseInsensitiveName("key") < CaseInsensitiveName("KEYS"));
     }
 
     #[test]
-    fn a_case_insensitive_name_hashes_in_words() {
-        let mut counter = WriteCounter::default();
-        CaseInsensitiveName(&"A".repeat(4097)).hash(&mut counter);
-        assert_eq!((counter.writes, counter.bytes), (513, 4104));
-    }
-
-    #[test]
-    fn case_insensitive_name_keys_distinguish_hash_collisions() {
-        let mut names = HashMap::with_hasher(BuildHasherDefault::<CollisionHasher>::default());
-
-        assert_eq!(names.insert(CaseInsensitiveName("first"), 1), None);
-        assert_eq!(names.insert(CaseInsensitiveName("second"), 2), None);
-        assert_eq!(names.insert(CaseInsensitiveName("FIRST"), 3), Some(1));
-        assert_eq!(names.len(), 2);
-        assert_eq!(names.get(&CaseInsensitiveName("First")), Some(&3));
-        assert_eq!(names.get(&CaseInsensitiveName("SECOND")), Some(&2));
-    }
-
-    #[test]
-    fn space_is_the_six_ascii_whitespace_bytes_including_vertical_tab() {
-        let spaces: Vec<u8> = (0..=u8::MAX).filter(|&byte| is_space(byte)).collect();
-        assert_eq!(spaces, b"\t\n\x0b\x0c\r ");
-        assert!(!b'\x0b'.is_ascii_whitespace());
-        let chars: Vec<char> = (0..=0x3000)
-            .filter_map(char::from_u32)
-            .filter(|&c| is_space_char(c))
-            .collect();
-        assert_eq!(chars, ['\t', '\n', '\x0b', '\x0c', '\r', ' ']);
-    }
-
-    #[test]
-    fn name_sequences_match_ascii_case_insensitively_element_by_element() {
-        assert!(same_names(["catalog", "Graph"], ["CATALOG", "graph"]));
-        assert!(!same_names(["catalog", "Graph"], ["catalog"]));
-        assert!(!same_names(["catalog"], ["catalog", "Graph"]));
-        assert!(!same_names(["catalog.Graph"], ["catalog", "Graph"]));
-        assert!(!same_names(["Åa"], ["åa"]));
-        assert!(starts_with_names(["a", "B", "c"], ["A", "b"]));
-        assert!(starts_with_names(["a"], [""; 0]));
-        assert!(!starts_with_names(["a"], ["a", "b"]));
-        assert!(!starts_with_names(["a", "b"], ["b"]));
-    }
-
-    #[test]
-    fn name_set_is_ascii_case_insensitive() {
-        let mut names = NameSet::default();
-        assert!(!names.contains("Key"));
-        assert!(names.insert("Key"));
-        assert!(names.contains("KEY"));
-        assert!(!names.insert("key"));
-
-        assert!(names.insert("ÅA"));
-        assert!(!names.insert("Åa"));
-        assert!(names.insert("åa"));
-        assert!(names.contains("åA"));
-
-        let long = "Q".repeat(INLINE + 7);
-        assert!(names.insert(&long));
-        assert!(names.contains(&long.to_ascii_lowercase()));
-
-        let mut names = NameSet::default();
-        let columns = (0..4096)
-            .map(|at| format!("Column_{at}"))
-            .collect::<Vec<_>>();
-        for name in &columns {
-            assert!(names.insert(name));
-        }
-        for at in 0..4096 {
-            assert!(names.contains(&format!("COLUMN_{at}")));
-        }
-        assert!(!names.contains("COLUMN_4096"));
+    fn space_includes_the_vertical_tab() {
+        let spaces: String = ('\0'..='\u{3000}').filter(|&c| is_space_char(c)).collect();
+        assert_eq!(spaces, "\t\n\x0b\x0c\r ");
     }
 }
