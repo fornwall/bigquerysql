@@ -484,7 +484,7 @@ impl Scope {
             None => self.columns.lookup(name),
         };
         let found = column.or(self.pseudo_columns.lookup(name));
-        if self.local_range_var(name).is_some() {
+        if self.columns.value_tables.is_empty() || self.local_range_var(name).is_some() {
             return found;
         }
         (self.columns.value_tables())

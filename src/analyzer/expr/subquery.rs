@@ -10,8 +10,8 @@ use crate::error::{Error, Result};
 use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
+use crate::stable_sort;
 use crate::types::Type;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -377,11 +377,13 @@ impl Analyzer<'_> {
     }
 }
 
+/// The columns `scan` reads but does not produce, by id.
 pub(in crate::analyzer) fn free_columns(scan: &r::Scan) -> Vec<&r::ResolvedColumn> {
-    let mut referenced: BTreeMap<usize, &r::ResolvedColumn> = BTreeMap::new();
+    let mut read = Vec::new();
     let mut produced = crate::analyzer::ColumnIdSet::default();
-    let mut columns = Vec::new();
-    for node in scan.descendants() {
+    let mut nodes = vec![scan.as_node()];
+    while let Some(node) = nodes.pop() {
+        node.referenced_columns(&mut read);
         match node {
             Node::Scan(scan) => produced.extend(scan.column_list().iter().map(|c| c.id)),
             Node::Expr(r::Expr::ArrayAggregate(array)) => {
@@ -390,16 +392,19 @@ pub(in crate::analyzer) fn free_columns(scan: &r::Scan) -> Vec<&r::ResolvedColum
             Node::ComputedColumn(cc) => {
                 produced.insert(cc.column.id);
             }
+            Node::Expr(r::Expr::SubqueryExpr(nested)) => {
+                // Its parameters are what its query reads from outside.
+                nodes.extend(nested.in_expr.as_deref().map(Node::Expr));
+                continue;
+            }
             _ => {}
         }
-        columns.clear();
-        node.referenced_columns(&mut columns);
-        for column in &columns {
-            referenced.insert(column.id, *column);
-        }
+        node.children(&mut nodes);
     }
-    referenced.retain(|id, _| !produced.contains(id));
-    referenced.into_values().collect()
+    read.retain(|column| !produced.contains(&column.id));
+    stable_sort::sort_by_key(&mut read, |column| column.id);
+    read.dedup_by_key(|column| column.id);
+    read
 }
 
 fn uncomparable_in_subquery(lhs: &Type, rhs: &Type, at: crate::Span) -> Error {

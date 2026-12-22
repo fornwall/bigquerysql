@@ -661,8 +661,9 @@ impl Analyzer<'_> {
             return Err(unnamed_column(column.span()));
         }
         let name = output_name(alias.as_ref().map(|a| &a.name), expr, index);
-        let group_by_modifier_calls = group_by_modifier_calls(expr, self.src);
-        let resolved = if group_by_modifier_calls.is_some() && select.group_by.is_some() {
+        let group_by_modifier_calls =
+            (select.group_by.as_ref()).and_then(|_| group_by_modifier_calls(expr, self.src));
+        let resolved = if group_by_modifier_calls.is_some() {
             self.mark_deferred_aggregation();
             types::lit(r::Value::Null, Type::Int64)
         } else {
