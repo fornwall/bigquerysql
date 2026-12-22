@@ -1,8 +1,7 @@
 use super::Analyzer;
 use super::index::{Named, Names};
 use super::prune::ColumnIdSet;
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
-use crate::hash::FastMap;
+use crate::ascii::EqIgnoreCase as _;
 use crate::resolved as r;
 use crate::types::Type;
 use std::borrow::Cow;
@@ -16,9 +15,9 @@ thread_local! {
         columns: Rc::default(),
         pseudo_columns: Rc::default(),
         select_aliases: Rc::default(),
-        alias_errors: Rc::default(),
+        name_errors: Rc::default(),
         correlated: None,
-        expression_bindings: Rc::default(),
+        variables: Rc::default(),
     };
 }
 
@@ -28,10 +27,11 @@ pub(super) struct Scope {
     pub(super) columns: SharedNames,
     pub(super) pseudo_columns: SharedNames,
     pub(super) select_aliases: SharedNames,
-    /// The aliases that may not be read here, with the error of each.
-    pub(super) alias_errors: Rc<Vec<(String, Cow<'static, str>)>>,
+    /// The names that may not be read here, with the error of each.
+    pub(super) name_errors: Rc<Vec<(String, Cow<'static, str>)>>,
     pub(super) correlated: Option<Rc<CorrelationScope>>,
-    pub(super) expression_bindings: Rc<FastMap<String, NamedColumn>>,
+    /// The variables of each `WITH` expression around this one in the query block.
+    pub(super) variables: Rc<Vec<SharedNames>>,
 }
 
 /// A scope without names, which allocates nothing.
@@ -48,17 +48,17 @@ pub(super) struct CorrelationScope {
 
 impl CorrelationScope {
     pub(super) fn new(scope: Scope) -> Self {
-        let is_bound = |name: &str| scope.expression_binding(name).is_some();
         let ranges = scope.range_vars.iter();
-        let columns = scope.columns.iter().chain(scope.select_aliases.iter());
-        let column_ids = (scope.pseudo_columns.iter())
-            .chain(scope.expression_bindings.values())
-            .chain(columns.filter(|named| !is_bound(&named.name)))
+        let column_ids = (scope.columns.iter())
+            .chain(scope.pseudo_columns.iter())
+            .chain(scope.select_aliases.iter())
             .chain(
-                ranges
-                    .filter(|range| !is_bound(&range.name))
-                    .flat_map(RangeVariable::all_columns),
+                scope
+                    .variables
+                    .iter()
+                    .flat_map(|variables| variables.iter()),
             )
+            .chain(ranges.flat_map(RangeVariable::all_columns))
             .map(|named| named.column.id)
             .collect();
         Self { scope, column_ids }
@@ -268,16 +268,14 @@ impl From<SharedNames> for TableNames {
     }
 }
 
-/// What the first name of a path stands for.
-pub(super) enum PathHead<'a> {
-    RangeVariable(&'a RangeVariable),
-    /// A select-list alias of the innermost scope.
-    Alias(&'a NamedColumn),
-    Other(Lookup<'a>),
-}
-
 /// What a name stands for.
+#[derive(Clone, Copy)]
 pub(super) enum Lookup<'a> {
+    /// A variable of a `WITH` expression.
+    Variable(&'a NamedColumn),
+    /// A column of the select list.
+    Alias(&'a NamedColumn),
+    Range(&'a RangeVariable),
     Column(&'a NamedColumn),
     /// A field of the value table in this column.
     FieldOf(&'a r::ResolvedColumn),
@@ -287,7 +285,20 @@ pub(super) enum Lookup<'a> {
     NotFound,
 }
 
-impl Lookup<'_> {
+impl<'a> Lookup<'a> {
+    /// The column that is all the name stands for.
+    pub(super) fn column(self) -> Option<&'a NamedColumn> {
+        match self {
+            Lookup::Variable(named) | Lookup::Alias(named) | Lookup::Column(named) => Some(named),
+            Lookup::Range(range) if range.value_table => Some(&range.columns[0]),
+            Lookup::Range(_)
+            | Lookup::FieldOf(_)
+            | Lookup::AccessError(_)
+            | Lookup::Ambiguous
+            | Lookup::NotFound => None,
+        }
+    }
+
     /// What a name stands for that is looked up in two places.
     fn or(self, other: Self) -> Self {
         match (self, other) {
@@ -425,109 +436,11 @@ impl Scope {
         }
     }
 
-    pub(super) fn bind_expression(&mut self, name: &str, column: r::ResolvedColumn) {
-        Rc::make_mut(&mut self.expression_bindings)
-            .insert(name.to_lower(), NamedColumn::explicit(name, column));
-    }
-
-    pub(super) fn expression_binding(&self, name: &str) -> Option<&NamedColumn> {
-        if self.expression_bindings.is_empty() {
-            return None;
-        }
-        self.expression_bindings.get(&name.to_lower())
-    }
-
-    fn select_alias(&self, name: &str) -> Lookup<'_> {
-        if self.expression_binding(name).is_some() {
-            Lookup::NotFound
-        } else {
-            self.select_aliases.lookup(name)
-        }
-    }
-
-    fn alias_error(&self, name: &str) -> Option<&str> {
-        self.alias_errors
-            .iter()
-            .find(|(alias, _)| alias.eq_ignore_case(name))
-            .map(|(_, message)| message.as_ref())
-    }
-
-    pub(super) fn local_range_var(&self, name: &str) -> Option<&RangeVariable> {
-        if self.expression_binding(name).is_some() {
-            return None;
-        }
-        self.range_vars.first(name)
-    }
-
-    /// What `name` stands for at the head of a path. At the innermost scope a select-list alias
-    /// hides a range variable; at each outer scope a range variable hides an alias.
-    pub(super) fn path_head(&self, name: &str) -> PathHead<'_> {
-        match self.lookup_alias(name) {
-            Lookup::NotFound => self.range_var_or_other(name),
-            Lookup::Column(column) => PathHead::Alias(column),
-            other => PathHead::Other(other),
-        }
-    }
-
-    fn range_var_or_other(&self, name: &str) -> PathHead<'_> {
+    /// What `name` stands for here, or else in the enclosing queries.
+    pub(super) fn lookup(&self, name: &str) -> Lookup<'_> {
         let mut scope = self;
         loop {
-            if let Some(local) = scope.local_range_var(name) {
-                return PathHead::RangeVariable(local);
-            }
-            let found = scope.lookup_locally(name);
-            match scope.correlated.as_deref() {
-                Some(outer) if matches!(found, Lookup::NotFound) => scope = outer,
-                _ => return PathHead::Other(found),
-            }
-        }
-    }
-
-    pub(super) fn range_var(&self, name: &str) -> Option<&RangeVariable> {
-        match self.range_var_or_other(name) {
-            PathHead::RangeVariable(range_var) => Some(range_var),
-            _ => None,
-        }
-    }
-
-    pub(super) fn has_name(&self, name: &str) -> bool {
-        !matches!(self.path_head(name), PathHead::Other(Lookup::NotFound))
-    }
-
-    pub(super) fn lookup_from_column(&self, name: &str) -> Lookup<'_> {
-        let column = match self.expression_binding(name) {
-            Some(_) if is_internal_alias(name) => Lookup::NotFound,
-            Some(binding) => Lookup::Column(binding),
-            None => self.columns.lookup(name),
-        };
-        let found = column.or(self.pseudo_columns.lookup(name));
-        if self.columns.value_tables.is_empty() || self.local_range_var(name).is_some() {
-            return found;
-        }
-        (self.columns.value_tables())
-            .filter(|column| self.expression_binding(&column.name).is_none())
-            .fold(found, |found, column| found.or(column.lookup_field(name)))
-    }
-
-    fn lookup_alias(&self, name: &str) -> Lookup<'_> {
-        match self.alias_error(name) {
-            Some(message) => Lookup::AccessError(message),
-            None => self.select_alias(name),
-        }
-    }
-
-    /// What `name` stands for in this scope alone, other than a range variable.
-    fn lookup_locally(&self, name: &str) -> Lookup<'_> {
-        match self.lookup_alias(name) {
-            Lookup::NotFound => self.lookup_from_column(name),
-            found => found,
-        }
-    }
-
-    pub(super) fn lookup_unqualified(&self, name: &str) -> Lookup<'_> {
-        let mut scope = self;
-        loop {
-            let found = scope.lookup_locally(name);
+            let found = scope.lookup_here(name);
             match scope.correlated.as_deref() {
                 Some(outer) if matches!(found, Lookup::NotFound) => scope = outer,
                 _ => return found,
@@ -535,10 +448,71 @@ impl Scope {
         }
     }
 
+    fn lookup_here(&self, name: &str) -> Lookup<'_> {
+        for variables in self.variables.iter().rev() {
+            match variables.lookup(name) {
+                Lookup::NotFound => {}
+                Lookup::Column(variable) => return Lookup::Variable(variable),
+                ambiguous => return ambiguous,
+            }
+        }
+        let mut errors = self.name_errors.iter();
+        if let Some((_, message)) = errors.find(|(unreadable, _)| unreadable.eq_ignore_case(name)) {
+            return Lookup::AccessError(message);
+        }
+        match self.select_aliases.lookup(name) {
+            Lookup::NotFound => {}
+            Lookup::Column(alias) => return Lookup::Alias(alias),
+            ambiguous => return ambiguous,
+        }
+        match self.range_vars.first(name) {
+            Some(range) => Lookup::Range(range),
+            None => self.lookup_column(name),
+        }
+    }
+
+    /// What `name` stands for among the columns of the FROM clause.
+    pub(super) fn lookup_column(&self, name: &str) -> Lookup<'_> {
+        let found = (self.columns.lookup(name)).or(self.pseudo_columns.lookup(name));
+        if self.columns.value_tables.is_empty() || self.range_vars.first(name).is_some() {
+            return found;
+        }
+        (self.columns.value_tables())
+            .fold(found, |found, column| found.or(column.lookup_field(name)))
+    }
+
+    /// `arguments` as the scope for the arguments of an aggregate or analytic call in this scope,
+    /// whose variables they may not read.
+    pub(super) fn arguments_scope(&self, mut arguments: Scope) -> Scope {
+        let errors = &self.name_errors;
+        if self.variables.is_empty()
+            && (errors.is_empty() || Rc::ptr_eq(errors, &arguments.name_errors))
+        {
+            return arguments;
+        }
+        let variables = self
+            .variables
+            .iter()
+            .rev()
+            .flat_map(|names| names.iter().rev());
+        let variables = variables.map(|variable| {
+            let message = format!(
+                "Column '{}' is introduced by WITH. Columns introduced by WITH cannot be used in \
+                 the arguments to aggregate or analytic functions.",
+                variable.name
+            );
+            (variable.name.to_string(), message.into())
+        });
+        let own = errors.iter().chain(arguments.name_errors.iter()).cloned();
+        arguments.name_errors = Rc::new(variables.chain(own).collect());
+        arguments.variables = Rc::default();
+        arguments
+    }
+
     pub(super) fn with_select_aliases(&self, select_columns: &SharedNames) -> Scope {
         Scope {
             select_aliases: Rc::clone(select_columns),
-            alias_errors: EMPTY.with(|empty| Rc::clone(&empty.alias_errors)),
+            name_errors: EMPTY.with(|empty| Rc::clone(&empty.name_errors)),
             ..self.clone()
         }
     }
@@ -549,97 +523,6 @@ mod tests {
     use super::*;
     use crate::analyzer::index::INDEXED_LENGTH;
     use crate::analyzer::select::star::StarNames;
-
-    #[test]
-    fn expression_bindings_reuse_wide_scope_metadata_and_extend_one_overlay() {
-        let original = Scope {
-            columns: Rc::new(NameList::new(
-                (0..1024).map(|id| named(id, format!("c{id}"))).collect(),
-            )),
-            select_aliases: Rc::new(NameList::new(vec![named(2000, "alias")])),
-            ..Scope::default()
-        };
-        let mut visible = original.clone();
-        visible.bind_expression("c0", named(3000, "c0").column);
-        let overlay = Rc::as_ptr(&visible.expression_bindings);
-        for id in 1..512 {
-            visible.bind_expression(&format!("c{id}"), named(3000 + id, format!("c{id}")).column);
-            assert_eq!(Rc::as_ptr(&visible.expression_bindings), overlay);
-            assert!(Rc::ptr_eq(&visible.columns, &original.columns));
-            assert!(Rc::ptr_eq(
-                &visible.select_aliases,
-                &original.select_aliases
-            ));
-            assert!(Rc::ptr_eq(&visible.range_vars, &original.range_vars));
-        }
-        assert!(
-            matches!(visible.lookup_unqualified("C511"), Lookup::Column(named) if named.column.id == 3511)
-        );
-        assert!(
-            matches!(original.lookup_unqualified("c511"), Lookup::Column(named) if named.column.id == 511)
-        );
-        let outer = visible.clone();
-        visible.bind_expression("C511", named(4000, "C511").column);
-        assert!(
-            matches!(outer.lookup_unqualified("c511"), Lookup::Column(named) if named.column.id == 3511)
-        );
-        assert!(
-            matches!(visible.lookup_unqualified("c511"), Lookup::Column(named) if named.column.id == 4000)
-        );
-        assert!(CorrelationScope::new(visible).holds(&named(4000, "C511").column));
-    }
-
-    #[test]
-    fn expression_binding_shadowing_preserves_alias_errors_pseudo_ambiguity_and_internal_names() {
-        let mut scope = Scope {
-            columns: shared_names(vec![named(1, "x")]),
-            select_aliases: shared_names(vec![named(2, "x")]),
-            ..Scope::default()
-        };
-        scope.bind_expression("X", named(3, "X").column);
-        assert!(matches!(scope.select_alias("x"), Lookup::NotFound));
-        assert!(
-            matches!(scope.lookup_unqualified("x"), Lookup::Column(named) if named.column.id == 3)
-        );
-        scope.pseudo_columns = shared_names(vec![named(4, "x")]);
-        assert!(matches!(scope.lookup_unqualified("X"), Lookup::Ambiguous));
-        scope.alias_errors = Rc::new(vec![("x".into(), "blocked".into())]);
-        assert!(matches!(
-            scope.lookup_unqualified("x"),
-            Lookup::AccessError("blocked")
-        ));
-        scope.bind_expression("$hidden", named(5, "$hidden").column);
-        assert!(matches!(
-            scope.lookup_unqualified("$hidden"),
-            Lookup::NotFound
-        ));
-    }
-
-    #[test]
-    fn shadowing_a_value_table_binding_hides_all_its_implicit_fields() {
-        let column = r::ResolvedColumn::new(
-            1,
-            "t",
-            "v",
-            Type::Struct(vec![crate::types::StructField::named("field", Type::Int64)].into()),
-        );
-        let mut scope = Scope {
-            columns: shared_names(vec![NamedColumn::value_table("v", column)]),
-            ..Scope::default()
-        };
-        assert!(matches!(
-            scope.lookup_unqualified("field"),
-            Lookup::FieldOf(_)
-        ));
-        scope.bind_expression("V", named(2, "V").column);
-        assert!(matches!(
-            scope.lookup_unqualified("field"),
-            Lookup::NotFound
-        ));
-        assert!(
-            matches!(scope.lookup_unqualified("v"), Lookup::Column(named) if named.column.id == 2)
-        );
-    }
 
     #[test]
     fn value_table_field_visibility_is_independent_of_star_expansion_and_column_replacement() {

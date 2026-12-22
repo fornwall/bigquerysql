@@ -374,7 +374,8 @@ impl Analyzer<'_> {
         side: &'static str,
     ) -> Result<(r::ResolvedColumn, Option<r::Expr>)> {
         if scope
-            .local_range_var(&name.name)
+            .range_vars
+            .first(&name.name)
             .is_some_and(|range| !range.value_table)
         {
             return Err(Error::invalid_clause_argument(
@@ -385,7 +386,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        match scope.lookup_from_column(&name.name) {
+        match scope.lookup_column(&name.name) {
             scope::Lookup::Column(named) => Ok((named.column.clone(), None)),
             scope::Lookup::FieldOf(base) => {
                 let expr = super::expr::name::get_struct_field(
@@ -414,9 +415,10 @@ impl Analyzer<'_> {
                     name.name
                 ),
             )),
-            scope::Lookup::AccessError(_) => {
-                unreachable!("a FROM operand cannot carry select-alias access errors")
-            }
+            scope::Lookup::Variable(_)
+            | scope::Lookup::Alias(_)
+            | scope::Lookup::Range(_)
+            | scope::Lookup::AccessError(_) => unreachable!("only columns were searched"),
         }
     }
 
@@ -621,7 +623,7 @@ fn merge_scopes(
         if hidden(&range_var.name) {
             continue;
         }
-        if scope.local_range_var(&range_var.name).is_some() {
+        if scope.range_vars.first(&range_var.name).is_some() {
             return Err(Error::duplicate_name(
                 Some(at),
                 format!(

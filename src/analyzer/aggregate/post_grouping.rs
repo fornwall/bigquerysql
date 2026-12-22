@@ -154,7 +154,7 @@ impl Analyzer<'_> {
         }
         let saved = self.aggregation.replace(distinct);
         let context = ExprContext {
-            clause: "ORDER BY clause after SELECT DISTINCT",
+            clause: "ORDER BY clause",
             post_group_by: true,
             is_post_distinct: true,
             ..ExprContext::default()
@@ -208,7 +208,7 @@ impl Analyzer<'_> {
             return;
         }
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
-        let mut alias_errors = Vec::new();
+        let mut name_errors = Vec::new();
         let names = Names::new(items);
         for (at, (item, output)) in items.iter().zip(outputs).enumerate() {
             let name = &item.name;
@@ -223,12 +223,12 @@ impl Analyzer<'_> {
                 continue;
             };
             if names.positions(name).eq([at]) {
-                alias_errors.push((name.to_string(), message.into()));
+                name_errors.push((name.to_string(), message.into()));
             }
         }
         let scope = &mut self.aggregation_mut().pre_scope;
         scope.select_aliases = shared_names(aliases);
-        scope.alias_errors = Rc::new(alias_errors);
+        scope.name_errors = Rc::new(name_errors);
     }
 
     pub(in crate::analyzer) fn resolve_having(
@@ -291,13 +291,6 @@ impl Analyzer<'_> {
         source_text: impl FnOnce() -> String,
         span: Span,
     ) -> Result<(r::ResolvedColumn, usize)> {
-        if self
-            .with_expression_columns
-            .iter()
-            .any(|introduced| introduced.id == column.id)
-        {
-            return Ok((column.clone(), 0));
-        }
         let Some(agg) = self.grouping_rewrite_of(column) else {
             return Ok((column.clone(), 0));
         };
@@ -316,7 +309,7 @@ impl Analyzer<'_> {
                 Some(span),
                 format!(
                     "{} expression references {} which is {}",
-                    self.expr_context.ungrouped_reference_clause(),
+                    self.expr_context.clause,
                     source_text(),
                     self.expr_context.ungrouped_reference_problem()
                 ),

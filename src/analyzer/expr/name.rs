@@ -1,5 +1,4 @@
 use crate::analyzer::expr::suggestion::closest_name;
-use crate::analyzer::scope::PathHead;
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -31,14 +30,13 @@ impl Analyzer<'_> {
             return self.resolve_graph_measure_path(path, scope);
         }
         let first = &first.name;
-        self.reject_with_expression_variable_here(first, path.names[0].span)?;
         let path_string = || path.to_sql();
-        let head = scope.path_head(first);
-        if let PathHead::RangeVariable(range_var) = head {
+        let found = scope.lookup(first);
+        if let Lookup::Range(range_var) = found {
             self.reject_enclosing_range_variable(range_var, path.names[0].span)?;
         }
-        let (mut expr, consumed) = match head {
-            PathHead::RangeVariable(range_var) if range_var.value_table => {
+        let (mut expr, consumed) = match found {
+            Lookup::Range(range_var) if range_var.value_table => {
                 let value_table = &range_var.columns[0];
                 if let Some(field) = path.names.get(1)
                     && self.grouping_rewrite_of(&value_table.column).is_none()
@@ -58,7 +56,7 @@ impl Analyzer<'_> {
                 )?;
                 (self.column_ref(&column), 1 + extra)
             }
-            PathHead::RangeVariable(range_var) => {
+            Lookup::Range(range_var) => {
                 if range_var.pattern_variable && !self.pattern_variable_columns_are_reachable() {
                     return Err(self.unreachable_pattern_variable(path.names[0].span));
                 }
@@ -96,9 +94,13 @@ impl Analyzer<'_> {
                         )?;
                         (self.column_ref(&col), 2 + extra)
                     }
-                    Lookup::AccessError(_) | Lookup::FieldOf(_) => unreachable!(
-                        "a range variable's namelist holds neither an alias error nor a value table"
-                    ),
+                    Lookup::Variable(_)
+                    | Lookup::Alias(_)
+                    | Lookup::Range(_)
+                    | Lookup::FieldOf(_)
+                    | Lookup::AccessError(_) => {
+                        unreachable!("a range variable holds columns only")
+                    }
                     Lookup::Ambiguous => {
                         return Err(Error::name_ambiguous(
                             Some(field.span),
@@ -113,7 +115,7 @@ impl Analyzer<'_> {
                     }
                 }
             }
-            PathHead::Alias(NamedColumn { column: col, .. }) => {
+            Lookup::Alias(NamedColumn { column: col, .. }) if !self.is_correlated_column(col) => {
                 self.validate_column_for_aggregate_or_analytic_support(
                     col,
                     first,
@@ -127,49 +129,44 @@ impl Analyzer<'_> {
                     (self.column_ref(col), 1)
                 }
             }
-            PathHead::Other(found) => match found {
-                Lookup::Column(NamedColumn { column: col, .. }) => {
-                    self.note_measures_column_access(None, col, path.span)?;
-                    let (col, extra) = self.post_grouping(
-                        col,
-                        &path.names[1..],
-                        || grouping_path(path),
-                        path.span,
-                    )?;
-                    (self.column_ref(&col), 1 + extra)
-                }
-                Lookup::FieldOf(column) => {
-                    self.note_measures_column_access(None, column, path.span)?;
-                    let (column, consumed) =
-                        self.post_grouping(column, &path.names, || grouping_path(path), path.span)?;
-                    (self.column_ref(&column), consumed)
-                }
-                Lookup::AccessError(message) => {
-                    return Err(Error::invalid_clause(Some(path.names[0].span), message));
-                }
-                Lookup::Ambiguous => {
-                    return Err(Error::name_ambiguous(
-                        Some(path.span),
-                        format!("Column name {} is ambiguous", to_identifier_literal(first)),
-                    ));
-                }
-                Lookup::NotFound => {
-                    match self.resolve_function_argument_ref(first, path.names[0].span) {
-                        Some(argument) => (argument, 1),
-                        None => match self.resolve_constant(path)? {
-                            Some(resolved) => resolved,
-                            None => {
-                                let mut message =
-                                    format!("Unrecognized name: {}", to_identifier_literal(first));
-                                if let Some(suggestion) = suggest_name(scope, first) {
-                                    let _ = write!(message, "; Did you mean {suggestion}?");
-                                }
-                                return Err(Error::name_not_found(Some(path.span), message));
+            Lookup::Variable(named) | Lookup::Alias(named) => (self.column_ref(&named.column), 1),
+            Lookup::Column(NamedColumn { column: col, .. }) => {
+                self.note_measures_column_access(None, col, path.span)?;
+                let (col, extra) =
+                    self.post_grouping(col, &path.names[1..], || grouping_path(path), path.span)?;
+                (self.column_ref(&col), 1 + extra)
+            }
+            Lookup::FieldOf(column) => {
+                self.note_measures_column_access(None, column, path.span)?;
+                let (column, consumed) =
+                    self.post_grouping(column, &path.names, || grouping_path(path), path.span)?;
+                (self.column_ref(&column), consumed)
+            }
+            Lookup::AccessError(message) => {
+                return Err(Error::invalid_clause(Some(path.names[0].span), message));
+            }
+            Lookup::Ambiguous => {
+                return Err(Error::name_ambiguous(
+                    Some(path.span),
+                    format!("Column name {} is ambiguous", to_identifier_literal(first)),
+                ));
+            }
+            Lookup::NotFound => {
+                match self.resolve_function_argument_ref(first, path.names[0].span) {
+                    Some(argument) => (argument, 1),
+                    None => match self.resolve_constant(path)? {
+                        Some(resolved) => resolved,
+                        None => {
+                            let mut message =
+                                format!("Unrecognized name: {}", to_identifier_literal(first));
+                            if let Some(suggestion) = suggest_name(scope, first) {
+                                let _ = write!(message, "; Did you mean {suggestion}?");
                             }
-                        },
-                    }
+                            return Err(Error::name_not_found(Some(path.span), message));
+                        }
+                    },
                 }
-            },
+            }
         };
         expr = self.horizontal_aggregate_column(expr, path.span)?;
         let tail = &path.names[consumed..];
@@ -201,32 +198,33 @@ impl Analyzer<'_> {
             .properties
             .iter()
             .find(|property| property.name.eq_ignore_case(&first.name));
-        match scope.lookup_unqualified(&first.name) {
-            Lookup::Column(_) | Lookup::FieldOf(_) => match property {
-                Some(property) if property.same_name_column => {}
-                Some(_) => {
-                    return Err(Error::name_ambiguous(
-                        Some(path.span),
-                        format!(
-                            "Name {} is ambiguous because it exists as both a column and a graph property",
-                            path.to_sql()
-                        ),
-                    ));
-                }
-                None => {
-                    return Err(Error::invalid_clause_argument(
-                        Some(path.span),
-                        "Columns are not supported in graph measure property expressions",
-                    ));
-                }
-            },
-            Lookup::NotFound => {
-                if scope.range_var(&first.name).is_some() {
-                    return Err(Error::unsupported(
-                        "qualified source columns in a graph measure",
-                    ));
+        match scope.lookup(&first.name) {
+            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Column(_) | Lookup::FieldOf(_) => {
+                match property {
+                    Some(property) if property.same_name_column => {}
+                    Some(_) => {
+                        return Err(Error::name_ambiguous(
+                            Some(path.span),
+                            format!(
+                                "Name {} is ambiguous because it exists as both a column and a graph property",
+                                path.to_sql()
+                            ),
+                        ));
+                    }
+                    None => {
+                        return Err(Error::invalid_clause_argument(
+                            Some(path.span),
+                            "Columns are not supported in graph measure property expressions",
+                        ));
+                    }
                 }
             }
+            Lookup::Range(_) => {
+                return Err(Error::unsupported(
+                    "qualified source columns in a graph measure",
+                ));
+            }
+            Lookup::NotFound => {}
             Lookup::Ambiguous | Lookup::AccessError(_) => {
                 return Err(Error::unsupported(
                     "ambiguous source names in a graph measure",
@@ -273,25 +271,6 @@ impl Analyzer<'_> {
         } else {
             get_struct_field(base, field)
         }
-    }
-
-    fn reject_with_expression_variable_here(&self, name: &str, at: crate::Span) -> Result<()> {
-        let forbidden = &self.with_expression_columns
-            [..self.expr_context.with_expression_columns_forbidden_below];
-        let Some(introduced) = forbidden
-            .iter()
-            .find(|entry| entry.name.eq_ignore_case(name))
-        else {
-            return Ok(());
-        };
-        Err(Error::invalid_clause(
-            Some(at),
-            format!(
-                "Column '{}' is introduced by WITH. {}",
-                introduced.name,
-                super::with_expression::AGGREGATE_OR_ANALYTIC_ARGUMENT,
-            ),
-        ))
     }
 
     fn resolve_function_argument_ref(&self, name: &str, at: crate::Span) -> Option<r::Expr> {
@@ -424,12 +403,12 @@ fn suggest_name(scope: &Scope, mistyped_name: &str) -> Option<String> {
         .map(|rv| rv.name.as_str())
         .chain(scope.columns.iter().map(|c| &*c.name))
         .chain(scope.select_aliases.iter().map(|c| &*c.name))
-        .filter(|name| scope.expression_binding(name).is_none())
         .chain(
             scope
-                .expression_bindings
-                .values()
-                .map(|binding| &*binding.name),
+                .variables
+                .iter()
+                .flat_map(|names| names.iter())
+                .map(|c| &*c.name),
         )
         .chain(scope.pseudo_columns.iter().map(|c| &*c.name));
     closest_name(mistyped_name, names)

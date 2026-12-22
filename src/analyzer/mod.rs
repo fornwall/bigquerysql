@@ -141,7 +141,6 @@ struct Analyzer<'a> {
     with_clauses: WithClauses,
     recursion: Recursion,
     expr_context: ExprContext,
-    with_expression_columns: Vec<WithExpressionColumn>,
     aggregation: Option<Aggregation>,
     horizontal_aggregate_input: Option<aggregate::HorizontalAggregateInput>,
     enclosing_queries: Vec<EnclosingQuery>,
@@ -197,7 +196,6 @@ impl<'a> Analyzer<'a> {
                 stack: crate::stack::StackRoom::of_this_thread(),
             },
             expr_context: ExprContext::default(),
-            with_expression_columns: Vec::new(),
             aggregation: None,
             horizontal_aggregate_input: None,
             enclosing_queries: Vec::new(),
@@ -240,11 +238,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-struct WithExpressionColumn {
-    id: usize,
-    name: Arc<str>,
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum HorizontalAggregationContext {
     #[default]
@@ -265,7 +258,6 @@ struct ExprContext {
     is_post_distinct: bool,
     top_level_alias: Option<Arc<str>>,
     top_level_expr: Option<crate::Span>,
-    with_expression_columns_forbidden_below: usize,
 }
 
 impl From<&'static str> for ExprContext {
@@ -302,20 +294,18 @@ impl ExprContext {
         }
     }
 
-    fn error_clause(&self) -> &'static str {
+    /// The clause as an error names it that says what is not allowed there.
+    fn error_clause(&self) -> String {
         debug_assert!(
             !self.clause.is_empty(),
             "an expression context whose clause an error names must set one"
         );
-        self.clause
-    }
-
-    fn ungrouped_reference_clause(&self) -> &'static str {
-        if self.is_post_distinct {
-            "ORDER BY clause"
+        let after = if self.is_post_distinct {
+            " after SELECT DISTINCT"
         } else {
-            self.error_clause()
-        }
+            ""
+        };
+        format!("{}{after}", self.clause)
     }
 
     fn ungrouped_table_alias(&self, name: &str, at: Span) -> Error {
@@ -324,7 +314,7 @@ impl ExprContext {
             Some(at),
             format!(
                 "{} expression references table alias {name} which is {}",
-                self.ungrouped_reference_clause(),
+                self.clause,
                 self.ungrouped_reference_problem()
             ),
         )

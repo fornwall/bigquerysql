@@ -15,7 +15,6 @@ impl Analyzer<'_> {
         let context = ExprContext {
             clause: "WHERE modifier",
             post_group_by: self.expr_context.post_group_by,
-            with_expression_columns_forbidden_below: self.with_expression_columns.len(),
             ..ExprContext::default()
         };
         let predicate = self.resolve_expr_in(context, &where_clause.expr, scope)?;

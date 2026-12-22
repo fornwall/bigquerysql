@@ -3,11 +3,13 @@ use crate::analyzer::query::QueryRole;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, add_cast_or_convert_literal};
 use crate::analyzer::{
-    Analyzer, ExprContext, NamedColumn, Scope, SharedNames, functions, project_scan,
+    AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, SharedNames, functions,
+    project_scan,
 };
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::hash::FastMap;
+use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 use crate::stable_sort;
@@ -265,7 +267,24 @@ impl Analyzer<'_> {
     }
 
     fn enter_subquery_scope(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {
-        let entered_from = Rc::new(CorrelationScope::new(scope.clone()));
+        let mut scope = scope.clone();
+        if self.expr_context.analytic != AnalyticContext::Allowed {
+            // BigQuery fails with an internal error.
+            let calls = self.select_column_calls.iter();
+            for (id, _) in calls.filter(|(_, calls)| calls.analytic) {
+                let mut aliases = scope.select_aliases.iter();
+                let Some(alias) = aliases.find(|alias| alias.column.id == *id) else {
+                    continue;
+                };
+                let message = format!(
+                    "Column {} contains an analytic function, which is computed after this subquery",
+                    to_identifier_literal(&alias.name)
+                );
+                let error = (alias.name.to_string(), message.into());
+                Rc::make_mut(&mut scope.name_errors).push(error);
+            }
+        }
+        let entered_from = Rc::new(CorrelationScope::new(scope));
         let outer_correlation = self.correlation.replace(Rc::clone(&entered_from));
         self.enclosing_queries.push(EnclosingQuery {
             scope: entered_from,

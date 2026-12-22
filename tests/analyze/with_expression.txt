@@ -51,3 +51,45 @@ SELECT WITH(a AS 1, SUM(a)) FROM KeyValue
   Column 'a' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:25]
 SELECT WITH(a AS 1, SUM(a) OVER ()) FROM KeyValue
   Column 'a' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:25]
+
+# A variable is found before every other name of its query block and hides nothing else
+SELECT WITH(v AS 5, v + field) FROM UNNEST([STRUCT(1 AS field)]) AS v
+SELECT WITH(field AS 'x', field || 'y') FROM UNNEST([STRUCT(1 AS field)]) AS v
+SELECT WITH(v AS 5, (SELECT v + field)) FROM UNNEST([STRUCT(1 AS field)]) AS v
+SELECT WITH(v AS 5, field) FROM UNNEST([STRUCT(1 AS field)]) AS v, UNNEST([STRUCT(1 AS field)]) AS w
+  Column name field is ambiguous at [1:21]
+SELECT SUM(k) AS s FROM (SELECT 1 AS k) HAVING SUM(WITH(s AS 1, s)) > 5
+SELECT 'a' AS s, 'b' AS s FROM UNNEST([1]) ORDER BY WITH(s AS 1, s + 1)
+
+# Two variables of one with expression can share a name nobody reads
+SELECT WITH(a AS 1, A AS a + 1, 3)
+SELECT WITH(a AS 1, A AS 2, a)
+  Column name a is ambiguous at [1:29]
+SELECT WITH(a AS 1, A AS 2, (SELECT a))
+  Column name a is ambiguous at [1:37]
+
+# A variable stays out of the arguments of its own query block's calls only
+SELECT WITH(m AS 1, SUM((SELECT m))) FROM (SELECT 1 AS k)
+  Column 'm' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:33]
+SELECT WITH(m AS 1, SUM(MAX(k) GROUP BY m)) FROM (SELECT 1 AS k)
+  Column 'm' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:41]
+SELECT WITH(m AS 1, SUM(SUM(m)) OVER ()) FROM (SELECT 1 AS m)
+  Column 'm' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:29]
+SELECT WITH(Abc AS 1, abC AS 2, SUM(aBC)) FROM (SELECT 1 AS k)
+  Column 'abC' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:37]
+SELECT WITH(m AS 1, SUM(WITH(m AS k, m))) FROM (SELECT 1 AS k)
+SELECT WITH(m AS 1, SUM(WITH(m AS k, m)) OVER ()) FROM (SELECT 1 AS k)
+SELECT WITH(m AS 1, (SELECT SUM(m + u) FROM UNNEST([1]) AS u))
+SELECT WITH(m AS 1, (SELECT SUM(m) OVER () FROM UNNEST([1]) AS u))
+
+# Errors name the with expression as their clause
+SELECT x, WITH(z AS 1, y) FROM (SELECT 1 AS x, 2 AS y) GROUP BY x
+  WITH expression expression references column y which is neither grouped nor aggregated at [1:24]
+SELECT 1 FROM (SELECT 1 AS x) WHERE WITH(z AS SUM(x), z) > 0
+  Aggregate function SUM not allowed in WITH expression at [1:47]
+SELECT 1 FROM (SELECT 1 AS x) WHERE WITH(z AS SUM(x) OVER (), z) > 0
+  Analytic function not allowed in WITH expression at [1:47]
+SELECT DISTINCT x FROM (SELECT 1 AS x) ORDER BY WITH(z AS SUM(x), z)
+  Aggregate function SUM not allowed in WITH expression after SELECT DISTINCT at [1:59]
+SELECT DISTINCT x + 1 AS q FROM (SELECT 1 AS x) AS t ORDER BY WITH(z AS 1, x)
+  WITH expression expression references column x which is not visible after SELECT DISTINCT at [1:76]

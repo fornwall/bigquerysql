@@ -180,6 +180,11 @@ experimental: any release may change its API.
     unnamed or a repeated column;
   - `EXPORT DATA` of a value table, and a table read by a subquery in a join
     condition.
+- A subquery reads every alias of the enclosing `SELECT` in `HAVING`, `QUALIFY` and
+  `ORDER BY`, also a computed one of a grouped query and one with the name of a
+  table alias or a column. The variables of a `WITH` expression hide only what has
+  their name and may be read by an aggregate function in a subquery, and two of
+  them may share a name.
 - A generated column gives BigQuery's error, such as the unknown name in its
   expression or `Unsupported generated column expression.`, where analysis
   answered `Unsupported`. Identity columns are still unsupported.

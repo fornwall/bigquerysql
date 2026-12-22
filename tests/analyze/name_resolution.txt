@@ -500,3 +500,55 @@ SELECT x + x AS c FROM (SELECT 1 AS x, 2 AS y) T GROUP BY x + x ORDER BY 1 DESC
             exprs: column=T.x#1 INT64 expr=Literal(Int64(1), INT64)
             exprs: column=T.y#2 INT64 expr=Literal(Int64(2), INT64)
             input: SingleRowScan
+
+# A subquery finds a select alias of the outer query before its range variables and columns
+SELECT 1 AS t FROM (SELECT 'a' AS x) AS t ORDER BY (SELECT t + 1)
+SELECT 1 AS t FROM (SELECT 'a' AS x) AS t ORDER BY (SELECT t.x)
+  Cannot access field x on a value with type INT64 at [1:62]
+SELECT 1 AS v FROM UNNEST(['a']) AS v ORDER BY (SELECT v + 1)
+SELECT 1 AS v, 2 AS v FROM UNNEST(['a']) AS v ORDER BY (SELECT v)
+  Column name v is ambiguous at [1:64]
+SELECT 1 AS t FROM (SELECT 1 AS x) AS t ORDER BY (SELECT AS STRUCT t.*).x
+  Dot-star is not supported for type INT64 at [1:68]
+SELECT SUM(k) AS t FROM (SELECT 1 AS k) AS t HAVING SUM((SELECT t.k)) > 5
+  Aggregations of aggregations are not allowed at [1:65]
+
+# A subquery reads a computed select alias of a grouped query
+SELECT x + 1 AS q FROM (SELECT 1 AS x) GROUP BY x HAVING (SELECT q) > 0
+  tree: QueryStmt
+    output_columns: name=q column=$query.q#4 INT64
+    query: ProjectScan column_list=[$query.q#4]
+      input: FilterScan predicate=FunctionCall($greater, args=[SubqueryExpr(Scalar, parameter_list=[($query.q#4 INT64)], INT64), Literal(Int64(0), INT64)], BOOL) column_list=[$groupby.x#3, $query.q#4]
+        input: ProjectScan column_list=[$groupby.x#3, $query.q#4]
+          exprs: column=$query.q#4 INT64 expr=FunctionCall($add, args=[ColumnRef($groupby.x#3 INT64), Literal(Int64(1), INT64)], INT64)
+          input: AggregateScan column_list=[$groupby.x#3]
+            group_by_list: column=$groupby.x#3 INT64 expr=ColumnRef($subquery1.x#1 INT64)
+            input: ProjectScan column_list=[$subquery1.x#1, $pre_groupby.q#2]
+              exprs: column=$pre_groupby.q#2 INT64 expr=FunctionCall($add, args=[ColumnRef($subquery1.x#1 INT64), Literal(Int64(1), INT64)], INT64)
+              input: ProjectScan column_list=[$subquery1.x#1]
+                exprs: column=$subquery1.x#1 INT64 expr=Literal(Int64(1), INT64)
+                input: SingleRowScan
+        subquery: ProjectScan column_list=[$expr_subquery.q#5]
+          exprs: column=$expr_subquery.q#5 INT64 expr=ColumnRef($query.q#4 INT64, is_correlated)
+          input: SingleRowScan
+SELECT x + 1 AS q FROM (SELECT 1 AS x) GROUP BY x HAVING (SELECT SUM(u + q) FROM UNNEST([1]) AS u) > 0
+SELECT x + 1 AS q FROM (SELECT 1 AS x) GROUP BY x HAVING (SELECT u FROM UNNEST([1]) AS u GROUP BY u, q) > 0
+SELECT [x] AS q FROM (SELECT 1 AS x) GROUP BY x ORDER BY (SELECT COUNT(*) FROM UNNEST(q) AS e WHERE e = x)
+SELECT STRUCT(x AS f) AS q FROM (SELECT 1 AS x) GROUP BY x HAVING (SELECT q.f) > 0
+SELECT x, SUM(x) OVER () AS w FROM (SELECT 1 AS x) QUALIFY (SELECT w) > 0
+SELECT COUNT(*) AS n FROM (SELECT 1 AS x) HAVING (SELECT COUNT(*) FROM UNNEST([1]) AS u WHERE u = n) > 0
+
+# A subquery reads no window function that is computed after it
+SELECT ROW_NUMBER() OVER () AS r, b FROM (SELECT 'x' AS b) GROUP BY b HAVING (SELECT r) > 0
+  Column r contains an analytic function, which is computed after this subquery at [1:86]
+  BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a) QUALIFY SUM((SELECT r)) OVER () > 0
+  Column r contains an analytic function, which is computed after this subquery at [1:75]
+  BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a) QUALIFY SUM(a) OVER (ORDER BY (SELECT r)) > 0
+  Column r contains an analytic function, which is computed after this subquery at [1:93]
+  BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
+
+# A from clause does not see the select aliases of an outer query
+SELECT STRUCT([x] AS arr) AS q FROM (SELECT 1 AS x) ORDER BY (SELECT COUNT(*) FROM q.arr)
+  Table not found: q.arr at [1:84]

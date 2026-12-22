@@ -1,13 +1,9 @@
-use std::sync::Arc;
-
-use crate::analyzer::scope::Scope;
-use crate::analyzer::{Analyzer, WithExpressionColumn};
+use crate::analyzer::scope::{NamedColumn, Scope, no_columns};
+use crate::analyzer::{Analyzer, ExprContext};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
-
-pub(in crate::analyzer) const AGGREGATE_OR_ANALYTIC_ARGUMENT: &str = "Columns introduced by WITH cannot be used in the arguments to aggregate or analytic \
-     functions.";
+use std::rc::Rc;
 
 const WITH_EXPR_TABLE: &str = "$with_expr";
 
@@ -18,49 +14,30 @@ impl Analyzer<'_> {
         output: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        // The body's variables stay visible only while it resolves, so they leave
-        // here, on every exit, errors included.
-        let introduced_before = self.with_expression_columns.len();
-        let resolved = if self.multi_level_argument_grouping().is_some() {
-            let context = crate::analyzer::ExprContext {
-                clause: "WITH expression",
-                ..self.expr_context.clone()
-            };
-            self.in_context(context, |analyzer| {
-                analyzer.resolve_with_expression_body(select_list, output, scope)
-            })
-        } else {
-            self.resolve_with_expression_body(select_list, output, scope)
+        let context = ExprContext {
+            clause: "WITH expression",
+            ..self.expr_context.clone()
         };
-        self.with_expression_columns.truncate(introduced_before);
-        resolved
-    }
-
-    fn resolve_with_expression_body(
-        &mut self,
-        select_list: &[ast::SelectColumn],
-        output: &ast::Expr,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
-        let mut visible = scope.clone();
-        let mut assignment_list: Vec<r::ComputedColumn> = Vec::with_capacity(select_list.len());
-        for item in select_list {
-            let (written, alias) = variable(item)?;
-            let expr = self.resolve_expr(written, &visible)?;
-            let column = self.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
-            visible.bind_expression(alias, column.clone());
-            self.with_expression_columns.push(WithExpressionColumn {
-                id: column.id,
-                name: Arc::clone(&column.name),
-            });
-            assignment_list.push(r::ComputedColumn { column, expr });
-        }
-        let expr = self.resolve_expr(output, &visible)?;
-        Ok(r::Expr::WithExpr(Box::new(r::WithExpr {
-            ty: expr.ty().clone(),
-            assignment_list,
-            expr,
-        })))
+        self.in_context(context, |analyzer| {
+            let mut visible = scope.clone();
+            Rc::make_mut(&mut visible.variables).push(no_columns());
+            let mut assignment_list = Vec::with_capacity(select_list.len());
+            for item in select_list {
+                let (written, alias) = variable(item)?;
+                let expr = analyzer.resolve_expr(written, &visible)?;
+                let column = analyzer.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
+                let variables = Rc::make_mut(&mut visible.variables);
+                let variables = variables.last_mut().expect("pushed above");
+                Rc::make_mut(variables).push(NamedColumn::explicit(alias, column.clone()));
+                assignment_list.push(r::ComputedColumn { column, expr });
+            }
+            let expr = analyzer.resolve_expr(output, &visible)?;
+            Ok(r::Expr::WithExpr(Box::new(r::WithExpr {
+                ty: expr.ty().clone(),
+                assignment_list,
+                expr,
+            })))
+        })
     }
 }
 

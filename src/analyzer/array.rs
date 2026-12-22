@@ -32,7 +32,11 @@ impl ArraySource<'_> {
 }
 
 pub(super) fn path_starts_from_preceding_scan(path: &ast::PathExpression, scope: &Scope) -> bool {
-    path.names.len() >= 2 && scope.has_name(&path.names[0].name)
+    path.names.len() >= 2
+        && !matches!(
+            scope.lookup(&path.names[0].name),
+            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::NotFound
+        )
 }
 
 impl<'a> ArraySource<'a> {
@@ -258,11 +262,12 @@ impl Analyzer<'_> {
 
 fn reject_array_path_with_invalid_head(path: &ast::PathExpression, scope: &Scope) -> Result<()> {
     let head = &path.names[0].name;
-    if scope.range_var(head).is_some() {
-        return Ok(());
-    }
-    let (kind, message) = match scope.lookup_unqualified(head) {
-        Lookup::AccessError(_) | Lookup::NotFound => return Ok(()),
+    let (kind, message) = match scope.lookup(head) {
+        Lookup::Variable(_)
+        | Lookup::Alias(_)
+        | Lookup::Range(_)
+        | Lookup::AccessError(_)
+        | Lookup::NotFound => return Ok(()),
         Lookup::Column(column) if column.is_explicit => return Ok(()),
         Lookup::Column(_) => (
             AnalysisKind::InvalidClause,
@@ -308,7 +313,7 @@ pub(super) fn add_value_table_column(
     column: &r::ResolvedColumn,
     at: Span,
 ) -> Result<()> {
-    if scope.local_range_var(name).is_some() {
+    if scope.range_vars.first(name).is_some() {
         return Err(Error::duplicate_name(
             Some(at),
             format!("Duplicate alias {name} found"),

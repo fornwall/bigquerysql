@@ -106,7 +106,7 @@ impl Analyzer<'_> {
         let local = Aggregation {
             is_multi_level: true,
             privacy_mode: self.privacy_mode(),
-            pre_scope: outer.map_or_else(|| scope.clone(), |agg| agg.pre_scope.clone()),
+            pre_scope: self.aggregate_arguments_scope(scope),
             output: if self.aggregates_into(AggregationOutput::Pivot) {
                 AggregationOutput::Pivot
             } else {
@@ -256,7 +256,6 @@ impl Analyzer<'_> {
                 allows_aggregation: true,
                 analytic: AnalyticContext::Forbidden,
                 post_group_by: true,
-                with_expression_columns_forbidden_below: self.with_expression_columns.len(),
                 ..ExprContext::default()
             },
             f,
@@ -317,7 +316,7 @@ impl Analyzer<'_> {
                         Some(path.span),
                         format!(
                             "{} expression references column {} which is neither grouped nor aggregated",
-                            self.expr_context.error_clause(),
+                            self.expr_context.clause,
                             path.to_sql()
                         ),
                     ));

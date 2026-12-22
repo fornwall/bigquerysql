@@ -17,7 +17,7 @@ pub(super) fn scope_rejecting_every_column<'a>(
         .map(|name| (name.to_string(), A_COLUMN_REFERENCE.into()))
         .collect();
     Scope {
-        alias_errors: Rc::new(rejections),
+        name_errors: Rc::new(rejections),
         ..Scope::default()
     }
 }

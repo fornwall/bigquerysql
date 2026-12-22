@@ -9,7 +9,6 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
 
-use super::super::super::scope::Lookup;
 use super::super::super::{Analyzer, HorizontalAggregationContext, NamedColumn};
 use super::expression::property_access;
 use super::label::NamedLabels;
@@ -129,16 +128,9 @@ impl Analyzer<'_> {
         {
             return Ok(());
         }
-        let found = self
-            .correlation
-            .as_deref()
-            .map_or(Lookup::NotFound, |scope| {
-                scope.lookup_unqualified(&name.name)
-            });
-        if matches!(
-            found,
-            Lookup::Column(named) if matches!(named.column.ty, Type::GraphElement(_))
-        ) {
+        let outer = self.correlation.as_deref();
+        let outer = outer.and_then(|scope| scope.lookup(&name.name).column());
+        if outer.is_some_and(|named| matches!(named.column.ty, Type::GraphElement(_))) {
             let name = crate::encoding::literal::to_single_quoted_string_literal(&name.name);
             return Err(Error::invalid_clause(
                 Some(filler.span),

@@ -21,7 +21,7 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         if let ast::Expr::Path(path) = expr.unparenthesized()
             && let [name] = path.names.as_slice()
-            && let Some(range_var) = scope.range_var(&name.name)
+            && let Lookup::Range(range_var) = scope.lookup(&name.name)
             && !range_var.value_table
         {
             if self.is_grouped_table_alias(range_var) {

@@ -1097,7 +1097,7 @@ fn scope_with_target(
     target: &Scope,
 ) -> Result<Scope> {
     for range_var in target.range_vars.iter() {
-        if scope.range_var(&range_var.name).is_some() {
+        if scope.range_vars.first(&range_var.name).is_some() {
             return Err(Error::duplicate_name(
                 Some(at),
                 format!(

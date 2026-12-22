@@ -173,23 +173,24 @@ impl Analyzer<'_> {
                 [] => match self
                     .correlation
                     .as_deref()
-                    .map_or(Lookup::NotFound, |scope| {
-                        scope.lookup_unqualified(&name.name)
-                    }) {
-                    Lookup::Column(named) => (&named.column, named.is_explicit, true),
+                    .map_or(Lookup::NotFound, |scope| scope.lookup(&name.name))
+                {
                     Lookup::Ambiguous => return Err(ambiguous_name(name.span, &name.name)),
                     Lookup::AccessError(message) => {
                         return Err(Error::invalid_clause(Some(name.span), message));
                     }
-                    Lookup::FieldOf(_) | Lookup::NotFound => {
-                        return Err(Error::name_not_found(
-                            Some(name.span),
-                            format!(
-                                "Unrecognized name: {}",
-                                crate::lexer::keyword::to_identifier_literal(&name.name)
-                            ),
-                        ));
-                    }
+                    found => match found.column() {
+                        Some(named) => (&named.column, named.is_explicit, true),
+                        None => {
+                            return Err(Error::name_not_found(
+                                Some(name.span),
+                                format!(
+                                    "Unrecognized name: {}",
+                                    crate::lexer::keyword::to_identifier_literal(&name.name)
+                                ),
+                            ));
+                        }
+                    },
                 },
             };
             captures.push(if is_explicit {

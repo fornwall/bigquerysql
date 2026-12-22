@@ -44,7 +44,7 @@ impl Analyzer<'_> {
                 ));
             }
             let argument_scope = Scope {
-                alias_errors: Rc::new(
+                name_errors: Rc::new(
                     input
                         .names
                         .iter()

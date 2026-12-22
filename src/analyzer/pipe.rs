@@ -528,24 +528,23 @@ fn check_pipe_column(
     if is_column && operator != "RENAME" {
         return Ok(());
     }
-    let kind = if scope.range_var(&name.name).is_some() {
-        "a table alias"
-    } else {
-        match scope.lookup_unqualified(&name.name) {
-            Lookup::Column(_) if is_column => return Ok(()),
-            Lookup::Column(_) => "present but is not a column on the pipe input table",
-            Lookup::FieldOf(_) => "a field inside a value table",
-            Lookup::Ambiguous => "ambiguous",
-            Lookup::AccessError(_) => "present but is not a column",
-            Lookup::NotFound => {
-                return Err(Error::name_not_found(
-                    Some(name.span),
-                    format!(
-                        "Column name in pipe {operator} not found in input table: {}",
-                        to_identifier_literal(&name.name)
-                    ),
-                ));
-            }
+    let kind = match scope.lookup(&name.name) {
+        Lookup::Range(_) => "a table alias",
+        Lookup::Column(_) if is_column => return Ok(()),
+        Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Column(_) => {
+            "present but is not a column on the pipe input table"
+        }
+        Lookup::FieldOf(_) => "a field inside a value table",
+        Lookup::Ambiguous => "ambiguous",
+        Lookup::AccessError(_) => "present but is not a column",
+        Lookup::NotFound => {
+            return Err(Error::name_not_found(
+                Some(name.span),
+                format!(
+                    "Column name in pipe {operator} not found in input table: {}",
+                    to_identifier_literal(&name.name)
+                ),
+            ));
         }
     };
     Err(Error::invalid_clause_argument(

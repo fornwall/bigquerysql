@@ -120,7 +120,7 @@ impl Analyzer<'_> {
             span,
             self.privacy_mode(),
         )?;
-        let pre_scope = self.aggregation.as_ref().map(|a| a.pre_scope.clone());
+        let scope = &self.aggregate_arguments_scope(scope);
         let context = CallContext {
             path,
             modifiers: modifiers.unwrap_or(&NO_MODIFIERS),
@@ -128,7 +128,7 @@ impl Analyzer<'_> {
             span,
             error_mode,
             hint_list,
-            scope: pre_scope.as_ref().unwrap_or(scope),
+            scope,
             multi_level,
             before: self.resolved_call_counts(),
         };
@@ -398,7 +398,7 @@ impl Analyzer<'_> {
         let modifiers = modifiers.unwrap_or(&NO_MODIFIERS);
         self.reject_threshold_aggregate_modifiers(modifiers, span)?;
 
-        let pre_scope = self.aggregation.as_ref().map(|a| a.pre_scope.clone());
+        let scope = &self.aggregate_arguments_scope(scope);
         let context = CallContext {
             path,
             modifiers,
@@ -406,7 +406,7 @@ impl Analyzer<'_> {
             span,
             error_mode,
             hint_list,
-            scope: pre_scope.as_ref().unwrap_or(scope),
+            scope,
             multi_level: false,
             before: self.resolved_call_counts(),
         };
@@ -680,6 +680,12 @@ impl Analyzer<'_> {
         Ok(r::Expr::local_column_ref(output_column))
     }
 
+    /// The scope for the arguments of an aggregate call in `scope`.
+    pub(super) fn aggregate_arguments_scope(&self, scope: &Scope) -> Scope {
+        let ungrouped = self.aggregation.as_ref().map(|agg| &agg.pre_scope);
+        scope.arguments_scope(ungrouped.unwrap_or(scope).clone())
+    }
+
     pub(super) fn in_aggregate_arguments<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T>,
@@ -692,7 +698,6 @@ impl Analyzer<'_> {
             post_group_by: self.expr_context.is_post_distinct,
             top_level_alias: None,
             top_level_expr: None,
-            with_expression_columns_forbidden_below: self.with_expression_columns.len(),
             ..self.expr_context
         };
         self.match_recognize.enter_aggregate_arguments();

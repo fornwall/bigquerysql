@@ -299,10 +299,9 @@ fn finish_resolving_descriptors(
         let mut columns = Vec::with_capacity(descriptor.descriptor_column_name_list.len());
         for (index, name) in descriptor.descriptor_column_name_list.iter().enumerate() {
             let span = source.columns[index].span;
-            match argument_scope.lookup_unqualified(name) {
-                Lookup::Column(NamedColumn { column, .. }) | Lookup::FieldOf(column) => {
-                    columns.push(column.clone());
-                }
+            let found = argument_scope.lookup(name);
+            match found {
+                Lookup::FieldOf(column) => columns.push(column.clone()),
                 Lookup::Ambiguous => {
                     return Err(Error::name_ambiguous(
                         Some(span),
@@ -313,16 +312,19 @@ fn finish_resolving_descriptors(
                         ),
                     ));
                 }
-                Lookup::NotFound | Lookup::AccessError(_) => {
-                    return Err(Error::name_not_found(
-                        Some(span),
-                        format!(
-                            "DESCRIPTOR specifies {name}, which does not exist in the table \
-                             passed as argument {}",
-                            offset + 1
-                        ),
-                    ));
-                }
+                _ => match found.column() {
+                    Some(named) => columns.push(named.column.clone()),
+                    None => {
+                        return Err(Error::name_not_found(
+                            Some(span),
+                            format!(
+                                "DESCRIPTOR specifies {name}, which does not exist in the table \
+                                 passed as argument {}",
+                                offset + 1
+                            ),
+                        ));
+                    }
+                },
             }
         }
         descriptor.descriptor_column_list = columns;

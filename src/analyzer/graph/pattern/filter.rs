@@ -42,7 +42,7 @@ impl Analyzer<'_> {
             })
             .collect();
         if !blocked.is_empty() {
-            scope.alias_errors = Rc::new(blocked);
+            scope.name_errors = Rc::new(blocked);
         }
         scope
     }

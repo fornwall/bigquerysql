@@ -138,10 +138,10 @@ impl<'a> Analyzer<'a> {
         span: Span,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
+        let scope = &scope.arguments_scope(scope.clone());
         self.in_context(
             ExprContext {
                 analytic: AnalyticContext::InAnalyticArgument(span),
-                with_expression_columns_forbidden_below: self.with_expression_columns.len(),
                 ..self.expr_context.clone()
             },
             |a| {
