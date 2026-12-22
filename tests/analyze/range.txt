@@ -210,6 +210,22 @@ SELECT RANGE_START([])
     Argument types: []
     Signature: RANGE_START(RANGE)
       Unexpected untyped empty array for argument type <range<T>> at [1:8]
+SELECT RANGE_CONTAINS([], DATE '2020-01-01')
+  Could not cast literal [] to type RANGE<DATE> at [1:23]
+SELECT RANGE_CONTAINS([], 'a')
+  No matching signature for function RANGE_CONTAINS
+    Argument types: [], STRING
+    Signature: RANGE_CONTAINS(RANGE, RANGE)
+      Argument 2: expected range type but found STRING
+    Signature: RANGE_CONTAINS(RANGE, T1)
+      Unsupported type: RANGE<STRING> is not supported at [1:8]
+SELECT RANGE_CONTAINS([], NULL)
+  No matching signature for function RANGE_CONTAINS
+    Argument types: [], NULL
+    Signature: RANGE_CONTAINS(RANGE, RANGE)
+      Unexpected untyped empty array for argument type <range<T>>
+    Signature: RANGE_CONTAINS(RANGE, T1)
+      Unsupported type: RANGE<INT64> is not supported at [1:8]
 SELECT RANGE_END(DATE '2020-01-01')
   No matching signature for function RANGE_END
     Argument types: DATE

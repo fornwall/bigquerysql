@@ -722,3 +722,15 @@ SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS a))
 # An array position is an INT64
 SELECT [1,2][OFFSET('s')]
   Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]
+
+# An untyped argument does not decide which STRUCT it is
+SELECT ML.POLYNOMIAL_EXPAND(NULL, 2)
+  No matching signature for function BIGQUERYGOOGLESQL:ML.POLYNOMIAL_EXPAND
+    Argument types: NULL, INT64
+    Signature: ML.POLYNOMIAL_EXPAND(STRUCT, [INT64])
+      Unable to determine type for untyped null for argument kind <struct> at [1:8]
+SELECT ML.POLYNOMIAL_EXPAND([], 2)
+  No matching signature for function BIGQUERYGOOGLESQL:ML.POLYNOMIAL_EXPAND
+    Argument types: [], INT64
+    Signature: ML.POLYNOMIAL_EXPAND(STRUCT, [INT64])
+      Unexpected untyped empty array for argument type <struct> at [1:8]

@@ -32,8 +32,8 @@ fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: CallInput<'_>) ->
         ArgumentKind::StructAny if is_untyped_argument(arg) => {
             return "Unable to determine type for untyped null for argument kind <struct>".into();
         }
-        ArgumentKind::Templated(Templated::RangeAny1) if untyped => {
-            return "Unexpected untyped empty array for argument type <range<T>>".into();
+        ArgumentKind::StructAny if untyped => {
+            return "Unexpected untyped empty array for argument type <struct>".into();
         }
         _ if holds_misplaced_measure(param, arg) => {
             let category = match kind {
@@ -206,7 +206,7 @@ fn fits(b: BuiltinFunction, param: &Param, arg: &r::Expr, cost: &mut MatchCost) 
                 Templated::GraphEdge => is_element(Some(GraphElementKind::Edge)),
                 Templated::MeasureAny1 => matches!(actual, Type::Measure(_)),
                 Templated::RangeAny1 => {
-                    !is_untyped_empty_array(arg) && (untyped || matches!(actual, Type::Range(_)))
+                    untyped || is_untyped_empty_array(arg) || matches!(actual, Type::Range(_))
                 }
                 _ => !kind.is_array() || untyped || matches!(actual, Type::Array(_)),
             };
@@ -351,6 +351,12 @@ impl TemplatedTypes {
                 let arrays = args.clone().filter(|(param, _)| *param == kind);
                 types.infer_array(kind, arrays.map(|(_, arg)| arg), ret == Some(kind), explain)?
             } else if kind == Templated::RangeAny1 {
+                if args
+                    .clone()
+                    .any(|(param, arg)| param == kind && is_untyped_empty_array(arg))
+                {
+                    types.check_range_of_empty_array(explain)?;
+                }
                 None
             } else {
                 let evidence = args
@@ -392,6 +398,19 @@ impl TemplatedTypes {
             }
         }
         Ok(types)
+    }
+
+    /// Checks that the other arguments decide a range type an untyped `[]` can stand for.
+    fn check_range_of_empty_array(&self, explain: Explain) -> std::result::Result<(), String> {
+        match self.get(Templated::Any1) {
+            Some(Type::Date | Type::Datetime | Type::Timestamp) => Ok(()),
+            Some(element) => Err(explain.say(|| {
+                let element = element.short_type_name();
+                format!("Unsupported type: RANGE<{element}> is not supported")
+            })),
+            None => Err(explain
+                .say(|| "Unexpected untyped empty array for argument type <range<T>>".to_owned())),
+        }
     }
 
     /// The array of the element type inferred for `kind`, which `arrays` must coerce to.
