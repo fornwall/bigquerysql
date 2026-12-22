@@ -96,6 +96,9 @@ redundant_explicit_links = "deny"
 # Backtraces need no more, and the tests build a sixth faster in half the space.
 [profile.dev]
 debug = "line-tables-only"
+# Optimizing across the codegen units again takes most of an incremental build, and tests run no
+# faster for it.
+lto = "off"
 
 # Optimize dependencies without slowing recompilation of this crate.
 [profile.dev.package."*"]
