@@ -6,16 +6,24 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
+/// What a signature requires of an argument besides its type.
 #[derive(Clone, Copy)]
 pub(super) struct ArgConstraint {
-    pub(super) must_support: Option<Comparability>,
-    pub(super) constant_expression: bool,
-    pub(super) analysis_time_constant: bool,
-    pub(super) literal_or_parameter: bool,
-    pub(super) allow_catalog_constant: bool,
-    pub(super) non_null: bool,
-    pub(super) min: Option<i64>,
-    pub(super) max: Option<i64>,
+    form: ArgForm,
+    is_non_null: bool,
+    min: Option<i64>,
+    max: Option<i64>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ArgForm {
+    Any,
+    /// Any expression whose type supports it.
+    Of(Comparability),
+    ConstantExpression,
+    AnalysisTimeConstant,
+    LiteralOrParameter,
+    LiteralParameterOrCatalogConstant,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,16 +63,29 @@ pub(super) enum BadArgument<'a> {
 }
 
 impl ArgConstraint {
-    pub(super) const NONE: ArgConstraint = ArgConstraint {
-        must_support: None,
-        constant_expression: false,
-        analysis_time_constant: false,
-        literal_or_parameter: false,
-        allow_catalog_constant: false,
-        non_null: false,
-        min: None,
-        max: None,
-    };
+    pub(super) const fn new(form: ArgForm) -> Self {
+        ArgConstraint {
+            form,
+            is_non_null: false,
+            min: None,
+            max: None,
+        }
+    }
+
+    pub(super) const fn non_null(mut self) -> Self {
+        self.is_non_null = true;
+        self
+    }
+
+    pub(super) const fn at_least(mut self, min: i64) -> Self {
+        self.min = Some(min);
+        self
+    }
+
+    pub(super) const fn at_most(mut self, max: i64) -> Self {
+        self.max = Some(max);
+        self
+    }
 
     pub(super) fn check_argument(
         self,
@@ -74,57 +95,50 @@ impl ArgConstraint {
         sql_name: &dyn Fn() -> String,
         at: Span,
     ) -> Result<()> {
-        let must = |requirement: &str| {
-            format!(
-                "{} must {requirement}",
-                bad_arg_prefix(bad, arity, &sql_name())
-            )
-        };
-        if let Some(must_support) = self.must_support
-            && !must_support.holds(arg.ty())
-        {
-            return Err(Error::type_mismatch(
-                Some(at),
-                must(&format!(
-                    "support {}; Type {} does not",
-                    must_support.word(),
-                    arg.ty().short_type_name()
-                )),
-            ));
-        }
-        if self.constant_expression && !crate::analyzer::is_constant_expression(arg) {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                must("be a constant expression"),
-            ));
-        }
-        if self.analysis_time_constant
-            && !matches!(remove_wrapping_casts(arg), r::Expr::Literal { .. })
-        {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                must("be an analysis time constant"),
-            ));
-        }
-        if self.literal_or_parameter
-            && !(self.allow_catalog_constant
-                && matches!(remove_wrapping_casts(arg), r::Expr::Constant { .. }))
-            && !matches!(
-                remove_wrapping_casts(arg),
-                r::Expr::Literal { .. }
-                    | r::Expr::Parameter { .. }
+        let value = remove_wrapping_casts(arg);
+        let is_literal = matches!(value, r::Expr::Literal { .. });
+        let is_literal_or_parameter = is_literal
+            || matches!(
+                value,
+                r::Expr::Parameter { .. }
                     | r::Expr::ArgumentRef {
                         argument_kind: r::ArgumentKind::NotAggregate,
                         ..
                     }
-            )
-        {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                must("be a literal or query parameter"),
-            ));
+            );
+        let (holds, requirement) = match self.form {
+            ArgForm::Any => return Ok(()),
+            ArgForm::Of(comparability) => (comparability.holds(arg.ty()), comparability.word()),
+            ArgForm::ConstantExpression => (
+                crate::analyzer::is_constant_expression(arg),
+                "a constant expression",
+            ),
+            ArgForm::AnalysisTimeConstant => (is_literal, "an analysis time constant"),
+            ArgForm::LiteralOrParameter => {
+                (is_literal_or_parameter, "a literal or query parameter")
+            }
+            ArgForm::LiteralParameterOrCatalogConstant => (
+                is_literal_or_parameter || matches!(value, r::Expr::Constant { .. }),
+                "a literal or query parameter",
+            ),
+        };
+        if holds {
+            return Ok(());
         }
-        Ok(())
+        let argument = bad_arg_prefix(bad, arity, &sql_name());
+        Err(match self.form {
+            ArgForm::Of(_) => Error::type_mismatch(
+                Some(at),
+                format!(
+                    "{argument} must support {requirement}; Type {} does not",
+                    arg.ty().short_type_name()
+                ),
+            ),
+            _ => Error::invalid_clause_argument(
+                Some(at),
+                format!("{argument} must be {requirement}"),
+            ),
+        })
     }
 
     pub(super) fn check_value(
@@ -145,7 +159,7 @@ impl ArgConstraint {
         };
         let r::Expr::Literal { value, .. } = arg else {
             if let Some(UnfoldableCast { null_possible }) = unfoldable_cast_over_literal(arg, env)?
-                && (self.min.is_some() || self.max.is_some() || (self.non_null && null_possible))
+                && (self.min.is_some() || self.max.is_some() || (self.is_non_null && null_possible))
             {
                 return Err(Error::unsupported(format!(
                     "{} is a CAST bigquerysql cannot constant-fold, so its value cannot be \
@@ -156,7 +170,7 @@ impl ArgConstraint {
             return Ok(());
         };
         if matches!(value, r::Value::Null) {
-            return if self.non_null {
+            return if self.is_non_null {
                 reject("non-NULL")
             } else {
                 Ok(())

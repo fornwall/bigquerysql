@@ -10,7 +10,7 @@ use super::collation::{
     CollationPropagation::{self, *},
     CollationUse::{self, *},
 };
-use super::constraint::{ArgConstraint, Comparability};
+use super::constraint::{ArgConstraint, ArgForm, Comparability};
 use super::signature::{
     BIGQUERY_CALL, CALL, DIFFERENTIAL_PRIVACY, DREMEL_CALL, DefaultArgument, INFIX, NoMatch,
     OPERATOR, Param, Render, Signature, Sql, named_opt, opt, pos_named, pos_or_named, rep, req,
@@ -466,106 +466,29 @@ impl BuiltinFunction {
     }
 }
 
-const LITERAL_OR_PARAMETER: ArgConstraint = ArgConstraint {
-    literal_or_parameter: true,
-    ..ArgConstraint::NONE
-};
+const NON_NULL: ArgConstraint = ArgConstraint::new(ArgForm::Any).non_null();
+const KLL_QUANTILE_COUNT: ArgConstraint = NON_NULL.at_least(1);
+const KLL_PHI: ArgConstraint = NON_NULL.at_least(0).at_most(1);
 
-const JSON_STRIP_NULLS_FLAG: ArgConstraint = ArgConstraint {
-    allow_catalog_constant: true,
-    ..LITERAL_OR_PARAMETER
-};
+const SUPPORTS_ORDERING: ArgConstraint = ArgConstraint::new(ArgForm::Of(Comparability::Ordering));
+const SUPPORTS_GROUPING: ArgConstraint = ArgConstraint::new(ArgForm::Of(Comparability::Grouping));
 
-const NON_NULL: ArgConstraint = ArgConstraint {
-    non_null: true,
-    ..ArgConstraint::NONE
-};
+const ANALYSIS_TIME_CONSTANT: ArgConstraint = ArgConstraint::new(ArgForm::AnalysisTimeConstant);
+const CONSTANT_EXPRESSION: ArgConstraint = ArgConstraint::new(ArgForm::ConstantExpression);
+const NON_NULL_CONSTANT_EXPRESSION: ArgConstraint = CONSTANT_EXPRESSION.non_null();
 
-const NON_NULL_LITERAL: ArgConstraint = ArgConstraint {
-    literal_or_parameter: true,
-    ..NON_NULL
-};
-
-const CONSTANT_EXPRESSION: ArgConstraint = ArgConstraint {
-    constant_expression: true,
-    ..ArgConstraint::NONE
-};
-
-const NON_NULL_CONSTANT_EXPRESSION: ArgConstraint = ArgConstraint {
-    non_null: true,
-    ..CONSTANT_EXPRESSION
-};
-
-const ANALYSIS_TIME_CONSTANT: ArgConstraint = ArgConstraint {
-    analysis_time_constant: true,
-    ..ArgConstraint::NONE
-};
-
-const SUPPORTS_ORDERING: ArgConstraint = ArgConstraint {
-    must_support: Some(Comparability::Ordering),
-    ..ArgConstraint::NONE
-};
-
-const SUPPORTS_GROUPING: ArgConstraint = ArgConstraint {
-    must_support: Some(Comparability::Grouping),
-    ..ArgConstraint::NONE
-};
-
-const NON_NEGATIVE_LITERAL: ArgConstraint = ArgConstraint {
-    min: Some(0),
-    ..NON_NULL_LITERAL
-};
-
-const POSITIVE_LITERAL: ArgConstraint = ArgConstraint {
-    min: Some(1),
-    ..NON_NULL_LITERAL
-};
-
-const PERCENTILE: ArgConstraint = ArgConstraint {
-    min: Some(0),
-    max: Some(1),
-    ..NON_NULL_LITERAL
-};
-
-const HLL_PRECISION: ArgConstraint = ArgConstraint {
-    min: Some(10),
-    max: Some(24),
-    ..NON_NULL_LITERAL
-};
-
-const KLL_QUANTILE_COUNT: ArgConstraint = ArgConstraint {
-    min: Some(1),
-    ..NON_NULL
-};
-
-const KLL_PHI: ArgConstraint = ArgConstraint {
-    min: Some(0),
-    max: Some(1),
-    ..NON_NULL
-};
-
-const ML_QUANTILE_BUCKET_COUNT: ArgConstraint = ArgConstraint {
-    min: Some(2),
-    max: Some(10_000),
-    ..NON_NULL_LITERAL
-};
-
-const ML_VOCABULARY_LIMIT: ArgConstraint = ArgConstraint {
-    max: Some(1_048_576),
-    ..NON_NULL_LITERAL
-};
-
-const ML_EXPANSION_DEGREE: ArgConstraint = ArgConstraint {
-    min: Some(2),
-    max: Some(4),
-    ..NON_NULL_LITERAL
-};
-
-const TF_IDF_VOCABULARY_SIZE: ArgConstraint = ArgConstraint {
-    min: Some(1),
-    max: Some(1_048_576),
-    ..NON_NULL_LITERAL
-};
+const JSON_STRIP_NULLS_FLAG: ArgConstraint =
+    ArgConstraint::new(ArgForm::LiteralParameterOrCatalogConstant);
+const LITERAL_OR_PARAMETER: ArgConstraint = ArgConstraint::new(ArgForm::LiteralOrParameter);
+const NON_NULL_LITERAL: ArgConstraint = LITERAL_OR_PARAMETER.non_null();
+const NON_NEGATIVE_LITERAL: ArgConstraint = NON_NULL_LITERAL.at_least(0);
+const POSITIVE_LITERAL: ArgConstraint = NON_NULL_LITERAL.at_least(1);
+const PERCENTILE: ArgConstraint = NON_NULL_LITERAL.at_least(0).at_most(1);
+const HLL_PRECISION: ArgConstraint = NON_NULL_LITERAL.at_least(10).at_most(24);
+const ML_QUANTILE_BUCKET_COUNT: ArgConstraint = NON_NULL_LITERAL.at_least(2).at_most(10_000);
+const ML_VOCABULARY_LIMIT: ArgConstraint = NON_NULL_LITERAL.at_most(1_048_576);
+const ML_EXPANSION_DEGREE: ArgConstraint = NON_NULL_LITERAL.at_least(2).at_most(4);
+const TF_IDF_VOCABULARY_SIZE: ArgConstraint = POSITIVE_LITERAL.at_most(1_048_576);
 
 const UNORDERED_WINDOW: WindowSupport = WindowSupport {
     ordering: WindowOrdering::Unsupported,
