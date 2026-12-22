@@ -57,6 +57,7 @@ use crate::resolved as r;
 use crate::types::{ParameterBound, Type, TypeParameterTree, TypeParameters};
 
 use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
+use crate::bigquery::statement_type::StatementCategory;
 use constraints::references_no_primary_key;
 use walk::{
     Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
@@ -288,68 +289,6 @@ enum Checking {
     ForeignKeyWithoutPrimaryKey,
 }
 
-/// The kind of job BigQuery runs a statement as. A statement that creates a table or a model
-/// from a query runs as that query.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JobKind {
-    Ddl,
-    Dml,
-    Dcl,
-    Other,
-}
-
-impl JobKind {
-    /// The one exhaustive match over statements here, which places every new statement.
-    fn of(stmt: &r::Statement) -> JobKind {
-        match stmt {
-            r::Statement::CreateTable(_)
-            | r::Statement::CreateExternalTable(_)
-            | r::Statement::CreateSnapshotTable(_)
-            | r::Statement::CreateSchema(_)
-            | r::Statement::CreateView(_)
-            | r::Statement::CreateMaterializedView(_)
-            | r::Statement::CreateFunction(_)
-            | r::Statement::CreateTableFunction(_)
-            | r::Statement::CreateProcedure(_)
-            | r::Statement::CreatePropertyGraph(_)
-            | r::Statement::CreateRowAccessPolicy(_)
-            | r::Statement::Drop(_)
-            | r::Statement::DropFunction(_)
-            | r::Statement::DropTableFunction(_)
-            | r::Statement::DropMaterializedView(_)
-            | r::Statement::DropSnapshotTable(_)
-            | r::Statement::DropRowAccessPolicy(_)
-            | r::Statement::CreateEntity(_)
-            | r::Statement::AlterEntity(_)
-            | r::Statement::CreateIndex(_)
-            | r::Statement::AlterIndex(_)
-            | r::Statement::DropIndex(_)
-            | r::Statement::AlterObject(_)
-            | r::Statement::AlterTableSetOptions(_)
-            | r::Statement::CreateConnection(_)
-            | r::Statement::CreateExternalSchema(_)
-            | r::Statement::Undrop(_) => JobKind::Ddl,
-            r::Statement::Insert(_)
-            | r::Statement::Delete(_)
-            | r::Statement::Update(_)
-            | r::Statement::Merge(_)
-            | r::Statement::Truncate(_) => JobKind::Dml,
-            r::Statement::Grant(_) | r::Statement::Revoke(_) => JobKind::Dcl,
-            r::Statement::Query(_)
-            | r::Statement::CreateTableAsSelect(_)
-            | r::Statement::CreateModel(_)
-            | r::Statement::ExportData(_)
-            | r::Statement::ExportModel(_)
-            | r::Statement::LoadData(_)
-            | r::Statement::Assert(_)
-            | r::Statement::Call(_)
-            | r::Statement::Begin(_)
-            | r::Statement::Commit(_)
-            | r::Statement::Rollback(_) => JobKind::Other,
-        }
-    }
-}
-
 impl Checking {
     fn of(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> Checking {
         if created_table(stmt)
@@ -365,10 +304,10 @@ impl Checking {
             {
                 Checking::FunctionBodyOnCall
             }
-            _ => match JobKind::of(stmt) {
-                JobKind::Dml => Checking::Dml,
-                JobKind::Dcl => Checking::Dcl,
-                JobKind::Ddl | JobKind::Other => Checking::Ordinary,
+            _ => match stmt.category() {
+                StatementCategory::Dml => Checking::Dml,
+                StatementCategory::Dcl => Checking::Dcl,
+                _ => Checking::Ordinary,
             },
         }
     }

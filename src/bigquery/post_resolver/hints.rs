@@ -1,7 +1,12 @@
 use super::*;
 
 pub(super) fn ddl_statement_hint(stmt: &r::Statement) -> Result<()> {
-    if stmt.hint_list().is_empty() || JobKind::of(stmt) != JobKind::Ddl {
+    // BigQuery runs a statement that creates a table or a model from a query as that query.
+    let runs_as_query = matches!(
+        stmt,
+        r::Statement::CreateTableAsSelect(_) | r::Statement::CreateModel(_)
+    );
+    if stmt.hint_list().is_empty() || stmt.category() != StatementCategory::Ddl || runs_as_query {
         return Ok(());
     }
     reject("Hints (@{...}) are unsupported.")

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bigquery::statement_type::StatementCategory;
 use crate::labelled_enum::labelled_enum;
 use crate::types::Type;
 use std::sync::Arc;
@@ -217,13 +218,13 @@ tree_types! {
     }
 }
 
-/// Declares [`Statement`]; `=>` names the field that holds the output columns of a statement
-/// that returns or stores a query's result.
+/// Declares [`Statement`] with the category of each statement; `=>` names the field that holds
+/// the output columns of a statement that returns or stores a query's result.
 macro_rules! statements {
     (
         $(#[$meta:meta])*
         pub enum Statement {
-            $($variant:ident($stmt:ident) $(=> $($output:ident).+)?,)+
+            $($variant:ident($stmt:ident): $category:ident $(=> $($output:ident).+)?,)+
         }
     ) => {
         tree_types! {
@@ -255,6 +256,12 @@ macro_rules! statements {
                 }
             }
 
+            pub(crate) fn category(&self) -> StatementCategory {
+                match self {
+                    $(Statement::$variant(_) => StatementCategory::$category,)+
+                }
+            }
+
             /// GoogleSQL's name of the statement's node, such as `QueryStmt`.
             pub fn node_name(&self) -> &'static str {
                 if let Statement::AlterObject(alter) = self {
@@ -276,51 +283,51 @@ macro_rules! statements {
 statements! {
     /// A resolved statement, the root of a resolved tree.
     pub enum Statement {
-        Query(QueryStmt) => output_columns,
-        Insert(InsertStmt),
-        Delete(DeleteStmt),
-        Update(UpdateStmt),
-        Merge(MergeStmt),
-        Truncate(TruncateStmt),
-        CreateTable(CreateTableStmt),
-        CreateTableAsSelect(CreateTableAsSelectStmt) => output_column_list,
-        CreateExternalTable(CreateExternalTableStmt),
-        CreateModel(CreateModelStmt) => output_column_list,
-        CreateView(CreateViewStmt) => base.output_column_list,
-        CreateMaterializedView(CreateMaterializedViewStmt) => base.output_column_list,
-        CreateSnapshotTable(CreateSnapshotTableStmt),
-        CreateSchema(CreateSchemaStmt),
-        CreateFunction(CreateFunctionStmt),
-        CreateTableFunction(CreateTableFunctionStmt) => output_column_list,
-        CreateProcedure(CreateProcedureStmt),
-        CreatePropertyGraph(CreatePropertyGraphStmt),
-        CreateRowAccessPolicy(CreateRowAccessPolicyStmt),
-        Drop(DropStmt),
-        DropFunction(DropFunctionStmt),
-        DropTableFunction(DropTableFunctionStmt),
-        DropMaterializedView(DropMaterializedViewStmt),
-        DropSnapshotTable(DropSnapshotTableStmt),
-        DropRowAccessPolicy(DropRowAccessPolicyStmt),
-        Grant(GrantOrRevokeStmt),
-        Revoke(GrantOrRevokeStmt),
-        AlterObject(AlterObjectStmt),
-        AlterTableSetOptions(AlterTableSetOptionsStmt),
-        CreateEntity(CreateEntityStmt),
-        AlterEntity(AlterEntityStmt),
-        CreateIndex(CreateIndexStmt),
-        AlterIndex(AlterIndexStmt),
-        DropIndex(DropIndexStmt),
-        ExportData(ExportDataStmt) => output_column_list,
-        ExportModel(ExportModelStmt),
-        LoadData(LoadDataStmt),
-        CreateConnection(CreateConnectionStmt),
-        CreateExternalSchema(CreateExternalSchemaStmt),
-        Undrop(UndropStmt),
-        Assert(AssertStmt),
-        Call(CallStmt),
-        Begin(BeginStmt),
-        Commit(CommitStmt),
-        Rollback(RollbackStmt),
+        Query(QueryStmt): Query => output_columns,
+        Insert(InsertStmt): Dml,
+        Delete(DeleteStmt): Dml,
+        Update(UpdateStmt): Dml,
+        Merge(MergeStmt): Dml,
+        Truncate(TruncateStmt): Dml,
+        CreateTable(CreateTableStmt): Ddl,
+        CreateTableAsSelect(CreateTableAsSelectStmt): Ddl => output_column_list,
+        CreateExternalTable(CreateExternalTableStmt): Ddl,
+        CreateModel(CreateModelStmt): Ddl => output_column_list,
+        CreateView(CreateViewStmt): Ddl => base.output_column_list,
+        CreateMaterializedView(CreateMaterializedViewStmt): Ddl => base.output_column_list,
+        CreateSnapshotTable(CreateSnapshotTableStmt): Ddl,
+        CreateSchema(CreateSchemaStmt): Ddl,
+        CreateFunction(CreateFunctionStmt): Ddl,
+        CreateTableFunction(CreateTableFunctionStmt): Ddl => output_column_list,
+        CreateProcedure(CreateProcedureStmt): Ddl,
+        CreatePropertyGraph(CreatePropertyGraphStmt): Ddl,
+        CreateRowAccessPolicy(CreateRowAccessPolicyStmt): Ddl,
+        Drop(DropStmt): Ddl,
+        DropFunction(DropFunctionStmt): Ddl,
+        DropTableFunction(DropTableFunctionStmt): Ddl,
+        DropMaterializedView(DropMaterializedViewStmt): Ddl,
+        DropSnapshotTable(DropSnapshotTableStmt): Ddl,
+        DropRowAccessPolicy(DropRowAccessPolicyStmt): Ddl,
+        Grant(GrantOrRevokeStmt): Dcl,
+        Revoke(GrantOrRevokeStmt): Dcl,
+        AlterObject(AlterObjectStmt): Ddl,
+        AlterTableSetOptions(AlterTableSetOptionsStmt): Ddl,
+        CreateEntity(CreateEntityStmt): Ddl,
+        AlterEntity(AlterEntityStmt): Ddl,
+        CreateIndex(CreateIndexStmt): Ddl,
+        AlterIndex(AlterIndexStmt): Ddl,
+        DropIndex(DropIndexStmt): Ddl,
+        ExportData(ExportDataStmt): Export => output_column_list,
+        ExportModel(ExportModelStmt): Export,
+        LoadData(LoadDataStmt): LoadData,
+        CreateConnection(CreateConnectionStmt): Ddl,
+        CreateExternalSchema(CreateExternalSchemaStmt): Ddl,
+        Undrop(UndropStmt): Ddl,
+        Assert(AssertStmt): Assert,
+        Call(CallStmt): Call,
+        Begin(BeginStmt): Transaction,
+        Commit(CommitStmt): Transaction,
+        Rollback(RollbackStmt): Transaction,
     }
 }
 
