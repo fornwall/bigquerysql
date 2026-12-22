@@ -637,6 +637,21 @@ SELECT LAG(x, 1, IF(x > 1, x, 0)) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
   Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 SELECT LAG(x, 1, IF(x > 1, 3, 3)) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
 SELECT LAG(x, 1, IF(FALSE, x, 0)) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+SELECT LAG(x, 1, CASE WHEN x > 1 THEN 3 ELSE 3 END) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, CASE WHEN x > 1 THEN 3 END) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, CASE WHEN FALSE THEN 1 ELSE x END) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, CASE x WHEN 1 THEN 5 ELSE 6 END) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, IF(TRUE, x, 1)) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, COALESCE(x, 1)) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, COALESCE(NULL, x)) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, GREATEST(x, NULL)) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
 SELECT LAG(s, 1, STRUCT(1, x)) OVER (ORDER BY x) FROM (SELECT x, STRUCT(1, 2) AS s FROM UNNEST([1, 2]) x)
   Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 SELECT ST_NEAREST_NEIGHBORS(x, ST_GEOGPOINT(1, 1), ST_GEOGPOINT(1, 1), x) OVER () AS a FROM UNNEST([1, 2]) x
@@ -657,6 +672,11 @@ SELECT LAG(x, 1, s.a) OVER (ORDER BY x) FROM UNNEST([STRUCT(1 AS x, STRUCT(2 AS 
 SELECT LAG(x, 1, y + 1) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
   Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 SELECT LAG(x, 1, [y][OFFSET(0)]) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
+# but not in a branch that BigQuery chooses after it has replaced a column or a subquery
+SELECT LAG(x, 1, IF((SELECT TRUE), y, 1)) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
+SELECT LAG(x, 1, IF(TRUE, y + 1, 1)) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, IF((SELECT TRUE), y + 1, 1)) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
 
 # A subquery that returns one row stands for the expression it selects, any other for a column
 SELECT LAG(x, 1, (SELECT 1 + 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
@@ -703,6 +723,13 @@ SELECT ST_NEAREST_NEIGHBORS(1, ST_GEOGPOINT(0, 0), (SELECT ST_GEOGPOINT(x, 1)), 
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE x > 1 AND TRUE LIMIT 10
   Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([DATE '2020-01-01']) x WHERE x > DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE 1 = 1 AND x = 1
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT (SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1]) x)
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM (SELECT 1 AS x UNION ALL SELECT 2) WHERE x > 1
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM (SELECT 1 AS x UNION ALL SELECT 2)
   Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE x > CAST(NULL AS INT64)
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE x > 1 AND FALSE

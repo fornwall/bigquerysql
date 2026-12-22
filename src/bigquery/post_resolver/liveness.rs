@@ -46,16 +46,30 @@ impl<'a> Location<'a> {
                     _ => None,
                 })
                 .collect(),
-            computed_columns: ancestors
-                .iter()
-                .filter_map(|node| match node {
-                    Node::ComputedColumn(computed) => Some(computed.column.id),
+            computed_columns: (ancestors.iter().enumerate())
+                .filter_map(|(at, node)| match node {
+                    Node::ComputedColumn(computed) => Some((at, computed.column.id)),
                     _ => None,
                 })
+                .filter(|&(at, column)| !is_the_value_of_a_subquery(&ancestors[..at], column))
+                .map(|(_, column)| column)
                 .collect(),
             with_entries: enclosing_with_entries(ancestors),
         }
     }
+
+    pub(super) fn is_in_a_with_entry(&self) -> bool {
+        !self.with_entries.is_empty()
+    }
+}
+
+/// Whether the innermost of `ancestors` that is an expression is a subquery whose value is `column`,
+/// which is read where the subquery is.
+fn is_the_value_of_a_subquery(ancestors: &[Node<'_>], column: usize) -> bool {
+    let expr = ancestors.iter().rev().find_map(|node| node.as_expr());
+    matches!(expr, Some(r::Expr::SubqueryExpr(subquery))
+        if subquery.subquery_type != r::SubqueryType::Exists
+            && subquery.subquery.column_list().iter().any(|output| output.id == column))
 }
 
 fn enclosing_with_entries<'a>(ancestors: &[Node<'a>]) -> Vec<&'a str> {

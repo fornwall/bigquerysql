@@ -15,6 +15,7 @@ pub(super) struct Contents {
     pub(super) pivot: bool,
     pub(super) grouping_sets: bool,
     pub(super) join_condition: bool,
+    pub(super) full_join: bool,
     pub(super) subquery: bool,
     pub(super) user_defined_call: bool,
 }
@@ -33,7 +34,10 @@ impl Contents {
                     r::Scan::With(_) | r::Scan::Recursive(_) => contents.with = true,
                     r::Scan::Sample(_) => contents.sample = true,
                     r::Scan::Pivot(_) => contents.pivot = true,
-                    r::Scan::Join(join) => contents.join_condition |= join.join_expr.is_some(),
+                    r::Scan::Join(join) => {
+                        contents.join_condition |= join.join_expr.is_some();
+                        contents.full_join |= join.join_type == r::JoinType::Full;
+                    }
                     scan => {
                         contents.grouping_sets |= scan
                             .aggregate_base()

@@ -167,3 +167,62 @@ SELECT * FROM t JOIN t
 # A duplicate alias precedes a missing outer join condition
 SELECT * FROM t AS a LEFT JOIN t AS a
   Duplicate table alias a in the same FROM clause at [1:37]
+
+# A FULL JOIN needs an equality that compares its two sides, or one of them with a constant
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id AND a.id < b.id
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = 1
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = a.id + b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = a.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id IS NOT DISTINCT FROM b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR a.id = b.id
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR a.id = 2
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id = b.id) = TRUE
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT a.id = b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON IF(a.id > 1, a.id = b.id, FALSE)
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON TRUE
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id AND 1 = 2
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id AND 1 = 1
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM (SELECT id = 1 AS y FROM sq_scratch.gt_person) a FULL JOIN sq_scratch.gt_person b ON a.y
+SELECT 1 FROM (SELECT id, 1 AS y FROM sq_scratch.gt_person) a FULL JOIN sq_scratch.gt_person b ON a.id = a.y
+
+# A FULL JOIN that BigQuery drops, or turns into another join, needs no equality
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id WHERE a.id = 1
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id WHERE TRUE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id JOIN sq_scratch.gt_person c ON a.id = c.id
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id LIMIT 0
+SELECT 1 FROM UNNEST([1]) x WHERE x IN (SELECT a.id FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id)
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM UNNEST([1]) x WHERE x IN (SELECT a.id FROM (SELECT id FROM sq_scratch.gt_person WHERE id > 1) a FULL JOIN sq_scratch.gt_person b ON a.id < b.id)
+SELECT IF(FALSE, (SELECT COUNT(*) FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id), 1)
+SELECT (SELECT COUNT(*) FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id)
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+WITH w AS (SELECT a.id FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id) SELECT id FROM w
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+WITH w AS (SELECT a.id FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id) SELECT id FROM w WHERE id = 1
+WITH w AS (SELECT a.id FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id) SELECT 1
+CREATE VIEW sq_scratch.zz AS SELECT 1 AS c FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
+# an incremental materialized view allows no FULL JOIN at all
+CREATE MATERIALIZED VIEW sq_scratch.zz AS SELECT a.id FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
+  The Incremental materialized view query contains an unsupported kind of join. Only inner joins and left joins are allowed.
+CREATE MATERIALIZED VIEW sq_scratch.zz OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 HOUR) AS SELECT a.id FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+
+# The FULL JOIN condition is checked after the argument of LAG, before aggregate-only functions and output names
+SELECT LAG(a.id, 1, a.id) OVER (ORDER BY a.id) FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT ELEMENTWISE_SUM([a.id]) FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 AS x, 2 AS x FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id FULL JOIN sq_scratch.gt_person c ON EXISTS(SELECT 1)
+  EXISTS subquery is not supported inside join predicate.

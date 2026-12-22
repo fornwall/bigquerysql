@@ -361,8 +361,7 @@ impl<'a> Walk<'a, '_> {
                         && analytic::is_first_count_is_valid(call, self.options) != Some(true);
                 }
                 if rules.function_calls && in_the_statement {
-                    self.constant_argument |=
-                        constant_argument::constant_arguments(call).next().is_some();
+                    self.constant_argument |= simplified::constant_arguments(call).next().is_some();
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack

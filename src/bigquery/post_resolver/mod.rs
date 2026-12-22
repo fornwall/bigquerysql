@@ -9,7 +9,6 @@ mod column_default;
 mod column_walk;
 mod composite_grouping;
 mod connection_and_schema;
-mod constant_argument;
 mod constraints;
 mod differential_privacy;
 mod dml;
@@ -38,6 +37,7 @@ mod routine_language;
 mod routine_options;
 mod schema_options;
 mod set_operation;
+mod simplified;
 mod stored_body;
 mod table_function;
 mod tablesample;
@@ -243,10 +243,19 @@ fn rules_from_table_option_values(
     if contents.sample && !checking.defers_body() && !creates_a_materialized_view {
         tablesample::sampled_table_read_again(stmt)?;
     }
-    if later.constant_argument {
-        constant_argument::validate(stmt)?;
+    let simplified_query = || {
+        if later.constant_argument
+            || contents.full_join
+                && !checking.defers_body()
+                && checking != Checking::ForeignKeyWithoutPrimaryKey
+        {
+            simplified::validate(stmt)?;
+        }
+        reject_if(later.unsupported_aggregate.clone())
+    };
+    if !creates_a_materialized_view {
+        simplified_query()?;
     }
-    reject_if(later.unsupported_aggregate)?;
     if later.encryption {
         encryption::validate(stmt, context.options)?;
     }
@@ -270,6 +279,9 @@ fn rules_from_table_option_values(
     }
     constraints::alter_foreign_key_references_self(stmt)?;
     materialized_view::materialized_view_operations(stmt, Some(context.catalog))?;
+    if creates_a_materialized_view {
+        simplified_query()?;
+    }
     if creates_a_materialized_view {
         fields::reserved_field_name_then_column_default(stmt)?;
         labels_then_clustering(stmt, checking, values)?;
