@@ -2,7 +2,8 @@ use bigquerysql::catalog::{
     CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument,
     UserDefinedFunction, UserDefinedFunctionSignature,
 };
-use bigquerysql::resolved::{Expr, FunctionKind};
+use bigquerysql::resolved::{ComputedColumn, Expr, FunctionKind};
+use std::sync::OnceLock;
 
 use crate::schema::columns;
 
@@ -15,7 +16,8 @@ pub(crate) struct StubFunction {
     pub(crate) options: Option<CatalogFunctionOptions>,
     pub(crate) name_in_errors: Option<FunctionNameInErrors<'static>>,
     pub(crate) is_sql: bool,
-    pub(crate) body: Option<Expr>,
+    /// The body with the aggregate calls it reads.
+    pub(crate) body: OnceLock<(Expr, Vec<ComputedColumn>)>,
     pub(crate) sql_parameter_name: Option<&'static str>,
 }
 
@@ -37,7 +39,7 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
         options: None,
         name_in_errors: None,
         is_sql: false,
-        body: None,
+        body: OnceLock::new(),
         sql_parameter_name: None,
     }
 }
@@ -68,13 +70,14 @@ impl UserDefinedFunction for StubFunction {
     }
 
     fn is_sql_function(&self) -> bool {
-        self.is_sql || self.body.is_some()
+        self.is_sql || self.body.get().is_some()
     }
 
     fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {
-        self.body.as_ref().map(|expr| ResolvedFunctionBody {
+        let (expr, aggregate_expression_list) = self.body.get()?;
+        Some(ResolvedFunctionBody {
             expr,
-            aggregate_expression_list: &[],
+            aggregate_expression_list,
         })
     }
 

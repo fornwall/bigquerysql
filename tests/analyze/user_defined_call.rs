@@ -5,12 +5,13 @@ use bigquerysql::SimpleCatalog;
 use bigquerysql::catalog::{FunctionNameInErrors, UserDefinedFunction};
 use bigquerysql::resolved::visit::{Node, Visitable as _};
 use bigquerysql::resolved::{BuiltinFunction, Expr, Function};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub(crate) fn catalog() -> SimpleCatalog {
     let body = super::analyzed("CREATE FUNCTION f() AS ('constant')")
         .descendants()
         .find_map(|node| node.as_expr().cloned());
+    let body = OnceLock::from((body.expect("a body"), Vec::new()));
     let mut catalog = SimpleCatalog::new()
         .with_table(table("t", "a INT64, b INT64, c INT64, s STRING"))
         .with_function(StubFunction {

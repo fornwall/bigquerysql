@@ -5,6 +5,7 @@ mod analytic;
 mod analyze_entry_points;
 mod builtin_identity;
 mod builtin_signatures;
+mod called_body;
 #[path = "../support/cases.rs"]
 mod cases;
 mod cast;
@@ -128,6 +129,7 @@ fn case_files_have_their_recorded_outcomes() {
         };
         let topic = topic.to_string();
         move |sql: &str| match topic.as_str() {
+            "called_body" => called_body::tree(sql),
             "default_time_zone" => default_time_zone::tree(sql),
             "nesting_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),

@@ -1,0 +1,56 @@
+use super::{analyzed_against, assert_well_formed};
+use crate::stub_function::function;
+use bigquerysql::resolved::visit::Visitable as _;
+use bigquerysql::resolved::{FunctionKind, Statement};
+use bigquerysql::{AnalyzeOptions, Error, SimpleCatalog, analyze_parsed, parse_script_statements};
+use std::sync::Arc;
+
+/// Analyzes the last statement of `script`, which can call the functions without
+/// arguments that the others create.
+pub(crate) fn tree(script: &str) -> Result<String, Error> {
+    let statements = parse_script_statements(script).collect::<Result<Vec<_>, _>>()?;
+    let [creations @ .., call] = &statements[..] else {
+        panic!("no statement")
+    };
+    let mut catalog = SimpleCatalog::new();
+    let options = AnalyzeOptions::default();
+    for creation in creations {
+        let analysis = analyze_parsed(creation, script, &catalog, &options).expect("is accepted");
+        let Statement::CreateFunction(create) = analysis.into_statement() else {
+            panic!("only the last statement calls")
+        };
+        let mut created = function("f() INT64");
+        created.name_path = create.name_path;
+        if create.is_aggregate {
+            created.kind = FunctionKind::Aggregate;
+        }
+        let body = create.function_expression.expect("a SQL body");
+        created.body = (body, create.aggregate_expression_list).into();
+        catalog = catalog.with_function(created);
+    }
+    let statement = analyze_parsed(call, script, &catalog, &options)?.into_statement();
+    assert_well_formed(script, &statement);
+    Ok(statement.debug_string())
+}
+
+#[test]
+fn a_body_is_walked_once_however_often_it_is_called() {
+    let mut script = "CREATE FUNCTION f0() AS (1); ".to_string();
+    for level in 1..64 {
+        let called = level - 1;
+        script += &format!("CREATE FUNCTION f{level}() AS (f{called}() + f{called}()); ");
+    }
+    tree(&(script + "SELECT f63()")).unwrap();
+}
+
+#[test]
+fn a_function_that_calls_itself_is_walked_once() {
+    let cycle = Arc::new(function("f() INT64"));
+    let catalog = SimpleCatalog::new().with_shared_function(cycle.clone());
+    let statement = analyzed_against(&catalog, "SELECT f()");
+    let call = statement
+        .descendants()
+        .find_map(|node| node.as_expr().cloned());
+    cycle.body.set((call.expect("a call"), Vec::new())).unwrap();
+    analyzed_against(&catalog, "SELECT f()");
+}

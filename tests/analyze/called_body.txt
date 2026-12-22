@@ -1,0 +1,48 @@
+# A call reports the query rules that the creation of the function deferred
+# dry runs against bigquerytest-503519, 2026-12-08, of `CREATE TEMP FUNCTION f() AS (..); SELECT f()`:
+# BigQuery accepts each body at its creation, `..; SELECT 1` included, and answers its rule at the
+# call, in the order it reads the call's statement
+CREATE FUNCTION f() AS ((SELECT SAFE.MD5('a'))); SELECT f()
+  SAFE with function md5 is not supported.
+CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT f()
+  SAFE is unsupported with aggregate function sum
+CREATE FUNCTION f() AS ((SELECT BIT_AND(DISTINCT x) OVER () FROM UNNEST([1]) x)); SELECT f()
+  Analytic function bit_and does not support DISTINCT.
+CREATE FUNCTION f() AS ((SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM UNNEST([1]) x)); SELECT f()
+  Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
+CREATE FUNCTION f() AS ((SELECT SUM(x WHERE x > 0) OVER () FROM UNNEST([1]) x)); SELECT f()
+  WHERE clause is not supported inside Window function call
+CREATE FUNCTION f() AS ((SELECT COUNT(*) OVER (PARTITION BY [x]) FROM UNNEST([1]) x)); SELECT f()
+  Partitioning by expressions of type ARRAY is unsupported
+CREATE FUNCTION f() AS ((SELECT COUNT(DISTINCT [x]) FROM UNNEST([1]) x)); SELECT f()
+  Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
+CREATE FUNCTION f() AS ([1] IS DISTINCT FROM [2]); SELECT f()
+  IS DISTINCT FROM can't be used with arguments of type ARRAY
+CREATE FUNCTION f() AS (COLLATE('a', 'binary') = 'a'); SELECT f()
+  Collation 'binary' in collate function is not supported.
+CREATE FUNCTION f() AS ((SELECT ARRAY_INCLUDES([1], 1))); SELECT f()
+  Function ARRAY_INCLUDES is not yet implemented.
+CREATE FUNCTION f() AS ((SELECT SUM(x) OVER (ORDER BY x NULLS LAST RANGE 1 PRECEDING) FROM UNNEST([1]) x)); SELECT f()
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+CREATE FUNCTION f() AS ((SELECT 1 FROM (SELECT 1) TABLESAMPLE SYSTEM (10 PERCENT))); SELECT f()
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+CREATE FUNCTION f() AS ((SELECT 1 x INTERSECT ALL SELECT 1)); SELECT f()
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+CREATE FUNCTION f() AS ((SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) x)); SELECT f()
+  elementwise_sum aggregate function is not supported.
+CREATE FUNCTION f() AS (ARRAY_IS_DISTINCT([COLLATE('a', 'und:ci')])); SELECT f()
+  Collation is not supported by ARRAY_IS_DISTINCT function.
+CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); WITH w AS (SELECT f() AS u) SELECT 1
+  SAFE is unsupported with aggregate function sum
+CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT SAFE.MD5('a') AS a, f() AS b
+  SAFE with function md5 is not supported.
+CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT f() AS b, SAFE.MD5('a') AS a
+  SAFE is unsupported with aggregate function sum
+CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT 1 FROM (SELECT f() AS b) WHERE SAFE.MD5('a') IS NOT NULL
+  SAFE is unsupported with aggregate function sum
+CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT 1 FROM (SELECT SAFE.MD5('a') AS b) WHERE f() > 0
+  SAFE with function md5 is not supported.
+CREATE AGGREGATE FUNCTION f() AS (COUNTIF(ARRAY_IS_DISTINCT([COLLATE('a', 'und:ci')]))); SELECT f() FROM UNNEST([1])
+  Collation is not supported by ARRAY_IS_DISTINCT function.
+CREATE FUNCTION f() AS ((SELECT SUM(x GROUP BY x) FROM UNNEST([1]) x)); CREATE FUNCTION g() AS (f()); SELECT g()
+  Function sum has empty aggregate function list. This is not supported in multi-level aggregation.
