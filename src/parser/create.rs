@@ -19,7 +19,31 @@ impl Parser<'_> {
     pub(super) fn parse_create_statement(&mut self) -> Result<Statement> {
         let head = self.parse_create_head()?;
         let object = self.span();
-        match self.kind().keyword() {
+        let keyword = self.kind().keyword();
+        let takes_scope = matches!(
+            keyword,
+            Some(
+                kw::AGGREGATE
+                    | kw::CONSTANT
+                    | kw::EXTERNAL
+                    | kw::FUNCTION
+                    | kw::LIVE
+                    | kw::MODEL
+                    | kw::PROCEDURE
+                    | kw::PROPERTY
+                    | kw::RECURSIVE
+                    | kw::TABLE
+                    | kw::VIEW
+            )
+        ) || (self.at_generic_entity_type()
+            && !Entity::of(self.text(object)).is_some_and(Entity::has_own_grammar));
+        let takes_or_replace = !matches!(keyword, Some(kw::DATABASE | kw::LOCALITY));
+        if (head.scope != CreateScope::Default && !takes_scope)
+            || (head.is_or_replace && !takes_or_replace)
+        {
+            return Err(self.unexpected());
+        }
+        match keyword {
             Some(kw::EXTERNAL) => {
                 if self.at_nth(1, kw::TABLE) && self.at_nth(2, kw::FUNCTION) {
                     return Err(
@@ -37,12 +61,10 @@ impl Parser<'_> {
             }
             Some(kw::RECURSIVE | kw::VIEW) => self.parse_create_view(head, ViewKind::View),
             Some(kw::MATERIALIZED) => {
-                self.reject_create_scope(head)?;
                 self.bump();
                 self.parse_create_view(head, ViewKind::Materialized)
             }
             Some(kw::APPROX) => {
-                self.reject_create_scope(head)?;
                 self.bump();
                 self.parse_create_view(head, ViewKind::Approx)
             }
@@ -72,51 +94,36 @@ impl Parser<'_> {
                 self.bump();
                 self.parse_create_constant(head)
             }
-            Some(kw::ROW) => {
-                self.reject_create_scope(head)?;
-                self.parse_create_row_access_policy(head)
-            }
+            Some(kw::ROW) => self.parse_create_row_access_policy(head),
             Some(kw::UNIQUE | kw::NULL_FILTERED | kw::SEARCH | kw::VECTOR | kw::AI | kw::INDEX) => {
-                self.reject_create_scope(head)?;
                 self.parse_create_index(head)
             }
             Some(kw::SCHEMA) => {
-                self.reject_create_scope(head)?;
                 self.bump();
                 self.parse_create_schema(head)
             }
             Some(kw::SEQUENCE) => {
-                self.reject_create_scope(head)?;
                 self.bump();
                 self.parse_create_sequence(head)
             }
             Some(kw::DATABASE) => {
-                self.reject_create_scope(head)?;
-                self.reject_or_replace(head)?;
                 self.bump();
                 self.parse_create_database(head)
             }
             Some(kw::CONNECTION) => {
-                self.reject_create_scope(head)?;
                 self.bump();
                 self.parse_create_connection(head)
             }
             Some(kw::LOCALITY) => {
-                self.reject_create_scope(head)?;
-                self.reject_or_replace(head)?;
                 self.bump();
                 self.expect(kw::GROUP)?;
                 self.parse_path_expression()?;
                 self.parse_optional_options_list()?;
                 Err(self.error_unprefixed(object, "CREATE LOCALITY GROUP is not supported"))
             }
-            Some(kw::PRIVILEGE) => {
-                self.reject_create_scope(head)?;
-                self.parse_create_privilege_restriction(head)
-            }
+            Some(kw::PRIVILEGE) => self.parse_create_privilege_restriction(head),
             Some(kw::PROPERTY) => self.parse_create_property_graph(head),
             Some(kw::SNAPSHOT) => {
-                self.reject_create_scope(head)?;
                 self.bump();
                 self.parse_create_snapshot(head)
             }
@@ -128,12 +135,7 @@ impl Parser<'_> {
                     self.parse_create_table(head)
                 }
             }
-            _ if self.at_generic_entity_type() => {
-                if Entity::of(self.text(object)).is_some_and(Entity::has_own_grammar) {
-                    self.reject_create_scope(head)?;
-                }
-                self.parse_create_entity(head)
-            }
+            _ if self.at_generic_entity_type() => self.parse_create_entity(head),
             _ => Err(self.unexpected()),
         }
     }
@@ -156,20 +158,6 @@ impl Parser<'_> {
             scope: scope.unwrap_or(CreateScope::Default),
             scope_span: scope.map(|_| self.prev_span()),
         })
-    }
-
-    fn reject_create_scope(&self, head: CreateHead) -> Result<()> {
-        if head.scope == CreateScope::Default {
-            return Ok(());
-        }
-        Err(self.unexpected())
-    }
-
-    fn reject_or_replace(&self, head: CreateHead) -> Result<()> {
-        if !head.is_or_replace {
-            return Ok(());
-        }
-        Err(self.unexpected())
     }
 
     fn parse_create_schema(&mut self, head: CreateHead) -> Result<Statement> {
