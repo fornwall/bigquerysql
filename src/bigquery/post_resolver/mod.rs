@@ -160,9 +160,6 @@ fn rules(
     if let S::CreateFunction(function) = stmt {
         routine::templated_aggregate_argument(function)?;
     }
-    if let S::CreateView(view) = stmt {
-        option_values::unsupported_view_options(view)?;
-    }
     if contents.match_recognize && checks_body {
         match_recognize::nested(stmt)?;
     }
@@ -289,7 +286,7 @@ fn declaration(
             deferred.report(Before::Declaration)?;
             ColumnWalk::new(OptionTarget::ViewColumn, values)
                 .annotated_columns(&view.base.column_definition_list)?;
-            option_values::view_option_values(view)
+            option_values::constant_options(&view.base.option_list, OptionTarget::View)
         }
         S::AlterTableSetOptions(alter) => {
             let options = &mut alter.option_list;

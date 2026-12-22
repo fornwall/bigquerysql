@@ -171,19 +171,6 @@ pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<
     }
 }
 
-pub(super) fn view_option_values(view: &r::CreateViewStmt) -> Result<()> {
-    let options = &view.base.option_list;
-    // `unsupported_view_options` reports these
-    if has_option(options, "use_longest_match") {
-        return Ok(());
-    }
-    let is_repeated = |index: &usize| has_option(&options[..*index], &options[*index].name);
-    let checked = (0..options.len())
-        .find(is_repeated)
-        .unwrap_or(options.len());
-    constant_options(&options[..checked], OptionTarget::View)
-}
-
 pub(super) fn function_option_values(function: &r::CreateFunctionStmt) -> Result<()> {
     let list = OptionsClause {
         language: &function.language,
@@ -426,22 +413,6 @@ pub(super) fn check_options(
         }
         list.constant_value(option)?;
         check_value(option)?;
-    }
-    Ok(())
-}
-
-/// The unsupported and repeated options of a view, which BigQuery reports after its query's
-/// errors.
-pub(super) fn unsupported_view_options(view: &r::CreateViewStmt) -> Result<()> {
-    let list = OptionTarget::View.list_name();
-    let mut seen = crate::ascii::NameSet::default();
-    for option in &view.base.option_list {
-        if !seen.insert(&option.name) {
-            reject!("{}", specified_more_than_once(&option.name, list));
-        }
-        if option.name.eq_ignore_case("use_longest_match") {
-            reject!("{}", unsupported_option(&option.name, list));
-        }
     }
     Ok(())
 }

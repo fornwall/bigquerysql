@@ -58,13 +58,17 @@ CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT AS V
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT COLLATE('a','binary') AS x
-  Collation 'binary' is unsupported.
+  Unsupported option 'use_longest_match' in table OPTIONS
+  BigQuery: Collation 'binary' is unsupported.
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(friendly_name = 'a', friendly_name = 'b') AS SELECT COLLATE('a','binary') AS x
-  Collation 'binary' is unsupported.
+  'friendly_name' is specified more than once in table OPTIONS
+  BigQuery: Collation 'binary' is unsupported.
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(friendly_name = 'a', friendly_name = 'b') AS SELECT 1 AS `bad!name`
-  Illegal field name: bad!name
+  'friendly_name' is specified more than once in table OPTIONS
+  BigQuery: Illegal field name: bad!name
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT STRUCT(1 AS `bad!name`) AS s
-  Illegal field name: bad!name
+  Unsupported option 'use_longest_match' in table OPTIONS
+  BigQuery: Illegal field name: bad!name
 CREATE VIEW sq_scratch.zz_x22_v (_partition_zz) OPTIONS(use_longest_match = true) AS SELECT 1 AS x
   Unsupported option 'use_longest_match' in table OPTIONS
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT 1 AS uid)
