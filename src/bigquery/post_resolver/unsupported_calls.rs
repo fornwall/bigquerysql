@@ -67,35 +67,6 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
     }
 }
 
-pub(super) fn nearest_neighbor_argument(call: &r::AnalyticCall) -> Option<Error> {
-    if call.function != Function::Builtin(BuiltinFunction::StNearestNeighbors) {
-        return None;
-    }
-    let (index, arg) = call
-        .args
-        .iter()
-        .enumerate()
-        .skip(2)
-        .find(|(_, arg)| !crate::analyzer::is_constant_expression(arg))?;
-    if r::visit::Node::Expr(arg).descendants().any(|node| {
-        matches!(
-            node.as_expr(),
-            Some(r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_))
-        )
-    }) {
-        return Some(Error::unsupported(
-            "an ST_NEAREST_NEIGHBORS analytic argument computed by a subquery or WITH expression",
-        ));
-    }
-    Some(Error::product_restriction(
-        None,
-        format!(
-            "Argument {} to analytic function 'st_nearest_neighbors' has to be a constant.",
-            index + 1
-        ),
-    ))
-}
-
 /// An aggregate call to a function BigQuery supports only as a scalar or analytic function.
 pub(super) fn unsupported_aggregate_form(call: &r::AggregateCall) -> Option<String> {
     match call.function {

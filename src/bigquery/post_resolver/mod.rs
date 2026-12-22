@@ -10,6 +10,7 @@ mod column_default;
 mod column_walk;
 mod composite_grouping;
 mod connection_and_schema;
+mod constant_argument;
 mod constraints;
 mod dml;
 mod dml_subquery;
@@ -241,6 +242,9 @@ fn rules_from_table_option_values(
     }
     if contents.sample && !checking.defers_body() && !creates_a_materialized_view {
         tablesample::sampled_table_read_again(stmt)?;
+    }
+    if later.constant_argument {
+        constant_argument::validate(stmt)?;
     }
     reject_if(later.unsupported_aggregate)?;
     if later.encryption {

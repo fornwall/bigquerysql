@@ -16,8 +16,7 @@
 //! - a called SQL function's body is read at its first call, after the call's arguments, and
 //!   is checked by every rule here but the IS_FIRST count and encryption; creating a
 //!   function, like creating a view, checks none of them;
-//! - multi-level rewrite errors, the IS_FIRST count and the ST_NEAREST_NEIGHBORS arguments are
-//!   reported after the whole walk, in that order.
+//! - multi-level rewrite errors, then the IS_FIRST count, are reported after the whole walk.
 
 use super::walk::{CalledFunctions, called_body};
 use super::*;
@@ -27,6 +26,8 @@ use crate::resolved::visit::Node;
 /// What the walk found for checks BigQuery makes after its join predicates and samples.
 #[derive(Default)]
 pub(super) struct LaterChecks {
+    /// Whether an argument that must be constant needs its check.
+    pub(super) constant_argument: bool,
     /// Whether an encryption call needs its arguments checked.
     pub(super) encryption: bool,
     /// The error of the first aggregate call to a function without an aggregate form.
@@ -56,7 +57,7 @@ pub(super) fn first_query_violation(
         encryption: false,
         rewrites: multilevel::Rewrites::default(),
         is_first_count: false,
-        nearest_neighbor_argument: None,
+        constant_argument: false,
         unsupported_aggregate: None,
     };
     walk.stack.extend([
@@ -71,10 +72,8 @@ pub(super) fn first_query_violation(
     if walk.is_first_count {
         analytic::is_first_count_on_a_read_column(stmt, context.options)?;
     }
-    if let Some(error) = walk.nearest_neighbor_argument {
-        return Err(error);
-    }
     Ok(LaterChecks {
+        constant_argument: walk.constant_argument,
         encryption: walk.encryption,
         unsupported_aggregate: walk.unsupported_aggregate,
     })
@@ -149,7 +148,7 @@ struct Walk<'a, 'o> {
     encryption: bool,
     rewrites: multilevel::Rewrites,
     is_first_count: bool,
-    nearest_neighbor_argument: Option<Error>,
+    constant_argument: bool,
     unsupported_aggregate: Option<String>,
 }
 
@@ -351,9 +350,9 @@ impl<'a> Walk<'a, '_> {
                     self.is_first_count |= in_the_statement
                         && analytic::is_first_count_is_valid(call, self.options) != Some(true);
                 }
-                if rules.function_calls && self.nearest_neighbor_argument.is_none() {
-                    self.nearest_neighbor_argument =
-                        unsupported_calls::nearest_neighbor_argument(call);
+                if rules.function_calls && in_the_statement {
+                    self.constant_argument |=
+                        constant_argument::constant_arguments(call).next().is_some();
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack

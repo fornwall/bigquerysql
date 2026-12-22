@@ -174,15 +174,12 @@ SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS m, ANY_VALUE(f) AS g FROM (SELECT ST_NEAR
   Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
 SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY CUBE(s,s,s,s,s,s,s,s,s,s,s,s,s)
   At most 4096 grouping sets are allowed, but 8192 were provided
-# BigQuery names the argument's kind, and skips both rules, as it does the IS_FIRST count,
-# on a column nobody reads; this analyzer reads such a column only for IS_FIRST, and
-# refuses when it cannot tell whether a column under an aggregation is read
+# BigQuery skips the rules on a column nobody reads. This analyzer does so for all but
+# aggregate-only functions, and refuses an IS_FIRST count when it cannot tell whether a
+# column under an aggregation is read.
 SELECT ST_NEAREST_NEIGHBORS(y, ST_GEOGPOINT(0,0), ST_GEOGPOINT(y,1), 2) OVER () AS a, ELEMENTWISE_SUM(x) AS e FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY y
-  Argument 3 to analytic function 'st_nearest_neighbors' has to be a constant.
-  BigQuery: Argument 3 to analytic function 'st_nearest_neighbors' has to be a constant. Found Function.
+  Argument 3 to analytic function 'st_nearest_neighbors' has to be a constant. Found Function.
 SELECT 1 AS o FROM (SELECT ST_NEAREST_NEIGHBORS(y, ST_GEOGPOINT(0,0), ST_GEOGPOINT(y,1), 2) OVER () AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))
-  Argument 3 to analytic function 'st_nearest_neighbors' has to be a constant.
-  BigQuery: accepted
 SELECT 1 AS o FROM (SELECT ELEMENTWISE_SUM(x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))
   elementwise_sum aggregate function is not supported.
   BigQuery: accepted
