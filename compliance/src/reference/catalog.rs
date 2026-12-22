@@ -4,16 +4,16 @@ use crate::corpus::format::Expected;
 use crate::harness::outcome::Reason;
 use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
-    CatalogFunctionOptions, FunctionNameInErrors, GraphEdgeTable, GraphElementLabel,
-    GraphElementTable, GraphNodeTable, GraphNodeTableReference, GraphPropertyDeclaration,
-    GraphPropertyDefinition, SimpleConnection, SimpleModel, SimplePropertyGraph,
-    SimpleTableValuedFunction, Table, TableKind, TableValuedFunctionArgument,
-    TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
-    UserDefinedFunction, WindowOrdering, WindowSupport,
+    CatalogFunctionOptions, GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTable,
+    GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, SimpleConnection,
+    SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table, TableKind,
+    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+    TableValuedFunctionSignature, UserDefinedFunction, WindowOrdering, WindowSupport,
 };
 use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument, Value};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
 use bigquerysql::{Catalog, Column, Error, SimpleCatalog, SimpleTable, Type};
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 /// The object of one line, `<kind> <name>(<rest>`.
@@ -227,17 +227,48 @@ pub fn with_bigquery_types(answer: &Expected) -> Expected {
     }
 }
 
+/// GoogleSQL's `answer` with the functions of its sample catalog, which its errors write in upper
+/// case after their group, named as they are declared, which is how BigQuery names a function.
+pub fn with_declared_names(answer: Expected) -> Expected {
+    static NAMES: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| {
+        let functions = ENTRIES
+            .iter()
+            .filter(|entry| entry.kind.ends_with("function"));
+        let parts = functions.flat_map(|entry| entry.name.split('.'));
+        parts
+            .map(|name| (name.to_ascii_uppercase(), name))
+            .collect()
+    });
+    match answer {
+        Expected::Tree(_) => answer,
+        Expected::Error(error) => {
+            let error = error.replace("SAMPLE_FUNCTIONS:", "");
+            // BigQuery writes this group only in the errors about a misplaced named argument.
+            let error = if error.contains(" to function ") {
+                error
+            } else {
+                error.replace("function Lazy_resolution_function:", "function ")
+            };
+            Expected::Error(map_words(&error, |word| NAMES.get(word).copied()))
+        }
+    }
+}
+
 pub fn with_bigquery_type_names(text: &str) -> String {
+    map_words(text, |word| match word {
+        "INT32" | "UINT32" | "UINT64" => Some("INT64"),
+        "FLOAT32" => Some("FLOAT64"),
+        "FLOAT" => Some("DOUBLE"),
+        _ => None,
+    })
+}
+
+/// `text` with each word that `map` gives another for replaced.
+fn map_words(text: &str, map: impl Fn(&str) -> Option<&'static str>) -> String {
     let is_separator = |c: char| !c.is_ascii_alphanumeric() && c != '_';
     let words = text.split_inclusive(is_separator).map(|word| {
         let name = word.trim_end_matches(is_separator);
-        let bigquery_name = match name {
-            "INT32" | "UINT32" | "UINT64" => "INT64",
-            "FLOAT32" => "FLOAT64",
-            "FLOAT" => "DOUBLE",
-            _ => return word.to_owned(),
-        };
-        word.replace(name, bigquery_name)
+        map(name).map_or_else(|| word.to_owned(), |other| word.replace(name, other))
     });
     words.collect()
 }
@@ -361,7 +392,6 @@ fn table_valued_function(entry: &Entry) -> SimpleTableValuedFunction {
         result,
     };
     SimpleTableValuedFunction::new(entry.name.split('.'), signature, output)
-        .with_upper_case_sql_name()
 }
 
 fn table_valued_function_argument(text: &str) -> TableValuedFunctionArgument {
@@ -457,12 +487,8 @@ impl SampleFunction {
 }
 
 impl UserDefinedFunction for SampleFunction {
-    fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
-        Some(FunctionNameInErrors {
-            group: self.group(),
-            upper_case: self.group() == "sample_functions",
-            group_in_every_error: true,
-        })
+    fn group(&self) -> Option<&str> {
+        Some(self.group())
     }
 
     fn catalog_function_options(&self) -> Option<CatalogFunctionOptions> {

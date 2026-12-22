@@ -116,7 +116,8 @@ impl Client {
                 },
             },
         });
-        match catalog::with_bigquery_types(&self.ask("analyze", sql, &body)) {
+        let answer = catalog::with_bigquery_types(&self.ask("analyze", sql, &body));
+        match catalog::with_declared_names(answer) {
             Expected::Tree(tree) => Expected::Tree(without_float_literal_ids(&tree)),
             error @ Expected::Error(_) => error,
         }

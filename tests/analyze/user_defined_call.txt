@@ -100,39 +100,19 @@ SELECT ds.pair(x => 1, 2)
 SELECT ds.pair(x => 1, x => 2)
   unsupported: …names the routine's function group…
 
-# A catalog may say how errors write a function's name
-SELECT MiXeD(1, 2), As_Is(1, 2), Grouped(1, 2), Shouted(1, 2), Upper_Grouped(1, 2)
-SELECT MiXeD('bad', 2)
+# Errors write a function's name as it is declared, and the group before it for misplaced names
+SELECT MiXeD(1, 2)
+SELECT mixed('bad', 2)
   No matching signature for function MiXeD
     Argument types: STRING, INT64
     Signature: MiXeD(INT64, INT64)
       Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
-SELECT As_Is('bad', 2)
-  No matching signature for function As_Is
-    Argument types: STRING, INT64
-    Signature: As_Is(INT64, INT64)
-      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
-SELECT Grouped('bad', 2)
-  No matching signature for function Group:Grouped
-    Argument types: STRING, INT64
-    Signature: Grouped(INT64, INT64)
-      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
-SELECT Shouted('bad', 2)
-  No matching signature for function SHOUTED
-    Argument types: STRING, INT64
-    Signature: SHOUTED(INT64, INT64)
-      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
-SELECT Upper_Grouped('bad', 2)
-  No matching signature for function GROUP:UPPER_GROUPED
-    Argument types: STRING, INT64
-    Signature: UPPER_GROUPED(INT64, INT64)
-      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
 SELECT MiXeD(x => 1, X => 2)
   unsupported: …names the routine's function group…
-SELECT As_Is(x => 1, X => 2)
-  Duplicate named argument X found in call to function Group:As_Is at [1:22]
-SELECT Upper_Grouped(x => 1, X => 2)
-  Duplicate named argument X found in call to function Group:Upper_Grouped at [1:30]
+SELECT sq_scratch.js_group(a => 'x', a => 'y')
+  Duplicate named argument a found in call to function js:sq_scratch.js_group at [1:38]
+SELECT sq_scratch.js_group(a => 'x', 'y')
+  Call to function js:sq_scratch.js_group must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:28]
 
 # Only a SQL function refuses a collated argument
 SELECT ds.other_language(x => COLLATE('x', 'und:ci'))

@@ -1,4 +1,3 @@
-use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::table_function::is_unsupported_table_function;
 use std::borrow::Cow;
@@ -140,13 +139,8 @@ impl Analyzer<'_> {
         };
         let signature = function.signature();
         let name = path.join(".");
-        let sql_name = if function.uses_upper_case_sql_name() {
-            name.to_upper()
-        } else {
-            name.clone()
-        };
         let bound =
-            self.resolve_tvf_arguments(tvf, scope, signature, &sql_name, true, implicit_relation)?;
+            self.resolve_tvf_arguments(tvf, scope, signature, &name, true, implicit_relation)?;
         self.catalog
             .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
                 &*function,

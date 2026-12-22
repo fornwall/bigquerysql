@@ -205,10 +205,6 @@ pub trait TableValuedFunction: std::any::Any + fmt::Debug + Send + Sync {
     fn name_path(&self) -> &[String];
     /// The signature that calls are matched against.
     fn signature(&self) -> &TableValuedFunctionSignature;
-    /// Whether error messages spell the function name in upper case; `false` by default.
-    fn uses_upper_case_sql_name(&self) -> bool {
-        false
-    }
 
     /// Why calls cannot be analyzed, which analysis reports as unsupported; `None`, the
     /// default, when they can.
@@ -240,7 +236,6 @@ pub struct SimpleTableValuedFunction {
     name_path: Vec<String>,
     signature: TableValuedFunctionSignature,
     output: TableValuedFunctionOutput,
-    uses_upper_case_sql_name: bool,
 }
 
 impl SimpleTableValuedFunction {
@@ -297,15 +292,7 @@ impl SimpleTableValuedFunction {
             name_path,
             signature,
             output,
-            uses_upper_case_sql_name: false,
         }
-    }
-
-    /// Spells the function name in upper case in error messages.
-    #[must_use]
-    pub fn with_upper_case_sql_name(mut self) -> Self {
-        self.uses_upper_case_sql_name = true;
-        self
     }
 
     /// The rule computing the output columns.
@@ -321,10 +308,6 @@ impl TableValuedFunction for SimpleTableValuedFunction {
 
     fn signature(&self) -> &TableValuedFunctionSignature {
         &self.signature
-    }
-
-    fn uses_upper_case_sql_name(&self) -> bool {
-        self.uses_upper_case_sql_name
     }
 
     fn resolve(&self, arguments: &[ConcreteTvfArgument]) -> Option<Vec<Column>> {

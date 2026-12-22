@@ -110,9 +110,11 @@ impl<'a> ResolvedFunctionBody<'a> {
 /// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
 /// [`catalog_function_options`](Self::catalog_function_options) says otherwise.
 pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
-    /// How error messages write the function's name; `None`, the default, writes its
-    /// [`name_path`](Self::name_path) joined with dots.
-    fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
+    /// The group that BigQuery writes before the function's name in an error about a repeated or
+    /// misplaced named argument, as in `js:dataset.f` for a JavaScript function. Analysis knows
+    /// that of a SQL function; for any other function without one, which is the default, it
+    /// reports such a call as unsupported.
+    fn group(&self) -> Option<&str> {
         None
     }
 
@@ -176,59 +178,6 @@ pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
     /// SQL function uses. Only a function with a [`templated_body`](Self::templated_body) has
     /// `ANY TYPE` in it.
     fn signature(&self) -> &FunctionSignature;
-}
-
-impl dyn UserDefinedFunction + '_ {
-    /// `path`, the dotted name a call finds the function by, as errors write it.
-    pub(crate) fn sql_name(&self, path: String) -> String {
-        match self.name_in_errors() {
-            Some(name) => name.sql_name(&path),
-            None => path,
-        }
-    }
-}
-
-/// How error messages write a function's name, where that differs from its dotted name path.
-///
-/// BigQuery's errors about a misplaced or repeated named argument in a call to a routine write
-/// the routine's function group before its name, as in `js:dataset.f` for a JavaScript function.
-/// Analysis knows the group of a SQL function; without one for another function, it reports such
-/// a call as unsupported. The other fields reproduce how GoogleSQL's test catalog writes function
-/// names.
-#[derive(Debug, Clone, Copy)]
-pub struct FunctionNameInErrors<'a> {
-    /// The function group, written as `group:name` in errors about named arguments.
-    pub group: &'a str,
-    /// Whether the other errors, and the signatures they list, write the name in upper case.
-    pub upper_case: bool,
-    /// Whether the other errors write `group:name` too, though the signatures they list do not.
-    pub group_in_every_error: bool,
-}
-
-impl FunctionNameInErrors<'_> {
-    pub(crate) fn full_name(self, path: &str) -> String {
-        format!("{}:{path}", self.group)
-    }
-
-    pub(crate) fn sql_name(self, path: &str) -> String {
-        let mut name = if self.group_in_every_error {
-            self.full_name(path)
-        } else {
-            path.to_owned()
-        };
-        if self.upper_case {
-            name.make_ascii_uppercase();
-        }
-        name
-    }
-
-    pub(crate) fn signature_name(self, path: &str) -> String {
-        let mut name = path.to_owned();
-        if self.upper_case {
-            name.make_ascii_uppercase();
-        }
-        name
-    }
 }
 
 /// The resolved identity of a builtin or catalog-provided function.

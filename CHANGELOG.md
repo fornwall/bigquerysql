@@ -145,6 +145,9 @@ experimental: any release may change its API.
   and actions of a key.
 - `UserDefinedFunction::sql_parameter_name`. The arguments in the signature of a SQL
   function have the names its body uses.
+- `FunctionNameInErrors` and `TableValuedFunction::uses_upper_case_sql_name`, which
+  gave functions the spelling of GoogleSQL's test catalog. `UserDefinedFunction::group()`
+  is the `js` of `js:dataset.f`, in place of `name_in_errors()`.
 - `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
 - `as_any()` of the catalog object traits; call `downcast_ref()` on the object.
 - `catalog::Table::graph_key`; `primary_key` must give the table's real key.

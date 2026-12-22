@@ -187,8 +187,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
             &out,
         ),
     ] {
-        catalog = catalog
-            .with_table_valued_function(fixed(name, arguments, output).with_upper_case_sql_name());
+        catalog = catalog.with_table_valued_function(fixed(name, arguments, output));
     }
     for (name, output) in [
         ("forward_input", Output::ForwardInput),
@@ -200,10 +199,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
             ])),
         ),
     ] {
-        catalog = catalog.with_table_valued_function(
-            SimpleTableValuedFunction::new([name], any_relation_to_any_relation(), output)
-                .with_upper_case_sql_name(),
-        );
+        catalog = catalog.with_table_valued_function(SimpleTableValuedFunction::new(
+            [name],
+            any_relation_to_any_relation(),
+            output,
+        ));
     }
     catalog
 }
@@ -268,10 +268,6 @@ impl TableValuedFunction for HostFunction {
 
     fn signature(&self) -> &Signature {
         &self.signature
-    }
-
-    fn uses_upper_case_sql_name(&self) -> bool {
-        false
     }
 
     fn unsupported_call_reason(&self) -> Option<String> {

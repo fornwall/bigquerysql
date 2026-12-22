@@ -1,6 +1,4 @@
-use bigquerysql::catalog::{
-    CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, UserDefinedFunction,
-};
+use bigquerysql::catalog::{CatalogFunctionOptions, ResolvedFunctionBody, UserDefinedFunction};
 use bigquerysql::resolved::{
     ComputedColumn, Expr, FunctionKind, FunctionSignature, FunctionSignatureArgument,
 };
@@ -15,7 +13,7 @@ pub(crate) struct StubFunction {
     pub(crate) signature: FunctionSignature,
     pub(crate) is_volatile: bool,
     pub(crate) options: Option<CatalogFunctionOptions>,
-    pub(crate) name_in_errors: Option<FunctionNameInErrors<'static>>,
+    pub(crate) group: Option<&'static str>,
     pub(crate) is_sql: bool,
     /// The body with the aggregate calls it reads.
     pub(crate) body: OnceLock<(Expr, Vec<ComputedColumn>)>,
@@ -41,7 +39,7 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
         },
         is_volatile: false,
         options: None,
-        name_in_errors: None,
+        group: None,
         is_sql: false,
         body: OnceLock::new(),
     }
@@ -68,8 +66,8 @@ impl UserDefinedFunction for StubFunction {
         self.options
     }
 
-    fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
-        self.name_in_errors
+    fn group(&self) -> Option<&str> {
+        self.group
     }
 
     fn is_sql_function(&self) -> bool {

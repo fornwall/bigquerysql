@@ -310,7 +310,7 @@ pub(super) fn evaluate_against_recording(
         expected: expected.map_or("", Expected::text).to_owned(),
         actual,
     };
-    let Some(recorded) = expected.map(catalog::with_bigquery_types) else {
+    let Some(typed) = expected.map(catalog::with_bigquery_types) else {
         return skipped(Reason::NoExpectedOutput, String::new());
     };
     if config.use_database != "SampleCatalog" || config.prepares_database {
@@ -326,6 +326,8 @@ pub(super) fn evaluate_against_recording(
         return skipped(Reason::DdlPseudoColumns, why.to_owned());
     }
 
+    let has_other_types = Some(&typed) != expected;
+    let recorded = catalog::with_declared_names(typed);
     let resolved = (Reason::NoError, RESOLVED_SUCCESSFULLY);
     let mut evaluation = Evaluation::new(analyze_case(case, catalog), &recorded, resolved);
     let turns_on_width = match evaluation.reason {
@@ -334,7 +336,7 @@ pub(super) fn evaluate_against_recording(
         Some(Reason::NoError) => !recorded.text().contains("GRAPH_"),
         _ => false,
     };
-    if turns_on_width && Some(&recorded) != expected {
+    if turns_on_width && has_other_types {
         evaluation.reason = Some(Reason::CatalogObjectTypeBigQueryLacks);
         evaluation.actual.clear();
         return evaluation;

@@ -222,11 +222,7 @@ pub(in crate::analyzer) fn no_matching_user_defined_signature(
         }
     });
     let arguments: Vec<String> = arguments.collect();
-    let signature_name = function.name_in_errors().map_or_else(
-        || name.to_owned(),
-        |in_errors| in_errors.signature_name(&function.name_path().join(".")),
-    );
-    let signature = format!("{signature_name}({})", arguments.join(", "));
+    let signature = format!("{name}({})", arguments.join(", "));
     push_signature_listing(&mut message, &signature, reason);
     Error::no_matching_signature(Some(span), message)
 }

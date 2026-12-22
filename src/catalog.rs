@@ -148,8 +148,8 @@ pub use tvf::{
 
 pub use crate::bigquery::temporary_table::path_segments;
 pub use crate::function::{
-    CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, TemplatedFunctionBody,
-    UserDefinedFunction, WindowOrdering, WindowSupport,
+    CatalogFunctionOptions, ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction,
+    WindowOrdering, WindowSupport,
 };
 
 /// The objects a statement may name, as analysis looks them up.

@@ -99,7 +99,7 @@ sql: create table *copy*
 
 [ignored capability]
 GoogleSQL's sample function has three signatures and ours only the one without arguments: a BigQuery function has one signature ("BigQuery functions don't support overloading", as its error for `DROP FUNCTION f(INT64)` says)
-+ No matching signature for * function SAMPLE_FUNCTIONS:AFN_*
++ No matching signature for * function afn_*
 
 [ignored keyword]
 input uses ALIGN, which `EnableAllReservableKeywords()` reserves for the whole corpus (run_analyzer_test.cc:658) and BigQuery does not reserve at all; nothing was substituted for the recording, so this case is judged against nothing

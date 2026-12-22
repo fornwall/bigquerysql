@@ -140,10 +140,9 @@ fn misplaced_user_defined_argument(
     name: &str,
     misplaced: &functions::Misplaced<'_>,
 ) -> Error {
-    if let Some(in_errors) = function.name_in_errors() {
-        return misplaced.error(&in_errors.full_name(&function.name_path().join(".")));
-    }
-    let group = if function.templated_body().is_some() {
+    let group = if let Some(group) = function.group() {
+        group
+    } else if function.templated_body().is_some() {
         "Templated_SQL_Function"
     } else if function.is_sql_function() {
         "Lazy_resolution_function"
@@ -376,7 +375,7 @@ impl Analyzer<'_> {
                 if name.len() == 2 && segments.len() == 3 {
                     name.insert(0, segments[0]);
                 }
-                function.sql_name(name.join(".")).into()
+                name.join(".").into()
             }
         };
         let call = UnresolvedCall {

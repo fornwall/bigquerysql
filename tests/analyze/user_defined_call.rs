@@ -2,7 +2,7 @@ use super::analyzed_against;
 use crate::schema::table;
 use crate::stub_function::{StubFunction, function};
 use bigquerysql::SimpleCatalog;
-use bigquerysql::catalog::{FunctionNameInErrors, UserDefinedFunction};
+use bigquerysql::catalog::UserDefinedFunction;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
 use bigquerysql::resolved::{BuiltinFunction, Expr, Function};
 use std::sync::{Arc, OnceLock};
@@ -33,22 +33,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
     ] {
         catalog = catalog.with_function(function(declaration));
     }
-    for (declaration, upper_case, group_in_every_error) in [
-        ("As_Is(x INT64, y INT64) BOOL", false, false),
-        ("Grouped(x INT64, y INT64) BOOL", false, true),
-        ("Shouted(x INT64, y INT64) BOOL", true, false),
-        ("Upper_Grouped(x INT64, y INT64) BOOL", true, true),
-    ] {
-        catalog = catalog.with_function(StubFunction {
-            name_in_errors: Some(FunctionNameInErrors {
-                group: "Group",
-                upper_case,
-                group_in_every_error,
-            }),
-            ..function(declaration)
-        });
-    }
-    catalog
+    catalog.with_function(StubFunction {
+        group: Some("js"),
+        ..function("sq_scratch.js_group(a STRING, b STRING) STRING")
+    })
 }
 
 #[test]
