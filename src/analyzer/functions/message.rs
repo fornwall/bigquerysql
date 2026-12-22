@@ -9,7 +9,9 @@ use crate::stable_sort;
 use crate::types::Type;
 
 use super::argument_set::argument_type_set;
-use super::signature::{CALL, CallInput, NoMatch, Render, Signature, extract_argument_text};
+use super::signature::{
+    CALL, CallInput, NoMatch, Render, Signature, SpecialArgument, extract_argument_text,
+};
 use crate::function::{BuiltinFunction, UserDefinedFunction};
 use std::fmt::Write as _;
 
@@ -143,8 +145,9 @@ pub(super) fn no_matching_signature(
             return invalid!(span, "{message}");
         }
         NoMatch::NewLine => match sql.render {
-            Render::DateAddOrSub => interval_call(qualifier, &sql_name, args, 1),
-            Render::GenerateChronoArray => interval_call(qualifier, &sql_name, args, 2),
+            _ if let Some((at, SpecialArgument::Interval)) = b.special_argument() => {
+                interval_call(qualifier, &sql_name, args, at)
+            }
             Render::Extract(explicit) if !args.is_empty() => {
                 let names: Vec<String> = args.iter().map(argument_user_facing_name).collect();
                 format!(
@@ -245,24 +248,14 @@ fn no_matching_call(
 }
 
 fn interval_call(qualifier: &str, sql_name: &str, args: &[r::Expr], interval_at: usize) -> String {
-    let names: Vec<String> = args.iter().map(argument_user_facing_name).collect();
-    if names.len() < interval_at + 2 {
-        return no_matching_call(qualifier, sql_name, args, " for argument types: ", || {
-            names.join(", ")
-        });
+    let mut names: Vec<String> = args.iter().map(argument_user_facing_name).collect();
+    if names.len() >= interval_at + 2 {
+        let part = names.remove(interval_at + 1);
+        names[interval_at] = format!("INTERVAL {} {part}", names[interval_at]);
     }
-    let (before, rest) = names.split_at(interval_at);
-    let interval = format!("INTERVAL {} {}", rest[0], rest[1]);
-    let texts: Vec<&str> = before
-        .iter()
-        .map(String::as_str)
-        .chain([interval.as_str()])
-        .chain(rest[2..].iter().map(String::as_str))
-        .collect();
-    format!(
-        "No matching signature for {qualifier} {sql_name} for argument types: {}",
-        texts.join(", ")
-    )
+    no_matching_call(qualifier, sql_name, args, " for argument types: ", || {
+        names.join(", ")
+    })
 }
 
 fn unsupported_subscript(args: &[r::Expr]) -> String {

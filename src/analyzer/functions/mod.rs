@@ -29,7 +29,7 @@ pub(crate) use named::{
     does_not_exist_in_signature, duplicates_positional_argument, misplaced_argument,
     not_found_in_signature, position_of_name,
 };
-pub(crate) use signature::{CallInput, accepts_at_most, requires_at_least};
+pub(crate) use signature::{CallInput, SpecialArgument, accepts_at_most, requires_at_least};
 pub(crate) const SAFE_PREFIX: &str = "SAFE";
 
 use crate::analyzer::expr::call::UnresolvedCall;

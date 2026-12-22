@@ -1,6 +1,6 @@
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::expr::call::UnresolvedCall;
-use crate::analyzer::functions::{self, ArgumentSpans, argument_value};
+use crate::analyzer::functions::{self, ArgumentSpans, SpecialArgument, argument_value};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -9,15 +9,6 @@ use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
-
-/// An argument that is not an expression.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SpecialArgument {
-    DatePart,
-    /// `INTERVAL value part`, which fills two parameters.
-    Interval,
-    NormalizeMode,
-}
 
 /// Whether `call`, of `function`, is `COUNT(*)`, which takes no DISTINCT.
 pub(super) fn is_count_star(function: BuiltinFunction, call: &UnresolvedCall<'_>) -> Result<bool> {
@@ -78,11 +69,11 @@ impl Analyzer<'_> {
         call: &'a UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<functions::Call<'a>> {
-        let special = function.definition().special_argument;
+        let special = function.special_argument();
         let mut args = Vec::with_capacity(call.args.len() + 1);
         let mut spans = Vec::new();
         for (index, arg) in call.args.iter().enumerate() {
-            match special.filter(|(position, _)| usize::from(*position) == index) {
+            match special.filter(|(position, _)| *position == index) {
                 Some((_, SpecialArgument::DatePart)) => args.push(date_part_argument(arg)?),
                 Some((_, SpecialArgument::Interval)) => {
                     self.resolve_interval_argument(arg, scope, &mut args)?;

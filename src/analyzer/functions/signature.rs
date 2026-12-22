@@ -576,6 +576,18 @@ impl Signature {
         Ok(layout)
     }
 
+    /// The first parameter that takes no expression.
+    pub(super) fn special_argument(&self) -> Option<(usize, SpecialArgument)> {
+        use BuiltinArgumentType::{DatePart, Int64, NormalizeMode};
+        let takes_none = |param: &Param| matches!(param.ty, DatePart | NormalizeMode);
+        let at = self.params.iter().position(takes_none)?;
+        Some(match self.params[at].ty {
+            NormalizeMode => (at, SpecialArgument::NormalizeMode),
+            _ if at > 0 && self.params[at - 1].ty == Int64 => (at - 1, SpecialArgument::Interval),
+            _ => (at, SpecialArgument::DatePart),
+        })
+    }
+
     /// The signature as errors list it; `by_name` shows the names a call may give arguments by.
     pub(super) fn user_facing_text(&self, sql: &Sql, name: &str, by_name: bool) -> String {
         if let Render::Extract(_) = sql.render {
@@ -589,7 +601,12 @@ impl Signature {
         let mut args: Vec<String> = Vec::with_capacity(self.params.len());
         let mut params = self.params.iter().peekable();
         while let Some(p) = params.next() {
-            let ty = p.ty.user_facing_name();
+            let mut ty = p.ty.user_facing_name();
+            if p.ty == BuiltinArgumentType::Int64
+                && let Some(part) = params.next_if(|next| next.ty == BuiltinArgumentType::DatePart)
+            {
+                ty = format!("INTERVAL {ty} {}", part.ty.user_facing_name());
+            }
             if p.cardinality == ArgumentCardinality::Repeated {
                 let mut group = vec![ty];
                 while params
@@ -653,6 +670,15 @@ impl Signature {
     }
 }
 
+/// An argument that is not an expression.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SpecialArgument {
+    DatePart,
+    /// `INTERVAL value part`, which fills two parameters.
+    Interval,
+    NormalizeMode,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Render {
     Call,
@@ -661,8 +687,6 @@ pub(super) enum Render {
     PostUnary(&'static str),
     Extract(Option<&'static str>),
     Between,
-    DateAddOrSub,
-    GenerateChronoArray,
 }
 
 impl Render {
@@ -686,24 +710,6 @@ impl Render {
             Render::PreUnary(display) => format!("{display}({})", args[0]),
             Render::PostUnary(display) => format!("({}){display}", args[0]),
             Render::Between => format!("({}) BETWEEN ({}) AND ({})", args[0], args[1], args[2]),
-            Render::DateAddOrSub => {
-                format!("{name}({}, INTERVAL {} {})", args[0], args[1], args[2])
-            }
-            Render::GenerateChronoArray => {
-                let mut out = format!("{name}({}, {}", args[0], args[1]);
-                if args.len() == 4 {
-                    if let (Some(value), Some(part)) = (
-                        args[2].strip_prefix('[').and_then(|s| s.strip_suffix(']')),
-                        args[3].strip_prefix('[').and_then(|s| s.strip_suffix(']')),
-                    ) {
-                        let _ = write!(out, ", [INTERVAL {value} {part}]");
-                    } else {
-                        let _ = write!(out, ", INTERVAL {} {}", args[2], args[3]);
-                    }
-                }
-                out.push(')');
-                out
-            }
             Render::Extract(explicit) => {
                 format!("EXTRACT({})", extract_argument_text(explicit, args, true))
             }

@@ -1,4 +1,3 @@
-use crate::analyzer::expr::special_args::SpecialArgument;
 use crate::ascii;
 use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
 use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
@@ -10,8 +9,8 @@ use super::collation::CollationUse::{self, *};
 use super::constraint::{ArgConstraint, ArgForm, Comparability};
 use super::signature::{
     BIGQUERY_CALL, CALL, DIFFERENTIAL_PRIVACY, DREMEL_CALL, DefaultArgument, INFIX, NoMatch,
-    OPERATOR, Param, Render, Signature, Sql, named_opt, opt, pos_named, pos_or_named, rep, req,
-    signatures,
+    OPERATOR, Param, Render, Signature, SpecialArgument, Sql, named_opt, opt, pos_named,
+    pos_or_named, rep, req, signatures,
 };
 use SafeErrorMode::{Allowed, RejectedByResolver};
 use ScriptEvaluation::{Deferred, Fold, Unsupported};
@@ -74,7 +73,6 @@ pub(crate) struct Builtin {
     volatile: bool,
     /// Whether "Did you mean" may name the function; it never names an internal one.
     pub(super) suggestible: bool,
-    pub(crate) special_argument: Option<(u8, SpecialArgument)>,
 }
 
 impl Builtin {
@@ -100,7 +98,6 @@ impl Builtin {
         collation: Propagates,
         volatile: false,
         suggestible: true,
-        special_argument: None,
     };
 
     const SAFE_SCALAR: Self = Builtin {
@@ -356,6 +353,11 @@ impl BuiltinFunction {
         let definition = self.definition();
         let matched = definition.signatures.len() - definition.unmatched_signatures as usize;
         definition.signatures.split_at(matched).0
+    }
+
+    /// The argument that is not an expression, and its position.
+    pub(crate) fn special_argument(self) -> Option<(usize, SpecialArgument)> {
+        self.signatures().first()?.special_argument()
     }
 
     pub(super) const fn sql(self) -> &'static Sql {
@@ -912,9 +914,7 @@ builtin_functions! {
         [String] -> Date, NoStringLiterals
     ),
     DateAdd => "date_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     DateBucket => "date_bucket" = SAFE_SCALAR(
         [Date, Interval, opt(Date)] -> Date;
@@ -927,13 +927,10 @@ builtin_functions! {
         [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
     ) {
         argument_check: Some(ArgumentCheck::DatePart(Difference)),
-        special_argument: Some((2, SpecialArgument::DatePart)),
     },
     DateFromUnixDate => "date_from_unix_date" = SAFE_SCALAR([Int64] -> Date),
     DateSub => "date_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     DateTrunc => "date_trunc" = SAFE_SCALAR(
         [Date, DatePart] -> Date;
@@ -941,7 +938,6 @@ builtin_functions! {
         [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
     ) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
-        special_argument: Some((1, SpecialArgument::DatePart)),
     },
     Datetime => "datetime" = SAFE_SCALAR(
         [Int64, Int64, Int64, Int64, Int64, Int64] -> Datetime;
@@ -952,9 +948,7 @@ builtin_functions! {
         [String] -> Datetime
     ),
     DatetimeAdd => "datetime_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     DatetimeBucket => "datetime_bucket" = SAFE_SCALAR(
         [Datetime, Interval, opt(Datetime)] -> Datetime;
@@ -966,19 +960,15 @@ builtin_functions! {
         [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
     ) {
         coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
-        special_argument: Some((2, SpecialArgument::DatePart)),
     },
     DatetimeSub => "datetime_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     DatetimeTrunc => "datetime_trunc" = SAFE_SCALAR(
         [Datetime, DatePart] -> Datetime;
         [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
     ) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
-        special_argument: Some((1, SpecialArgument::DatePart)),
     },
     DenseRank => "dense_rank" = ANALYTIC([] -> Int64) { window: Some(ORDERED_WINDOW) },
     DestinationNodeId => "destination_node_id" = GRAPH_SCALAR([GraphEdge] -> String) {
@@ -1066,9 +1056,7 @@ builtin_functions! {
     GenerateDateArray => "generate_date_array" = RUNTIME_SCALAR(
         [Date, Date, opt(Int64), opt(DatePart)] -> ArrayDate
     ) {
-        sql: &CALL.render(Render::GenerateChronoArray),
         argument_check: Some(ArgumentCheck::DatePart(GenerateDates)),
-        special_argument: Some((2, SpecialArgument::Interval)),
     },
     GenerateRangeArray => "generate_range_array" = RUNTIME_SCALAR(
         [RangeTimestamp, Interval, opt(Bool)] -> ArrayRangeTimestamp;
@@ -1078,9 +1066,7 @@ builtin_functions! {
     GenerateTimestampArray => "generate_timestamp_array" = RUNTIME_SCALAR(
         [Timestamp, Timestamp, Int64, DatePart] -> ArrayTimestamp
     ) {
-        sql: &CALL.render(Render::GenerateChronoArray),
         argument_check: Some(ArgumentCheck::DatePart(GenerateTimestamps)),
-        special_argument: Some((2, SpecialArgument::Interval)),
     },
     GenerateUuid => "generate_uuid" = RUNTIME_SCALAR([] -> String) {
         column_default: true,
@@ -1194,7 +1180,6 @@ builtin_functions! {
         [Datetime, opt(DatePart)] -> Date
     ) {
         argument_check: Some(ArgumentCheck::DatePart(LastDay)),
-        special_argument: Some((1, SpecialArgument::DatePart)),
     },
     LastValue => "last_value" = ANALYTIC([req(Any1).constrained(&NON_NULL)] -> Any1) {
         window: Some(VALUE_WINDOW),
@@ -1259,12 +1244,10 @@ builtin_functions! {
     Mod => "mod" = SAFE_SCALAR(DIV_MOD),
     Next => "next" = SCALAR() { script_evaluation: Some(Unsupported) },
     Nodes => "nodes" = GRAPH_SCALAR([GraphPath] -> GraphResult),
-    Normalize => "normalize" = SCALAR([String, opt(NormalizeMode)] -> String) {
-        special_argument: Some((1, SpecialArgument::NormalizeMode)),
-    },
+    Normalize => "normalize" = SCALAR([String, opt(NormalizeMode)] -> String),
     NormalizeAndCasefold => "normalize_and_casefold" = SCALAR(
         [String, opt(NormalizeMode)] -> String
-    ) { special_argument: Some((1, SpecialArgument::NormalizeMode)) },
+    ),
     NthValue => "nth_value" = ANALYTIC([Any1, req(Int64).constrained(&POSITIVE_LITERAL)] -> Any1) {
         window: Some(VALUE_WINDOW),
     },
@@ -1628,22 +1611,16 @@ builtin_functions! {
         [Time] -> Time
     ),
     TimeAdd => "time_add" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     TimeDiff => "time_diff" = SAFE_SCALAR([Time, Time, DatePart] -> Int64) {
         argument_check: Some(ArgumentCheck::DatePart(Difference)),
-        special_argument: Some((2, SpecialArgument::DatePart)),
     },
     TimeSub => "time_sub" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     TimeTrunc => "time_trunc" = SAFE_SCALAR([Time, DatePart] -> Time) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
-        special_argument: Some((1, SpecialArgument::DatePart)),
     },
     Timestamp => "timestamp" = SAFE_SCALAR(
         [String, opt(String)] -> Timestamp;
@@ -1652,9 +1629,7 @@ builtin_functions! {
         [Timestamp] -> Timestamp
     ),
     TimestampAdd => "timestamp_add" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     TimestampBucket => "timestamp_bucket" = SAFE_SCALAR(
         [Timestamp, Interval, opt(Timestamp)] -> Timestamp;
@@ -1666,7 +1641,6 @@ builtin_functions! {
         [Datetime, Datetime, DatePart] -> Int64, NoStringCoercion
     ) {
         coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
-        special_argument: Some((2, SpecialArgument::DatePart)),
     },
     TimestampFromUnixMicros => "timestamp_from_unix_micros" = SAFE_SCALAR(INT64_OR_TIMESTAMP_TO_TIMESTAMP) {
         suggestible: false,
@@ -1681,16 +1655,13 @@ builtin_functions! {
     TimestampMillis => "timestamp_millis" = SAFE_SCALAR([Int64] -> Timestamp),
     TimestampSeconds => "timestamp_seconds" = SAFE_SCALAR([Int64] -> Timestamp),
     TimestampSub => "timestamp_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
-        sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
-        special_argument: Some((1, SpecialArgument::Interval)),
     },
     TimestampTrunc => "timestamp_trunc" = SAFE_SCALAR(
         [Timestamp, DatePart, opt(String)] -> Timestamp;
         [Datetime, DatePart] -> Datetime, NoStringCoercion
     ) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
-        special_argument: Some((1, SpecialArgument::DatePart)),
     },
     ToBase32 => "to_base32" = SCALAR([Bytes] -> String),
     ToBase64 => "to_base64" = SCALAR([Bytes] -> String),
