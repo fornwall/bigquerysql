@@ -31,7 +31,7 @@ pub(super) struct LaterChecks {
     pub(super) constant_argument: bool,
     /// Whether an encryption call needs its arguments checked.
     pub(super) encryption: bool,
-    /// The error of the first aggregate call to a function without an aggregate form.
+    /// The error of the first aggregate call of a form BigQuery does not support.
     pub(super) unsupported_aggregate: Option<String>,
 }
 

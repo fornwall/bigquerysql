@@ -1,6 +1,8 @@
+use super::liveness::{Location, Reads};
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
+use crate::resolved::visit::Node;
 
 /// The `SAFE.` prefix of a call, which BigQuery checks before reading the arguments.
 pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
@@ -68,9 +70,33 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
     }
 }
 
-/// An aggregate call to a function BigQuery supports only as a scalar or analytic function.
+/// The first aggregate call of a form BigQuery does not support whose result the query reads.
+/// `first` is the error of the first in `stmt` or in a function body it calls.
+pub(super) fn unsupported_aggregate(stmt: &r::Statement, first: &str) -> Result<()> {
+    let mut errors = Vec::new();
+    let reads = Reads::walk(stmt, |node, ancestors| {
+        if let Node::Expr(r::Expr::AggregateFunctionCall(call)) = node
+            && let Some(error) = unsupported_aggregate_form(call)
+        {
+            errors.push((Location::of(ancestors), error));
+        }
+    });
+    if errors.is_empty() {
+        return reject(first);
+    }
+    let liveness = reads.liveness(stmt);
+    let read = (errors.into_iter()).find(|(location, _)| liveness.surely_reads(location));
+    reject_if(read.map(|(_, error)| error))
+}
+
+/// An aggregate call to a function BigQuery supports only as a scalar or analytic function, or
+/// only without DISTINCT.
 pub(super) fn unsupported_aggregate_form(call: &r::AggregateCall) -> Option<String> {
     match call.function {
+        Function::Builtin(BuiltinFunction::ApproxTopSum) if call.distinct => Some(format!(
+            "DISTINCT aggregator 'approx_top_sum' with {} arguments is not supported.",
+            call.args.len()
+        )),
         Function::Builtin(
             builtin @ (BuiltinFunction::ElementwiseAvg
             | BuiltinFunction::ElementwiseSum

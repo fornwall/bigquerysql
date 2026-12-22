@@ -127,10 +127,6 @@ SELECT SAFE.PERCENTILE_CONT(x, 0.5 IGNORE NULLS) FROM UNNEST([1.0]) AS x
 SELECT 1 FROM UNNEST([1]) AS x WHERE PERCENTILE_CONT(x, 0.5) > 1
   Aggregate function PERCENTILE_CONT not allowed in WHERE clause at [1:38]
 CREATE VIEW sq_scratch.zz AS SELECT PERCENTILE_CONT(x, 0.5) AS p FROM UNNEST([1.0]) AS x
-# a column nobody reads is not checked
-SELECT a FROM (SELECT PERCENTILE_CONT(x, 0.5) AS b, 1 AS a FROM UNNEST([1.0]) AS x)
-  percentile_cont aggregate function is not supported.
-  BigQuery: accepted
 
 # A nested aggregate is reported at the inner call
 SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(SUM(x)) = 1
@@ -228,3 +224,21 @@ SELECT BIT_AND(x, mode => 'PAD') FROM UNNEST([1]) x
     Signature: BIT_AND(BYTES, [mode => BITWISE_AGG_MODE])
       Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]
 CREATE VIEW sq_scratch.zzv AS SELECT BIT_AND(x, mode => 'PAD') AS a FROM UNNEST([b'a']) x
+
+# BigQuery refuses an aggregate it does not support only if the query reads the result
+SELECT 1 FROM (SELECT ELEMENTWISE_SUM([x]) AS e, COUNT(*) AS n FROM UNNEST([1, 2]) x) WHERE n > 1
+SELECT e FROM (SELECT ELEMENTWISE_SUM([x]) AS e FROM UNNEST([1, 2]) x)
+  elementwise_sum aggregate function is not supported.
+SELECT p FROM (SELECT ELEMENTWISE_SUM([x]) AS e, PERCENTILE_CONT(x, 0.5) AS p FROM UNNEST([1, 2]) x)
+  percentile_cont aggregate function is not supported.
+SELECT COUNT(e) FROM (SELECT ELEMENTWISE_AVG([x]) AS e FROM UNNEST([1, 2]) x)
+  elementwise_avg aggregate function is not supported.
+WITH w AS (SELECT ELEMENTWISE_SUM([x]) AS e FROM UNNEST([1, 2]) x) SELECT 1 FROM w
+WITH w AS (SELECT ELEMENTWISE_SUM([x]) AS e FROM UNNEST([1, 2]) x) SELECT * FROM w
+  elementwise_sum aggregate function is not supported.
+SELECT ARRAY(SELECT TO_JSON_STRING(ELEMENTWISE_SUM([x])) FROM UNNEST([1, 2]) x)
+  elementwise_sum aggregate function is not supported.
+SELECT EXISTS(SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1, 2]) x)
+SELECT APPROX_TOP_SUM(DISTINCT x, x, 1) FROM UNNEST([1, 2]) AS x
+  DISTINCT aggregator 'approx_top_sum' with 3 arguments is not supported.
+SELECT APPROX_TOP_COUNT(DISTINCT x, 1) FROM UNNEST([1, 2]) AS x

@@ -255,7 +255,9 @@ fn rules_from_table_option_values(
         {
             simplified::validate(stmt)?;
         }
-        reject_if(later.unsupported_aggregate.clone())
+        (later.unsupported_aggregate.as_deref()).map_or(Ok(()), |first| {
+            unsupported_calls::unsupported_aggregate(stmt, first)
+        })
     };
     if !creates_a_materialized_view {
         simplified_query()?;
