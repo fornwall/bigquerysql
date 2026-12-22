@@ -9,3 +9,15 @@ SELECT UPPER(DISTINCT 'a')
   Non-aggregate function UPPER cannot be called with DISTINCT at [1:8]
 SELECT LAG(DISTINCT x) OVER (ORDER BY x) FROM UNNEST([1]) AS x
   DISTINCT is not allowed for analytic function lag at [1:8]
+
+# An alias and any case name one function
+SELECT PoWeR(2.0, 3.0)
+  tree: FunctionCall(pow, alias=0, args=[Literal(Float64(2.0), FLOAT64), Literal(Float64(3.0), FLOAT64)], FLOAT64)
+SELECT SAFE.POWER(2.0, 3.0)
+  tree: FunctionCall(pow, alias=0, args=[Literal(Float64(2.0), FLOAT64), Literal(Float64(3.0), FLOAT64)], FLOAT64, error_mode=SafeErrorMode)
+SELECT CEILING(2.0)
+  tree: FunctionCall(ceil, alias=0,
+SELECT Character_Length('abc')
+  tree: FunctionCall(char_length, alias=0,
+SELECT OCTET_LENGTH('abc')
+  tree: FunctionCall(byte_length, alias=0,

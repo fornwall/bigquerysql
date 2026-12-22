@@ -156,3 +156,31 @@ SELECT SAFE.COUNTIF(x > 0) FROM t
   SAFE is unsupported with aggregate function countif
 SELECT SAFE.COUNT(*) FROM t
   SAFE is unsupported with aggregate function $count_star
+
+# SAFE sets the error mode of the call
+SELECT SAFE.ASCII('a')
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.ABS(x) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.SUBSTR(label, 1) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.SUBSTRING(label, 1) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.CEILING(x) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.CEIL(x) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.POWER(x, 2) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.POW(x, 2) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.DIV(x, 2) FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.CONCAT(label, 'a') FROM t
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.FROM_BASE64('YQ==')
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.FROM_BASE32('MFRGG===')
+  tree: error_mode=SafeErrorMode
+SELECT SAFE.PARSE_DATE('%Y-%m-%d', label) FROM t
+  tree: error_mode=SafeErrorMode

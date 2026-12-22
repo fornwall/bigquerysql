@@ -2,7 +2,6 @@ mod aggregate_user_defined_call;
 mod alter_table;
 mod analytic;
 mod analyze_entry_points;
-mod builtin_identity;
 mod builtin_signatures;
 mod called_body;
 #[path = "../support/cases.rs"]
@@ -21,7 +20,6 @@ mod dml_writability;
 mod dot_star;
 mod expr_subquery_and_constructor;
 mod external_query_catalog;
-mod extract_and_quantified;
 mod from_clause;
 mod function_call;
 mod function_declaration;
@@ -47,7 +45,6 @@ mod privacy;
 mod query_parameter;
 mod request_options;
 mod row_access_policy;
-mod safe_prefix;
 #[path = "../support/schema.rs"]
 mod schema;
 mod script;
