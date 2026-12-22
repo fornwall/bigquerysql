@@ -3,7 +3,6 @@ use crate::sink::Sink;
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::parse;
 use std::fmt::Write as _;
-use std::hash::{DefaultHasher, Hash as _};
 
 /// A start symbol, and SQL whose length does not nest: its chains and lists are read, copied and
 /// dropped in loops.
@@ -48,8 +47,7 @@ fn a_long_chain_needs_no_more_stack_than_a_short_one() {
 fn check_chain(root: &str, template: &'static str) {
     let parse = |links| parse_as(root, &nest(template, links)).unwrap();
     let tree = parse(50_000);
-    tree.hash(&mut DefaultHasher::new());
-    assert!(tree == tree.clone(), "{template}");
+    drop((tree.clone(), tree));
     let (plain, dumped, pretty) = (parse(10_000), parse(2_000), parse(300));
     let render = move || {
         let mut sink = Sink(0);

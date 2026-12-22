@@ -12,7 +12,6 @@ mod errors;
 mod long_chain;
 mod nesting;
 mod path;
-mod spine;
 mod standalone;
 mod utf8_boundaries;
 mod visit;

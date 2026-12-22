@@ -481,7 +481,7 @@ mod tests {
         let mut statements = crate::parse_script_statements(sql);
         for expected in &script.statements {
             let parsed = statements.next().unwrap().unwrap();
-            assert_eq!(parsed, *expected);
+            assert_eq!(format!("{parsed:?}"), format!("{expected:?}"));
         }
         assert!(statements.next().is_none());
     }

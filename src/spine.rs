@@ -1,13 +1,12 @@
 //! Links of the chains a statement can repeat without bound, such as `a + b + c`.
 //!
-//! A node's derived `Clone`, `PartialEq`, `Hash` and `Debug` recurse into its link, which would
+//! A node's derived `Clone`, `PartialEq` and `Debug` recurse into its link, which would
 //! overflow the stack on a long chain. A [`Spine`] instead visits the chain's nodes in a loop,
 //! running each node's derived implementation with the node's own link skipped.
 
 use std::any::Any;
 use std::cell::Cell;
 use std::fmt;
-use std::hash::{Hash, Hasher};
 use std::iter;
 use std::ops::{Deref, DerefMut};
 use std::ptr;
@@ -46,7 +45,7 @@ fn skipping<T, R>(child: &T, visit: impl FnOnce() -> R) -> R {
 
 /// A boxed child on a chain of nested nodes, such as the left operand of a long `a + b + c ...`.
 ///
-/// It dereferences to the node. Its `Clone`, `PartialEq`, `Hash`, `Debug` and `Drop` walk the
+/// It dereferences to the node. Its `Clone`, `PartialEq`, `Debug` and `Drop` walk the
 /// chain iteratively, so they do not overflow the stack however long the chain grows.
 pub struct Spine<T: SpineNode>(Box<T>);
 
@@ -125,22 +124,6 @@ impl<T: SpineNode + PartialEq> PartialEq for Spine<T> {
     }
 }
 
-impl<T: SpineNode + Eq> Eq for Spine<T> {}
-
-impl<T: SpineNode + Hash> Hash for Spine<T> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        if self.is_skipped() {
-            return;
-        }
-        let mut node: &T = self;
-        while let Some(child) = node.spine_child() {
-            skipping(child, || node.hash(state));
-            node = child;
-        }
-        node.hash(state);
-    }
-}
-
 /// Renders a chain of several nodes as a flat list, the outermost first, with `..` for each link.
 impl<T: SpineNode + fmt::Debug> fmt::Debug for Spine<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -165,9 +148,8 @@ impl<T: SpineNode + fmt::Debug> fmt::Debug for Spine<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::hash::DefaultHasher;
 
-    #[derive(Debug, Clone, PartialEq, Hash)]
+    #[derive(Debug, Clone, PartialEq)]
     struct Node {
         before: Option<Spine<Node>>,
         link: Option<Spine<Node>>,
@@ -196,26 +178,18 @@ mod tests {
         })
     }
 
-    fn hash(node: &Node) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        node.hash(&mut hasher);
-        hasher.finish()
-    }
-
     #[test]
-    fn chains_beside_a_link_are_cloned_compared_and_hashed_too() {
+    fn chains_beside_a_link_are_cloned_and_compared_too() {
         let (a, b) = (chain(&[1, 2, 3], None, None), chain(&[1, 2, 4], None, None));
         let nested = |before, after| chain(&[5, 6, 7], Some(before), Some(after));
         let node = nested(&a, &b);
         assert_eq!(node.clone(), node);
-        assert_eq!(hash(&node.clone()), hash(&node));
         for other in [
             nested(&b, &b),
             nested(&a, &a),
             chain(&[5, 6], Some(&a), Some(&b)),
         ] {
             assert_ne!(other, node);
-            assert_ne!(hash(&other), hash(&node));
         }
     }
 

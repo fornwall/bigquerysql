@@ -192,10 +192,8 @@ fn check_parsing(nesting: &Nesting) {
     let sql = nesting.sql(nesting.depth);
     let tree = nesting.parse(&sql).unwrap();
     let copy = tree.clone();
-    assert_eq!(tree, copy);
-    assert_eq!(hash(&tree), hash(&copy));
-    debug_to_sink(&tree);
-    assert!(!tree.debug_string(&sql).is_empty());
+    debug_to_sink(&copy);
+    assert_eq!(tree.debug_string(&sql), copy.debug_string(&sql));
     drop((copy, tree));
 
     let deeper = nesting.sql(nesting.depth + 1);

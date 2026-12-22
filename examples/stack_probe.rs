@@ -9,7 +9,6 @@
 //! `--config profile.dev.package.bigquerysql.opt-level=0` for those of an unoptimized build.
 
 use std::fmt::Write as _;
-use std::hash::{DefaultHasher, Hash as _};
 use std::mem::forget;
 use std::process::{Command, exit};
 
@@ -25,13 +24,11 @@ mod sink;
 use nestings::{Nesting, nesting, nestings};
 use sink::Sink;
 
-const PHASES: [&str; 15] = [
+const PHASES: [&str; 13] = [
     "parse",
     "parse_error",
     "drop",
     "clone",
-    "compare",
-    "hash",
     "debug",
     "render",
     "resolve",
@@ -54,14 +51,11 @@ fn prepare(phase: &str, nesting: Nesting) -> Phase {
     }
     let sql = nesting.sql(nesting.depth);
     let tree = nesting.parse(&sql).unwrap();
-    let copy = tree.clone();
     match phase {
         "parse" => Box::new(move || forget(nesting.parse(&sql))),
         "parse_error" => Box::new(move || drop(nesting.parse(&(sql + " )")).unwrap_err())),
         "drop" => Box::new(move || drop(tree)),
         "clone" => Box::new(move || forget((tree.clone(), tree))),
-        "compare" => Box::new(move || forget((tree == copy, tree, copy))),
-        "hash" => Box::new(move || forget((tree.hash(&mut DefaultHasher::new()), tree))),
         "debug" => Box::new(move || forget((write!(Sink(0), "{tree:?}"), tree))),
         "render" => Box::new(move || forget((tree.debug_string(&sql), tree))),
         _ => panic!("{phase} is not one of {PHASES:?}"),

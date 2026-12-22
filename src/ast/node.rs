@@ -49,7 +49,7 @@ macro_rules! define_node {
         $(as $variant_label:expr)?
     ),+ $(,)? }) => {
         $(#[$attr])*
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone)]
         pub enum $name {$(
             $(#[$doc])*
             #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
@@ -119,7 +119,7 @@ macro_rules! define_node {
         $(as $label:literal)?
     ),+ $(,)? }) => {
         $(#[$attr])*
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone)]
         pub enum $name {$(
             $(#[$doc])*
             #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
@@ -159,7 +159,7 @@ macro_rules! define_node {
         $(-$data:ident)? $(+$modifier:ident)? $($child:ident)? : $field_ty:ty
     ),* $(,)? }) => {
         $(#[$attr])*
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone)]
         pub struct $name {
             $(
                 $(#[$doc])*

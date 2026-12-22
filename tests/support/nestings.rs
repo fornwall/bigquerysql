@@ -123,7 +123,7 @@ pub(crate) fn parse_as(root: &str, sql: &str) -> Result<Parsed, Error> {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 pub(crate) enum Parsed {
     Statement(Box<ast::Statement>),
     Expression(Box<ast::Expr>),
