@@ -37,7 +37,7 @@ impl Analyzer<'_> {
         };
         if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::Forbidden {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
-                analyzer.resolve_aggregate_call_unhoisted(function, call, scope, false, None)
+                analyzer.resolve_aggregate_call_unhoisted(function, call, scope, None)
             });
         }
         let call = match modifiers.and_then(|modifiers| modifiers.group_by.as_ref()) {
@@ -48,13 +48,9 @@ impl Analyzer<'_> {
                 group_by,
                 match_recognize_order,
             )?,
-            None => self.resolve_aggregate_call_unhoisted(
-                function,
-                call,
-                scope,
-                false,
-                match_recognize_order,
-            )?,
+            None => {
+                self.resolve_aggregate_call_unhoisted(function, call, scope, match_recognize_order)?
+            }
         };
         self.hoist_aggregate_call(call, span)
     }
@@ -85,13 +81,8 @@ impl Analyzer<'_> {
             self.restore_enclosing_aggregation(enclosing);
             return Err(error);
         }
-        let call = self.resolve_aggregate_call_unhoisted(
-            function,
-            call,
-            scope,
-            true,
-            match_recognize_order,
-        );
+        let call =
+            self.resolve_aggregate_call_unhoisted(function, call, scope, match_recognize_order);
         self.leave_multi_level_aggregation(enclosing, call)
     }
 
@@ -100,9 +91,10 @@ impl Analyzer<'_> {
         function: Function,
         mut call: UnresolvedCall<'_>,
         scope: &Scope,
-        multi_level: bool,
         match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
+        let modifiers = call.modifiers.unwrap_or(&NO_MODIFIERS);
+        let multi_level = modifiers.group_by.is_some();
         let (function, is_differential_privacy_form) = match function {
             Function::Builtin(builtin) => {
                 let (builtin, is_form) =
@@ -114,7 +106,7 @@ impl Analyzer<'_> {
         let aggregate = ModifiedAggregate {
             function: &function,
             is_differential_privacy_form,
-            modifiers: call.modifiers.unwrap_or(&NO_MODIFIERS),
+            modifiers,
             call: &call,
             scope: &self.aggregate_arguments_scope(scope),
             multi_level,
@@ -127,21 +119,17 @@ impl Analyzer<'_> {
             self.reject_nested_grouping(call.span)?;
         }
         let mut resolved = self.match_aggregate(&aggregate, args)?;
-        let mut modifiers = if aggregate.is_routine() {
-            self.resolve_inlined_aggregate_modifiers(&aggregate)?
+        if aggregate.is_routine() {
+            resolved.where_expr = self.resolve_inlined_aggregate_modifiers(&aggregate)?;
         } else {
-            self.resolve_aggregate_modifiers(&aggregate, &mut resolved)?
-        };
-        if let Some(column) = match_recognize_order {
-            modifiers
-                .order_by_item_list
-                .push(crate::analyzer::order_by_item(
-                    r::KeyColumnRef::local(column),
-                    ast::OrderingDirection::Unspecified,
-                    None,
-                ));
+            self.resolve_aggregate_modifiers(&aggregate, &mut resolved)?;
         }
-        modifiers.attach(&mut resolved, multi_level);
+        if let Some(column) = match_recognize_order {
+            let column = r::KeyColumnRef::local(column);
+            let direction = ast::OrderingDirection::Unspecified;
+            resolved.order_by_item_list =
+                Box::new([crate::analyzer::order_by_item(column, direction, None)]);
+        }
         if let Function::Builtin(builtin) = function {
             if builtin == BuiltinFunction::Grouping {
                 if self.aggregates_into(AggregationOutput::GraphReturn) {
@@ -233,15 +221,23 @@ impl Analyzer<'_> {
         &mut self,
         aggregate: &ModifiedAggregate<'_>,
         resolved: &mut r::AggregateCall,
-    ) -> Result<AggregateModifiers> {
+    ) -> Result<()> {
         let (modifiers, scope) = (aggregate.modifiers, aggregate.scope);
         let span = aggregate.call.span;
-        let where_expr = self.resolve_aggregate_where(aggregate)?;
+        resolved.where_expr = self.resolve_aggregate_where(aggregate)?;
         self.reject_threshold_aggregate_modifiers(modifiers, span)?;
         let having_expr = (modifiers.having.as_ref())
             .map(|having| self.resolve_multi_level_having(having, scope))
             .transpose()?;
-        let having_modifier = (modifiers.having_modifier.as_ref())
+        if aggregate.multi_level {
+            resolved.multi_level = Some(Box::new(r::AggregateGrouping {
+                group_by_list: Vec::new(),
+                hint_list: Vec::new(),
+                aggregate_list: Vec::new(),
+                having_expr,
+            }));
+        }
+        resolved.having_modifier = (modifiers.having_modifier.as_ref())
             .map(|having| self.resolve_aggregate_having_modifier(aggregate, having))
             .transpose()?;
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate
@@ -257,11 +253,11 @@ impl Analyzer<'_> {
                  to the function"
             );
         }
-        let order_by_item_list = match &modifiers.order_by {
-            Some(order_by) => self.resolve_aggregate_order_by(aggregate, order_by, resolved)?,
-            None => Vec::new(),
-        };
-        let limit = (modifiers.limit_offset.as_ref())
+        if let Some(order_by) = &modifiers.order_by {
+            let items = self.resolve_aggregate_order_by(aggregate, order_by, resolved)?;
+            resolved.order_by_item_list = items.into_boxed_slice();
+        }
+        resolved.limit = (modifiers.limit_offset.as_ref())
             .map(|limit_offset| self.resolve_aggregate_limit(aggregate, limit_offset))
             .transpose()?;
         if !aggregate.multi_level {
@@ -270,14 +266,8 @@ impl Analyzer<'_> {
         if modifiers.null_handling.is_some() && !aggregate.supports_null_handling() {
             return Err(aggregate.null_handling_not_allowed());
         }
-        Ok(AggregateModifiers {
-            null_handling: null_handling_modifier(modifiers.null_handling),
-            where_expr,
-            having_modifier,
-            having_expr,
-            order_by_item_list,
-            limit,
-        })
+        resolved.null_handling = null_handling_modifier(modifiers.null_handling);
+        Ok(())
     }
 
     fn resolve_aggregate_where(
@@ -293,12 +283,12 @@ impl Analyzer<'_> {
             .transpose()
     }
 
-    /// Resolves the modifiers of a SQL aggregate, whose calls BigQuery inlines: none but WHERE,
-    /// and DISTINCT only alongside one.
+    /// Resolves the WHERE modifier of a SQL aggregate, whose calls BigQuery inlines with no other
+    /// modifier but DISTINCT, and that only alongside a WHERE.
     fn resolve_inlined_aggregate_modifiers(
         &mut self,
         aggregate: &ModifiedAggregate<'_>,
-    ) -> Result<AggregateModifiers> {
+    ) -> Result<Option<Box<r::Expr>>> {
         let (call, modifiers) = (aggregate.call, aggregate.modifiers);
         let cannot_inline = |modifier: &str| {
             invalid!(
@@ -338,10 +328,7 @@ impl Analyzer<'_> {
                 cannot_inline(modifier),
             );
         }
-        Ok(AggregateModifiers {
-            where_expr,
-            ..AggregateModifiers::default()
-        })
+        Ok(where_expr)
     }
 
     fn resolved_call_counts(&self) -> ResolvedCallCounts {
@@ -524,36 +511,6 @@ pub(super) struct ModifiedAggregate<'a> {
 struct ResolvedCallCounts {
     aggregates: usize,
     analytic: usize,
-}
-
-/// An aggregate call's resolved modifiers, before they attach to the call.
-#[derive(Default)]
-struct AggregateModifiers {
-    null_handling: r::NullHandlingModifier,
-    where_expr: Option<Box<r::Expr>>,
-    having_modifier: Option<Box<r::AggregateHavingModifier>>,
-    /// The HAVING clause after a multi-level aggregate's GROUP BY modifier.
-    having_expr: Option<Box<r::Expr>>,
-    order_by_item_list: Vec<r::OrderByItem>,
-    limit: Option<Box<r::Expr>>,
-}
-
-impl AggregateModifiers {
-    fn attach(self, aggregate: &mut r::AggregateCall, multi_level: bool) {
-        aggregate.null_handling = self.null_handling;
-        aggregate.where_expr = self.where_expr;
-        aggregate.having_modifier = self.having_modifier;
-        aggregate.order_by_item_list = self.order_by_item_list.into_boxed_slice();
-        aggregate.limit = self.limit;
-        if multi_level {
-            aggregate.multi_level = Some(Box::new(r::AggregateGrouping {
-                group_by_list: Vec::new(),
-                hint_list: Vec::new(),
-                aggregate_list: Vec::new(),
-                having_expr: self.having_expr,
-            }));
-        }
-    }
 }
 
 /// The function that `SELECT WITH DIFFERENTIAL_PRIVACY` queries look `function` up as, or its
