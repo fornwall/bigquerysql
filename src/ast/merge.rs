@@ -16,7 +16,6 @@ node! {
 
 labelled_enum! {
     /// Which rows a [`MergeWhenClause`] applies to.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum MergeMatchType {
         /// `WHEN MATCHED`
         Matched => "MATCHED",

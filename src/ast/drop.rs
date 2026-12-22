@@ -16,7 +16,6 @@ node! {
 
 labelled_enum! {
     /// The `RESTRICT` or `CASCADE` suffix of a [`DropStatement`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum DropMode {
         /// Neither suffix.
         Unspecified => None,

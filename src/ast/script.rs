@@ -17,7 +17,6 @@ node! {
 
 labelled_enum! {
     /// The keyword of a [`BreakStatement`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum BreakKeyword {
         /// `BREAK`
         Break => "BREAK",
@@ -29,7 +28,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// The keyword of a [`ContinueStatement`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ContinueKeyword {
         /// `CONTINUE`
         Continue => "CONTINUE",

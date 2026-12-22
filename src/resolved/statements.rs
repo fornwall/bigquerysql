@@ -326,7 +326,6 @@ statements! {
 
 labelled_enum! {
     /// How a DML statement uses one column of its target table.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ObjectAccess {
         None => "NONE",
@@ -384,7 +383,6 @@ impl InsertSource {
 
 labelled_enum! {
     /// The action of a `MERGE` `WHEN` clause.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum MergeActionType {
         Insert => "INSERT",

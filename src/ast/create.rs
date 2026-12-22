@@ -4,7 +4,6 @@ use crate::labelled_enum::labelled_enum;
 
 labelled_enum! {
     /// The scope keyword after `CREATE [OR REPLACE]`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum CreateScope {
         /// No scope keyword.
         Default => None,
@@ -20,7 +19,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// The `SQL SECURITY` of a view or procedure, or the `EXTERNAL SECURITY` of a function.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SqlSecurity {
         /// No security clause.
         Unspecified => None,

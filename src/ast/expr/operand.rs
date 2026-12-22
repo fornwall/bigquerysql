@@ -36,7 +36,6 @@ pub enum QuantifiedOp {
 
 labelled_enum! {
     /// The quantifier of a quantified comparison.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AnySomeAll {
         /// `ANY`
         Any => "ANY",
@@ -76,7 +75,6 @@ node! {
 
 labelled_enum! {
     /// The type keyword of a typed literal such as `DATE '2024-01-01'` or `JSON '{}'`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum TypedLiteralKind {
         /// `DATE`
         Date => "DateOrTimeLiteral(TYPE_DATE)",

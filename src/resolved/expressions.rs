@@ -211,10 +211,10 @@ tree_types! {
     }
 }
 
-/// Links a `FLOAT64` literal to its spelling in the analyzed SQL, so a later
-/// coercion to `NUMERIC` can use the written digits.
+/// Finds the digits of a `FLOAT64` literal in the analyzed SQL, so that a later
+/// coercion to `NUMERIC` loses none of them.
 ///
-/// The default links no spelling. All ids compare equal.
+/// The default finds no digits. All ids compare equal.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FloatLiteralId(u32);
 
@@ -349,7 +349,6 @@ impl CallSignature {
 
 labelled_enum! {
     /// An ordering key's `NULLS FIRST` or `NULLS LAST`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum NullOrderMode {
         /// The key has neither.
@@ -408,7 +407,6 @@ impl OperationCollation {
 
 labelled_enum! {
     /// How a [`SubqueryExpr`] turns its rows into a value.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SubqueryType {
         /// `(SELECT ...)`: the single value of at most one row.
         Scalar => "SCALAR",

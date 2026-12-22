@@ -30,7 +30,6 @@ node! {
 
 labelled_enum! {
     /// Whether an [`UnpivotClause`] keeps rows whose values are all `NULL`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum UnpivotNullFilter {
         /// Neither `INCLUDE NULLS` nor `EXCLUDE NULLS`.
         Unspecified => None,
@@ -64,7 +63,6 @@ node! {
 
 labelled_enum! {
     /// What a [`SampleSize`] counts.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SampleUnit {
         /// `ROWS`
         Rows => "ROWS",

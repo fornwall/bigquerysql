@@ -86,7 +86,7 @@ impl fmt::Display for Violation {
 
 labelled_enum! {
     /// The structural or semantic invariant violated by a resolved node.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    #[derive(PartialOrd, Ord)]
     pub enum ViolationKind {
         /// A column read where no input or enclosing scope provides it.
         ColumnNotVisible => "column not visible",

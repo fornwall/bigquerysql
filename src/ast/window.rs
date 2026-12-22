@@ -15,7 +15,6 @@ node! {
 
 labelled_enum! {
     /// Whether a window frame counts rows or ordering-key values.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum FrameUnit {
         /// `ROWS`
         Rows => "ROWS",
@@ -32,7 +31,6 @@ node! {
 
 labelled_enum! {
     /// The kind of a window frame bound.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum BoundaryType {
         /// `UNBOUNDED PRECEDING`
         UnboundedPreceding => "UNBOUNDED PRECEDING",

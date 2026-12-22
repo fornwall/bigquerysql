@@ -23,7 +23,6 @@ node! {
 
 labelled_enum! {
     /// The kind of index a [`CreateIndexStatement`] creates.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum IndexType {
         /// `INDEX`
         Default => None,

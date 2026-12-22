@@ -24,7 +24,6 @@ node! {
 
 labelled_enum! {
     /// Which endpoint of an edge a node reference names.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum GraphNodeReferenceKind {
         /// `SOURCE`
         Source => "SOURCE",

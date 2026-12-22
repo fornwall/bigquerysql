@@ -193,7 +193,6 @@ pub struct HistoryBounds {
 
 labelled_enum! {
     /// The table argument of a change history function.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum HistoryInput {
         /// A base table written as `TABLE t`.
         TableArgument => "table_argument",
@@ -208,7 +207,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// When a change history function's timestamp arguments are evaluated.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum HistoryBoundsEvaluation {
         /// When the statement runs.
         AtStatementTime => "at_statement_time",

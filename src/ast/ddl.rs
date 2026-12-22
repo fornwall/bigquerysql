@@ -7,7 +7,6 @@ use crate::labelled_enum::labelled_enum;
 
 labelled_enum! {
     /// The kind of object a `DROP` statement, or `ALTER` or `CREATE SNAPSHOT`, names.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
     pub enum SchemaObjectKind {
         Table => "TABLE",

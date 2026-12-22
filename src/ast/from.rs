@@ -101,7 +101,6 @@ node! {
 
 labelled_enum! {
     /// The kind of a [`Join`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum JoinType {
         /// `JOIN` without a type keyword, an inner join.
         Default => None,
@@ -133,7 +132,6 @@ impl JoinType {
 
 labelled_enum! {
     /// A join method keyword before `JOIN`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum JoinHint {
         /// `HASH JOIN`
         Hash => "HASH",

@@ -298,7 +298,6 @@ impl SpineNode for Expr {
 
 labelled_enum! {
     /// The operator of an [`Expr::Unary`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum UnaryOp {
         /// `-`
         Minus => "-",
@@ -321,7 +320,6 @@ labelled_enum! {
     /// The operator of an [`Expr::Binary`] or [`Expr::BitwiseShift`], or the comparison of a
     /// quantified comparison. The parser represents `AND` and `OR` chains as [`Expr::And`] and
     /// [`Expr::Or`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum BinaryOp {
         /// `+`
         Add => "+",

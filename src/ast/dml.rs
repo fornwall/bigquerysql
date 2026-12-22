@@ -18,7 +18,6 @@ node! {
 
 labelled_enum! {
     /// The `INSERT OR ...` conflict mode.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum InsertMode {
         /// Plain `INSERT`.
         Default => None,
@@ -103,7 +102,6 @@ node! {
 
 labelled_enum! {
     /// What an [`OnConflictClause`] does.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ConflictAction {
         /// `DO NOTHING`
         Nothing => "NOTHING",

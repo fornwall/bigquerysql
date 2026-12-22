@@ -40,7 +40,6 @@ node! {
 
 labelled_enum! {
     /// Whether a [`RollupOrCube`] is a `ROLLUP` or a `CUBE`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum RollupOrCubeKind {
         /// `ROLLUP`
         Rollup => "ROLLUP",

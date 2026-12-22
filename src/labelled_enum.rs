@@ -1,3 +1,4 @@
+/// Declares a plain enum and the method that gives the fixed text of each value.
 macro_rules! labelled_enum {
     (
         $(#[$enum_meta:meta])*
@@ -8,6 +9,7 @@ macro_rules! labelled_enum {
         $method_vis:vis fn $method:ident($self:ident) -> $label_ty:ty;
     ) => {
         $(#[$enum_meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         $enum_vis enum $name {
             $($(#[$variant_meta])* $variant,)+
         }

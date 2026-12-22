@@ -168,7 +168,6 @@ pub struct GraphPathCost {
 
 labelled_enum! {
     /// Which of the paths a pattern matches are kept.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum GraphPathSearchPrefix {
         /// `ANY`
         Any => "ANY",

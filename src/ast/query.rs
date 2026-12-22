@@ -151,7 +151,6 @@ node! {
 
 labelled_enum! {
     /// The column propagation of a [`ColumnPropagation`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ColumnPropagationMode {
         /// `FULL`
         Full => "FULL",
@@ -167,7 +166,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// A set operator.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SetOpType {
         /// `UNION`
         Union => "UNION",
@@ -181,7 +179,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// Whether a set operator keeps duplicate rows.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AllOrDistinct {
         /// `ALL`
         All => "ALL",
@@ -210,7 +207,6 @@ node! {
 
 labelled_enum! {
     /// The sort direction of an ordering item.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum OrderingDirection {
         /// No direction keyword, which sorts ascending.
         Unspecified => "ASC",

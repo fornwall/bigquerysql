@@ -7,7 +7,6 @@ use crate::labelled_enum::labelled_enum;
 
 labelled_enum! {
     /// Whether `LOAD DATA` appends to or replaces the target table.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum LoadInsertionMode {
         /// `LOAD DATA INTO`
         Into => "INTO",

@@ -458,7 +458,6 @@ impl Drop for JoinScan {
 
 labelled_enum! {
     /// The kind of a [`JoinScan`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum JoinType {
         Inner => "INNER",
@@ -471,7 +470,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// Marks a scan the analyzer synthesized for a construct with no scan of its own.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum NodeSource {
         /// Reorders or pads a set operation input for `CORRESPONDING`.
         SetOperationCorresponding => "resolver_set_operation_corresponding",
@@ -552,7 +550,7 @@ impl WindowFrameExpr {
 
 labelled_enum! {
     /// An aggregate or window call's `IGNORE NULLS` or `RESPECT NULLS`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[derive(Default)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum NullHandlingModifier {
         /// Neither was written.
@@ -566,7 +564,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// How a set operation matches the columns of its inputs.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum SetOperationColumnMatchMode {
         ByPosition => None,
@@ -580,7 +577,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// The operator and quantifier of a [`SetOperationScan`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum SetOperationType {
         UnionAll => "UNION_ALL",
@@ -595,7 +591,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// The `UNION` quantifier of a [`RecursiveScan`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum RecursiveSetOperationType {
         UnionAll => "UNION_ALL",

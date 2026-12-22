@@ -11,7 +11,6 @@ node! {
 
 labelled_enum! {
     /// The operator of an [`OptionsEntry`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AssignmentOp {
         /// `=`
         Assign => "=",

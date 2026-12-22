@@ -90,7 +90,6 @@ node! {
 
 labelled_enum! {
     /// Whether a generated column always computes its value.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum GeneratedMode {
         /// `GENERATED ALWAYS`, or no `GENERATED` keyword.
         Always => "ALWAYS",
@@ -102,7 +101,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// Whether a generated column's value is stored.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum StoredMode {
         /// Neither `STORED` nor `STORED VOLATILE`.
         NonStored => None,
@@ -169,7 +167,6 @@ node! {
 
 labelled_enum! {
     /// The `MATCH` mode of a foreign key reference.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ForeignKeyMatch {
         /// `MATCH SIMPLE`, also the default.
         Simple => "SIMPLE",
@@ -193,7 +190,6 @@ node! {
 
 labelled_enum! {
     /// A referential action.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ForeignKeyAction {
         /// `NO ACTION`, also the default.
         NoAction => "NO ACTION",

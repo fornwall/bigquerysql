@@ -57,7 +57,6 @@ node! {
 
 labelled_enum! {
     /// Which extreme a [`HavingModifier`] keeps.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum HavingModifierKind {
         /// `HAVING MAX`
         Max => "MAX",

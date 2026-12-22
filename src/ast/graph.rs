@@ -224,7 +224,6 @@ node! {
 
 labelled_enum! {
     /// The repetition a [`GraphPathMode`] allows in a path.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum GraphPathModeKind {
         /// `WALK`
         Walk => "WALK",
@@ -254,7 +253,6 @@ node! {
 
 labelled_enum! {
     /// The direction an edge pattern matches.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum EdgeOrientation {
         /// `-[...]-`, either direction.
         Any => "ANY",
@@ -292,7 +290,6 @@ node! {
 
 labelled_enum! {
     /// A label expression operator.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum GraphLabelOp {
         /// `!`
         Not => "NOT",

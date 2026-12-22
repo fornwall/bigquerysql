@@ -561,7 +561,7 @@ tree_types! {
 
 labelled_enum! {
     /// `CREATE`, `CREATE OR REPLACE` or `CREATE ... IF NOT EXISTS`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[derive(Default)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum CreateMode {
         #[default]
@@ -601,7 +601,7 @@ pub enum ScalarFunctionSignatureType {
 labelled_enum! {
     /// How a routine's body may use an argument: per row (`SCALAR`), aggregated
     /// across rows (`AGGREGATE`), or constant across a group (`NOT_AGGREGATE`).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+    #[derive(Default)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ArgumentKind {
         #[default]
@@ -643,7 +643,6 @@ pub struct ProcedureSignature {
 
 labelled_enum! {
     /// The kind of an index statement.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum IndexType {
         Search => "SEARCH",

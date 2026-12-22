@@ -31,7 +31,6 @@ node! {
 
 labelled_enum! {
     /// The determinism a function declares.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum DeterminismLevel {
         /// No determinism clause.
         Unspecified => None,
@@ -113,7 +112,7 @@ node! {
 
 labelled_enum! {
     /// The mode of a procedure parameter.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+    #[derive(Default)]
     pub enum ProcedureParameterMode {
         /// No mode keyword.
         #[default]
