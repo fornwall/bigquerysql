@@ -5,9 +5,9 @@
 //! expressions, a WITH query's entries before its body, a join's sides before its condition,
 //! and a call's arguments before the call. So an inner query block's violation wins over an
 //! outer one's, and among siblings the one written first wins. Each rule below is a check of
-//! one node, made either before its children (SAFE and collation on a call, and INTERSECT or
-//! EXCEPT ALL on a set operation) or after them (the rest). The exceptions, measured against
-//! BigQuery's dry runs:
+//! one node, made either before its children (SAFE and collation on a call, INTERSECT or EXCEPT
+//! ALL on a set operation, and the clauses of a TABLESAMPLE) or after them (the rest). The
+//! exceptions, measured against BigQuery's dry runs:
 //! - an aggregate or analytic call's WHERE filter is read after the call's own checks;
 //! - a multi-level aggregate's nested aggregation, then its shape, waits for the end of the
 //!   scan that computes it;
@@ -188,6 +188,9 @@ impl<'a> Walk<'a, '_> {
             Node::Scan(r::Scan::SetOperation(scan)) if self.rules.query => {
                 set_operation::all_quantifier(scan)?;
             }
+            Node::Scan(r::Scan::Sample(sample)) if self.rules.query => {
+                tablesample::sample_clause(sample)?;
+            }
             Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,
             _ => {}
         }
@@ -272,10 +275,11 @@ impl<'a> Walk<'a, '_> {
                 }
             }
             Node::Scan(scan) => {
-                if let r::Scan::Sample(sample) = scan {
-                    tablesample::tablesample_shape(sample)?;
-                }
                 if self.rules.query {
+                    if let r::Scan::Sample(sample) = scan {
+                        tablesample::sample_of_a_base_table(sample)?;
+                    }
+                    grouping_sets::aggregation_limits(scan)?;
                     self.rewrites.observe_scan(scan);
                 }
             }

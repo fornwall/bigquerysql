@@ -111,12 +111,23 @@ pub(crate) fn validate(
     context: Context<'_>,
     mut deferred: DeferredErrors,
 ) -> Result<()> {
+    let checking = Checking::of(stmt, context.options.stored_bodies());
+    let contents = Contents::of(stmt);
+    // an option's value can hold a WITH of its own
+    if contents.with || contents.option_or_hint {
+        with_recursive::with_recursive_nesting_then_set_operation(stmt, checking, context.root)?;
+    }
+    if contents.sample {
+        tablesample::reservoir_method(stmt)?;
+    }
     deferred.report(ErrorPriority::PrivacyPolicyOption)?;
+    if contents.grouping_sets {
+        grouping_sets::expansion_limits(stmt)?;
+    }
     deferred.report(ErrorPriority::DifferentialPrivacyOptionValue)?;
     routine_options::temporary_function_option(stmt)?;
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unsupported_language(stmt)?;
-    let checking = Checking::of(stmt, context.options.stored_bodies());
     if context.uses.stored_body && !checking.defers_body() {
         stored_body::read_stored_bodies(stmt, context.catalog)?;
     }
@@ -126,11 +137,6 @@ pub(crate) fn validate(
     connection_and_schema::unsupported_modifier(stmt)?;
     option_values::connection_and_schema_option_values(stmt)?;
     connection_and_schema::undrop_snapshot(stmt)?;
-    let contents = Contents::of(stmt);
-    // an option's value can hold a WITH of its own
-    if contents.with || contents.option_or_hint {
-        with_recursive::with_recursive_nesting_then_set_operation(stmt, checking, context.root)?;
-    }
     if context.uses.measure_aggregate {
         measure_rewriter::unsupported_measure_use(stmt)?;
     }
@@ -139,9 +145,6 @@ pub(crate) fn validate(
     deferred.report(ErrorPriority::DmlFeature)?;
     dml_subquery::merge_clause_subqueries(stmt)?;
     dml::column_writes(stmt)?;
-    if contents.sample {
-        tablesample::tablesample_method(stmt, checking)?;
-    }
     deferred.report(ErrorPriority::GraphPathModeSimple)?;
     view_kind::unsupported_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
@@ -221,9 +224,6 @@ fn rules_from_table_option_values(
         aggregation_threshold::privacy_restrictions(stmt, checking, deferred)?;
     } else {
         deferred.report(ErrorPriority::DifferentialPrivacyFunction)?;
-    }
-    if contents.grouping_sets && checking != Checking::ForeignKeyWithoutPrimaryKey {
-        grouping_sets::grouping_set_size_limits(stmt)?;
     }
     option_values::unsupported_view_options(stmt)?;
     let later = query_rules::first_query_violation(stmt, checking, context)?;

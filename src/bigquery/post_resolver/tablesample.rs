@@ -3,29 +3,25 @@ use crate::ascii::AsciiCase as _;
 use crate::resolved::visit::Node;
 use std::{collections::HashMap, sync::Arc};
 
-pub(super) fn tablesample_method(stmt: &r::Statement, checking: Checking) -> Result<()> {
-    let only_reservoir_is_rejected = checking == Checking::ViewBodyOnRead;
-    for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
-        let Some(r::Scan::Sample(sample)) = node.as_scan() else {
-            continue;
-        };
-        let rejected = if only_reservoir_is_rejected {
-            sample.method == "reservoir"
-        } else {
-            sample.method != "system"
-        };
-        if rejected {
-            return reject(format!(
-                "Unsupported sampling method {} for TABLESAMPLE.",
-                sample.method.to_upper()
-            ));
-        }
-    }
-    Ok(())
+/// BigQuery checks for this method before the rules on the query.
+pub(super) fn reservoir_method(stmt: &r::Statement) -> Result<()> {
+    nodes_except_options(Node::Statement(stmt)).try_for_each(|node| match node.as_scan() {
+        Some(r::Scan::Sample(sample)) if sample.method == "reservoir" => unsupported_method(sample),
+        _ => Ok(()),
+    })
 }
 
-/// Checks a sample once its input is checked, as BigQuery does.
-pub(super) fn tablesample_shape(sample: &r::SampleScan) -> Result<()> {
+fn unsupported_method(sample: &r::SampleScan) -> Result<()> {
+    reject(format!(
+        "Unsupported sampling method {} for TABLESAMPLE.",
+        sample.method.to_upper()
+    ))
+}
+
+pub(super) fn sample_clause(sample: &r::SampleScan) -> Result<()> {
+    if sample.method != "system" {
+        return unsupported_method(sample);
+    }
     if sample.unit != ast::SampleUnit::Percent {
         return reject("Units for SYSTEM sampling must be PERCENT.");
     }
@@ -35,6 +31,10 @@ pub(super) fn tablesample_shape(sample: &r::SampleScan) -> Result<()> {
     if sample.weight_column.is_some() {
         return reject("WITH WEIGHT is unsupported with TABLESAMPLE.");
     }
+    Ok(())
+}
+
+pub(super) fn sample_of_a_base_table(sample: &r::SampleScan) -> Result<()> {
     if sampled_table(sample).is_none() {
         return reject("TABLESAMPLE SYSTEM can only be applied directly to base tables.");
     }

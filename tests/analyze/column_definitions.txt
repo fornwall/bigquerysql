@@ -148,7 +148,7 @@ CREATE TABLE sq_scratch.rev_h10 (`bad!name` STRING, b STRING COLLATE 'binary')
 CREATE TABLE sq_scratch.zz_rev_i1 (a STRING(MAX), b STRING) AS SELECT 'x' AS a, COLLATE('y','binary') AS b
   Field 'a' has unsupported type parameter MAX
 
-# A default collate is reported after table options and sampling
+# A default collate is reported after table options and before sampling
 CREATE TABLE sq_scratch.rev_g22 (a STRING) DEFAULT COLLATE 'binary' OPTIONS(use_longest_match = true)
   Unsupported option 'use_longest_match' in table OPTIONS
   BigQuery: Collation 'binary' is unsupported.
@@ -156,8 +156,7 @@ CREATE TABLE sq_scratch.rev_g23 (a STRING) DEFAULT COLLATE 'binary' OPTIONS(requ
   require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
   BigQuery: Collation 'binary' is unsupported.
 CREATE TABLE sq_scratch.rev_h7 (a INT64) DEFAULT COLLATE 'binary' AS SELECT 1 AS a FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
-  Unsupported sampling method BERNOULLI for TABLESAMPLE.
-  BigQuery: Collation 'binary' is unsupported.
+  Collation 'binary' is unsupported.
 CREATE TABLE sq_scratch.rev_h9 (a STRING(MAX), b STRING) DEFAULT COLLATE 'binary' OPTIONS(use_longest_match = true)
   Unsupported option 'use_longest_match' in table OPTIONS
   BigQuery: Collation 'binary' is unsupported.

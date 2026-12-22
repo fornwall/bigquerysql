@@ -80,14 +80,10 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
-# BigQuery refuses "Unsupported sampling method RESERVOIR for TABLESAMPLE." ahead of the value-table rule and every other method behind
-# it; this analyzer checks the value table first.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(name AS a) FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
-  CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported
-  BigQuery: Unsupported sampling method RESERVOIR for TABLESAMPLE.
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE TABLE sq_scratch.zz_x22_t AS SELECT AS VALUE name FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
-  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
-  BigQuery: Unsupported sampling method RESERVOIR for TABLESAMPLE.
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
 
 # A temporary view is refused after its sampling method and before its sampling shape
 CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
@@ -226,3 +222,39 @@ UPDATE sq_scratch.gt_person a SET name = 'x' FROM (SELECT id FROM sq_scratch.gt_
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 MERGE sq_scratch.gt_person a USING (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) b ON a.id = b.id WHEN MATCHED THEN DELETE
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+
+# RESERVOIR is rejected before any other rule, other methods as the query is read
+SELECT id FROM sq_scratch.gt_person TABLESAMPLE POISSON (1 PERCENT) UNION ALL SELECT id FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+@{a=1} CREATE VIEW sq_scratch.zz AS SELECT id FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE MATERIALIZED VIEW sq_scratch.zz (a) AS SELECT id AS a FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE FUNCTION sq_scratch.zzf() AS ((SELECT MAX(n) FROM (SELECT id AS n FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (1 PERCENT))))
+CREATE TABLE FUNCTION sq_scratch.zzf() AS (SELECT id AS n FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (1 PERCENT))
+CREATE TABLE sq_scratch.zz (n INT64 HIDDEN) AS SELECT id AS n FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (1 PERCENT)
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.zz (n INT64, PRIMARY KEY (n) ENFORCED) AS SELECT id AS n FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (1 PERCENT)
+  Enforcement of primary keys is not supported
+CREATE TABLE sq_scratch.zz AS SELECT n AS `a!` FROM (SELECT id AS n FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (1 PERCENT))
+  Illegal field name: a!
+SELECT ARRAY_LENGTH(ARRAY_AGG(id ORDER BY id DESC NULLS FIRST)) FROM sq_scratch.gt_person UNION ALL SELECT id AS n FROM sq_scratch.gt_person TABLESAMPLE POISSON (1 PERCENT)
+  NULLS FIRST not supported with descending sort order in aggregate functions.
+SELECT id AS n FROM sq_scratch.gt_person TABLESAMPLE POISSON (1 PERCENT) UNION ALL SELECT ARRAY_LENGTH(ARRAY_AGG(id ORDER BY id DESC NULLS FIRST)) FROM sq_scratch.gt_person
+  Unsupported sampling method POISSON for TABLESAMPLE.
+
+# The clauses of a TABLESAMPLE are checked before its input, the table it samples after
+SELECT * FROM (SELECT * FROM sq_scratch.gt_person TABLESAMPLE POISSON (1 PERCENT)) TABLESAMPLE BERNOULLI (1 PERCENT)
+  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+SELECT * FROM (SELECT SAFE.SUM(id) AS n FROM sq_scratch.gt_person) TABLESAMPLE POISSON (1 PERCENT)
+  Unsupported sampling method POISSON for TABLESAMPLE.
+SELECT * FROM (SELECT SAFE.SUM(id) AS n FROM sq_scratch.gt_person) TABLESAMPLE SYSTEM (1 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+SELECT * FROM (SELECT SAFE.SUM(id) AS n FROM sq_scratch.gt_person) TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)
+  REPEATABLE clause is unsupported.
+SELECT * FROM (SELECT SAFE.SUM(id) AS n FROM sq_scratch.gt_person) TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
+  WITH WEIGHT is unsupported with TABLESAMPLE.
+SELECT * FROM (SELECT SAFE.SUM(id) AS n FROM sq_scratch.gt_person) TABLESAMPLE SYSTEM (1 PERCENT)
+  SAFE is unsupported with aggregate function sum
+SELECT * FROM (SELECT * FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)) TABLESAMPLE SYSTEM (1 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
