@@ -1,4 +1,5 @@
 use super::{create_mode_of, identifier_vector};
+use crate::analyzer::alter::{action_name, unsupported_action_error};
 use crate::analyzer::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use crate::analyzer::scope::Scope;
 use crate::analyzer::{Analyzer, ColumnIdSet};
@@ -247,8 +248,9 @@ impl Analyzer<'_> {
             return Err(kind.missing_on_clause(DdlVerb::Alter));
         };
         let actions = &stmt.actions;
-        for action in actions {
-            reject_unsupported_alter_index_action(kind, action)?;
+        let mut refusals = actions.iter();
+        if let Some(error) = refusals.find_map(|action| unsupported_action(kind, action)) {
+            return Err(error);
         }
 
         let mut option_lists = Vec::new();
@@ -280,7 +282,7 @@ impl Analyzer<'_> {
                     return Err(Error::unsupported(format!(
                         "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an \
                          ALTER, so its response to this action is not known)",
-                        crate::analyzer::alter::action_name(other),
+                        action_name(other),
                         kind.sql()
                     )));
                 }
@@ -347,18 +349,21 @@ fn unsupported_in_create(problem: &str, kind: r::IndexType, span: Span) -> Error
     invalid!(span, "{message}")
 }
 
-fn reject_unsupported_alter_index_action(
-    kind: r::IndexType,
-    action: &ast::AlterAction,
-) -> Result<()> {
-    match action {
+/// The error for an action that BigQuery does not support for an index of type `kind`.
+fn unsupported_action(kind: r::IndexType, action: &ast::AlterAction) -> Option<Error> {
+    let is_vector = kind == r::IndexType::Vector;
+    let is_supported = match action {
         ast::AlterAction::RenameTo { .. }
-        | ast::AlterAction::SetCollate { .. }
-        | ast::AlterAction::SetAs { .. } => Err(invalid!(
-            action.span(),
-            "{}",
-            kind.unsupported_alter_action(&crate::analyzer::alter::action_name(action))
-        )),
-        _ => Ok(()),
-    }
+        | ast::AlterAction::RenameColumn { .. }
+        | ast::AlterAction::SetCollate { .. } => false,
+        ast::AlterAction::AddColumn(_) | ast::AlterAction::DropColumn { .. } => !is_vector,
+        ast::AlterAction::AlterColumn(column) => {
+            !is_vector && matches!(column.kind, ast::AlterColumnKind::SetOptions(_))
+        }
+        ast::AlterAction::AddStoredColumn { .. } | ast::AlterAction::DropStoredColumn { .. } => {
+            is_vector
+        }
+        _ => true,
+    };
+    unsupported_action_error(action, kind.sql(), is_supported)
 }

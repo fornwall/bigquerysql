@@ -52,6 +52,16 @@ node! {
             +is_if_exists: bool,
             name: Identifier,
         } as "DropColumnAction",
+        /// `ADD STORED COLUMN [IF NOT EXISTS] name` of a vector index.
+        AddStoredColumn {
+            +is_if_not_exists: bool,
+            name: Identifier,
+        } as "AddStoredColumnAction",
+        /// `DROP STORED COLUMN [IF EXISTS] name` of a vector index.
+        DropStoredColumn {
+            +is_if_exists: bool,
+            name: Identifier,
+        } as "DropStoredColumnAction",
         /// `RENAME COLUMN [IF EXISTS] name TO new_name`.
         RenameColumn {
             +is_if_exists: bool,

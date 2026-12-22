@@ -53,3 +53,22 @@ ALTER SEQUENCE s ON t SET OPTIONS(a=1)
 # Alter table has no on clause to reject
 ALTER TABLE t ON u SET OPTIONS(a=1)
   Syntax error: Unexpected keyword ON at [1:15]
+
+# A vector index stores columns
+ALTER VECTOR INDEX i ON t ADD STORED COLUMN IF NOT EXISTS a, DROP STORED COLUMN IF EXISTS b
+  tree: AlterIndexStatement [0-91] [ALTER VECTOR...IF EXISTS b]
+    PathExpression [19-20] [i]
+      Identifier(i) [19-20] [i]
+    PathExpression [24-25] [t]
+      Identifier(t) [24-25] [t]
+    AlterActionList [26-91] [ADD STORED...IF EXISTS b]
+      AddStoredColumnAction(is_if_not_exists) [26-59] [ADD STORED...NOT EXISTS a]
+        Identifier(a) [58-59] [a]
+      DropStoredColumnAction(is_if_exists) [61-91] [DROP STORED COLUMN IF EXISTS b]
+        Identifier(b) [90-91] [b]
+ALTER VECTOR INDEX i ON t ADD STORED a
+  Syntax error: Expected keyword COLUMN but got identifier "a" at [1:38]
+ALTER VECTOR INDEX i ON t DROP STORED
+  Syntax error: Expected keyword COLUMN but got end of statement at [1:38]
+ALTER VECTOR INDEX i ON t ADD STORED COLUMN a.b
+  Syntax error: Expected end of input but got "." at [1:46]

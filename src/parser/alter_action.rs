@@ -64,6 +64,13 @@ impl Parser<'_> {
         if self.eat(kw::COLUMN) {
             return self.parse_add_column_action(start);
         }
+        if self.eat_all(&[kw::STORED, kw::COLUMN])? {
+            return Ok(AlterAction::AddStoredColumn {
+                is_if_not_exists: self.parse_if_not_exists()?,
+                name: self.parse_identifier()?,
+                span: start.to(self.prev_span()),
+            });
+        }
         let is_named = self.eat(kw::CONSTRAINT);
         if is_named || self.at([kw::PRIMARY, kw::CHECK, kw::FOREIGN]) {
             let is_if_not_exists = is_named && self.parse_if_not_exists()?;
@@ -111,6 +118,13 @@ impl Parser<'_> {
         let start = self.bump();
         if self.eat(kw::COLUMN) {
             return Ok(AlterAction::DropColumn {
+                is_if_exists: self.parse_if_exists()?,
+                name: self.parse_identifier()?,
+                span: start.to(self.prev_span()),
+            });
+        }
+        if self.eat_all(&[kw::STORED, kw::COLUMN])? {
+            return Ok(AlterAction::DropStoredColumn {
                 is_if_exists: self.parse_if_exists()?,
                 name: self.parse_identifier()?,
                 span: start.to(self.prev_span()),

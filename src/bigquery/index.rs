@@ -70,13 +70,6 @@ impl IndexType {
         Some(invalid!(span, "{message}"))
     }
 
-    pub(crate) fn unsupported_alter_action(self, action: &str) -> String {
-        match action {
-            "SET AS" => format!("ALTER {} SET AS is not supported", self.sql()),
-            _ => format!("{action} not supported in ALTER {}", self.sql()),
-        }
-    }
-
     pub(crate) fn missing_on_clause(self, verb: DdlVerb) -> Error {
         invalid!(
             "{} {} statement must have the ON <table> clause.",

@@ -90,6 +90,28 @@ ALTER SEARCH INDEX i ON KeyValue SET DEFAULT COLLATE 'und:ci'
   SET DEFAULT COLLATE not supported in ALTER SEARCH INDEX at [1:34]
 ALTER SEARCH INDEX i ON KeyValue SET AS JSON '{}'
   ALTER SEARCH INDEX SET AS is not supported at [1:34]
+ALTER VECTOR INDEX i ON KeyValue ALTER CONSTRAINT c SET OPTIONS (description = 'x')
+  ALTER VECTOR INDEX ALTER CONSTRAINT SET OPTIONS is not supported at [1:34]
+ALTER SEARCH INDEX i ON KeyValue RENAME COLUMN Key TO x
+  ALTER COLUMN RENAME COLUMN not supported in ALTER SEARCH INDEX at [1:34]
+ALTER VECTOR INDEX i ON no_such_table REBUILD, ADD COLUMN Key
+  ADD COLUMN OPTIONS not supported in ALTER VECTOR INDEX at [1:48]
+ALTER VECTOR INDEX i ON KeyValue DROP COLUMN Key
+  DROP COLUMN not supported in ALTER VECTOR INDEX at [1:34]
+ALTER VECTOR INDEX i ON KeyValue ALTER COLUMN Key SET OPTIONS (description = 'x')
+  ALTER COLUMN SET OPTIONS not supported in ALTER VECTOR INDEX at [1:34]
+ALTER SEARCH INDEX i ON KeyValue ALTER COLUMN Key DROP DEFAULT
+  ALTER COLUMN DROP DEFAULT not supported in ALTER SEARCH INDEX at [1:34]
+ALTER SEARCH INDEX i ON KeyValue ADD STORED COLUMN Key
+  ADD STORED COLUMN not supported in ALTER SEARCH INDEX at [1:34]
+ALTER TABLE KeyValue ADD COLUMN x INT64, DROP STORED COLUMN Key
+  DROP STORED COLUMN not supported in ALTER TABLE at [1:42]
+
+# BigQuery asks for a reservation before it looks at a stored column
+ALTER VECTOR INDEX i ON no_such_table ADD STORED COLUMN Key
+  Table not found: no_such_table at [1:25]
+ALTER VECTOR INDEX i ON KeyValue ADD STORED COLUMN Key
+  unsupported: ADD STORED COLUMN on ALTER VECTOR INDEX (BigQuery requires a BACKGROUND reservation for such an ALTER, so its response to this action is not known)
 
 # An ai or plain index is rejected before its table is read
 CREATE AI INDEX i ON no_such_table(a)

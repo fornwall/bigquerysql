@@ -57,19 +57,10 @@ fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
 /// The error for an action that BigQuery does not support for the altered kind of object.
 fn unsupported_action(object: ast::AlterObject, action: &ast::AlterAction) -> Option<Error> {
     use ast::AlterObject as O;
-    let name = match action {
-        ast::AlterAction::RenameColumn { .. } => "ALTER COLUMN RENAME COLUMN".into(),
-        _ => action_name(action),
-    };
     let is_supported = match action {
-        ast::AlterAction::SetAs { .. } | ast::AlterAction::AlterConstraint { .. } => {
-            return Some(invalid!(
-                action.span(),
-                "ALTER {} {name} is not supported",
-                object.sql()
-            ));
-        }
-        ast::AlterAction::Rebuild { .. } => false,
+        ast::AlterAction::Rebuild { .. }
+        | ast::AlterAction::AddStoredColumn { .. }
+        | ast::AlterAction::DropStoredColumn { .. } => false,
         ast::AlterAction::AddColumn(_)
         | ast::AlterAction::DropColumn { .. }
         | ast::AlterAction::RenameColumn { .. }
@@ -83,13 +74,28 @@ fn unsupported_action(object: ast::AlterObject, action: &ast::AlterAction) -> Op
         },
         _ => true,
     };
-    (!is_supported).then(|| {
-        invalid!(
-            action.span(),
-            "{name} not supported in ALTER {}",
-            object.sql()
-        )
-    })
+    unsupported_action_error(action, object.sql(), is_supported)
+}
+
+/// The error for an action of `ALTER {object}`, unless it `is_supported`.
+pub(super) fn unsupported_action_error(
+    action: &ast::AlterAction,
+    object: &str,
+    is_supported: bool,
+) -> Option<Error> {
+    let name = match action {
+        ast::AlterAction::RenameColumn { .. } => "ALTER COLUMN RENAME COLUMN".into(),
+        ast::AlterAction::AddColumn(_) if object == "VECTOR INDEX" => "ADD COLUMN OPTIONS".into(),
+        _ => action_name(action),
+    };
+    let message = match action {
+        ast::AlterAction::SetAs { .. } | ast::AlterAction::AlterConstraint { .. } => {
+            format!("ALTER {object} {name} is not supported")
+        }
+        _ if is_supported => return None,
+        _ => format!("{name} not supported in ALTER {object}"),
+    };
+    Some(invalid!(action.span(), "{message}"))
 }
 
 impl Analyzer<'_> {
@@ -273,6 +279,8 @@ impl Analyzer<'_> {
                 alter.object.sql(),
             ))),
             ast::AlterAction::Rebuild { .. }
+            | ast::AlterAction::AddStoredColumn { .. }
+            | ast::AlterAction::DropStoredColumn { .. }
             | ast::AlterAction::SetAs { .. }
             | ast::AlterAction::AlterConstraint { .. } => {
                 unreachable!("`unsupported_action` has an error for it")
@@ -437,6 +445,8 @@ pub(super) fn action_name(action: &ast::AlterAction) -> Cow<'static, str> {
         ast::AlterAction::SetCondition { .. } => "SET CONDITION",
         ast::AlterAction::AddColumn(_) => "ADD COLUMN",
         ast::AlterAction::DropColumn { .. } => "DROP COLUMN",
+        ast::AlterAction::AddStoredColumn { .. } => "ADD STORED COLUMN",
+        ast::AlterAction::DropStoredColumn { .. } => "DROP STORED COLUMN",
         ast::AlterAction::RenameColumn { .. } => "RENAME COLUMN",
         ast::AlterAction::AlterColumn(a) => column_action_name(&a.kind),
         ast::AlterAction::AddConstraint { .. } => "ADD CONSTRAINT",
