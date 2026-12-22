@@ -922,17 +922,12 @@ impl UpdateItemAndPath {
     }
 }
 
-/// The expression whose field `path` names, if it names a field.
-fn field_base(path: &r::Expr) -> Option<&r::Expr> {
-    match path {
-        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => Some(expr),
-        _ => None,
-    }
-}
-
 /// `path`, then the paths left by removing its last fields one at a time.
 fn field_prefixes(path: &r::Expr) -> impl Iterator<Item = &r::Expr> {
-    std::iter::successors(Some(path), |path| field_base(path))
+    std::iter::successors(Some(path), |path| match path {
+        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => Some(expr),
+        _ => None,
+    })
 }
 
 fn updated_column(target: &r::Expr) -> Option<&r::ResolvedColumn> {
@@ -942,71 +937,16 @@ fn updated_column(target: &r::Expr) -> Option<&r::ResolvedColumn> {
     }
 }
 
-fn is_same_field_path(left: &r::Expr, right: &r::Expr) -> bool {
-    if left.ty().kind() != right.ty().kind() {
-        return false;
-    }
-    match (left, right) {
-        (r::Expr::ColumnRef { column: left, .. }, r::Expr::ColumnRef { column: right, .. }) => {
-            left.id == right.id
-        }
-        (
-            r::Expr::GetStructField {
-                expr: left,
-                field_idx: left_idx,
-                ..
-            },
-            r::Expr::GetStructField {
-                expr: right,
-                field_idx: right_idx,
-                ..
-            },
-        ) => left_idx == right_idx && is_same_field_path(left, right),
-        (
-            r::Expr::GetJsonField {
-                expr: left,
-                field_name: left_name,
-                ty: left_ty,
-            },
-            r::Expr::GetJsonField {
-                expr: right,
-                field_name: right_name,
-                ty: right_ty,
-            },
-        ) => left_name == right_name && left_ty == right_ty && is_same_field_path(left, right),
-        _ => false,
-    }
-}
-
-fn are_field_paths_overlapping(left: &r::Expr, right: &r::Expr) -> bool {
-    let left_depth = field_prefixes(left).count();
-    let right_depth = field_prefixes(right).count();
-    let common = left_depth.min(right_depth);
-    let (left, right) = (
-        field_prefixes(left).nth(left_depth - common),
-        field_prefixes(right).nth(right_depth - common),
-    );
-    left.zip(right)
-        .is_some_and(|(left, right)| is_same_field_path(left, right))
-}
-
 fn generalized_path_string(path: &ast::Expr) -> String {
     match path {
-        ast::Expr::Path(p) => p.to_sql(),
+        ast::Expr::Path(path) => path.to_sql(),
         ast::Expr::DotIdentifier { expr, name, .. } => format!(
             "{}.{}",
             generalized_path_string(expr),
             to_identifier_literal(&name.name)
         ),
-        ast::Expr::DotGeneralizedField { expr, path, .. } => {
-            format!("{}.({})", generalized_path_string(expr), path.to_sql())
-        }
-        ast::Expr::ArrayElement { array, .. } => {
-            format!("{}[]", generalized_path_string(array))
-        }
         other => unreachable!(
-            "`resolve_update_target` accepted a target outside the four generalized path \
-             variants: {:?}",
+            "`resolve_update_target` rejects a target other than a path: {:?}",
             other.span()
         ),
     }

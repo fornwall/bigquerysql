@@ -1,6 +1,6 @@
 use super::{
-    Analyzer, Error, ErrorPriority, NamedColumn, Result, Scope, Type, UpdateItemAndPath,
-    are_field_paths_overlapping, ast, is_same_field_path, r, reject_on_conflict,
+    Analyzer, Error, ErrorPriority, NamedColumn, Result, Scope, Type, UpdateItemAndPath, ast,
+    field_prefixes, r, reject_on_conflict,
 };
 use crate::analyzer::shared_names;
 
@@ -202,7 +202,7 @@ pub(super) fn verify_update_item_overlap(
     earlier: &[UpdateItemAndPath],
 ) -> Result<()> {
     for prior in earlier {
-        if is_same_field_path(target, &prior.target) {
+        if *target == prior.target {
             let message = match (nested, &prior.value) {
                 (None, UpdateValue::Set(_)) => {
                     format!("Update item {path} assigned more than once")
@@ -233,7 +233,9 @@ pub(super) fn verify_update_item_overlap(
             };
             return Err(Error::duplicate_name(Some(target_ast.span()), message));
         }
-        if are_field_paths_overlapping(target, &prior.target) {
+        if field_prefixes(target).any(|prefix| *prefix == prior.target)
+            || field_prefixes(&prior.target).any(|prefix| prefix == target)
+        {
             return Err(Error::duplicate_name(
                 Some(target_ast.span()),
                 format!("Update item {path} overlaps with {}", prior.path),
