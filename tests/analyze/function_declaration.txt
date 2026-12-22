@@ -137,11 +137,110 @@ CREATE FUNCTION sq_scratch.zz_mc(x MAP<STRING, INT64> COLLATE 'und:ci') AS (1)
 CREATE FUNCTION sq_scratch.zz_mp(x MAP<STRING(10), INT64>) AS (1)
   Parameterized types are not supported in function arguments at [1:46]
 
-# A table signature naming a column twice is unsupported
-CREATE TABLE FUNCTION tf(t TABLE<a INT64, a INT64>) AS SELECT 1 AS c
-  unsupported: a table function signature that names one column twice
-CREATE TABLE FUNCTION tf() RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS a, 2 AS b
-  unsupported: a table function signature that names one column twice
+# A table that a table function declares names each of its columns once
+# An argument's names repeat only in the same case; the function's own columns in any case.
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) AS SELECT 1 AS a
+  TABLE column name cannot be empty
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) AS SELECT * FROM x
+  TABLE column name cannot be empty
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<STRUCT<a INT64>>) AS SELECT x.a FROM x
+  TABLE column name cannot be empty
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, a INT64>) AS SELECT 1 AS a
+  TABLE has multiple columns named "a"
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, A INT64>) AS SELECT 1 AS b
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, b INT64, b INT64, a INT64>) AS SELECT 1 AS a
+  TABLE has multiple columns named "b"
+CREATE TABLE FUNCTION sq_scratch.zz_f(y TABLE<INT64>, x TABLE<a INT64, a INT64>) AS SELECT 1 AS b
+  TABLE column name cannot be empty
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, a INT64>) RETURNS TABLE<INT64> AS SELECT 1 AS b
+  TABLE has multiple columns named "a"
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<INT64> AS SELECT AS VALUE 1
+  TABLE column name cannot be empty
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS a
+  Table valued function has a duplicate column: a
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, A INT64> AS SELECT 1 AS a
+  Table valued function has a duplicate column: A
+CREATE TABLE FUNCTION sq_scratch.zz_f(y ANY TYPE) RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS a
+  TABLE has multiple columns named "a"
+
+# A declared table's column names are checked after the body and the options of the function
+# but before what BigQuery checks once the function is called.
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) AS SELECT nope AS a
+  Unrecognized name: nope at [1:65]
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) AS SELECT 1 AS a, 2 AS a
+  Table valued function has a duplicate column: a
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, a INT64>) AS SELECT x.a AS b FROM x
+  Name a is ambiguous inside x at [1:78]
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS b
+  Required column name a not returned from SQL body of CREATE TABLE FUNCTION statement at [1:1]
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<INT64> LANGUAGE js AS 'x'
+  Language "js" is unsupported
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) OPTIONS(description='a', description='b') AS SELECT 1 AS a
+  'description' is specified more than once in table valued function OPTIONS
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, a INT64> OPTIONS(description='a', description='b') AS SELECT 1 AS a
+  Table valued function has a duplicate column: a
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) AS SELECT SAFE.SUM(y) AS a FROM (SELECT 1 AS y)
+  TABLE column name cannot be empty
+CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) AS SELECT 1 AS a INTERSECT ALL SELECT 2 AS a
+  TABLE column name cannot be empty
+
+# A table function without a body has no language
+CREATE TABLE FUNCTION sq_scratch.zz_f()
+  Language "UNDECLARED" is unsupported
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64>
+  Language "UNDECLARED" is unsupported
+CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, a INT64>
+  Language "UNDECLARED" is unsupported
+
+# ANY STRING is no parameter type
+# Its error comes where the parameter's type would resolve.
+CREATE FUNCTION sq_scratch.zz_f(x ANY STRING) AS (x)
+  Templated arguments with ANY STRING are not supported at [1:35]
+CREATE AGGREGATE FUNCTION sq_scratch.zz_f(x ANY STRING) AS (COUNT(x))
+  Templated arguments with ANY STRING are not supported at [1:45]
+CREATE TABLE FUNCTION sq_scratch.zz_f(x ANY STRING) AS SELECT nope AS a
+  Templated arguments with ANY STRING are not supported at [1:41]
+CREATE FUNCTION sq_scratch.zz_f(x ANY STRING) RETURNS nope AS (1)
+  Templated arguments with ANY STRING are not supported at [1:35]
+CREATE FUNCTION sq_scratch.zz_f(x ANY STRING AS t) AS (x)
+  Templated arguments with type aliases are not supported yet at [1:46]
+CREATE FUNCTION sq_scratch.zz_f(x ANY STRING NOT AGGREGATE) AS (1)
+  Parameters can only be marked NOT AGGREGATE in functions created with CREATE AGGREGATE FUNCTION at [1:33]
+CREATE FUNCTION sq_scratch.zz_f(x INT64, x ANY STRING) AS (1)
+  Duplicate argument name x at [1:42]
+CREATE FUNCTION sq_scratch.zz_f(x ANY STRING, x INT64) AS (1)
+  Templated arguments with ANY STRING are not supported at [1:35]
+CREATE FUNCTION sq_scratch.zz_f(y nope, x ANY STRING) AS (1)
+  Type not found: nope at [1:35]
+CREATE FUNCTION sq_scratch.zz_f(x ANY STRING, y nope) AS (1)
+  Templated arguments with ANY STRING are not supported at [1:35]
+CREATE FUNCTION sq_scratch.zz_f(x ANY PROTO, y ANY STRING) AS (1)
+  Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet at [1:35]
+CREATE FUNCTION sq_scratch.zz_f(x ANY STRING, y ANY PROTO) AS (1)
+  Templated arguments with ANY STRING are not supported at [1:35]
+
+# A procedure takes no ANY STRING or table parameter
+# Checked between the types of the options and their values.
+CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) BEGIN SELECT 1; END
+  ANY TYPE parameter can only be used with procedure having OPTIONS(strict_mode=false): x at [1:34]
+CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  ANY STRING argument type is not supported for SQL functions at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING, y ANY TABLE) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  ANY STRING argument type is not supported for SQL functions at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(y ANY TABLE, x ANY STRING) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  Argument 'y' has an unsupported type at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(`y y` ANY TABLE) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  Argument 'y y' has an unsupported type at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(x TABLE<a INT64>, y ANY STRING) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  Argument 'x' has an unsupported type at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(x TABLE<a INT64>) OPTIONS(strict_mode=false, nope=1) BEGIN SELECT 1; END
+  Unknown option: nope at [1:79]
+CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) OPTIONS(strict_mode=false, description=1) BEGIN SELECT 1; END
+  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:87]
+CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) OPTIONS(strict_mode=false, strict_mode=false) BEGIN SELECT 1; END
+  ANY STRING argument type is not supported for SQL functions at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(y ANY TABLE) LANGUAGE python AS 'x'
+  Argument 'y' has an unsupported type at [1:1]
 
 # A language procedure needs a spark language and an engine option
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE python AS 'x'

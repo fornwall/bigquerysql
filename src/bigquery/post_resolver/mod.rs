@@ -187,6 +187,7 @@ fn rules_from_table_option_values(
         option_values::other_option_values(stmt, values)?;
         external_table::required_options(stmt, values)?;
     }
+    table_function::declared_table_columns(stmt)?;
     schema_options::schema_expirations_are_positive(stmt, values)?;
     alter::action_after_set_options(stmt)?;
     routine_language::scalar_function_language(stmt)?;

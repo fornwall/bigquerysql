@@ -226,7 +226,7 @@ impl Validator<'_> {
     }
 
     pub(super) fn check_create_function(&mut self, c: &CreateFunctionStmt) -> IdSet {
-        use ScalarFunctionSignatureType::{AnyType, Concrete};
+        use SignatureType::{AnyType, Concrete};
         let body = c.function_expression.as_ref();
         let mut arguments = c.signature.arguments.iter();
         let is_templated = arguments.any(|argument| matches!(argument.ty, AnyType));
@@ -270,16 +270,10 @@ impl Validator<'_> {
         check_len! { self, NODE, "argument_name_list": c.argument_name_list,
         "signature arguments": c.signature.arguments }
         for (name, argument) in c.argument_name_list.iter().zip(&c.signature.arguments) {
-            use ProcedureArgumentKind::{AnyTable, Relation};
-            use ProcedureParameterMode::{InOut, Out};
             report! { self, NODE,
                 MissingSql if *name != argument.name =>
                     "argument_name_list names {name:?} where the signature names {:?}",
                     argument.name;
-                ContradictoryStatementModifiers if matches!(argument.kind, AnyTable | Relation(_))
-                    && matches!(argument.mode, Out | InOut) =>
-                    "table argument {name:?} carries mode {:?}, which only a scalar argument can have",
-                    argument.mode.label();
             }
         }
         let (has_body, has_language) = (!c.procedure_body.is_empty(), !c.language.is_empty());

@@ -65,7 +65,7 @@ pub struct TableValuedFunctionArgument {
 }
 
 impl TableValuedFunctionArgument {
-    const fn of(kind: TableValuedFunctionArgumentKind) -> Self {
+    pub(crate) const fn of(kind: TableValuedFunctionArgumentKind) -> Self {
         Self {
             name: None,
             kind,

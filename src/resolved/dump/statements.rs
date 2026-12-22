@@ -735,20 +735,21 @@ impl AlterAction {
     }
 }
 
-fn function_signature(signature: &ScalarFunctionSignature) -> impl fmt::Display {
-    fn argument_type(ty: &ScalarFunctionSignatureType) -> &dyn fmt::Display {
-        match ty {
-            ScalarFunctionSignatureType::Concrete(ty) => ty,
-            ScalarFunctionSignatureType::AnyType => &"ANY TYPE",
-        }
+fn signature_type(ty: &SignatureType) -> &dyn fmt::Display {
+    match ty {
+        SignatureType::Concrete(ty) => ty,
+        SignatureType::AnyType => &"ANY TYPE",
     }
+}
+
+fn function_signature(signature: &ScalarFunctionSignature) -> impl fmt::Display {
     fmt::from_fn(|f| {
         let arguments = joined(&signature.arguments, ", ", |f, argument| {
             let not_aggregate = text_if(argument.is_not_aggregate, "{is_not_aggregate: true} ");
-            let ty = argument_type(&argument.ty);
+            let ty = signature_type(&argument.ty);
             write!(f, "{ty} {not_aggregate}{}", argument.name)
         });
-        write!(f, "({arguments}) -> {}", argument_type(&signature.result))
+        write!(f, "({arguments}) -> {}", signature_type(&signature.result))
     })
 }
 
@@ -786,12 +787,7 @@ fn table_function_signature(signature: &TableValuedFunctionSignature) -> impl fm
 fn procedure_signature(signature: &ProcedureSignature) -> impl fmt::Display {
     fmt::from_fn(|f| {
         let arguments = joined(&signature.arguments, ", ", |f, argument| {
-            match &argument.kind {
-                ProcedureArgumentKind::Scalar(ty) => write!(f, "{ty} ")?,
-                ProcedureArgumentKind::AnyType => f.write_str("ANY TYPE ")?,
-                ProcedureArgumentKind::AnyTable => f.write_str("ANY TABLE ")?,
-                ProcedureArgumentKind::Relation(columns) => write!(f, "{} ", relation(columns))?,
-            }
+            write!(f, "{} ", signature_type(&argument.ty))?;
             if let Some(mode) = argument.mode.label() {
                 write!(f, "{{procedure_argument_mode: {mode}}} ")?;
             }

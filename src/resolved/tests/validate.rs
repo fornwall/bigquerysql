@@ -1073,11 +1073,6 @@ violations! {
                 procedure.argument_name_list[0] = "b".to_owned();
             },
             ["[missing SQL] CreateProcedureStmt: argument_name_list names \"b\" where the signature names \"a\""];
-        "CREATE PROCEDURE d.p(a INT64, t TABLE<x INT64>) OPTIONS(strict_mode=FALSE) BEGIN SELECT 1; END",
-            NodeMut::CreateProcedureStmt(procedure) => {
-                procedure.signature.arguments[1].mode = ProcedureParameterMode::InOut;
-            },
-            ["[contradictory statement modifiers] CreateProcedureStmt: table argument \"t\" carries mode Some(\"INOUT\"), which only a scalar argument can have"];
         PROCEDURE,
             NodeMut::CreateProcedureStmt(procedure) => procedure.language = "python".to_owned(),
             ["[contradictory statement modifiers] CreateProcedureStmt: procedure_body is present and language is present; exactly one is required"];

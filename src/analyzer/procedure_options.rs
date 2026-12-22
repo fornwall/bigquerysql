@@ -126,9 +126,10 @@ impl Analyzer<'_> {
     }
 
     /// Rejects `stmt`'s options as BigQuery does once it has resolved the statement: it reads
-    /// each option's name and type in written order, then sets each in written order, rejecting
-    /// a repeat, a value that is not a constant and a value its option does not take, and then
-    /// checks the options against the procedure's language and `code`, its `AS` string.
+    /// each option's name and type in written order, then the parameters, sets each option in
+    /// written order, rejecting a repeat, a value that is not a constant and a value its option
+    /// does not take, and then checks the options against the procedure's language and `code`,
+    /// its `AS` string.
     pub(super) fn reject_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
@@ -158,6 +159,7 @@ impl Analyzer<'_> {
                 )
                 .map_err(as_script_step_restriction)?;
         }
+        reject_unsupported_parameter(stmt)?;
         let mut set = NameSet::default();
         for (entry, option) in entries.iter().zip(options.iter()) {
             let message = if !set.insert(&entry.name.name) {
@@ -206,6 +208,28 @@ impl Analyzer<'_> {
             )),
         }
     }
+}
+
+fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<()> {
+    use ast::{FunctionParameterType, TemplatedTypeKind};
+    for parameter in &stmt.parameters.parameters {
+        let message = match &parameter.ty {
+            FunctionParameterType::Simple(_) => continue,
+            FunctionParameterType::Templated(ty) if ty.kind == TemplatedTypeKind::AnyType => {
+                continue;
+            }
+            FunctionParameterType::Templated(ty) if ty.kind == TemplatedTypeKind::AnyString => {
+                "ANY STRING argument type is not supported for SQL functions".to_owned()
+            }
+            FunctionParameterType::Templated(_) | FunctionParameterType::Table(_) => {
+                let name = parameter.name.as_ref();
+                let name = name.expect("resolution requires the name of every parameter");
+                format!("Argument '{}' has an unsupported type", name.name)
+            }
+        };
+        return Err(Error::script_step_restriction(Some(stmt.span), message));
+    }
+    Ok(())
 }
 
 const ENGINE: &str = "engine";

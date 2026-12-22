@@ -1508,13 +1508,16 @@ fn signature_string(signature: &[r::SignatureArgument]) -> String {
     })
 }
 
+fn signature_type_string(ty: &r::SignatureType) -> String {
+    match ty {
+        r::SignatureType::Concrete(ty) => ty.debug_string(),
+        r::SignatureType::AnyType => "ANY TYPE".to_owned(),
+    }
+}
+
 fn scalar_signature_string(signature: &r::ScalarFunctionSignature) -> String {
-    let type_string = |ty: &r::ScalarFunctionSignatureType| match ty {
-        r::ScalarFunctionSignatureType::Concrete(ty) => ty.debug_string(),
-        r::ScalarFunctionSignatureType::AnyType => "ANY TYPE".to_owned(),
-    };
     let arguments = joined(", ", &signature.arguments, |argument| {
-        let ty = type_string(&argument.ty);
+        let ty = signature_type_string(&argument.ty);
         let option = if argument.is_not_aggregate {
             "{is_not_aggregate: true} "
         } else {
@@ -1522,17 +1525,15 @@ fn scalar_signature_string(signature: &r::ScalarFunctionSignature) -> String {
         };
         format!("{ty} {option}{}", argument.name)
     });
-    format!("({arguments}) -> {}", type_string(&signature.result))
+    format!(
+        "({arguments}) -> {}",
+        signature_type_string(&signature.result)
+    )
 }
 
 fn procedure_signature_string(signature: &r::ProcedureSignature) -> String {
     let arguments = joined(", ", &signature.arguments, |argument| {
-        let ty = match &argument.kind {
-            r::ProcedureArgumentKind::Scalar(ty) => ty.debug_string(),
-            r::ProcedureArgumentKind::AnyType => "ANY TYPE".to_owned(),
-            r::ProcedureArgumentKind::AnyTable => "ANY TABLE".to_owned(),
-            r::ProcedureArgumentKind::Relation(columns) => relation_schema_string(columns),
-        };
+        let ty = signature_type_string(&argument.ty);
         let mode = argument.mode.label();
         let mode = mode.map(|mode| format!("{{procedure_argument_mode: {mode}}} "));
         format!("{ty} {}{}", mode.unwrap_or_default(), argument.name)

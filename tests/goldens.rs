@@ -3475,16 +3475,14 @@ sql security invoker language testlang options(a=b) as select 1 as x"),
     ("analyze::function_declaration::a_non_sql_function_carries_its_language_and_code_and_resolves_no_body", Render::ResolvedTree, "CREATE AGGREGATE FUNCTION agg(x STRING, y INT64 NOT AGGREGATE) RETURNS BYTES \
              LANGUAGE js AS \"test program\""),
     ("analyze::function_declaration::a_templated_declaration_keeps_its_body_unresolved_until_a_call_supplies_types", Render::ResolvedTree, "CREATE FUNCTION anyf(x ANY TYPE) AS (x)"),
-    ("analyze::function_declaration::a_templated_declaration_keeps_its_body_unresolved_until_a_call_supplies_types", Render::ResolvedTree, "CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING>"),
-    ("analyze::function_declaration::a_table_functions_body_reads_a_table_argument_through_a_relation_argument_scan", Render::ResolvedTree, "CREATE TABLE FUNCTION tf() RETURNS TABLE<x STRING>"),
+    ("analyze::function_declaration::a_templated_declaration_keeps_its_body_unresolved_until_a_call_supplies_types", Render::ResolvedTree, "CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING> AS SELECT 'a' AS x"),
     ("analyze::function_declaration::a_table_functions_body_reads_a_table_argument_through_a_relation_argument_scan", Render::ResolvedTree, "CREATE TABLE FUNCTION tf(n INT64) RETURNS TABLE<c INT64> AS SELECT n AS c"),
     ("analyze::function_declaration::a_table_functions_body_reads_a_table_argument_through_a_relation_argument_scan", Render::ResolvedTree, "CREATE TABLE FUNCTION tf(t TABLE<a INT64>) AS SELECT a AS c FROM t"),
-    ("analyze::function_declaration::a_table_functions_body_reads_a_table_argument_through_a_relation_argument_scan", Render::ResolvedTree, "CREATE TABLE FUNCTION tf(t TABLE<INT64>) AS SELECT * FROM t"),
     ("analyze::function_declaration::a_default_value_is_refused_on_a_templated_function_parameter_too", Render::PositionedRejection, "CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c"),
     ("analyze::function_declaration::a_procedure_resolves_into_a_signature_over_its_declared_argument_modes", Render::ResolvedTree, "CREATE PROCEDURE p()\nBEGIN\nEND"),
     ("analyze::function_declaration::a_procedure_resolves_into_a_signature_over_its_declared_argument_modes", Render::ResolvedTree, "CREATE PROCEDURE ds.p(OUT a STRING, IN b INT64, INOUT c FLOAT64) \
              OPTIONS(description = \"z\", strict_mode = true) BEGIN SET a = \"t\"; END"),
-    ("analyze::function_declaration::a_procedures_table_and_templated_arguments_resolve_under_a_loose_strict_mode", Render::ResolvedTree, "CREATE PROCEDURE p(t TABLE<a INT64, b STRING>, u ANY TABLE, v ANY TYPE) \
+    ("analyze::function_declaration::a_procedures_templated_argument_resolves_under_a_loose_strict_mode", Render::ResolvedTree, "CREATE PROCEDURE p(v ANY TYPE) \
              OPTIONS(strict_mode = false) BEGIN END"),
     ("analyze::function_declaration::a_language_procedure_without_an_engine_option_is_refused_at_the_statement", Render::PositionedRejection, "CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python \
              AS \"print(1)\""),

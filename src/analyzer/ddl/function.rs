@@ -10,20 +10,23 @@ use crate::ast::visit::Visitable;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::routine_language::{
-    JAVASCRIPT, checks_library_while_resolving, is_spark_language,
+    JAVASCRIPT, SQL, UNDECLARED, checks_library_while_resolving, is_spark_language,
 };
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
-    Column, TableValuedFunctionArgument, TableValuedFunctionResult, TableValuedFunctionSignature,
+    Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
+    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
+const ANY_STRING_ARGUMENT: &str = "Templated arguments with ANY STRING are not supported";
+
 #[derive(Clone)]
 pub(in crate::analyzer) struct FunctionArgument {
     pub(in crate::analyzer) name: String,
-    pub(in crate::analyzer) kind: r::ProcedureArgumentKind,
+    pub(in crate::analyzer) kind: TableValuedFunctionArgumentKind,
     pub(in crate::analyzer) mode: ast::ProcedureParameterMode,
     pub(in crate::analyzer) argument_kind: r::ArgumentKind,
 }
@@ -104,7 +107,7 @@ fn table_function_language(
                 "Function cannot specify a literal string body without a LANGUAGE",
             ));
         }
-        return Ok(if has_query_body { "SQL" } else { "UNDECLARED" }.to_string());
+        return Ok(if has_query_body { SQL } else { UNDECLARED }.to_string());
     };
     if language.name.eq_ignore_case("SQL") {
         return Err(Error::invalid_clause(
@@ -132,31 +135,14 @@ fn table_function_language(
     Ok(language.name.clone())
 }
 
-fn table_signature_argument(argument: &FunctionArgument) -> TableValuedFunctionArgument {
-    let signature_argument = match &argument.kind {
-        r::ProcedureArgumentKind::Scalar(ty) => TableValuedFunctionArgument::positional(ty.clone()),
-        r::ProcedureArgumentKind::Relation(columns) => {
-            TableValuedFunctionArgument::relation_with_schema(columns.clone(), true)
+impl FunctionArgument {
+    /// The type of a parameter of a scalar function or procedure, which take no table.
+    fn signature_type(&self) -> r::SignatureType {
+        match &self.kind {
+            TableValuedFunctionArgumentKind::Scalar(ty) => r::SignatureType::Concrete(ty.clone()),
+            TableValuedFunctionArgumentKind::AnyScalar => r::SignatureType::AnyType,
+            other => unreachable!("an earlier check rejects a parameter that takes {other:?}"),
         }
-        r::ProcedureArgumentKind::AnyType => TableValuedFunctionArgument::any_scalar(),
-        r::ProcedureArgumentKind::AnyTable => TableValuedFunctionArgument::any_relation(),
-    };
-    signature_argument.with_name(argument.name.clone())
-}
-
-fn scalar_signature_argument(argument: &FunctionArgument) -> r::ScalarFunctionSignatureArgument {
-    r::ScalarFunctionSignatureArgument {
-        name: argument.name.clone(),
-        is_not_aggregate: argument.argument_kind == r::ArgumentKind::NotAggregate,
-        ty: match &argument.kind {
-            r::ProcedureArgumentKind::Scalar(ty) => {
-                r::ScalarFunctionSignatureType::Concrete(ty.clone())
-            }
-            r::ProcedureArgumentKind::AnyType => r::ScalarFunctionSignatureType::AnyType,
-            r::ProcedureArgumentKind::AnyTable | r::ProcedureArgumentKind::Relation(_) => {
-                unreachable!("a relation argument is rejected before a scalar signature is built")
-            }
-        },
     }
 }
 
@@ -309,9 +295,9 @@ impl Analyzer<'_> {
             self.resolve_routine_options_list(stmt.options.as_ref(), OptionTarget::Function)?;
 
         let signature_result = if templated && declared_return_type.is_none() {
-            r::ScalarFunctionSignatureType::AnyType
+            r::SignatureType::AnyType
         } else {
-            r::ScalarFunctionSignatureType::Concrete(return_type.clone())
+            r::SignatureType::Concrete(return_type.clone())
         };
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             hint_list: Vec::new(),
@@ -321,7 +307,14 @@ impl Analyzer<'_> {
             has_explicit_return_type,
             return_type,
             signature: r::ScalarFunctionSignature {
-                arguments: arguments.iter().map(scalar_signature_argument).collect(),
+                arguments: arguments
+                    .iter()
+                    .map(|argument| r::ScalarFunctionSignatureArgument {
+                        name: argument.name.clone(),
+                        ty: argument.signature_type(),
+                        is_not_aggregate: argument.argument_kind == r::ArgumentKind::NotAggregate,
+                    })
+                    .collect(),
                 result: signature_result,
             },
             is_aggregate: stmt.is_aggregate,
@@ -435,7 +428,10 @@ impl Analyzer<'_> {
                 create_mode,
                 argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
                 signature: TableValuedFunctionSignature {
-                    arguments: arguments.iter().map(table_signature_argument).collect(),
+                    arguments: arguments
+                        .iter()
+                        .map(|a| TableValuedFunctionArgument::of(a.kind.clone()).with_name(&a.name))
+                        .collect(),
                     result: match return_schema {
                         Some(columns) => TableValuedFunctionResult::RelationWithSchema(columns),
                         None => TableValuedFunctionResult::AnyRelation,
@@ -588,7 +584,10 @@ impl Analyzer<'_> {
                 ));
             }
         }
-        if !self.analyze_options.deferred_procedure_options {
+        // BigQuery checks the body only of a procedure without a table parameter, so no error of
+        // the body comes before that parameter's.
+        let takes_table = arguments.iter().any(|argument| argument.kind.is_relation());
+        if takes_table || !self.analyze_options.deferred_procedure_options {
             self.reject_procedure_options(stmt, &code, &mut option_list)?;
         }
 
@@ -603,7 +602,7 @@ impl Analyzer<'_> {
                     .map(|a| r::ProcedureSignatureArgument {
                         name: a.name.clone(),
                         mode: a.mode,
-                        kind: a.kind.clone(),
+                        ty: a.signature_type(),
                     })
                     .collect(),
             },
@@ -656,7 +655,9 @@ impl Analyzer<'_> {
                 }
                 if !matches!(
                     templated.kind,
-                    ast::TemplatedTypeKind::AnyType | ast::TemplatedTypeKind::AnyTable
+                    ast::TemplatedTypeKind::AnyType
+                        | ast::TemplatedTypeKind::AnyTable
+                        | ast::TemplatedTypeKind::AnyString
                 ) {
                     return Err(Error::feature_not_enabled(
                         Some(templated.span),
@@ -722,21 +723,32 @@ impl Analyzer<'_> {
                 {
                     return Err(Error::feature_not_enabled(Some(ty.span), function_typed));
                 }
-                ast::FunctionParameterType::Simple(ty) => r::ProcedureArgumentKind::Scalar(
+                ast::FunctionParameterType::Simple(ty) => TableValuedFunctionArgumentKind::Scalar(
                     self.resolve_signature_type(ty, type_context, type_names)?,
                 ),
                 ast::FunctionParameterType::Table(schema) => {
-                    r::ProcedureArgumentKind::Relation(self.resolve_tvf_schema(
-                        schema,
-                        type_names,
-                        "Invalid table argument for table-valued function: each column requires a \
-                         name, unless there is exactly one unnamed column, in which case the \
-                         function argument is a value table",
-                    )?)
+                    TableValuedFunctionArgumentKind::RelationWithSchema {
+                        columns: self.resolve_tvf_schema(
+                            schema,
+                            type_names,
+                            "Invalid table argument for table-valued function: each column \
+                             requires a name, unless there is exactly one unnamed column, in \
+                             which case the function argument is a value table",
+                        )?,
+                        extra_input_columns_allowed: true,
+                    }
                 }
                 ast::FunctionParameterType::Templated(templated) => match templated.kind {
-                    ast::TemplatedTypeKind::AnyTable => r::ProcedureArgumentKind::AnyTable,
-                    _ => r::ProcedureArgumentKind::AnyType,
+                    ast::TemplatedTypeKind::AnyTable => {
+                        TableValuedFunctionArgumentKind::AnyRelation
+                    }
+                    ast::TemplatedTypeKind::AnyString if kind != DeclarationKind::Procedure => {
+                        return Err(Error::feature_not_enabled(
+                            Some(templated.span),
+                            ANY_STRING_ARGUMENT,
+                        ));
+                    }
+                    _ => TableValuedFunctionArgumentKind::AnyScalar,
                 },
             };
             arguments.push(FunctionArgument {
@@ -822,9 +834,7 @@ impl Analyzer<'_> {
             ast::FunctionParameterType::Templated(templated) => Err(Error::feature_not_enabled(
                 Some(templated.span),
                 match templated.kind {
-                    ast::TemplatedTypeKind::AnyString => {
-                        "Templated arguments with ANY STRING are not supported"
-                    }
+                    ast::TemplatedTypeKind::AnyString => ANY_STRING_ARGUMENT,
                     ast::TemplatedTypeKind::AnyType => {
                         "Templated arguments in DROP FUNCTION are not supported yet"
                     }
@@ -856,15 +866,9 @@ impl Analyzer<'_> {
         unnamed_column_error: &str,
     ) -> Result<Vec<Column>> {
         let mut columns = Vec::with_capacity(schema.columns.len());
-        let mut seen = NameSet::default();
         for column in &schema.columns {
             let ty = self.resolve_signature_type(&column.ty, "table function signatures", names)?;
             let name = column.name.as_ref().map_or("", |name| &name.name);
-            if column.name.is_some() && !seen.insert(name) {
-                return Err(Error::unsupported(
-                    "a table function signature that names one column twice",
-                ));
-            }
             columns.push(Column::new(name, ty));
         }
         if columns.len() != 1 && columns.iter().any(|column| column.name().is_empty()) {
@@ -1102,7 +1106,8 @@ fn is_templated(arguments: &[FunctionArgument]) -> bool {
     arguments.iter().any(|argument| {
         matches!(
             argument.kind,
-            r::ProcedureArgumentKind::AnyType | r::ProcedureArgumentKind::AnyTable
+            TableValuedFunctionArgumentKind::AnyScalar
+                | TableValuedFunctionArgumentKind::AnyRelation
         )
     })
 }
@@ -1157,7 +1162,10 @@ pub(in crate::analyzer) fn relation_argument<'a>(
 ) -> Option<&'a FunctionArgument> {
     arguments.iter().find(|argument| {
         argument.name.eq_ignore_case(name)
-            && matches!(argument.kind, r::ProcedureArgumentKind::Relation(_))
+            && matches!(
+                argument.kind,
+                TableValuedFunctionArgumentKind::RelationWithSchema { .. }
+            )
     })
 }
 
@@ -1166,7 +1174,7 @@ pub(in crate::analyzer) fn scalar_argument<'a>(
     name: &str,
 ) -> Option<(&'a str, &'a Type, r::ArgumentKind)> {
     arguments.iter().find_map(|argument| match &argument.kind {
-        r::ProcedureArgumentKind::Scalar(ty) if argument.name.eq_ignore_case(name) => {
+        TableValuedFunctionArgumentKind::Scalar(ty) if argument.name.eq_ignore_case(name) => {
             Some((argument.name.as_str(), ty, argument.argument_kind))
         }
         _ => None,

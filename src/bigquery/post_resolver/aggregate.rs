@@ -19,7 +19,7 @@ pub(super) fn templated_aggregate_argument(stmt: &r::Statement) -> Result<()> {
             .signature
             .arguments
             .iter()
-            .any(|argument| matches!(argument.ty, r::ScalarFunctionSignatureType::AnyType))
+            .any(|argument| matches!(argument.ty, r::SignatureType::AnyType))
     {
         return Ok(());
     }

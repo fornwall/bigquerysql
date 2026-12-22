@@ -104,9 +104,9 @@ impl Analyzer<'_> {
                 "Procedure OUT/INOUT argument must be a variable",
             ));
         }
-        let r::ProcedureArgumentKind::Scalar(target) = &parameter.kind else {
+        let r::SignatureType::Concrete(target) = &parameter.ty else {
             return Err(Error::unsupported(
-                "calling a procedure whose parameter is templated or a relation",
+                "calling a procedure with an ANY TYPE parameter",
             ));
         };
         let resolved = self.resolve_expr_in_clause("CALL argument", expr, &Scope::default())?;

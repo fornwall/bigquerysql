@@ -2,6 +2,7 @@ use super::{
     Analyzer, NamedColumn, Scope, TableNames, array, catalog_hit, ddl, join, range_variable_name,
 };
 use crate::ast;
+use crate::catalog::TableValuedFunctionArgumentKind;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use std::fmt::Write as _;
@@ -158,7 +159,8 @@ impl Analyzer<'_> {
         &mut self,
         argument: &ddl::function::FunctionArgument,
     ) -> (r::Scan, TableNames) {
-        let r::ProcedureArgumentKind::Relation(columns) = &argument.kind else {
+        let TableValuedFunctionArgumentKind::RelationWithSchema { columns, .. } = &argument.kind
+        else {
             unreachable!("relation_argument returns only a relation-typed argument")
         };
         let is_value_table = ddl::function::is_value_table_schema(columns);

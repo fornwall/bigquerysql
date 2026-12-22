@@ -1,5 +1,5 @@
 use super::*;
-use crate::catalog::{Column, Table};
+use crate::catalog::Table;
 use crate::labelled_enum::labelled_enum;
 use crate::types::{Collation, CollationName, Type, TypeParameterTree};
 use std::sync::Arc;
@@ -579,7 +579,7 @@ labelled_enum! {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ScalarFunctionSignature {
     pub arguments: Vec<ScalarFunctionSignatureArgument>,
-    pub result: ScalarFunctionSignatureType,
+    pub result: SignatureType,
 }
 
 /// One parameter of a `CREATE FUNCTION`.
@@ -587,15 +587,15 @@ pub struct ScalarFunctionSignature {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ScalarFunctionSignatureArgument {
     pub name: String,
-    pub ty: ScalarFunctionSignatureType,
+    pub ty: SignatureType,
     /// Whether an aggregate function's parameter was declared `NOT AGGREGATE`.
     pub is_not_aggregate: bool,
 }
 
-/// A parameter or result type of a `CREATE FUNCTION`: concrete or `ANY TYPE`.
+/// The type of a parameter or result of a function or procedure: concrete or `ANY TYPE`.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum ScalarFunctionSignatureType {
+pub enum SignatureType {
     Concrete(Type),
     AnyType,
 }
@@ -614,26 +614,13 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-/// The type of a procedure parameter.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum ProcedureArgumentKind {
-    Scalar(Type),
-    /// `ANY TYPE`.
-    AnyType,
-    /// `ANY TABLE`.
-    AnyTable,
-    /// `TABLE<...>` with these columns.
-    Relation(Vec<Column>),
-}
-
 /// One parameter of a procedure signature.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ProcedureSignatureArgument {
     pub name: String,
     pub mode: ProcedureParameterMode,
-    pub kind: ProcedureArgumentKind,
+    pub ty: SignatureType,
 }
 
 /// The parameters of a procedure.

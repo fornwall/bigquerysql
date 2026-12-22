@@ -412,6 +412,21 @@ fn a_spark_procedure_runs_one_body_or_main_file_and_needs_a_connection() {
 }
 
 #[test]
+fn a_table_parameter_of_a_procedure_is_an_error_even_with_deferred_option_checks() {
+    let options = AnalyzeOptions::default().with_deferred_procedure_options(true);
+    for sql in [
+        "CREATE PROCEDURE p(x ANY TABLE) OPTIONS (strict_mode = false) BEGIN END",
+        "CREATE PROCEDURE p(x TABLE<a INT64>) LANGUAGE python AS 'x'",
+    ] {
+        let error = tree_with(&catalog(), &options, sql).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Argument 'x' has an unsupported type at [1:1]"
+        );
+    }
+}
+
+#[test]
 fn a_deferred_procedure_option_check_reports_what_analysis_does() {
     let options = AnalyzeOptions::default().with_deferred_procedure_options(true);
     for sql in [
@@ -419,6 +434,7 @@ fn a_deferred_procedure_option_check_reports_what_analysis_does() {
         procedure("OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'"),
         procedure("OPTIONS (engine = 'SPARK') LANGUAGE scala AS 'x'"),
         procedure("OPTIONS (archive_uris = ['w'], engine = 'SPARK') BEGIN END"),
+        "CREATE PROCEDURE p(x ANY STRING) OPTIONS (strict_mode = false) BEGIN END".to_owned(),
     ] {
         let parsed = bigquerysql::parse(&sql).unwrap();
         let analysis = bigquerysql::analyze_with(&sql, &catalog(), &options).unwrap();

@@ -5,7 +5,9 @@ use super::ddl::function::FunctionArgument;
 use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
 use crate::ast;
-use crate::catalog::{UserDefinedArgument, UserDefinedFunctionSignature};
+use crate::catalog::{
+    TableValuedFunctionArgumentKind, UserDefinedArgument, UserDefinedFunctionSignature,
+};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{Function, UserDefinedFunction};
 use crate::resolved as r;
@@ -49,8 +51,8 @@ impl Analyzer<'_> {
                 name,
                 parameters.iter().map(|argument| {
                     let ty = match &argument.ty {
-                        r::ScalarFunctionSignatureType::Concrete(ty) => ty.short_type_name(),
-                        r::ScalarFunctionSignatureType::AnyType => "ANY".to_owned(),
+                        r::SignatureType::Concrete(ty) => ty.short_type_name(),
+                        r::SignatureType::AnyType => "ANY".to_owned(),
                     };
                     (Some(argument.name.as_str()), ty)
                 }),
@@ -76,8 +78,8 @@ impl Analyzer<'_> {
         for (index, (parameter, at)) in parameters.iter().zip(bound.iter().copied()).enumerate() {
             let argument = &args[at];
             let argument = match &parameter.ty {
-                r::ScalarFunctionSignatureType::AnyType => argument.clone(),
-                r::ScalarFunctionSignatureType::Concrete(ty) => {
+                r::SignatureType::AnyType => argument.clone(),
+                r::SignatureType::Concrete(ty) => {
                     if !implicitly_coerces_to(argument, ty)? {
                         return Err(mismatch(functions::at_argument(
                             names[at].map(|name| name.name),
@@ -93,7 +95,7 @@ impl Analyzer<'_> {
             };
             body_arguments.push(FunctionArgument {
                 name: parameter.name.clone(),
-                kind: r::ProcedureArgumentKind::Scalar(argument.ty().clone()),
+                kind: TableValuedFunctionArgumentKind::Scalar(argument.ty().clone()),
                 mode: ast::ProcedureParameterMode::In,
                 argument_kind: r::ArgumentKind::Scalar,
             });
@@ -253,8 +255,8 @@ impl Analyzer<'_> {
             ));
         }
         let body = match &template.signature.result {
-            r::ScalarFunctionSignatureType::AnyType => body,
-            r::ScalarFunctionSignatureType::Concrete(ty) => analyzer
+            r::SignatureType::AnyType => body,
+            r::SignatureType::Concrete(ty) => analyzer
                 .coerce_to_declared_return_type(body, ty, None)
                 .map_err(|error| {
                     Error::analysis_of(

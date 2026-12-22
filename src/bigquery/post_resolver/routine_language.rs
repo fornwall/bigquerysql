@@ -1,6 +1,6 @@
 use super::*;
 use crate::bigquery::routine_language::{
-    self, JAVASCRIPT, PYTHON, REMOTE, SQL, UNDECLARED, unsupported_aggregate_language,
+    self, JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language,
 };
 
 pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
@@ -56,7 +56,7 @@ pub(super) fn aggregate_or_table_function_language(stmt: &r::Statement) -> Resul
             reject(unsupported_aggregate_language(&function.language))
         }
         r::Statement::CreateTableFunction(function)
-            if !function.is_temp && function.language != SQL && function.language != UNDECLARED =>
+            if !function.is_temp && function.language != SQL =>
         {
             reject(routine_language::unsupported_language(&function.language))
         }

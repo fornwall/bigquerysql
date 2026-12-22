@@ -20089,22 +20089,13 @@ CreateFunctionStmt
   language: SQL
   code: x
 
-== analyze::function_declaration::a_templated_declaration_keeps_its_body_unresolved_until_a_call_supplies_types :: CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING>
+== analyze::function_declaration::a_templated_declaration_keeps_its_body_unresolved_until_a_call_supplies_types :: CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING> AS SELECT 'a' AS x
 CreateTableFunctionStmt
   name_path: tf
   argument_name_list: [t]
   signature: (ANY TABLE t) -> TABLE<x STRING>
-  language: UNDECLARED
-  code: 
-  has_explicit_return_schema
-
-== analyze::function_declaration::a_table_functions_body_reads_a_table_argument_through_a_relation_argument_scan :: CREATE TABLE FUNCTION tf() RETURNS TABLE<x STRING>
-CreateTableFunctionStmt
-  name_path: tf
-  argument_name_list: []
-  signature: () -> TABLE<x STRING>
-  language: UNDECLARED
-  code: 
+  language: SQL
+  code: SELECT 'a' AS x
   has_explicit_return_schema
 
 == analyze::function_declaration::a_table_functions_body_reads_a_table_argument_through_a_relation_argument_scan :: CREATE TABLE FUNCTION tf(n INT64) RETURNS TABLE<c INT64> AS SELECT n AS c
@@ -20135,19 +20126,6 @@ CreateTableFunctionStmt
     ProjectScan [t.a#1]
       RelationArgumentScan(t) [t.a#1]
 
-== analyze::function_declaration::a_table_functions_body_reads_a_table_argument_through_a_relation_argument_scan :: CREATE TABLE FUNCTION tf(t TABLE<INT64>) AS SELECT * FROM t
-CreateTableFunctionStmt
-  name_path: tf
-  argument_name_list: [t]
-  signature: (TABLE<INT64> t) -> TABLE<t INT64>
-  language: SQL
-  code: SELECT * FROM t
-  output_columns:
-    t := t.$value_column#1 [INT64]
-  query:
-    ProjectScan [t.$value_column#1]
-      RelationArgumentScan(t VALUE TABLE) [t.$value_column#1]
-
 == analyze::function_declaration::a_default_value_is_refused_on_a_templated_function_parameter_too :: CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c
 ERROR: TABLE parameters are not allowed to have default values [at 1:26]
 
@@ -20168,13 +20146,13 @@ CreateProcedureStmt
   signature: (STRING {procedure_argument_mode: OUT} a, INT64 {procedure_argument_mode: IN} b, FLOAT64 {procedure_argument_mode: INOUT} c) -> <void>
   procedure_body: 'BEGIN SET a = "t"; END'
 
-== analyze::function_declaration::a_procedures_table_and_templated_arguments_resolve_under_a_loose_strict_mode :: CREATE PROCEDURE p(t TABLE<a INT64, b STRING>, u ANY TABLE, v ANY TYPE) OPTIONS(strict_mode = false) BEGIN END
+== analyze::function_declaration::a_procedures_templated_argument_resolves_under_a_loose_strict_mode :: CREATE PROCEDURE p(v ANY TYPE) OPTIONS(strict_mode = false) BEGIN END
 CreateProcedureStmt
   name_path: p
   option_list:
     strict_mode := Literal(Bool(false)) [BOOL]
-  argument_name_list: [t, u, v]
-  signature: (TABLE<a INT64, b STRING> t, ANY TABLE u, ANY TYPE v) -> <void>
+  argument_name_list: [v]
+  signature: (ANY TYPE v) -> <void>
   procedure_body: "BEGIN END"
 
 == analyze::function_declaration::a_language_procedure_without_an_engine_option_is_refused_at_the_statement :: CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python AS "print(1)"

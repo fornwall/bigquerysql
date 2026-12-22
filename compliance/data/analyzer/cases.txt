@@ -5219,7 +5219,7 @@ collation.test :: create table function tvf(x STRING)\nreturns TABLE<output_str 
 collation.test :: create table function tvf(x STRING)\nreturns TABLE<output_str STRING>\nas (select COLLATE(x, 'und:ci') as output_str)\n :: {{-TYPE_ANNOTATIONS_ON_SQL_FUNCTION_ARGUMENTS,-ALL_TYPE_ANNOTATIONS_ON_SQL_FUNCTION_ARGUMENTS}}	passing	
 collation.test :: create table function tvf(x STRING, y INT64) as (\n  select\n    COLLATE(x, 'und:ci') as col_ci,\n    [COLLATE(x, 'und:ci')] as col_array_ci,\n    (COLLATE(x, 'und:ci'), y) as col_struct_ci\n)\n	failing	wrong tree: got CreateTableFunctionStmt ⏎ +-name_path=tvf ⏎ +-argument_name_list=[x, y] ⏎ +-signature=(STRING x, INT64 y) -> TABLE<col_ci STRING, col_array_ci ARRAY<STRING>, col_struct_ci STRUCT<STRIN…
 collation.test :: create table function tvf(x STRING, y INT64) as (\n  select\n    CONCAT(x, string_ci) as concat_ci,\n    array_with_string_ci,\n    struct_with_string_ci\n  from CollatedTable\n)\n	failing	wrong tree: got CreateTableFunctionStmt ⏎ +-name_path=tvf ⏎ +-argument_name_list=[x, y] ⏎ +-signature=(STRING x, INT64 y) -> TABLE<concat_ci STRING, array_with_string_ci ARRAY<STRING>, struct_with_str…
-collation.test :: create table function tvf(x TABLE<STRUCT<str_field STRING>>) as (\n  select\n    COLLATE(str_field, 'und:ci') as col_ci,\n    [COLLATE(str_field, 'und:ci')] as col_array_ci,\n    (COLLATE(str_field, 'und:ci'), 1) as col_struct_ci\n  from x\n)\n	failing	wrong tree: got CreateTableFunctionStmt ⏎ +-name_path=tvf ⏎ +-argument_name_list=[x] ⏎ +-signature=(TABLE<STRUCT<str_field STRING>> x) -> TABLE<col_ci STRING, col_array_ci ARRAY<STRING>, col_struct_ci…
+collation.test :: create table function tvf(x TABLE<STRUCT<str_field STRING>>) as (\n  select\n    COLLATE(str_field, 'und:ci') as col_ci,\n    [COLLATE(str_field, 'und:ci')] as col_array_ci,\n    (COLLATE(str_field, 'und:ci'), 1) as col_struct_ci\n  from x\n)\n	passing(override)	
 collation.test :: create table function tvf(x TABLE<col_str STRING>, y INT64) as (\n  select\n    COLLATE(col_str, 'und:ci') as col_ci,\n    [COLLATE(col_str, 'und:ci')] as col_array_ci,\n    (COLLATE(col_str, 'und:ci'), y) as col_struct_ci\n  from x\n)\n	failing	wrong tree: got CreateTableFunctionStmt ⏎ +-name_path=tvf ⏎ +-argument_name_list=[x, y] ⏎ +-signature=(TABLE<col_str STRING> x, INT64 y) -> TABLE<col_ci STRING, col_array_ci ARRAY<STRING>, col_struct_…
 collation.test :: create table t (a bytes collate 'und:ci', b string);\n	passing	
 collation.test :: create table t (a int64 collate 'und:ci');\n	passing	
@@ -6881,8 +6881,8 @@ create_external_table.test :: create private external table a.T\noptions ()\n ::
 create_external_table.test :: create public external table a.T\noptions ()\n :: {{module,public}}	passing(override)	
 create_external_table.test :: create public external table a.T\noptions ()\n :: {{public}}	passing	
 create_external_table.test :: create temp external table a.T\noptions ()\n	passing(override)	
-create_function.test :: # ANY STRING arguments\ncreate function fn(s ANY STRING) returns STRING\nAS ("a")\n :: {{AS ("a")}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 2:22] (want CreateFunctionStmt(name_path=fn, has_explicit_…
-create_function.test :: # ANY STRING arguments\ncreate function fn(s ANY STRING) returns STRING\nLANGUAGE CPP AS "cout blah;"\n :: {{LANGUAGE CPP AS "cout blah;"}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 2:22] (want CreateFunctionStmt(name_path=fn, has_explicit_…
+create_function.test :: # ANY STRING arguments\ncreate function fn(s ANY STRING) returns STRING\nAS ("a")\n :: {{AS ("a")}}	passing(override)	
+create_function.test :: # ANY STRING arguments\ncreate function fn(s ANY STRING) returns STRING\nLANGUAGE CPP AS "cout blah;"\n :: {{LANGUAGE CPP AS "cout blah;"}}	passing(override)	
 create_function.test :: CREATE FUNCTION InvalidMultiLevelAggInUdfIsInvalid(x STRING) AS (\n  CONCAT(x GROUP BY x)\n)\n	passing	
 create_function.test :: CREATE FUNCTION MultiLevelAggInUdfIsInvalid(x INT64) AS (\n  SUM(x GROUP BY x)\n)\n	passing(override)	
 create_function.test :: CREATE TEMPORARY FUNCTION CountPositiveElements(arr ARRAY<INT64>)\nRETURNS INT64 AS ((SELECT COUNT(*) FROM UNNEST(arr) AS x WHERE x > 0));\n	passing	
@@ -6902,19 +6902,19 @@ create_function.test :: create PUBLIC function fn() returns bool sql security DE
 create_function.test :: create PUBLIC function fn() returns bool sql security INVOKER as (true);\n :: {{PUBLIC,INVOKER}}	passing	
 create_function.test :: create TEMP function fn() returns bool sql security DEFINER as (true);\n :: {{TEMP,DEFINER}}	passing	
 create_function.test :: create TEMP function fn() returns bool sql security INVOKER as (true);\n :: {{TEMP,INVOKER}}	passing	
-create_function.test :: create aggregate function fn(x any string, y any string  DEFAULT "abc" NOT AGGREGATE) returns bool\nAS (MAX(x) < y);\n :: {{ DEFAULT "abc",AS (MAX(x) < y)}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:32] (want CreateFunctionStmt(name_path=fn, has_explicit_…
-create_function.test :: create aggregate function fn(x any string, y any string  DEFAULT "abc" NOT AGGREGATE) returns bool\nLANGUAGE CPP AS "cout blah;";\n :: {{ DEFAULT "abc",LANGUAGE CPP AS "cout blah;"}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:32] (want CreateFunctionStmt(name_path=fn, has_explicit_…
-create_function.test :: create aggregate function fn(x any string, y any string  NOT AGGREGATE) returns bool\nAS (MAX(x) < y);\n :: {{AS (MAX(x) < y)}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:32] (want CreateFunctionStmt(name_path=fn, has_explicit_…
-create_function.test :: create aggregate function fn(x any string, y any string  NOT AGGREGATE) returns bool\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:32] (want CreateFunctionStmt(name_path=fn, has_explicit_…
+create_function.test :: create aggregate function fn(x any string, y any string  DEFAULT "abc" NOT AGGREGATE) returns bool\nAS (MAX(x) < y);\n :: {{ DEFAULT "abc",AS (MAX(x) < y)}}	passing(override)	
+create_function.test :: create aggregate function fn(x any string, y any string  DEFAULT "abc" NOT AGGREGATE) returns bool\nLANGUAGE CPP AS "cout blah;";\n :: {{ DEFAULT "abc",LANGUAGE CPP AS "cout blah;"}}	passing(override)	
+create_function.test :: create aggregate function fn(x any string, y any string  NOT AGGREGATE) returns bool\nAS (MAX(x) < y);\n :: {{AS (MAX(x) < y)}}	passing(override)	
+create_function.test :: create aggregate function fn(x any string, y any string  NOT AGGREGATE) returns bool\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	passing(override)	
 create_function.test :: create aggregate function myfunc(b numeric(10, 2)) returns numeric(10, 2) language testlang;\n	failing	wrong error (message and position): got ERROR: Parameterized types are not supported in function arguments [at 1:43] (want ERROR: Type modifiers are not supported on the return type of non-SQL user-de…
 create_function.test :: create function array_element_collate_test(a array<string(10) collate 'und:ci'>) returns string(10) collate 'und:ci' as (a[OFFSET(0)]);\n	failing	tree expected, we errored: got ERROR: Parameterized types are not supported in function arguments [at 1:58] (want CreateFunctionStmt ⏎ +-name_path=array_element_collate_test ⏎ +-has_explicit_return_ty…
 create_function.test :: create function array_numeric_test(a array<numeric(10, 2)>) returns array<numeric(10, 2)> as (a);\n	failing	tree expected, we errored: got ERROR: Parameterized types are not supported in function arguments [at 1:51] (want CreateFunctionStmt ⏎ +-name_path=array_numeric_test ⏎ +-has_explicit_return_type=TRUE …
 create_function.test :: create function array_of_struct_numeric_test(a array<struct<x numeric(10, 2)>>) returns array<struct<x numeric(10, 2)>> as (a);\n	failing	tree expected, we errored: got ERROR: Parameterized types are not supported in function arguments [at 1:70] (want CreateFunctionStmt ⏎ +-name_path=array_of_struct_numeric_test ⏎ +-has_explicit_return_…
 create_function.test :: create function f(x ANY TYPE)\nreturns ANY TYPE\nAS (x);\n	passing	
-create_function.test :: create function f(x any string DEFAULT "abc") returns STRING\nAS (x);\n :: {{AS (x)}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:21] (want CreateFunctionStmt(name_path=f, has_explicit_r…
-create_function.test :: create function f(x any string DEFAULT "abc") returns STRING\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:21] (want CreateFunctionStmt(name_path=f, has_explicit_r…
-create_function.test :: create function f(x any string, y any string) returns bool\nAS (x < y);\n :: {{AS (x < y)}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:21] (want CreateFunctionStmt(name_path=f, has_explicit_r…
-create_function.test :: create function f(x any string, y any string) returns bool\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:21] (want CreateFunctionStmt(name_path=f, has_explicit_r…
+create_function.test :: create function f(x any string DEFAULT "abc") returns STRING\nAS (x);\n :: {{AS (x)}}	passing(override)	
+create_function.test :: create function f(x any string DEFAULT "abc") returns STRING\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	passing(override)	
+create_function.test :: create function f(x any string, y any string) returns bool\nAS (x < y);\n :: {{AS (x < y)}}	passing(override)	
+create_function.test :: create function f(x any string, y any string) returns bool\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	passing(override)	
 create_function.test :: create function f(x any type as type_alias, y type_alias);\n	passing	
 create_function.test :: create function f(x any type) as (1);\n	passing	
 create_function.test :: create function f(x any type) as (deprecation_warning())\n	passing	
@@ -7034,10 +7034,10 @@ create_function.test :: create public function if not exists myfunc (  )\n  retu
 create_function.test :: create public function if not exists myfunc (  )\n  returns string language testlang ;\n :: {{public}}	passing	
 create_function.test :: create public function myfunc (  )\n  returns string language testlang ;\n :: {{module,public}}	passing(override)	
 create_function.test :: create public function myfunc (  )\n  returns string language testlang ;\n :: {{public}}	passing	
-create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING  DEFAULT "abc") returns TABLE<a STRING>\nAS (SELECT * FROM t WHERE col = x);\n :: {{ DEFAULT "abc",AS (SELECT * FROM t WHERE col = x)}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:42] (want CreateTableFunctionStmt(name_path=tvf, argumen…
-create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING  DEFAULT "abc") returns TABLE<a STRING>\nLANGUAGE CPP AS "cout blah;";\n :: {{ DEFAULT "abc",LANGUAGE CPP AS "cout blah;"}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:42] (want CreateTableFunctionStmt(name_path=tvf, argumen…
-create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING ) returns TABLE<a STRING>\nAS (SELECT * FROM t WHERE col = x);\n :: {{AS (SELECT * FROM t WHERE col = x)}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:42] (want CreateTableFunctionStmt(name_path=tvf, argumen…
-create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING ) returns TABLE<a STRING>\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:42] (want CreateTableFunctionStmt(name_path=tvf, argumen…
+create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING  DEFAULT "abc") returns TABLE<a STRING>\nAS (SELECT * FROM t WHERE col = x);\n :: {{ DEFAULT "abc",AS (SELECT * FROM t WHERE col = x)}}	passing(override)	
+create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING  DEFAULT "abc") returns TABLE<a STRING>\nLANGUAGE CPP AS "cout blah;";\n :: {{ DEFAULT "abc",LANGUAGE CPP AS "cout blah;"}}	passing(override)	
+create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING ) returns TABLE<a STRING>\nAS (SELECT * FROM t WHERE col = x);\n :: {{AS (SELECT * FROM t WHERE col = x)}}	passing(override)	
+create_function.test :: create table function tvf(t ANY TABLE, x ANY STRING ) returns TABLE<a STRING>\nLANGUAGE CPP AS "cout blah;";\n :: {{LANGUAGE CPP AS "cout blah;"}}	passing(override)	
 create_function.test :: create temporary function if not exists myfunc (  )\n  returns string language testlang ;\n	passing(override)	
 create_function.test :: create temporary function myfunc (  )\n  returns string language testlang ;\n	passing(override)	
 create_index.test :: # Create search index ALL COLUMNS with OPTIONS.\ncreate search index i1 on ComplexTypes (ALL COLUMNS WITH COLUMN OPTIONS(key OPTIONS(k1="v1"), TestStruct OPTIONS(k2="v2")))\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table ComplexTypes
@@ -8432,25 +8432,25 @@ create_table_function.test :: create table function f(t table<col int64>)\nretur
 create_table_function.test :: create table function f(t table<col int64>)\nreturns table<result int64>\nas select col as unused, col as unused, 42 as result from t;\n	passing	
 create_table_function.test :: create table function f(x any table as type_alias, y type_alias);\n	passing	
 create_table_function.test :: create table function f(x any table) as select 1;\n	passing	
-create_table_function.test :: create table function f(x any table);\n	passing	
+create_table_function.test :: create table function f(x any table);\n	passing(override)	
 create_table_function.test :: create table function f(x any table)\n  returns table<x string> language testlang\n    as """ return\n      "presto!" + s + '\\n';\n    """\n	passing(override)	
 create_table_function.test :: create table function f(x any table, y any table) as select * from keyvalue;\n	passing	
-create_table_function.test :: create table function f(x any table, y any table)\n	passing	
-create_table_function.test :: create table function f(x any table, y any type);\n	passing	
+create_table_function.test :: create table function f(x any table, y any table)\n	passing(override)	
+create_table_function.test :: create table function f(x any table, y any type);\n	passing(override)	
 create_table_function.test :: create table function f(x any table, y any type)\n  as (select * from x) union all (select y);\n	passing	
 create_table_function.test :: create table function f(x any table, y int64) as select * from x where key = y;\n	passing	
 create_table_function.test :: create table function f(x any table, y int64)\n  returns table<value string> language testlang\n  as select value from x where key = y;\n	passing	
 create_table_function.test :: create table function f(x any table, y int64)\n  returns table<value string>\n    as """ return\n      "presto!" + s + '\\n';\n    """\n	passing	
 create_table_function.test :: create table function f(x any table, y int64)\n  returns table<value string>\n  as select value from x where key = y;\n	passing	
-create_table_function.test :: create table function f(x any table, y table<z int64>);\n	passing	
+create_table_function.test :: create table function f(x any table, y table<z int64>);\n	passing(override)	
 create_table_function.test :: create table function f(x any type) as select 1;\n	passing	
 create_table_function.test :: create table function f(x any type) as select deprecation_warning()\n	passing	
-create_table_function.test :: create table function f(x any type);\n	passing	
+create_table_function.test :: create table function f(x any type);\n	passing(override)	
 create_table_function.test :: create table function f(x any type)\n  returns table<x string> language testlang\n    as """ return\n      "presto!" + s + '\\n';\n    """\n	passing(override)	
 create_table_function.test :: create table function f(x any type, y any type) as select * from keyvalue;\n	passing	
-create_table_function.test :: create table function f(x any type, y any type)\n	passing	
+create_table_function.test :: create table function f(x any type, y any type)\n	passing(override)	
 create_table_function.test :: create table function f(x any type, y int64) as select x, y;\n	passing	
-create_table_function.test :: create table function f(x any type, y int64);\n	passing	
+create_table_function.test :: create table function f(x any type, y int64);\n	passing(override)	
 create_table_function.test :: create table function f(x any type, y int64)\n  returns table<x string, y int64>\n  as select x, y;\n	passing	
 create_table_function.test :: create table function f(x int64) returns table<string> as select ?;\n	passing	
 create_table_function.test :: create table function f(x int64) returns table<string> as select @test_param_string;\n	passing	
@@ -8458,16 +8458,16 @@ create_table_function.test :: create table function fn( s string )\n  returns ta
 create_table_function.test :: create table function fn()\n  as\n    select 1 as a, 2\n	passing	
 create_table_function.test :: create table function fn()\n  as\n    select 1, 2\n	passing	
 create_table_function.test :: create table function fn()\n  as\n    select 1\n	passing	
-create_table_function.test :: create table function fn()\n  returns table<array<int64>>\n  as\n    select as value [1,2,3]\n	passing	
-create_table_function.test :: create table function fn()\n  returns table<int64>\n  as\n    select 1\n	passing	
-create_table_function.test :: create table function fn()\n  returns table<int64>\n  as\n    select as value 5\n	passing	
-create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select *\n    from valuetable;\n	passing	
-create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select 1 as constant\n    from valuetable\n    where x = 1 and y = "abc";\n	passing	
-create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select v\n    from valuetable v;\n	passing	
-create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select x, y\n    from valuetable;\n	passing	
-create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  returns table<x int64, y string>\n  as\n    select *\n    from valuetable;\n	passing	
-create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>,\n    othervaluetable table<struct<a int64, b string>>)\n  returns table<first int64, second string>\n  as\n    select x as first, y as second\n    from valuetable\n    union all\n    select a as first, b as second\n    from othervaluetable\n	passing	
-create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>,\n    othervaluetable table<struct<x int64, y string>>)\n  returns table<first int64, second string>\n  as\n    select x as first, y as second\n    from valuetable\n    union all\n    select x as first, y as second\n    from othervaluetable\n	passing	
+create_table_function.test :: create table function fn()\n  returns table<array<int64>>\n  as\n    select as value [1,2,3]\n	passing(override)	
+create_table_function.test :: create table function fn()\n  returns table<int64>\n  as\n    select 1\n	passing(override)	
+create_table_function.test :: create table function fn()\n  returns table<int64>\n  as\n    select as value 5\n	passing(override)	
+create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select *\n    from valuetable;\n	passing(override)	
+create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select 1 as constant\n    from valuetable\n    where x = 1 and y = "abc";\n	passing(override)	
+create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select v\n    from valuetable v;\n	passing(override)	
+create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  as\n    select x, y\n    from valuetable;\n	passing(override)	
+create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>)\n  returns table<x int64, y string>\n  as\n    select *\n    from valuetable;\n	passing(override)	
+create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>,\n    othervaluetable table<struct<a int64, b string>>)\n  returns table<first int64, second string>\n  as\n    select x as first, y as second\n    from valuetable\n    union all\n    select a as first, b as second\n    from othervaluetable\n	passing(override)	
+create_table_function.test :: create table function fn(\n    valuetable table<struct<x int64, y string>>,\n    othervaluetable table<struct<x int64, y string>>)\n  returns table<first int64, second string>\n  as\n    select x as first, y as second\n    from valuetable\n    union all\n    select x as first, y as second\n    from othervaluetable\n	passing(override)	
 create_table_function.test :: create table function fn(a int32, string)\n  returns table<x string>\n    language testlang as "return 's';"\n	passing(override)	
 create_table_function.test :: create table function fn(s ANY ARRAY as T)\n  returns table<T>;\n	passing	
 create_table_function.test :: create table function fn(s ANY ARRAY)\n  returns table<T>;\n	passing	
@@ -8492,13 +8492,13 @@ create_table_function.test :: create table function fn(s string, t table<x int64
 create_table_function.test :: create table function fn(t table<column struct<x int32, y string>>)\n  returns table<bool>\n  as\n    select column as x from t\n	passing(override)	
 create_table_function.test :: create table function fn(t table<column struct<x int32, y string>>)\n  returns table<int64>\n  as\n    select column.x as x from t\n	passing(override)	
 create_table_function.test :: create table function fn(t table<column struct<x int32, y string>>)\n  returns table<x bool>\n  as\n    select column as x from t\n	passing(override)	
-create_table_function.test :: create table function fn(t table<column struct<x int64, y string>>)\n  returns table<struct<x int64, y string>>\n  as\n    select column from t\n	passing	
+create_table_function.test :: create table function fn(t table<column struct<x int64, y string>>)\n  returns table<struct<x int64, y string>>\n  as\n    select column from t\n	passing(override)	
 create_table_function.test :: create table function fn(t table<struct<x int32, y string>>)\n  as\n    select as googlesql_test.TestExtraPB\n        x as int32_val2,\n        [y, y] as str_value\n    from t;\n	passing(override)	
 create_table_function.test :: create table function fn(t table<struct<x int32, y string>>)\n  returns table<googlesql_test.TestExtraPB>\n  as\n    select new googlesql_test.TestExtraPB(\n        x as int32_val2,\n        [y, y] as str_value) as test_extra_pb\n    from t;\n	passing(override)	
 create_table_function.test :: create table function fn(t table<struct<x int32, y string>>)\n  returns table<googlesql_test.TestExtraPB>\n  as\n    select new googlesql_test.TestExtraPB(\n        x as int32_val2,\n        [y, y] as str_value)\n    from t;\n	passing(override)	
 create_table_function.test :: create table function fn(t table<struct<x int32, y string>>)\n  returns table<outputcol googlesql_test.TestExtraPB>\n  as\n    select as googlesql_test.TestExtraPB\n        x as int32_val2,\n        [y, y] as str_value\n    from t;\n	passing(override)	
 create_table_function.test :: create table function fn(t table<struct<x int32, y string>>)\n  returns table<outputcol googlesql_test.TestExtraPB>\n  as\n    select new googlesql_test.TestExtraPB(\n        x as int32_val2,\n        [y, y] as str_value)\n      as outputcol\n    from t;\n	passing(override)	
-create_table_function.test :: create table function fn(t table<struct<x int64>>)\n  returns table<int64>\n  as\n    select x from t\n	passing	
+create_table_function.test :: create table function fn(t table<struct<x int64>>)\n  returns table<int64>\n  as\n    select x from t\n	passing(override)	
 create_table_function.test :: create table function foo (A ANY TABLE, a ANY TABLE)\nAS (select * from a UNION ALL select * from a);\n	passing	
 create_table_function.test :: create table function foo (A ANY TABLE, a ANY TYPE)\nAS (SELECT a FROM a);\n	passing	
 create_table_function.test :: create table function foo (A ANY TABLE, a INT64)\nAS (SELECT a FROM a);\n	passing	
@@ -8516,7 +8516,7 @@ create_table_function.test :: create table function foo (a TABLE<INT64>, A INT64
 create_table_function.test :: create table function foo (a TABLE<INT64>, A TABLE<INT64>)\nAS (select * from a UNION ALL select * from a);\n	passing	
 create_table_function.test :: create table function kEYvALUE() sql security invoker\nas select key as a, value as b from TwoIntegers\n :: {{kEYvALUE}}	passing	
 create_table_function.test :: create table function m(table<x>)as\nselect x\n	passing	
-create_table_function.test :: create table function myfunc (  );\n	passing	
+create_table_function.test :: create table function myfunc (  );\n	passing(override)	
 create_table_function.test :: create table function myfunc (  )\n  language REMOTE ;\n	passing(override)	
 create_table_function.test :: create table function myfunc (  )\n  language REMOTE as 'blah blah blah';\n	passing(override)	
 create_table_function.test :: create table function myfunc (  )\n  language REMOTE as select 1 x;\n	passing	
@@ -8531,7 +8531,7 @@ create_table_function.test :: create table function myfunc (  )\n  returns table
 create_table_function.test :: create table function myfunc (  )\n  returns table<x string(10)>;\n	passing	
 create_table_function.test :: create table function myfunc (  )\n  returns table<x string> language testlang ;\n	passing(override)	
 create_table_function.test :: create table function myfunc (  )\n  returns table<x string> language testlang ;\n :: #2	passing(override)	
-create_table_function.test :: create table function myfunc (  )\n  returns table<x string>;\n	passing	
+create_table_function.test :: create table function myfunc (  )\n  returns table<x string>;\n	passing(override)	
 create_table_function.test :: create table function myfunc (t ANY TABLE(12)) as select * from t\n	passing	
 create_table_function.test :: create table function myfunc (t table<x timestamp(12), y string(10) collate 'und:ci'>) as select 1 as a, y as b from t\n	passing	
 create_table_function.test :: create table function myfunc (t table<x timestamp, y string>) returns table<a int64, b string(20) collate 'und:ci'> as select 1 as a, y as b from t\n	passing	
@@ -23307,7 +23307,7 @@ udf_lambda.test :: create function f_safe(p FUNCTION<INT64 -> INT64>) AS (SAFE.p
 udf_lambda.test :: create function f_safe_disabled(p FUNCTION<INT64 -> INT64>) AS (SAFE.p(1));\n	passing(override)	
 udf_lambda.test :: create function f_str5(p FUNCTION<STRING(5) -> BOOL>) AS (p('abc'));\n	passing(override)	
 udf_lambda.test :: create function f_struct(s STRUCT<f FUNCTION<INT64 -> BOOL>>) AS (1);\n	passing	
-udf_lambda.test :: create function f_templated_any_string_lambda(x ANY STRING, p FUNCTION<INT64 -> BOOL>) AS (p(1));\n	failing	tree expected, we errored: got ERROR: Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet [at 1:49] (want CreateFunctionStmt(name_path=f_templated_any_s…
+udf_lambda.test :: create function f_templated_any_string_lambda(x ANY STRING, p FUNCTION<INT64 -> BOOL>) AS (p(1));\n	passing(override)	
 udf_lambda.test :: create function f_templated_lambda(x ANY TYPE, p FUNCTION<INT64 -> BOOL>) AS (p(1));\n	passing(override)	
 udf_lambda.test :: create function f_test_mismatched_return(p FUNCTION<DOUBLE -> INT64>) AS (f_expects_double(FUNCTION p));\n	ignored	recorded against another catalog (use_database): use_database=udf_db_coercion
 udf_lambda.test :: create function f_wrong_arg(p FUNCTION<INT64 -> BOOL>) AS (p('abc'));\n	passing(override)	

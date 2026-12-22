@@ -89,6 +89,9 @@ experimental: any release may change its API.
   `SimpleTableValuedFunction::new` takes a signature instead of a list, and
   `TableValuedFunction::resolve` no longer receives the matched one.
 - `catalog::UserDefinedArgument::ty` is a `Type`.
+- `resolved::SignatureType` replaces `ScalarFunctionSignatureType` and
+  `ProcedureArgumentKind`, and a `ProcedureSignatureArgument` has `ty` in place
+  of `kind`: a procedure in BigQuery takes no table.
 - `resolved::GraphExpandCall` and `GraphExpandJoin` have public fields instead
   of accessors, `entered_keys` is `from_keys`, and `left_keys` is `to_keys`.
 - `AnalysisKind::ProductRestriction` is now `BigQueryRestriction`.
@@ -184,6 +187,9 @@ experimental: any release may change its API.
   - `TABLESAMPLE` of a table that the query reads again;
   - the options of `SELECT WITH AGGREGATION_THRESHOLD` and
     `SELECT WITH DIFFERENTIAL_PRIVACY`;
+  - `ANY STRING` as the type of a parameter, a table parameter of a procedure,
+    a table function without a body, and one that declares a table with an
+    unnamed or a repeated column;
   - `EXPORT DATA` of a value table, and a table read by a subquery in a join
     condition.
 - A generated column gives BigQuery's error, such as the unknown name in its
