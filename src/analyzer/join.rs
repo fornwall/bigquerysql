@@ -1,5 +1,4 @@
 use crate::analyzer::array::ArraySource;
-use crate::analyzer::index::Names;
 use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
 use crate::analyzer::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
@@ -182,8 +181,7 @@ impl Analyzer<'_> {
                 right_scan = super::wrap_in_project(right_scan, using.right_fields);
                 (using.scope, Some(using.join_expr), using.full_join_columns)
             } else {
-                let scope =
-                    merge_scopes(left_scope, right_scope, &[], alias_location(&join.right))?;
+                let scope = merge_scopes(left_scope, right_scope, alias_location(&join.right))?;
                 let expr = match &join.condition {
                     Some(ast::JoinCondition::On { expr, span }) => {
                         self.resolve_on_condition(expr, *span, &kind, &scope)?
@@ -530,45 +528,17 @@ fn finish_using_scope(
             output.push(scope::exclude_using_fields(column, seen));
         }
     }
-    let pseudo_columns = left
-        .pseudo_columns
-        .iter()
-        .chain(right.pseudo_columns.iter());
-    let pseudo_columns = shared_names(
-        pseudo_columns
-            .filter(|column| !seen.iter().any(|key| column.name.eq_ignore_case(key)))
-            .cloned(),
-    );
+    let left = left.with_columns_shadowing(seen, no_columns());
+    let right = right.with_columns_shadowing(seen, no_columns());
     Ok(Scope {
         columns: shared_names(output),
-        pseudo_columns,
-        ..merge_scopes(left, right, seen, using_at)?
+        ..merge_scopes(left, right, using_at)?
     })
 }
 
-fn merge_scopes(
-    left: Scope,
-    right: Scope,
-    range_vars_hidden_by_using: &[String],
-    at: Span,
-) -> Result<Scope> {
-    let hidden = |name: &str| {
-        range_vars_hidden_by_using
-            .iter()
-            .any(|key| key.eq_ignore_case(name))
-    };
+fn merge_scopes(left: Scope, right: Scope, at: Span) -> Result<Scope> {
     let mut scope = left;
-    if range_vars_hidden_by_using
-        .iter()
-        .any(|name| scope.range_vars.first(name).is_some())
-    {
-        let kept = scope.range_vars.iter().filter(|rv| !hidden(&rv.name));
-        scope.range_vars = Rc::new(Names::new(kept.cloned().collect()));
-    }
     for range_var in Rc::unwrap_or_clone(right.range_vars).into_list() {
-        if hidden(&range_var.name) {
-            continue;
-        }
         if scope.range_vars.first(&range_var.name).is_some() {
             reject!(
                 at,
