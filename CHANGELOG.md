@@ -12,6 +12,8 @@ experimental: any release may change its API.
 - `resolved::Statement::node_name()` returns GoogleSQL's name of the statement,
   and `Type::is_simple_type()` whether GoogleSQL calls the type simple.
 - `ParameterBound` implements `Display`: its number, or `MAX`.
+- `ast::InsertColumnItem` has the field `using` for `USING` in an `INSERT` column
+  list, and `resolved::ColumnDefinition` has `is_hidden`. BigQuery rejects both.
 
 ### Changed
 
@@ -99,6 +101,22 @@ experimental: any release may change its API.
   sample and the count of a graph path search prefix.
 - `resolved::GraphEdgeDirection`; a `GraphExpandJoin` names the node table that
   the edge leads to.
+
+### Fixed
+
+- More SQL that BigQuery rejects is rejected with BigQuery's error, at its
+  position and in its order, among others:
+  - an alias on a function's argument, and `SAFE.` or a modifier on a call to a
+    user-defined scalar function;
+  - a call to a table function in an expression, also to one of the `ML` and `AI`
+    functions, and `PERCENTILE_CONT` or `PERCENTILE_DISC` without `OVER`;
+  - `HIDDEN` columns, and a column attribute given twice;
+  - too many grouping sets, and too many columns in them;
+  - `TABLESAMPLE` of a table that the query reads again;
+  - the options of `SELECT WITH AGGREGATION_THRESHOLD` and
+    `SELECT WITH DIFFERENTIAL_PRIVACY`;
+  - `EXPORT DATA` of a value table, and a table read by a subquery in a join
+    condition.
 
 ## 0.2.0 - 2026-12-09
 
