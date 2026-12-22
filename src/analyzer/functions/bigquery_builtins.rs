@@ -19,10 +19,7 @@ fn invalid(span: Span, message: impl Into<String>) -> Error {
 }
 
 fn literal(expr: &r::Expr) -> Option<&r::Value> {
-    match remove_wrapping_casts(expr) {
-        r::Expr::Literal { value, .. } => Some(value),
-        _ => None,
-    }
+    remove_wrapping_casts(expr).as_literal()
 }
 
 fn string(expr: &r::Expr) -> Option<&str> {

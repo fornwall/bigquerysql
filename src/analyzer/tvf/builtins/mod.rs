@@ -44,10 +44,7 @@ impl<'a> BuiltinCall<'a> {
     }
 
     fn literal(&self, index: usize) -> Option<&'a r::Value> {
-        match self.expr(index)? {
-            r::Expr::Literal { value, .. } => Some(value),
-            _ => None,
-        }
+        self.expr(index)?.as_literal()
     }
 
     fn string(&self, index: usize) -> Option<&'a str> {

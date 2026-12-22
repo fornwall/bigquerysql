@@ -175,7 +175,8 @@ experimental: any release may change its API.
   `AlterAction` has the variant `AlterColumnSetGenerated`.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
 - `column_schema::StoredColumn::to_column()`.
-- `resolved::Statement::node_name()`, `Type::is_simple_type()`,
+- `resolved::Expr::as_literal()`, `resolved::Statement::node_name()`,
+  `Type::is_simple_type()`,
   `ast::PathExpression::name_strs()`,
   `resolved::ColumnDefinition::type_parameter_tree()`, and `validate()` and
   `to_sql()` of `types::TypeParameters`.

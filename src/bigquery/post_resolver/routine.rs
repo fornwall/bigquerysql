@@ -3,7 +3,8 @@
 use super::*;
 use crate::ascii::NameSet;
 use crate::bigquery::routine_language::{
-    JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language, unsupported_language,
+    JAVASCRIPT, PYTHON, REMOTE, SQL, library_type_error, unsupported_aggregate_language,
+    unsupported_language,
 };
 use crate::catalog::{Column, TableValuedFunctionArgumentKind, TableValuedFunctionResult};
 
@@ -123,33 +124,14 @@ pub(super) fn scalar_option_value(language: &str, option: &r::ResolvedOption) ->
 }
 
 fn library(language: &str, value: &r::Expr) -> Result<()> {
-    let literal = match value {
-        r::Expr::Literal {
-            value: r::Value::Null,
-            ..
-        } => return Ok(()),
-        r::Expr::Literal { value, .. } => Some(value),
-        _ => None,
-    };
-    let ty = value.ty();
-    let valid_type =
-        ty == &Type::String || matches!(ty, Type::Array(element) if **element == Type::String);
-    if !valid_type {
-        return match literal {
-            Some(_) => reject(format!(
-                "Expected STRING or ARRAY<STRING>; got {ty}; failed to set 'library' in function \
-                 OPTIONS"
-            )),
-            None => Err(Error::unsupported(
-                "a mistyped library option computed by an expression (BigQuery accepts it when \
-                 the expression evaluates to NULL)",
-            )),
-        };
+    if let Some(error) = library_type_error(value)? {
+        return reject(format!(
+            "{error}; failed to set 'library' in function OPTIONS"
+        ));
     }
-    if language != SQL {
-        return Ok(());
-    }
-    match literal {
+    match value.as_literal() {
+        _ if language != SQL => Ok(()),
+        Some(r::Value::Null) => Ok(()),
         Some(r::Value::Array(libraries)) if libraries.is_empty() => Ok(()),
         Some(_) => reject("Invalid library option for language SQL"),
         None => Err(Error::unsupported(
@@ -160,15 +142,9 @@ fn library(language: &str, value: &r::Expr) -> Result<()> {
 }
 
 fn data_governance_type(value: &r::Expr) -> Result<()> {
-    match value {
-        r::Expr::Literal {
-            value: r::Value::Null,
-            ..
-        } => Ok(()),
-        r::Expr::Literal {
-            value: r::Value::String(value),
-            ..
-        } if !value.eq_ignore_case("DATA_MASKING") => reject(format!(
+    match value.as_literal() {
+        Some(r::Value::Null) => Ok(()),
+        Some(r::Value::String(value)) if !value.eq_ignore_case("DATA_MASKING") => reject(format!(
             "'{value}' is not a valid value; failed to set 'data_governance_type' in function \
              OPTIONS"
         )),

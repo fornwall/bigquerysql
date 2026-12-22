@@ -156,11 +156,7 @@ impl<'a> Walk<'a, '_> {
             Node::Expr(expr) => {
                 if !self.folded_script && self.in_a_column_default == 0 {
                     unsupported_calls::safe_prefix(expr)?;
-                    if let r::Expr::Literal {
-                        value: r::Value::Json(text),
-                        ..
-                    } = expr
-                    {
+                    if let Some(r::Value::Json(text)) = expr.as_literal() {
                         json::check_nesting(text).or_else(reject)?;
                     }
                 }

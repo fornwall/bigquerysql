@@ -119,11 +119,8 @@ fn name_without_collation_support(builtin: BuiltinFunction) -> Option<&'static s
 }
 
 fn unsupported_collate_spec(args: &[r::Expr]) -> Option<&str> {
-    match args.get(1) {
-        Some(r::Expr::Literal {
-            value: r::Value::String(spec),
-            ..
-        }) => CollationName::new(spec)
+    match args.get(1)?.as_literal() {
+        Some(r::Value::String(spec)) => CollationName::new(spec)
             .unsupported_name()
             .map(|_| spec.as_str()),
         _ => unreachable!("COLLATE's pre-resolution constraint requires a string literal"),

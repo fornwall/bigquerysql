@@ -1,5 +1,9 @@
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
+use crate::error::{Error, Result};
+use crate::resolved as r;
+use crate::types::Type;
+
 pub(crate) const SQL: &str = "SQL";
 pub(crate) const JAVASCRIPT: &str = "js";
 pub(crate) const PYTHON: &str = "python";
@@ -10,11 +14,22 @@ pub(crate) fn checks_library_while_resolving(language: &str) -> bool {
     language == JAVASCRIPT || language == PYTHON
 }
 
-pub(crate) fn library_type_error(ty: &crate::types::Type) -> String {
-    format!(
-        "Expected STRING or ARRAY<STRING>; got {ty}; {}",
-        crate::bigquery::option_setting::failed_to_set("library")
-    )
+/// The error for a `library` option that is neither text nor an array of it, without the place
+/// that BigQuery names at its end.
+pub(crate) fn library_type_error(value: &r::Expr) -> Result<Option<String>> {
+    let ty = value.ty();
+    let is_text = |ty: &Type| *ty == Type::String;
+    if is_text(ty) || matches!(ty, Type::Array(element) if is_text(element)) {
+        return Ok(None);
+    }
+    match value.as_literal() {
+        Some(r::Value::Null) => Ok(None),
+        Some(_) => Ok(Some(format!("Expected STRING or ARRAY<STRING>; got {ty}"))),
+        None => Err(Error::unsupported(
+            "a mistyped library option computed by an expression (BigQuery accepts it when the \
+             expression evaluates to NULL)",
+        )),
+    }
 }
 
 /// Whether a procedure in `language` runs on the engine its options name: BigQuery's

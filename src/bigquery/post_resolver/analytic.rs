@@ -74,8 +74,7 @@ pub(super) fn is_first_count_is_valid(
     }
     let value = match call.args.first()? {
         r::Expr::Parameter { binding, .. } => options.query_parameter_value(binding)?,
-        r::Expr::Literal { value, .. } => value,
-        _ => return None,
+        count => count.as_literal()?,
     };
     match value {
         r::Value::Null => Some(false),

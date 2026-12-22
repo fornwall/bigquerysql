@@ -243,7 +243,7 @@ fn option_value_error(
     if stmt.body.is_some() && name == STRICT_MODE {
         return Ok(None);
     }
-    let r::Expr::Literal { value, .. } = value else {
+    let Some(value) = value.as_literal() else {
         return if name.eq_ignore_case(STRICT_MODE) || name.eq_ignore_case(ENGINE) {
             Err(Error::unsupported(
                 "a procedure's strict_mode or engine option set to a value other than a literal, \

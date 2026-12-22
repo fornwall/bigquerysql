@@ -18,17 +18,15 @@ pub(crate) fn aggregation_threshold_error(
 ) -> Option<Error> {
     let error = |message: &str| Some(Error::bigquery_restriction(None, message));
     for option in options {
-        match (lower(&option.name).as_str(), &option.value) {
+        match (lower(&option.name).as_str(), option.value.as_literal()) {
             (name @ ("max_groups_contributed" | "max_rows_contributed"), _) => {
                 return error(&unsupported_option("AGGREGATION_THRESHOLD", name));
             }
-            ("threshold", r::Expr::Literal { value, .. }) => {
-                if !matches!(value, r::Value::Int64(1..)) {
-                    return error("Aggregation threshold option must be non-null and > 0.");
-                }
-            }
-            ("threshold", _) => {
+            ("threshold", None) => {
                 return error("Aggregation threshold option must be an INT64 literal.");
+            }
+            ("threshold", Some(value)) if !matches!(value, r::Value::Int64(1..)) => {
+                return error("Aggregation threshold option must be non-null and > 0.");
             }
             _ => {}
         }
@@ -60,15 +58,12 @@ pub(crate) fn missing_privacy_unit_column(
 pub(crate) fn differential_privacy_option_error(option: &r::ResolvedOption) -> Option<Error> {
     let message = match option.name.as_str() {
         "privacy_unit_column" => return None,
-        "epsilon" => match &option.value {
-            r::Expr::Literal { value, .. }
-                if matches!(value, r::Value::Null)
-                    || matches!(value, r::Value::Float64(epsilon) if *epsilon <= 0.0) =>
-            {
+        "epsilon" => match option.value.as_literal() {
+            None => "Differential Privacy Epsilon option must be a FLOAT64 literal.",
+            Some(r::Value::Null | r::Value::Float64(..=0.0)) => {
                 "Differential Privacy Epsilon option must be non-null and > 0."
             }
-            r::Expr::Literal { .. } => return None,
-            _ => "Differential Privacy Epsilon option must be a FLOAT64 literal.",
+            Some(_) => return None,
         }
         .to_owned(),
         name => unsupported_option("DIFFERENTIAL_PRIVACY", name),
@@ -80,19 +75,14 @@ pub(crate) fn option_value_error(option: &r::ResolvedOption) -> Option<String> {
     let name = lower(&option.name);
     let name = name.as_str();
     if name == "max_groups_contributed" {
-        return matches!(
-            option.value,
-            r::Expr::Literal {
-                value: r::Value::Int64(bound),
-                ..
-            } if bound > 82000
-        )
-        .then(|| "Anonymization option kappa must be an integer between 1 and 82000".to_owned());
+        return matches!(option.value.as_literal(), Some(r::Value::Int64(82001..))).then(|| {
+            "Anonymization option kappa must be an integer between 1 and 82000".to_owned()
+        });
     }
     if name != "epsilon" && name != "delta" {
         return None;
     }
-    let r::Expr::Literal { value, .. } = &option.value else {
+    let Some(value) = option.value.as_literal() else {
         return Some(format!(
             "Differential privacy option {} must be a literal.",
             option.name
@@ -136,6 +126,8 @@ pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option
         })
 }
 
+const MAX_BOUND: i64 = i32::MAX as i64;
+
 pub(crate) fn option_value_not_enabled(
     list: &ast::OptionsList,
     resolved: &[r::ResolvedOption],
@@ -147,7 +139,10 @@ pub(crate) fn option_value_not_enabled(
             .find(|(entry, _)| entry.name.name.eq_ignore_case(name))
     };
     if let Some((entry, option)) = named("max_groups_contributed")
-        && !is_contribution_bound(&option.value)
+        && !matches!(
+            option.value.as_literal(),
+            Some(r::Value::Null | r::Value::Int64(1..=MAX_BOUND))
+        )
     {
         return Some(Error::bigquery_restriction(
             Some(entry.name.span),
@@ -155,15 +150,11 @@ pub(crate) fn option_value_not_enabled(
         ));
     }
     if let Some((entry, option)) = named("group_selection_strategy") {
-        let problem = match (&option.value, option.value.ty()) {
-            (
-                r::Expr::Literal {
-                    value: r::Value::Enum(number),
-                    ..
-                },
-                Type::Enum(strategies),
-            ) => (strategies.find_name(*number) == Some("PUBLIC_GROUPS"))
-                .then_some("PUBLIC_GROUPS has not been enabled"),
+        let problem = match (option.value.as_literal(), option.value.ty()) {
+            (Some(r::Value::Enum(number)), Type::Enum(strategies)) => {
+                (strategies.find_name(*number) == Some("PUBLIC_GROUPS"))
+                    .then_some("PUBLIC_GROUPS has not been enabled")
+            }
             _ => Some("must be a non-NULL enum literal"),
         };
         if let Some(problem) = problem {
@@ -179,20 +170,6 @@ pub(crate) fn option_value_not_enabled(
             format!("Option {} is not supported", entry.name.name),
         )
     })
-}
-
-fn is_contribution_bound(value: &r::Expr) -> bool {
-    match value {
-        r::Expr::Literal {
-            value: r::Value::Null,
-            ..
-        } => true,
-        r::Expr::Literal {
-            value: r::Value::Int64(bound),
-            ..
-        } => (1..=i64::from(i32::MAX)).contains(bound),
-        _ => false,
-    }
 }
 
 /// Whether the rows of `scan` come from a table with a privacy unit column or from one of the

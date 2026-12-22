@@ -31,13 +31,7 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
             };
             if array_element
                 && matches!(expression.ty(), Type::Interval | Type::Range(_))
-                && !matches!(
-                    expression,
-                    r::Expr::Literal {
-                        value: r::Value::Null,
-                        ..
-                    }
-                )
+                && !expression.is_null_literal()
             {
                 result = ExpressionEvaluation::Deferred;
             }

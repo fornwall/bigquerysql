@@ -1,4 +1,4 @@
-use super::option_values::{OptionValueChecker, check_options, literal_of};
+use super::option_values::{OptionValueChecker, check_options};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{invalid_option_value, is_storage_billing_model};
@@ -22,7 +22,7 @@ pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
         "storage_billing_model" => is_storage_billing_model,
         _ => return Ok(()),
     };
-    match literal_of(&option.value) {
+    match option.value.as_literal() {
         Some(r::Value::Null) => Ok(()),
         Some(r::Value::String(written)) if names_a_value(written) => Ok(()),
         Some(r::Value::String(written)) => reject(invalid_option_value(
@@ -54,14 +54,14 @@ pub(super) fn expirations_are_positive(
             continue;
         }
         if option.name.eq_ignore_case(EXPIRATIONS[0])
-            && literal_of(&option.value).is_none()
+            && option.value.as_literal().is_none()
             && let Some(value) = values
                 .value(option, &OptionTarget::Schema.into())?
                 .map(std::borrow::Cow::into_owned)
         {
             option.set_evaluated_value(value);
         }
-        match literal_of(&option.value) {
+        match option.value.as_literal() {
             Some(r::Value::Null) => {}
             Some(r::Value::Float64(days)) if *days > 0.0 => {}
             Some(r::Value::Float64(_)) => {
@@ -105,7 +105,7 @@ pub(super) fn expiration_labels_then_time_travel(
         labels(values)?;
     }
     if let Some(days) = named_option(options, EXPIRATIONS[0])
-        && let Some(r::Value::Float64(days)) = literal_of(&days.value)
+        && let Some(r::Value::Float64(days)) = days.value.as_literal()
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
         return reject("Table expiration is less than 3600000ms");
@@ -116,7 +116,7 @@ pub(super) fn expiration_labels_then_time_travel(
     let Some(hours) = named_option(options, "max_time_travel_hours") else {
         return Ok(());
     };
-    match literal_of(&hours.value) {
+    match hours.value.as_literal() {
         Some(r::Value::Null) => Ok(()),
         Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => reject(format!(
             "Invalid max_time_travel_hours: The provided value \"{hours}\" is outside the \

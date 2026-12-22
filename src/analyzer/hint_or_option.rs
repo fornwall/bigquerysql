@@ -130,29 +130,11 @@ impl Analyzer<'_> {
                 continue;
             }
             let option = self.resolve_option(entry, Some(OptionTarget::Function), true)?;
-            let ty = option.value.ty();
-            if *ty == Type::String
-                || matches!(ty, Type::Array(element) if **element == Type::String)
-            {
-                continue;
-            }
-            match &option.value {
-                r::Expr::Literal {
-                    value: r::Value::Null,
-                    ..
-                } => {}
-                r::Expr::Literal { .. } => {
-                    return Err(Error::bigquery_restriction(
-                        Some(entry.name.span),
-                        library_type_error(ty),
-                    ));
-                }
-                _ => {
-                    return Err(Error::unsupported(
-                        "a mistyped library option computed by an expression (BigQuery accepts \
-                         it when the expression evaluates to NULL)",
-                    ));
-                }
+            if let Some(error) = library_type_error(&option.value)? {
+                return Err(Error::bigquery_restriction(
+                    Some(entry.name.span),
+                    format!("{error}; {}", failed_to_set("library")),
+                ));
             }
         }
         Ok(())

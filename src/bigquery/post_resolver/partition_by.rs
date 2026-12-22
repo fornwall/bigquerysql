@@ -113,13 +113,7 @@ fn generate_array_of_constant_bounds(expr: &r::Expr) -> bool {
 }
 
 fn date_part_is(expr: &r::Expr, allowed: &[DateTimestampPart]) -> bool {
-    matches!(
-        expr,
-        r::Expr::Literal {
-            value: r::Value::DatePart(part),
-            ..
-        } if allowed.contains(part)
-    )
+    matches!(expr.as_literal(), Some(r::Value::DatePart(part)) if allowed.contains(part))
 }
 
 /// The table that a clone or copy is made of.

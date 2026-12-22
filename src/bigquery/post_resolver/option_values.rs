@@ -46,7 +46,7 @@ impl<'c> OptionValueChecker<'c> {
         option: &'v r::ResolvedOption,
         list: &OptionsClause<'_>,
     ) -> Result<Option<Cow<'v, r::Value>>> {
-        if let Some(value) = literal_of(&option.value) {
+        if let Some(value) = option.value.as_literal() {
             return Ok(Some(Cow::Borrowed(value)));
         }
         let evaluation = match self.request_catalog {
@@ -300,7 +300,7 @@ fn replication_interval_seconds(view: &r::CreateMaterializedViewStmt) -> Result<
     let Some(option) = named_option(&view.base.option_list, "replication_interval_seconds") else {
         return Ok(());
     };
-    match (&view.replica_source, literal_of(&option.value)) {
+    match (&view.replica_source, option.value.as_literal()) {
         (None, Some(r::Value::Int64(_))) => reject(
             "replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW",
         ),
@@ -505,12 +505,5 @@ pub(super) fn altered_options(
             schema_options::expirations_are_positive(options, values)
         }
         _ => constant_options(options, target),
-    }
-}
-
-pub(super) fn literal_of(value: &r::Expr) -> Option<&r::Value> {
-    match value {
-        r::Expr::Literal { value, .. } => Some(value),
-        _ => None,
     }
 }

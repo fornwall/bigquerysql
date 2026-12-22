@@ -478,13 +478,7 @@ impl Expr {
     }
 
     pub(crate) fn is_null_literal(&self) -> bool {
-        matches!(
-            self,
-            Expr::Literal {
-                value: Value::Null,
-                ..
-            }
-        )
+        matches!(self.as_literal(), Some(Value::Null))
     }
 
     /// The expression's type.
@@ -561,6 +555,14 @@ impl Expr {
     pub fn as_aggregate_call(&self) -> Option<&AggregateCall> {
         match self {
             Expr::AggregateFunctionCall(call) => Some(call),
+            _ => None,
+        }
+    }
+
+    /// The value of the literal this expression is, if it is one.
+    pub fn as_literal(&self) -> Option<&Value> {
+        match self {
+            Expr::Literal { value, .. } => Some(value),
             _ => None,
         }
     }

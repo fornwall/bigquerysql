@@ -193,13 +193,6 @@ pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
 /// BigQuery does not check the body's statements when the procedure is created.
 pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
     options.iter().any(|option| {
-        option.name == "strict_mode"
-            && matches!(
-                &option.value,
-                r::Expr::Literal {
-                    value: r::Value::Bool(false),
-                    ..
-                }
-            )
+        option.name == "strict_mode" && option.value.as_literal() == Some(&r::Value::Bool(false))
     })
 }

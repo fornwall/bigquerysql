@@ -16,11 +16,8 @@ const VECTOR_INDEX_TYPES: [(&str, &str); 2] =
 const DISTANCE_TYPES: [&str; 3] = ["COSINE", "DOT_PRODUCT", "EUCLIDEAN"];
 
 fn written_string(option: &r::ResolvedOption) -> Option<&str> {
-    match &option.value {
-        r::Expr::Literal {
-            value: r::Value::String(written),
-            ..
-        } => Some(written),
+    match option.value.as_literal()? {
+        r::Value::String(written) => Some(written),
         _ => None,
     }
 }

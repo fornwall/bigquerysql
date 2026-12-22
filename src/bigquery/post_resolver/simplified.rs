@@ -170,13 +170,9 @@ impl<'a> Simplifier<'a> {
                 (array.join_expr.as_ref()).is_some_and(|on| self.may_reject_every_row(on))
             }
             Node::Scan(r::Scan::Filter(filter)) => self.may_reject_every_row(&filter.predicate),
-            Node::Scan(r::Scan::LimitOffset(scan)) => !matches!(
-                scan.limit,
-                r::Expr::Literal {
-                    value: r::Value::Int64(1..),
-                    ..
-                }
-            ),
+            Node::Scan(r::Scan::LimitOffset(scan)) => {
+                !matches!(scan.limit.as_literal(), Some(r::Value::Int64(1..)))
+            }
             Node::Scan(r::Scan::Table(scan)) => scan.table.kind() == Some(TableKind::View),
             Node::Scan(r::Scan::Tvf(_)) => true,
             Node::SetOperationItem(item) => {
