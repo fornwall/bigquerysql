@@ -166,6 +166,7 @@ experimental: any release may change its API.
 - `service::resource::validate_query_clustering` with `QueryClusteringError`, and
   `service::message::TABLE_SNAPSHOT_OF_WILDCARD`, which only running a query needs;
   `clusters_by` tells the types a table can cluster by.
+- `service::resource::DdlPseudoColumn::named`; compare with `name()`.
 
 ### Added
 

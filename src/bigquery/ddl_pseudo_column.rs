@@ -34,13 +34,6 @@ impl DdlPseudoColumn {
             DdlPseudoColumn::PartitionTime => Type::Timestamp,
         }
     }
-
-    /// The pseudo-column called `name`, ignoring case.
-    pub fn named(name: &str) -> Option<DdlPseudoColumn> {
-        DdlPseudoColumn::ALL
-            .into_iter()
-            .find(|column| name.eq_ignore_case(column.name()))
-    }
 }
 
 pub(crate) fn is_unwritable_partition_date(column: &Column) -> bool {
@@ -49,25 +42,4 @@ pub(crate) fn is_unwritable_partition_date(column: &Column) -> bool {
         && !column.is_writable_column()
         && column.name().eq_ignore_case(partition_date.name())
         && *column.ty() == partition_date.ty()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_name_is_matched_however_it_is_cased() {
-        for (text, column) in [
-            ("_PARTITIONDATE", DdlPseudoColumn::PartitionDate),
-            ("_partitiondate", DdlPseudoColumn::PartitionDate),
-            ("_PaRtItIoNtImE", DdlPseudoColumn::PartitionTime),
-        ] {
-            assert_eq!(DdlPseudoColumn::named(text), Some(column), "{text}");
-        }
-        for text in ["_PARTITION", "_partitiondates", "x", ""] {
-            assert_eq!(DdlPseudoColumn::named(text), None, "{text}");
-        }
-        assert_eq!(DdlPseudoColumn::PartitionDate.ty(), Type::Date);
-        assert_eq!(DdlPseudoColumn::PartitionTime.ty(), Type::Timestamp);
-    }
 }
