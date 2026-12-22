@@ -9,21 +9,20 @@ impl Analyzer<'_> {
         function: BuiltinFunction,
     ) -> Result<()> {
         let (name, span) = (&call.name, call.span);
-        let error = |at, message: &str| Err(invalid!(at, "{message}"));
         if (call.modifiers).is_some_and(|modifiers| modifiers.having_modifier.is_some()) {
-            return error(
+            reject!(
                 group_by.span,
-                "GROUP BY cannot be used with a HAVING MAX/MIN modifier.",
+                "GROUP BY cannot be used with a HAVING MAX/MIN modifier."
             );
         }
         let ast::GroupByKind::Items(items) = &group_by.kind else {
-            return error(
+            reject!(
                 group_by.span,
-                "GROUP BY ALL is not supported inside an aggregate function.",
+                "GROUP BY ALL is not supported inside an aggregate function."
             );
         };
         if items.is_empty() {
-            return error(group_by.span, "GROUP BY modifiers list cannot be empty.");
+            reject!(group_by.span, "GROUP BY modifiers list cannot be empty.");
         }
         for item in items {
             let unsupported = match &item.kind {
@@ -33,38 +32,36 @@ impl Analyzer<'_> {
                 ast::GroupingItemKind::Expr(_) => None,
             };
             if let Some((at, kind)) = unsupported {
-                return error(
+                reject!(
                     at,
-                    &format!("GROUP BY {kind} is not supported inside an aggregate function."),
+                    "GROUP BY {kind} is not supported inside an aggregate function."
                 );
             }
             if let Some(order) = &item.order {
-                return error(
+                reject!(
                     order.span,
-                    "GROUP BY does not support order specification outside pipe AGGREGATE",
+                    "GROUP BY does not support order specification outside pipe AGGREGATE"
                 );
             }
             if let Some(alias) = &item.alias {
-                return error(
+                reject!(
                     alias.span,
-                    "GROUP BY expressions in an aggregate function cannot have aliases.",
+                    "GROUP BY expressions in an aggregate function cannot have aliases."
                 );
             }
         }
         if group_by.and_order_by {
-            return error(
+            reject!(
                 group_by.span,
-                "GROUP AND ORDER BY is not supported outside pipe AGGREGATE.",
+                "GROUP AND ORDER BY is not supported outside pipe AGGREGATE."
             );
         }
         if !self.expr_context.allows_aggregation {
-            return error(
+            reject!(
                 span,
-                &format!(
-                    "Aggregate function {} not allowed in {}",
-                    function.sql_name_as(name),
-                    self.expr_context.error_clause()
-                ),
+                "Aggregate function {} not allowed in {}",
+                function.sql_name_as(name),
+                self.expr_context.error_clause()
             );
         }
         let differential_privacy_variant = self.privacy_mode()
@@ -77,12 +74,10 @@ impl Analyzer<'_> {
             } else {
                 " Function"
             };
-            return error(
+            reject!(
                 span,
-                &format!(
-                    "{}{label} does not support GROUP BY modifiers",
-                    function.sql_name_as(name)
-                ),
+                "{}{label} does not support GROUP BY modifiers",
+                function.sql_name_as(name)
             );
         }
         Ok(())
