@@ -176,3 +176,323 @@ FROM (SELECT 1 AS x) |> UNION ALL (TABLE sq_scratch.sweep)
   TABLE statements are not supported at [1:36]
 SELECT 1 UNION ALL (TABLE sq_scratch.sweep)
   TABLE statements are not supported at [1:21]
+
+# An operator after match recognize pivot or unpivot reads the outer query
+WITH o AS (SELECT 1 AS x) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY x ORDER BY label MEASURES MAX(label) AS m PATTERN (A) DEFINE A AS TRUE) |> WHERE x = o.x |> SELECT m) FROM o
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#11 [STRING]
+    WithScan [$query.$col1#11]
+      with_entry: o
+        ProjectScan [o.x#1]
+          x#1 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+      query:
+        ProjectScan [$query.$col1#11]
+          $col1#11 := SubqueryExpr(SCALAR) [STRING]
+            parameter_list: o.x#2
+            subquery:
+              ProjectScan [$match_recognize.m#10]
+                FilterScan
+                  predicate: $equal(ColumnRef($partitionby.x#5) [INT64], ColumnRef(o.x#2, correlated) [INT64]) [BOOL]
+                  ProjectScan [$partitionby.x#5, $match_recognize.m#10]
+                    m#10 := ColumnRef($aggregate.$agg1#9) [STRING]
+                    MatchRecognizeScan [$partitionby.x#5, $aggregate.$agg1#9]
+                      partition_by: $partitionby.x#5
+                      order_by: t.label#4 ASC
+                      pattern: A
+                      define A: Literal(Bool(true)) [BOOL]
+                      after_match_skip: END OF MATCH
+                      measure: $agg1#9 := max(ColumnRef(t.label#4) [STRING]) [STRING]
+                      ProjectScan [t.x#3, t.label#4, $partitionby.x#5]
+                        x#5 := ColumnRef(t.x#3) [INT64]
+                        TableScan(t) [t.x#3, t.label#4] column_index_list=[0, 1]
+          WithRefScan(o) [o.x#2]
+WITH o AS (SELECT 1 AS x) SELECT (FROM t |> PIVOT(SUM(x) FOR label IN ('a' AS a)) |> WHERE a = o.x |> SELECT a) FROM o
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#7 [INT64]
+    WithScan [$query.$col1#7]
+      with_entry: o
+        ProjectScan [o.x#1]
+          x#1 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+      query:
+        ProjectScan [$query.$col1#7]
+          $col1#7 := SubqueryExpr(SCALAR) [INT64]
+            parameter_list: o.x#2
+            subquery:
+              ProjectScan [$pivot.a#6]
+                FilterScan
+                  predicate: $equal(ColumnRef($pivot.a#6) [INT64], ColumnRef(o.x#2, correlated) [INT64]) [BOOL]
+                  PivotScan [$pivot.a#6]
+                    pivot_expr: sum(ColumnRef(t.x#3) [INT64]) [INT64] @50-56
+                    for_expr: ColumnRef(t.label#4) [STRING]
+                    pivot_value: Literal(String("a")) [STRING]
+                    pivot_column: $pivot.a#6 expr=0 value=0
+                    TableScan(t) [t.x#3, t.label#4] column_index_list=[0, 1]
+          WithRefScan(o) [o.x#2]
+WITH o AS (SELECT 1 AS x) SELECT (FROM t |> UNPIVOT(v FOR c IN (x)) |> WHERE v = o.x |> SELECT label) FROM o
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#8 [STRING]
+    WithScan [$query.$col1#8]
+      with_entry: o
+        ProjectScan [o.x#1]
+          x#1 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+      query:
+        ProjectScan [$query.$col1#8]
+          $col1#8 := SubqueryExpr(SCALAR) [STRING]
+            parameter_list: o.x#2
+            subquery:
+              ProjectScan [$unpivot.label#7]
+                FilterScan
+                  predicate: $equal(ColumnRef($unpivot.v#5) [INT64], ColumnRef(o.x#2, correlated) [INT64]) [BOOL]
+                  UnpivotScan [$unpivot.label#7, $unpivot.v#5]
+                    value_column: $unpivot.v#5
+                    label_column: $unpivot.c#6
+                    label: Literal(String("x")) [STRING]
+                    arg: ColumnRef(t.x#3) [INT64]
+                    projected_input: label#7 := ColumnRef(t.label#4) [STRING]
+                    include_nulls: false
+                    TableScan(t) [t.x#3, t.label#4] column_index_list=[0, 1]
+          WithRefScan(o) [o.x#2]
+
+# A pipe where filters the input table whatever the query body is
+SELECT x FROM t |> WHERE x > 1
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    FilterScan
+      predicate: $greater(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+      ProjectScan [t.x#1]
+        TableScan(t) [t.x#1] column_index_list=[0]
+
+# A pipe where can filter on an analytic result
+FROM t |> WHERE ROW_NUMBER() OVER (ORDER BY x) = 1
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    FilterScan
+      predicate: $equal(ColumnRef($analytic.$analytic1#3) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+      AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#3]
+        group ORDER BY t.x#1 ASC
+          $analytic1#3 := row_number() [INT64]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# Pipe select projects and pipe extend appends to the input namelist
+SELECT x, label FROM t |> SELECT x
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      ProjectScan [t.x#1, t.label#2]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+FROM t |> EXTEND x + 1 AS y
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+      y := $pipe_extend.y#3 [INT64]
+    ProjectScan [t.x#1, t.label#2, $pipe_extend.y#3]
+      y#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# Pipe window appends analytic columns to the input table
+FROM t |> WINDOW SUM(x) OVER (ORDER BY label) AS running
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+      running := $analytic.running#4 [INT64]
+    AnalyticScan [t.x#1, t.label#2, $analytic.running#4]
+      group ORDER BY t.label#2 ASC
+        running#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+FROM t |> WINDOW SUM(x) OVER () + 1 AS s
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+      s := $pipe_window.s#5 [INT64]
+    ProjectScan [t.x#1, t.label#2, $pipe_window.s#5]
+      s#5 := $add(ColumnRef($analytic.$analytic1#4) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+      AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#4]
+        group
+          $analytic1#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# Pipe drop rename and as rewrite the namelist and add no scan
+FROM t |> DROP label
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    TableScan(t) [t.x#1] column_index_list=[0]
+FROM t |> RENAME x AS k
+  tree: QueryStmt
+    output_columns:
+      k := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+FROM t |> AS u |> SELECT u.x
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Pipe set computes a replacement column and keeps the original in the scan
+FROM t |> SET x = x + 1
+  tree: QueryStmt
+    output_columns:
+      x := $pipe_set.x#3 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [t.x#1, t.label#2, $pipe_set.x#3]
+      x#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# Pipe set builds an analytic scan before computing the replacement
+FROM t |> SET x = SUM(x) OVER()
+  tree: QueryStmt
+    output_columns:
+      x := $pipe_set.x#4 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [t.x#1, t.label#2, $analytic.$analytic1#3, $pipe_set.x#4]
+      x#4 := ColumnRef($analytic.$analytic1#3) [INT64]
+      AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#3]
+        group
+          $analytic1#3 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# Pipe order by limit and distinct stack the scans upstream names
+FROM t |> ORDER BY x DESC
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    OrderByScan [t.x#1, t.label#2]
+      order_by: ColumnRef(t.x#1) [INT64] DESC
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+FROM t |> ORDER BY ROW_NUMBER() OVER (ORDER BY x) DESC
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    OrderByScan [t.x#1, t.label#2]
+      order_by: ColumnRef($analytic.$analytic1#3) [INT64] DESC
+      AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#3]
+        group ORDER BY t.x#1 ASC
+          $analytic1#3 := row_number() [INT64]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+FROM t |> LIMIT 2 OFFSET 1
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    LimitOffsetScan [t.x#1, t.label#2]
+      limit: Literal(Int64(2)) [INT64]
+      offset: Literal(Int64(1)) [INT64]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+SELECT 1 AS a, 1 AS b |> DISTINCT
+  tree: QueryStmt
+    output_columns:
+      a := $pipe_distinct.a#3 [INT64]
+      b := $pipe_distinct.b#4 [INT64]
+    AggregateScan [$pipe_distinct.a#3, $pipe_distinct.b#4]
+      group_by: a#3 := ColumnRef($query.a#1) [INT64]
+      group_by: b#4 := ColumnRef($query.b#2) [INT64]
+      ProjectScan [$query.a#1, $query.b#2]
+        a#1 := Literal(Int64(1)) [INT64]
+        b#2 := Literal(Int64(1)) [INT64]
+        SingleRowScan
+
+# Pipe distinct preserves a table alias on the remapped columns
+FROM t |> AS u |> DISTINCT |> SELECT u.x
+  tree: QueryStmt
+    output_columns:
+      x := $pipe_distinct.x#3 [INT64]
+    ProjectScan [$pipe_distinct.x#3]
+      AggregateScan [$pipe_distinct.x#3, $pipe_distinct.label#4]
+        group_by: x#3 := ColumnRef(t.x#1) [INT64]
+        group_by: label#4 := ColumnRef(t.label#2) [STRING]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# Pipe aggregate outputs the grouping items first and needs no wrapping project
+FROM t |> AGGREGATE COUNT(*) AS c GROUP BY label
+  tree: QueryStmt
+    output_columns:
+      label := $groupby.label#4 [STRING]
+      c := $aggregate.c#3 [INT64]
+    AggregateScan [$groupby.label#4, $aggregate.c#3]
+      group_by: label#4 := ColumnRef(t.label#2) [STRING]
+      aggregate: c#3 := $count_star() [INT64]
+      TableScan(t) [t.label#2] column_index_list=[1]
+FROM t |> AGGREGATE SUM(x) AS s
+  tree: QueryStmt
+    output_columns:
+      s := $aggregate.s#3 [INT64]
+    AggregateScan [$aggregate.s#3]
+      aggregate: s#3 := sum(ColumnRef(t.x#1) [INT64]) [INT64]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# A pipe join hangs the right operand off the pipe input
+FROM t |> JOIN t AS t2 ON t.x = t2.x
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+      x := t.x#3 [INT64]
+      label := t.label#4 [STRING]
+    JoinScan(INNER) [t.x#1, t.label#2, t.x#3, t.label#4]
+      join_expr: $equal(ColumnRef(t.x#1) [INT64], ColumnRef(t.x#3) [INT64]) [BOOL]
+      left:
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+      right:
+        TableScan(t AS t2) [t.x#3, t.label#4] column_index_list=[0, 1]
+
+# A pipe chain applies its operators left to right
+FROM t |> WHERE x > 0 |> DROP label |> RENAME x AS k |> SELECT k
+  tree: QueryStmt
+    output_columns:
+      k := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      FilterScan
+        predicate: $greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+        TableScan(t) [t.x#1] column_index_list=[0]
+
+# A pipe set operation makes the pipe input the first branch and keeps its own columns
+FROM t |> UNION ALL (SELECT 2 AS a, 'b' AS c)
+  tree: QueryStmt
+    output_columns:
+      x := $union_all.x#5 [INT64]
+      label := $union_all.label#6 [STRING]
+    SetOperationScan(UNION_ALL) [$union_all.x#5, $union_all.label#6]
+      input: [t.x#1, t.label#2]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+      input: [$union_all1.a#3, $union_all1.c#4]
+        ProjectScan [$union_all1.a#3, $union_all1.c#4]
+          a#3 := Literal(Int64(2)) [INT64]
+          c#4 := Literal(String("b")) [STRING]
+          SingleRowScan
+FROM t |> UNION ALL BY NAME (SELECT 'b' AS label, 2 AS x), (SELECT 3 AS x, 'c' AS label)
+  tree: QueryStmt
+    output_columns:
+      x := $union_all.x#7 [INT64]
+      label := $union_all.label#8 [STRING]
+    SetOperationScan(UNION_ALL) [$union_all.x#7, $union_all.label#8]
+      column_match_mode: CORRESPONDING
+      input: [t.x#1, t.label#2]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+      input: [$union_all1.x#4, $union_all1.label#3]
+        ProjectScan [$union_all1.x#4, $union_all1.label#3] node_source=resolver_set_operation_corresponding
+          ProjectScan [$union_all1.label#3, $union_all1.x#4]
+            label#3 := Literal(String("b")) [STRING]
+            x#4 := Literal(Int64(2)) [INT64]
+            SingleRowScan
+      input: [$union_all2.x#5, $union_all2.label#6]
+        ProjectScan [$union_all2.x#5, $union_all2.label#6]
+          x#5 := Literal(Int64(3)) [INT64]
+          label#6 := Literal(String("c")) [STRING]
+          SingleRowScan

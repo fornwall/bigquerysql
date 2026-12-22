@@ -384,3 +384,12 @@ SELECT SAFE.RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '
   SAFE with function range_overlaps is not supported.
 SELECT SAFE.GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY)
   SAFE with function generate_range_array is not supported.
+
+# A range literal carries the element kind and both endpoints
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r
+  tree: QueryStmt
+    output_columns:
+      r := $query.r#1 [RANGE<DATE>]
+    ProjectScan [$query.r#1]
+      r#1 := Literal(Range(RANGE<DATE> "[2020-01-01, 2020-02-01)"), has_explicit_type) [RANGE<DATE>]
+      SingleRowScan

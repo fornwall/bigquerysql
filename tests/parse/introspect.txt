@@ -10,3 +10,47 @@ describe materialized views
 desc `desc`
 describe t FROM a-b.c
 show t FROM a-b.c
+
+# One token of lookahead splits the two describe info arms
+describe foo bar baz;
+  Syntax error: Expected end of input but got identifier "baz" at [1:18]
+describe foo.bar baz;
+  Syntax error: Expected end of input but got identifier "baz" at [1:18]
+describe foo.bar foo.bar;
+  Syntax error: Expected end of input but got identifier "foo" at [1:18]
+
+# A missing name is bisons bare unexpected
+describe ;
+  Syntax error: Unexpected ";" at [1:10]
+desc;
+  Syntax error: Unexpected ";" at [1:5]
+show ;
+  Syntax error: Unexpected ";" at [1:6]
+describe foo.bar FROM ;
+  Syntax error: Unexpected ";" at [1:23]
+show TABLES from;
+  Syntax error: Unexpected ";" at [1:17]
+
+# A show target is one word and the second one must be views
+show catalog.tables
+  Syntax error: Expected end of input but got "." at [1:13]
+show TABLES adwords;
+  Syntax error: Expected end of input but got identifier "adwords" at [1:13]
+SHOW MATERIALIZED TABLES
+  Syntax error: Expected end of input but got keyword TABLES at [1:19]
+SHOW MATERIALIZED TABLES from KitchenSync
+  Syntax error: Expected end of input but got keyword TABLES at [1:19]
+
+# The like pattern is a string literal and nothing else
+show TABLES from adwords like;
+  Syntax error: Expected string literal but got ";" at [1:30]
+show TABLES from adwords like b'abc%';
+  Syntax error: Expected string literal but got bytes literal b'abc%' at [1:31]
+show TABLES from adwords like 5;
+  Syntax error: Expected string literal but got integer literal "5" at [1:31]
+
+# A slashed name is a syntax error
+DESCRIBE /span/db/my-mdb-grp:my_db.Table
+  Syntax error: Unexpected "/" at [1:10]
+SHOW TABLES FROM /span/db/my-mdb-grp:my_db
+  Syntax error: Unexpected "/" at [1:18]

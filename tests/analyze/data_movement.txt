@@ -313,3 +313,187 @@ LOAD DATA INTO ds.t (a INT64) OPTIONS(require_partition_filter = true) FROM FILE
 LOAD DATA INTO ds.t (a INT64) OPTIONS(partition_expiration_days = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   partition_expiration_days value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 LOAD DATA INTO ds.t (a DATE) PARTITION BY a OPTIONS(require_partition_filter = true) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
+
+# An exported query keeps its output columns and its option list
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV') AS SELECT Key, Value FROM KeyValue
+  tree: ExportDataStmt
+    option_list:
+      uri := Literal(String("gs://b/x-*.csv")) [STRING]
+      format := Literal(String("CSV")) [STRING]
+    output_columns:
+      Key := KeyValue.Key#1 [INT64]
+      Value := KeyValue.Value#2 [STRING]
+    query:
+      ProjectScan [KeyValue.Key#1, KeyValue.Value#2]
+        TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', header=true, compression='GZIP') AS SELECT 1 AS a, 2 AS a
+  tree: ExportDataStmt
+    option_list:
+      uri := Literal(String("gs://b/x-*.csv")) [STRING]
+      format := Literal(String("CSV")) [STRING]
+      header := Literal(Bool(true)) [BOOL]
+      compression := Literal(String("GZIP")) [STRING]
+    output_columns:
+      a := $export_data.a#1 [INT64]
+      a := $export_data.a#2 [INT64]
+    query:
+      ProjectScan [$export_data.a#1, $export_data.a#2]
+        a#1 := Literal(Int64(1)) [INT64]
+        a#2 := Literal(Int64(2)) [INT64]
+        SingleRowScan
+
+# An exported value table keeps the value column
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='JSON') AS SELECT AS VALUE STRUCT(1 AS a)
+  tree: ExportDataStmt value_table
+    option_list:
+      uri := Literal(String("gs://b/x-*.csv")) [STRING]
+      format := Literal(String("JSON")) [STRING]
+    output_columns:
+      $value_column := $export_data.$col1#1 [STRUCT<a INT64>]
+    query:
+      ProjectScan [$export_data.$col1#1]
+        $col1#1 := Literal(Struct([Int64(1)])) [STRUCT<a INT64>]
+        SingleRowScan
+
+# An exported model is a name path and an option list
+EXPORT MODEL ds.m
+  tree: ExportModelStmt ds.m
+EXPORT MODEL ds.m OPTIONS(uri='gs://b/m', format='ML_TF_SAVED_MODEL', trial_id=1)
+  tree: ExportModelStmt ds.m
+    option_list:
+      uri := Literal(String("gs://b/m")) [STRING]
+      format := Literal(String("ML_TF_SAVED_MODEL")) [STRING]
+      trial_id := Literal(Int64(1)) [INT64]
+
+# A load shares the create table base with the statement that writes one
+LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  tree: LoadDataStmt INTO
+    name_path: ds.t
+    from_files_option_list:
+      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
+      format := Literal(String("CSV")) [STRING]
+LOAD DATA OVERWRITE ds.t (name STRING, post_abbr STRING) OPTIONS(description='x') FROM FILES(uris=['gs://b/x.csv'], format='CSV', skip_leading_rows=1)
+  tree: LoadDataStmt OVERWRITE
+    name_path: ds.t
+    option_list:
+      description := Literal(String("x")) [STRING]
+    ColumnDefinition name [STRING] := ds.t.name#1
+    ColumnDefinition post_abbr [STRING] := ds.t.post_abbr#2
+    from_files_option_list:
+      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
+      format := Literal(String("CSV")) [STRING]
+      skip_leading_rows := Literal(Int64(1)) [INT64]
+LOAD DATA INTO ds.t (d DATE) PARTITION BY d CLUSTER BY d FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  tree: LoadDataStmt INTO
+    name_path: ds.t
+    ColumnDefinition d [DATE] := ds.t.d#1
+    pseudo_column_list: ds.t._partitiondate#2, ds.t._partitiontime#3
+    partition_by_list:
+      ColumnRef(ds.t.d#1) [DATE]
+    cluster_by_list:
+      ColumnRef(ds.t.d#1) [DATE]
+    from_files_option_list:
+      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
+      format := Literal(String("CSV")) [STRING]
+
+# A load resolves the connection the exports refuse
+LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv'], format='CSV') WITH CONNECTION sq_scratch.conn
+  tree: LoadDataStmt INTO
+    name_path: ds.t
+    connection: sq_scratch.conn
+    from_files_option_list:
+      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
+      format := Literal(String("CSV")) [STRING]
+
+# Export data reads uri then the query then the option map then format
+EXPORT DATA AS SELECT 1 AS a
+  Option 'uri' is missing or empty.
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', zz_not_an_option=1) AS SELECT * FROM no_such_table
+  Table not found: no_such_table at [1:94]
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', zz_not_an_option=1) AS SELECT 1 AS a
+  Unknown option: zz_not_an_option at [1:57]
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv') AS SELECT 1 AS a
+  Option 'format' is missing or empty.
+
+# An export data option value is coerced except for uri
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format=1) AS SELECT 1 AS a
+  Option format value has type INT64 which cannot be coerced to expected type STRING at [1:50]
+EXPORT DATA OPTIONS(uri=1, format='CSV') AS SELECT 1 AS a
+  Expected type STRING; found INT64; failed to set 'uri' in OPTIONS() at [1:25]
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', header=1) AS SELECT 1 AS a
+  Option header value has type INT64 which cannot be coerced to expected type BOOL at [1:64]
+
+# A repeated export data option is named without a position
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', uri='gs://b/y-*.csv') AS SELECT 1 AS a
+  'uri' is specified more than once in EXPORT DATA OPTIONS
+EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', URI='gs://b/y-*.csv') AS SELECT 1 AS a
+  'uri' is specified more than once in EXPORT DATA OPTIONS
+
+# Every movement but a load refuses with connection without a position
+EXPORT DATA WITH CONNECTION sq_scratch.conn OPTIONS(zz_not_an_option=1) AS SELECT 1 AS a
+  EXPORT DATA doesn't support using a Connection for the current storage
+EXPORT MODEL ds.m WITH CONNECTION sq_scratch.conn OPTIONS(uri=1)
+  EXPORT MODEL statement does not support WITH CONNECTION clause.
+EXPORT TABLE METADATA FROM no_such_table WITH CONNECTION sq_scratch.conn
+  EXPORT METADATA statement does not support WITH CONNECTION clause.
+
+# Export model reads option names then values then the model
+EXPORT MODEL ds.m OPTIONS(zz_not_an_option=1)
+  unsupported option zz_not_an_option
+EXPORT MODEL ds.m OPTIONS(description='x')
+  unsupported option description
+
+# Export table metadata reaches no tree because no table here is iceberg
+EXPORT TABLE METADATA FROM no_such_table OPTIONS(zz_not_an_option=1)
+  Table not found: no_such_table at [1:28]
+
+# The two load data option lists are read by different checkers
+LOAD DATA INTO ds.t FROM FILES(format='CSV', zz_not_an_option=1)
+  unsupported option zz_not_an_option
+
+# A load data option value is worded per list
+LOAD DATA INTO ds.t FROM FILES(uris='gs://b/x.csv', format='CSV')
+  Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() at [1:37]
+
+# Load data partition clauses are unsupported
+LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  unsupported: the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only the destination's columns, as in GoogleSQL, is not known)
+LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv'], format='CSV') WITH PARTITION COLUMNS (p INT64)
+  unsupported: the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)
+
+# Load data refuses the three iceberg table options by name after the from files list
+LOAD DATA INTO ds.t OPTIONS(table_format='ICEBERG') FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
+LOAD DATA INTO ds.t OPTIONS(storage_uri='gs://b/x') FROM FILES(format='CSV')
+  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
+
+# Load data checks partition by and cluster by like create table
+LOAD DATA INTO ds.t (a INT64) PARTITION BY a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
+LOAD DATA INTO ds.t (a DATE, b DATE) PARTITION BY a, b FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  Only a single PARTITION BY expression is supported but found 2
+
+# Load data repeats a clustering column in the query spelling and ahead of the field count
+LOAD DATA INTO ds.t (a INT64) CLUSTER BY a, a, a, a, a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  Same column cannot be used multiple times as clustering column: 'a'
+LOAD DATA INTO ds.t (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  5 clustering fields specified, exceeding the limit of 4.
+
+# Load data reads a clustering columns collation and its composite type
+LOAD DATA INTO ds.t (a STRING COLLATE 'und:ci') CLUSTER BY a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  Fields specified for clustering cannot have collation. Invalid field: a.
+
+# Load data reads a columns annotations where it does not read a table level collate
+LOAD DATA INTO ds.t (a STRING COLLATE 'xx') FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  Collation 'xx' is unsupported.
+LOAD DATA INTO ds.t (a INT64) COLLATE 'xx' FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  tree: LoadDataStmt INTO
+    name_path: ds.t
+    ColumnDefinition a [INT64] := ds.t.a#1
+    from_files_option_list:
+      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
+      format := Literal(String("CSV")) [STRING]
+
+# Load data reads a partition only table option
+LOAD DATA INTO ds.t (a INT64) OPTIONS(require_partition_filter=true) FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause

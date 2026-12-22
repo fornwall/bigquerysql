@@ -315,3 +315,19 @@ SELECT SHA512(flag) FROM t
       Argument 1: Unable to coerce type BOOL to expected type BYTES
     Signature: SHA512(STRING)
       Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]
+
+# Format names an array whose elements it accepts
+SELECT FORMAT('%d', [1])
+  Invalid type for argument 2 to FORMAT; Expected INT64; Got ARRAY<INT64> at [1:8]
+
+# Format names the first refused struct field type
+SELECT FORMAT('%f', [STRUCT(1.5 AS a, 'x' AS b)])
+  Invalid type for argument 2 to FORMAT; Expected FLOAT64; Got STRING at [1:8]
+
+# Format names the innermost composite whose members it accepts
+SELECT FORMAT('%s', [STRUCT('a' AS x)])
+  Invalid type for argument 2 to FORMAT; Expected STRING; Got STRUCT<x STRING> at [1:8]
+
+# Format names a range by its endpoint type
+SELECT FORMAT('%s', RANGE(DATE '2020-01-01', NULL))
+  Invalid type for argument 2 to FORMAT; Expected STRING; Got DATE at [1:8]

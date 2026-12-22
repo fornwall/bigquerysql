@@ -53,3 +53,97 @@ int32 int32
   Syntax error: Expected end of input but got identifier "int32" at [1:7]
 .
   Syntax error: Unexpected "." at [1:1]
+
+# The empty struct type needs the angle brackets split
+struct<>
+  tree: StructType [0-8] [struct<>]
+STRUCT< >
+  tree: StructType [0-9] [STRUCT< >]
+
+# Array and range take exactly one element type
+array<string>
+  tree: ArrayType [0-13] [array<string>]
+    SimpleType [6-12] [string]
+      PathExpression [6-12] [string]
+        Identifier(string) [6-12] [string]
+RANGE<DATE>
+  tree: RangeType [0-11] [RANGE<DATE>]
+    SimpleType [6-10] [DATE]
+      PathExpression [6-10] [DATE]
+        Identifier(DATE) [6-10] [DATE]
+
+# Nested templated types split the shift right token
+MAP<STRING, MAP<STRING, BOOL>>
+  tree: MapType [0-30] [MAP<STRING, MAP<STRING, BOOL>>]
+    SimpleType [4-10] [STRING]
+      PathExpression [4-10] [STRING]
+        Identifier(STRING) [4-10] [STRING]
+    MapType [12-29] [MAP<STRING, BOOL>]
+      SimpleType [16-22] [STRING]
+        PathExpression [16-22] [STRING]
+          Identifier(STRING) [16-22] [STRING]
+      SimpleType [24-28] [BOOL]
+        PathExpression [24-28] [BOOL]
+          Identifier(BOOL) [24-28] [BOOL]
+
+# Function type argument list spans follow the grammar action
+FUNCTION<()->INT64>
+  tree: FunctionType [0-19] [FUNCTION<()->INT64>]
+    FunctionTypeArgList [9-11] [()]
+    SimpleType [13-18] [INT64]
+      PathExpression [13-18] [INT64]
+        Identifier(INT64) [13-18] [INT64]
+FUNCTION<INT64->INT64>
+  tree: FunctionType [0-22] [FUNCTION<INT64->INT64>]
+    FunctionTypeArgList [9-14] [INT64]
+      SimpleType [9-14] [INT64]
+        PathExpression [9-14] [INT64]
+          Identifier(INT64) [9-14] [INT64]
+    SimpleType [16-21] [INT64]
+      PathExpression [16-21] [INT64]
+        Identifier(INT64) [16-21] [INT64]
+FUNCTION<(INT64, INT64)->INT64>
+  tree: FunctionType [0-31] [FUNCTION<(...INT64)->INT64>]
+    FunctionTypeArgList [0-22] [FUNCTION<(INT64, INT64]
+      SimpleType [10-15] [INT64]
+        PathExpression [10-15] [INT64]
+          Identifier(INT64) [10-15] [INT64]
+      SimpleType [17-22] [INT64]
+        PathExpression [17-22] [INT64]
+          Identifier(INT64) [17-22] [INT64]
+    SimpleType [25-30] [INT64]
+      PathExpression [25-30] [INT64]
+        Identifier(INT64) [25-30] [INT64]
+
+# A collate clause may follow any type
+string(100) collate 'ABC'
+  tree: SimpleType [0-25] [string(100) collate 'ABC']
+    PathExpression [0-6] [string]
+      Identifier(string) [0-6] [string]
+    TypeParameterList [6-10] [(100]
+      IntLiteral(100) [7-10] [100]
+    Collate [12-25] [collate 'ABC']
+      StringLiteral [20-25] ['ABC']
+        StringLiteralComponent('ABC') [20-25] ['ABC']
+array<string collate @c>
+  tree: ArrayType [0-24] [array<string collate @c>]
+    SimpleType [6-23] [string collate @c]
+      PathExpression [6-12] [string]
+        Identifier(string) [6-12] [string]
+      Collate [13-23] [collate @c]
+        ParameterExpr [21-23] [@c]
+          Identifier(c) [22-23] [c]
+
+# Interval is a type name even though it is reserved
+interval
+  tree: SimpleType [0-8] [interval]
+    PathExpression [0-8] [interval]
+      Identifier(`interval`) [0-8] [interval]
+
+# End of input is named after the parse root
+struct⏎
+  Syntax error: Expected "<" but got end of type at [1:7]
+struct<⏎
+  Syntax error: Expected ">" but got end of type at [1:8]
+/* comment */⏎
+  Syntax error: Unexpected end of type at [1:14]

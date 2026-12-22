@@ -165,3 +165,112 @@ CREATE INDEX sq_completion_syntax20261024 ON sq_scratch.sq_completion_missing202
   Syntax error: Expected "(" but got end of statement at [1:86]
 CREATE INDEX sq_completion_syntax20261024 ON sq_scratch.sq_completion_missing20261024(x) OPTIONS(bad=)
   Syntax error: Unexpected ")" at [1:102]
+
+# A created search index carries its table scan and its items
+CREATE SEARCH INDEX i ON KeyValue(Value)
+  tree: CreateIndexStmt i ON KeyValue SEARCH
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Value#2] column_index_list=[1]
+    index_item_list:
+      IndexItem: ColumnRef(KeyValue.Value#2) [STRING]
+CREATE SEARCH INDEX IF NOT EXISTS a.b.i ON KeyValue(Key, Value) OPTIONS(analyzer='LOG_ANALYZER')
+  tree: CreateIndexStmt a.b.i ON KeyValue SEARCH CREATE_IF_NOT_EXISTS
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    index_item_list:
+      IndexItem: ColumnRef(KeyValue.Key#1) [INT64]
+      IndexItem: ColumnRef(KeyValue.Value#2) [STRING]
+    option_list:
+      analyzer := Literal(String("LOG_ANALYZER")) [STRING]
+CREATE SEARCH INDEX i ON KeyValue AS kv (kv.Value)
+  tree: CreateIndexStmt i ON KeyValue SEARCH
+    table_scan:
+      TableScan(KeyValue AS kv) [KeyValue.Value#2] column_index_list=[1]
+    index_item_list:
+      IndexItem: ColumnRef(KeyValue.Value#2) [STRING]
+
+# Indexing every column names none of them
+CREATE SEARCH INDEX i ON KeyValue(ALL COLUMNS)
+  tree: CreateIndexStmt i ON KeyValue SEARCH ALL COLUMNS
+    table_scan:
+      TableScan(KeyValue) [] column_index_list=[]
+
+# A created vector index reads its options first and may be replaced
+CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type='IVF', distance_type='COSINE')
+  tree: CreateIndexStmt i ON nested VECTOR
+    table_scan:
+      TableScan(nested) [nested.arr#1] column_index_list=[0]
+    index_item_list:
+      IndexItem: ColumnRef(nested.arr#1) [ARRAY<INT64>]
+    option_list:
+      index_type := Literal(String("IVF")) [STRING]
+      distance_type := Literal(String("COSINE")) [STRING]
+CREATE OR REPLACE VECTOR INDEX i ON nested(arr) STORING(st) OPTIONS(index_type='IVF')
+  tree: CreateIndexStmt i ON nested VECTOR CREATE_OR_REPLACE
+    table_scan:
+      TableScan(nested) [nested.arr#1, nested.st#2] column_index_list=[0, 1]
+    index_item_list:
+      IndexItem: ColumnRef(nested.arr#1) [ARRAY<INT64>]
+    storing_expression_list:
+      ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>]
+    option_list:
+      index_type := Literal(String("IVF")) [STRING]
+
+# An altered index keeps its kind its table and its actions
+ALTER SEARCH INDEX i ON KeyValue REBUILD
+  tree: AlterIndexStmt i ON KeyValue SEARCH
+    table_scan:
+      TableScan(KeyValue) [] column_index_list=[]
+    RebuildAction
+ALTER SEARCH INDEX IF EXISTS i ON KeyValue SET OPTIONS(zz_not_an_option=1)
+  tree: AlterIndexStmt i ON KeyValue SEARCH IF EXISTS
+    table_scan:
+      TableScan(KeyValue) [] column_index_list=[]
+    SetOptionsAction
+      option_list:
+        zz_not_an_option := Literal(Int64(1)) [INT64]
+ALTER VECTOR INDEX i ON KeyValue SET OPTIONS(index_type='IVF')
+  tree: AlterIndexStmt i ON KeyValue VECTOR
+    table_scan:
+      TableScan(KeyValue) [] column_index_list=[]
+    SetOptionsAction
+      option_list:
+        index_type := Literal(String("IVF")) [STRING]
+
+# A dropped index resolves without reading the table it names
+DROP SEARCH INDEX IF EXISTS i ON a.b.no_such_table
+  tree: DropIndexStmt i ON a.b.no_such_table SEARCH IF EXISTS
+DROP VECTOR INDEX i ON KeyValue
+  tree: DropIndexStmt i ON KeyValue VECTOR
+
+# An index item is a column of the indexed table named once
+CREATE SEARCH INDEX i ON KeyValue(no_such_column)
+  Unrecognized name: no_such_column at [1:35]
+
+# A key expression takes no direction and no null order
+CREATE SEARCH INDEX i ON KeyValue(Value ASC)
+  Key expression with ASC or DESC option for CREATE SEARCH INDEX is not allowed at [1:35]
+CREATE SEARCH INDEX i ON KeyValue(Value DESC)
+  Key expression with ASC or DESC option for CREATE SEARCH INDEX is not allowed at [1:35]
+CREATE VECTOR INDEX i ON nested(arr DESC) OPTIONS(index_type='IVF')
+  Key expression with ASC or DESC option for CREATE VECTOR INDEX is not allowed at [1:33]
+CREATE SEARCH INDEX i ON KeyValue(Value NULLS LAST)
+  Key expression with NULL order option for CREATE SEARCH INDEX is not allowed at [1:35]
+
+# A search index option is read by the ordinary option map
+CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(data_types=1)
+  Option data_types value has type INT64 which cannot be coerced to expected type ARRAY<STRING> at [1:61]
+
+# A vector index option value fails to set rather than failing to coerce
+CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type='IVF', ivf_options=1)
+  Expected type STRING; found INT64; failed to set 'ivf_options' in OPTIONS() at [1:76]
+
+# Partition by is refused at the clause for a search index
+CREATE SEARCH INDEX i ON KeyValue(Value) PARTITION BY Key
+  PARTITION BY is not supported for CREATE SEARCH INDEX. at [1:42]
+
+# A missing on clause is reported before later errors
+DROP SEARCH INDEX i
+  DROP SEARCH INDEX statement must have the ON <table> clause.
+ALTER SEARCH INDEX i REBUILD
+  ALTER SEARCH INDEX statement must have the ON <table> clause.

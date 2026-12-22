@@ -15,3 +15,97 @@ create view vw sql security CREATOR options (a=b) as select 1
   Syntax error: Expected keyword DEFINER or keyword INVOKER but got identifier "CREATOR" at [1:29]
 create materialized view mv cluster by c1 partition by c2 as select 1
   Syntax error: Expected keyword AS but got keyword PARTITION at [1:43]
+
+# Create view dumps the name then the query
+create view t1 as select * from t2
+  tree: CreateViewStatement [0-34] [create view...* from t2]
+    PathExpression [12-14] [t1]
+      Identifier(t1) [12-14] [t1]
+    Query [18-34] [select * from t2]
+      Select [18-34] [select * from t2]
+        SelectList [25-26] [*]
+          SelectColumn [25-26] [*]
+            Star(*) [25-26] [*]
+        FromClause [27-34] [from t2]
+          TablePathExpression [32-34] [t2]
+            PathExpression [32-34] [t2]
+              Identifier(t2) [32-34] [t2]
+
+# Create view modifiers share one group
+create or replace temporary recursive view if not exists v sql security invoker as select 1
+  tree: CreateViewStatement(is_temp, is_or_replace, is_if_not_exists, SQL SECURITY INVOKER, recursive) [0-91] [create or...as select 1]
+    PathExpression [57-58] [v]
+      Identifier(v) [57-58] [v]
+    Query [83-91] [select 1]
+      Select [83-91] [select 1]
+        SelectList [90-91] [1]
+          SelectColumn [90-91] [1]
+            IntLiteral(1) [90-91] [1]
+
+# Create view column list and options
+create view v (a1 OPTIONS(description="test view"), b2) options(x=y) as select 1
+  tree: CreateViewStatement [0-80] [create view...as select 1]
+    PathExpression [12-13] [v]
+      Identifier(v) [12-13] [v]
+    ColumnWithOptionsList [14-55] [(a1 OPTIONS...view"), b2)]
+      ColumnWithOptions [15-50] [a1 OPTIONS...test view")]
+        Identifier(a1) [15-17] [a1]
+        OptionsList [25-50] [(description="test view")]
+          OptionsEntry [26-49] [description="test view"]
+            Identifier(description) [26-37] [description]
+            StringLiteral [38-49] ["test view"]
+              StringLiteralComponent("test view") [38-49] ["test view"]
+      ColumnWithOptions [52-54] [b2]
+        Identifier(b2) [52-54] [b2]
+    OptionsList [63-68] [(x=y)]
+      OptionsEntry [64-67] [x=y]
+        Identifier(x) [64-65] [x]
+        PathExpression [66-67] [y]
+          Identifier(y) [66-67] [y]
+    Query [72-80] [select 1]
+      Select [72-80] [select 1]
+        SelectList [79-80] [1]
+          SelectColumn [79-80] [1]
+            IntLiteral(1) [79-80] [1]
+
+# Create materialized view partition and cluster
+create materialized view mv⏎partition by c1⏎cluster by c2⏎as select 1
+  tree: CreateMaterializedViewStatement [0-69] [create materializ...s select 1]
+    PathExpression [25-27] [mv]
+      Identifier(mv) [25-27] [mv]
+    PartitionBy [28-43] [partition by c1]
+      PathExpression [41-43] [c1]
+        Identifier(c1) [41-43] [c1]
+    ClusterBy [44-57] [cluster by c2]
+      PathExpression [55-57] [c2]
+        Identifier(c2) [55-57] [c2]
+    Query [61-69] [select 1]
+      Select [61-69] [select 1]
+        SelectList [68-69] [1]
+          SelectColumn [68-69] [1]
+            IntLiteral(1) [68-69] [1]
+
+# Create approx view dumps its own node name
+create approx view t1 as select 1
+  tree: CreateApproxViewStatement [0-33] [create approx...as select 1]
+    PathExpression [19-21] [t1]
+      Identifier(t1) [19-21] [t1]
+    Query [25-33] [select 1]
+      Select [25-33] [select 1]
+        SelectList [32-33] [1]
+          SelectColumn [32-33] [1]
+            IntLiteral(1) [32-33] [1]
+
+# Create view reject wording and position match upstream
+CREATE TEMP MATERIALIZED VIEW v AS (SELECT 1 AS a);
+  Syntax error: Unexpected keyword MATERIALIZED at [1:13]
+create RECURSIVE MATERIALIZED view t1 as select * from t1;
+  Syntax error: Expected keyword VIEW but got keyword MATERIALIZED at [1:18]
+create external view as select 1;
+  Syntax error: Expected keyword SCHEMA or keyword TABLE but got keyword VIEW at [1:17]
+create view options(x=y) as select 1 x;
+  Syntax error: Expected ")" or "," but got "=" at [1:22]
+create view v sql as select 1
+  Syntax error: Expected keyword SECURITY but got keyword AS at [1:19]
+create function f() sql;
+  Syntax error: Expected keyword SECURITY but got ";" at [1:24]

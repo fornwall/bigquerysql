@@ -322,3 +322,127 @@ CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://b/y'])
   BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'])
   BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+
+# Create table as select numbers its columns after the query
+CREATE TABLE tt AS SELECT 1 a, 2 b
+  tree: CreateTableAsSelectStmt
+    name_path: tt
+    ColumnDefinition a [INT64] := tt.a#3
+    ColumnDefinition b [INT64] := tt.b#4
+    output_columns:
+      a := $create_as.a#1 [INT64]
+      b := $create_as.b#2 [INT64]
+    query:
+      ProjectScan [$create_as.a#1, $create_as.b#2]
+        a#1 := Literal(Int64(1)) [INT64]
+        b#2 := Literal(Int64(2)) [INT64]
+        SingleRowScan
+CREATE TABLE t1 (x INT64) AS SELECT 1 AS y
+  tree: CreateTableAsSelectStmt
+    name_path: t1
+    ColumnDefinition x [INT64] := t1.x#1
+    output_columns:
+      x := $create_as.y#2 [INT64]
+    query:
+      ProjectScan [$create_as.y#2]
+        y#2 := Literal(Int64(1)) [INT64]
+        SingleRowScan
+CREATE TABLE t1 AS SELECT Key FROM KeyValue
+  tree: CreateTableAsSelectStmt
+    name_path: t1
+    ColumnDefinition Key [INT64] := t1.Key#3
+    output_columns:
+      Key := KeyValue.Key#1 [INT64]
+    query:
+      ProjectScan [KeyValue.Key#1]
+        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+
+# A declared type the query only coerces to gets a create as cast projection
+CREATE TABLE t1 (x FLOAT64, y INT64) AS SELECT Key, Key FROM KeyValue
+  tree: CreateTableAsSelectStmt
+    name_path: t1
+    ColumnDefinition x [FLOAT64] := t1.x#1
+    ColumnDefinition y [INT64] := t1.y#2
+    output_columns:
+      x := $create_as_cast.Key#5 [FLOAT64]
+      y := KeyValue.Key#3 [INT64]
+    query:
+      ProjectScan [$create_as_cast.Key#5, KeyValue.Key#3]
+        Key#5 := Cast(ColumnRef(KeyValue.Key#3) [INT64]) [FLOAT64]
+        ProjectScan [KeyValue.Key#3, KeyValue.Key#3]
+          TableScan(KeyValue) [KeyValue.Key#3] column_index_list=[0]
+CREATE TABLE t1 (x FLOAT64) AS SELECT ERROR('x') AS x
+  tree: CreateTableAsSelectStmt
+    name_path: t1
+    ColumnDefinition x [FLOAT64] := t1.x#1
+    output_columns:
+      x := $create_as_cast.x#3 [FLOAT64]
+    query:
+      ProjectScan [$create_as_cast.x#3]
+        x#3 := Cast(ColumnRef($create_as.x#2) [INT64]) [FLOAT64]
+        ProjectScan [$create_as.x#2]
+          x#2 := error(Literal(String("x")) [STRING]) [INT64]
+          SingleRowScan
+
+# Create external table resolves its columns partition columns and connection
+CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
+  tree: CreateExternalTableStmt
+    name_path: a.b.et
+    create_mode: CREATE_OR_REPLACE
+    option_list:
+      format := Literal(String("CSV")) [STRING]
+      uris := Literal(Array([String("gs://bucket/y.csv")])) [ARRAY<STRING>]
+    ColumnDefinition x [INT64] := a.b.et.x#1
+      not_null
+    ColumnDefinition y [STRING] := a.b.et.y#2
+    connection: sq_scratch.conn
+    with_partition_columns:
+      ColumnDefinition p [INT64] := a.b.et.p#3
+CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS(format='CSV', uris=['gs://b/y'])
+  tree: CreateExternalTableStmt
+    name_path: et
+    create_mode: CREATE_IF_NOT_EXISTS
+    option_list:
+      format := Literal(String("CSV")) [STRING]
+      uris := Literal(Array([String("gs://b/y")])) [ARRAY<STRING>]
+
+# An external table refuses an option name bigquery does not know
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], labels=b'x')
+  Unknown option: labels at [1:87]
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], json_options=b'x')
+  Unknown option: json_options at [1:87]
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], kms_key_name=b'x')
+  Unknown option: kms_key_name at [1:87]
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], partition_expiration_days=b'x')
+  Unknown option: partition_expiration_days at [1:87]
+
+# Create table resolves its column definitions
+CREATE TABLE t1 (a INT64, b STRING)
+  tree: CreateTableStmt
+    name_path: t1
+    ColumnDefinition a [INT64] := t1.a#1
+    ColumnDefinition b [STRING] := t1.b#2
+
+# Create table carries its modifiers options and annotations
+CREATE OR REPLACE TABLE sq_scratch.t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
+  tree: CreateTableStmt
+    name_path: sq_scratch.t1
+    create_mode: CREATE_OR_REPLACE
+    option_list:
+      description := Literal(String("q")) [STRING]
+    ColumnDefinition x [NUMERIC] := sq_scratch.t1.x#1
+      not_null
+      option_list:
+        rounding_mode := Literal(String("ROUND_HALF_EVEN")) [STRING]
+
+# A lone temp table wants a script or session and says so without a position
+CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
+  Use of CREATE TEMPORARY TABLE requires a script or session
+
+# A temp table may not be qualified
+CREATE TEMP TABLE sq_scratch.t1 (x INT64)
+  Temporary tables may not be qualified at [1:19]
+
+# A created table may not name the session dataset
+CREATE TABLE _SESSION.t1 (x INT64)
+  Use of _SESSION is not allowed here at [1:14]

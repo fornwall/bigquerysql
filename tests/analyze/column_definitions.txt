@@ -277,3 +277,43 @@ CREATE TABLE sq_scratch.h (a INT64 NOT NULL NOT NULL) AS SELECT nosuch
   The NOT NULL attribute was specified multiple times at [1:45]
 ALTER TABLE sq_scratch.gt_person ADD COLUMN zz INT64 NOT NULL NOT NULL
   The NOT NULL attribute was specified multiple times at [1:63]
+
+# A later columns error is reported before an earlier max parameter
+CREATE TABLE sq_scratch.r8 (s STRING(MAX), n NUMERIC(0))
+  In NUMERIC(P), P must be between 1 and 29 at [1:53]
+
+# Rounding mode belongs to numeric and bignumeric fields
+CREATE TABLE sq_scratch.r9 (n NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
+  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
+  Field s with type RECORD has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), y STRING OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')>)
+  Field y with type STRING has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+CREATE TABLE sq_scratch.r9 (a ARRAY<NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<FLOAT64> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
+  Field b with type FLOAT has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = NULL))
+  tree: CreateTableStmt
+    name_path: sq_scratch.r9
+    ColumnDefinition a [INT64] := sq_scratch.r9.a#1
+      option_list:
+        rounding_mode := Literal(Null) [STRING]
+
+# Rounding mode on a field waits for every field option value
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b NUMERIC OPTIONS(rounding_mode = 'nope'))
+  'nope' is not a valid value; failed to set 'rounding_mode' in OPTIONS for field b
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<INT64> NOT NULL)
+  NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
+
+# Rounding mode on a field follows field names and precedes reserved names
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b STRUCT<x INT64, X INT64>)
+  Field b.X already exists in schema
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), _PARTITIONTIME INT64)
+  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) CLUSTER BY a, a
+  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) OPTIONS(labels = [('A', 'b')])
+  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+# Rounding mode on a field of a queried table is unsupported
+CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) AS SELECT 1 AS a
+  unsupported: rounding_mode on a column whose type is not NUMERIC or BIGNUMERIC in a table a query or LOAD DATA creates, which BigQuery answers with an internal error

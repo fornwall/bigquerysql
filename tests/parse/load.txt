@@ -30,3 +30,141 @@ LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION DEFAULT
 LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION c.d.e
 LOAD DATA INTO t FROM FILES(a=1) WITH PARTITION COLUMNS WITH CONNECTION c
 LOAD DATA INTO `t u` FROM FILES(uris=['u'])
+
+# Load data dumps every clause in upstreams order
+LOAD DATA OVERWRITE TEMP TABLE t (a INT64) OVERWRITE PARTITIONS(x = 1) COLLATE 'und:ci' PARTITION BY a CLUSTER BY b OPTIONS(c=1) FROM FILES(uris=['u']) WITH PARTITION COLUMNS (d INT64) WITH CONNECTION conn
+  tree: AuxLoadDataStatement(overwrite, is_temp) [0-205] [LOAD DATA...CONNECTION conn]
+    PathExpression [31-32] [t]
+      Identifier(t) [31-32] [t]
+    TableElementList [33-42] [(a INT64)]
+      ColumnDefinition [34-41] [a INT64]
+        Identifier(a) [34-35] [a]
+        SimpleColumnSchema [36-41] [INT64]
+          PathExpression [36-41] [INT64]
+            Identifier(INT64) [36-41] [INT64]
+    AuxLoadDataPartitionsClause(is_overwrite) [43-70] [OVERWRITE PARTITIONS(x = 1)]
+      BinaryExpression(=) [64-69] [x = 1]
+        PathExpression [64-65] [x]
+          Identifier(x) [64-65] [x]
+        IntLiteral(1) [68-69] [1]
+    Collate [71-87] [COLLATE 'und:ci']
+      StringLiteral [79-87] ['und:ci']
+        StringLiteralComponent('und:ci') [79-87] ['und:ci']
+    PartitionBy [88-102] [PARTITION BY a]
+      PathExpression [101-102] [a]
+        Identifier(a) [101-102] [a]
+    ClusterBy [103-115] [CLUSTER BY b]
+      PathExpression [114-115] [b]
+        Identifier(b) [114-115] [b]
+    OptionsList [123-128] [(c=1)]
+      OptionsEntry [124-127] [c=1]
+        Identifier(c) [124-125] [c]
+        IntLiteral(1) [126-127] [1]
+    AuxLoadDataFromFilesOptionsList [129-151] [FROM FILES(uris=['u'])]
+      OptionsList [139-151] [(uris=['u'])]
+        OptionsEntry [140-150] [uris=['u']]
+          Identifier(uris) [140-144] [uris]
+          ArrayConstructor [145-150] [['u']]
+            StringLiteral [146-149] ['u']
+              StringLiteralComponent('u') [146-149] ['u']
+    WithPartitionColumnsClause [152-184] [WITH PARTITION...(d INT64)]
+      TableElementList [175-184] [(d INT64)]
+        ColumnDefinition [176-183] [d INT64]
+          Identifier(d) [176-177] [d]
+          SimpleColumnSchema [178-183] [INT64]
+            PathExpression [178-183] [INT64]
+              Identifier(INT64) [178-183] [INT64]
+    WithConnectionClause [185-205] [WITH CONNECTION conn]
+      ConnectionClause [190-205] [CONNECTION conn]
+        PathExpression [201-205] [conn]
+          Identifier(conn) [201-205] [conn]
+
+# Load data partitions without overwrite dumps without the modifier
+LOAD DATA INTO t PARTITIONS(x) FROM FILES(uris=['u'])
+  tree: AuxLoadDataStatement(into) [0-53] [LOAD DATA...uris=['u'])]
+    PathExpression [15-16] [t]
+      Identifier(t) [15-16] [t]
+    AuxLoadDataPartitionsClause [17-30] [PARTITIONS(x)]
+      PathExpression [28-29] [x]
+        Identifier(x) [28-29] [x]
+    AuxLoadDataFromFilesOptionsList [31-53] [FROM FILES(uris=['u'])]
+      OptionsList [41-53] [(uris=['u'])]
+        OptionsEntry [42-52] [uris=['u']]
+          Identifier(uris) [42-46] [uris]
+          ArrayConstructor [47-52] [['u']]
+            StringLiteral [48-51] ['u']
+              StringLiteralComponent('u') [48-51] ['u']
+
+# Overwrite partitions before the target is a syntax error
+LOAD DATA OVERWRITE PARTITIONS(_PARTITIONTIME = TIMESTAMP '2026-01-01') sq_scratch.load_probe FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+  Syntax error: Unexpected "=" at [1:47]
+LOAD DATA OVERWRITE PARTITIONS(x = 1) t FROM FILES(uris=['u'])
+  Syntax error: Unexpected "=" at [1:34]
+
+# A load bigquery rejects is a syntax error not unsupported
+LOAD
+  Syntax error: Expected keyword DATA but got end of statement at [1:5]
+LOAD zz
+  Syntax error: Expected keyword DATA but got identifier "zz" at [1:6]
+LOAD FOO
+  Syntax error: Expected keyword DATA but got identifier "FOO" at [1:6]
+LOAD DATA
+  Syntax error: Expected keyword INTO or keyword OVERWRITE but got end of statement at [1:10]
+LOAD DATA FOO t
+  Syntax error: Expected keyword INTO or keyword OVERWRITE but got identifier "FOO" at [1:11]
+LOAD DATA INTO
+  Syntax error: Unexpected end of statement at [1:15]
+LOAD DATA INTO 1
+  Syntax error: Unexpected integer literal "1" at [1:16]
+LOAD DATA INTO TEMP
+  Syntax error: Unexpected end of statement at [1:20]
+LOAD DATA INTO TEMP x
+  Syntax error: Unexpected identifier "x" at [1:21]
+LOAD DATA INTO TEMP TABLE
+  Syntax error: Unexpected end of statement at [1:26]
+LOAD DATA INTO t
+  Syntax error: Unexpected end of statement at [1:17]
+LOAD DATA INTO t BOGUS
+  Syntax error: Unexpected identifier "BOGUS" at [1:18]
+LOAD DATA INTO t (
+  Syntax error: Unexpected end of statement at [1:19]
+LOAD DATA INTO t () FROM FILES(uris=['u'])
+  A table must define at least one column. at [1:19]
+LOAD DATA INTO t OVERWRITE
+  Syntax error: Expected keyword PARTITIONS but got end of statement at [1:27]
+LOAD DATA INTO t PARTITIONS
+  Syntax error: Expected "(" but got end of statement at [1:28]
+LOAD DATA INTO t PARTITIONS (
+  Syntax error: Unexpected end of statement at [1:30]
+LOAD DATA INTO t PARTITIONS(x = 1) PARTITIONS(y = 2) FROM FILES(uris=['u'])
+  Syntax error: Unexpected keyword PARTITIONS at [1:36]
+LOAD DATA INTO t COLLATE
+  Syntax error: Expected "@" or "@@" or string literal but got end of statement at [1:25]
+LOAD DATA INTO t PARTITION
+  Syntax error: Expected keyword BY but got end of statement at [1:27]
+LOAD DATA INTO t CLUSTER
+  Syntax error: Expected keyword BY but got end of statement at [1:25]
+LOAD DATA INTO t OPTIONS
+  Syntax error: Expected "(" but got end of statement at [1:25]
+LOAD DATA INTO t FROM
+  Syntax error: Expected keyword FILES but got end of statement at [1:22]
+LOAD DATA INTO t FROM FILES
+  Syntax error: Expected "(" but got end of statement at [1:28]
+LOAD DATA INTO t FROM FILES(uris=['u']) EXTRA
+  Syntax error: Expected end of input but got identifier "EXTRA" at [1:41]
+LOAD DATA INTO t FROM FILES(uris=['u']) WITH
+  Syntax error: Expected keyword CONNECTION or keyword PARTITION but got end of statement at [1:45]
+LOAD DATA INTO t FROM FILES(uris=['u']) WITH x
+  Syntax error: Expected keyword CONNECTION or keyword PARTITION but got identifier "x" at [1:46]
+LOAD DATA INTO t FROM FILES(uris=['u']) WITH PARTITION
+  Syntax error: Expected keyword COLUMNS but got end of statement at [1:55]
+LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION
+  Syntax error: Unexpected end of statement at [1:56]
+LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION c EXTRA
+  Syntax error: Expected end of input but got identifier "EXTRA" at [1:59]
+LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION c WITH PARTITION COLUMNS
+  Syntax error: Expected end of input but got keyword WITH at [1:59]
+LOAD DATA OVERWRITE
+  Syntax error: Unexpected end of statement at [1:20]
+LOAD DATA OVERWRITE t OVERWRITE
+  Syntax error: Expected keyword PARTITIONS but got end of statement at [1:32]

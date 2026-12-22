@@ -868,3 +868,153 @@ SELECT b'a' || 'b' || 'c'
       Argument 1: expected array type but found BYTES
     Signature: GRAPH_PATH || ([GRAPH_PATH, ...])
       Argument 1: expected GRAPH_PATH, found BYTES at [1:8]
+
+# Both not equal spellings lower to the same builtin
+SELECT x <> 0 AS d FROM t
+  tree: QueryStmt
+    output_columns:
+      d := $query.d#3 [BOOL]
+    ProjectScan [$query.d#3]
+      d#3 := $not_equal(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Is not null lowers to not wrapping is null
+SELECT x IS NOT NULL AS present FROM t
+  tree: QueryStmt
+    output_columns:
+      present := $query.present#3 [BOOL]
+    ProjectScan [$query.present#3]
+      present#3 := $not($is_null(ColumnRef(t.x#1) [INT64]) [BOOL]) [BOOL]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Is unknown lowers to is null over an explicitly typed bool operand
+SELECT TRUE IS UNKNOWN AS u
+  tree: QueryStmt
+    output_columns:
+      u := $query.u#1 [BOOL]
+    ProjectScan [$query.u#1]
+      u#1 := $is_null(Literal(Bool(true), has_explicit_type) [BOOL]) [BOOL]
+      SingleRowScan
+SELECT NULL IS NOT UNKNOWN AS u
+  tree: QueryStmt
+    output_columns:
+      u := $query.u#1 [BOOL]
+    ProjectScan [$query.u#1]
+      u#1 := $not($is_null(Literal(Null, has_explicit_type) [BOOL]) [BOOL]) [BOOL]
+      SingleRowScan
+
+# Between lowers to a three argument between builtin
+SELECT x BETWEEN 1 AND 10 AS b FROM t
+  tree: QueryStmt
+    output_columns:
+      b := $query.b#3 [BOOL]
+    ProjectScan [$query.b#3]
+      b#3 := $between(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64], Literal(Int64(10)) [INT64]) [BOOL]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Is distinct from lowers to its own null safe builtins
+SELECT x IS DISTINCT FROM 0 AS d FROM t
+  tree: QueryStmt
+    output_columns:
+      d := $query.d#3 [BOOL]
+    ProjectScan [$query.d#3]
+      d#3 := $is_distinct_from(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# In list lowers to a variadic in builtin
+SELECT x IN (1, 2, 3) AS m FROM t
+  tree: QueryStmt
+    output_columns:
+      m := $query.m#3 [BOOL]
+    ProjectScan [$query.m#3]
+      m#3 := $in(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64], Literal(Int64(2)) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Like lowers to a like builtin over string operands
+SELECT label LIKE 'a%' AS m FROM t
+  tree: QueryStmt
+    output_columns:
+      m := $query.m#3 [BOOL]
+    ProjectScan [$query.m#3]
+      m#3 := $like(ColumnRef(t.label#2) [STRING], Literal(String("a%")) [STRING]) [BOOL]
+      TableScan(t) [t.label#2] column_index_list=[1]
+
+# Bitwise operators lower to builtins returning the operand type
+SELECT x << 2 | ~x AS r FROM t
+  tree: QueryStmt
+    output_columns:
+      r := $query.r#3 [INT64]
+    ProjectScan [$query.r#3]
+      r#3 := $bitwise_or($bitwise_left_shift(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64], $bitwise_not(ColumnRef(t.x#1) [INT64]) [INT64]) [INT64]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Searched case lowers to case no value over bool conditions
+SELECT CASE WHEN x > 0 THEN 1 ELSE 0 END AS c FROM t
+  tree: QueryStmt
+    output_columns:
+      c := $query.c#3 [INT64]
+    ProjectScan [$query.c#3]
+      c#3 := $case_no_value($greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL], Literal(Int64(1)) [INT64], Literal(Int64(0)) [INT64]) [INT64]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Value case lowers to case with value and supertypes its branches
+SELECT CASE x WHEN 1 THEN 'a' ELSE 'b' END AS c FROM t
+  tree: QueryStmt
+    output_columns:
+      c := $query.c#3 [STRING]
+    ProjectScan [$query.c#3]
+      c#3 := $case_with_value(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64], Literal(String("a")) [STRING], Literal(String("b")) [STRING]) [STRING]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# A literal null operand is rejected at the operand it was written at
+SELECT -NULL
+  Operands of - cannot be literal NULL at [1:9]
+
+# An empty array coerced to json is described as a literal in the equality refusal
+SELECT [] = JSON '1'
+  Equality is not defined for arguments of type literal JSON at [1:8]
+
+# An empty array coerced to json is described as a literal in the grouping refusal
+SELECT [] IS DISTINCT FROM JSON '1'
+  Grouping is not defined for arguments of type literal JSON at [1:8]
+
+# Unary plus requires a numeric operand
+SELECT +1 AS n
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#1 [INT64]
+    ProjectScan [$query.n#1]
+      n#1 := Literal(Int64(1)) [INT64]
+      SingleRowScan
+
+# The concat operator lowers to one variadic concat
+SELECT label || 'x' || 'y' AS v FROM t
+  tree: QueryStmt
+    output_columns:
+      v := $query.v#3 [STRING]
+    ProjectScan [$query.v#3]
+      v#3 := concat(ColumnRef(t.label#2) [STRING], Literal(String("x")) [STRING], Literal(String("y")) [STRING]) [STRING]
+      TableScan(t) [t.label#2] column_index_list=[1]
+SELECT CONCAT('a' || 'b', 'c') AS v
+  tree: QueryStmt
+    output_columns:
+      v := $query.v#1 [STRING]
+    ProjectScan [$query.v#1]
+      v#1 := concat(concat(Literal(String("a")) [STRING], Literal(String("b")) [STRING]) [STRING], Literal(String("c")) [STRING]) [STRING]
+      SingleRowScan
+
+# The concat operator requires matching string or bytes operands
+SELECT x || label AS v FROM t
+  tree: QueryStmt
+    output_columns:
+      v := $query.v#3 [STRING]
+    ProjectScan [$query.v#3]
+      v#3 := concat(Cast(ColumnRef(t.x#1) [INT64]) [STRING], ColumnRef(t.label#2) [STRING]) [STRING]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+SELECT [1] || [2] AS v
+  tree: QueryStmt
+    output_columns:
+      v := $query.v#1 [ARRAY<INT64>]
+    ProjectScan [$query.v#1]
+      v#1 := array_concat(Literal(Array([Int64(1)])) [ARRAY<INT64>], Literal(Array([Int64(2)])) [ARRAY<INT64>]) [ARRAY<INT64>]
+      SingleRowScan

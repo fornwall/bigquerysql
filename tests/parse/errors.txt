@@ -88,3 +88,296 @@ UPDATE t SET (UPDATE t SET (UPDATE t SET x=1))
 SELECT {a:{a:{a:{a:{a:1}}}}}
 SELECT {a: 1 b {c: 2 d {e: 3}}}
 SELECT 1 |> FORK (|> FORK (|> FORK (|> FORK ())))
+
+# Left nested operator and access chains dump as nested trees
+select 1+2+3
+  tree: QueryStatement [0-12] [select 1+2+3]
+    Query [0-12] [select 1+2+3]
+      Select [0-12] [select 1+2+3]
+        SelectList [7-12] [1+2+3]
+          SelectColumn [7-12] [1+2+3]
+            BinaryExpression(+) [7-12] [1+2+3]
+              BinaryExpression(+) [7-10] [1+2]
+                IntLiteral(1) [7-8] [1]
+                IntLiteral(2) [9-10] [2]
+              IntLiteral(3) [11-12] [3]
+select (1+2)+3+4
+  tree: QueryStatement [0-16] [select (1+2)+3+4]
+    Query [0-16] [select (1+2)+3+4]
+      Select [0-16] [select (1+2)+3+4]
+        SelectList [7-16] [(1+2)+3+4]
+          SelectColumn [7-16] [(1+2)+3+4]
+            BinaryExpression(+) [7-16] [(1+2)+3+4]
+              BinaryExpression(+) [7-14] [(1+2)+3]
+                BinaryExpression(+) [8-11] [1+2]
+                  IntLiteral(1) [8-9] [1]
+                  IntLiteral(2) [10-11] [2]
+                IntLiteral(3) [13-14] [3]
+              IntLiteral(4) [15-16] [4]
+select 1<<2<<3
+  tree: QueryStatement [0-14] [select 1<<2<<3]
+    Query [0-14] [select 1<<2<<3]
+      Select [0-14] [select 1<<2<<3]
+        SelectList [7-14] [1<<2<<3]
+          SelectColumn [7-14] [1<<2<<3]
+            BitwiseShiftExpression(<<) [7-14] [1<<2<<3]
+              BitwiseShiftExpression(<<) [7-11] [1<<2]
+                IntLiteral(1) [7-8] [1]
+                Location [8-10] [<<]
+                IntLiteral(2) [10-11] [2]
+              Location [11-13] [<<]
+              IntLiteral(3) [13-14] [3]
+select (x)[0].f[1]
+  tree: QueryStatement [0-18] [select (x)[0].f[1]]
+    Query [0-18] [select (x)[0].f[1]]
+      Select [0-18] [select (x)[0].f[1]]
+        SelectList [7-18] [(x)[0].f[1]]
+          SelectColumn [7-18] [(x)[0].f[1]]
+            ArrayElement [7-18] [(x)[0].f[1]]
+              DotIdentifier [7-15] [(x)[0].f]
+                ArrayElement [7-13] [(x)[0]]
+                  PathExpression [8-9] [x]
+                    Identifier(x) [8-9] [x]
+                  Location [10-11] [[]
+                  IntLiteral(0) [11-12] [0]
+                Identifier(f) [14-15] [f]
+              Location [15-16] [[]
+              IntLiteral(1) [16-17] [1]
+update t set a.(b.c)[0].d = 1 where true
+  tree: UpdateStatement [0-40] [update t set...where true]
+    PathExpression [7-8] [t]
+      Identifier(t) [7-8] [t]
+    UpdateItemList [13-29] [a.(b.c)[0].d = 1]
+      UpdateItem [13-29] [a.(b.c)[0].d = 1]
+        UpdateSetValue [13-29] [a.(b.c)[0].d = 1]
+          DotIdentifier [13-25] [a.(b.c)[0].d]
+            ArrayElement [13-23] [a.(b.c)[0]]
+              DotGeneralizedField [13-20] [a.(b.c)]
+                PathExpression [13-14] [a]
+                  Identifier(a) [13-14] [a]
+                PathExpression [16-19] [b.c]
+                  Identifier(b) [16-17] [b]
+                  Identifier(c) [18-19] [c]
+              Location [20-21] [[]
+              IntLiteral(0) [21-22] [0]
+            Identifier(d) [24-25] [d]
+          IntLiteral(1) [28-29] [1]
+    BooleanLiteral(true) [36-40] [true]
+select 1 from a, b join c on true, d
+  tree: QueryStatement [0-36] [select 1 from...on true, d]
+    Query [0-36] [select 1 from...on true, d]
+      Select [0-36] [select 1 from...on true, d]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+        FromClause [9-36] [from a, b join c on true, d]
+          Join(COMMA) [14-36] [a, b join c on true, d]
+            Join [14-33] [a, b join c on true]
+              Join(COMMA) [14-18] [a, b]
+                TablePathExpression [14-15] [a]
+                  PathExpression [14-15] [a]
+                    Identifier(a) [14-15] [a]
+                Location [15-16] [,]
+                TablePathExpression [17-18] [b]
+                  PathExpression [17-18] [b]
+                    Identifier(b) [17-18] [b]
+              Location [19-23] [join]
+              TablePathExpression [24-25] [c]
+                PathExpression [24-25] [c]
+                  Identifier(c) [24-25] [c]
+              OnClause [26-33] [on true]
+                BooleanLiteral(true) [29-33] [true]
+            Location [33-34] [,]
+            TablePathExpression [35-36] [d]
+              PathExpression [35-36] [d]
+                Identifier(d) [35-36] [d]
+
+# A nonreserved keyword is described as a keyword
+select 1 order by 1 offset 5
+  Syntax error: Expected end of input but got keyword OFFSET at [1:21]
+select array_agg(x offset 2) as a from T
+  Syntax error: Expected ")" but got keyword OFFSET at [1:20]
+select f(x first 1)
+  Syntax error: Expected ")" but got keyword FIRST at [1:12]
+select 1⏎UNION CORRESPONDING⏎select 2
+  Syntax error: Expected keyword ALL or keyword DISTINCT but got keyword CORRESPONDING at [2:7]
+
+# End of input is reported at the end of the last token
+select 1 as⏎
+  Syntax error: Unexpected end of statement at [1:12]
+select x from abc group by⏎
+  Syntax error: Unexpected end of statement at [1:27]
+insert into T⏎
+  Syntax error: Unexpected end of statement at [1:14]
+BEGIN ISOLATION⏎
+  Syntax error: Expected keyword LEVEL but got end of statement at [1:16]
+
+# A position counts lines and code points
+SELECT 1 +⏎FROM é
+  Syntax error: Unexpected keyword FROM at [2:1]
+SELECT 1,⏎   2 é
+  Lex: Syntax error: Illegal input character "\303" at [2:6]
+SELECT 1 %%
+  Syntax error: Expected end of input but got "%" at [1:10]
+SELECT 1 ) extra
+  Syntax error: Expected end of input but got ")" at [1:10]
+SELECT `é` é
+  Lex: Syntax error: Illegal input character "\303" at [1:12]
+
+# End of input after a trailing comment is reported past the comment
+/* comment */⏎
+  Syntax error: Unexpected end of statement at [1:14]
+/* Another comment without query */⏎
+  Syntax error: Unexpected end of statement at [1:36]
+select --1⏎
+  Syntax error: Unexpected end of statement at [2:1]
+ # Comment without query.⏎
+  Syntax error: Unexpected end of statement at [2:1]
+select 1 as /* a */ -- b⏎
+  Syntax error: Unexpected end of statement at [2:1]
+
+# End of input after a comment strips exactly ascii whitespace
+/* c */ ⏎
+  Syntax error: Unexpected end of statement at [1:8]
+/* c */⏎
+  Syntax error: Unexpected end of statement at [1:8]
+/* c */	⏎
+  Syntax error: Unexpected end of statement at [1:8]
+/* c */ 
+  Syntax error: Unexpected end of statement at [1:9]
+/* c */
+  Syntax error: Unexpected end of statement at [1:8]
+/* é中 */⏎
+  Syntax error: Unexpected end of statement at [1:9]
+
+# A parenthesized list closer names the comma beside it
+select (1, 2 3)
+  Syntax error: Expected ")" or "," but got integer literal "3" at [1:14]
+select struct(abc def)
+  Syntax error: Expected ")" or "," but got identifier "def" at [1:19]
+select 1 in (1, 2 3)
+  Syntax error: Expected ")" or "," but got integer literal "3" at [1:19]
+select 1 from t where a in unnest([1] 2)
+  Syntax error: Expected ")" or "," but got integer literal "2" at [1:39]
+create table t(a int64 b int64)
+  Syntax error: Expected ")" or "," but got identifier "b" at [1:24]
+create table t(a int64, primary key(a b))
+  Syntax error: Expected ")" or "," but got identifier "b" at [1:39]
+select cast(1 as function<(int64 int64)->int64>)
+  Syntax error: Expected ")" or "," but got identifier "int64" at [1:34]
+select * from tvf(descriptor(a b))
+  Syntax error: Expected ")" or "," but got identifier "b" at [1:32]
+select * replace (a+1 as a.b)
+  Syntax error: Expected ")" or "," but got "." at [1:27]
+select 1 from t join u using (a b)
+  Syntax error: Expected ")" or "," but got identifier "b" at [1:33]
+insert into t values(1 2)
+  Syntax error: Expected ")" or "," but got integer literal "2" at [1:24]
+select * from t pivot(sum(x) for y in (1 2))
+  Syntax error: Expected ")" or "," but got integer literal "2" at [1:42]
+select * from t unpivot(x for y in (a b))
+  Syntax error: Expected ")" or "," but got identifier "b" at [1:39]
+
+# A call argument list names only its closing parenthesis
+call p(a b)
+  Syntax error: Expected ")" but got identifier "b" at [1:10]
+CALL fn(x NOT AGGREGATE)
+  Syntax error: Expected ")" but got keyword NOT at [1:11]
+CALL p(a, b c)
+  Syntax error: Expected ")" but got identifier "c" at [1:13]
+CALL p(GROUP)
+  Syntax error: Expected ")" but got keyword GROUP at [1:8]
+
+# An array constructor or struct type names only its closer
+select [1 2]
+  Syntax error: Expected "]" but got integer literal "2" at [1:11]
+select cast(null as struct<a int64 b int64>)
+  Syntax error: Expected ">" but got identifier "b" at [1:36]
+create table t(a struct<x int64 y int64>)
+  Syntax error: Expected ">" but got identifier "y" at [1:33]
+select [1
+  Syntax error: Expected "]" but got end of statement at [1:10]
+
+# A bracketed list closer names the comma beside it
+create table function f() returns table<a int64 b int64> as select 1
+  Syntax error: Expected "," or ">" but got identifier "b" at [1:49]
+select @{a=1 b=2} 1
+  Syntax error: Expected "," or "}" but got identifier "b" at [1:14]
+select 1 from graph_table(g match (a {x:1 y:2}) columns(a))
+  Syntax error: Expected "," or "}" but got identifier "y" at [1:43]
+
+# A single expression paren names the comma instead of the closer
+select (1 2)
+  Syntax error: Expected "," but got integer literal "2" at [1:11]
+select (1 as x)
+  Syntax error: Expected "," but got keyword AS at [1:11]
+select 1 in (1 2)
+  Syntax error: Expected "," but got integer literal "2" at [1:16]
+select 1 where 1 like any (1 2)
+  Syntax error: Expected "," but got integer literal "2" at [1:30]
+select 1 in ((select 1) 2)
+  Syntax error: Expected "," but got integer literal "2" at [1:25]
+
+# A list closer names the comma at end of input too
+select (1
+  Syntax error: Expected "," but got end of statement at [1:10]
+select (1, 2
+  Syntax error: Expected ")" or "," but got end of statement at [1:13]
+
+# Extract names the at that could still follow its source
+select extract(day from d 1)
+  Syntax error: Expected ")" or keyword AT but got integer literal "1" at [1:27]
+select extract(day from d at time zone "x" 1)
+  Syntax error: Expected ")" but got integer literal "1" at [1:44]
+
+# These list closers name no comma
+select f(1 2)
+  Syntax error: Expected ")" but got integer literal "2" at [1:12]
+create function f(a int64 b int64) as (1)
+  Syntax error: Expected ")" but got identifier "b" at [1:27]
+create procedure p(a int64 b int64) begin end
+  Syntax error: Expected ")" but got identifier "b" at [1:28]
+create table t(a int64) options(a=1 b=2)
+  Syntax error: Expected ")" but got identifier "b" at [1:37]
+select * from tvf(a b)
+  Syntax error: Expected ")" but got identifier "b" at [1:21]
+select * except (a.b)
+  Syntax error: Expected ")" but got "." at [1:19]
+insert into t(a b) values(1)
+  Syntax error: Expected ")" but got identifier "b" at [1:17]
+select * from t unpivot((a b) for y in (c))
+  Syntax error: Expected ")" but got identifier "b" at [1:28]
+select 1 in (select 1 2)
+  Syntax error: Expected ")" but got integer literal "2" at [1:23]
+select 1 where 1 like any (select 1 2)
+  Syntax error: Expected ")" but got integer literal "2" at [1:37]
+select 1 union all corresponding by (a b) select 2
+  Syntax error: Expected ")" but got identifier "b" at [1:40]
+select a[1 2]
+  Syntax error: Expected "]" but got integer literal "2" at [1:12]
+select cast(1 as array<int64 x>)
+  Syntax error: Expected ">" but got identifier "x" at [1:30]
+
+# A narrow from expectation is erased like any other
+select 1 IS DISTINCT x
+  Syntax error: Unexpected identifier "x" at [1:22]
+select extract(day x) from t
+  Syntax error: Unexpected identifier "x" at [1:20]
+select extract(day from d at time x)
+  Syntax error: Expected keyword ZONE but got identifier "x" at [1:35]
+
+# A backquoted identifier is described by its token image
+SELECT 1 AS a `\101`
+  Syntax error: Expected end of input but got identifier `\101` at [1:15]
+SELECT 1 AS a `b c`
+  Syntax error: Expected end of input but got identifier `b c` at [1:15]
+
+# A truncated token stream reports its lex error rather than overflowing
+/*/ 
+  Lex: Syntax error: Unclosed comment at [1:1]
+ #⏎'*/   
+  Lex: Syntax error: Unclosed string literal at [2:1]
+--⏎'*/    
+  Lex: Syntax error: Unclosed string literal at [2:1]
+/*a*/'*/      
+  Lex: Syntax error: Unclosed string literal at [1:6]

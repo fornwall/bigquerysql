@@ -37,3 +37,262 @@ call myprocedure(CONNECTION (k1 = 'v1', k2 = 123))⏎
   tree: IntLiteral(123) [45-48]
 CALL proc(x => CONNECTION(k1 = 'v1'))
   tree: FunctionCall [15-36]
+
+# A named keyword path argument parses but a positional function reference does not
+select * from f(m => MODEL mm)
+  tree: QueryStatement [0-30] [select * from f(m => MODEL mm)]
+    Query [0-30] [select * from f(m => MODEL mm)]
+      Select [0-30] [select * from f(m => MODEL mm)]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-30] [from f(m => MODEL mm)]
+          TVF [14-30] [f(m => MODEL mm)]
+            PathExpression [14-15] [f]
+              Identifier(f) [14-15] [f]
+            TVFArgument [16-29] [m => MODEL mm]
+              NamedArgument [16-29] [m => MODEL mm]
+                Identifier(m) [16-17] [m]
+                ModelArg [21-29] [MODEL mm]
+                  PathExpression [27-29] [mm]
+                    Identifier(mm) [27-29] [mm]
+select * from f(s => SEQUENCE ss)
+  tree: QueryStatement [0-33] [select * from...SEQUENCE ss)]
+    Query [0-33] [select * from...SEQUENCE ss)]
+      Select [0-33] [select * from...SEQUENCE ss)]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-33] [from f(s => SEQUENCE ss)]
+          TVF [14-33] [f(s => SEQUENCE ss)]
+            PathExpression [14-15] [f]
+              Identifier(f) [14-15] [f]
+            TVFArgument [16-32] [s => SEQUENCE ss]
+              NamedArgument [16-32] [s => SEQUENCE ss]
+                Identifier(s) [16-17] [s]
+                SequenceArg [21-32] [SEQUENCE ss]
+                  PathExpression [30-32] [ss]
+                    Identifier(ss) [30-32] [ss]
+select * from f(r => FUNCTION p)
+  tree: QueryStatement [0-32] [select * from...FUNCTION p)]
+    Query [0-32] [select * from...FUNCTION p)]
+      Select [0-32] [select * from...FUNCTION p)]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-32] [from f(r => FUNCTION p)]
+          TVF [14-32] [f(r => FUNCTION p)]
+            PathExpression [14-15] [f]
+              Identifier(f) [14-15] [f]
+            TVFArgument [16-31] [r => FUNCTION p]
+              NamedArgument [16-31] [r => FUNCTION p]
+                Identifier(r) [16-17] [r]
+                FunctionRefArg [21-31] [FUNCTION p]
+                  PathExpression [30-31] [p]
+                    Identifier(p) [30-31] [p]
+select * from f(FUNCTION p)
+  Syntax error: Expected ")" but got identifier "p" at [1:26]
+CALL p(FUNCTION f)
+  Syntax error: Expected ")" but got identifier "f" at [1:17]
+CALL p(SEQUENCE s)
+  Syntax error: Expected ")" but got identifier "s" at [1:17]
+
+# A call in the from clause dumps as a tvf over its arguments
+select * from mytvf(1, 2)
+  tree: QueryStatement [0-25] [select * from mytvf(1, 2)]
+    Query [0-25] [select * from mytvf(1, 2)]
+      Select [0-25] [select * from mytvf(1, 2)]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-25] [from mytvf(1, 2)]
+          TVF [14-25] [mytvf(1, 2)]
+            PathExpression [14-19] [mytvf]
+              Identifier(mytvf) [14-19] [mytvf]
+            TVFArgument [20-21] [1]
+              IntLiteral(1) [20-21] [1]
+            TVFArgument [23-24] [2]
+              IntLiteral(2) [23-24] [2]
+
+# A table argument may nest a whole call
+select * from f(table t(1))
+  tree: QueryStatement [0-27] [select * from f(table t(1))]
+    Query [0-27] [select * from f(table t(1))]
+      Select [0-27] [select * from f(table t(1))]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-27] [from f(table t(1))]
+          TVF [14-27] [f(table t(1))]
+            PathExpression [14-15] [f]
+              Identifier(f) [14-15] [f]
+            TVFArgument [16-26] [table t(1)]
+              TableClause [16-26] [table t(1)]
+                TVF [22-26] [t(1)]
+                  PathExpression [22-23] [t]
+                    Identifier(t) [22-23] [t]
+                  TVFArgument [24-25] [1]
+                    IntLiteral(1) [24-25] [1]
+
+# A descriptor argument wraps a column list node spanning the columns alone
+select * from mytvf(descriptor(a, b))
+  tree: QueryStatement [0-37] [select * from...criptor(a, b))]
+    Query [0-37] [select * from...criptor(a, b))]
+      Select [0-37] [select * from...criptor(a, b))]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-37] [from mytvf(descriptor(a, b))]
+          TVF [14-37] [mytvf(descriptor(a, b))]
+            PathExpression [14-19] [mytvf]
+              Identifier(mytvf) [14-19] [mytvf]
+            TVFArgument [20-36] [descriptor(a, b)]
+              Descriptor [20-36] [descriptor(a, b)]
+                DescriptorColumnList [31-35] [a, b]
+                  DescriptorColumn [31-32] [a]
+                    Identifier(a) [31-32] [a]
+                  DescriptorColumn [34-35] [b]
+                    Identifier(b) [34-35] [b]
+
+# A reserved if may name a call
+select * from if(true)
+  tree: QueryStatement [0-22] [select * from if(true)]
+    Query [0-22] [select * from if(true)]
+      Select [0-22] [select * from if(true)]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-22] [from if(true)]
+          TVF [14-22] [if(true)]
+            PathExpression [14-16] [if]
+              Identifier(`if`) [14-16] [if]
+            TVFArgument [17-21] [true]
+              BooleanLiteral(true) [17-21] [true]
+select * from if x
+  Syntax error: Expected "(" but got identifier "x" at [1:18]
+select * from if
+  Syntax error: Expected "(" but got end of statement at [1:17]
+select * from if.x
+  Syntax error: Expected "(" but got "." at [1:17]
+select * from t join if x
+  Syntax error: Expected "(" but got identifier "x" at [1:25]
+
+# A column list spec argument
+select 1 FROM Foo(COLUMNS('a'));
+  tree: QueryStatement [0-31] [select 1 FROM...COLUMNS('a'))]
+    Query [0-31] [select 1 FROM...COLUMNS('a'))]
+      Select [0-31] [select 1 FROM...COLUMNS('a'))]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+        FromClause [9-31] [FROM Foo(COLUMNS('a'))]
+          TVF [14-31] [Foo(COLUMNS('a'))]
+            PathExpression [14-17] [Foo]
+              Identifier(Foo) [14-17] [Foo]
+            TVFArgument [18-30] [COLUMNS('a')]
+              ColumnListSpec [18-30] [COLUMNS('a')]
+                StringLiteral [26-29] ['a']
+                  StringLiteralComponent('a') [26-29] ['a']
+select f(COLUMNS(['a']))
+  tree: QueryStatement [0-24] [select f(COLUMNS(['a']))]
+    Query [0-24] [select f(COLUMNS(['a']))]
+      Select [0-24] [select f(COLUMNS(['a']))]
+        SelectList [7-24] [f(COLUMNS(['a']))]
+          SelectColumn [7-24] [f(COLUMNS(['a']))]
+            FunctionCall [7-24] [f(COLUMNS(['a']))]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              FunctionCall [9-23] [COLUMNS(['a'])]
+                PathExpression [9-16] [COLUMNS]
+                  Identifier(COLUMNS) [9-16] [COLUMNS]
+                ArrayConstructor [17-22] [['a']]
+                  StringLiteral [18-21] ['a']
+                    StringLiteralComponent('a') [18-21] ['a']
+select 1 FROM Foo(COLUMNS());
+  Syntax error: Unexpected ")" at [1:27]
+select 1 FROM Foo(COLUMNS(a, b));
+  Syntax error: Expected ")" but got "," at [1:28]
+
+# A named table argument is wrapped in a synthesized query
+select * from mytvf(table_arg => table keyvalue)
+  tree: QueryStatement [0-48] [select * from...keyvalue)]
+    Query [0-48] [select * from...keyvalue)]
+      Select [0-48] [select * from...keyvalue)]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-48] [from mytvf...keyvalue)]
+          TVF [14-48] [mytvf(table_arg...keyvalue)]
+            PathExpression [14-19] [mytvf]
+              Identifier(mytvf) [14-19] [mytvf]
+            TVFArgument [20-47] [table_arg => table keyvalue]
+              NamedArgument [20-47] [table_arg => table keyvalue]
+                Identifier(table_arg) [20-29] [table_arg]
+                ExpressionSubquery [33-47] [table keyvalue]
+                  Query [33-47] [table keyvalue]
+                    TableClause [33-47] [table keyvalue]
+                      PathExpression [39-47] [keyvalue]
+                        Identifier(keyvalue) [39-47] [keyvalue]
+select mytvf(name => TABLE t)
+  Syntax error: Expected ")" but got identifier "t" at [1:28]
+
+# Input table is its own childless argument
+select 1⏎|> call f(INPUT TABLE)
+  tree: QueryStatement [0-31] [select 1 |...INPUT TABLE)]
+    Query [0-31] [select 1 |...INPUT TABLE)]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeCall [9-31] [|> call f(INPUT TABLE)]
+        TVF [17-31] [f(INPUT TABLE)]
+          PathExpression [17-18] [f]
+            Identifier(f) [17-18] [f]
+          TVFArgument [19-30] [INPUT TABLE]
+            InputTableArgument [19-30] [INPUT TABLE]
+select 1⏎|> CALL f(INPUT TABLE xyz)
+  Syntax error: Expected ")" but got identifier "xyz" at [2:23]
+select 1⏎|> CALL f(INPUT TABLE AS xyz)
+  Syntax error: Expected ")" but got keyword AS at [2:23]
+select 1⏎|> call f((INPUT TABLE))
+  Syntax error: Expected "," but got keyword TABLE at [2:18]
+
+# A connection property list is a connection argument
+select * from f(connection (k1 = 'v1', k2 = 123))
+  tree: QueryStatement [0-49] [select * from...k2 = 123))]
+    Query [0-49] [select * from...k2 = 123))]
+      Select [0-49] [select * from...k2 = 123))]
+        SelectList [7-8] [*]
+          SelectColumn [7-8] [*]
+            Star(*) [7-8] [*]
+        FromClause [9-49] [from f(connection...k2 = 123))]
+          TVF [14-49] [f(connection...k2 = 123))]
+            PathExpression [14-15] [f]
+              Identifier(f) [14-15] [f]
+            TVFArgument [16-48] [connection...k2 = 123)]
+              ConnectionClause [16-48] [connection...k2 = 123)]
+                ConnectionKeyValuePair [28-37] [k1 = 'v1']
+                  Identifier(k1) [28-30] [k1]
+                  StringLiteral [33-37] ['v1']
+                    StringLiteralComponent('v1') [33-37] ['v1']
+                ConnectionKeyValuePair [39-47] [k2 = 123]
+                  Identifier(k2) [39-41] [k2]
+                  IntLiteral(123) [44-47] [123]
+
+# A call is not a table path expression
+select * from my.tvf((select 1)) WITH OFFSET o
+  Syntax error: Expected end of input but got keyword WITH at [1:34]
+select * from (mytvf((select 1)))
+  Syntax error: Expected keyword JOIN but got ")" at [1:33]
+
+# A mis written argument reports the fix upstream names
+select * from mytvf (select 1)
+  Syntax error: Each subquery argument for table-valued function calls must be enclosed in parentheses. To fix this, replace SELECT... with (SELECT...) at [1:22]
+select * from mytvf (with t as (select 1) select 1)
+  Syntax error: Each subquery argument for table-valued function calls must be enclosed in parentheses. To fix this, replace WITH... with (WITH...) at [1:22]
+select * from mytvf((model m))
+  Syntax error: Model arguments for table-valued function calls written as "MODEL path" must not be enclosed in parentheses. To fix this, replace (MODEL path) with MODEL path at [1:21]
+select * from mytvf((connection c))
+  Syntax error: Connection arguments for table-valued function calls written as "CONNECTION path" must not be enclosed in parentheses. To fix this, replace (CONNECTION path) with CONNECTION path at [1:21]
+select * from mytvf((date_string => "12/25/08"))
+  Syntax error: Named arguments for table-valued function calls written as "name => value" must not be enclosed in parentheses. To fix this, replace (name => value) with name => value at [1:21]

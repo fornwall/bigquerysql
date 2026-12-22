@@ -44,10 +44,6 @@ CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (d) DYNAMIC PROPERTIES
 
 # TYPE names the graph only where no graph type can follow
 # BigQuery answers the others `Statement not supported: CreatePropertyGraphTypeStatement`.
-CREATE PROPERTY GRAPH TYPE NODE TABLES (t)
-  tree: CreatePropertyGraphStatement [0-42]
-  tree: PathExpression [22-26]
-  BigQuery: PropertyGraph "TYPE" must be qualified with a dataset (e.g. dataset.property_graph).
 CREATE PROPERTY GRAPH TYPE.a NODE TABLES (t)
   tree: CreatePropertyGraphStatement [0-44]
   tree: PathExpression [22-28]
@@ -71,3 +67,236 @@ CREATE TEMP PROPERTY GRAPH TYPE g NODE TYPES (t)
 CREATE PROPERTY GRAPH TYPE TYPE NODE TYPES (t)
   tree: CreatePropertyGraphTypeStatement [0-46]
   tree: PathExpression [27-31]
+
+# A node table alone gets an implicit default label over all columns
+create property graph p.g node tables (t)
+  tree: CreatePropertyGraphStatement [0-41] [create property...tables (t)]
+    PathExpression [22-25] [p.g]
+      Identifier(p) [22-23] [p]
+      Identifier(g) [24-25] [g]
+    GraphElementTableList [38-41] [(t)]
+      GraphElementTable [39-40] [t]
+        PathExpression [39-40] [t]
+          Identifier(t) [39-40] [t]
+        GraphElementLabelAndPropertiesList [40-40] []
+          GraphElementLabelAndProperties [40-40] []
+            GraphProperties [40-40] []
+
+# The properties only spellings wrap an implicit default label around the clause
+CREATE PROPERTY GRAPH type NODE TABLES (t PROPERTIES ALL COLUMNS)
+  tree: CreatePropertyGraphStatement [0-65] [CREATE PROPERTY...ALL COLUMNS)]
+    PathExpression [22-26] [type]
+      Identifier(type) [22-26] [type]
+    GraphElementTableList [39-65] [(t PROPERTIES ALL COLUMNS)]
+      GraphElementTable [40-64] [t PROPERTIES ALL COLUMNS]
+        PathExpression [40-41] [t]
+          Identifier(t) [40-41] [t]
+        GraphElementLabelAndPropertiesList [42-64] [PROPERTIES ALL COLUMNS]
+          GraphElementLabelAndProperties [42-64] [PROPERTIES ALL COLUMNS]
+            GraphProperties [42-64] [PROPERTIES ALL COLUMNS]
+
+# Every element table clause lands in upstreams child order
+CREATE OR REPLACE TEMP PROPERTY GRAPH IF NOT EXISTS g.h NODE TABLES (n1 AS a KEY (id) LABEL person PROPERTIES (id, name AS nm OPTIONS(x=1)), n2 NO PROPERTIES) EDGE TABLES (e KEY (k) SOURCE KEY (a) REFERENCES n1 (b) DESTINATION KEY (c) REFERENCES n2 OPTIONS(o=2) DEFAULT LABEL OPTIONS(p=3) PROPERTIES ARE ALL COLUMNS EXCEPT (z)) OPTIONS (opt='v')
+  tree: CreatePropertyGraphStatement(is_temp, is_or_replace, is_if_not_exists) [0-345] [CREATE OR...(opt='v')]
+    PathExpression [52-55] [g.h]
+      Identifier(g) [52-53] [g]
+      Identifier(h) [54-55] [h]
+    GraphElementTableList [68-158] [(n1 AS a KEY...PROPERTIES)]
+      GraphElementTable [69-139] [n1 AS a KEY...OPTIONS(x=1))]
+        PathExpression [69-71] [n1]
+          Identifier(n1) [69-71] [n1]
+        Alias [72-76] [AS a]
+          Identifier(a) [75-76] [a]
+        ColumnList [81-85] [(id)]
+          Identifier(id) [82-84] [id]
+        GraphElementLabelAndPropertiesList [86-139] [LABEL person...OPTIONS(x=1))]
+          GraphElementLabelAndProperties [86-139] [LABEL person...OPTIONS(x=1))]
+            Identifier(person) [92-98] [person]
+            GraphProperties [99-139] [PROPERTIES...OPTIONS(x=1))]
+              GraphDerivedPropertyList [111-138] [id, name AS nm OPTIONS(x=1)]
+                GraphDerivedProperty [111-113] [id]
+                  PathExpression [111-113] [id]
+                    Identifier(id) [111-113] [id]
+                GraphDerivedProperty [115-138] [name AS nm OPTIONS(x=1)]
+                  PathExpression [115-119] [name]
+                    Identifier(name) [115-119] [name]
+                  Alias [120-125] [AS nm]
+                    Identifier(nm) [123-125] [nm]
+                  OptionsList [133-138] [(x=1)]
+                    OptionsEntry [134-137] [x=1]
+                      Identifier(x) [134-135] [x]
+                      IntLiteral(1) [136-137] [1]
+      GraphElementTable [141-157] [n2 NO PROPERTIES]
+        PathExpression [141-143] [n2]
+          Identifier(n2) [141-143] [n2]
+        GraphElementLabelAndPropertiesList [144-157] [NO PROPERTIES]
+          GraphElementLabelAndProperties [144-157] [NO PROPERTIES]
+            GraphProperties [144-157] [NO PROPERTIES]
+    GraphElementTableList [171-327] [(e KEY (k)...EXCEPT (z))]
+      GraphElementTable [172-326] [e KEY (k)...EXCEPT (z)]
+        PathExpression [172-173] [e]
+          Identifier(e) [172-173] [e]
+        ColumnList [178-181] [(k)]
+          Identifier(k) [179-180] [k]
+        GraphNodeTableReference(SOURCE) [182-214] [SOURCE KEY...REFERENCES n1 (b)]
+          Identifier(n1) [208-210] [n1]
+          ColumnList [193-196] [(a)]
+            Identifier(a) [194-195] [a]
+          ColumnList [211-214] [(b)]
+            Identifier(b) [212-213] [b]
+        GraphNodeTableReference(DESTINATION) [215-248] [DESTINATION...REFERENCES n2]
+          Identifier(n2) [246-248] [n2]
+          ColumnList [231-234] [(c)]
+            Identifier(c) [232-233] [c]
+        GraphElementLabelAndPropertiesList [262-326] [DEFAULT LABEL...EXCEPT (z)]
+          GraphElementLabelAndProperties [262-326] [DEFAULT LABEL...EXCEPT (z)]
+            OptionsList [283-288] [(p=3)]
+              OptionsEntry [284-287] [p=3]
+                Identifier(p) [284-285] [p]
+                IntLiteral(3) [286-287] [3]
+            GraphProperties [289-326] [PROPERTIES...EXCEPT (z)]
+              ColumnList [323-326] [(z)]
+                Identifier(z) [324-325] [z]
+        OptionsList [256-261] [(o=2)]
+          OptionsEntry [257-260] [o=2]
+            Identifier(o) [257-258] [o]
+            IntLiteral(2) [259-260] [2]
+    OptionsList [336-345] [(opt='v')]
+      OptionsEntry [337-344] [opt='v']
+        Identifier(opt) [337-340] [opt]
+        StringLiteral [341-344] ['v']
+          StringLiteralComponent('v') [341-344] ['v']
+
+# Dynamic label and properties span only their expressions
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) DYNAMIC PROPERTIES (d))
+  tree: CreatePropertyGraphStatement [0-80] [CREATE PROPERTY...PERTIES (d))]
+    PathExpression [22-23] [g]
+      Identifier(g) [22-23] [g]
+    GraphElementTableList [36-80] [(t DYNAMIC...PROPERTIES (d))]
+      GraphElementTable [37-79] [t DYNAMIC...PROPERTIES (d)]
+        PathExpression [37-38] [t]
+          Identifier(t) [37-38] [t]
+        GraphElementLabelAndPropertiesList [38-38] []
+          GraphElementLabelAndProperties [38-38] []
+            GraphProperties [38-38] []
+        GraphDynamicLabel [54-55] [c]
+          PathExpression [54-55] [c]
+            Identifier(c) [54-55] [c]
+        GraphDynamicProperties [77-78] [d]
+          PathExpression [77-78] [d]
+            Identifier(d) [77-78] [d]
+
+# Inlined edges chain and carry their own label dynamic and options slots
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u (b) BACKWARDS OPTIONS(x=1) LABEL l PROPERTIES ALL COLUMNS DYNAMIC LABEL (dl) EDGE AS f JOIN KEY (c) REFERENCES v FORWARDS)
+  tree: CreatePropertyGraphStatement [0-197] [CREATE PROPERTY...FORWARDS)]
+    PathExpression [22-23] [g]
+      Identifier(g) [22-23] [g]
+    GraphElementTableList [36-197] [(t EDGE AS...FORWARDS)]
+      GraphElementTable [37-196] [t EDGE AS...v FORWARDS]
+        PathExpression [37-38] [t]
+          Identifier(t) [37-38] [t]
+        GraphElementLabelAndPropertiesList [38-38] []
+          GraphElementLabelAndProperties [38-38] []
+            GraphProperties [38-38] []
+        GraphInlinedEdgeDefinition [39-151] [EDGE AS e...LABEL (dl)]
+          Alias [44-48] [AS e]
+            Identifier(e) [47-48] [e]
+          ColumnList [58-61] [(a)]
+            Identifier(a) [59-60] [a]
+          Identifier(u) [73-74] [u]
+          ColumnList [75-78] [(b)]
+            Identifier(b) [76-77] [b]
+          GraphElementLabelAndPropertiesList [102-132] [LABEL l PROPERTIES ALL COLUMNS]
+            GraphElementLabelAndProperties [102-132] [LABEL l PROPERTIES ALL COLUMNS]
+              Identifier(l) [108-109] [l]
+              GraphProperties [110-132] [PROPERTIES ALL COLUMNS]
+          GraphDynamicLabel [148-150] [dl]
+            PathExpression [148-150] [dl]
+              Identifier(dl) [148-150] [dl]
+          OptionsList [96-101] [(x=1)]
+            OptionsEntry [97-100] [x=1]
+              Identifier(x) [97-98] [x]
+              IntLiteral(1) [99-100] [1]
+        GraphInlinedEdgeDefinition [152-196] [EDGE AS f...v FORWARDS]
+          Alias [157-161] [AS f]
+            Identifier(f) [160-161] [f]
+          ColumnList [171-174] [(c)]
+            Identifier(c) [172-173] [c]
+          Identifier(v) [186-187] [v]
+          GraphElementLabelAndPropertiesList [196-196] []
+            GraphElementLabelAndProperties [196-196] []
+              GraphProperties [196-196] []
+
+# An empty or unfinished clause reports what it expects
+CREATE PROPERTY GRAPH g NODE TABLES ()
+  Syntax error: Unexpected ")" at [1:38]
+CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES ()
+  Syntax error: Unexpected ")" at [1:54]
+CREATE PROPERTY GRAPH g NODE TABLES (t x)
+  Syntax error: Expected ")" or "," but got identifier "x" at [1:40]
+CREATE PROPERTY GRAPH g NODE TABLES (t,,)
+  Syntax error: Unexpected "," at [1:40]
+CREATE PROPERTY GRAPH g NODE TABLES (t KEY)
+  Syntax error: Expected "(" but got ")" at [1:43]
+CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a,))
+  Syntax error: Unexpected ")" at [1:47]
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL)
+  Syntax error: Unexpected ")" at [1:45]
+CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES)
+  Syntax error: Expected "(" or keyword ALL or keyword ARE but got ")" at [1:50]
+CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ALL)
+  Syntax error: Expected keyword COLUMNS but got ")" at [1:54]
+CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ARE COLUMNS)
+  Syntax error: Expected keyword ALL but got keyword COLUMNS at [1:55]
+CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a b))
+  Syntax error: Expected ")" but got identifier "b" at [1:54]
+CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ALL COLUMNS EXCEPT a)
+  EXCEPT must be followed by ALL, DISTINCT, or "(" at [1:63]
+CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE (a) REFERENCES t)
+  Syntax error: Expected keyword KEY but got "(" at [1:63]
+CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE KEY (a) REFERENCES)
+  Syntax error: Unexpected ")" at [1:81]
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE e JOIN KEY (a) REFERENCES u)
+  Syntax error: Expected keyword AS but got identifier "e" at [1:45]
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e KEY (a) REFERENCES u)
+  Syntax error: Expected keyword JOIN but got keyword KEY at [1:50]
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a))
+  Syntax error: Expected keyword REFERENCES but got ")" at [1:62]
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC x)
+  Syntax error: Expected keyword LABEL or keyword PROPERTIES but got identifier "x" at [1:48]
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL c)
+  Syntax error: Expected "(" but got identifier "c" at [1:54]
+
+# An element table clause out of grammar order is a syntax error at that clause
+CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a) LABEL l)
+  Syntax error: Expected ")" or "," but got keyword LABEL at [1:55]
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l KEY (a))
+  Syntax error: Expected ")" or "," but got keyword KEY at [1:48]
+CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a) AS x)
+  Syntax error: Expected ")" or "," but got keyword AS at [1:48]
+CREATE PROPERTY GRAPH g NODE TABLES (t OPTIONS(a=1) KEY (b))
+  Syntax error: Expected ")" or "," but got keyword KEY at [1:53]
+CREATE PROPERTY GRAPH g NODE TABLES (t DESTINATION KEY (a) REFERENCES u SOURCE KEY (b) REFERENCES v)
+  Syntax error: Expected ")" or "," but got keyword SOURCE at [1:73]
+CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL l)
+  Syntax error: Expected ")" or "," but got identifier "l" at [1:54]
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l OPTIONS(a=1))
+  Syntax error: Expected ")" or "," but got keyword OPTIONS at [1:48]
+CREATE PROPERTY GRAPH g NODE TABLES (t NO PROPERTIES EXCEPT (a))
+  Syntax error: Expected ")" or "," but got keyword EXCEPT at [1:54]
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u FORWARDS BACKWARDS)
+  Syntax error: Expected ")" or "," but got keyword BACKWARDS at [1:85]
+CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e) OPTIONS(a=1) EDGE TABLES (f)
+  Syntax error: Expected end of input but got keyword EDGE at [1:70]
+
+# A static clause after a dynamic one or a duplicate dynamic is refused
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) NO PROPERTIES)
+  Syntax error: Expected ")" or "," but got keyword NO at [1:58]
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) PROPERTIES (a))
+  Syntax error: Expected ")" or "," but got keyword PROPERTIES at [1:58]
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) DEFAULT LABEL)
+  Syntax error: Expected ")" or "," but got keyword DEFAULT at [1:58]
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u DYNAMIC LABEL (c) LABEL l)
+  Syntax error: Expected ")" or "," but got keyword LABEL at [1:94]
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u DYNAMIC LABEL (c) DYNAMIC LABEL (d))
+  DYNAMIC LABEL cannot be used more than once in a single element table at [1:94]

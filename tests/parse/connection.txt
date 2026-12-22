@@ -27,8 +27,6 @@ CREATE CONNECTION c OPTIONS(description='x')
   BigQuery: connection name "c" cannot be resolved: cannot determine project name or location.
 CREATE CONNECTION IF NOT EXISTS c
   BigQuery: connection name "c" cannot be resolved: cannot determine project name or location.
-CREATE OR REPLACE CONNECTION c
-  BigQuery: CREATE OR REPLACE CONNECTION is not supported
 CREATE OR REPLACE CONNECTION IF NOT EXISTS c
   BigQuery: OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION. at [1:1]
 CREATE CONNECTION `us.probe_conn`
@@ -38,3 +36,18 @@ CREATE CONNECTION a.b.c OPTIONS(description='x')
 DROP CONNECTION c
   BigQuery: connection name "c" cannot be resolved: cannot determine project name or location.
 DROP CONNECTION IF EXISTS `us.no_such_conn`
+
+# Create connection dumps its own node kind with the create modifiers
+CREATE CONNECTION IF NOT EXISTS a.b OPTIONS(x=1)
+  tree: CreateConnectionStatement(is_if_not_exists) [0-48] [CREATE CONNECTION...TIONS(x=1)]
+    PathExpression [32-35] [a.b]
+      Identifier(a) [32-33] [a]
+      Identifier(b) [34-35] [b]
+    OptionsList [43-48] [(x=1)]
+      OptionsEntry [44-47] [x=1]
+        Identifier(x) [44-45] [x]
+        IntLiteral(1) [46-47] [1]
+CREATE OR REPLACE CONNECTION c
+  tree: CreateConnectionStatement(is_or_replace) [0-30] [CREATE OR REPLACE CONNECTION c]
+    PathExpression [29-30] [c]
+      Identifier(c) [29-30] [c]

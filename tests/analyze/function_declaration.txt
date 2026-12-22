@@ -732,3 +732,312 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = 'x',
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js
   Empty definition body
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS ''
+
+# Table function declaration options come in any order once each
+CREATE TABLE FUNCTION f() WITH CONNECTION c OPTIONS (a = 1) AS SELECT 1 x
+  WITH CONNECTION clause must be used with LANGUAGE clause at [1:27]
+
+# A sql function body reads its declared arguments as argument refs
+CREATE FUNCTION myfunc(x INT64) AS (x + 1)
+  tree: CreateFunctionStmt
+    name_path: myfunc
+    signature: (INT64 x) -> INT64
+    language: SQL
+    code: x + 1
+    function_expression: $add(ArgumentRef(x) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+CREATE FUNCTION myfunc(x INT64) RETURNS FLOAT64 AS (x + 1)
+  tree: CreateFunctionStmt
+    name_path: myfunc
+    signature: (INT64 x) -> FLOAT64
+    language: SQL
+    code: x + 1
+    has_explicit_return_type
+    function_expression: Cast($add(ArgumentRef(x) [INT64], Literal(Int64(1)) [INT64]) [INT64]) [FLOAT64]
+CREATE OR REPLACE TEMP FUNCTION myfunc() AS ((SELECT 1))
+  tree: CreateFunctionStmt
+    name_path: myfunc
+    create_scope: CREATE_TEMP
+    create_mode: CREATE_OR_REPLACE
+    signature: () -> INT64
+    language: SQL
+    code: (SELECT 1)
+    function_expression: SubqueryExpr(SCALAR) [INT64]
+      subquery:
+        ProjectScan [$expr_subquery.$col1#1]
+          $col1#1 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+CREATE FUNCTION json_path(j STRING, p STRING) AS (JSON_VALUE(j, p))
+  tree: CreateFunctionStmt
+    name_path: json_path
+    signature: (STRING j, STRING p) -> STRING
+    language: SQL
+    code: JSON_VALUE(j, p)
+    function_expression: json_value(ArgumentRef(j) [STRING], ArgumentRef(p) [STRING]) [STRING]
+
+# A non sql function carries its language and code and resolves no body
+CREATE FUNCTION myfunc() RETURNS STRING LANGUAGE js AS ''
+  tree: CreateFunctionStmt
+    name_path: myfunc
+    signature: () -> STRING
+    language: js
+    code: 
+    has_explicit_return_type
+CREATE TEMP FUNCTION jsf(x FLOAT64) RETURNS FLOAT64 NOT DETERMINISTIC LANGUAGE js AS "return x+1;"
+  tree: CreateFunctionStmt
+    name_path: jsf
+    create_scope: CREATE_TEMP
+    signature: (FLOAT64 x) -> FLOAT64
+    language: js
+    code: return x+1;
+    has_explicit_return_type
+    determinism_level: DETERMINISM_NOT_DETERMINISTIC
+CREATE AGGREGATE FUNCTION agg(x STRING, y INT64 NOT AGGREGATE) RETURNS BYTES LANGUAGE js AS "test program"
+  tree: CreateFunctionStmt
+    name_path: agg
+    signature: (STRING x, INT64 {is_not_aggregate: true} y) -> BYTES
+    is_aggregate
+    language: js
+    code: test program
+    has_explicit_return_type
+
+# A templated declaration keeps its body unresolved until a call supplies types
+CREATE FUNCTION anyf(x ANY TYPE) AS (x)
+  tree: CreateFunctionStmt
+    name_path: anyf
+    signature: (ANY TYPE x) -> ANY TYPE
+    language: SQL
+    code: x
+CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING> AS SELECT 'a' AS x
+  tree: CreateTableFunctionStmt
+    name_path: tf
+    argument_name_list: [t]
+    signature: (ANY TABLE t) -> TABLE<x STRING>
+    language: SQL
+    code: SELECT 'a' AS x
+    has_explicit_return_schema
+
+# A table functions body reads a table argument through a relation argument scan
+CREATE TABLE FUNCTION tf(n INT64) RETURNS TABLE<c INT64> AS SELECT n AS c
+  tree: CreateTableFunctionStmt
+    name_path: tf
+    argument_name_list: [n]
+    signature: (INT64 n) -> TABLE<c INT64>
+    language: SQL
+    code: SELECT n AS c
+    has_explicit_return_schema
+    output_columns:
+      c := $query.c#1 [INT64]
+    query:
+      ProjectScan [$query.c#1]
+        c#1 := ArgumentRef(n) [INT64]
+        SingleRowScan
+CREATE TABLE FUNCTION tf(t TABLE<a INT64>) AS SELECT a AS c FROM t
+  tree: CreateTableFunctionStmt
+    name_path: tf
+    argument_name_list: [t]
+    signature: (TABLE<a INT64> t) -> TABLE<c INT64>
+    language: SQL
+    code: SELECT a AS c FROM t
+    output_columns:
+      c := t.a#1 [INT64]
+    query:
+      ProjectScan [t.a#1]
+        RelationArgumentScan(t) [t.a#1]
+
+# A default value is refused on a templated function parameter too
+CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c
+  TABLE parameters are not allowed to have default values at [1:26]
+
+# A procedure resolves into a signature over its declared argument modes
+CREATE PROCEDURE p()⏎BEGIN⏎END
+  tree: CreateProcedureStmt
+    name_path: p
+    argument_name_list: []
+    signature: () -> <void>
+    procedure_body: "BEGIN\nEND"
+CREATE PROCEDURE ds.p(OUT a STRING, IN b INT64, INOUT c FLOAT64) OPTIONS(description = "z", strict_mode = true) BEGIN SET a = "t"; END
+  tree: CreateProcedureStmt
+    name_path: ds.p
+    option_list:
+      description := Literal(String("z")) [STRING]
+      strict_mode := Literal(Bool(true)) [BOOL]
+    argument_name_list: [a, b, c]
+    signature: (STRING {procedure_argument_mode: OUT} a, INT64 {procedure_argument_mode: IN} b, FLOAT64 {procedure_argument_mode: INOUT} c) -> <void>
+    procedure_body: 'BEGIN SET a = "t"; END'
+
+# A procedures templated argument resolves under a loose strict mode
+CREATE PROCEDURE p(v ANY TYPE) OPTIONS(strict_mode = false) BEGIN END
+  tree: CreateProcedureStmt
+    name_path: p
+    option_list:
+      strict_mode := Literal(Bool(false)) [BOOL]
+    argument_name_list: [v]
+    signature: (ANY TYPE v) -> <void>
+    procedure_body: "BEGIN END"
+
+# A language procedure without an engine option is refused at the statement
+CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python AS "print(1)"
+  Missing engine option for language PYTHON at [1:1]
+
+# An aggregate function body hoists its aggregates into an aggregate expression list
+CREATE AGGREGATE FUNCTION agg(x INT64) AS (SUM(x))
+  tree: CreateFunctionStmt
+    name_path: agg
+    signature: (INT64 x) -> INT64
+    is_aggregate
+    language: SQL
+    code: SUM(x)
+    aggregate: $agg1#1 := sum(ArgumentRef(x, AGGREGATE) [INT64]) [INT64]
+    function_expression: ColumnRef($aggregate.$agg1#1) [INT64]
+CREATE AGGREGATE FUNCTION agg(x INT64, y INT64 NOT AGGREGATE) AS (SUM(x) + y + COUNT(*))
+  tree: CreateFunctionStmt
+    name_path: agg
+    signature: (INT64 x, INT64 {is_not_aggregate: true} y) -> INT64
+    is_aggregate
+    language: SQL
+    code: SUM(x) + y + COUNT(*)
+    aggregate: $agg1#1 := sum(ArgumentRef(x, AGGREGATE) [INT64]) [INT64]
+    aggregate: $agg2#2 := $count_star() [INT64]
+    function_expression: $add($add(ColumnRef($aggregate.$agg1#1) [INT64], ArgumentRef(y, NOT_AGGREGATE) [INT64]) [INT64], ColumnRef($aggregate.$agg2#2) [INT64]) [INT64]
+CREATE AGGREGATE FUNCTION agg(x INT64) AS (1)
+  tree: CreateFunctionStmt
+    name_path: agg
+    signature: (INT64 x) -> INT64
+    is_aggregate
+    language: SQL
+    code: 1
+    function_expression: Literal(Int64(1)) [INT64]
+
+# Collated scalar result is rejected
+CREATE FUNCTION sq_scratch.collated_return_gap_0915() AS (COLLATE('a', 'und:ci'))
+  Collation "und:ci" in return type of user-defined function body is not allowed at [1:58]
+
+# Collated table result is rejected
+CREATE TABLE FUNCTION sq_scratch.collated_table_return_gap_0915() RETURNS TABLE<x STRING> AS SELECT COLLATE('a', 'und:ci') AS x
+  Collation "und:ci" on output column x is not allowed when an explicit result schema is present at [1:1]
+
+# Collated array result is rejected
+CREATE TABLE FUNCTION sq_scratch.collated_array_return_gap_0915() RETURNS TABLE<x ARRAY<STRING>> AS SELECT [COLLATE('a', 'und:ci')] AS x
+  Collation <"und:ci"> on output column x is not allowed when an explicit result schema is present at [1:1]
+
+# An unreturned collated column is allowed
+CREATE TABLE FUNCTION sq_scratch.collation_extra_result() RETURNS TABLE<y INT64> AS SELECT 1 AS y, COLLATE('a', 'und:ci') AS x
+  tree: CreateTableFunctionStmt
+    name_path: sq_scratch.collation_extra_result
+    argument_name_list: []
+    signature: () -> TABLE<y INT64>
+    language: SQL
+    code: SELECT 1 AS y, COLLATE('a', 'und:ci') AS x
+    has_explicit_return_schema
+    output_columns:
+      y := $query.y#1 [INT64]
+    query:
+      ProjectScan [$query.y#1]
+        ProjectScan [$query.y#1, $query.x#2]
+          y#1 := Literal(Int64(1)) [INT64]
+          x#2 := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
+          SingleRowScan
+
+# A missing required output precedes collation
+CREATE TABLE FUNCTION sq_scratch.collation_missing_result() RETURNS TABLE<missing STRING> AS SELECT COLLATE('a', 'und:ci') AS x
+  Required column name missing not returned from SQL body of CREATE TABLE FUNCTION statement at [1:1]
+
+# Output collation precedes type coercion
+CREATE TABLE FUNCTION sq_scratch.collation_wrong_result_type() RETURNS TABLE<x INT64> AS SELECT COLLATE('a', 'und:ci') AS x
+  Collation "und:ci" on output column x is not allowed when an explicit result schema is present at [1:1]
+
+# Output collation follows declared order
+CREATE TABLE FUNCTION sq_scratch.collation_result_order() RETURNS TABLE<x STRING, y STRING> AS SELECT COLLATE('a', 'und:ci') AS y, COLLATE('b', 'und:ci') AS x
+  Collation "und:ci" on output column x is not allowed when an explicit result schema is present at [1:1]
+
+# Body collation precedes collation name validation
+CREATE FUNCTION sq_scratch.collation_invalid_name_order() AS (COLLATE('a', 'bad'))
+  Collation "bad" in return type of user-defined function body is not allowed at [1:62]
+
+# Body collation precedes return type conversion
+CREATE FUNCTION sq_scratch.collation_invalid_return_order() RETURNS INT64 AS (COLLATE('a', 'und:ci'))
+  Collation "und:ci" in return type of user-defined function body is not allowed at [1:78]
+
+# Duplicate output precedes collation
+CREATE TABLE FUNCTION sq_scratch.collation_duplicate_result() RETURNS TABLE<x STRING> AS SELECT COLLATE('a', 'und:ci') AS x, 'b' AS x
+  Required column name x returned multiple times from SQL body of CREATE TABLE FUNCTION statement at [1:1]
+
+# Value table collation is rejected
+CREATE TABLE FUNCTION sq_scratch.collation_value_result() RETURNS TABLE<STRING> AS SELECT AS VALUE COLLATE('a', 'und:ci')
+  Collation "und:ci" on value-table column is not allowed when an explicit result schema is present at [1:1]
+
+# Nested argument parameters are refused
+CREATE FUNCTION sq_scratch.nested_parameter_argument(s STRUCT<x STRING(3)>) AS (s.x)
+  Parameterized types are not supported in function arguments at [1:71]
+
+# Nested argument collations are refused
+CREATE FUNCTION sq_scratch.nested_collated_argument(s STRUCT<x STRING COLLATE 'und:ci'>) AS (s.x)
+  Type with collation name is not supported in function arguments at [1:71]
+
+# Nested result parameters are refused
+CREATE FUNCTION sq_scratch.nested_parameter_result() RETURNS STRUCT<x STRING(3)> AS (STRUCT('abcd' AS x))
+  Parameterized types are not supported in function signatures at [1:77]
+
+# Nested table result parameters are refused
+CREATE TABLE FUNCTION sq_scratch.nested_parameter_table_result() RETURNS TABLE<s STRUCT<x STRING(3)>> AS SELECT STRUCT('abcd' AS x) AS s
+  Parameterized types are not supported in table function signatures at [1:97]
+
+# Earlier unknown type precedes parameters
+CREATE FUNCTION sq_scratch.nested_parameter_order(s STRUCT<x DoesNotExist, y STRING(3)>) AS (s.y)
+  Type not found: DoesNotExist at [1:62]
+
+# Inner parameters precede outer parameters
+CREATE FUNCTION sq_scratch.outer_parameter_order(s STRUCT<x STRING(3)>(1)) AS (s.x)
+  Parameterized types are not supported in function arguments at [1:67]
+
+# Unknown type precedes its parameters
+CREATE FUNCTION sq_scratch.unknown_parameter_order(s DoesNotExist(1)) AS (1)
+  Type not found: DoesNotExist at [1:54]
+
+# Earlier parameters precede unknown type
+CREATE FUNCTION sq_scratch.nested_collation_order(s STRUCT<x STRING(3), y DoesNotExist>) AS (s.x)
+  Parameterized types are not supported in function arguments at [1:68]
+
+# A temporary function name with a period is refused before its declaration resolves
+CREATE TEMP FUNCTION a.f(x UNKNOWN_TYPE) AS (x)
+  Temporary function name contains a period, which is not allowed at [1:22]
+CREATE OR REPLACE TEMP FUNCTION IF NOT EXISTS a.f() AS (1)
+  Temporary function name contains a period, which is not allowed at [1:47]
+CREATE TEMP FUNCTION `a.`() AS (1)
+  Temporary function name contains a period, which is not allowed at [1:22]
+CREATE TEMP AGGREGATE FUNCTION a.f(x INT64) AS (x)
+  Temporary function name contains a period, which is not allowed at [1:32]
+CREATE TEMP FUNCTION a.f() RETURNS INT64 LANGUAGE js AS 'return 1'
+  Temporary function name contains a period, which is not allowed at [1:22]
+
+# A stored sql function takes no determinism specifier
+CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC AS (s)
+  determinism specifier is not available for SQL UDFs
+CREATE AGGREGATE FUNCTION f(x INT64) DETERMINISTIC AS (SUM(x))
+  determinism specifier is not available for SQL UDFs
+CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC AS (nope)
+  Unrecognized name: nope at [1:66]
+
+# A stored javascript function takes only deterministic or not deterministic
+CREATE FUNCTION f(s STRING) RETURNS STRING VOLATILE LANGUAGE js AS 'return s;'
+  Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.
+CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC LANGUAGE js AS 'return s;'
+  tree: CreateFunctionStmt
+    name_path: f
+    signature: (STRING s) -> STRING
+    language: js
+    code: return s;
+    has_explicit_return_type
+    determinism_level: DETERMINISM_NOT_DETERMINISTIC
+
+# A temporary function takes any determinism specifier
+CREATE TEMP FUNCTION f(s STRING) RETURNS STRING IMMUTABLE AS (s)
+  tree: CreateFunctionStmt
+    name_path: f
+    create_scope: CREATE_TEMP
+    signature: (STRING s) -> STRING
+    language: SQL
+    code: s
+    has_explicit_return_type
+    determinism_level: DETERMINISM_IMMUTABLE
+    function_expression: ArgumentRef(s) [STRING]

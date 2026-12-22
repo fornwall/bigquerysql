@@ -320,3 +320,374 @@ INSERT INTO sq_scratch.gt_person (id AS x) VALUES (1)
   Syntax error: Expected ")" but got keyword AS at [1:38]
 MERGE sq_scratch.gt_person t USING (SELECT 1 AS id) s ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id USING FUNCTION ABS) VALUES (1)
   Syntax error: Expected ")" but got keyword USING at [1:103]
+
+# Nested updates reach the bigquery refusal
+UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true
+  Nested UPDATE not yet supported.
+
+# Nested update scope excludes the parent row
+UPDATE nested SET (DELETE arr WHERE st.a = 1) WHERE true
+  Unrecognized name: st at [1:37]
+
+# Insert values resolves into an insert statement
+INSERT INTO KeyValue (Key, Value) VALUES (1, 'a')
+  tree: InsertStmt
+    insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    InsertRow
+      value: Literal(Int64(1)) [INT64]
+      value: Literal(String("a")) [STRING]
+INSERT INTO KeyValue (Value, Key) VALUES ('a', 1)
+  tree: InsertStmt
+    insert_column_list: KeyValue.Value#2, KeyValue.Key#1
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    InsertRow
+      value: Literal(String("a")) [STRING]
+      value: Literal(Int64(1)) [INT64]
+INSERT INTO KeyValue (Key) VALUES (DEFAULT)
+  tree: InsertStmt
+    insert_column_list: KeyValue.Key#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    InsertRow
+      value: DMLDefault [INT64]
+INSERT INTO measured (v) VALUES (1)
+  tree: InsertStmt
+    insert_column_list: measured.v#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(measured) [measured.v#1] column_index_list=[0]
+    InsertRow
+      value: Literal(Float64(1.0)) [FLOAT64]
+INSERT INTO KeyValue (Key) VALUES (1), (2)
+  tree: InsertStmt
+    insert_column_list: KeyValue.Key#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    InsertRow
+      value: Literal(Int64(1)) [INT64]
+    InsertRow
+      value: Literal(Int64(2)) [INT64]
+
+# Insert select resolves into a query source
+INSERT INTO KeyValue (Key, Value) SELECT Key, Value FROM KeyValue
+  tree: InsertStmt
+    insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    query_output_column_list: KeyValue.Key#3, KeyValue.Value#4
+    query:
+      ProjectScan [KeyValue.Key#3, KeyValue.Value#4]
+        TableScan(KeyValue) [KeyValue.Key#3, KeyValue.Value#4] column_index_list=[0, 1]
+INSERT INTO KeyValue (Key) SELECT 1
+  tree: InsertStmt
+    insert_column_list: KeyValue.Key#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    query_output_column_list: $insert.$col1#3
+    query:
+      ProjectScan [$insert.$col1#3]
+        $col1#3 := Literal(Int64(1)) [INT64]
+        SingleRowScan
+
+# Insert query casts preserve source columns
+INSERT INTO measured SELECT 1
+  tree: InsertStmt
+    insert_column_list: measured.v#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(measured) [measured.v#1] column_index_list=[0]
+    query_output_column_list: $insert_cast.$col1#3
+    query:
+      ProjectScan [$insert_cast.$col1#3]
+        $col1#3 := Literal(Float64(1.0)) [FLOAT64]
+        ProjectScan [$insert.$col1#2]
+          $col1#2 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+INSERT INTO measured SELECT Key FROM KeyValue
+  tree: InsertStmt
+    insert_column_list: measured.v#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(measured) [measured.v#1] column_index_list=[0]
+    query_output_column_list: $insert_cast.Key#4
+    query:
+      ProjectScan [$insert_cast.Key#4]
+        Key#4 := Cast(ColumnRef(KeyValue.Key#2) [INT64]) [FLOAT64]
+        ProjectScan [KeyValue.Key#2]
+          TableScan(KeyValue) [KeyValue.Key#2] column_index_list=[0]
+INSERT INTO KeyValue SELECT 1, NULL
+  tree: InsertStmt
+    insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    query_output_column_list: $insert.$col1#3, $insert_cast.$col2#5
+    query:
+      ProjectScan [$insert.$col1#3, $insert_cast.$col2#5]
+        $col2#5 := Literal(Null) [STRING]
+        ProjectScan [$insert.$col1#3, $insert.$col2#4]
+          $col1#3 := Literal(Int64(1)) [INT64]
+          $col2#4 := Literal(Null) [INT64]
+          SingleRowScan
+INSERT INTO nested (arr) SELECT NULL
+  tree: InsertStmt
+    insert_column_list: nested.arr#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(nested) [nested.arr#1] column_index_list=[0]
+    query_output_column_list: $insert_cast.$col1#4
+    query:
+      ProjectScan [$insert_cast.$col1#4]
+        $col1#4 := Literal(Null) [ARRAY<INT64>]
+        ProjectScan [$insert.$col1#3]
+          $col1#3 := Literal(Null) [INT64]
+          SingleRowScan
+INSERT INTO measured SELECT 1 UNION ALL SELECT 2
+  tree: InsertStmt
+    insert_column_list: measured.v#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(measured) [measured.v#1] column_index_list=[0]
+    query_output_column_list: $insert_cast.$col1#5
+    query:
+      ProjectScan [$insert_cast.$col1#5]
+        $col1#5 := Cast(ColumnRef($union_all.$col1#4) [INT64]) [FLOAT64]
+        SetOperationScan(UNION_ALL) [$union_all.$col1#4]
+          input: [$union_all1.$col1#2]
+            ProjectScan [$union_all1.$col1#2]
+              $col1#2 := Literal(Int64(1)) [INT64]
+              SingleRowScan
+          input: [$union_all2.$col1#3]
+            ProjectScan [$union_all2.$col1#3]
+              $col1#3 := Literal(Int64(2)) [INT64]
+              SingleRowScan
+INSERT INTO nested (st) SELECT STRUCT(1 AS x, 'value' AS y)
+  tree: InsertStmt
+    insert_column_list: nested.st#2
+    column_access_list: WRITE
+    table_scan:
+      TableScan(nested) [nested.st#2] column_index_list=[1]
+    query_output_column_list: $insert_cast.$col1#4
+    query:
+      ProjectScan [$insert_cast.$col1#4]
+        $col1#4 := Literal(Struct([Int64(1), String("value")])) [STRUCT<a INT64, b STRING>]
+        ProjectScan [$insert.$col1#3]
+          $col1#3 := Literal(Struct([Int64(1), String("value")])) [STRUCT<x INT64, y STRING>]
+          SingleRowScan
+
+# Insert query casts apply target collation
+INSERT INTO collated_insert (v,s) SELECT 1, 'abc'
+  tree: InsertStmt
+    insert_column_list: collated_insert.v#1, collated_insert.s#2
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(collated_insert) [collated_insert.v#1, collated_insert.s#2] column_index_list=[0, 1]
+    query_output_column_list: $insert_cast.$col1#6, $insert_cast.$col2#7
+    query:
+      ProjectScan [$insert_cast.$col1#6, $insert_cast.$col2#7]
+        $col1#6 := Literal(Float64(1.0)) [FLOAT64]
+        $col2#7 := Cast(Literal(String("abc")) [STRING]) [STRING] COLLATE und:ci
+        ProjectScan [$insert.$col1#4, $insert.$col2#5]
+          $col1#4 := Literal(Int64(1)) [INT64]
+          $col2#5 := Literal(String("abc")) [STRING]
+          SingleRowScan
+INSERT INTO collated_insert (s,arr) SELECT 'abc', []
+  tree: InsertStmt
+    insert_column_list: collated_insert.s#2, collated_insert.arr#3
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(collated_insert) [collated_insert.s#2, collated_insert.arr#3] column_index_list=[1, 2]
+    query_output_column_list: $insert_cast.$col1#6, $insert_cast.$col2#7
+    query:
+      ProjectScan [$insert_cast.$col1#6, $insert_cast.$col2#7]
+        $col1#6 := Cast(Literal(String("abc")) [STRING]) [STRING] COLLATE und:ci
+        $col2#7 := Cast(Literal(Array([])) [ARRAY<STRING>]) [ARRAY<STRING>] COLLATE [und:ci]
+        ProjectScan [$insert.$col1#4, $insert.$col2#5]
+          $col1#4 := Literal(String("abc")) [STRING]
+          $col2#5 := Literal(Array([])) [ARRAY<INT64>]
+          SingleRowScan
+
+# An empty array literal can be assigned to json
+INSERT INTO deep (j) SELECT []
+  tree: InsertStmt
+    insert_column_list: deep.j#4
+    column_access_list: WRITE
+    table_scan:
+      TableScan(deep) [deep.j#4] column_index_list=[3]
+    query_output_column_list: $insert_cast.$col1#6
+    query:
+      ProjectScan [$insert_cast.$col1#6]
+        $col1#6 := Literal(Json("[]")) [JSON]
+        ProjectScan [$insert.$col1#5]
+          $col1#5 := Literal(Array([])) [ARRAY<INT64>]
+          SingleRowScan
+INSERT INTO deep (j) VALUES ([])
+  tree: InsertStmt
+    insert_column_list: deep.j#4
+    column_access_list: WRITE
+    table_scan:
+      TableScan(deep) [deep.j#4] column_index_list=[3]
+    InsertRow
+      value: Literal(Json("[]")) [JSON]
+UPDATE deep SET j=[] WHERE FALSE
+  tree: UpdateStmt
+    column_access_list: WRITE
+    where_expr: Literal(Bool(false)) [BOOL]
+    UpdateItem
+      target: ColumnRef(deep.j#4) [JSON]
+      set_value: Literal(Json("[]")) [JSON]
+    table_scan:
+      TableScan(deep) [deep.j#4] column_index_list=[3]
+MERGE deep T USING KeyValue S ON FALSE WHEN NOT MATCHED THEN INSERT (j) VALUES ([])
+  tree: MergeStmt
+    column_access_list: WRITE
+    merge_expr: Literal(Bool(false)) [BOOL]
+    table_scan:
+      TableScan(deep AS T) [deep.j#4] column_index_list=[3]
+    from_scan:
+      TableScan(KeyValue AS S) [] column_index_list=[]
+    MergeWhen NOT_MATCHED_BY_TARGET INSERT
+      insert_column_list: deep.j#4
+      value: Literal(Json("[]")) [JSON]
+
+# Delete resolves into a delete statement
+DELETE FROM KeyValue WHERE Key = 1
+  tree: DeleteStmt
+    column_access_list: READ
+    where_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+DELETE KeyValue kv WHERE kv.Key = 1
+  tree: DeleteStmt
+    column_access_list: READ
+    where_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+    table_scan:
+      TableScan(KeyValue AS kv) [KeyValue.Key#1] column_index_list=[0]
+DELETE FROM KeyValue WHERE true
+  tree: DeleteStmt
+    column_access_list:
+    where_expr: Literal(Bool(true)) [BOOL]
+    table_scan:
+      TableScan(KeyValue) [] column_index_list=[]
+
+# Update resolves into an update statement
+UPDATE KeyValue SET Value = 'a' WHERE Key = 1
+  tree: UpdateStmt
+    column_access_list: READ, WRITE
+    where_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+    UpdateItem
+      target: ColumnRef(KeyValue.Value#2) [STRING]
+      set_value: Literal(String("a")) [STRING]
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+UPDATE KeyValue SET Key = 1, Value = 'b' WHERE true
+  tree: UpdateStmt
+    column_access_list: WRITE, WRITE
+    where_expr: Literal(Bool(true)) [BOOL]
+    UpdateItem
+      target: ColumnRef(KeyValue.Key#1) [INT64]
+      set_value: Literal(Int64(1)) [INT64]
+    UpdateItem
+      target: ColumnRef(KeyValue.Value#2) [STRING]
+      set_value: Literal(String("b")) [STRING]
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+UPDATE KeyValue kv SET kv.Value = DEFAULT WHERE true
+  tree: UpdateStmt
+    column_access_list: WRITE
+    where_expr: Literal(Bool(true)) [BOOL]
+    UpdateItem
+      target: ColumnRef(KeyValue.Value#2) [STRING]
+      set_value: DMLDefault [STRING]
+    table_scan:
+      TableScan(KeyValue AS kv) [KeyValue.Value#2] column_index_list=[1]
+
+# Update resolves a struct field path into a chain of get struct field nodes
+UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE n = 0
+  tree: UpdateStmt
+    column_access_list: READ, READ_WRITE
+    where_expr: $equal(ColumnRef(deep.n#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+    UpdateItem
+      target: GetStructField(GetStructField(ColumnRef(deep.st#2) [STRUCT<a INT64, b STRUCT<c INT64, d STRING>>], 1) [STRUCT<c INT64, d STRING>], 0) [INT64]
+      set_value: Literal(Int64(1)) [INT64]
+    UpdateItem
+      target: GetStructField(GetStructField(ColumnRef(deep.st#2) [STRUCT<a INT64, b STRUCT<c INT64, d STRING>>], 1) [STRUCT<c INT64, d STRING>], 1) [STRING]
+      set_value: Literal(String("x")) [STRING]
+    table_scan:
+      TableScan(deep) [deep.n#1, deep.st#2] column_index_list=[0, 1]
+MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a = S.Key
+  tree: MergeStmt
+    column_access_list: READ, READ_WRITE
+    merge_expr: $equal(ColumnRef(deep.n#1) [INT64], ColumnRef(KeyValue.Key#5) [INT64]) [BOOL]
+    table_scan:
+      TableScan(deep AS T) [deep.n#1, deep.st#2] column_index_list=[0, 1]
+    from_scan:
+      TableScan(KeyValue AS S) [KeyValue.Key#5] column_index_list=[0]
+    MergeWhen MATCHED UPDATE
+      UpdateItem
+        target: GetStructField(ColumnRef(deep.st#2) [STRUCT<a INT64, b STRUCT<c INT64, d STRING>>], 0) [INT64]
+        set_value: ColumnRef(KeyValue.Key#5) [INT64]
+
+# Update from resolves into a second scan and no join
+UPDATE KeyValue SET Value = 'a' FROM t WHERE KeyValue.Key = t.x
+  tree: UpdateStmt
+    column_access_list: READ, WRITE
+    where_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], ColumnRef(t.x#3) [INT64]) [BOOL]
+    UpdateItem
+      target: ColumnRef(KeyValue.Value#2) [STRING]
+      set_value: Literal(String("a")) [STRING]
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    from_scan:
+      TableScan(t) [t.x#3] column_index_list=[0]
+
+# Bigquery refuses spanners dml modes and assert rows modified
+DELETE FROM KeyValue WHERE true ASSERT_ROWS_MODIFIED -1
+  Syntax error: Unexpected "-" at [1:54]
+DELETE FROM KeyValue WHERE true ASSERT_ROWS_MODIFIED 1 THEN RETURN *
+  THEN RETURN is not supported at [1:56]
+
+# An anonymous struct is inserted into a named column
+INSERT INTO nested (st) VALUES (STRUCT(1))
+  Value has type STRUCT<INT64> which cannot be inserted into column st, which has type STRUCT<a INT64, b STRING> at [1:33]
+INSERT INTO nested (st) VALUES (1)
+  Value has type INT64 which cannot be inserted into column st, which has type STRUCT<a INT64, b STRING> at [1:33]
+
+# Truncate table resolves into a truncate statement
+TRUNCATE TABLE KeyValue
+  tree: TruncateStmt
+    table_scan:
+      TableScan(KeyValue) [] column_index_list=[]
+
+# A delete using clause parses and is refused at using
+DELETE FROM t USING t AS s WHERE TRUE
+  DELETE with USING clause is not supported at [1:15]
+
+# A delete using clause is refused ahead of its where clause
+DELETE FROM t USING t AS s WHERE undefined_fn()
+  DELETE with USING clause is not supported at [1:15]
+
+# A delete with offset is refused ahead of its using clause
+DELETE FROM t WITH OFFSET USING t AS s WHERE TRUE
+  Non-nested DELETE statement does not support WITH OFFSET at [1:15]
+
+# A table missing from a delete using clause is reported first
+DELETE FROM t USING no_such_table AS s WHERE TRUE
+  Table not found: no_such_table at [1:21]
+
+# A string literal in a delete using clause is reported first
+DELETE FROM t USING 'a.csv' WHERE true
+  String literal table references are not supported at [1:21]
+
+# A nested delete using clause is refused at using
+UPDATE nested SET (DELETE arr USING t WHERE TRUE) WHERE TRUE
+  Nested DELETE statement does not support USING clause at [1:31]

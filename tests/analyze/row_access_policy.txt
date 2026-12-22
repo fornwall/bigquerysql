@@ -59,3 +59,18 @@ ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
   BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL
   BigQueryRestriction: Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]
+
+# Row access policy statements have a compact rendering of their own
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("foo@google.com") FILTER USING (Key = 321)
+  tree: CreateRowAccessPolicyStmt p1 ON KeyValue
+    grantee: Literal(String("foo@google.com")) [STRING]
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    predicate: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(321)) [INT64]) [BOOL]
+    predicate_str: Key = 321
+DROP ROW ACCESS POLICY foo ON bar
+  tree: DropRowAccessPolicyStmt foo ON bar
+DROP ROW ACCESS POLICY IF EXISTS foo ON bar
+  tree: DropRowAccessPolicyStmt foo ON bar IF EXISTS
+DROP ALL ROW ACCESS POLICIES ON bar
+  tree: DropRowAccessPolicyStmt ALL ON bar

@@ -10,3 +10,37 @@ CREATE TABLE sq_scratch.p (x INT64, m MEASURE<SUM(x)>)
   Syntax error: Expected ")" or "," but got "<" at [1:46]
 CREATE TABLE FUNCTION sq_scratch.tf() RETURNS TABLE<x INT64, m MEASURE<SUM(x)>> AS (SELECT 1 AS x, 2 AS m)
   Syntax error: Expected "," or ">" but got "<" at [1:71]
+
+# Only the bare struct keyword suppresses the angle fusion
+SELECT CAST(1 AS `struct`<>)
+  Syntax error: Expected ")" or keyword FORMAT but got "<>" at [1:26]
+
+# A run of angle brackets repairs behind each template closer
+SELECT CAST(NULL AS ARRAY<INT64>> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">" at [1:33]
+SELECT CAST(NULL AS ARRAY<INT64>>> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">>" at [1:33]
+SELECT CAST(NULL AS ARRAY<INT64>>>> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">>" at [1:33]
+SELECT CAST(NULL AS ARRAY<INT64>>>>> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">>" at [1:33]
+SELECT CAST(NULL AS ARRAY<ARRAY<ARRAY<INT64>>>> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">" at [1:47]
+SELECT CAST(NULL AS ARRAY<ARRAY<ARRAY<INT64>>>>> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">>" at [1:47]
+SELECT CAST(NULL AS STRUCT<>>> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">>" at [1:29]
+SELECT CAST(NULL AS ARRAY<>>> 1
+  Syntax error: Expected "<" but got "<>" at [1:26]
+SELECT CAST(NULL AS ARRAY<INT64>>>= 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">" at [1:33]
+SELECT CAST(NULL AS ARRAY<INT64>>>>= 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">>" at [1:33]
+SELECT CAST(NULL AS ARRAY<INT64> > > 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">" at [1:34]
+SELECT CAST(NULL AS ARRAY<INT64>>/*c*/> 1
+  Syntax error: Expected ")" or keyword FORMAT but got ">" at [1:33]
+
+# Function type argument list spans follow the grammar action
+select cast(x as function<int64>)
+  Syntax error: Expected -> but got ">" at [1:32]

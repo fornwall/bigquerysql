@@ -235,3 +235,231 @@ SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m
   Option use_longest_match value has type ARRAY<STRING> which cannot be coerced to expected type BOOL at [1:139]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = STRUCT(1 AS a)))
   Option use_longest_match value has type STRUCT<a INT64> which cannot be coerced to expected type BOOL at [1:139]
+
+# Match recognize after pivot and prev outside define are rejected
+SELECT * FROM t PIVOT(COUNT(*) FOR x IN (1)) MATCH_RECOGNIZE(⏎             ORDER BY label MEASURES COUNT(*) AS m PATTERN (A) DEFINE A AS true)
+  Unsupported combination of table operators. The only allowed combination is PIVOT/UNPIVOT followed by TABLESAMPLE.  at [1:46]
+SELECT m FROM t MATCH_RECOGNIZE(⏎             ORDER BY x MEASURES PREV(x) AS m PATTERN (A) DEFINE A AS true)
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [2:34]
+
+# First and last refuse the modifiers their match row number ordering excludes
+SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v ORDER BY 1) AS f PATTERN (a) DEFINE a AS TRUE)
+  FIRST does not support ORDER BY in arguments at [1:85]
+SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES LAST(v ORDER BY v DESC) AS f PATTERN (a) DEFINE a AS TRUE)
+  LAST does not support ORDER BY in arguments at [1:82]
+SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v LIMIT 1) AS f PATTERN (a) DEFINE a AS TRUE)
+  Aggregate function FIRST does not support LIMIT in arguments at [1:85]
+SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v HAVING MIN missing) AS f PATTERN (a) DEFINE a AS TRUE)
+  Aggregate function FIRST does not support HAVING in arguments at [1:85]
+SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES LAST(v HAVING MAX v) AS f PATTERN (a) DEFINE a AS TRUE)
+  Aggregate function LAST does not support HAVING in arguments at [1:82]
+SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v WHERE TRUE) AS f PATTERN (a) DEFINE a AS TRUE)
+  FIRST Function does not support WHERE modifier at [1:85]
+
+# An outer partitioning column is computed by a correlated reference and shadows its name
+WITH o AS (SELECT 'v' AS label) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY o.label ORDER BY x MEASURES MAX(label) AS m, MIN(t.label) AS n PATTERN (A) DEFINE A AS label = 'v') |> SELECT m) FROM o
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#13 [STRING]
+    WithScan [$query.$col1#13]
+      with_entry: o
+        ProjectScan [o.label#1]
+          label#1 := Literal(String("v")) [STRING]
+          SingleRowScan
+      query:
+        ProjectScan [$query.$col1#13]
+          $col1#13 := SubqueryExpr(SCALAR) [STRING]
+            parameter_list: o.label#2
+            subquery:
+              ProjectScan [$match_recognize.m#10]
+                ProjectScan [$partitionby.label#5, $match_recognize.m#10, $match_recognize.n#12]
+                  m#10 := ColumnRef($aggregate.$agg1#9) [STRING]
+                  n#12 := ColumnRef($aggregate.$agg2#11) [STRING]
+                  MatchRecognizeScan [$partitionby.label#5, $aggregate.$agg1#9, $aggregate.$agg2#11]
+                    partition_by: $partitionby.label#5
+                    order_by: t.x#3 ASC
+                    pattern: A
+                    define A: $equal(ColumnRef($partitionby.label#5) [STRING], Literal(String("v")) [STRING]) [BOOL]
+                    after_match_skip: END OF MATCH
+                    measure: $agg1#9 := max(ColumnRef($partitionby.label#5) [STRING]) [STRING]
+                    measure: $agg2#11 := min(ColumnRef(t.label#4) [STRING]) [STRING]
+                    ProjectScan [t.x#3, t.label#4, $partitionby.label#5]
+                      label#5 := ColumnRef(o.label#2, correlated) [STRING]
+                      TableScan(t) [t.x#3, t.label#4] column_index_list=[0, 1]
+          WithRefScan(o) [o.label#2]
+
+# Partitioning columns sharing a name are ambiguous
+FROM t |> MATCH_RECOGNIZE(PARTITION BY t.x, x ORDER BY x MEASURES COUNT(*) AS n PATTERN (A) DEFINE A AS x > 0)
+  Column name x is ambiguous at [1:105]
+
+# A field paths last name names its partitioning column
+FROM (SELECT STRUCT(x AS f) AS s FROM t) |> MATCH_RECOGNIZE(PARTITION BY s.f ORDER BY s.f MEASURES MAX(f) AS m PATTERN (A) DEFINE A AS f > 0)
+  tree: QueryStmt
+    output_columns:
+      f := $partitionby.f#4 [INT64]
+      m := $match_recognize.m#10 [INT64]
+    ProjectScan [$partitionby.f#4, $match_recognize.m#10]
+      m#10 := ColumnRef($aggregate.$agg1#9) [INT64]
+      MatchRecognizeScan [$partitionby.f#4, $aggregate.$agg1#9]
+        partition_by: $partitionby.f#4
+        order_by: $orderby.f#5 ASC
+        pattern: A
+        define A: $greater(ColumnRef($partitionby.f#4) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+        after_match_skip: END OF MATCH
+        measure: $agg1#9 := max(ColumnRef($partitionby.f#4) [INT64]) [INT64]
+        ProjectScan [$subquery1.s#3, $partitionby.f#4, $orderby.f#5]
+          f#4 := GetStructField(ColumnRef($subquery1.s#3) [STRUCT<f INT64>], 0) [INT64]
+          f#5 := GetStructField(ColumnRef($subquery1.s#3) [STRUCT<f INT64>], 0) [INT64]
+          ProjectScan [$subquery1.s#3]
+            s#3 := MakeStruct(ColumnRef(t.x#1) [INT64]) [STRUCT<f INT64>]
+            TableScan(t) [t.x#1] column_index_list=[0]
+
+# An unaggregated measure reads a partition key through the inputs names and a qualified path reads the input
+FROM t AS tt |> MATCH_RECOGNIZE(PARTITION BY tt.x ORDER BY label MEASURES tt.x AS px, MAX(tt.x) AS m PATTERN (A) DEFINE A AS tt.x > 0)
+  tree: QueryStmt
+    output_columns:
+      x := $partitionby.x#3 [INT64]
+      px := $match_recognize.px#7 [INT64]
+      m := $match_recognize.m#9 [INT64]
+    ProjectScan [$partitionby.x#3, $match_recognize.px#7, $match_recognize.m#9]
+      px#7 := ColumnRef($partitionby.x#3) [INT64]
+      m#9 := ColumnRef($aggregate.$agg1#8) [INT64]
+      MatchRecognizeScan [$partitionby.x#3, $aggregate.$agg1#8]
+        partition_by: $partitionby.x#3
+        order_by: t.label#2 ASC
+        pattern: A
+        define A: $greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+        after_match_skip: END OF MATCH
+        measure: $agg1#8 := max(ColumnRef(t.x#1) [INT64]) [INT64]
+        ProjectScan [t.x#1, t.label#2, $partitionby.x#3]
+          x#3 := ColumnRef(t.x#1) [INT64]
+          TableScan(t AS tt) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# An unaggregated measure does not see an outer partitioning columns name
+WITH o AS (SELECT 'v' AS label) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY o.label ORDER BY x MEASURES label AS m PATTERN (A) DEFINE A AS TRUE) |> SELECT m) FROM o
+  MATCH_RECOGNIZE MEASURES clause expression references column label which is neither grouped nor aggregated at [1:108]
+
+# A from clause match recognize partitions by an outer column
+WITH o AS (SELECT 'v' AS label) SELECT (SELECT m FROM t MATCH_RECOGNIZE(PARTITION BY o.label ORDER BY x MEASURES MAX(x) AS m PATTERN (A) DEFINE A AS label = 'v')) FROM o
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#11 [INT64]
+    WithScan [$query.$col1#11]
+      with_entry: o
+        ProjectScan [o.label#1]
+          label#1 := Literal(String("v")) [STRING]
+          SingleRowScan
+      query:
+        ProjectScan [$query.$col1#11]
+          $col1#11 := SubqueryExpr(SCALAR) [INT64]
+            parameter_list: o.label#2
+            subquery:
+              ProjectScan [$match_recognize.m#10]
+                ProjectScan [$partitionby.label#5, $match_recognize.m#10]
+                  m#10 := ColumnRef($aggregate.$agg1#9) [INT64]
+                  MatchRecognizeScan [$partitionby.label#5, $aggregate.$agg1#9]
+                    partition_by: $partitionby.label#5
+                    order_by: t.x#3 ASC
+                    pattern: A
+                    define A: $equal(ColumnRef($partitionby.label#5) [STRING], Literal(String("v")) [STRING]) [BOOL]
+                    after_match_skip: END OF MATCH
+                    measure: $agg1#9 := max(ColumnRef(t.x#3) [INT64]) [INT64]
+                    ProjectScan [t.x#3, $partitionby.label#5]
+                      label#5 := ColumnRef(o.label#2, correlated) [STRING]
+                      TableScan(t) [t.x#3] column_index_list=[0]
+          WithRefScan(o) [o.label#2]
+
+# A nested match recognize is refused the enclosing define clauses columns
+SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (A) DEFINE A AS (SELECT MAX(Value) FROM KeyValue MATCH_RECOGNIZE(ORDER BY label MEASURES MAX(Value) AS Value PATTERN (B) DEFINE B AS TRUE)) = 'v')
+  Correlated access to MATCH_RECOGNIZE columns in the DEFINE clause is not allowed at [1:142]
+
+# A nested match recognize is refused the enclosing measures pattern variable
+SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES MAX((SELECT v FROM KeyValue MATCH_RECOGNIZE(ORDER BY Key MEASURES MIN(A) AS v PATTERN (B) DEFINE B AS TRUE))) AS m PATTERN (A) DEFINE A AS TRUE)
+  Correlated access to MATCH_RECOGNIZE columns in the MEASURES clause is not allowed at [1:123]
+
+# An inner match recognize computes the enclosing partitioning column from a correlated reference
+SELECT (SELECT COUNT(*) FROM KeyValue MATCH_RECOGNIZE(PARTITION BY x ORDER BY Key MEASURES MAX(Value) AS m PATTERN (B) DEFINE B AS TRUE)) AS c FROM t MATCH_RECOGNIZE(PARTITION BY x ORDER BY label MEASURES MAX(label) AS mm PATTERN (A) DEFINE A AS TRUE)
+  tree: QueryStmt
+    output_columns:
+      c := $query.c#18 [INT64]
+    ProjectScan [$query.c#18]
+      c#18 := SubqueryExpr(SCALAR) [INT64]
+        parameter_list: $partitionby.x#3
+        subquery:
+          ProjectScan [$aggregate.$agg1#17]
+            AggregateScan [$aggregate.$agg1#17]
+              aggregate: $agg1#17 := $count_star() [INT64]
+              ProjectScan [$partitionby.x#11, $match_recognize.m#16]
+                m#16 := ColumnRef($aggregate.$agg1#15) [STRING]
+                MatchRecognizeScan [$partitionby.x#11, $aggregate.$agg1#15]
+                  partition_by: $partitionby.x#11
+                  order_by: KeyValue.Key#9 ASC
+                  pattern: B
+                  define B: Literal(Bool(true)) [BOOL]
+                  after_match_skip: END OF MATCH
+                  measure: $agg1#15 := max(ColumnRef(KeyValue.Value#10) [STRING]) [STRING]
+                  ProjectScan [KeyValue.Key#9, KeyValue.Value#10, $partitionby.x#11]
+                    x#11 := ColumnRef($partitionby.x#3, correlated) [INT64]
+                    TableScan(KeyValue) [KeyValue.Key#9, KeyValue.Value#10] column_index_list=[0, 1]
+      ProjectScan [$partitionby.x#3, $match_recognize.mm#8]
+        mm#8 := ColumnRef($aggregate.$agg1#7) [STRING]
+        MatchRecognizeScan [$partitionby.x#3, $aggregate.$agg1#7]
+          partition_by: $partitionby.x#3
+          order_by: t.label#2 ASC
+          pattern: A
+          define A: Literal(Bool(true)) [BOOL]
+          after_match_skip: END OF MATCH
+          measure: $agg1#7 := max(ColumnRef(t.label#2) [STRING]) [STRING]
+          ProjectScan [t.x#1, t.label#2, $partitionby.x#3]
+            x#3 := ColumnRef(t.x#1) [INT64]
+            TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# An order key naming an outer column stays a correlated reference
+SELECT (SELECT m FROM KeyValue MATCH_RECOGNIZE(ORDER BY o.x MEASURES MAX(Key) AS m PATTERN (a) DEFINE a AS TRUE)) FROM (SELECT 1 AS x) o
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#9 [INT64]
+    ProjectScan [$query.$col1#9]
+      $col1#9 := SubqueryExpr(SCALAR) [INT64]
+        parameter_list: o.x#1
+        subquery:
+          ProjectScan [$match_recognize.m#8]
+            ProjectScan [$match_recognize.m#8]
+              m#8 := ColumnRef($aggregate.$agg1#7) [INT64]
+              MatchRecognizeScan [$aggregate.$agg1#7]
+                order_by: o.x#1 (correlated) ASC
+                pattern: a
+                define a: Literal(Bool(true)) [BOOL]
+                after_match_skip: END OF MATCH
+                measure: $agg1#7 := max(ColumnRef(KeyValue.Key#2) [INT64]) [INT64]
+                TableScan(KeyValue) [KeyValue.Key#2] column_index_list=[0]
+      ProjectScan [o.x#1]
+        x#1 := Literal(Int64(1)) [INT64]
+        SingleRowScan
+
+# A define subquery is refused an enclosing range variable
+SELECT * FROM t AS tt MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(label) AS m PATTERN (A) DEFINE A AS (SELECT tt).x > 0)
+  Correlated access to MATCH_RECOGNIZE columns in the DEFINE clause is not allowed at [1:107]
+SELECT (SELECT m FROM t AS o MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(label) AS m PATTERN (A) DEFINE A AS (SELECT o.Value) IS NOT NULL)) FROM KeyValue AS o
+  Correlated access to MATCH_RECOGNIZE columns in the DEFINE clause is not allowed at [1:114]
+
+# A partition name overrides a range variable of that name
+FROM t AS x |> MATCH_RECOGNIZE(PARTITION BY x.x ORDER BY label MEASURES MAX(x) AS m PATTERN (A) DEFINE A AS x = 1)
+  tree: QueryStmt
+    output_columns:
+      x := $partitionby.x#3 [INT64]
+      m := $match_recognize.m#8 [INT64]
+    ProjectScan [$partitionby.x#3, $match_recognize.m#8]
+      m#8 := ColumnRef($aggregate.$agg1#7) [INT64]
+      MatchRecognizeScan [$partitionby.x#3, $aggregate.$agg1#7]
+        partition_by: $partitionby.x#3
+        order_by: t.label#2 ASC
+        pattern: A
+        define A: $equal(ColumnRef($partitionby.x#3) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+        after_match_skip: END OF MATCH
+        measure: $agg1#7 := max(ColumnRef($partitionby.x#3) [INT64]) [INT64]
+        ProjectScan [t.x#1, t.label#2, $partitionby.x#3]
+          x#3 := ColumnRef(t.x#1) [INT64]
+          TableScan(t AS x) [t.x#1, t.label#2] column_index_list=[0, 1]
+FROM t AS x |> MATCH_RECOGNIZE(PARTITION BY x.x ORDER BY label MEASURES COUNT(*) AS n PATTERN (A) DEFINE A AS x.label = 'v')
+  Cannot access field label on a value with type INT64 at [1:113]

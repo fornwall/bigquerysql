@@ -76,3 +76,827 @@ FROM t |> UNION ALL BY NAME TABLE t
 FROM t |> UNION ALL (SELECT 1), (TABLE t)
 FROM t |> UNION ALL (SELECT 1), TABLE t
 FROM t |> RECURSIVE UNION ALL (TABLE pivot(1))
+
+# Pipe select reuses the select clause without its from
+select 1⏎|> select distinct x
+  tree: QueryStatement [0-29] [select 1 |> select distinct x]
+    Query [0-29] [select 1 |> select distinct x]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeSelect [9-29] [|> select distinct x]
+        Select(distinct=true) [12-29] [select distinct x]
+          SelectList [28-29] [x]
+            SelectColumn [28-29] [x]
+              PathExpression [28-29] [x]
+                Identifier(x) [28-29] [x]
+
+# Pipe extend builds a select that was never written
+select 1⏎|> extend 2 y
+  tree: QueryStatement [0-22] [select 1 |> extend 2 y]
+    Query [0-22] [select 1 |> extend 2 y]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeExtend [9-22] [|> extend 2 y]
+        Select [12-22] [extend 2 y]
+          SelectList [19-22] [2 y]
+            SelectColumn [19-22] [2 y]
+              IntLiteral(2) [19-20] [2]
+              Alias [21-22] [y]
+                Identifier(y) [21-22] [y]
+
+# The trailing comma belongs to the operator but not to its item list
+select x⏎|> drop a,
+  tree: QueryStatement [0-19] [select x |> drop a,]
+    Query [0-19] [select x |> drop a,]
+      Select [0-8] [select x]
+        SelectList [7-8] [x]
+          SelectColumn [7-8] [x]
+            PathExpression [7-8] [x]
+              Identifier(x) [7-8] [x]
+      PipeDrop [9-19] [|> drop a,]
+        ExpressionList [17-18] [a]
+          Identifier(a) [17-18] [a]
+
+# Pipe rename stops its span at the last item
+select 1⏎|> RENAME a b,
+  tree: QueryStatement [0-23] [select 1 |> RENAME a b,]
+    Query [0-22] [select 1 |> RENAME a b]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeRename [9-22] [|> RENAME a b]
+        PipeRenameItem [19-22] [a b]
+          Identifier(a) [19-20] [a]
+          Identifier(b) [21-22] [b]
+
+# The childless operators dump as a bare line
+SELECT 1 x⏎|> DISTINCT⏎|> AS t
+  tree: QueryStatement [0-30] [SELECT 1 x |> DISTINCT |> AS t]
+    Query [0-30] [SELECT 1 x |> DISTINCT |> AS t]
+      Select [0-10] [SELECT 1 x]
+        SelectList [7-10] [1 x]
+          SelectColumn [7-10] [1 x]
+            IntLiteral(1) [7-8] [1]
+            Alias [9-10] [x]
+              Identifier(x) [9-10] [x]
+      PipeDistinct [11-22] [|> DISTINCT]
+      PipeAs [23-30] [|> AS t]
+        Alias [29-30] [t]
+          Identifier(t) [29-30] [t]
+
+# Pipe aggregate items carry an order suffix and the group by an and order flag
+select 1⏎|> AGGREGATE 1 GROUP AND ORDER BY x, y DESC,
+  tree: QueryStatement [0-53] [select 1 |...x, y DESC,]
+    Query [0-53] [select 1 |...x, y DESC,]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeAggregate [9-53] [|> AGGREGATE...x, y DESC,]
+        Select [12-53] [AGGREGATE...x, y DESC,]
+          SelectList [22-23] [1]
+            SelectColumn [22-23] [1]
+              IntLiteral(1) [22-23] [1]
+          GroupBy(and_order_by=true) [24-53] [GROUP AND ORDER BY x, y DESC,]
+            GroupingItem [43-44] [x]
+              PathExpression [43-44] [x]
+                Identifier(x) [43-44] [x]
+            GroupingItem [46-52] [y DESC]
+              PathExpression [46-47] [y]
+                Identifier(y) [46-47] [y]
+              GroupingItemOrder(DESC) [48-52] [DESC]
+from t⏎|> aggregate count(*) nulls first
+  Syntax error: Expected end of input but got keyword NULLS at [2:23]
+
+# Pipe aggregate takes the with modifier the select clause spells
+select 1 |> AGGREGATE WITH kind OPTIONS(a=1) count(*)
+  tree: QueryStatement [0-53] [select 1 |...) count(*)]
+    Query [0-53] [select 1 |...) count(*)]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeAggregate [9-53] [|> AGGREGATE...) count(*)]
+        WithModifier [22-44] [WITH kind OPTIONS(a=1)]
+          Identifier(kind) [27-31] [kind]
+          OptionsList [39-44] [(a=1)]
+            OptionsEntry [40-43] [a=1]
+              Identifier(a) [40-41] [a]
+              IntLiteral(1) [42-43] [1]
+        Select [12-53] [AGGREGATE...) count(*)]
+          SelectList [45-53] [count(*)]
+            SelectColumn [45-53] [count(*)]
+              FunctionCall [45-53] [count(*)]
+                PathExpression [45-50] [count]
+                  Identifier(count) [45-50] [count]
+                Star(*) [51-52] [*]
+
+# Pipe export data carries the statement node without a query
+from t⏎|> export data with connection abc options(x=5)
+  tree: QueryStatement [0-54] [from t |>...options(x=5)]
+    Query [0-54] [from t |>...options(x=5)]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeExportData [7-54] [|> export...options(x=5)]
+        ExportDataStatement [10-54] [export data...options(x=5)]
+          WithConnectionClause [22-41] [with connection abc]
+            ConnectionClause [27-41] [connection abc]
+              PathExpression [38-41] [abc]
+                Identifier(abc) [38-41] [abc]
+          OptionsList [49-54] [(x=5)]
+            OptionsEntry [50-53] [x=5]
+              Identifier(x) [50-51] [x]
+              IntLiteral(5) [52-53] [5]
+
+# A pipe join fills its missing left operand with a placeholder
+select 1 x⏎|> left join @{hint=1} t4 on true
+  tree: QueryStatement [0-44] [select 1 x...t4 on true]
+    Query [0-44] [select 1 x...t4 on true]
+      Select [0-10] [select 1 x]
+        SelectList [7-10] [1 x]
+          SelectColumn [7-10] [1 x]
+            IntLiteral(1) [7-8] [1]
+            Alias [9-10] [x]
+              Identifier(x) [9-10] [x]
+      PipeJoin [11-44] [|> left join...t4 on true]
+        Join(LEFT) [13-44] [left join @{hint=1} t4 on true]
+          PipeJoinLhsPlaceholder [14-44] [left join @{hint=1} t4 on true]
+          Hint [24-33] [@{hint=1}]
+            HintEntry [26-32] [hint=1]
+              Identifier(hint) [26-30] [hint]
+              IntLiteral(1) [31-32] [1]
+          Location [14-23] [left join]
+          TablePathExpression [34-36] [t4]
+            PathExpression [34-36] [t4]
+              Identifier(t4) [34-36] [t4]
+          OnClause [37-44] [on true]
+            BooleanLiteral(true) [40-44] [true]
+select 1 x⏎|> natural join t7
+  tree: QueryStatement [0-29] [select 1 x |> natural join t7]
+    Query [0-29] [select 1 x |> natural join t7]
+      Select [0-10] [select 1 x]
+        SelectList [7-10] [1 x]
+          SelectColumn [7-10] [1 x]
+            IntLiteral(1) [7-8] [1]
+            Alias [9-10] [x]
+              Identifier(x) [9-10] [x]
+      PipeJoin [11-29] [|> natural join t7]
+        Join(NATURAL) [14-29] [natural join t7]
+          PipeJoinLhsPlaceholder [14-29] [natural join t7]
+          Location [14-26] [natural join]
+          TablePathExpression [27-29] [t7]
+            PathExpression [27-29] [t7]
+              Identifier(t7) [27-29] [t7]
+
+# A pipe call is a tvf closed by an alias alone
+select 1⏎|> call a.b.c(1, x.y) AS t
+  tree: QueryStatement [0-35] [select 1 |...x.y) AS t]
+    Query [0-35] [select 1 |...x.y) AS t]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeCall [9-35] [|> call a.b.c(1, x.y) AS t]
+        TVF [17-35] [a.b.c(1, x.y) AS t]
+          PathExpression [17-22] [a.b.c]
+            Identifier(a) [17-18] [a]
+            Identifier(b) [19-20] [b]
+            Identifier(c) [21-22] [c]
+          TVFArgument [23-24] [1]
+            IntLiteral(1) [23-24] [1]
+          TVFArgument [26-29] [x.y]
+            PathExpression [26-29] [x.y]
+              Identifier(x) [26-27] [x]
+              Identifier(y) [28-29] [y]
+          Alias [31-35] [AS t]
+            Identifier(t) [34-35] [t]
+select 1⏎|> call IF(1)
+  tree: QueryStatement [0-22] [select 1 |> call IF(1)]
+    Query [0-22] [select 1 |> call IF(1)]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeCall [9-22] [|> call IF(1)]
+        TVF [17-22] [IF(1)]
+          PathExpression [17-19] [IF]
+            Identifier(`IF`) [17-19] [IF]
+          TVFArgument [20-21] [1]
+            IntLiteral(1) [20-21] [1]
+
+# Create table prefix clauses reach the pipe operator
+from t⏎|> CREATE TABLE t2 CLONE t4
+  tree: QueryStatement [0-34] [from t |>...t2 CLONE t4]
+    Query [0-34] [from t |>...t2 CLONE t4]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeCreateTable [7-34] [|> CREATE TABLE t2 CLONE t4]
+        CreateTableStatement [10-34] [CREATE TABLE t2 CLONE t4]
+          PathExpression [23-25] [t2]
+            Identifier(t2) [23-25] [t2]
+          CloneDataSource [32-34] [t4]
+            PathExpression [32-34] [t4]
+              Identifier(t4) [32-34] [t4]
+
+# The three roles of except stay apart after a pipe too
+select 1⏎|> except all (select 2)
+  tree: QueryStatement [0-33] [select 1 |...(select 2)]
+    Query [0-33] [select 1 |...(select 2)]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeSetOperation [9-33] [|> except all (select 2)]
+        SetOperationMetadata [12-22] [except all]
+          SetOperationType [12-18] [except]
+          SetOperationAllOrDistinct [19-22] [all]
+        Query [24-32] [select 2]
+          Select [24-32] [select 2]
+            SelectList [31-32] [2]
+              SelectColumn [31-32] [2]
+                IntLiteral(2) [31-32] [2]
+select 1⏎|> except (select 2)
+  Syntax error: Expected keyword JOIN but got keyword EXCEPT at [2:4]
+select 1⏎|> except select 2
+  EXCEPT must be followed by ALL, DISTINCT, or "(" at [2:4]
+
+# A subpipeline is a node of its own and pipe log may omit it
+from t⏎|> LOG⏎|> LOG ()⏎|> LOG (|> WHERE true)
+  tree: QueryStatement [0-46] [from t |>...WHERE true)]
+    Query [0-46] [from t |>...WHERE true)]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeLog [7-13] [|> LOG]
+      PipeLog [14-23] [|> LOG ()]
+        Subpipeline [21-23] [()]
+      PipeLog [24-46] [|> LOG (|> WHERE true)]
+        Subpipeline [31-46] [(|> WHERE true)]
+          PipeWhere [32-45] [|> WHERE true]
+            WhereClause [35-45] [WHERE true]
+              BooleanLiteral(true) [41-45] [true]
+
+# Pipe tee has an arm with no subpipeline where pipe fork has none
+from t⏎|> tee⏎|> tee @{hint=1} ( |> where true )
+  tree: QueryStatement [0-48] [from t |>...where true )]
+    Query [0-48] [from t |>...where true )]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeTee [7-13] [|> tee]
+      PipeTee [14-48] [|> tee @{hint...where true )]
+        Hint [21-30] [@{hint=1}]
+          HintEntry [23-29] [hint=1]
+            Identifier(hint) [23-27] [hint]
+            IntLiteral(1) [28-29] [1]
+        Subpipeline [31-48] [( |> where true )]
+          PipeWhere [33-46] [|> where true]
+            WhereClause [36-46] [where true]
+              BooleanLiteral(true) [42-46] [true]
+from t⏎|> tee ,
+  Syntax error: Expected end of input but got "," at [2:8]
+from t⏎|> fork ,
+  Syntax error: Expected "(" or @ for hint but got "," at [2:9]
+from t⏎|> fork
+  Syntax error: Expected "(" or @ for hint but got end of statement at [2:8]
+
+# Pipe if carries one case node per then branch and the else bare
+from t⏎|> IF @{hint=1} x=y THEN ()⏎   ELSEIF x=2 THEN ()⏎   ELSE ()
+  tree: QueryStatement [0-67] [from t |>...ELSE ()]
+    Query [0-67] [from t |>...ELSE ()]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeIf [7-67] [|> IF @{hint...ELSE ()]
+        Hint [13-22] [@{hint=1}]
+          HintEntry [15-21] [hint=1]
+            Identifier(hint) [15-19] [hint]
+            IntLiteral(1) [20-21] [1]
+        PipeIfCase [10-34] [IF @{hint=1} x=y THEN ()]
+          BinaryExpression(=) [23-26] [x=y]
+            PathExpression [23-24] [x]
+              Identifier(x) [23-24] [x]
+            PathExpression [25-26] [y]
+              Identifier(y) [25-26] [y]
+          Subpipeline [32-34] [()]
+        PipeIfCase [38-56] [ELSEIF x=2 THEN ()]
+          BinaryExpression(=) [45-48] [x=2]
+            PathExpression [45-46] [x]
+              Identifier(x) [45-46] [x]
+            IntLiteral(2) [47-48] [2]
+          Subpipeline [54-56] [()]
+        Subpipeline [65-67] [()]
+
+# A bare pipe chain is a statement of its own
+|> WHERE true
+  tree: SubpipelineStatement [0-13] [|> WHERE true]
+    Subpipeline [0-13] [|> WHERE true]
+      PipeWhere [0-13] [|> WHERE true]
+        WhereClause [3-13] [WHERE true]
+          BooleanLiteral(true) [9-13] [true]
+(|> WHERE true)
+  Syntax error: Unexpected "|>" at [1:2]
+()
+  Syntax error: Unexpected ")" at [1:2]
+@{hint=1} (|> WHERE true)
+  Syntax error: Unexpected "|>" at [1:12]
+|> WHERE true;;
+  Syntax error: Expected end of input but got ";" at [1:15]
+|> WHERE true;⏎|> WHERE false
+  Syntax error: Expected end of input but got "|>" at [2:1]
+
+# A pipe set operation carries one operator and any number of operands
+select 1⏎|> union all (select 2)
+  tree: QueryStatement [0-32] [select 1 |...(select 2)]
+    Query [0-32] [select 1 |...(select 2)]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeSetOperation [9-32] [|> union all (select 2)]
+        SetOperationMetadata [12-21] [union all]
+          SetOperationType [12-17] [union]
+          SetOperationAllOrDistinct [18-21] [all]
+        Query [23-31] [select 2]
+          Select [23-31] [select 2]
+            SelectList [30-31] [2]
+              SelectColumn [30-31] [2]
+                IntLiteral(2) [30-31] [2]
+select 1⏎|> union @{hint=1} all (select 2), (select 3)
+  tree: QueryStatement [0-54] [select 1 |...(select 3)]
+    Query [0-53] [select 1 |...(select 3]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeSetOperation [9-53] [|> union @...(select 3]
+        SetOperationMetadata [12-31] [union @{hint=1} all]
+          SetOperationType [12-17] [union]
+          SetOperationAllOrDistinct [28-31] [all]
+          Hint [18-27] [@{hint=1}]
+            HintEntry [20-26] [hint=1]
+              Identifier(hint) [20-24] [hint]
+              IntLiteral(1) [25-26] [1]
+        Query [33-41] [select 2]
+          Select [33-41] [select 2]
+            SelectList [40-41] [2]
+              SelectColumn [40-41] [2]
+                IntLiteral(2) [40-41] [2]
+        Query [45-53] [select 3]
+          Select [45-53] [select 3]
+            SelectList [52-53] [3]
+              SelectColumn [52-53] [3]
+                IntLiteral(3) [52-53] [3]
+
+# A pipe set operation operand may be a bare table clause
+TABLE t1⏎|> UNION ALL⏎    TABLE t2,⏎    (TABLE t5)
+  tree: QueryStatement [0-50] [TABLE t1 |...(TABLE t5)]
+    Query [0-49] [TABLE t1 |...(TABLE t5]
+      TableClause [0-8] [TABLE t1]
+        PathExpression [6-8] [t1]
+          Identifier(t1) [6-8] [t1]
+      PipeSetOperation [9-49] [|> UNION ALL...(TABLE t5]
+        SetOperationMetadata [12-21] [UNION ALL]
+          SetOperationType [12-17] [UNION]
+          SetOperationAllOrDistinct [18-21] [ALL]
+        TableClause [26-34] [TABLE t2]
+          PathExpression [32-34] [t2]
+            Identifier(t2) [32-34] [t2]
+        Query [41-49] [TABLE t5]
+          TableClause [41-49] [TABLE t5]
+            PathExpression [47-49] [t5]
+              Identifier(t5) [47-49] [t5]
+
+# Pipe recursive union takes one operand a depth modifier and an alias
+from t⏎|> recursive union all (select 1)
+  tree: QueryStatement [0-40] [from t |>...(select 1)]
+    Query [0-40] [from t |>...(select 1)]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeRecursiveUnion [7-40] [|> recursive...(select 1)]
+        SetOperationMetadata [20-29] [union all]
+          SetOperationType [20-25] [union]
+          SetOperationAllOrDistinct [26-29] [all]
+        Query [30-40] [(select 1)]
+          Select [31-39] [select 1]
+            SelectList [38-39] [1]
+              SelectColumn [38-39] [1]
+                IntLiteral(1) [38-39] [1]
+from t⏎|> recursive union all⏎  with depth max 10⏎  (select 1)
+  tree: QueryStatement [0-62] [from t |>...(select 1)]
+    Query [0-62] [from t |>...(select 1)]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeRecursiveUnion [7-62] [|> recursive...(select 1)]
+        SetOperationMetadata [20-29] [union all]
+          SetOperationType [20-25] [union]
+          SetOperationAllOrDistinct [26-29] [all]
+        RecursionDepthModifier [32-49] [with depth max 10]
+          IntOrUnbounded [42-42] []
+          IntOrUnbounded [47-49] [10]
+            IntLiteral(10) [47-49] [10]
+        Query [52-62] [(select 1)]
+          Select [53-61] [select 1]
+            SelectList [60-61] [1]
+              SelectColumn [60-61] [1]
+                IntLiteral(1) [60-61] [1]
+
+# Pipe with carries the query level with clause and one trailing comma
+from t1⏎|> WITH t2 AS (from t3),⏎|> where true
+  tree: QueryStatement [0-46] [from t1 |>...where true]
+    Query [0-46] [from t1 |>...where true]
+      FromQuery [0-7] [from t1]
+        FromClause [0-7] [from t1]
+          TablePathExpression [5-7] [t1]
+            PathExpression [5-7] [t1]
+              Identifier(t1) [5-7] [t1]
+      PipeWith [8-32] [|> WITH t2 AS (from t3),]
+        WithClause [11-31] [WITH t2 AS (from t3)]
+          WithClauseEntry [16-31] [t2 AS (from t3)]
+            AliasedQuery [16-31] [t2 AS (from t3)]
+              Identifier(t2) [16-18] [t2]
+              Query [22-31] [(from t3)]
+                FromQuery [23-30] [from t3]
+                  FromClause [23-30] [from t3]
+                    TablePathExpression [28-30] [t3]
+                      PathExpression [28-30] [t3]
+                        Identifier(t3) [28-30] [t3]
+      PipeWhere [33-46] [|> where true]
+        WhereClause [36-46] [where true]
+          BooleanLiteral(true) [42-46] [true]
+
+# Pipe create table carries the statement prefix without a query
+from t⏎|> CREATE OR REPLACE TEMP TABLE IF NOT EXISTS t2 OPTIONS(k=1)
+  tree: QueryStatement [0-68] [from t |>...OPTIONS(k=1)]
+    Query [0-68] [from t |>...OPTIONS(k=1)]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+      PipeCreateTable [7-68] [|> CREATE...OPTIONS(k=1)]
+        CreateTableStatement(is_temp, is_or_replace, is_if_not_exists) [10-68] [CREATE OR...OPTIONS(k=1)]
+          PathExpression [53-55] [t2]
+            Identifier(t2) [53-55] [t2]
+          OptionsList [63-68] [(k=1)]
+            OptionsEntry [64-67] [k=1]
+              Identifier(k) [64-65] [k]
+              IntLiteral(1) [66-67] [1]
+
+# Pipe insert carries the statement node without a source
+SELECT 1⏎|> INSERT OR REPLACE INTO a.b.c @{hint=1} (c1,c2)⏎   ON CONFLICT DO NOTHING⏎   ASSERT_ROWS_MODIFIED 100⏎   THEN RETURN WITH ACTION x,y
+  tree: QueryStatement [0-143] [SELECT 1 |...ACTION x,y]
+    Query [0-143] [SELECT 1 |...ACTION x,y]
+      Select [0-8] [SELECT 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeInsert [9-143] [|> INSERT...ACTION x,y]
+        InsertStatement(insert_mode=REPLACE) [12-143] [INSERT OR...ACTION x,y]
+          PathExpression [35-40] [a.b.c]
+            Identifier(a) [35-36] [a]
+            Identifier(b) [37-38] [b]
+            Identifier(c) [39-40] [c]
+          Hint [41-50] [@{hint=1}]
+            HintEntry [43-49] [hint=1]
+              Identifier(hint) [43-47] [hint]
+              IntLiteral(1) [48-49] [1]
+          InsertColumnList [51-58] [(c1,c2)]
+            InsertColumnItem [52-54] [c1]
+              Identifier(c1) [52-54] [c1]
+            InsertColumnItem [55-57] [c2]
+              Identifier(c2) [55-57] [c2]
+          OnConflictClause(conflict_action=NOTHING) [62-84] [ON CONFLICT DO NOTHING]
+          AssertRowsModified [88-112] [ASSERT_ROWS_MODIFIED 100]
+            IntLiteral(100) [109-112] [100]
+          ReturningClause [116-143] [THEN RETURN WITH ACTION x,y]
+            SelectList [140-143] [x,y]
+              SelectColumn [140-141] [x]
+                PathExpression [140-141] [x]
+                  Identifier(x) [140-141] [x]
+              SelectColumn [142-143] [y]
+                PathExpression [142-143] [y]
+                  Identifier(y) [142-143] [y]
+            Alias [116-143] [THEN RETURN WITH ACTION x,y]
+              Identifier(ACTION) [133-139] [ACTION]
+
+# Only pipe aggregate reads an order suffix in its selection list
+from t⏎|> select xyz ASC
+  Syntax error: Expected end of input but got keyword ASC at [2:15]
+from t⏎|> extend xyz AS alias ASC
+  Syntax error: Expected end of input but got keyword ASC at [2:24]
+from t⏎|> window xyz ASC
+  Syntax error: Expected end of input but got keyword ASC at [2:15]
+select xyz ASC⏎from t
+  Syntax error: Expected end of input but got keyword ASC at [1:12]
+select 1⏎|> AGGREGATE *
+  Syntax error: Expected end of input but got "*" at [2:14]
+
+# Pipe export data rejects the as query by name
+from t⏎|> export data as select * from KeyValue
+  Syntax error: AS query is not allowed on pipe EXPORT DATA at [2:16]
+from t⏎|> export data options() as FROM KeyValue
+  Syntax error: AS query is not allowed on pipe EXPORT DATA at [2:26]
+from t⏎|> export
+  Syntax error: Expected keyword DATA but got end of statement at [2:10]
+from t⏎|> export data abc
+  Syntax error: Expected end of input but got identifier "abc" at [2:16]
+
+# A pipe join takes one condition and never a list
+select 1 x⏎|> join t2 USING(x) USING(y)
+  Syntax error: Expected end of input but got keyword USING at [2:21]
+select 1 x⏎|> join t2 ON true ON false
+  Syntax error: Expected end of input but got keyword ON at [2:20]
+select 1 x⏎|> join t2, t3
+  Syntax error: Expected end of input but got "," at [2:11]
+select 1 x⏎|> join t2 join t3
+  Syntax error: Expected end of input but got keyword JOIN at [2:12]
+
+# The join types are read as such once no set operator follows them
+select 1 x |> left foo
+  Syntax error: Expected keyword JOIN but got identifier "foo" at [1:20]
+select 1 x |> left outer foo
+  Syntax error: Expected keyword JOIN but got identifier "foo" at [1:26]
+select 1 x |> full
+  Syntax error: Expected keyword JOIN but got end of statement at [1:19]
+select 1 x |> outer join t2
+  Syntax error: Expected keyword EXCEPT or keyword INTERSECT or keyword UNION but got keyword JOIN at [1:21]
+
+# A pipe calls tail is the alias and nothing a table primary would take
+select 1⏎|> call f() TABLESAMPLE bernoulli(5 rows)
+  Syntax error: Expected end of input but got keyword TABLESAMPLE at [2:13]
+select 1⏎|> call f() PIVOT(x FOR y IN (5))
+  Syntax error: Expected end of input but got "(" at [2:18]
+select 1⏎|> call f
+  Syntax error: Expected "(" or "." but got end of statement at [2:10]
+select 1⏎|> call f.
+  Syntax error: Unexpected end of statement at [2:11]
+select 1⏎|> call f.()
+  Syntax error: Unexpected "(" at [2:11]
+select 1⏎|> call IF.x(1)
+  Syntax error: Expected "(" but got "." at [2:11]
+select 1⏎|> call IF
+  Syntax error: Expected "(" but got end of statement at [2:11]
+select 1⏎|> call f()+1
+  Syntax error: Expected end of input but got "+" at [2:12]
+select 1⏎|> call f() OVER ()
+  Syntax error: OVER keyword must follow a function call at [2:13]
+select 1⏎|> call f(), g()
+  Syntax error: Expected end of input but got "," at [2:12]
+
+# Pipe align is a syntax error under bigquery
+SELECT 1 ⏎|> ALIGN (⏎  PERIOD INTERVAL 1 MINUTE⏎)
+  Syntax error: Expected keyword JOIN but got keyword ALIGN at [2:4]
+SELECT 1 ⏎|> align (PERIOD INTERVAL 1 MINUTE)
+  Syntax error: Expected keyword JOIN but got keyword ALIGN at [2:4]
+
+# The operator position expects the word join and nothing else
+select x⏎|>
+  Syntax error: Expected keyword JOIN but got end of statement at [2:3]
+select x⏎|>,
+  Syntax error: Expected keyword JOIN but got "," at [2:3]
+select x⏎|> x
+  Syntax error: Expected keyword JOIN but got identifier "x" at [2:4]
+SELECT 1 |> @{hint=1} AS t;
+  Syntax error: Expected keyword JOIN but got "@" at [1:13]
+select 1⏎|> desc
+  Syntax error: Expected keyword JOIN but got keyword DESC at [2:4]
+
+# The three arms that exist only to explain a stray pipe symbol
+select 1⏎|> GROUP BY a, b
+  Syntax error: GROUP BY should be part of a pipe AGGREGATE operator, without a leading pipe symbol at [2:4]
+select 1⏎|> ELSEIF true THEN (|> where false)
+  Syntax error: ELSEIF should be part of a pipe IF, without a leading pipe symbol at [2:4]
+select 1⏎|> ELSE (|> where false)
+  Syntax error: ELSE should be part of a pipe IF, without a leading pipe symbol at [2:4]
+
+# The three item lists reject a dotted name by name
+select x⏎|> drop a, b, c.d.e
+  Syntax error: Pipe DROP can only drop columns by name alone; Dropping columns under table aliases or fields under paths is not supported at [2:15]
+select x⏎|> set t.y = x
+  Syntax error: Pipe SET can only update columns by column name alone; Setting columns under table aliases or fields under paths is not supported at [2:8]
+select 1⏎|> RENAME x.abc AS y
+  Syntax error: Pipe RENAME can only rename columns by name alone; Renaming columns under table aliases or fields under paths is not supported at [2:11]
+
+# A comma ends the list when no item can follow it
+select x⏎|> drop a, (b)
+  Syntax error: Expected end of input but got "(" at [2:12]
+select x⏎|> drop (a)
+  Syntax error: Unexpected "(" at [2:9]
+select x⏎|> drop ,
+  Syntax error: Unexpected "," at [2:9]
+
+# A pipe set item names the dot arm in its expectation set
+select x⏎|> set x y
+  Syntax error: Expected "." or "=" but got identifier "y" at [2:10]
+select x⏎|> set x
+  Syntax error: Expected "." or "=" but got end of statement at [2:9]
+
+# A pipe operator after a with clause is upstreams own advice
+WITH q AS (select 1 x)⏎|> select * from q
+  Syntax error: A pipe operator cannot follow the WITH clause before the main query; The main query usually starts with SELECT or FROM here at [2:1]
+
+# A pipe selection item list admits no bare star
+select 1⏎|> extend *
+  Syntax error: Unexpected "*" at [2:11]
+SELECT 1 x⏎|> DISTINCT *
+  Syntax error: Expected end of input but got "*" at [2:13]
+
+# An else keeps the elseif advice in its expectation set
+from t⏎|> IF true THEN ()⏎   ELSE IF true THEN ()
+  Syntax error: Unexpected ELSE IF; Expected ELSEIF at [3:4]
+from t⏎|> IF true THEN ( |> WHERE true )⏎   ELSE
+  Syntax error: Expected "(" or keyword IF but got end of statement at [3:8]
+from t⏎|> IF true⏎
+  Syntax error: Expected keyword THEN but got end of statement at [2:11]
+from t⏎|> IF true THEN
+  Syntax error: Expected "(" but got end of statement at [2:16]
+
+# A subpipeline written without its pipes is named rather than reported at the paren
+from t⏎|> fork (select 5)
+  Syntax error: Expected subpipeline starting with |>, not a subquery at [2:10]
+from t⏎|> fork (from t2)
+  Syntax error: Expected subpipeline starting with |>, not a subquery at [2:10]
+FROM t⏎|> TEE (WHERE xyz)
+  Syntax error: Expected subpipeline starting with |> at [2:9]
+FROM t⏎|> TEE (abc xyz)
+  Syntax error: Expected subpipeline starting with |> at [2:9]
+from t⏎|> if true then ()⏎   elseif true then ((from t2))
+  Syntax error: Expected subpipeline starting with |> at [3:22]
+FROM t⏎|> TEE (AS xyz)
+  Syntax error: Expected ")" but got keyword AS at [2:9]
+FROM t⏎|> FORK (WITH(a AS 1, a))
+  Syntax error: Expected ")" but got keyword WITH at [2:10]
+FROM t⏎|> FORK (
+  Syntax error: Expected ")" but got end of statement at [2:10]
+
+# A pipe set operation names its two operand terminals
+select 1⏎|> union all select 2
+  Syntax error: Expected "(" or keyword TABLE but got keyword SELECT at [2:14]
+select 1⏎|> union all other_table
+  Syntax error: Expected "(" or keyword TABLE but got identifier "other_table" at [2:14]
+select 1⏎|> union all,
+  Syntax error: Expected "(" or keyword TABLE but got "," at [2:13]
+select 1⏎|> UNION ALL BY NAME BY (a,b) (select 2)
+  Syntax error: Expected "(" or keyword TABLE but got keyword BY at [2:22]
+select 1⏎|> union (select 2)
+  Syntax error: Expected keyword ALL or keyword DISTINCT but got "(" at [2:10]
+select 1⏎|> union all (select 2) union all (select 3)
+  Syntax error: Expected end of input but got keyword UNION at [2:25]
+
+# Pipe recursive union rejects a second operand and a bare alias
+from t⏎|> recursive union distinct (),
+  Syntax error: Expected end of input but got "," at [2:31]
+from t⏎|> recursive union distinct (select 1), (|> where false)
+  Syntax error: Expected end of input but got "," at [2:39]
+from t⏎|> recursive union distinct (|> where false) alias
+  Syntax error: The keyword "AS" is required before the alias for pipe RECURSIVE UNION at [2:46]
+from t⏎|> recursive union distinct with depth depth_alias (|> select 1)
+  Syntax error: Expected "(" but got identifier "depth_alias" at [2:40]
+from t⏎|> recursive union distinct from t
+  Syntax error: Expected "(" but got keyword FROM at [2:29]
+from t⏎|> recursive union (select 1)
+  Syntax error: Expected keyword ALL or keyword DISTINCT but got "(" at [2:20]
+
+# A depth modifier leaves the operands table a plain keyword
+from t |> recursive union all with depth (table t)
+  Syntax error: Expected ")" but got keyword TABLE at [1:43]
+from t |> recursive union all with depth as d (table t)
+  Syntax error: Expected ")" but got keyword TABLE at [1:48]
+from t |> recursive union all with depth max @@p.a (table t)
+  Syntax error: Expected ")" but got keyword TABLE at [1:53]
+from t |> recursive union all with depth between @@p.a and @q (table t)
+  Syntax error: Expected ")" but got keyword TABLE at [1:64]
+from t |> recursive union all with depth max 3 (table pivot(1))
+  Syntax error: Expected ")" but got keyword TABLE at [1:49]
+from t |> recursive union all with depth max 3 (table t join u on true)
+  Syntax error: Expected ")" but got keyword TABLE at [1:49]
+from t |> recursive union all with depth max 3 (table t as x)
+  Syntax error: Expected ")" but got keyword TABLE at [1:49]
+from t |> recursive union all with depth max 3 (table)
+  Syntax error: Expected ")" but got keyword TABLE at [1:49]
+from t |> recursive union all with depth max @@p.a ((table pivot(1)))
+  Syntax error: Unexpected keyword TABLE at [1:54]
+from t |> recursive union all with depth table t
+  Syntax error: Expected "(" but got keyword TABLE at [1:42]
+from t |> recursive union all with depth as d table t
+  Syntax error: Expected "(" but got keyword TABLE at [1:47]
+
+# Pipe with takes one comma and never the query levels message
+from t1⏎|> WITH t2 AS (from t3),,
+  Syntax error: Expected end of input but got "," at [2:25]
+FROM t1⏎|> WITH t2 AS (from t3),⏎SELECT * FROM t4
+  Syntax error: Expected end of input but got keyword SELECT at [3:1]
+FROM t1⏎|> WITH t2 AS (from t3)⏎t4 AS (from t5)
+  Syntax error: Expected end of input but got identifier "t4" at [3:1]
+from t1⏎|> WITH
+  Syntax error: Unexpected end of statement at [2:8]
+from t1⏎|> WITH ,
+  Syntax error: Unexpected "," at [2:9]
+FROM t |> WITH (a AS 1)
+  Syntax error: Expected keyword JOIN but got keyword WITH at [1:11]
+
+# Pipe create table rejects the as query by name
+from t⏎|> CREATE TABLE t2⏎   AS select * from t3;
+  Syntax error: AS query is not allowed on pipe CREATE TABLE at [3:4]
+from t⏎|> CREATE TABLE t2⏎   AS (FROM t3⏎       |> WHERE true)
+  Syntax error: AS query is not allowed on pipe CREATE TABLE at [3:4]
+FROM t⏎|> CREATE
+  Syntax error: Expected keyword TABLE but got end of statement at [2:10]
+FROM t⏎|> CREATE TABLE
+  Syntax error: Unexpected end of statement at [2:16]
+FROM t⏎|> CREATE TABLE AS (select 1)
+  Syntax error: Unexpected keyword AS at [2:17]
+FROM t |> CREATE TABLE FUNCTION f()
+  Syntax error: Unexpected "FUNCTION" at [1:24]
+
+# Pipe insert has no source and reads a paren as a column list
+from t1⏎|> insert into t2 VALUES (1, 2)
+  Syntax error: Expected end of input but got keyword VALUES at [2:19]
+from t1⏎|> insert into t2⏎(SELECT * FROM t3)
+  Syntax error: Unexpected keyword SELECT at [3:2]
+from t1⏎|> insert into t2 (c1, c2)⏎(SELECT * FROM t3)
+  Syntax error: Expected end of input but got "(" at [3:1]
+from t1⏎|> insert into t2⏎FROM t3
+  Syntax error: Expected end of input but got keyword FROM at [3:1]
+from t1⏎|> INSERT
+  Syntax error: Unexpected end of statement at [2:10]
+FROM t |> INSERT UPDATE t3
+  Syntax error: Expected end of input but got identifier "t3" at [1:25]
+FROM t |> INSERT REPLACE t3
+  Syntax error: Expected end of input but got identifier "t3" at [1:26]
+
+# A statement pipe suffix is parsed before its gate is raised
+DESCRIBE abc⏎|> bad_pipe_operator
+  Syntax error: Expected keyword JOIN but got identifier "bad_pipe_operator" at [2:4]
+CALL proc(123)⏎|> bad_pipe_operator
+  Syntax error: Expected keyword JOIN but got identifier "bad_pipe_operator" at [2:4]
+EXECUTE IMMEDIATE "select 1"⏎|> bad_pipe_operator
+  Syntax error: Expected keyword JOIN but got identifier "bad_pipe_operator" at [2:4]
+show tables⏎|> bad_pipe_operator
+  Syntax error: Expected keyword JOIN but got identifier "bad_pipe_operator" at [2:4]
+DESCRIBE abc⏎|> ALIGN (PERIOD INTERVAL 1 MINUTE)
+  Syntax error: Expected keyword JOIN but got keyword ALIGN at [2:4]
+DESCRIBE abc⏎|> WHERE true⏎|> bad_pipe_operator
+  Syntax error: Expected keyword JOIN but got identifier "bad_pipe_operator" at [3:4]
+DESCRIBE abc⏎|> WHERE
+  Syntax error: Unexpected end of statement at [2:9]
+DESCRIBE abc⏎|>
+  Syntax error: Expected keyword JOIN but got end of statement at [2:3]
+DESCRIBE abc⏎|> SELECT x y z
+  Pipe operators are not supported on this statement at [2:1]
+describe abc⏎|> AGGREGATE COUNT(*)⏎|> WHERE true
+  Pipe operators are not supported on this statement at [2:1]
+
+# An unported construct in a statement pipe suffix still raises the gate
+DESCRIBE abc⏎|> WHERE x IS NOT UNKNOWN
+  Pipe operators are not supported on this statement at [2:1]
+DESCRIBE abc⏎|> JOIN LATERAL (SELECT 1) AS s ON true
+  Pipe operators are not supported on this statement at [2:1]
+CALL proc(123)⏎|> WHERE x IS NOT UNKNOWN
+  Pipe operators are not supported on this statement at [2:1]
+EXECUTE IMMEDIATE "select 1"⏎|> WHERE x IS NOT UNKNOWN
+  Pipe operators are not supported on this statement at [2:1]
+show tables⏎|> WHERE x IS NOT UNKNOWN
+  Pipe operators are not supported on this statement at [2:1]
+DESCRIBE abc⏎|> WHERE true⏎|> WHERE x IS NOT UNKNOWN
+  Pipe operators are not supported on this statement at [2:1]
+
+# A pipe set operands paren stands on the metadata or on a comma
+FROM t |> UNION ALL BY NAME (TABLE t)
+  Syntax error: Unexpected keyword TABLE at [1:30]
+FROM t |> RECURSIVE UNION ALL BY NAME (TABLE t)
+  Syntax error: Expected ")" but got keyword TABLE at [1:40]
+FROM t |> UNION ALL (SELECT 1), (TABLE pivot(1))
+  Syntax error: Unexpected keyword TABLE at [1:34]
+FROM t |> UNION ALL (SELECT 1), ((TABLE pivot(1)))
+  Syntax error: Unexpected keyword TABLE at [1:35]
+
+# Align after a pipe expects join
+select 1 |> align
+  Syntax error: Expected keyword JOIN but got keyword ALIGN at [1:13]
+select 1 |> align (x)
+  Syntax error: Expected keyword JOIN but got keyword ALIGN at [1:13]

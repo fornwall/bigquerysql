@@ -246,3 +246,159 @@ SELECT JSON '{}'[(OFFSET(0))]
   Subscript access using [OFFSET()] is not supported on values of type JSON at [1:17]
 SELECT [1][(KEY(0))]
   Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on ARRAY<INT64> at [1:13]
+
+# An analysis position counts lines
+SELECT x,⏎       nope⏎FROM t
+  Unrecognized name: nope at [2:8]
+
+# An undeclared named parameter is not found at the at sign
+SELECT @MixedCase
+  Query parameter 'MixedCase' not found at [1:8]
+
+# Parameter mode none refuses both spellings with one sentence
+SELECT x FROM t WHERE x = @p
+  Query parameter 'p' not found at [1:27]
+
+# A range variable narrows what a qualified name sees
+SELECT Key FROM KeyValue kv1, KeyValue kv2
+  Column name Key is ambiguous at [1:8]
+SELECT kv1.label FROM KeyValue kv1, t kv2
+  Name label not found inside kv1 at [1:12]
+
+# A range variable shadows a column of the same name
+SELECT Value FROM KeyValue Value
+  tree: QueryStmt
+    output_columns:
+      Value := $query.Value#4 [STRUCT<Key INT64, Value STRING>]
+    ProjectScan [$query.Value#4]
+      Value#4 := MakeStruct(ColumnRef(KeyValue.Key#1) [INT64], ColumnRef(KeyValue.Value#2) [STRING]) [STRUCT<Key INT64, Value STRING>]
+      TableScan(KeyValue AS Value) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+SELECT Value.Value FROM KeyValue Value
+  tree: QueryStmt
+    output_columns:
+      Value := KeyValue.Value#2 [STRING]
+    ProjectScan [KeyValue.Value#2]
+      TableScan(KeyValue AS Value) [KeyValue.Value#2] column_index_list=[1]
+
+# A bare range variable is the rows struct over the columns it names
+SELECT t FROM AllPseudoColumns t
+  tree: QueryStmt
+    output_columns:
+      t := $query.t#4 [STRUCT<>]
+    ProjectScan [$query.t#4]
+      t#4 := MakeStruct() [STRUCT<>]
+      TableScan(AllPseudoColumns AS t) [] column_index_list=[]
+SELECT t.* FROM AllPseudoColumns t
+  Dot-star would expand to zero columns at [1:8]
+
+# A bare range variable burns the column id its struct would have taken
+SELECT kv FROM KeyValue kv
+  tree: QueryStmt
+    output_columns:
+      kv := $query.kv#4 [STRUCT<Key INT64, Value STRING>]
+    ProjectScan [$query.kv#4]
+      kv#4 := MakeStruct(ColumnRef(KeyValue.Key#1) [INT64], ColumnRef(KeyValue.Value#2) [STRING]) [STRUCT<Key INT64, Value STRING>]
+      TableScan(KeyValue AS kv) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+SELECT AS STRUCT Key FROM KeyValue
+  tree: QueryStmt
+    output_columns:
+      $struct := $make_struct.$struct#3 [STRUCT<Key INT64>]
+    is_value_table
+    ProjectScan [$make_struct.$struct#3]
+      $struct#3 := MakeStruct(ColumnRef(KeyValue.Key#1) [INT64]) [STRUCT<Key INT64>]
+      ProjectScan [KeyValue.Key#1]
+        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+
+# A select alias shadows a range variable in order by
+SELECT 1 AS kv FROM KeyValue kv ORDER BY kv.Key
+  Cannot access field Key on a value with type INT64 at [1:45]
+SELECT 1 AS kv, 2 AS kv FROM KeyValue kv ORDER BY kv.Key
+  Column name kv is ambiguous at [1:51]
+
+# Two from operands may not share a range variable
+SELECT 1 FROM KeyValue kv, KeyValue AS kv
+  Duplicate table alias kv in the same FROM clause at [1:40]
+SELECT 1 FROM KeyValue, KeyValue
+  Duplicate table alias KeyValue in the same FROM clause at [1:25]
+
+# A not found name carries upstreams did you mean suggestion where upstream offers one
+SELECT keys FROM (SELECT 1 AS key1)
+  Unrecognized name: keys; Did you mean key1? at [1:8]
+SELECT kee FROM (SELECT 1 AS key1)
+  Unrecognized name: kee at [1:8]
+SELECT ke FROM (SELECT 1 AS key1)
+  Unrecognized name: ke at [1:8]
+SELECT t.key2 FROM (SELECT 1 AS key1) t
+  Name key2 not found inside t at [1:10]
+SELECT s.keyy FROM (SELECT STRUCT(1 AS key1) AS s)
+  Field name keyy does not exist in STRUCT<key1 INT64>; Did you mean key1? at [1:10]
+SELECT s.kee FROM (SELECT STRUCT(1 AS key1) AS s)
+  Field name kee does not exist in STRUCT<key1 INT64> at [1:10]
+
+# A catalog constant resolves and carries its full name
+SELECT TestConstantInt64 AS n
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#1 [INT64]
+    ProjectScan [$query.n#1]
+      n#1 := Constant(TestConstantInt64) [INT64]
+      SingleRowScan
+SELECT answer AS n
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#1 [INT64]
+    ProjectScan [$query.n#1]
+      n#1 := Constant(ns.answer) [INT64]
+      SingleRowScan
+
+# A path suffix past a constant becomes field access
+SELECT cs.a AS n
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#1 [INT64]
+    ProjectScan [$query.n#1]
+      n#1 := GetStructField(Constant(cs) [STRUCT<a INT64, b STRING>], 0) [INT64]
+      SingleRowScan
+
+# A column shadows a constant of the same name
+SELECT label FROM t
+  tree: QueryStmt
+    output_columns:
+      label := t.label#2 [STRING]
+    ProjectScan [t.label#2]
+      TableScan(t) [t.label#2] column_index_list=[1]
+SELECT label
+  tree: QueryStmt
+    output_columns:
+      label := $query.label#1 [INT64]
+    ProjectScan [$query.label#1]
+      label#1 := Constant(label) [INT64]
+      SingleRowScan
+
+# A dashed table name resolves as the qualified path it spells
+SELECT t.x FROM my-project.ds.t
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# From alias replaces the table name in scope
+SELECT t1.x FROM t AS t1
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t AS t1) [t.x#1] column_index_list=[0]
+SELECT t.x FROM t
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT t.nonesuch FROM t
+  Name nonesuch not found inside t at [1:10]
+
+# A kept column repeating a generated one is refused
+SELECT 1 AS _field_x, 2 AS _FIELD_1
+  unsupported: a query result whose published names `_field_1` and `_FIELD_1` repeat each other in another case, which BigQuery answers with an internal error

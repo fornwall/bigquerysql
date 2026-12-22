@@ -42,3 +42,14 @@ DROP PROPERTY GRAPH TYPE node
   tree: DropStatement PROPERTY GRAPH TYPE [0-29]
 DROP PROPERTY GRAPH type NODE
   tree: DropStatement PROPERTY GRAPH TYPE [0-29]
+
+# A property graph named type drops like any other name
+DROP PROPERTY GRAPH TYPE
+  tree: DropStatement PROPERTY GRAPH [0-24] [DROP PROPERTY GRAPH TYPE]
+    PathExpression [20-24] [TYPE]
+      Identifier(TYPE) [20-24] [TYPE]
+DROP PROPERTY GRAPH type.foo
+  tree: DropStatement PROPERTY GRAPH [0-28] [DROP PROPERTY GRAPH type.foo]
+    PathExpression [20-28] [type.foo]
+      Identifier(type) [20-24] [type]
+      Identifier(foo) [25-28] [foo]

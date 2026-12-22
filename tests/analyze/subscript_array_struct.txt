@@ -220,3 +220,79 @@ SELECT RANGE_BUCKET(1.0, [1, 2])
     Argument types: FLOAT64, ARRAY<INT64>
     Signature: RANGE_BUCKET(T1, ARRAY<T1>)
       Unable to coerce type ARRAY<INT64> to inferred array type ARRAY<FLOAT64> for argument <array<T1>> at [1:8]
+
+# Array subscript lowers to its position builtin
+SELECT arr[OFFSET(0)] AS e FROM nested
+  tree: QueryStmt
+    output_columns:
+      e := $query.e#3 [INT64]
+    ProjectScan [$query.e#3]
+      e#3 := $array_at_offset(ColumnRef(nested.arr#1) [ARRAY<INT64>], Literal(Int64(0)) [INT64]) [INT64]
+      TableScan(nested) [nested.arr#1] column_index_list=[0]
+
+# Struct field access resolves to get struct field
+SELECT nested.st.a AS f FROM nested
+  tree: QueryStmt
+    output_columns:
+      f := $query.f#3 [INT64]
+    ProjectScan [$query.f#3]
+      f#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0) [INT64]
+      TableScan(nested) [nested.st#2] column_index_list=[1]
+
+# Field access on a json value
+SELECT CAST(NULL AS JSON).a
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#1 [JSON]
+    ProjectScan [$query.a#1]
+      a#1 := GetJsonField(Literal(Null, has_explicit_type) [JSON], a) [JSON]
+      SingleRowScan
+SELECT json_col.a.b AS f FROM JSONTable
+  tree: QueryStmt
+    output_columns:
+      f := $query.f#2 [JSON]
+    ProjectScan [$query.f#2]
+      f#2 := GetJsonField(GetJsonField(ColumnRef(JSONTable.json_col#1) [JSON], a) [JSON], b) [JSON]
+      TableScan(JSONTable) [JSONTable.json_col#1] column_index_list=[0]
+
+# All literal array constructor folds into an array literal
+SELECT [1, 2, 3] AS a
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#1 [ARRAY<INT64>]
+    ProjectScan [$query.a#1]
+      a#1 := Literal(Array([Int64(1), Int64(2), Int64(3)])) [ARRAY<INT64>]
+      SingleRowScan
+
+# Array constructor with a non literal element lowers to make array
+SELECT [x, 2] AS a FROM t
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#3 [ARRAY<INT64>]
+    ProjectScan [$query.a#3]
+      a#3 := $make_array(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [ARRAY<INT64>]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Array element type is the common supertype of the elements
+SELECT [([1])]
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:10]
+
+# A forced dominant field argument constrains its own field set
+SELECT [STRUCT(NULL AS q), STRUCT('x' AS b)]
+  Array elements of types {STRUCT<q INT64>, STRUCT<b STRING>} do not have a common supertype at [1:8]
+
+# An unsupported subscript names both types
+SELECT 'abc'[0]
+  Subscript access using [INT64] is not supported on values of type STRING at [1:8]
+
+# A null subscript position is named null
+SELECT 'abc'[NULL]
+  Subscript access using [NULL] is not supported on values of type STRING at [1:8]
+
+# Fields repeating in non ascii case are refused
+SELECT [STRUCT(STRUCT(1 AS `ß`, 2 AS `SS`) AS x)] AS s
+  unsupported: a query result whose published names `ß` and `SS` repeat each other in another case, which BigQuery answers with an internal error
+
+# A kept field repeating a generated one is refused
+SELECT STRUCT(1, 2 AS _FIELD_1) AS s
+  unsupported: a query result whose published names `_field_1` and `_FIELD_1` repeat each other in another case, which BigQuery answers with an internal error

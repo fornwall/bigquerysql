@@ -11,3 +11,65 @@ SELECT (x) FROM t
       x := t.x#1 [INT64]
     ProjectScan [t.x#1]
       TableScan(t) [t.x#1] column_index_list=[0]
+
+# Constant arithmetic projects over a single row scan
+SELECT 1 + 2 AS answer
+  tree: QueryStmt
+    output_columns:
+      answer := $query.answer#1 [INT64]
+    ProjectScan [$query.answer#1]
+      answer#1 := $add(Literal(Int64(1)) [INT64], Literal(Int64(2)) [INT64]) [INT64]
+      SingleRowScan
+
+# Where resolves into a filter scan under the projection
+SELECT x, label FROM t WHERE x > 0
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [t.x#1, t.label#2]
+      FilterScan
+        predicate: $greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# A bare column reference is passed through unprojected
+SELECT x AS a, x AS b FROM t
+  tree: QueryStmt
+    output_columns:
+      a := t.x#1 [INT64]
+      b := t.x#1 [INT64]
+    ProjectScan [t.x#1, t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT x AS label FROM t ORDER BY label
+  tree: QueryStmt
+    output_columns:
+      label := t.x#1 [INT64]
+    OrderByScan [t.x#1]
+      order_by: ColumnRef(t.x#1) [INT64] ASC
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Unreferenced columns are pruned from every scan
+SELECT 1 AS c FROM t
+  tree: QueryStmt
+    output_columns:
+      c := $query.c#3 [INT64]
+    ProjectScan [$query.c#3]
+      c#3 := Literal(Int64(1)) [INT64]
+      TableScan(t) [] column_index_list=[]
+SELECT x FROM t WHERE label = 'a'
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      FilterScan
+        predicate: $equal(ColumnRef(t.label#2) [STRING], Literal(String("a")) [STRING]) [BOOL]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# A from alias is carried on the resolved table scan
+SELECT x, label FROM t AS t1
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [t.x#1, t.label#2]
+      TableScan(t AS t1) [t.x#1, t.label#2] column_index_list=[0, 1]

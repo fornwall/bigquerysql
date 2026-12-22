@@ -125,3 +125,487 @@ WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.
 WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a ((TABLE t))
 WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a (SELECT 1 UNION ALL TABLE t)
 WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a SELECT 1
+
+# With clause multiple entries
+with a as (select 1), b as (select * from a) select * from b
+  tree: QueryStatement [0-60] [with a as...select * from b]
+    Query [0-60] [with a as...select * from b]
+      WithClause [0-44] [with a as...* from a)]
+        WithClauseEntry [5-20] [a as (select 1)]
+          AliasedQuery [5-20] [a as (select 1)]
+            Identifier(a) [5-6] [a]
+            Query [10-20] [(select 1)]
+              Select [11-19] [select 1]
+                SelectList [18-19] [1]
+                  SelectColumn [18-19] [1]
+                    IntLiteral(1) [18-19] [1]
+        WithClauseEntry [22-44] [b as (select * from a)]
+          AliasedQuery [22-44] [b as (select * from a)]
+            Identifier(b) [22-23] [b]
+            Query [27-44] [(select * from a)]
+              Select [28-43] [select * from a]
+                SelectList [35-36] [*]
+                  SelectColumn [35-36] [*]
+                    Star(*) [35-36] [*]
+                FromClause [37-43] [from a]
+                  TablePathExpression [42-43] [a]
+                    PathExpression [42-43] [a]
+                      Identifier(a) [42-43] [a]
+      Select [45-60] [select * from b]
+        SelectList [52-53] [*]
+          SelectColumn [52-53] [*]
+            Star(*) [52-53] [*]
+        FromClause [54-60] [from b]
+          TablePathExpression [59-60] [b]
+            PathExpression [59-60] [b]
+              Identifier(b) [59-60] [b]
+
+# With clause recursive
+WITH recursive a as (select * from a) select * from a
+  tree: QueryStatement [0-53] [WITH recursive...lect * from a]
+    Query [0-53] [WITH recursive...lect * from a]
+      WithClause (recursive) [0-37] [WITH recursive...* from a)]
+        WithClauseEntry [15-37] [a as (select * from a)]
+          AliasedQuery [15-37] [a as (select * from a)]
+            Identifier(a) [15-16] [a]
+            Query [20-37] [(select * from a)]
+              Select [21-36] [select * from a]
+                SelectList [28-29] [*]
+                  SelectColumn [28-29] [*]
+                    Star(*) [28-29] [*]
+                FromClause [30-36] [from a]
+                  TablePathExpression [35-36] [a]
+                    PathExpression [35-36] [a]
+                      Identifier(a) [35-36] [a]
+      Select [38-53] [select * from a]
+        SelectList [45-46] [*]
+          SelectColumn [45-46] [*]
+            Star(*) [45-46] [*]
+        FromClause [47-53] [from a]
+          TablePathExpression [52-53] [a]
+            PathExpression [52-53] [a]
+              Identifier(a) [52-53] [a]
+
+# With clause errors and unsupported boundaries
+WITH recursive a as (select 1) WITH DEPTH AS d MAX 10 select * from a
+  tree: QueryStatement [0-69] [WITH recursive...lect * from a]
+    Query [0-69] [WITH recursive...lect * from a]
+      WithClause (recursive) [0-53] [WITH recursive...AS d MAX 10]
+        WithClauseEntry [15-53] [a as (select...AS d MAX 10]
+          AliasedQuery [15-53] [a as (select...AS d MAX 10]
+            Identifier(a) [15-16] [a]
+            Query [20-30] [(select 1)]
+              Select [21-29] [select 1]
+                SelectList [28-29] [1]
+                  SelectColumn [28-29] [1]
+                    IntLiteral(1) [28-29] [1]
+            AliasedQueryModifiers [31-53] [WITH DEPTH AS d MAX 10]
+              RecursionDepthModifier [31-53] [WITH DEPTH AS d MAX 10]
+                Alias [42-46] [AS d]
+                  Identifier(d) [45-46] [d]
+                IntOrUnbounded [46-46] []
+                IntOrUnbounded [51-53] [10]
+                  IntLiteral(10) [51-53] [10]
+      Select [54-69] [select * from a]
+        SelectList [61-62] [*]
+          SelectColumn [61-62] [*]
+            Star(*) [61-62] [*]
+        FromClause [63-69] [from a]
+          TablePathExpression [68-69] [a]
+            PathExpression [68-69] [a]
+              Identifier(a) [68-69] [a]
+WITH timestamp() AS GROUP ROWS select 1
+  Syntax error: Expected keyword AS but got "(" at [1:15]
+WITH version() AS GROUP ROWS select 1
+  Syntax error: Expected keyword AS but got "(" at [1:13]
+WITH q(x) AS GROUP ROWS select 1
+  Syntax error: Expected ")" but got identifier "x" at [1:8]
+WITH q() AS (select 1) select 1
+  Syntax error: Expected keyword GROUP but got "(" at [1:13]
+WITH q() AS GROUP select 1
+  Syntax error: Expected keyword ROWS but got keyword SELECT at [1:19]
+create model m as (a() AS GROUP ROWS)
+  Syntax error: Expected keyword AS but got "(" at [1:21]
+WITH not_recursive a as (select * from a)⏎select * from a;
+  Syntax error: Expected "(" but got identifier "a" at [1:20]
+WITH q 1 as (select 1 x) select * from q
+  Syntax error: Expected "(" but got integer literal "1" at [1:8]
+WITH q, r AS (select 1) select 1
+  Syntax error: Expected "(" but got "," at [1:7]
+WITH q AS (select 1), r select 1
+  Syntax error: Expected "(" but got keyword SELECT at [1:25]
+WITH recursive q x AS (select 1) select 1
+  Syntax error: Expected "(" but got identifier "x" at [1:18]
+WITH q
+  Syntax error: Expected "(" but got end of statement at [1:7]
+WITH timestamp a as (select 1 x) select * from q
+  Syntax error: Expected keyword AS but got identifier "a" at [1:16]
+WITH `timestamp` a as (select 1 x) select * from q
+  Syntax error: Expected "(" but got identifier "a" at [1:18]
+WITH version a as (select 1 x) select * from q
+  Syntax error: Expected keyword AS but got identifier "a" at [1:14]
+
+# An explicit asc is distinguished from the unspecified default
+SELECT a, b FROM t ORDER BY a DESC, b ASC
+  tree: QueryStatement [0-41] [SELECT a,...DESC, b ASC]
+    Query [0-41] [SELECT a,...DESC, b ASC]
+      Select [0-18] [SELECT a, b FROM t]
+        SelectList [7-11] [a, b]
+          SelectColumn [7-8] [a]
+            PathExpression [7-8] [a]
+              Identifier(a) [7-8] [a]
+          SelectColumn [10-11] [b]
+            PathExpression [10-11] [b]
+              Identifier(b) [10-11] [b]
+        FromClause [12-18] [FROM t]
+          TablePathExpression [17-18] [t]
+            PathExpression [17-18] [t]
+              Identifier(t) [17-18] [t]
+      OrderBy [19-41] [ORDER BY a DESC, b ASC]
+        OrderingExpression(DESC) [28-34] [a DESC]
+          PathExpression [28-29] [a]
+            Identifier(a) [28-29] [a]
+        OrderingExpression(ASC EXPLICITLY) [36-41] [b ASC]
+          PathExpression [36-37] [b]
+            Identifier(b) [36-37] [b]
+
+# Limit count boundaries
+select 1 LIMIT ALL
+  tree: QueryStatement [0-18] [select 1 LIMIT ALL]
+    Query [0-18] [select 1 LIMIT ALL]
+      Select [0-8] [select 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      LimitOffset [9-18] [LIMIT ALL]
+        Limit [9-18] [LIMIT ALL]
+          LimitAll [15-18] [ALL]
+SELECT 1 LIMIT ALL OFFSET 0
+  tree: QueryStatement [0-27] [SELECT 1 LIMIT ALL OFFSET 0]
+    Query [0-27] [SELECT 1 LIMIT ALL OFFSET 0]
+      Select [0-8] [SELECT 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      LimitOffset [9-27] [LIMIT ALL OFFSET 0]
+        Limit [9-18] [LIMIT ALL]
+          LimitAll [15-18] [ALL]
+        IntLiteral(0) [26-27] [0]
+SELECT a FROM t LIMIT 3 FOR UPDATE
+  FOR UPDATE is not supported at [1:25]
+
+# A parenthesized outer query with an alias is a node of its own
+(SELECT 1) AS q1
+  tree: QueryStatement [0-16] [(SELECT 1) AS q1]
+    Query [0-16] [(SELECT 1) AS q1]
+      AliasedQueryExpression [0-16] [(SELECT 1) AS q1]
+        Query [1-9] [SELECT 1]
+          Select [1-9] [SELECT 1]
+            SelectList [8-9] [1]
+              SelectColumn [8-9] [1]
+                IntLiteral(1) [8-9] [1]
+        Alias [11-16] [AS q1]
+          Identifier(q1) [14-16] [q1]
+(((SELECT 1) AS q1) AS q2) AS q3
+  tree: QueryStatement [0-32] [(((SELECT...q2) AS q3]
+    Query [0-32] [(((SELECT...q2) AS q3]
+      AliasedQueryExpression [0-32] [(((SELECT...q2) AS q3]
+        Query [1-25] [((SELECT 1) AS q1) AS q2]
+          AliasedQueryExpression [1-25] [((SELECT 1) AS q1) AS q2]
+            Query [2-18] [(SELECT 1) AS q1]
+              AliasedQueryExpression [2-18] [(SELECT 1) AS q1]
+                Query [3-11] [SELECT 1]
+                  Select [3-11] [SELECT 1]
+                    SelectList [10-11] [1]
+                      SelectColumn [10-11] [1]
+                        IntLiteral(1) [10-11] [1]
+                Alias [13-18] [AS q1]
+                  Identifier(q1) [16-18] [q1]
+            Alias [20-25] [AS q2]
+              Identifier(q2) [23-25] [q2]
+        Alias [27-32] [AS q3]
+          Identifier(q3) [30-32] [q3]
+(select 1) alias
+  Syntax error: Expected end of input but got identifier "alias" at [1:12]
+(SELECT * FROM t1) AS q1⏎JOIN ⏎(SELECT * FROM t2) AS q2
+  Syntax error: Expected end of input but got keyword JOIN at [2:1]
+
+# A from query is a whole query rather than a query primary
+from t
+  tree: QueryStatement [0-6] [from t]
+    Query [0-6] [from t]
+      FromQuery [0-6] [from t]
+        FromClause [0-6] [from t]
+          TablePathExpression [5-6] [t]
+            PathExpression [5-6] [t]
+              Identifier(t) [5-6] [t]
+WITH q1 AS (from t) from t2
+  tree: QueryStatement [0-27] [WITH q1 AS (from t) from t2]
+    Query [0-27] [WITH q1 AS (from t) from t2]
+      WithClause [0-19] [WITH q1 AS (from t)]
+        WithClauseEntry [5-19] [q1 AS (from t)]
+          AliasedQuery [5-19] [q1 AS (from t)]
+            Identifier(q1) [5-7] [q1]
+            Query [11-19] [(from t)]
+              FromQuery [12-18] [from t]
+                FromClause [12-18] [from t]
+                  TablePathExpression [17-18] [t]
+                    PathExpression [17-18] [t]
+                      Identifier(t) [17-18] [t]
+      FromQuery [20-27] [from t2]
+        FromClause [20-27] [from t2]
+          TablePathExpression [25-27] [t2]
+            PathExpression [25-27] [t2]
+              Identifier(t2) [25-27] [t2]
+
+# A group rows with entry parses for analysis to refuse
+WITH f() AS GROUP ROWS select 1
+  tree: QueryStatement [0-31] [WITH f() AS...ROWS select 1]
+    Query [0-31] [WITH f() AS...ROWS select 1]
+      WithClause [0-22] [WITH f() AS GROUP ROWS]
+        WithClauseEntry [5-22] [f() AS GROUP ROWS]
+          AliasedGroupRows [5-22] [f() AS GROUP ROWS]
+            Identifier(f) [5-6] [f]
+      Select [23-31] [select 1]
+        SelectList [30-31] [1]
+          SelectColumn [30-31] [1]
+            IntLiteral(1) [30-31] [1]
+WITH `timestamp`() AS GROUP ROWS select 1
+  tree: QueryStatement [0-41] [WITH `timestamp...OWS select 1]
+    Query [0-41] [WITH `timestamp...OWS select 1]
+      WithClause [0-32] [WITH `timestamp...GROUP ROWS]
+        WithClauseEntry [5-32] [`timestamp`() AS GROUP ROWS]
+          AliasedGroupRows [5-32] [`timestamp`() AS GROUP ROWS]
+            Identifier(timestamp) [5-16] [`timestamp`]
+      Select [33-41] [select 1]
+        SelectList [40-41] [1]
+          SelectColumn [40-41] [1]
+            IntLiteral(1) [40-41] [1]
+SELECT (WITH g() AS GROUP ROWS, q AS (SELECT 1 AS x) SELECT x FROM g(), q)
+  tree: QueryStatement [0-74] [SELECT (WITH...FROM g(), q)]
+    Query [0-74] [SELECT (WITH...FROM g(), q)]
+      Select [0-74] [SELECT (WITH...FROM g(), q)]
+        SelectList [7-74] [(WITH g()...FROM g(), q)]
+          SelectColumn [7-74] [(WITH g()...FROM g(), q)]
+            ExpressionSubquery [7-74] [(WITH g()...FROM g(), q)]
+              Query [8-73] [WITH g() AS...FROM g(), q]
+                WithClause [8-52] [WITH g() AS...SELECT 1 AS x)]
+                  WithClauseEntry [13-30] [g() AS GROUP ROWS]
+                    AliasedGroupRows [13-30] [g() AS GROUP ROWS]
+                      Identifier(g) [13-14] [g]
+                  WithClauseEntry [32-52] [q AS (SELECT 1 AS x)]
+                    AliasedQuery [32-52] [q AS (SELECT 1 AS x)]
+                      Identifier(q) [32-33] [q]
+                      Query [37-52] [(SELECT 1 AS x)]
+                        Select [38-51] [SELECT 1 AS x]
+                          SelectList [45-51] [1 AS x]
+                            SelectColumn [45-51] [1 AS x]
+                              IntLiteral(1) [45-46] [1]
+                              Alias [47-51] [AS x]
+                                Identifier(x) [50-51] [x]
+                Select [53-73] [SELECT x FROM g(), q]
+                  SelectList [60-61] [x]
+                    SelectColumn [60-61] [x]
+                      PathExpression [60-61] [x]
+                        Identifier(x) [60-61] [x]
+                  FromClause [62-73] [FROM g(), q]
+                    Join(COMMA) [67-73] [g(), q]
+                      TVF [67-70] [g()]
+                        PathExpression [67-68] [g]
+                          Identifier(g) [67-68] [g]
+                      Location [70-71] [,]
+                      TablePathExpression [72-73] [q]
+                        PathExpression [72-73] [q]
+                          Identifier(q) [72-73] [q]
+SELECT 1 |> WITH q AS (SELECT 1), g() AS GROUP ROWS
+  tree: QueryStatement [0-51] [SELECT 1 |...GROUP ROWS]
+    Query [0-51] [SELECT 1 |...GROUP ROWS]
+      Select [0-8] [SELECT 1]
+        SelectList [7-8] [1]
+          SelectColumn [7-8] [1]
+            IntLiteral(1) [7-8] [1]
+      PipeWith [9-51] [|> WITH q...GROUP ROWS]
+        WithClause [12-51] [WITH q AS...GROUP ROWS]
+          WithClauseEntry [17-32] [q AS (SELECT 1)]
+            AliasedQuery [17-32] [q AS (SELECT 1)]
+              Identifier(q) [17-18] [q]
+              Query [22-32] [(SELECT 1)]
+                Select [23-31] [SELECT 1]
+                  SelectList [30-31] [1]
+                    SelectColumn [30-31] [1]
+                      IntLiteral(1) [30-31] [1]
+          WithClauseEntry [34-51] [g() AS GROUP ROWS]
+            AliasedGroupRows [34-51] [g() AS GROUP ROWS]
+              Identifier(g) [34-35] [g]
+
+# Lock mode is rejected wherever the corpus records one
+select a, b from Table1 for update
+  FOR UPDATE is not supported at [1:25]
+select a, b from Table1 where a > 0 for update
+  FOR UPDATE is not supported at [1:37]
+select * from unnest ([10,20,30]) as numbers with offset for update
+  FOR UPDATE is not supported at [1:58]
+select 1 for update
+  FOR UPDATE is not supported at [1:10]
+select 1 for x
+  Syntax error: Expected end of input but got keyword FOR at [1:10]
+
+# A clause after a from query is advice rather than a leftover token
+from t⏎where true
+  Syntax error: WHERE not supported after FROM query; Consider using pipe operator `|> WHERE` at [2:1]
+from t⏎select 1
+  Syntax error: SELECT not supported after FROM query; Consider using pipe operator `|> SELECT` at [2:1]
+from t⏎group by 1
+  Syntax error: GROUP BY not supported after FROM query; Consider using pipe operator `|> AGGREGATE` at [2:1]
+from t⏎order by x
+  Syntax error: ORDER BY not supported after FROM query; Consider using pipe operator `|> ORDER BY` or parentheses around the FROM query at [2:1]
+from t⏎limit 5
+  Syntax error: LIMIT not supported after FROM query; Consider using pipe operator `|> LIMIT` or parentheses around the FROM query at [2:1]
+from t⏎union all from t2
+  Syntax error: UNION not supported after FROM query; Consider using pipe operator `|> UNION` or parentheses around the FROM query at [2:1]
+from t⏎intersect
+  Syntax error: INTERSECT not supported after FROM query; Consider using pipe operator `|> INTERSECT` or parentheses around the FROM query at [2:1]
+from t⏎except distinct abc
+  Syntax error: EXCEPT not supported after FROM query; Consider using pipe operator `|> EXCEPT` or parentheses around the FROM query at [2:1]
+from t⏎except⏎from t2
+  EXCEPT must be followed by ALL, DISTINCT, or "(" at [2:1]
+from t⏎having x
+  Syntax error: Expected end of input but got keyword HAVING at [2:1]
+from t⏎qualify y
+  Syntax error: Expected end of input but got keyword QUALIFY at [2:1]
+from t⏎offset 10
+  Syntax error: Expected end of input but got integer literal "10" at [2:8]
+select 1⏎union all⏎from t2
+  Syntax error: Unexpected FROM; FROM queries following a set operation must be parenthesized at [3:1]
+from 123
+  Syntax error: Unexpected integer literal "123" at [1:6]
+
+# A dropped depth mark leaves a following table a plain keyword
+FROM t |> WITH q AS (SELECT 1) WITH DEPTH MAX @@p.a TABLE t
+  Syntax error: Expected end of input but got keyword TABLE at [1:53]
+CREATE MODEL m OPTIONS(x=1) AS (q AS (SELECT 1) WITH DEPTH MAX @@p.a TABLE t)
+  Syntax error: Expected ")" or "," but got keyword TABLE at [1:70]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a TABLE t
+  Syntax error: Unexpected keyword TABLE at [1:79]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a.b TABLE t
+  Syntax error: Unexpected keyword TABLE at [1:81]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.a AND 3 TABLE t
+  Syntax error: Unexpected keyword TABLE at [1:89]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a TABLE
+  Syntax error: Unexpected keyword TABLE at [1:79]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a (TABLE t)
+  Syntax error: Unexpected keyword TABLE at [1:80]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a (TABLE t JOIN u ON true)
+  Syntax error: Unexpected keyword TABLE at [1:80]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.a AND @q (TABLE t)
+  Syntax error: Unexpected keyword TABLE at [1:91]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a ((TABLE pivot(1)))
+  Syntax error: Unexpected keyword TABLE at [1:81]
+
+# An aliased querys paren opens no query to the tokenizer
+WITH q AS (TABLE pivot(1)) SELECT 1
+  Syntax error: Unexpected keyword TABLE at [1:12]
+WITH q AS ((TABLE unpivot(1))) SELECT 1
+  Syntax error: Unexpected keyword TABLE at [1:13]
+WITH q AS (TABLE t JOIN u ON true) SELECT 1
+  Syntax error: Unexpected keyword TABLE at [1:12]
+WITH q AS (TABLE) SELECT 1
+  Syntax error: Unexpected keyword TABLE at [1:12]
+
+# An aliased query and its depth modifier override the lookback
+WITH t AS (SELECT 1).5 SELECT 1
+  Syntax error: Unexpected floating point literal ".5" at [1:21]
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH BETWEEN 1x AND 2 SELECT * FROM t
+  Syntax error: Expected keyword AND but got identifier "x" at [1:95]
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH MAX 3z SELECT * FROM t
+  Syntax error: Unexpected identifier "z" at [1:91]
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH BETWEEN 1 AND 2z SELECT * FROM t
+  Syntax error: Unexpected identifier "z" at [1:101]
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH MAX.5 SELECT * FROM t
+  Syntax error: Unexpected floating point literal ".5" at [1:89]
+FROM t |> RECURSIVE UNION ALL WITH DEPTH MAX 3z (SELECT 1)
+  Syntax error: Expected "(" but got "z" at [1:47]
+
+# A system variable bound stops its path at the first component
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.5 SELECT 1 FROM t
+  Syntax error: Unexpected floating point literal ".5" at [1:76]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.0x1 SELECT 1 FROM t
+  Syntax error: Unexpected integer literal "0x1" at [1:77]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.select SELECT 1 FROM t
+  Syntax error: Unexpected keyword SELECT at [1:77]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@ p.5 SELECT 1 FROM t
+  Syntax error: Unexpected floating point literal ".5" at [1:77]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.5 AND 3 SELECT 1 FROM t
+  Syntax error: Expected keyword AND but got floating point literal ".5" at [1:80]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN 1 AND @@p.5 SELECT 1 FROM t
+  Syntax error: Unexpected floating point literal ".5" at [1:86]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH AS a MAX @@p.5 SELECT 1 FROM t
+  Syntax error: Unexpected floating point literal ".5" at [1:81]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.a AND 3x SELECT 1 FROM t
+  Syntax error: Unexpected "x" at [1:88]
+WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @p.5 SELECT 1 FROM t
+  Syntax error: Unexpected floating point literal ".5" at [1:75]
+
+# Parenthesized modifiers wrap the inner query
+((SELECT x FROM t ORDER BY x DESC LIMIT 2) ORDER BY x) LIMIT 1 OFFSET 1
+  tree: QueryStatement [0-71] [((SELECT x...1 OFFSET 1]
+    Query [0-71] [((SELECT x...1 OFFSET 1]
+      Query [1-53] [(SELECT x...ORDER BY x]
+        Query [2-41] [SELECT x FROM...DESC LIMIT 2]
+          Select [2-17] [SELECT x FROM t]
+            SelectList [9-10] [x]
+              SelectColumn [9-10] [x]
+                PathExpression [9-10] [x]
+                  Identifier(x) [9-10] [x]
+            FromClause [11-17] [FROM t]
+              TablePathExpression [16-17] [t]
+                PathExpression [16-17] [t]
+                  Identifier(t) [16-17] [t]
+          OrderBy [18-33] [ORDER BY x DESC]
+            OrderingExpression(DESC) [27-33] [x DESC]
+              PathExpression [27-28] [x]
+                Identifier(x) [27-28] [x]
+          LimitOffset [34-41] [LIMIT 2]
+            Limit [34-41] [LIMIT 2]
+              IntLiteral(2) [40-41] [2]
+        OrderBy [43-53] [ORDER BY x]
+          OrderingExpression(ASC) [52-53] [x]
+            PathExpression [52-53] [x]
+              Identifier(x) [52-53] [x]
+      LimitOffset [55-71] [LIMIT 1 OFFSET 1]
+        Limit [55-62] [LIMIT 1]
+          IntLiteral(1) [61-62] [1]
+        IntLiteral(1) [70-71] [1]
+
+# An alias and modifiers precede pipe continuation
+(SELECT x FROM t) AS q ORDER BY q.x LIMIT 2 |> SELECT q.x
+  tree: QueryStatement [0-57] [(SELECT x...SELECT q.x]
+    Query [0-57] [(SELECT x...SELECT q.x]
+      AliasedQueryExpression [0-22] [(SELECT x FROM t) AS q]
+        Query [1-16] [SELECT x FROM t]
+          Select [1-16] [SELECT x FROM t]
+            SelectList [8-9] [x]
+              SelectColumn [8-9] [x]
+                PathExpression [8-9] [x]
+                  Identifier(x) [8-9] [x]
+            FromClause [10-16] [FROM t]
+              TablePathExpression [15-16] [t]
+                PathExpression [15-16] [t]
+                  Identifier(t) [15-16] [t]
+        Alias [18-22] [AS q]
+          Identifier(q) [21-22] [q]
+      OrderBy [23-35] [ORDER BY q.x]
+        OrderingExpression(ASC) [32-35] [q.x]
+          PathExpression [32-35] [q.x]
+            Identifier(q) [32-33] [q]
+            Identifier(x) [34-35] [x]
+      LimitOffset [36-43] [LIMIT 2]
+        Limit [36-43] [LIMIT 2]
+          IntLiteral(2) [42-43] [2]
+      PipeSelect [44-57] [|> SELECT q.x]
+        Select [47-57] [SELECT q.x]
+          SelectList [54-57] [q.x]
+            SelectColumn [54-57] [q.x]
+              PathExpression [54-57] [q.x]
+                Identifier(q) [54-55] [q]
+                Identifier(x) [56-57] [x]

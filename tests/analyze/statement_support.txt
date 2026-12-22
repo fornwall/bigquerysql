@@ -144,3 +144,53 @@ CREATE LIVE TABLE lt
   Statement not supported: CreateLiveTableStatement at [1:1]
 CREATE PROPERTY GRAPH TYPE g NODE TYPES ()
   Statement not supported: CreatePropertyGraphTypeStatement at [1:1]
+
+# Abort session abort current
+CALL BQ.ABORT_SESSION()
+  tree: CallStmt
+    procedure: BQ.ABORT_SESSION
+
+# Abort session abort named
+CALL bq.abort_session(session_id => 'id')
+  tree: CallStmt
+    procedure: BQ.ABORT_SESSION
+    argument: Literal(String("id")) [STRING]
+
+# Abort session quoted path
+CALL `BQ.ABORT_SESSION`()
+  tree: CallStmt
+    procedure: BQ.ABORT_SESSION
+
+# Abort session arity
+CALL BQ.ABORT_SESSION('a', 'b')
+  Procedure BQ.ABORT_SESSION expects 0 or 1 argument(s), 2 provided at [1:6]
+
+# Abort session argument type
+CALL BQ.ABORT_SESSION(1)
+  Cannot coerce expression 1 to type STRING at [1:23]
+
+# Abort session argument name
+CALL BQ.ABORT_SESSION(foo => NULL)
+  Unrecognized procedure argument: foo at [1:23]
+
+# Create property graph type parses where type cannot name the graph
+CREATE PROPERTY GRAPH TYPE g NODE TYPES (p)
+  Statement not supported: CreatePropertyGraphTypeStatement at [1:1]
+
+# Property graph type is an object kind of its own
+DROP PROPERTY GRAPH TYPE IF EXISTS a.g
+  Unsupported target type PROPERTY GRAPH TYPE in DROP statement at [1:1]
+ALTER PROPERTY GRAPH TYPE a.g SET OPTIONS ()
+  ALTER PROPERTY GRAPH TYPE is not supported at [1:7]
+UNDROP PROPERTY GRAPH TYPE a.g
+  UNDROP PROPERTY GRAPH TYPE is not supported at [1:8]
+
+# Create live table takes an optional query
+CREATE LIVE TABLE t
+  Statement not supported: CreateLiveTableStatement at [1:1]
+CREATE LIVE TABLE t OPTIONS(x=1)
+  Statement not supported: CreateLiveTableStatement at [1:1]
+
+# Create live table is rejected at analyzer rather than unsupported
+CREATE LIVE TABLE t AS SELECT 1
+  Statement not supported: CreateLiveTableStatement at [1:1]

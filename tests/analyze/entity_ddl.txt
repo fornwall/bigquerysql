@@ -27,3 +27,203 @@ ALTER PROJECT `smallquery-nonexistent-xyz` SET OPTIONS (`region-us.default_time_
 # The analyzer holds no project identity to compare the name against.
 ALTER PROJECT `smallquery-nonexistent-xyz` SET OPTIONS (`region-us.default_time_zone` = 'America/Chicago')
   tree: AlterEntityStmt smallquery-nonexistent-xyz
+
+# Data policy statements follow bigquerys data policy grammar
+CREATE DATA_POLICY dp OPTIONS(x=1) WITH CONDITION (TRUE)
+  WITH CONDITION is not supported. at [1:36]
+
+# A created entity keeps its type its mode and its options
+CREATE RESERVATION `p.region-us.r` OPTIONS(slot_capacity=100)
+  tree: CreateEntityStmt
+    name_path: p.region-us.r
+    entity_type: RESERVATION
+    option_list:
+      slot_capacity := Literal(Int64(100)) [INT64]
+CREATE RESERVATION IF NOT EXISTS `region-us.r` OPTIONS(slot_capacity=100)
+  tree: CreateEntityStmt
+    name_path: region-us.r
+    create_mode: CREATE_IF_NOT_EXISTS
+    entity_type: RESERVATION
+    option_list:
+      slot_capacity := Literal(Int64(100)) [INT64]
+CREATE OR REPLACE DATA_POLICY `p.region-us.dp`
+  tree: CreateEntityStmt
+    name_path: p.region-us.dp
+    create_mode: CREATE_OR_REPLACE
+    entity_type: DATA_POLICY
+
+# An entity body is normalised json or the string as written
+CREATE RESERVATION `p.region-us.r` AS JSON '{"key":   "value"}'
+  tree: CreateEntityStmt
+    name_path: p.region-us.r
+    entity_type: RESERVATION
+    entity_body_json: {"key":"value"}
+CREATE RESERVATION `p.region-us.r` AS 'text body'
+  tree: CreateEntityStmt
+    name_path: p.region-us.r
+    entity_type: RESERVATION
+    entity_body_text: "text body"
+
+# An altered entity carries its type beside its actions
+ALTER RESERVATION `p.region-us.r` SET OPTIONS(slot_capacity=100)
+  tree: AlterEntityStmt p.region-us.r
+    entity_type: RESERVATION
+    SetOptionsAction
+      option_list:
+        slot_capacity := Literal(Int64(100)) [INT64]
+ALTER DATA_POLICY IF EXISTS `p.region-us.dp` SET OPTIONS()
+  tree: AlterEntityStmt p.region-us.dp IF EXISTS
+    entity_type: DATA_POLICY
+    SetOptionsAction
+
+# The project and the organization name nothing at all
+ALTER PROJECT SET OPTIONS(`region-us.default_time_zone`='America/Chicago')
+  tree: AlterEntityStmt
+    entity_type: PROJECT
+    SetOptionsAction
+      option_list:
+        region-us.default_time_zone := Literal(String("America/Chicago")) [STRING]
+ALTER ORGANIZATION SET OPTIONS(`region-us.default_time_zone`='America/Chicago')
+  tree: AlterEntityStmt
+    entity_type: ORGANIZATION
+    SetOptionsAction
+      option_list:
+        region-us.default_time_zone := Literal(String("America/Chicago")) [STRING]
+
+# A dropped entity resolves to the drop statement of its type
+DROP RESERVATION IF EXISTS `p.region-us.r`
+  tree: DropStmt RESERVATION p.region-us.r IF EXISTS
+DROP ASSIGNMENT `p.region-us.r.a`
+  tree: DropStmt ASSIGNMENT p.region-us.r.a
+
+# A verb the entity lacks is refused at the statement
+CREATE BI_CAPACITY `p.region-us.default` OPTIONS(size_gb=250)
+  CREATE BI_CAPACITY is not supported at [1:1]
+DROP BI_CAPACITY `p.region-us.default`
+  DROP BI_CAPACITY is not supported at [1:1]
+CREATE PROJECT `p`
+  CREATE PROJECT is not supported at [1:1]
+DROP ORGANIZATION `p.region-us.o`
+  DROP ORGANIZATION is not supported at [1:1]
+
+# Both create modifiers together are refused at the statement
+CREATE OR REPLACE DATA_POLICY IF NOT EXISTS `p.region-us.dp`
+  CREATE DATA_POLICY cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
+
+# A temporary entity is refused at the statement by its type as written
+CREATE TEMP RESERVATION `p.region-us.r` OPTIONS(slot_capacity=100)
+  CREATE TEMP RESERVATION is not supported at [1:1]
+create temporary reservation_group `p.region-us.g`
+  CREATE TEMP reservation_group is not supported at [1:1]
+
+# A public or private entity is refused at the statement by its type as written
+CREATE PUBLIC RESERVATION `p.region-us.r`
+  CREATE RESERVATION with PUBLIC or PRIVATE modifiers is not supported at [1:1]
+create private capacity `p.region-us.c`
+  CREATE capacity with PUBLIC or PRIVATE modifiers is not supported at [1:1]
+
+# An alter action that is not set options is refused at the action
+ALTER RESERVATION `p.region-us.r` SET AS JSON '{}'
+  ALTER RESERVATION only supports SET OPTIONS operation at [1:35]
+ALTER CAPACITY `p.region-us.c` RENAME TO x
+  ALTER CAPACITY only supports SET OPTIONS operation at [1:32]
+ALTER BI_CAPACITY `p.region-us.default` RENAME TO x
+  ALTER BI_CAPACITY does not support RENAME TO at [1:41]
+ALTER EXPLORE `p.region-us.e` SET OPTIONS(a=1)
+  ALTER EXPLORE only supports SET AS operation at [1:31]
+
+# Alter explore is refused at the statement once its action is read
+ALTER EXPLORE `p.region-us.e` SET AS JSON '{}'
+  ALTER EXPLORE is not supported at [1:1]
+ALTER EXPLORE `p.region-us.e` SET AS 'explore body'
+  ALTER EXPLORE is not supported at [1:1]
+
+# The project and the organization take one set options action
+ALTER PROJECT `p` RENAME TO x
+  ALTER PROJECT statements accept and require exactly one action which must be SET OPTIONS. A single SET OPTIONS action may contain multiple comma-delimited option assignments. at [1:1]
+ALTER ORGANIZATION SET OPTIONS(a=1), SET OPTIONS(b=2)
+  ALTER ORGANIZATION statements accept and require exactly one action which must be SET OPTIONS. A single SET OPTIONS action may contain multiple comma-delimited option assignments. at [1:1]
+
+# Every other entity demands a path expression
+ALTER RESERVATION SET OPTIONS(slot_capacity=100)
+  ALTER RESERVATION statements require a path expression. at [1:19]
+
+# A modifier the entity lacks is refused without a position
+CREATE OR REPLACE RESERVATION `p.region-us.r`
+  CREATE OR REPLACE RESERVATION is not supported
+CREATE CAPACITY IF NOT EXISTS `p.region-us.c` OPTIONS(slot_count=100)
+  CREATE CAPACITY IF NOT EXISTS is not supported
+ALTER RESERVATION IF EXISTS `p.region-us.r` SET OPTIONS(slot_capacity=100)
+  ALTER RESERVATION IF EXISTS is not supported
+ALTER BI_CAPACITY IF EXISTS `p.region-us.default` SET OPTIONS(size_gb=250)
+  ALTER BI_CAPACITY does not support IF EXISTS
+CREATE OR REPLACE RESERVATION admin_res_bare OPTIONS(slot_capacity=100)
+  CREATE OR REPLACE RESERVATION is not supported
+CREATE CAPACITY IF NOT EXISTS admin_cap_bare OPTIONS(slot_count=100)
+  CREATE CAPACITY IF NOT EXISTS is not supported
+
+# A verb the entity lacks may also be refused without a position
+ALTER ASSIGNMENT `p.region-us.r.a` SET OPTIONS(assignee='projects/p')
+  ALTER ASSIGNMENT is not supported
+ALTER ASSIGNMENT IF EXISTS admin_assign_bare SET OPTIONS(a='b')
+  ALTER ASSIGNMENT is not supported
+
+# A positioned error is reported before every unpositioned one
+ALTER RESERVATION IF EXISTS `p.region-us.r` RENAME TO x
+  ALTER RESERVATION only supports SET OPTIONS operation at [1:45]
+CREATE BI_CAPACITY admin_bi_bare OPTIONS(size_gb=250)
+  CREATE BI_CAPACITY is not supported at [1:1]
+
+# An unsupported entity type is reported before other unpositioned errors
+CREATE OR REPLACE EXPLORE `p.region-us.e`
+  EXPLORE DDL is not supported
+DROP EXPLORE `p.region-us.e`
+  EXPLORE DDL is not supported
+
+# A name with no location wants the shape the entity spells
+CREATE RESERVATION admin_res_bare OPTIONS(slot_capacity=100)
+  Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>
+CREATE CAPACITY admin_cap_bare OPTIONS(slot_count=100)
+  CapacityCommitment name must be in the format: [<project_id>.]region-<location>.<capacity_commitment_id>
+CREATE ASSIGNMENT admin_assign_bare OPTIONS(assignee='projects/p')
+  Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>
+CREATE RESERVATION_GROUP admin_rg_bare
+  Reservation Group name must be in the format: [<project_id>.]region-<location>.<reservation_group_id>
+CREATE DATA_POLICY admin_dp_bare
+  Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
+ALTER BI_CAPACITY admin_bi_bare SET OPTIONS(size_gb=250)
+  BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default
+DROP RESERVATION admin_res_bare
+  Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>
+
+# A non constant option value is reported before the name shape
+CREATE RESERVATION admin_res_bare OPTIONS(slot_capacity=(SELECT 100))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'slot_capacity' in Create Reservation OPTIONS
+
+# A location that is not a region is refused in its own sentence
+CREATE RESERVATION `p.us.r` OPTIONS(slot_capacity=100)
+  Location must be in the format: region-<region_name>.
+CREATE ASSIGNMENT `p.region-us.r.a.more` OPTIONS(assignee='projects/p')
+  Location must be in the format: region-<region_name>.
+
+# A location slot and the singleton id are read case sensitively
+CREATE RESERVATION `p.REGION-US.r` OPTIONS(slot_capacity=100)
+  Location must be in the format: region-<region_name>.
+CREATE RESERVATION `p.Region-Us.r` OPTIONS(slot_capacity=100)
+  Location must be in the format: region-<region_name>.
+ALTER BI_CAPACITY `p.region-us.DEFAULT` SET OPTIONS(size_gb=250)
+  BI_CAPACITY path must be in the format: <project_id>.<location_id>.default
+
+# Bi capacity names a singleton whose id must be default
+ALTER BI_CAPACITY `p.region-us.notdefault` SET OPTIONS(size_gb=250)
+  BI_CAPACITY path must be in the format: <project_id>.<location_id>.default
+
+# An organization is the one entity a path may not name
+ALTER ORGANIZATION `p.region-us.o` SET OPTIONS(a=1)
+  It is illegal to specify an organization in the path expression of an ALTER ORGANIZATION statement. ALTER ORGANIZATION statements can only be executed against the organization the current project resides in. This is accomplished by omitting the path expression from the ALTER ORGANIZATION statement.
+
+# Alter data policy takes set options or set condition
+ALTER DATA_POLICY x SET CONDITION (TRUE)
+  ALTER DATA_POLICY does not support SET CONDITION at [1:21]
+ALTER DATA_POLICY x SET OPTIONS (), SET OPTIONS ()
+  ALTER DATA_POLICY statements accept and require exactly one action which must be SET OPTIONS.

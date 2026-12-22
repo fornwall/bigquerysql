@@ -274,3 +274,61 @@ SELECT * FROM (SELECT SAFE.SUM(id) AS n FROM sq_scratch.gt_person) TABLESAMPLE S
   SAFE is unsupported with aggregate function sum
 SELECT * FROM (SELECT * FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)) TABLESAMPLE SYSTEM (1 ROWS)
   Units for SYSTEM sampling must be PERCENT.
+
+# A table subquery refuses an unported tablesample after resolving its input
+SELECT 1 FROM (SELECT 1 AS a) TABLESAMPLE SYSTEM (1 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+
+# Tablesample resolves the sample scan fields bigquery reaches
+SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT)
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      SampleScan(system, Percent) [t.x#1]
+        size: Literal(Int64(5)) [INT64]
+        TableScan(t) [t.x#1] column_index_list=[0]
+
+# A view body carries the sample scan fields a query is refused for
+CREATE VIEW v AS SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
+  tree: CreateViewStmt
+    name_path: v
+    output_columns:
+      x := t.x#1 [INT64]
+    ColumnDefinition x [INT64] := v.x#3
+    sql: SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
+    query:
+      ProjectScan [t.x#1]
+        SampleScan(system, Percent) [t.x#1]
+          size: Literal(Int64(5)) [INT64]
+          repeatable: Literal(Int64(7)) [INT64]
+          TableScan(t) [t.x#1] column_index_list=[0]
+SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
+  REPEATABLE clause is unsupported.
+CREATE VIEW v AS SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
+  tree: CreateViewStmt
+    name_path: v
+    output_columns:
+      x := t.x#1 [INT64]
+      w := $sample_weight.w#3 [FLOAT64]
+    ColumnDefinition x [INT64] := v.x#4
+    ColumnDefinition w [FLOAT64] := v.w#5
+    sql: SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
+    query:
+      ProjectScan [t.x#1, $sample_weight.w#3]
+        SampleScan(system, Percent) [t.x#1, $sample_weight.w#3]
+          size: Literal(Int64(5)) [INT64]
+          weight: $sample_weight.w#3
+          TableScan(t) [t.x#1] column_index_list=[0]
+SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
+  WITH WEIGHT is unsupported with TABLESAMPLE.
+
+# Tablesample postfix boundaries match upstream
+SELECT * FROM UNNEST([1]) TABLESAMPLE SYSTEM (1 PERCENT)
+  TABLESAMPLE is not allowed with array scans at [1:27]
+SELECT x FROM t TABLESAMPLE SYSTEM (1 PERCENT) TABLESAMPLE SYSTEM (2 PERCENT)
+  Unsupported combination of table operators. The only allowed combination is PIVOT/UNPIVOT followed by TABLESAMPLE.  at [1:48]
+
+# Bigquery tablesample restrictions are measured and ordered
+CREATE TABLE sampled PARTITION BY x AS SELECT x FROM t TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.

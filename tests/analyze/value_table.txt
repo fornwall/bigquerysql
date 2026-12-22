@@ -61,3 +61,7 @@ CREATE TABLE tt AS SELECT AS STRUCT SAFE.SUM(x) AS a FROM t
   CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
 CREATE TABLE tt OPTIONS(description='a', description='b') AS SELECT AS STRUCT 1 AS a
   CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+
+# A value table field repeating in non ascii case is refused
+SELECT AS STRUCT 1 AS `ı`, 2 AS I
+  unsupported: a query result whose published names `ı` and `I` repeat each other in another case, which BigQuery answers with an internal error

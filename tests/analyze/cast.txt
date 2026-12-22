@@ -343,3 +343,84 @@ SELECT CAST('a' AS BYTES FORMAT 'hex' AT TIME ZONE 'UTC')
   AT TIME ZONE is not allowed for cast from STRING to BYTES at [1:52]
 SELECT CAST('a' AS TIMESTAMP FORMAT 'abc' AT TIME ZONE 1)
   AT TIME ZONE expression should return type STRING, but returns INT64 at [1:56]
+
+# A cast over a written struct constructor casts the fields and over anything else does not
+SELECT CAST((1, x) AS STRUCT<c STRING, d STRING>) AS s FROM t
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#3 [STRUCT<c STRING, d STRING>]
+    ProjectScan [$query.s#3]
+      s#3 := MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT CAST((TIMESTAMP '1678-01-01', 'b') AS STRUCT<STRING, BYTES>) AS s
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#1 [STRUCT<STRING, BYTES>]
+    ProjectScan [$query.s#1]
+      s#1 := Literal(Struct([String("1678-01-01 00:00:00+00"), Bytes([98])]), has_explicit_type) [STRUCT<STRING, BYTES>]
+      SingleRowScan
+SELECT CAST((TIMESTAMP '1678-01-01', 'abc') AS STRUCT<STRING, DATE>) AS s
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#1 [STRUCT<STRING, DATE>]
+    ProjectScan [$query.s#1]
+      s#1 := Cast(MakeStruct(Literal(String("1678-01-01 00:00:00+00"), has_explicit_type) [STRING], Literal(String("abc")) [STRING]) [STRUCT<STRING, STRING>]) [STRUCT<STRING, DATE>]
+      SingleRowScan
+
+# An explicitly cast literal is not a literal for signature matching
+SELECT DATE(CAST('2020-01-01' AS STRING))
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#1 [DATE]
+    ProjectScan [$query.$col1#1]
+      $col1#1 := date(Literal(String("2020-01-01"), has_explicit_type) [STRING]) [DATE]
+      SingleRowScan
+
+# A format clause resolves onto the cast and stops the literal from folding
+SELECT CAST(x AS STRING FORMAT '9') AS s FROM t
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#3 [STRING]
+    ProjectScan [$query.s#3]
+      s#3 := Cast(ColumnRef(t.x#1) [INT64], format=Literal(String("9")) [STRING]) [STRING]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT SAFE_CAST(label AS BYTES FORMAT 'hex') AS b FROM t
+  tree: QueryStmt
+    output_columns:
+      b := $query.b#3 [BYTES]
+    ProjectScan [$query.b#3]
+      b#3 := SafeCast(ColumnRef(t.label#2) [STRING], format=Literal(String("hex")) [STRING]) [BYTES]
+      TableScan(t) [t.label#2] column_index_list=[1]
+
+# A format clause is dropped where the cast itself disappears
+SELECT CAST(NULL AS STRING FORMAT '9') AS s
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#1 [STRING]
+    ProjectScan [$query.s#1]
+      s#1 := Literal(Null, has_explicit_type) [STRING]
+      SingleRowScan
+
+# An int64 alias resolves to int64 itself
+SELECT CAST(x AS INTEGER) AS a, CAST(NULL AS STRUCT<b BYTEINT>) AS c FROM t
+  tree: QueryStmt
+    output_columns:
+      a := t.x#1 [INT64]
+      c := $query.c#3 [STRUCT<b INT64>]
+    ProjectScan [t.x#1, $query.c#3]
+      c#3 := Literal(Null, has_explicit_type) [STRUCT<b INT64>]
+      TableScan(t) [t.x#1] column_index_list=[0]
+CREATE TABLE ds.aliased (a BIGINT, b ARRAY<SMALLINT>)
+  tree: CreateTableStmt
+    name_path: ds.aliased
+    ColumnDefinition a [INT64] := ds.aliased.a#1
+    ColumnDefinition b [ARRAY<INT64>] := ds.aliased.b#2
+
+# Cast null is a typed null
+SELECT CAST(NULL AS STRING) AS s
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#1 [STRING]
+    ProjectScan [$query.s#1]
+      s#1 := Literal(Null, has_explicit_type) [STRING]
+      SingleRowScan

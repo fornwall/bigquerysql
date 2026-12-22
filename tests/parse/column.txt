@@ -52,3 +52,355 @@ CREATE TABLE t (, a BOOL)
   Syntax error: Unexpected "," at [1:17]
 CREATE TABLE t (,,)
   Syntax error: Unexpected "," at [1:17]
+
+# A not null column attribute extends the column schema span
+CREATE TABLE t (a INT64 NOT NULL, b STRING)
+  tree: CreateTableStatement [0-43] [CREATE TABLE...b STRING)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-43] [(a INT64 NOT NULL, b STRING)]
+      ColumnDefinition [16-32] [a INT64 NOT NULL]
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-32] [INT64 NOT NULL]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+          ColumnAttributeList [24-32] [NOT NULL]
+            NotNullColumnAttribute [24-32] [NOT NULL]
+      ColumnDefinition [34-42] [b STRING]
+        Identifier(b) [34-35] [b]
+        SimpleColumnSchema [36-42] [STRING]
+          PathExpression [36-42] [STRING]
+            Identifier(STRING) [36-42] [STRING]
+
+# Interval is a plain named column type
+CREATE TABLE t (a INTERVAL)
+  tree: CreateTableStatement [0-27] [CREATE TABLE t (a INTERVAL)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-27] [(a INTERVAL)]
+      ColumnDefinition [16-26] [a INTERVAL]
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-26] [INTERVAL]
+          PathExpression [18-26] [INTERVAL]
+            Identifier(`INTERVAL`) [18-26] [INTERVAL]
+
+# Type parameters and collation are children of the column schema
+CREATE TABLE t (a STRING(10) COLLATE 'und:ci')
+  tree: CreateTableStatement [0-46] [CREATE TABLE...'und:ci')]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-46] [(a STRING(...'und:ci')]
+      ColumnDefinition [16-45] [a STRING(10) COLLATE 'und:ci']
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-45] [STRING(10) COLLATE 'und:ci']
+          PathExpression [18-24] [STRING]
+            Identifier(STRING) [18-24] [STRING]
+          TypeParameterList [24-27] [(10]
+            IntLiteral(10) [25-27] [10]
+          Collate [29-45] [COLLATE 'und:ci']
+            StringLiteral [37-45] ['und:ci']
+              StringLiteralComponent('und:ci') [37-45] ['und:ci']
+
+# A templated column schema nests column schemas not types
+CREATE TABLE t (a ARRAY<INT64 NOT NULL>, b STRUCT<x INT64, STRING>, c MAP<INT64, DATE>)
+  tree: CreateTableStatement [0-87] [CREATE TABLE...INT64, DATE>)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-87] [(a ARRAY<INT64...INT64, DATE>)]
+      ColumnDefinition [16-39] [a ARRAY<INT64 NOT NULL>]
+        Identifier(a) [16-17] [a]
+        ArrayColumnSchema [18-39] [ARRAY<INT64 NOT NULL>]
+          SimpleColumnSchema [24-38] [INT64 NOT NULL]
+            PathExpression [24-29] [INT64]
+              Identifier(INT64) [24-29] [INT64]
+            ColumnAttributeList [30-38] [NOT NULL]
+              NotNullColumnAttribute [30-38] [NOT NULL]
+      ColumnDefinition [41-66] [b STRUCT<x INT64, STRING>]
+        Identifier(b) [41-42] [b]
+        StructColumnSchema [43-66] [STRUCT<x INT64, STRING>]
+          StructColumnField [50-57] [x INT64]
+            Identifier(x) [50-51] [x]
+            SimpleColumnSchema [52-57] [INT64]
+              PathExpression [52-57] [INT64]
+                Identifier(INT64) [52-57] [INT64]
+          StructColumnField [59-65] [STRING]
+            SimpleColumnSchema [59-65] [STRING]
+              PathExpression [59-65] [STRING]
+                Identifier(STRING) [59-65] [STRING]
+      ColumnDefinition [68-86] [c MAP<INT64, DATE>]
+        Identifier(c) [68-69] [c]
+        MapColumnSchema [70-86] [MAP<INT64, DATE>]
+          SimpleColumnSchema [74-79] [INT64]
+            PathExpression [74-79] [INT64]
+              Identifier(INT64) [74-79] [INT64]
+          SimpleColumnSchema [81-85] [DATE]
+            PathExpression [81-85] [DATE]
+              Identifier(DATE) [81-85] [DATE]
+
+# Column attributes absorb a following enforcement clause
+CREATE TABLE t (a INT64 NOT NULL PRIMARY KEY NOT ENFORCED)
+  tree: CreateTableStatement [0-58] [CREATE TABLE...ENFORCED)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-58] [(a INT64 NOT...ENFORCED)]
+      ColumnDefinition [16-57] [a INT64 NOT...NOT ENFORCED]
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-57] [INT64 NOT...NOT ENFORCED]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+          ColumnAttributeList [24-57] [NOT NULL PRIMARY...OT ENFORCED]
+            NotNullColumnAttribute [24-32] [NOT NULL]
+            PrimaryKeyColumnAttribute(NOT ENFORCED) [33-57] [PRIMARY KEY NOT ENFORCED]
+
+# A column with no written type gets an inferred type schema
+CREATE TABLE t (a, b NOT NULL, c HIDDEN)
+  tree: CreateTableStatement [0-40] [CREATE TABLE...c HIDDEN)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-40] [(a, b NOT NULL, c HIDDEN)]
+      ColumnDefinition [16-17] [a]
+        Identifier(a) [16-17] [a]
+        InferredTypeColumnSchema [17-17] []
+      ColumnDefinition [19-29] [b NOT NULL]
+        Identifier(b) [19-20] [b]
+        InferredTypeColumnSchema [20-29] [NOT NULL]
+          ColumnAttributeList [21-29] [NOT NULL]
+            NotNullColumnAttribute [21-29] [NOT NULL]
+      ColumnDefinition [31-39] [c HIDDEN]
+        Identifier(c) [31-32] [c]
+        InferredTypeColumnSchema [32-39] [HIDDEN]
+          ColumnAttributeList [33-39] [HIDDEN]
+            HiddenColumnAttribute [33-39] [HIDDEN]
+
+# Default and generated column clauses
+CREATE TABLE t (a INT64 DEFAULT 5, b INT64 AS (a + 1) STORED VOLATILE)
+  tree: CreateTableStatement [0-70] [CREATE TABLE...VOLATILE)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-70] [(a INT64 DEFAULT...VOLATILE)]
+      ColumnDefinition [16-33] [a INT64 DEFAULT 5]
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-33] [INT64 DEFAULT 5]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+          IntLiteral(5) [32-33] [5]
+      ColumnDefinition [35-69] [b INT64 AS...STORED VOLATILE]
+        Identifier(b) [35-36] [b]
+        SimpleColumnSchema [37-69] [INT64 AS (...STORED VOLATILE]
+          PathExpression [37-42] [INT64]
+            Identifier(INT64) [37-42] [INT64]
+          GeneratedColumnInfo(generated_mode=ALWAYS, stored_mode=STORED_VOLATILE) [43-69] [AS (a + 1) STORED VOLATILE]
+            BinaryExpression(+) [47-52] [a + 1]
+              PathExpression [47-48] [a]
+                Identifier(a) [47-48] [a]
+              IntLiteral(1) [51-52] [1]
+
+# A generated identity column dumps its bounds
+CREATE TABLE t (a INT64 GENERATED BY DEFAULT AS IDENTITY(START WITH 2 INCREMENT BY -3 MAXVALUE 10 MINVALUE 0 NO CYCLE))
+  tree: CreateTableStatement [0-119] [CREATE TABLE...NO CYCLE))]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-119] [(a INT64 GENERATE...NO CYCLE))]
+      ColumnDefinition [16-118] [a INT64 GENERATED...NO CYCLE)]
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-118] [INT64 GENERATED...NO CYCLE)]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+          GeneratedColumnInfo(generated_mode=BY_DEFAULT) [24-118] [GENERATED...NO CYCLE)]
+            IdentityColumnInfo [48-118] [IDENTITY(START...NO CYCLE)]
+              IdentityColumnStartWith [57-69] [START WITH 2]
+                IntLiteral(2) [68-69] [2]
+              IdentityColumnIncrementBy [70-85] [INCREMENT BY -3]
+                UnaryExpression(-) [83-85] [-3]
+                  IntLiteral(3) [84-85] [3]
+              IdentityColumnMaxValue [86-97] [MAXVALUE 10]
+                IntLiteral(10) [95-97] [10]
+              IdentityColumnMinValue [98-108] [MINVALUE 0]
+                IntLiteral(0) [107-108] [0]
+
+# A referential column attribute
+CREATE TABLE t (a CONSTRAINT h REFERENCES u(x))
+  tree: CreateTableStatement [0-47] [CREATE TABLE...EFERENCES u(x))]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-47] [(a CONSTRAINT...FERENCES u(x))]
+      ColumnDefinition [16-46] [a CONSTRAINT h REFERENCES u(x)]
+        Identifier(a) [16-17] [a]
+        InferredTypeColumnSchema [17-46] [CONSTRAINT h REFERENCES u(x)]
+          ColumnAttributeList [18-46] [CONSTRAINT h REFERENCES u(x)]
+            ForeignKeyColumnAttribute [18-46] [CONSTRAINT h REFERENCES u(x)]
+              Identifier(h) [29-30] [h]
+              ForeignKeyReference(MATCH SIMPLE ENFORCED) [31-46] [REFERENCES u(x)]
+                PathExpression [42-43] [u]
+                  Identifier(u) [42-43] [u]
+                ColumnList [43-46] [(x)]
+                  Identifier(x) [44-45] [x]
+                ForeignKeyActions(ON UPDATE NO ACTION ON DELETE NO ACTION) [46-46] []
+
+# A generated column may stand in for the whole schema
+CREATE TABLE t (a GENERATED AS (b + 1))
+  tree: CreateTableStatement [0-39] [CREATE TABLE...AS (b + 1))]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-39] [(a GENERATED AS (b + 1))]
+      ColumnDefinition [16-38] [a GENERATED AS (b + 1)]
+        Identifier(a) [16-17] [a]
+        InferredTypeColumnSchema [18-38] [GENERATED AS (b + 1)]
+          GeneratedColumnInfo(generated_mode=ALWAYS) [18-38] [GENERATED AS (b + 1)]
+            BinaryExpression(+) [32-37] [b + 1]
+              PathExpression [32-33] [b]
+                Identifier(b) [32-33] [b]
+              IntLiteral(1) [36-37] [1]
+
+# A range column schema nests a column schema and reaches every nesting slot
+CREATE TABLE t (r RANGE<DATE> NOT NULL, a ARRAY<RANGE<DATE>>, s STRUCT<x RANGE<DATE>>)
+  tree: CreateTableStatement [0-86] [CREATE TABLE...RANGE<DATE>>)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-86] [(r RANGE<DATE...RANGE<DATE>>)]
+      ColumnDefinition [16-38] [r RANGE<DATE> NOT NULL]
+        Identifier(r) [16-17] [r]
+        RangeColumnSchema [18-38] [RANGE<DATE> NOT NULL]
+          SimpleColumnSchema [24-28] [DATE]
+            PathExpression [24-28] [DATE]
+              Identifier(DATE) [24-28] [DATE]
+          ColumnAttributeList [30-38] [NOT NULL]
+            NotNullColumnAttribute [30-38] [NOT NULL]
+      ColumnDefinition [40-60] [a ARRAY<RANGE<DATE>>]
+        Identifier(a) [40-41] [a]
+        ArrayColumnSchema [42-60] [ARRAY<RANGE<DATE>>]
+          RangeColumnSchema [48-59] [RANGE<DATE>]
+            SimpleColumnSchema [54-58] [DATE]
+              PathExpression [54-58] [DATE]
+                Identifier(DATE) [54-58] [DATE]
+      ColumnDefinition [62-85] [s STRUCT<x RANGE<DATE>>]
+        Identifier(s) [62-63] [s]
+        StructColumnSchema [64-85] [STRUCT<x RANGE<DATE>>]
+          StructColumnField [71-84] [x RANGE<DATE>]
+            Identifier(x) [71-72] [x]
+            RangeColumnSchema [73-84] [RANGE<DATE>]
+              SimpleColumnSchema [79-83] [DATE]
+                PathExpression [79-83] [DATE]
+                  Identifier(DATE) [79-83] [DATE]
+
+# A range column default is the range literal itself
+CREATE TABLE t (d RANGE<DATE> DEFAULT RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  tree: CreateTableStatement [0-77] [CREATE TABLE...2020-02-01)')]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-77] [(d RANGE<DATE...2020-02-01)')]
+      ColumnDefinition [16-76] [d RANGE<DATE...2020-02-01)']
+        Identifier(d) [16-17] [d]
+        RangeColumnSchema [18-76] [RANGE<DATE...2020-02-01)']
+          SimpleColumnSchema [24-28] [DATE]
+            PathExpression [24-28] [DATE]
+              Identifier(DATE) [24-28] [DATE]
+          RangeLiteral [38-76] [RANGE<DATE...2020-02-01)']
+            RangeType [38-49] [RANGE<DATE>]
+              SimpleType [44-48] [DATE]
+                PathExpression [44-48] [DATE]
+                  Identifier(DATE) [44-48] [DATE]
+            StringLiteral [50-76] ['[2020-01-01, 2020-02-01)']
+              StringLiteralComponent('[2020-01-01, 2020-02-01)') [50-76] ['[2020-01-01, 2020-02-01)']
+
+# The identity clause is mandatory and its absence is a syntax error
+CREATE TABLE sq_scratch.zz_ident (i INT64 GENERATED ALWAYS AS IDENTITY)
+  Syntax error: Expected "(" but got ")" at [1:71]
+
+# A column named for a constraint head cannot omit its type
+CREATE TABLE t (a INT64, FOREIGN
+  Syntax error: Unexpected end of statement at [1:33]
+CREATE TABLE t (a INT64, FOREIGN)
+  Syntax error: Unexpected ")" at [1:33]
+CREATE TABLE t (a INT64, CHECK)
+  Syntax error: Unexpected ")" at [1:31]
+CREATE TABLE t (a INT64, PRIMARY)
+  Syntax error: Unexpected ")" at [1:33]
+CREATE TABLE t (a INT64, FOREIGN NOT NULL)
+  Syntax error: Unexpected keyword NOT at [1:34]
+
+# The table element actions keep upstreams wording
+CREATE TABLE t ()
+  A table must define at least one column. at [1:17]
+CREATE TABLE t (a INT64 NOT NULL ENFORCED)
+  Syntax error: Unexpected constraint enforcement clause at [1:34]
+CREATE TABLE t (a INT64 DEFAULT 1 AS (2))
+  Syntax error: "DEFAULT" and "[GENERATED [ALWAYS | BY DEFAULT]] AS" clauses must not be both provided for the column at [1:35]
+CREATE TABLE t (a b CHECK(x > 0))
+  Syntax error: Expected CONSTRAINT for check constraint definition. Check constraints on columns are not supported. Define check constraints as table elements instead at [1:17]
+CREATE TABLE t (a b FOREIGN KEY(c) REFERENCES u(d))
+  Syntax error: Expected CONSTRAINT for foreign key definition at [1:17]
+
+# A generated mode expects the expression or the identity clause
+create table t (a int64 generated always as )
+  Syntax error: Expected "(" or keyword IDENTITY but got ")" at [1:45]
+create table t (a int64 generated by default as )
+  Syntax error: Expected "(" or keyword IDENTITY but got ")" at [1:49]
+create table t (a int64 generated as )
+  Syntax error: Expected "(" or keyword IDENTITY but got ")" at [1:38]
+
+# A written type makes generated the keyword whatever follows it
+create table t (a int64 generated)
+  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got ")" at [1:34]
+create table t (a int64 generated x)
+  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got identifier "x" at [1:35]
+create table t (a int64 generated not null)
+  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got keyword NOT at [1:35]
+create table t (a int64 generated, b int64)
+  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got "," at [1:34]
+alter table t add column c int64 generated
+  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got end of statement at [1:43]
+create table t (a int64 default 1 generated x)
+  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got identifier "x" at [1:45]
+create table t (a int64 default 1 generated as )
+  Syntax error: Expected "(" or keyword IDENTITY but got ")" at [1:48]
+
+# A not that belongs to neither rule is still committed
+CREATE TABLE t (a INT64 NOT ENFORCED)
+  Syntax error: Expected keyword NULL but got keyword ENFORCED at [1:29]
+CREATE TABLE t (a INT64 NOT NULL NOT foo)
+  Syntax error: Expected keyword ENFORCED or keyword NULL but got identifier "foo" at [1:38]
+CREATE TABLE t (a ARRAY<INT64 NOT ENFORCED>)
+  Syntax error: Expected keyword NULL but got keyword ENFORCED at [1:35]
+
+# A primary column attribute is committed before its key
+CREATE TABLE t (x INT64 PRIMARY LOUD)
+  Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:33]
+CREATE TABLE t (x PRIMARY LOUD)
+  Syntax error: Expected ")" or "," but got identifier "LOUD" at [1:27]
+CREATE TABLE t (x INT64 PRIMARY)
+  Syntax error: Expected keyword KEY but got ")" at [1:32]
+CREATE TABLE t (x INT64 NOT NULL PRIMARY LOUD)
+  Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:42]
+CREATE TABLE t (x INT64 HIDDEN PRIMARY LOUD)
+  Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:40]
+
+# A named constraints spec word commits on its own
+CREATE TABLE t (x INT64, CONSTRAINT c FOREIGN LOUD(x) REFERENCES u(y))
+  Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:47]
+CREATE TABLE t (x INT64, CONSTRAINT c CHECK LOUD)
+  Syntax error: Expected "(" but got identifier "LOUD" at [1:45]
+CREATE TABLE t (x INT64, CONSTRAINT c FOREIGN)
+  Syntax error: Expected keyword KEY but got ")" at [1:46]
+CREATE TABLE t (a b FOREIGN LOUD)
+  Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:29]
+CREATE TABLE t (a INT64 CHECK LOUD)
+  Syntax error: Expected "(" but got identifier "LOUD" at [1:31]
+CREATE TABLE t (a INT64(10) FOREIGN LOUD)
+  Syntax error: Expected ")" or "," but got keyword FOREIGN at [1:29]
+CREATE TABLE t (a ARRAY<INT64> FOREIGN LOUD)
+  Syntax error: Expected ")" or "," but got keyword FOREIGN at [1:32]
+CREATE TABLE t (a b c FOREIGN LOUD)
+  Syntax error: Expected ")" or "," but got identifier "c" at [1:21]
+CREATE TABLE t (a INT64 NOT NULL FOREIGN LOUD)
+  Syntax error: Expected ")" or "," but got keyword FOREIGN at [1:34]
+
+# A table element list takes a run of commas but needs a first element
+CREATE TABLE t (a BOOL,
+  Syntax error: Expected ")" or "," but got end of statement at [1:24]
+CREATE TABLE t (a BOOL, 1
+  Syntax error: Expected ")" or "," but got integer literal "1" at [1:25]
+CREATE TABLE t (a BOOL,, SELECT)
+  Syntax error: Expected ")" or "," but got keyword SELECT at [1:26]
+CREATE TABLE t (a BOOL,, OPTIONS 1)
+  Syntax error: Unexpected integer literal "1" at [1:34]

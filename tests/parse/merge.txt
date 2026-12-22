@@ -2,3 +2,176 @@
 MERGE INTO T USING UNNEST([1]) AS S ON t1 = s1 WHEN MATCHED THEN DELETE
 MERGE INTO T USING S WITH OFFSET ON t1 = s1 WHEN MATCHED THEN DELETE
 MERGE INTO T USING S FOR SYSTEM TIME AS OF x ON t1 = s1 WHEN MATCHED THEN DELETE
+
+# Merge when matched then update reuses the update item list
+MERGE INTO T⏎USING S⏎ON t1 = s1⏎WHEN MATCHED AND T.T1 = 5 THEN⏎UPDATE SET T1 = T1 + 10
+  tree: MergeStatement [0-86] [MERGE INTO...= T1 + 10]
+    PathExpression [11-12] [T]
+      Identifier(T) [11-12] [T]
+    TablePathExpression [19-20] [S]
+      PathExpression [19-20] [S]
+        Identifier(S) [19-20] [S]
+    BinaryExpression(=) [24-31] [t1 = s1]
+      PathExpression [24-26] [t1]
+        Identifier(t1) [24-26] [t1]
+      PathExpression [29-31] [s1]
+        Identifier(s1) [29-31] [s1]
+    MergeWhenClauseList [32-86] [WHEN MATCHED...= T1 + 10]
+      MergeWhenClause(match_type=MATCHED) [32-86] [WHEN MATCHED...= T1 + 10]
+        BinaryExpression(=) [49-57] [T.T1 = 5]
+          PathExpression [49-53] [T.T1]
+            Identifier(T) [49-50] [T]
+            Identifier(T1) [51-53] [T1]
+          IntLiteral(5) [56-57] [5]
+        MergeAction(UPDATE) [63-86] [UPDATE SET T1 = T1 + 10]
+          UpdateItemList [74-86] [T1 = T1 + 10]
+            UpdateItem [74-86] [T1 = T1 + 10]
+              UpdateSetValue [74-86] [T1 = T1 + 10]
+                PathExpression [74-76] [T1]
+                  Identifier(T1) [74-76] [T1]
+                BinaryExpression(+) [79-86] [T1 + 10]
+                  PathExpression [79-81] [T1]
+                    Identifier(T1) [79-81] [T1]
+                  IntLiteral(10) [84-86] [10]
+
+# Merge all three match types and actions
+MERGE T AS X⏎USING S⏎ON t1 = s1⏎WHEN MATCHED THEN DELETE⏎WHEN NOT MATCHED THEN INSERT(t1) VALUES(10)⏎WHEN NOT MATCHED BY SOURCE THEN INSERT ROW
+  tree: MergeStatement [0-143] [MERGE T AS...INSERT ROW]
+    PathExpression [6-7] [T]
+      Identifier(T) [6-7] [T]
+    Alias [8-12] [AS X]
+      Identifier(X) [11-12] [X]
+    TablePathExpression [19-20] [S]
+      PathExpression [19-20] [S]
+        Identifier(S) [19-20] [S]
+    BinaryExpression(=) [24-31] [t1 = s1]
+      PathExpression [24-26] [t1]
+        Identifier(t1) [24-26] [t1]
+      PathExpression [29-31] [s1]
+        Identifier(s1) [29-31] [s1]
+    MergeWhenClauseList [32-143] [WHEN MATCHED...INSERT ROW]
+      MergeWhenClause(match_type=MATCHED) [32-56] [WHEN MATCHED THEN DELETE]
+        MergeAction(DELETE) [50-56] [DELETE]
+      MergeWhenClause(match_type=NOT_MATCHED_BY_TARGET) [57-100] [WHEN NOT MATCHED...VALUES(10)]
+        MergeAction(INSERT) [79-100] [INSERT(t1) VALUES(10)]
+          ColumnList [85-89] [(t1)]
+            Identifier(t1) [86-88] [t1]
+          InsertValuesRow [96-100] [(10)]
+            IntLiteral(10) [97-99] [10]
+      MergeWhenClause(match_type=NOT_MATCHED_BY_SOURCE) [101-143] [WHEN NOT MATCHED...INSERT ROW]
+        MergeAction(INSERT) [133-143] [INSERT ROW]
+          InsertValuesRow [140-143] [ROW]
+
+# Merge source subquery
+MERGE INTO T⏎USING (SELECT 1) AS S⏎ON t1 = s1⏎WHEN MATCHED THEN DELETE
+  tree: MergeStatement [0-70] [MERGE INTO...THEN DELETE]
+    PathExpression [11-12] [T]
+      Identifier(T) [11-12] [T]
+    TableSubquery [19-34] [(SELECT 1) AS S]
+      Query [20-28] [SELECT 1]
+        Select [20-28] [SELECT 1]
+          SelectList [27-28] [1]
+            SelectColumn [27-28] [1]
+              IntLiteral(1) [27-28] [1]
+      Alias [30-34] [AS S]
+        Identifier(S) [33-34] [S]
+    BinaryExpression(=) [38-45] [t1 = s1]
+      PathExpression [38-40] [t1]
+        Identifier(t1) [38-40] [t1]
+      PathExpression [43-45] [s1]
+        Identifier(s1) [43-45] [s1]
+    MergeWhenClauseList [46-70] [WHEN MATCHED THEN DELETE]
+      MergeWhenClause(match_type=MATCHED) [46-70] [WHEN MATCHED THEN DELETE]
+        MergeAction(DELETE) [64-70] [DELETE]
+
+# Merge generalized path set target
+MERGE INTO T⏎USING S⏎ON t1 = s1⏎WHEN MATCHED THEN⏎UPDATE SET T1.(foo.bar) = 1
+  tree: MergeStatement [0-77] [MERGE INTO...foo.bar) = 1]
+    PathExpression [11-12] [T]
+      Identifier(T) [11-12] [T]
+    TablePathExpression [19-20] [S]
+      PathExpression [19-20] [S]
+        Identifier(S) [19-20] [S]
+    BinaryExpression(=) [24-31] [t1 = s1]
+      PathExpression [24-26] [t1]
+        Identifier(t1) [24-26] [t1]
+      PathExpression [29-31] [s1]
+        Identifier(s1) [29-31] [s1]
+    MergeWhenClauseList [32-77] [WHEN MATCHED...foo.bar) = 1]
+      MergeWhenClause(match_type=MATCHED) [32-77] [WHEN MATCHED...foo.bar) = 1]
+        MergeAction(UPDATE) [50-77] [UPDATE SET T1.(foo.bar) = 1]
+          UpdateItemList [61-77] [T1.(foo.bar) = 1]
+            UpdateItem [61-77] [T1.(foo.bar) = 1]
+              UpdateSetValue [61-77] [T1.(foo.bar) = 1]
+                DotGeneralizedField [61-73] [T1.(foo.bar)]
+                  PathExpression [61-63] [T1]
+                    Identifier(T1) [61-63] [T1]
+                  PathExpression [65-72] [foo.bar]
+                    Identifier(foo) [65-68] [foo]
+                    Identifier(bar) [69-72] [bar]
+                IntLiteral(1) [76-77] [1]
+
+# Every table path expression suffix reaches a merge source
+MERGE INTO T USING (TABLE s) ON t1 = s1 WHEN MATCHED THEN DELETE
+  tree: MergeStatement [0-64] [MERGE INTO...THEN DELETE]
+    PathExpression [11-12] [T]
+      Identifier(T) [11-12] [T]
+    TableSubquery [19-28] [(TABLE s)]
+      Query [20-27] [TABLE s]
+        TableClause [20-27] [TABLE s]
+          PathExpression [26-27] [s]
+            Identifier(s) [26-27] [s]
+    BinaryExpression(=) [32-39] [t1 = s1]
+      PathExpression [32-34] [t1]
+        Identifier(t1) [32-34] [t1]
+      PathExpression [37-39] [s1]
+        Identifier(s1) [37-39] [s1]
+    MergeWhenClauseList [40-64] [WHEN MATCHED THEN DELETE]
+      MergeWhenClause(match_type=MATCHED) [40-64] [WHEN MATCHED THEN DELETE]
+        MergeAction(DELETE) [58-64] [DELETE]
+
+# Merge error wording and position match upstream
+MERGE⏎USING S⏎ON C1 = S1⏎WHEN MATCHED THEN⏎DELETE
+  Syntax error: Unexpected keyword USING at [2:1]
+MERGE INTO T⏎ON C1 = S1⏎WHEN MATCHED THEN⏎DELETE
+  Syntax error: Unexpected keyword ON at [2:1]
+MERGE INTO T⏎USING S⏎WHEN MATCHED THEN⏎DELETE
+  Syntax error: Expected keyword ON but got keyword WHEN at [3:1]
+MERGE INTO T⏎USING S⏎ON t1 = s1⏎
+  Syntax error: Expected keyword WHEN but got end of statement at [3:11]
+MERGE INTO T⏎USING Y JOIN Z ON Y.C1 = Z.C1⏎ON t1 = s1⏎WHEN NOT MATCHED THEN⏎INSERT(t1) VALUES(10)
+  Syntax error: Expected keyword ON but got keyword JOIN at [2:9]
+MERGE INTO T⏎USING (Y JOIN Z ON Y.C1 = Z.C1)⏎ON t1 = s1⏎WHEN MATCHED THEN⏎DELETE
+  Syntax error: Unexpected identifier "Y" at [2:8]
+MERGE INTO T⏎USING mytvf()⏎ON t1 = s1⏎WHEN MATCHED THEN⏎DELETE
+  Syntax error: Expected keyword ON but got "(" at [2:12]
+
+# A when clause expects then
+MERGE INTO T USING S ON t1 = s1 WHEN MATCHED x
+  Syntax error: Expected keyword THEN but got identifier "x" at [1:46]
+MERGE INTO T USING S ON t1 = s1 WHEN NOT MATCHED x
+  Syntax error: Expected keyword THEN but got identifier "x" at [1:50]
+MERGE INTO T USING S ON t1 = s1 WHEN NOT MATCHED BY SOURCE x
+  Syntax error: Expected keyword THEN but got identifier "x" at [1:60]
+MERGE INTO T USING S ON t1 = s1 WHEN NOT MATCHED BY TARGET x
+  Syntax error: Expected keyword THEN but got identifier "x" at [1:60]
+MERGE INTO T USING S ON t1 = s1 WHEN MATCHED AND c = 1 x
+  Syntax error: Expected keyword THEN but got identifier "x" at [1:56]
+
+# A slashed merge source or target is a syntax error
+MERGE INTO t USING /span/db/x ON true WHEN MATCHED THEN DELETE
+  Syntax error: Unexpected "/" at [1:20]
+MERGE INTO /a/b USING s ON true WHEN MATCHED THEN DELETE
+  Syntax error: Unexpected "/" at [1:12]
+
+# A merge target without using is unexpected
+merge into t
+  Syntax error: Unexpected end of statement at [1:13]
+merge into t x
+  Syntax error: Unexpected end of statement at [1:15]
+merge into t as x
+  Syntax error: Unexpected end of statement at [1:18]
+merge t x
+  Syntax error: Unexpected end of statement at [1:10]
+merge into t x y
+  Syntax error: Unexpected identifier "y" at [1:16]

@@ -82,3 +82,345 @@ SELECT * REPLACE (1 AS `$col1`) FROM (SELECT 1, 2 AS b)
   Cannot use REPLACE with internal alias `$col1` at [1:19]
 SELECT * EXCEPT (a)
   SELECT * must have a FROM clause at [1:8]
+
+# Star expands table columns
+SELECT * FROM t
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [t.x#1, t.label#2]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# A pseudo column is reachable by name and invisible to a star
+SELECT * FROM PassthroughTableWithPseudoColumn
+  tree: QueryStmt
+    output_columns:
+      b := PassthroughTableWithPseudoColumn.b#1 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn.b#1]
+      TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn.b#1] column_index_list=[0]
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
+      TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+SELECT p._PSEUDO FROM PassthroughTableWithPseudoColumn p
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
+      TableScan(PassthroughTableWithPseudoColumn AS p) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+SELECT COUNT(*) AS n FROM PassthroughTableWithPseudoColumn WHERE _PSEUDO > 1
+  tree: QueryStmt
+    output_columns:
+      n := $aggregate.n#3 [INT64]
+    ProjectScan [$aggregate.n#3]
+      AggregateScan [$aggregate.n#3]
+        aggregate: n#3 := $count_star() [INT64]
+        FilterScan
+          predicate: $greater(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+          TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+SELECT (SELECT _PSEUDO) AS c FROM PassthroughTableWithPseudoColumn
+  tree: QueryStmt
+    output_columns:
+      c := $query.c#4 [INT64]
+    ProjectScan [$query.c#4]
+      c#4 := SubqueryExpr(SCALAR) [INT64]
+        parameter_list: PassthroughTableWithPseudoColumn._PSEUDO#2
+        subquery:
+          ProjectScan [$expr_subquery._PSEUDO#3]
+            _PSEUDO#3 := ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2, correlated) [INT64]
+            SingleRowScan
+      TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+SELECT COUNT(*) AS n FROM AllPseudoColumns
+  tree: QueryStmt
+    output_columns:
+      n := $aggregate.n#3 [INT64]
+    ProjectScan [$aggregate.n#3]
+      AggregateScan [$aggregate.n#3]
+        aggregate: n#3 := $count_star() [INT64]
+        TableScan(AllPseudoColumns) [] column_index_list=[]
+
+# A using key hides the pseudo column it names on both sides of the join
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
+      JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4]
+        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [BOOL]
+        has_using
+        left:
+          TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+        right:
+          TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x RIGHT JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#4 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#4]
+      JoinScan(RIGHT) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4]
+        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [BOOL]
+        has_using
+        left:
+          TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+        right:
+          TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x FULL JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := $full_join._PSEUDO#5 [INT64]
+    ProjectScan [$full_join._PSEUDO#5]
+      ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4, $full_join._PSEUDO#5]
+        _PSEUDO#5 := coalesce(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [INT64]
+        JoinScan(FULL) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4]
+          join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [BOOL]
+          has_using
+          left:
+            TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+          right:
+            TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
+SELECT Key FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)
+  tree: QueryStmt
+    output_columns:
+      Key := AllPseudoColumns.Key#1 [INT32]
+    ProjectScan [AllPseudoColumns.Key#1]
+      JoinScan(INNER) [AllPseudoColumns.Key#1, AllPseudoColumns.Key#3]
+        join_expr: $equal(ColumnRef(AllPseudoColumns.Key#1) [INT32], ColumnRef(AllPseudoColumns.Key#3) [INT32]) [BOOL]
+        has_using
+        left:
+          TableScan(AllPseudoColumns AS x) [AllPseudoColumns.Key#1] column_index_list=[0]
+        right:
+          TableScan(AllPseudoColumns AS y) [AllPseudoColumns.Key#3] column_index_list=[0]
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN (SELECT 1 AS _PSEUDO) y USING (_PSEUDO)
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
+      JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, y._PSEUDO#3]
+        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(y._PSEUDO#3) [INT64]) [BOOL]
+        has_using
+        left:
+          TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+        right:
+          ProjectScan [y._PSEUDO#3]
+            _PSEUDO#3 := Literal(Int64(1)) [INT64]
+            SingleRowScan
+SELECT _PSEUDO FROM (SELECT 1 AS _PSEUDO) x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := x._PSEUDO#1 [INT64]
+    ProjectScan [x._PSEUDO#1]
+      JoinScan(INNER) [x._PSEUDO#1, PassthroughTableWithPseudoColumn._PSEUDO#3]
+        join_expr: $equal(ColumnRef(x._PSEUDO#1) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#3) [INT64]) [BOOL]
+        has_using
+        left:
+          ProjectScan [x._PSEUDO#1]
+            _PSEUDO#1 := Literal(Int64(1)) [INT64]
+            SingleRowScan
+        right:
+          TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#3] column_index_list=[1]
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO) JOIN PassthroughTableWithPseudoColumn z USING (_PSEUDO)
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
+      JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4, PassthroughTableWithPseudoColumn._PSEUDO#6]
+        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#6) [INT64]) [BOOL]
+        has_using
+        left:
+          JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4]
+            join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [BOOL]
+            has_using
+            left:
+              TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+            right:
+              TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
+        right:
+          TableScan(PassthroughTableWithPseudoColumn AS z) [PassthroughTableWithPseudoColumn._PSEUDO#6] column_index_list=[1]
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_pseudo)
+  tree: QueryStmt
+    output_columns:
+      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
+    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
+      JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4]
+        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [BOOL]
+        has_using
+        left:
+          TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
+        right:
+          TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
+
+# An insert column list reaches a pseudo column and an omitted one does not
+INSERT INTO PassthroughTableWithPseudoColumn (b, _PSEUDO) VALUES (1, 2)
+  tree: InsertStmt
+    insert_column_list: PassthroughTableWithPseudoColumn.b#1, PassthroughTableWithPseudoColumn._PSEUDO#2
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn.b#1, PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[0, 1]
+    InsertRow
+      value: Literal(Int64(1)) [INT64]
+      value: Literal(Int64(2)) [INT64]
+INSERT INTO PassthroughTableWithPseudoColumn VALUES (1)
+  tree: InsertStmt
+    insert_column_list: PassthroughTableWithPseudoColumn.b#1
+    column_access_list: WRITE
+    table_scan:
+      TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn.b#1] column_index_list=[0]
+    InsertRow
+      value: Literal(Int64(1)) [INT64]
+
+# An insert refuses a name the target carries twice in both branches
+SELECT DuplicateColumn FROM DuplicateColumns
+  Column name DuplicateColumn is ambiguous at [1:8]
+
+# Star except and replace rewrite the expansion in place
+SELECT * EXCEPT (x) FROM t
+  tree: QueryStmt
+    output_columns:
+      label := t.label#2 [STRING]
+    ProjectScan [t.label#2]
+      TableScan(t) [t.label#2] column_index_list=[1]
+SELECT * REPLACE (x + 1 AS x) FROM t
+  tree: QueryStmt
+    output_columns:
+      x := $query.x#3 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [$query.x#3, t.label#2]
+      x#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+SELECT * EXCEPT (label) REPLACE (x + 1 AS x) FROM t
+  tree: QueryStmt
+    output_columns:
+      x := $query.x#3 [INT64]
+    ProjectScan [$query.x#3]
+      x#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT * REPLACE (x AS label) FROM t GROUP BY label
+  tree: QueryStmt
+    output_columns:
+      x := $groupby.label#3 [INT64]
+      label := $groupby.label#3 [INT64]
+    ProjectScan [$groupby.label#3, $groupby.label#3]
+      AggregateScan [$groupby.label#3]
+        group_by: label#3 := ColumnRef(t.x#1) [INT64]
+        TableScan(t) [t.x#1] column_index_list=[0]
+SELECT * EXCEPT (label) FROM t GROUP BY label
+  Star expansion expression references column x which is neither grouped nor aggregated at [1:8]
+
+# Aggregate fields are available to having
+SELECT STRUCT(SUM(x) AS s).* FROM UNNEST([1,2]) x HAVING s > 0
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#4 [INT64]
+    ProjectScan [$query.s#4]
+      FilterScan
+        predicate: $greater(ColumnRef($query.s#4) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+        ProjectScan [$aggregate.$agg1#2, $preproject.$struct#3, $query.s#4]
+          s#4 := GetStructField(ColumnRef($preproject.$struct#3) [STRUCT<s INT64>], 0) [INT64]
+          ProjectScan [$aggregate.$agg1#2, $preproject.$struct#3]
+            $struct#3 := MakeStruct(ColumnRef($aggregate.$agg1#2) [INT64]) [STRUCT<s INT64>]
+            AggregateScan [$aggregate.$agg1#2]
+              aggregate: $agg1#2 := sum(ColumnRef($array.x#1) [INT64]) [INT64]
+              ArrayScan [$array.x#1]
+                element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+
+# Window fields are available to qualify
+SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([1,2]) x QUALIFY n=1
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#9 [INT64]
+      n := $query.n#10 [INT64]
+    ProjectScan [$query.s#9, $query.n#10]
+      FilterScan
+        predicate: $equal(ColumnRef($query.n#10) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+        ProjectScan [$array.x#1, $analytic.$analytic1#7, $analytic.$analytic2#8, $preproject.$struct#4, $query.s#9, $query.n#10]
+          s#9 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 0) [INT64]
+          n#10 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 1) [INT64]
+          ProjectScan [$array.x#1, $analytic.$analytic1#7, $analytic.$analytic2#8, $preproject.$struct#4]
+            $struct#4 := MakeStruct(ColumnRef($analytic.$analytic1#7) [INT64], ColumnRef($analytic.$analytic2#8) [INT64]) [STRUCT<s INT64, n INT64>]
+            AnalyticScan [$array.x#1, $analytic.$analytic1#7, $analytic.$analytic2#8]
+              group
+                $analytic1#7 := sum(ColumnRef($array.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+              group ORDER BY $array.x#1 ASC
+                $analytic2#8 := row_number() [INT64]
+              ArrayScan [$array.x#1]
+                element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+
+# Ordering windows read expanded aggregate fields
+SELECT STRUCT(SUM(t.x) AS s, t.k AS k).* FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t GROUP BY t.k ORDER BY ROW_NUMBER() OVER (ORDER BY s DESC)
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#5 [INT64]
+      k := $query.k#6 [INT64]
+    OrderByScan [$query.s#5, $query.k#6]
+      order_by: ColumnRef($analytic.$analytic1#7) [INT64] ASC
+      AnalyticScan [$aggregate.$agg1#2, $preproject.$struct#3, $groupby.k#4, $query.s#5, $query.k#6, $analytic.$analytic1#7]
+        group ORDER BY $query.s#5 DESC
+          $analytic1#7 := row_number() [INT64]
+        ProjectScan [$aggregate.$agg1#2, $preproject.$struct#3, $groupby.k#4, $query.s#5, $query.k#6]
+          s#5 := GetStructField(ColumnRef($preproject.$struct#3) [STRUCT<s INT64, k INT64>], 0) [INT64]
+          k#6 := GetStructField(ColumnRef($preproject.$struct#3) [STRUCT<s INT64, k INT64>], 1) [INT64]
+          ProjectScan [$groupby.k#4, $aggregate.$agg1#2, $preproject.$struct#3]
+            $struct#3 := MakeStruct(ColumnRef($aggregate.$agg1#2) [INT64], ColumnRef($groupby.k#4) [INT64]) [STRUCT<s INT64, k INT64>]
+            AggregateScan [$groupby.k#4, $aggregate.$agg1#2]
+              group_by: k#4 := GetStructField(ColumnRef($array.t#1) [STRUCT<k INT64, x INT64>], 0) [INT64]
+              aggregate: $agg1#2 := sum(GetStructField(ColumnRef($array.t#1) [STRUCT<k INT64, x INT64>], 1) [INT64]) [INT64]
+              ArrayScan [$array.t#1]
+                element: t#1 := Literal(Array([Struct([Int64(1), Int64(4)]), Struct([Int64(2), Int64(2)]), Struct([Int64(1), Int64(3)])])) [ARRAY<STRUCT<k INT64, x INT64>>]
+
+# Window struct fields share one source
+SELECT (FIRST_VALUE(STRUCT(x AS a, x+1 AS b)) OVER (ORDER BY x DESC)).* FROM UNNEST([1,2]) x
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#4 [INT64]
+      b := $query.b#5 [INT64]
+    ProjectScan [$query.a#4, $query.b#5]
+      a#4 := GetStructField(ColumnRef($analytic.$analytic1#3) [STRUCT<a INT64, b INT64>], 0) [INT64]
+      b#5 := GetStructField(ColumnRef($analytic.$analytic1#3) [STRUCT<a INT64, b INT64>], 1) [INT64]
+      AnalyticScan [$array.x#1, $analytic.$analytic1#3]
+        group ORDER BY $array.x#1 DESC
+          $analytic1#3 := first_value(MakeStruct(ColumnRef($array.x#1) [INT64], $add(ColumnRef($array.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]) [STRUCT<a INT64, b INT64>]) [STRUCT<a INT64, b INT64>] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+        ArrayScan [$array.x#1]
+          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+
+# Pipe ordering counts expanded fields
+FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t |> AGGREGATE STRUCT(SUM(t.x) AS s, COUNT(*) AS n).*, MAX(t.x) AS m DESC GROUP BY t.k
+  tree: QueryStmt
+    output_columns:
+      k := $groupby.k#6 [INT64]
+      s := $aggregate.s#7 [INT64]
+      n := $aggregate.n#8 [INT64]
+      m := $aggregate.m#5 [INT64]
+    OrderByScan [$groupby.k#6, $aggregate.s#7, $aggregate.n#8, $aggregate.m#5]
+      order_by: ColumnRef($aggregate.m#5) [INT64] DESC
+      ProjectScan [$groupby.k#6, $aggregate.s#7, $aggregate.n#8, $aggregate.m#5]
+        s#7 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 0) [INT64]
+        n#8 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 1) [INT64]
+        ProjectScan [$groupby.k#6, $aggregate.$agg1#2, $aggregate.$agg2#3, $aggregate.m#5, $preproject.$struct#4]
+          $struct#4 := MakeStruct(ColumnRef($aggregate.$agg1#2) [INT64], ColumnRef($aggregate.$agg2#3) [INT64]) [STRUCT<s INT64, n INT64>]
+          AggregateScan [$groupby.k#6, $aggregate.$agg1#2, $aggregate.$agg2#3, $aggregate.m#5]
+            group_by: k#6 := GetStructField(ColumnRef($array.t#1) [STRUCT<k INT64, x INT64>], 0) [INT64]
+            aggregate: $agg1#2 := sum(GetStructField(ColumnRef($array.t#1) [STRUCT<k INT64, x INT64>], 1) [INT64]) [INT64]
+            aggregate: $agg2#3 := $count_star() [INT64]
+            aggregate: m#5 := max(GetStructField(ColumnRef($array.t#1) [STRUCT<k INT64, x INT64>], 1) [INT64]) [INT64]
+            ArrayScan [$array.t#1]
+              element: t#1 := Literal(Array([Struct([Int64(1), Int64(4)]), Struct([Int64(2), Int64(2)]), Struct([Int64(1), Int64(3)])])) [ARRAY<STRUCT<k INT64, x INT64>>]
+
+# Aggregate replacements keep distinct sources
+SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (MAX(x) AS n) FROM UNNEST([1,2]) x
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#6 [INT64]
+      n := $aggregate.n#5 [INT64]
+    ProjectScan [$query.s#6, $aggregate.n#5]
+      s#6 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 0) [INT64]
+      ProjectScan [$aggregate.$agg1#2, $aggregate.$agg2#3, $aggregate.n#5, $preproject.$struct#4]
+        $struct#4 := MakeStruct(ColumnRef($aggregate.$agg1#2) [INT64], ColumnRef($aggregate.$agg2#3) [INT64]) [STRUCT<s INT64, n INT64>]
+        AggregateScan [$aggregate.$agg1#2, $aggregate.$agg2#3, $aggregate.n#5]
+          aggregate: $agg1#2 := sum(ColumnRef($array.x#1) [INT64]) [INT64]
+          aggregate: $agg2#3 := $count_star() [INT64]
+          aggregate: n#5 := max(ColumnRef($array.x#1) [INT64]) [INT64]
+          ArrayScan [$array.x#1]
+            element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]

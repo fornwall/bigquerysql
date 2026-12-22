@@ -152,3 +152,7 @@ SELECT MIN(a) FROM (SELECT [1,2] AS a)
   MIN is not defined for arguments of type ARRAY<INT64> at [1:8]
 SELECT RANK() OVER (ORDER BY a) FROM (SELECT [1,2] AS a)
   Ordering by expressions of type ARRAY is not allowed at [1:30]
+
+# A decimal literal names the word the query wrote
+SELECT NUMERIC 'abc'
+  Invalid NUMERIC literal: "abc" at [1:8]

@@ -57,13 +57,12 @@ offline test: tests and CI run without cloud credentials.
 
 ## Tests
 
-- `tests/goldens.rs` holds one table of SQL inputs with the parse tree,
-  resolved tree or rejection message each produces. Error messages observed
-  from BigQuery are written there by hand; do not regenerate them.
-- `tests/parse/`, `tests/analyze/` and `tests/graph/` hold focused tests. Their
-  `.txt` files list statements, each with its error or a part of its tree, in the
-  format `tests/support/cases.rs` describes; the `.rs` files hold tests that need
-  a custom catalog, analysis options or a look at the tree's structure.
+- `tests/parse/`, `tests/analyze/` and `tests/graph/` hold tests by topic. Their
+  `.txt` files list statements, each with its error or its tree, in the format
+  `tests/support/cases.rs` describes. `UPDATE_TREES=1 cargo nextest run case_files`
+  rewrites the trees; error messages observed from BigQuery are written by hand.
+  The `.rs` files hold tests that need a custom catalog, analysis options or a
+  look at the tree's structure.
 - `compliance/` replays GoogleSQL's own test corpora and pins every case's
   status. If your change alters one, regenerate the statuses with
   `cargo run -p bigquerysql-compliance -- --update` and commit the reviewed

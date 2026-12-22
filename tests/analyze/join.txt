@@ -116,3 +116,54 @@ WITH w AS (SELECT 1 FROM (SELECT 1 k) a JOIN (SELECT 1 k) b ON EXISTS(SELECT 1))
   IN subquery is not supported inside join predicate.
 WITH RECURSIVE w AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM w JOIN (SELECT 1 k) b ON EXISTS(SELECT 1) WHERE n < 3) SELECT 1
   EXISTS subquery is not supported inside join predicate.
+
+# A comma join is a left deep join scan
+SELECT kv1.Key, kv2.Key FROM KeyValue kv1, KeyValue kv2
+  tree: QueryStmt
+    output_columns:
+      Key := KeyValue.Key#1 [INT64]
+      Key := KeyValue.Key#3 [INT64]
+    ProjectScan [KeyValue.Key#1, KeyValue.Key#3]
+      JoinScan(INNER) [KeyValue.Key#1, KeyValue.Key#3]
+        left:
+          TableScan(KeyValue AS kv1) [KeyValue.Key#1] column_index_list=[0]
+        right:
+          TableScan(KeyValue AS kv2) [KeyValue.Key#3] column_index_list=[0]
+
+# An on condition resolves against both operands
+SELECT 1 FROM KeyValue kv1 LEFT JOIN KeyValue kv2 ON kv1.Key = kv2.Key
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#5 [INT64]
+    ProjectScan [$query.$col1#5]
+      $col1#5 := Literal(Int64(1)) [INT64]
+      JoinScan(LEFT) [KeyValue.Key#1, KeyValue.Key#3]
+        join_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], ColumnRef(KeyValue.Key#3) [INT64]) [BOOL]
+        left:
+          TableScan(KeyValue AS kv1) [KeyValue.Key#1] column_index_list=[0]
+        right:
+          TableScan(KeyValue AS kv2) [KeyValue.Key#3] column_index_list=[0]
+
+# A parenthesized join is the right operand of its enclosing join
+SELECT kv3.Key FROM KeyValue kv1 CROSS JOIN (KeyValue kv2 CROSS JOIN KeyValue kv3)
+  tree: QueryStmt
+    output_columns:
+      Key := KeyValue.Key#5 [INT64]
+    ProjectScan [KeyValue.Key#5]
+      JoinScan(INNER) [KeyValue.Key#5]
+        left:
+          TableScan(KeyValue AS kv1) [] column_index_list=[]
+        right:
+          JoinScan(INNER) [KeyValue.Key#5]
+            left:
+              TableScan(KeyValue AS kv2) [] column_index_list=[]
+            right:
+              TableScan(KeyValue AS kv3) [KeyValue.Key#5] column_index_list=[0]
+
+# A duplicate alias precedes a missing inner join condition
+SELECT * FROM t JOIN t
+  Duplicate table alias t in the same FROM clause at [1:22]
+
+# A duplicate alias precedes a missing outer join condition
+SELECT * FROM t AS a LEFT JOIN t AS a
+  Duplicate table alias a in the same FROM clause at [1:37]

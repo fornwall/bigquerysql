@@ -459,3 +459,44 @@ ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRUCT<`_FILE_x` INT64>
 ALTER TABLE KeyValue DROP COLUMN Key, ADD COLUMN IF NOT EXISTS Key STRUCT<`_CHANGE_TYPE` INT64>
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE`
 ALTER TABLE KeyValue RENAME COLUMN Key TO `éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé`
+
+# Each alter table column action has a compact rendering of its own
+ALTER TABLE KeyValue ADD COLUMN bar STRING, ADD COLUMN IF NOT EXISTS baz INT64
+  tree: AlterTableStmt KeyValue
+    AddColumnAction
+      ColumnDefinition bar [STRING] := KeyValue.bar#1
+    AddColumnAction IF NOT EXISTS
+      ColumnDefinition baz [INT64] := KeyValue.baz#2
+
+# Column definition checks do not reach an alter tables columns yet
+ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING(MAX)
+  Field 'Value' has unsupported type parameter MAX
+
+# The alter objects beside a table resolve into a node of their own
+ALTER VIEW KeyValue SET OPTIONS(description = 'd')
+  tree: AlterViewStmt KeyValue
+    SetOptionsAction
+      option_list:
+        description := Literal(String("d")) [STRING]
+
+# A rename column beside another action is a refusal only a table carries
+ALTER TABLE KeyValue SET OPTIONS(description = 'a'), RENAME COLUMN Key TO k
+  ALTER TABLE does not support combining RENAME COLUMN with other alter actions at [1:54]
+
+# An alter view mixing two action classes is refused as an alter table is
+ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
+  ALTER VIEW does not support mixing ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} and SET OPTIONS actions
+ALTER VIEW KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b'), ALTER COLUMN Key SET OPTIONS(description = 'c')
+  ALTER VIEW does not support mixing SET OPTIONS and ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} actions
+
+# An alter constraint action is refused naming the altered object
+ALTER TABLE KeyValue ALTER CONSTRAINT c ENFORCED
+  ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:22]
+ALTER TABLE KeyValue ALTER CONSTRAINT c SET OPTIONS(a=1)
+  ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:22]
+ALTER MATERIALIZED VIEW KeyValue ALTER CONSTRAINT c NOT ENFORCED
+  ALTER MATERIALIZED VIEW ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:34]
+ALTER MODEL m ALTER CONSTRAINT c NOT ENFORCED
+  ALTER MODEL ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:15]
+ALTER SCHEMA s ALTER CONSTRAINT c NOT ENFORCED
+  ALTER SCHEMA ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:16]

@@ -41,3 +41,354 @@ BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t; END
 # The rest after a statement is the error, not the text that is no token behind it
 SELECT 1; SELECT 2 SELECT 3 'abc
   Syntax error: Expected end of input but got keyword SELECT at [1:20]
+
+# A begin end block holds a statement list
+begin⏎end
+  tree: Script [0-9] [begin end]
+    StatementList [0-9] [begin end]
+      BeginEndBlock [0-9] [begin end]
+        StatementList [5-5] []
+begin⏎  select 3;⏎end;
+  tree: Script [0-22] [begin   select 3; end;]
+    StatementList [0-22] [begin   select 3; end;]
+      BeginEndBlock [0-21] [begin   select 3; end]
+        StatementList [8-17] [select 3;]
+          QueryStatement [8-16] [select 3]
+            Query [8-16] [select 3]
+              Select [8-16] [select 3]
+                SelectList [15-16] [3]
+                  SelectColumn [15-16] [3]
+                    IntLiteral(3) [15-16] [3]
+
+# Begin is a transaction statement unless a block follows it
+BEGIN;
+  tree: Script [0-6] [BEGIN;]
+    StatementList [0-6] [BEGIN;]
+      BeginStatement [0-5] [BEGIN]
+BEGIN;⏎  SELECT 3;⏎END;
+  Syntax error: Unexpected keyword END at [3:1]
+
+# An exception handler starts at when and its list at exception
+begin⏎EXCEPTION WHEN ERROR THEN⏎end
+  tree: Script [0-35] [begin EXCEPTION...ROR THEN end]
+    StatementList [0-35] [begin EXCEPTION...ROR THEN end]
+      BeginEndBlock [0-35] [begin EXCEPTION...ROR THEN end]
+        StatementList [5-5] []
+        ExceptionHandlerList [6-31] [EXCEPTION WHEN ERROR THEN]
+          ExceptionHandler [16-31] [WHEN ERROR THEN]
+            StatementList [31-31] []
+BEGIN SELECT 1; EXCEPTION WHEN ERROR THEN SELECT 1; WHEN ERROR THEN SELECT 2; END;
+  Syntax error: Expected keyword END but got keyword WHEN at [1:53]
+BEGIN SELECT 1; EXCEPTION END;
+  Syntax error: Expected keyword WHEN but got keyword END at [1:27]
+BEGIN SELECT 1; EXCEPTION WHEN THEN SELECT 1; END;
+  Syntax error: Expected keyword ERROR but got keyword THEN at [1:32]
+EXCEPTION⏎  WHEN ERROR THEN SELECT 1;
+  Syntax error: Unexpected keyword EXCEPTION at [1:1]
+
+# If carries its elseif chain and a bare else list
+IF a THEN ELSEIF b THEN SELECT 1; ELSE SELECT 2; END IF;
+  tree: Script [0-56] [IF a THEN...2; END IF;]
+    StatementList [0-56] [IF a THEN...2; END IF;]
+      IfStatement [0-55] [IF a THEN...2; END IF]
+        PathExpression [3-4] [a]
+          Identifier(a) [3-4] [a]
+        StatementList [9-9] []
+        ElseifClauseList [10-33] [ELSEIF b THEN SELECT 1;]
+          ElseifClause [10-33] [ELSEIF b THEN SELECT 1;]
+            PathExpression [17-18] [b]
+              Identifier(b) [17-18] [b]
+            StatementList [24-33] [SELECT 1;]
+              QueryStatement [24-32] [SELECT 1]
+                Query [24-32] [SELECT 1]
+                  Select [24-32] [SELECT 1]
+                    SelectList [31-32] [1]
+                      SelectColumn [31-32] [1]
+                        IntLiteral(1) [31-32] [1]
+        StatementList [39-48] [SELECT 2;]
+          QueryStatement [39-47] [SELECT 2]
+            Query [39-47] [SELECT 2]
+              Select [39-47] [SELECT 2]
+                SelectList [46-47] [2]
+                  SelectColumn [46-47] [2]
+                    IntLiteral(2) [46-47] [2]
+
+# Case takes an optional operand before its when chain
+CASE x WHEN 1 THEN SELECT 1; END CASE;
+  tree: Script [0-38] [CASE x WHEN...END CASE;]
+    StatementList [0-38] [CASE x WHEN...END CASE;]
+      CaseStatement [0-37] [CASE x WHEN...; END CASE]
+        PathExpression [5-6] [x]
+          Identifier(x) [5-6] [x]
+        WhenThenClauseList [7-28] [WHEN 1 THEN SELECT 1;]
+          WhenThenClause [7-28] [WHEN 1 THEN SELECT 1;]
+            IntLiteral(1) [12-13] [1]
+            StatementList [19-28] [SELECT 1;]
+              QueryStatement [19-27] [SELECT 1]
+                Query [19-27] [SELECT 1]
+                  Select [19-27] [SELECT 1]
+                    SelectList [26-27] [1]
+                      SelectColumn [26-27] [1]
+                        IntLiteral(1) [26-27] [1]
+
+# Loop and while are one node told apart by the condition
+LOOP⏎END LOOP
+  tree: Script [0-13] [LOOP END LOOP]
+    StatementList [0-13] [LOOP END LOOP]
+      WhileStatement [0-13] [LOOP END LOOP]
+        StatementList [4-4] []
+WHILE TRUE DO⏎END WHILE
+  tree: Script [0-23] [WHILE TRUE DO END WHILE]
+    StatementList [0-23] [WHILE TRUE DO END WHILE]
+      WhileStatement [0-23] [WHILE TRUE DO END WHILE]
+        BooleanLiteral(TRUE) [6-10] [TRUE]
+        StatementList [13-13] []
+LOOP;
+  Syntax error: Unexpected ";" at [1:5]
+LOOP
+  Syntax error: Unexpected end of script at [1:5]
+BEGIN⏎  select 3;
+  Syntax error: Unexpected end of script at [2:12]
+begin⏎  select 3;⏎  select 4⏎end;
+  Syntax error: Expected ";" but got keyword END at [4:1]
+LOOP⏎END WHILE;
+  Syntax error: Expected keyword LOOP but got keyword WHILE at [2:5]
+WHILE TRUE⏎END WHILE;
+  Syntax error: Expected keyword DO but got keyword END at [2:1]
+
+# Repeat ends in an until clause
+REPEAT SELECT 1; UNTIL FALSE END REPEAT;
+  tree: Script [0-40] [REPEAT SELECT...END REPEAT;]
+    StatementList [0-40] [REPEAT SELECT...END REPEAT;]
+      RepeatStatement [0-39] [REPEAT SELECT...END REPEAT]
+        StatementList [7-16] [SELECT 1;]
+          QueryStatement [7-15] [SELECT 1]
+            Query [7-15] [SELECT 1]
+              Select [7-15] [SELECT 1]
+                SelectList [14-15] [1]
+                  SelectColumn [14-15] [1]
+                    IntLiteral(1) [14-15] [1]
+        UntilClause [17-28] [UNTIL FALSE]
+          BooleanLiteral(FALSE) [23-28] [FALSE]
+REPEAT⏎  SELECT 1;⏎END REPEAT;
+  Syntax error: Expected keyword UNTIL but got keyword END at [3:1]
+REPEAT⏎LOOP⏎  SELECT 1;⏎UNTIL TRUE⏎END REPEAT;
+  Syntax error: Expected keyword END but got keyword UNTIL at [4:1]
+REPEAT⏎UNTIL TRUE;⏎END REPEAT;
+  Syntax error: Expected keyword END but got ";" at [2:11]
+
+# For in keeps the query span inside the parentheses
+FOR x IN (SELECT 1)⏎DO⏎END FOR;
+  tree: Script [0-31] [FOR x IN (...DO END FOR;]
+    StatementList [0-31] [FOR x IN (...DO END FOR;]
+      ForInStatement [0-30] [FOR x IN (SELECT 1) DO END FOR]
+        Identifier(x) [4-5] [x]
+        Query [10-18] [SELECT 1]
+          Select [10-18] [SELECT 1]
+            SelectList [17-18] [1]
+              SelectColumn [17-18] [1]
+                IntLiteral(1) [17-18] [1]
+        StatementList [22-22] []
+
+# A bare pipe chain is a statement of its own
+|> WHERE true
+  tree: Script [0-13] [|> WHERE true]
+    StatementList [0-13] [|> WHERE true]
+      SubpipelineStatement [0-13] [|> WHERE true]
+        Subpipeline [0-13] [|> WHERE true]
+          PipeWhere [0-13] [|> WHERE true]
+            WhereClause [3-13] [WHERE true]
+              BooleanLiteral(true) [9-13] [true]
+|> WHERE true;⏎|> WHERE false;
+  tree: Script [0-30] [|> WHERE true; |> WHERE false;]
+    StatementList [0-30] [|> WHERE true; |> WHERE false;]
+      SubpipelineStatement [0-13] [|> WHERE true]
+        Subpipeline [0-13] [|> WHERE true]
+          PipeWhere [0-13] [|> WHERE true]
+            WhereClause [3-13] [WHERE true]
+              BooleanLiteral(true) [9-13] [true]
+      SubpipelineStatement [15-29] [|> WHERE false]
+        Subpipeline [15-29] [|> WHERE false]
+          PipeWhere [15-29] [|> WHERE false]
+            WhereClause [18-29] [WHERE false]
+              BooleanLiteral(false) [24-29] [false]
+
+# An empty script is located at the end of the input
+-- Comment⏎
+  tree: Script [11-11] []
+    StatementList [11-11] []
+-- Comment⏎⏎
+  tree: Script [12-12] []
+    StatementList [12-12] []
+/*x*/   
+  tree: Script [8-8] []
+    StatementList [8-8] []
+
+# Variable declarations take a type a default or both
+DECLARE x, y INT32;
+  tree: Script [0-19] [DECLARE x, y INT32;]
+    StatementList [0-19] [DECLARE x, y INT32;]
+      VariableDeclaration [0-18] [DECLARE x, y INT32]
+        IdentifierList [8-12] [x, y]
+          Identifier(x) [8-9] [x]
+          Identifier(y) [11-12] [y]
+        SimpleType [13-18] [INT32]
+          PathExpression [13-18] [INT32]
+            Identifier(INT32) [13-18] [INT32]
+DECLARE x INT32 DEFAULT 5;
+  tree: Script [0-26] [DECLARE x INT32 DEFAULT 5;]
+    StatementList [0-26] [DECLARE x INT32 DEFAULT 5;]
+      VariableDeclaration [0-25] [DECLARE x INT32 DEFAULT 5]
+        IdentifierList [8-9] [x]
+          Identifier(x) [8-9] [x]
+        SimpleType [10-15] [INT32]
+          PathExpression [10-15] [INT32]
+            Identifier(INT32) [10-15] [INT32]
+        IntLiteral(5) [24-25] [5]
+DECLARE x DEFAULT 5;
+  tree: Script [0-20] [DECLARE x DEFAULT 5;]
+    StatementList [0-20] [DECLARE x DEFAULT 5;]
+      VariableDeclaration [0-19] [DECLARE x DEFAULT 5]
+        IdentifierList [8-9] [x]
+          Identifier(x) [8-9] [x]
+        IntLiteral(5) [18-19] [5]
+DECLARE x;
+  Syntax error: Unexpected ";" at [1:10]
+DECLARE INT32;
+  Syntax error: Unexpected ";" at [1:14]
+DECLARE STRUCT INT64;
+  Syntax error: Unexpected keyword STRUCT at [1:9]
+DECLARE @@sysvar INT32;
+  Syntax error: Unexpected "@@" at [1:9]
+
+# Break continue return and raise
+LOOP BREAK; END LOOP;
+  tree: Script [0-21] [LOOP BREAK; END LOOP;]
+    StatementList [0-21] [LOOP BREAK; END LOOP;]
+      WhileStatement [0-20] [LOOP BREAK; END LOOP]
+        StatementList [5-11] [BREAK;]
+          BreakStatement [5-10] [BREAK]
+LOOP ITERATE; END LOOP;
+  tree: Script [0-23] [LOOP ITERATE; END LOOP;]
+    StatementList [0-23] [LOOP ITERATE; END LOOP;]
+      WhileStatement [0-22] [LOOP ITERATE; END LOOP]
+        StatementList [5-13] [ITERATE;]
+          ContinueStatement [5-12] [ITERATE]
+RETURN;
+  tree: Script [0-7] [RETURN;]
+    StatementList [0-7] [RETURN;]
+      ReturnStatement [0-6] [RETURN]
+raise using message = 'test';
+  tree: Script [0-29] [raise using message = 'test';]
+    StatementList [0-29] [raise using message = 'test';]
+      RaiseStatement [0-28] [raise using message = 'test']
+        StringLiteral [22-28] ['test']
+          StringLiteralComponent('test') [22-28] ['test']
+RAISE MESSAGE = 'foo';
+  Syntax error: Expected end of input but got keyword MESSAGE at [1:7]
+RAISE USING MESSAGE;
+  Syntax error: Expected "=" but got ";" at [1:20]
+
+# A label becomes the labelled statements first child
+l1: LOOP BREAK l1; END LOOP l1;
+  tree: Script [0-31] [l1: LOOP BREAK...END LOOP l1;]
+    StatementList [0-31] [l1: LOOP BREAK...END LOOP l1;]
+      WhileStatement [0-30] [l1: LOOP BREAK l1; END LOOP l1]
+        Label [0-2] [l1]
+          Identifier(l1) [0-2] [l1]
+        StatementList [9-18] [BREAK l1;]
+          BreakStatement [9-17] [BREAK l1]
+            Label [15-17] [l1]
+              Identifier(l1) [15-17] [l1]
+l1: BEGIN END l2;
+  Mismatched end label; expected l1, got l2 at [1:15]
+select: BEGIN END;
+  Reserved keyword 'select' may not be used as a label name without backticks at [1:1]
+@1 L1 : BEGIN END;
+  Syntax error: Unexpected "L1" at [1:4]
+
+# A statement list ending on the wrong keyword reports where upstream does
+BEGIN ELSE END;
+  Syntax error: Unexpected keyword ELSE at [1:7]
+REPEAT END REPEAT;
+  Syntax error: Unexpected keyword END at [1:8]
+IF TRUE THEN ELSE ELSE END IF;
+  Syntax error: Unexpected keyword ELSE at [1:19]
+BEGIN EXCEPTION WHEN ERROR THEN EXCEPTION WHEN ERROR THEN END;
+  Syntax error: Unexpected keyword EXCEPTION at [1:33]
+LOOP UNTIL TRUE END REPEAT;
+  Syntax error: Unexpected keyword UNTIL at [1:6]
+BEGIN SELECT 1; UNTIL TRUE END;
+  Syntax error: Expected keyword END or keyword EXCEPTION but got keyword UNTIL at [1:17]
+CASE WHEN TRUE THEN SELECT 1; UNTIL END CASE;
+  Syntax error: Expected keyword ELSE or keyword END or keyword WHEN but got keyword UNTIL at [1:31]
+BEGIN EXCEPTION WHEN ERROR THEN SELECT 1; UNTIL END;
+  Syntax error: Expected keyword END but got keyword UNTIL at [1:43]
+CASE WHEN TRUE THEN ELSE SELECT 1; UNTIL END CASE;
+  Syntax error: Expected keyword END but got keyword UNTIL at [1:36]
+REPEAT SELECT 1; ELSE END REPEAT;
+  Syntax error: Expected keyword UNTIL but got keyword ELSE at [1:18]
+
+# A statement block opener opens no path component
+BEGIN .5 END
+  Syntax error: Unexpected floating point literal ".5" at [1:7]
+l1: BEGIN .5 END
+  Syntax error: Unexpected floating point literal ".5" at [1:11]
+BEGIN SELECT 1; BEGIN .5 END; END
+  Syntax error: Unexpected floating point literal ".5" at [1:23]
+LOOP .5 END LOOP
+  Syntax error: Unexpected floating point literal ".5" at [1:6]
+WHILE true DO .5 END WHILE
+  Syntax error: Unexpected floating point literal ".5" at [1:15]
+REPEAT .5 UNTIL true END REPEAT
+  Syntax error: Unexpected floating point literal ".5" at [1:8]
+FOR x IN (SELECT 1) DO .5 END FOR
+  Syntax error: Unexpected floating point literal ".5" at [1:24]
+
+# Create procedure is a statement in script mode too
+CREATE PROCEDURE p() BEGIN SELECT 1; END SELECT 2;
+  Syntax error: Expected end of input but got keyword SELECT at [1:42]
+
+# A privilege restrictions tail is judged by its enclosing statement rule
+CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t FOO
+  Syntax error: Expected end of input but got identifier "FOO" at [1:51]
+BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t FOO; END
+  Syntax error: Expected ";" but got identifier "FOO" at [1:57]
+BEGIN ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD ('a') FOO; END
+  Syntax error: Expected ";" but got identifier "FOO" at [1:66]
+BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t
+  Syntax error: Expected ";" but got end of script at [1:56]
+
+# Define macro is rejected at the define inside a script block
+DEFINE MACRO m 1
+  Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:1]
+IF true THEN⏎  SELECT 1;⏎   DEFINE MACRO m 1;⏎END IF;
+  Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [3:4]
+
+# Statements in a script must be separated by one semicolon
+SELECT 7 SELECT 8
+  Syntax error: Expected end of input but got keyword SELECT at [1:10]
+;
+  Syntax error: Unexpected ";" at [1:1]
+SELECT 1;;SELECT 2
+  Syntax error: Unexpected ";" at [1:10]
+7
+  Syntax error: Unexpected integer literal "7" at [1:1]
+
+# A word that would close the statement list is a label when a label may start
+BEGIN END: BEGIN END;
+  Reserved keyword 'END' may not be used as a label name without backticks at [1:7]
+IF true THEN END: BEGIN END IF;
+  Reserved keyword 'END' may not be used as a label name without backticks at [1:14]
+LOOP END: BEGIN END LOOP;
+  Reserved keyword 'END' may not be used as a label name without backticks at [1:6]
+CASE WHEN true THEN when: BEGIN END; END CASE;
+  Reserved keyword 'when' may not be used as a label name without backticks at [1:21]
+
+# A lookback no statement opened leaves the word a plain identifier
+a: LOOP END LOOP b: BEGIN END;
+  Mismatched end label; expected a, got b at [1:18]
+EXPLAIN lbl: BEGIN END;
+  Syntax error: Unexpected identifier "lbl" at [1:9]
+SELECT CASE WHEN true THEN lbl: BEGIN END;
+  Syntax error: Unexpected "lbl" at [1:28]

@@ -427,3 +427,22 @@ CREATE TABLE t1 AS SELECT SAFE.SUM(n) AS x FROM UNNEST([1,2]) AS n
   SAFE is unsupported with aggregate function sum
 CREATE TABLE t1 AS SELECT COUNT(DISTINCT [n]) AS x FROM UNNEST([1,2]) AS n
   Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
+
+# Create table resolves its primary and foreign keys
+CREATE TABLE t1 (c1 INT64, c2 STRING, PRIMARY KEY (C1) NOT ENFORCED)
+  tree: CreateTableStmt
+    name_path: t1
+    ColumnDefinition c1 [INT64] := t1.c1#1
+    ColumnDefinition c2 [STRING] := t1.c2#2
+    primary_key: [C1]
+CREATE TABLE t1 (c1 INT64 PRIMARY KEY NOT ENFORCED)
+  tree: CreateTableStmt
+    name_path: t1
+    ColumnDefinition c1 [INT64] := t1.c1#1
+    primary_key: [c1]
+
+# The duplicate constraint name check runs before the next element
+CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyValue (Key), CONSTRAINT c FOREIGN KEY (y) REFERENCES KeyValue (Key), CONSTRAINT d FOREIGN KEY (nosuch) REFERENCES KeyValue (Key))
+  Duplicate constraint name c at [1:92]
+CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyValue (Key), CONSTRAINT C FOREIGN KEY (y) REFERENCES KeyValue (Key))
+  Duplicate constraint name C at [1:92]

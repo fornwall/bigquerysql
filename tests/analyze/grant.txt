@@ -36,3 +36,36 @@ GRANT SELECT(a.b) ON MODEL ds.m TO 'g'
   Invalid object type for GRANT statement: MODEL at [1:1]
 # A privilege's columns need not exist.
 GRANT SELECT(no_such_column) ON TABLE KeyValue TO 'g'
+
+# A dcl statement keeps its object type as written and its grantees as expressions
+GRANT SELECT ON TABLE KeyValue TO 'g'
+  tree: GrantStmt ON TABLE KeyValue
+    Privilege SELECT
+    grantee: Literal(String("g")) [STRING]
+GRANT ALL PRIVILEGES ON MATERIALIZED VIEW ds.v TO 'a', 'b'
+  tree: GrantStmt ON MATERIALIZED VIEW ds.v
+    privilege_list: ALL
+    grantee: Literal(String("a")) [STRING]
+    grantee: Literal(String("b")) [STRING]
+REVOKE SELECT, INSERT ON SCHEMA ds FROM 'g'
+  tree: RevokeStmt ON SCHEMA ds
+    Privilege SELECT
+    Privilege INSERT
+    grantee: Literal(String("g")) [STRING]
+
+# A privilege may name columns but not fields inside one
+REVOKE SELECT(Key, Value), INSERT(Value) ON TABLE KeyValue FROM 'g'
+  tree: RevokeStmt ON TABLE KeyValue
+    Privilege SELECT(Key, Value)
+    Privilege INSERT(Value)
+    grantee: Literal(String("g")) [STRING]
+GRANT SELECT (a.b) ON TABLE KeyValue TO 'g'
+  Privileges on nested fields are not supported in GRANT at [1:15]
+
+# An object type outside that list is refused at the statement and not at the word
+GRANT SELECT ON MODEL ds.m TO 'g'
+  Invalid object type for GRANT statement: MODEL at [1:1]
+REVOKE SELECT ON EXTERNAL TABLE ds.t FROM 'g'
+  Invalid object type for REVOKE statement: EXTERNAL TABLE at [1:1]
+GRANT SELECT ON ds.t TO 'g'
+  object_type is required, but missing at [1:1]

@@ -119,3 +119,673 @@ SELECT foo(MODEL sq_scratch.m AS x)
   Syntax error: Expected ")" but got keyword AS at [1:31]
 SELECT foo(SEQUENCE sq_scratch.s AS y)
   Syntax error: Expected ")" but got keyword AS at [1:34]
+
+# Grouping with filter and order
+SELECT ARRAY_AGG(SUM(x) WHERE x > 0 GROUP BY MOD(x,2) HAVING SUM(x) > 1 ORDER BY SUM(x) LIMIT 2) FROM UNNEST([1,2]) x
+  tree: QueryStatement [0-117] [SELECT ARRAY_AGG...ST([1,2]) x]
+    Query [0-117] [SELECT ARRAY_AGG...ST([1,2]) x]
+      Select [0-117] [SELECT ARRAY_AGG...ST([1,2]) x]
+        SelectList [7-96] [ARRAY_AGG(...) LIMIT 2)]
+          SelectColumn [7-96] [ARRAY_AGG(...) LIMIT 2)]
+            FunctionCall [7-96] [ARRAY_AGG(...) LIMIT 2)]
+              PathExpression [7-16] [ARRAY_AGG]
+                Identifier(ARRAY_AGG) [7-16] [ARRAY_AGG]
+              FunctionCall [17-23] [SUM(x)]
+                PathExpression [17-20] [SUM]
+                  Identifier(SUM) [17-20] [SUM]
+                PathExpression [21-22] [x]
+                  Identifier(x) [21-22] [x]
+              WhereClause [24-35] [WHERE x > 0]
+                BinaryExpression(>) [30-35] [x > 0]
+                  PathExpression [30-31] [x]
+                    Identifier(x) [30-31] [x]
+                  IntLiteral(0) [34-35] [0]
+              GroupBy [36-53] [GROUP BY MOD(x,2)]
+                GroupingItem [45-53] [MOD(x,2)]
+                  FunctionCall [45-53] [MOD(x,2)]
+                    PathExpression [45-48] [MOD]
+                      Identifier(MOD) [45-48] [MOD]
+                    PathExpression [49-50] [x]
+                      Identifier(x) [49-50] [x]
+                    IntLiteral(2) [51-52] [2]
+              Having [54-71] [HAVING SUM(x) > 1]
+                BinaryExpression(>) [61-71] [SUM(x) > 1]
+                  FunctionCall [61-67] [SUM(x)]
+                    PathExpression [61-64] [SUM]
+                      Identifier(SUM) [61-64] [SUM]
+                    PathExpression [65-66] [x]
+                      Identifier(x) [65-66] [x]
+                  IntLiteral(1) [70-71] [1]
+              OrderBy [72-87] [ORDER BY SUM(x)]
+                OrderingExpression(ASC) [81-87] [SUM(x)]
+                  FunctionCall [81-87] [SUM(x)]
+                    PathExpression [81-84] [SUM]
+                      Identifier(SUM) [81-84] [SUM]
+                    PathExpression [85-86] [x]
+                      Identifier(x) [85-86] [x]
+              LimitOffset [88-95] [LIMIT 2]
+                Limit [88-95] [LIMIT 2]
+                  IntLiteral(2) [94-95] [2]
+        FromClause [97-117] [FROM UNNEST([1,2]) x]
+          TablePathExpression [102-117] [UNNEST([1,2]) x]
+            UnnestExpression [102-115] [UNNEST([1,2])]
+              ExpressionWithOptAlias [109-114] [[1,2]]
+                ArrayConstructor [109-114] [[1,2]]
+                  IntLiteral(1) [110-111] [1]
+                  IntLiteral(2) [112-113] [2]
+            Alias [116-117] [x]
+              Identifier(x) [116-117] [x]
+
+# Where filter follows null handling
+SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS WHERE x > 0 ORDER BY x LIMIT 2) FROM UNNEST([1, 2]) x
+  tree: QueryStatement [0-94] [SELECT ARRAY_AGG...([1, 2]) x]
+    Query [0-94] [SELECT ARRAY_AGG...([1, 2]) x]
+      Select [0-94] [SELECT ARRAY_AGG...([1, 2]) x]
+        SelectList [7-72] [ARRAY_AGG(...x LIMIT 2)]
+          SelectColumn [7-72] [ARRAY_AGG(...x LIMIT 2)]
+            FunctionCall(distinct=true) [7-72] [ARRAY_AGG(...x LIMIT 2)]
+              PathExpression [7-16] [ARRAY_AGG]
+                Identifier(ARRAY_AGG) [7-16] [ARRAY_AGG]
+              PathExpression [26-27] [x]
+                Identifier(x) [26-27] [x]
+              WhereClause [41-52] [WHERE x > 0]
+                BinaryExpression(>) [47-52] [x > 0]
+                  PathExpression [47-48] [x]
+                    Identifier(x) [47-48] [x]
+                  IntLiteral(0) [51-52] [0]
+              OrderBy [53-63] [ORDER BY x]
+                OrderingExpression(ASC) [62-63] [x]
+                  PathExpression [62-63] [x]
+                    Identifier(x) [62-63] [x]
+              LimitOffset [64-71] [LIMIT 2]
+                Limit [64-71] [LIMIT 2]
+                  IntLiteral(2) [70-71] [2]
+        FromClause [73-94] [FROM UNNEST([1, 2]) x]
+          TablePathExpression [78-94] [UNNEST([1, 2]) x]
+            UnnestExpression [78-92] [UNNEST([1, 2])]
+              ExpressionWithOptAlias [85-91] [[1, 2]]
+                ArrayConstructor [85-91] [[1, 2]]
+                  IntLiteral(1) [86-87] [1]
+                  IntLiteral(2) [89-90] [2]
+            Alias [93-94] [x]
+              Identifier(x) [93-94] [x]
+
+# Count star argument
+SELECT COUNT(*)
+  tree: QueryStatement [0-15] [SELECT COUNT(*)]
+    Query [0-15] [SELECT COUNT(*)]
+      Select [0-15] [SELECT COUNT(*)]
+        SelectList [7-15] [COUNT(*)]
+          SelectColumn [7-15] [COUNT(*)]
+            FunctionCall [7-15] [COUNT(*)]
+              PathExpression [7-12] [COUNT]
+                Identifier(COUNT) [7-12] [COUNT]
+              Star(*) [13-14] [*]
+
+# Star argument allows trailing arguments
+SELECT ANON_COUNT(*, 0, 1)
+  tree: QueryStatement [0-26] [SELECT ANON_COUNT(*, 0, 1)]
+    Query [0-26] [SELECT ANON_COUNT(*, 0, 1)]
+      Select [0-26] [SELECT ANON_COUNT(*, 0, 1)]
+        SelectList [7-26] [ANON_COUNT(*, 0, 1)]
+          SelectColumn [7-26] [ANON_COUNT(*, 0, 1)]
+            FunctionCall [7-26] [ANON_COUNT(*, 0, 1)]
+              PathExpression [7-17] [ANON_COUNT]
+                Identifier(ANON_COUNT) [7-17] [ANON_COUNT]
+              Star(*) [18-19] [*]
+              IntLiteral(0) [21-22] [0]
+              IntLiteral(1) [24-25] [1]
+
+# Count distinct argument
+SELECT COUNT(DISTINCT x)
+  tree: QueryStatement [0-24] [SELECT COUNT(DISTINCT x)]
+    Query [0-24] [SELECT COUNT(DISTINCT x)]
+      Select [0-24] [SELECT COUNT(DISTINCT x)]
+        SelectList [7-24] [COUNT(DISTINCT x)]
+          SelectColumn [7-24] [COUNT(DISTINCT x)]
+            FunctionCall(distinct=true) [7-24] [COUNT(DISTINCT x)]
+              PathExpression [7-12] [COUNT]
+                Identifier(COUNT) [7-12] [COUNT]
+              PathExpression [22-23] [x]
+                Identifier(x) [22-23] [x]
+select count(distinct *)
+  tree: QueryStatement [0-24] [select count(distinct *)]
+    Query [0-24] [select count(distinct *)]
+      Select [0-24] [select count(distinct *)]
+        SelectList [7-24] [count(distinct *)]
+          SelectColumn [7-24] [count(distinct *)]
+            FunctionCall(distinct=true) [7-24] [count(distinct *)]
+              PathExpression [7-12] [count]
+                Identifier(count) [7-12] [count]
+              Star(*) [22-23] [*]
+
+# Named argument mixed with positional and expr value
+select f(1, x => a + b)
+  tree: QueryStatement [0-23] [select f(1, x => a + b)]
+    Query [0-23] [select f(1, x => a + b)]
+      Select [0-23] [select f(1, x => a + b)]
+        SelectList [7-23] [f(1, x => a + b)]
+          SelectColumn [7-23] [f(1, x => a + b)]
+            FunctionCall [7-23] [f(1, x => a + b)]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              IntLiteral(1) [9-10] [1]
+              NamedArgument [12-22] [x => a + b]
+                Identifier(x) [12-13] [x]
+                BinaryExpression(+) [17-22] [a + b]
+                  PathExpression [17-18] [a]
+                    Identifier(a) [17-18] [a]
+                  PathExpression [21-22] [b]
+                    Identifier(b) [21-22] [b]
+
+# Named argument plain identifier boundary
+select f(x)
+  tree: QueryStatement [0-11] [select f(x)]
+    Query [0-11] [select f(x)]
+      Select [0-11] [select f(x)]
+        SelectList [7-11] [f(x)]
+          SelectColumn [7-11] [f(x)]
+            FunctionCall [7-11] [f(x)]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              PathExpression [9-10] [x]
+                Identifier(x) [9-10] [x]
+
+# Replace fields targets are generalized paths
+select replace_fields(p, 1 AS (a.b))
+  tree: QueryStatement [0-36] [select replace_fi...AS (a.b))]
+    Query [0-36] [select replace_fi...AS (a.b))]
+      Select [0-36] [select replace_fi...AS (a.b))]
+        SelectList [7-36] [replace_fields(p, 1 AS (a.b))]
+          SelectColumn [7-36] [replace_fields(p, 1 AS (a.b))]
+            ReplaceFieldsExpression [7-36] [replace_fields(p, 1 AS (a.b))]
+              PathExpression [22-23] [p]
+                Identifier(p) [22-23] [p]
+              ReplaceFieldsArg [25-35] [1 AS (a.b)]
+                IntLiteral(1) [25-26] [1]
+                PathExpression [31-34] [a.b]
+                  Identifier(a) [31-32] [a]
+                  Identifier(b) [33-34] [b]
+select replace_fields(p, 1 AS (a.b).c.d)
+  tree: QueryStatement [0-40] [select replace_fi...(a.b).c.d)]
+    Query [0-40] [select replace_fi...(a.b).c.d)]
+      Select [0-40] [select replace_fi...(a.b).c.d)]
+        SelectList [7-40] [replace_fields...(a.b).c.d)]
+          SelectColumn [7-40] [replace_fields...(a.b).c.d)]
+            ReplaceFieldsExpression [7-40] [replace_fields...(a.b).c.d)]
+              PathExpression [22-23] [p]
+                Identifier(p) [22-23] [p]
+              ReplaceFieldsArg [25-39] [1 AS (a.b).c.d]
+                IntLiteral(1) [25-26] [1]
+                DotIdentifier [30-39] [(a.b).c.d]
+                  DotIdentifier [30-37] [(a.b).c]
+                    PathExpression [31-34] [a.b]
+                      Identifier(a) [31-32] [a]
+                      Identifier(b) [33-34] [b]
+                    Identifier(c) [36-37] [c]
+                  Identifier(d) [38-39] [d]
+select replace_fields(p, 1 AS (a.b)[0])
+  Syntax error: Expected ")" or "," but got "[" at [1:36]
+select replace_fields(p, 1 AS (a)[0])
+  Syntax error: Expected ")" or "," but got "[" at [1:34]
+select replace_fields(p, 1 AS (a b))
+  Syntax error: Expected ")" or "." but got identifier "b" at [1:34]
+select replace_fields(p, 1 AS (a.b.))
+  Syntax error: Unexpected ")" at [1:36]
+select replace_fields(p, 1 AS ((a)))
+  Syntax error: Unexpected "(" at [1:32]
+
+# Sequence argument yields to clamped between
+select sum(sequence clamped between x and y)
+  tree: QueryStatement [0-44] [select sum...between x and y)]
+    Query [0-44] [select sum...between x and y)]
+      Select [0-44] [select sum...between x and y)]
+        SelectList [7-44] [sum(sequence...etween x and y)]
+          SelectColumn [7-44] [sum(sequence...etween x and y)]
+            FunctionCall [7-44] [sum(sequence...etween x and y)]
+              PathExpression [7-10] [sum]
+                Identifier(sum) [7-10] [sum]
+              PathExpression [11-19] [sequence]
+                Identifier(sequence) [11-19] [sequence]
+              ClampedBetweenModifier [20-43] [clamped between x and y]
+                PathExpression [36-37] [x]
+                  Identifier(x) [36-37] [x]
+                PathExpression [42-43] [y]
+                  Identifier(y) [42-43] [y]
+select sum(sequence clamped)
+  Syntax error: Expected keyword BETWEEN but got ")" at [1:28]
+
+# Aliased argument requires the as keyword
+SELECT ARRAY_ZIP(array1 AS first, array2 AS second)
+  tree: QueryStatement [0-51] [SELECT ARRAY_ZIP...AS second)]
+    Query [0-51] [SELECT ARRAY_ZIP...AS second)]
+      Select [0-51] [SELECT ARRAY_ZIP...AS second)]
+        SelectList [7-51] [ARRAY_ZIP(...AS second)]
+          SelectColumn [7-51] [ARRAY_ZIP(...AS second)]
+            FunctionCall [7-51] [ARRAY_ZIP(...AS second)]
+              PathExpression [7-16] [ARRAY_ZIP]
+                Identifier(ARRAY_ZIP) [7-16] [ARRAY_ZIP]
+              ExpressionWithAlias [17-32] [array1 AS first]
+                PathExpression [17-23] [array1]
+                  Identifier(array1) [17-23] [array1]
+                Alias [24-32] [AS first]
+                  Identifier(first) [27-32] [first]
+              ExpressionWithAlias [34-50] [array2 AS second]
+                PathExpression [34-40] [array2]
+                  Identifier(array2) [34-40] [array2]
+                Alias [41-50] [AS second]
+                  Identifier(second) [44-50] [second]
+
+# Aggregate modifier tail
+select array_agg(x having min y order by z limit 1 offset 2) as a from T
+  tree: QueryStatement [0-72] [select array_agg...as a from T]
+    Query [0-72] [select array_agg...as a from T]
+      Select [0-72] [select array_agg...as a from T]
+        SelectList [7-65] [array_agg(...offset 2) as a]
+          SelectColumn [7-65] [array_agg(...offset 2) as a]
+            FunctionCall [7-60] [array_agg(...offset 2)]
+              PathExpression [7-16] [array_agg]
+                Identifier(array_agg) [7-16] [array_agg]
+              PathExpression [17-18] [x]
+                Identifier(x) [17-18] [x]
+              HavingModifier [19-31] [having min y]
+                PathExpression [30-31] [y]
+                  Identifier(y) [30-31] [y]
+              OrderBy [32-42] [order by z]
+                OrderingExpression(ASC) [41-42] [z]
+                  PathExpression [41-42] [z]
+                    Identifier(z) [41-42] [z]
+              LimitOffset [43-59] [limit 1 offset 2]
+                Limit [43-50] [limit 1]
+                  IntLiteral(1) [49-50] [1]
+                IntLiteral(2) [58-59] [2]
+            Alias [61-65] [as a]
+              Identifier(a) [64-65] [a]
+        FromClause [66-72] [from T]
+          TablePathExpression [71-72] [T]
+            PathExpression [71-72] [T]
+              Identifier(T) [71-72] [T]
+
+# Aggregate group by and having in call
+select sum(value group by key1 having count(*) > 10) from T
+  tree: QueryStatement [0-59] [select sum...10) from T]
+    Query [0-59] [select sum...10) from T]
+      Select [0-59] [select sum...10) from T]
+        SelectList [7-52] [sum(value...count(*) > 10)]
+          SelectColumn [7-52] [sum(value...count(*) > 10)]
+            FunctionCall [7-52] [sum(value...count(*) > 10)]
+              PathExpression [7-10] [sum]
+                Identifier(sum) [7-10] [sum]
+              PathExpression [11-16] [value]
+                Identifier(value) [11-16] [value]
+              GroupBy [17-30] [group by key1]
+                GroupingItem [26-30] [key1]
+                  PathExpression [26-30] [key1]
+                    Identifier(key1) [26-30] [key1]
+              Having [31-51] [having count(*) > 10]
+                BinaryExpression(>) [38-51] [count(*) > 10]
+                  FunctionCall [38-46] [count(*)]
+                    PathExpression [38-43] [count]
+                      Identifier(count) [38-43] [count]
+                    Star(*) [44-45] [*]
+                  IntLiteral(10) [49-51] [10]
+        FromClause [53-59] [from T]
+          TablePathExpression [58-59] [T]
+            PathExpression [58-59] [T]
+              Identifier(T) [58-59] [T]
+
+# Clamped between needs an argument
+select array_agg(clamped between 1 and 2)
+  tree: QueryStatement [0-41] [select array_agg...en 1 and 2)]
+    Query [0-41] [select array_agg...en 1 and 2)]
+      Select [0-41] [select array_agg...en 1 and 2)]
+        SelectList [7-41] [array_agg(...between 1 and 2)]
+          SelectColumn [7-41] [array_agg(...between 1 and 2)]
+            FunctionCall [7-41] [array_agg(...between 1 and 2)]
+              PathExpression [7-16] [array_agg]
+                Identifier(array_agg) [7-16] [array_agg]
+              BetweenExpression(BETWEEN) [17-40] [clamped between 1 and 2]
+                PathExpression [17-24] [clamped]
+                  Identifier(`clamped`) [17-24] [clamped]
+                Location [25-32] [between]
+                IntLiteral(1) [33-34] [1]
+                IntLiteral(2) [39-40] [2]
+
+# Clamped between takes a comparison below its and and a full expression above
+select array_agg(x clamped between 1 = 2 and 3)
+  tree: QueryStatement [0-47] [select array_agg...= 2 and 3)]
+    Query [0-47] [select array_agg...= 2 and 3)]
+      Select [0-47] [select array_agg...= 2 and 3)]
+        SelectList [7-47] [array_agg(...= 2 and 3)]
+          SelectColumn [7-47] [array_agg(...= 2 and 3)]
+            FunctionCall [7-47] [array_agg(...= 2 and 3)]
+              PathExpression [7-16] [array_agg]
+                Identifier(array_agg) [7-16] [array_agg]
+              PathExpression [17-18] [x]
+                Identifier(x) [17-18] [x]
+              ClampedBetweenModifier [19-46] [clamped between 1 = 2 and 3]
+                BinaryExpression(=) [35-40] [1 = 2]
+                  IntLiteral(1) [35-36] [1]
+                  IntLiteral(2) [39-40] [2]
+                IntLiteral(3) [45-46] [3]
+select array_agg(x clamped between 1 is null and 2 or 3)
+  tree: QueryStatement [0-56] [select array_agg...and 2 or 3)]
+    Query [0-56] [select array_agg...and 2 or 3)]
+      Select [0-56] [select array_agg...and 2 or 3)]
+        SelectList [7-56] [array_agg(...and 2 or 3)]
+          SelectColumn [7-56] [array_agg(...and 2 or 3)]
+            FunctionCall [7-56] [array_agg(...and 2 or 3)]
+              PathExpression [7-16] [array_agg]
+                Identifier(array_agg) [7-16] [array_agg]
+              PathExpression [17-18] [x]
+                Identifier(x) [17-18] [x]
+              ClampedBetweenModifier [19-55] [clamped between...and 2 or 3]
+                BinaryExpression(IS) [35-44] [1 is null]
+                  IntLiteral(1) [35-36] [1]
+                  NullLiteral(null) [40-44] [null]
+                OrExpr [49-55] [2 or 3]
+                  IntLiteral(2) [49-50] [2]
+                  IntLiteral(3) [54-55] [3]
+
+# The clamped between lower bound still stops at and
+select array_agg(x clamped between 1 and 2 and 3)
+  tree: QueryStatement [0-49] [select array_agg...nd 2 and 3)]
+    Query [0-49] [select array_agg...nd 2 and 3)]
+      Select [0-49] [select array_agg...nd 2 and 3)]
+        SelectList [7-49] [array_agg(...and 2 and 3)]
+          SelectColumn [7-49] [array_agg(...and 2 and 3)]
+            FunctionCall [7-49] [array_agg(...and 2 and 3)]
+              PathExpression [7-16] [array_agg]
+                Identifier(array_agg) [7-16] [array_agg]
+              PathExpression [17-18] [x]
+                Identifier(x) [17-18] [x]
+              ClampedBetweenModifier [19-48] [clamped between 1 and 2 and 3]
+                IntLiteral(1) [35-36] [1]
+                AndExpr [41-48] [2 and 3]
+                  IntLiteral(2) [41-42] [2]
+                  IntLiteral(3) [47-48] [3]
+
+# With report modifier and options list
+select anon_count(* with report(format = proto)) as a from T
+  tree: QueryStatement [0-60] [select anon_count...s a from T]
+    Query [0-60] [select anon_count...s a from T]
+      Select [0-60] [select anon_count...s a from T]
+        SelectList [7-53] [anon_count...proto)) as a]
+          SelectColumn [7-53] [anon_count...proto)) as a]
+            FunctionCall [7-48] [anon_count...= proto))]
+              PathExpression [7-17] [anon_count]
+                Identifier(anon_count) [7-17] [anon_count]
+              Star(*) [18-19] [*]
+              WithReportModifier [20-47] [with report(format = proto)]
+                OptionsList [31-47] [(format = proto)]
+                  OptionsEntry [32-46] [format = proto]
+                    Identifier(format) [32-38] [format]
+                    PathExpression [41-46] [proto]
+                      Identifier(`PROTO`) [41-46] [proto]
+            Alias [49-53] [as a]
+              Identifier(a) [52-53] [a]
+        FromClause [54-60] [from T]
+          TablePathExpression [59-60] [T]
+            PathExpression [59-60] [T]
+              Identifier(T) [59-60] [T]
+
+# Reserved keyword as function name
+select if(distinct 1, 2, 3)
+  tree: QueryStatement [0-27] [select if(distinct 1, 2, 3)]
+    Query [0-27] [select if(distinct 1, 2, 3)]
+      Select [0-27] [select if(distinct 1, 2, 3)]
+        SelectList [7-27] [if(distinct 1, 2, 3)]
+          SelectColumn [7-27] [if(distinct 1, 2, 3)]
+            FunctionCall(distinct=true) [7-27] [if(distinct 1, 2, 3)]
+              PathExpression [7-9] [if]
+                Identifier(`if`) [7-9] [if]
+              IntLiteral(1) [19-20] [1]
+              IntLiteral(2) [22-23] [2]
+              IntLiteral(3) [25-26] [3]
+
+# Input table is a named argument value and not a positional one
+select func(name=>INPUT TABLE)
+  tree: QueryStatement [0-30] [select func(name=>INPUT TABLE)]
+    Query [0-30] [select func(name=>INPUT TABLE)]
+      Select [0-30] [select func(name=>INPUT TABLE)]
+        SelectList [7-30] [func(name=>INPUT TABLE)]
+          SelectColumn [7-30] [func(name=>INPUT TABLE)]
+            FunctionCall [7-30] [func(name=>INPUT TABLE)]
+              PathExpression [7-11] [func]
+                Identifier(func) [7-11] [func]
+              NamedArgument [12-29] [name=>INPUT TABLE]
+                Identifier(name) [12-16] [name]
+                InputTableArgument [18-29] [INPUT TABLE]
+select func(INPUT TABLE)
+  Syntax error: Expected ")" but got keyword TABLE at [1:19]
+select func(name=>INPUT TABLE xyz)
+  Syntax error: Expected ")" but got identifier "xyz" at [1:31]
+select func(name=>INPUT TABLE AS xyz)
+  Syntax error: Expected ")" but got keyword AS at [1:31]
+
+# A model argument parses as its own node where bigquery accepts one
+SELECT foo(MODEL a.b)
+  tree: QueryStatement [0-21] [SELECT foo(MODEL a.b)]
+    Query [0-21] [SELECT foo(MODEL a.b)]
+      Select [0-21] [SELECT foo(MODEL a.b)]
+        SelectList [7-21] [foo(MODEL a.b)]
+          SelectColumn [7-21] [foo(MODEL a.b)]
+            FunctionCall [7-21] [foo(MODEL a.b)]
+              PathExpression [7-10] [foo]
+                Identifier(foo) [7-10] [foo]
+              ModelArg [11-20] [MODEL a.b]
+                PathExpression [17-20] [a.b]
+                  Identifier(a) [17-18] [a]
+                  Identifier(b) [19-20] [b]
+SELECT f(MODEL m, SEQUENCE s)
+  tree: QueryStatement [0-29] [SELECT f(MODEL m, SEQUENCE s)]
+    Query [0-29] [SELECT f(MODEL m, SEQUENCE s)]
+      Select [0-29] [SELECT f(MODEL m, SEQUENCE s)]
+        SelectList [7-29] [f(MODEL m, SEQUENCE s)]
+          SelectColumn [7-29] [f(MODEL m, SEQUENCE s)]
+            FunctionCall [7-29] [f(MODEL m, SEQUENCE s)]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              ModelArg [9-16] [MODEL m]
+                PathExpression [15-16] [m]
+                  Identifier(m) [15-16] [m]
+              SequenceArg [18-28] [SEQUENCE s]
+                PathExpression [27-28] [s]
+                  Identifier(s) [27-28] [s]
+SELECT ML.PREDICT(MODEL m, TABLE t)
+  Syntax error: Expected ")" but got identifier "t" at [1:34]
+SELECT ML.PREDICT(MODEL m,)
+  Syntax error: Unexpected ")" at [1:27]
+SELECT f(MODEL m AS x)
+  Syntax error: Expected ")" but got keyword AS at [1:18]
+SELECT f(MODEL m
+  Syntax error: Expected ")" but got end of statement at [1:17]
+SELECT f(MODEL m) FROM t WHERE
+  Syntax error: Unexpected end of statement at [1:31]
+SELECT f(MODEL m) FROM t GROUP
+  Syntax error: Expected @ for hint or keyword BY but got end of statement at [1:31]
+
+# A keyword path argument parses positionally and by name
+select f(FUNCTION p)
+  tree: QueryStatement [0-20] [select f(FUNCTION p)]
+    Query [0-20] [select f(FUNCTION p)]
+      Select [0-20] [select f(FUNCTION p)]
+        SelectList [7-20] [f(FUNCTION p)]
+          SelectColumn [7-20] [f(FUNCTION p)]
+            FunctionCall [7-20] [f(FUNCTION p)]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              FunctionRefArg [9-19] [FUNCTION p]
+                PathExpression [18-19] [p]
+                  Identifier(p) [18-19] [p]
+select f(FUNCTION a.b.c, n => FUNCTION p)
+  tree: QueryStatement [0-41] [select f(FUNCTION...UNCTION p)]
+    Query [0-41] [select f(FUNCTION...UNCTION p)]
+      Select [0-41] [select f(FUNCTION...UNCTION p)]
+        SelectList [7-41] [f(FUNCTION...FUNCTION p)]
+          SelectColumn [7-41] [f(FUNCTION...FUNCTION p)]
+            FunctionCall [7-41] [f(FUNCTION...FUNCTION p)]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              FunctionRefArg [9-23] [FUNCTION a.b.c]
+                PathExpression [18-23] [a.b.c]
+                  Identifier(a) [18-19] [a]
+                  Identifier(b) [20-21] [b]
+                  Identifier(c) [22-23] [c]
+              NamedArgument [25-40] [n => FUNCTION p]
+                Identifier(n) [25-26] [n]
+                FunctionRefArg [30-40] [FUNCTION p]
+                  PathExpression [39-40] [p]
+                    Identifier(p) [39-40] [p]
+select f(n => MODEL m)
+  tree: QueryStatement [0-22] [select f(n => MODEL m)]
+    Query [0-22] [select f(n => MODEL m)]
+      Select [0-22] [select f(n => MODEL m)]
+        SelectList [7-22] [f(n => MODEL m)]
+          SelectColumn [7-22] [f(n => MODEL m)]
+            FunctionCall [7-22] [f(n => MODEL m)]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              NamedArgument [9-21] [n => MODEL m]
+                Identifier(n) [9-10] [n]
+                ModelArg [14-21] [MODEL m]
+                  PathExpression [20-21] [m]
+                    Identifier(m) [20-21] [m]
+select f(n => SEQUENCE s)
+  tree: QueryStatement [0-25] [select f(n => SEQUENCE s)]
+    Query [0-25] [select f(n => SEQUENCE s)]
+      Select [0-25] [select f(n => SEQUENCE s)]
+        SelectList [7-25] [f(n => SEQUENCE s)]
+          SelectColumn [7-25] [f(n => SEQUENCE s)]
+            FunctionCall [7-25] [f(n => SEQUENCE s)]
+              PathExpression [7-8] [f]
+                Identifier(f) [7-8] [f]
+              NamedArgument [9-24] [n => SEQUENCE s]
+                Identifier(n) [9-10] [n]
+                SequenceArg [14-24] [SEQUENCE s]
+                  PathExpression [23-24] [s]
+                    Identifier(s) [23-24] [s]
+
+# Aggregate modifier order is fixed
+select array_agg(x order by z having min y) as a from T
+  Syntax error: Expected ")" but got keyword HAVING at [1:31]
+select array_agg(x limit 1 offset 2 having min y) as a from T
+  Syntax error: Expected ")" but got keyword HAVING at [1:37]
+select array_agg(x clamped between 1 and 2 having min y) as a from T
+  Syntax error: Expected ")" but got keyword HAVING at [1:44]
+select any_value(x having y) as a from T
+  Syntax error: Expected keyword MAX or keyword MIN but got identifier "y" at [1:27]
+
+# A missing clamped between and prints no expectation set
+select array_agg(x clamped between 1
+  Syntax error: Unexpected end of statement at [1:37]
+select array_agg(x clamped between 1 2)
+  Syntax error: Unexpected integer literal "2" at [1:38]
+select array_agg(x clamped between 1 or 2 and 3)
+  Syntax error: Unexpected keyword OR at [1:38]
+select array_agg(x clamped between 1 = 2)
+  Syntax error: Unexpected ")" at [1:41]
+select array_agg(x clamped between 1 = 2 3)
+  Syntax error: Unexpected integer literal "3" at [1:42]
+
+# A function name keyword is in the expression first set without its paren
+select x, GROUPING FROM T group by x
+  Syntax error: Expected "(" but got keyword FROM at [1:20]
+select x, LEFT
+  Syntax error: Expected "(" but got end of statement at [1:15]
+select x, IF, y from t
+  Syntax error: Expected "(" but got "," at [1:13]
+select x, IF.y from t
+  Syntax error: Expected "(" but got "." at [1:13]
+select x, RANGE 'a' from t
+  Syntax error: Expected "(" but got string literal 'a' at [1:17]
+select x, COLLATE from t
+  Syntax error: Expected "(" but got keyword FROM at [1:19]
+select x, RIGHT from t
+  Syntax error: Expected "(" but got keyword FROM at [1:17]
+from t |> select a, LEFT
+  Syntax error: Expected "(" but got end of statement at [1:25]
+from t |> assert a, LEFT
+  Syntax error: Expected "(" but got end of statement at [1:25]
+from t |> order by a, LEFT
+  Syntax error: Expected "(" but got end of statement at [1:27]
+from t |> aggregate count(*) group by a, LEFT
+  Syntax error: Expected "(" but got end of statement at [1:46]
+select 1 from t group by a, grouping
+  Syntax error: Expected "(" but got end of statement at [1:37]
+from t |> aggregate count(*) group by a, grouping
+  Syntax error: Expected "(" but got end of statement at [1:50]
+select x collate 'und:ci' as y from t
+  Syntax error: Expected end of input but got keyword COLLATE at [1:10]
+select 1 from a, b RIGHT JOIN c USING (x)
+  Syntax error: RIGHT JOIN must be parenthesized when following a comma join.  Also, if the preceding comma join is a correlated CROSS JOIN that unnests an array, then CROSS JOIN syntax must be used in place of the comma join at [1:20]
+
+# A lambda argument is built from every parameter shape
+select Func([1,2,3], e>0 -> e > 1)
+  Syntax error: Expecting lambda argument list at [1:22]
+select Func([1,2,3], (e>0) -> e > 1)
+  Syntax error: Expecting lambda argument list at [1:22]
+SELECT FILTER(ARRAY[1, 2, 3], STRUCT(e) -> e > 1)
+  Syntax error: Expecting lambda argument list at [1:31]
+select f(1, named_lambda => e>0 -> e)
+  Syntax error: Expecting lambda argument list at [1:29]
+select f(e -> e AS a)
+  Syntax error: Expected ")" but got keyword AS at [1:17]
+select f(sequence p AS a)
+  Syntax error: Expected ")" but got keyword AS at [1:21]
+select f(e -> e -> 1)
+  Syntax error: Expected ")" but got "->" at [1:17]
+
+# An empty parameter list commits to the lambda before the arrow
+SELECT f(())
+  Syntax error: Expected -> but got ")" at [1:12]
+SELECT f(()
+  Syntax error: Expected -> but got end of statement at [1:12]
+SELECT f(1, ())
+  Syntax error: Expected -> but got ")" at [1:15]
+SELECT f((), 1)
+  Syntax error: Expected -> but got "," at [1:12]
+SELECT f(x => ())
+  Syntax error: Expected -> but got ")" at [1:17]
+SELECT (x).f(())
+  Syntax error: Expected -> but got ")" at [1:16]
+SELECT SAFE.f(())
+  Syntax error: Expected -> but got ")" at [1:17]
+
+# A calls first argument names the closing parenthesis
+SELECT f(,)
+  Syntax error: Expected ")" but got "," at [1:10]
+SELECT f(-> 1)
+  Syntax error: Expected ")" but got "->" at [1:10]
+SELECT f(=> 1)
+  Syntax error: Expected ")" but got "=>" at [1:10]
+SELECT COALESCE(,)
+  Syntax error: Expected ")" but got "," at [1:17]
+SELECT f(FROM T)
+  Syntax error: Expected ")" but got keyword FROM at [1:10]
+SELECT f(DISTINCT ,)
+  Syntax error: Expected ")" but got "," at [1:19]
+
+# Only the first argument names the closing parenthesis
+SELECT f(1, -> 2)
+  Syntax error: Unexpected "->" at [1:13]
+SELECT [-> 1]
+  Syntax error: Unexpected "->" at [1:9]
+SELECT (-> 1)
+  Syntax error: Unexpected "->" at [1:9]
+SELECT f(GROUP)
+  Syntax error: Expected @ for hint or keyword BY but got ")" at [1:15]
+SELECT f(SELECT 1)
+  Each function argument is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:10]
+SELECT COUNT(**)
+  Syntax error: Unexpected ")" at [1:16]
+SELECT COUNT(DISTINCT **)
+  Syntax error: Unexpected ")" at [1:25]
+SELECT f(1, **)
+  Syntax error: Unexpected ")" at [1:15]
+
+# Within group is a syntax error and only within paren is unported
+SELECT COUNT() WITHIN GROUP (ORDER BY 1)
+  Syntax error: Expected "(" but got keyword GROUP at [1:23]
+SELECT COUNT() WITHIN
+  Syntax error: Expected "(" but got end of statement at [1:22]

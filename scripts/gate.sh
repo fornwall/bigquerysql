@@ -59,8 +59,6 @@ mkdir -p "$TMPDIR"
 gate=${CARGO_TARGET_DIR:-$PWD/target}/gate
 rm -rf "$gate/log"
 mkdir -p "$gate/log"
-INSTA_UPDATE=no
-export INSTA_UPDATE
 
 # stage <name> <command...>: log the output and record the exit status.
 stage() {

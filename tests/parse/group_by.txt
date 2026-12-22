@@ -17,3 +17,114 @@ select a from t group by
   Syntax error: Unexpected end of statement at [1:25]
 select a from t group by grouping sets(grouping sets(a))
   Syntax error: Expected "(" but got keyword SETS at [1:49]
+
+# The grouping set constructs nest under a grouping item
+select x FROM T GROUP BY ROLLUP(x, y)
+  tree: QueryStatement [0-37] [select x FROM...ROLLUP(x, y)]
+    Query [0-37] [select x FROM...ROLLUP(x, y)]
+      Select [0-37] [select x FROM...ROLLUP(x, y)]
+        SelectList [7-8] [x]
+          SelectColumn [7-8] [x]
+            PathExpression [7-8] [x]
+              Identifier(x) [7-8] [x]
+        FromClause [9-15] [FROM T]
+          TablePathExpression [14-15] [T]
+            PathExpression [14-15] [T]
+              Identifier(T) [14-15] [T]
+        GroupBy [16-37] [GROUP BY ROLLUP(x, y)]
+          GroupingItem [25-37] [ROLLUP(x, y)]
+            Rollup [25-37] [ROLLUP(x, y)]
+              PathExpression [32-33] [x]
+                Identifier(x) [32-33] [x]
+              PathExpression [35-36] [y]
+                Identifier(y) [35-36] [y]
+select x FROM T GROUP BY GROUPING SETS (CUBE(x), (y,z), ())
+  tree: QueryStatement [0-59] [select x FROM...(y,z), ())]
+    Query [0-59] [select x FROM...(y,z), ())]
+      Select [0-59] [select x FROM...(y,z), ())]
+        SelectList [7-8] [x]
+          SelectColumn [7-8] [x]
+            PathExpression [7-8] [x]
+              Identifier(x) [7-8] [x]
+        FromClause [9-15] [FROM T]
+          TablePathExpression [14-15] [T]
+            PathExpression [14-15] [T]
+              Identifier(T) [14-15] [T]
+        GroupBy [16-59] [GROUP BY GROUPING...(y,z), ())]
+          GroupingItem [25-59] [GROUPING SETS...(y,z), ())]
+            GroupingSetList [25-59] [GROUPING SETS...(y,z), ())]
+              GroupingSet [40-47] [CUBE(x)]
+                Cube [40-47] [CUBE(x)]
+                  PathExpression [45-46] [x]
+                    Identifier(x) [45-46] [x]
+              GroupingSet [49-54] [(y,z)]
+                StructConstructorWithParens [49-54] [(y,z)]
+                  PathExpression [50-51] [y]
+                    Identifier(y) [50-51] [y]
+                  PathExpression [52-53] [z]
+                    Identifier(z) [52-53] [z]
+              GroupingSet [56-58] [()]
+
+# The grouping set constructs report upstreams own expectations
+select x FROM T GROUP BY ROLLUP()
+  Syntax error: Unexpected ")" at [1:33]
+select x FROM T GROUP BY ROLLUP(x;
+  Syntax error: Expected ")" or "," but got ";" at [1:34]
+select x FROM T GROUP BY ROLLUP x
+  Syntax error: Expected "(" but got identifier "x" at [1:33]
+select x FROM T GROUP BY x, y WITH ROLLUP
+  Syntax error: Expected end of input but got keyword WITH at [1:31]
+
+# Only a pipe aggregate item takes an alias or an order suffix
+select COUNT(*)⏎from t⏎GROUP BY x AS y
+  Syntax error: Expected end of input but got keyword AS at [3:12]
+select COUNT(*)⏎from t⏎GROUP BY x y
+  Syntax error: Expected end of input but got identifier "y" at [3:12]
+select COUNT(*)⏎from t⏎GROUP BY x ASC
+  Syntax error: Expected end of input but got keyword ASC at [3:12]
+select 1⏎|> AGGREGATE count(*) GROUP BY ROLLUP(x,y) AS z
+  Syntax error: Expected end of input but got keyword AS at [2:44]
+select 1⏎|> AGGREGATE 1⏎   GROUP BY () ASC
+  Syntax error: Expected end of input but got keyword ASC at [3:16]
+select COUNT(*)⏎from t⏎GROUP BY ROLLUP(x, x+1 AS y)
+  Syntax error: Expected ")" or "," but got keyword AS at [3:24]
+
+# Group by all is the whole clause
+SELECT *⏎FROM T⏎GROUP BY ALL ALL
+  Syntax error: Expected end of input but got keyword ALL at [3:14]
+SELECT *⏎FROM T⏎GROUP BY ALL, a
+  Syntax error: Expected end of input but got "," at [3:13]
+SELECT *⏎FROM T⏎GROUP BY DISTINCT
+  Syntax error: Unexpected keyword DISTINCT at [3:10]
+
+# A missing by names the hint and the and that could have stood there
+select COUNT(*)⏎from t⏎GROUP AND ORDER BY x
+  Syntax error: Expected @ for hint or keyword BY but got keyword AND at [3:7]
+select COUNT(*) from t GROUP @{key=5} AND ORDER BY x
+  Syntax error: Expected keyword BY but got keyword AND at [1:39]
+select 1 |> AGGREGATE GROUP x
+  Syntax error: Unexpected identifier "x" at [1:29]
+select 1 |> AGGREGATE GROUP @{h=1} x
+  Syntax error: Expected keyword AND or keyword BY but got identifier "x" at [1:36]
+select 1 |> AGGREGATE GROUP @1 x
+  Syntax error: Expected keyword AND or keyword BY but got identifier "x" at [1:32]
+select 1 |> AGGREGATE GROUP AND ORDER x
+  Syntax error: Expected keyword BY but got identifier "x" at [1:39]
+select 1 |> AGGREGATE GROUP AND ORDER @{h=1} BY x
+  Syntax error: Expected keyword BY but got "@" at [1:39]
+select 1 |> AGGREGATE GROUP AND x
+  Syntax error: Expected keyword ORDER but got identifier "x" at [1:33]
+
+# A dot star grouping item is reported at the star
+select 1⏎|> AGGREGATE GROUP BY s.*
+  Syntax error: Unexpected "*" at [2:25]
+select 1⏎|> AGGREGATE GROUP BY x, s.*
+  Syntax error: Unexpected "*" at [2:28]
+select a from t group by s.*
+  Syntax error: Unexpected "*" at [1:28]
+select a from t group by ROLLUP(s.*)
+  Syntax error: Unexpected "*" at [1:35]
+select a from t group by CUBE(x, s.*)
+  Syntax error: Unexpected "*" at [1:36]
+select a from t group by GROUPING SETS(x, s.*)
+  Syntax error: Unexpected "*" at [1:45]

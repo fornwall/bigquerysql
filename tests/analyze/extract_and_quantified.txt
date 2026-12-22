@@ -216,3 +216,19 @@ SELECT 1 >= SOME (1, 2)
   Quantified comparisons (>= SOME) are not supported at [1:10]
 SELECT 1 >= ALL (1, 2)
   Quantified comparisons (>= ALL) are not supported at [1:10]
+
+# Extract lowers to the builtin its date part selects
+SELECT EXTRACT(YEAR FROM d) FROM dated
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    ProjectScan [$query.$col1#3]
+      $col1#3 := $extract(ColumnRef(dated.d#1) [DATE], Literal(DatePart(Year)) [DATE_TIME_PART]) [INT64]
+      TableScan(dated) [dated.d#1] column_index_list=[0]
+SELECT EXTRACT(week(sunday) FROM d) FROM dated
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    ProjectScan [$query.$col1#3]
+      $col1#3 := $extract(ColumnRef(dated.d#1) [DATE], Literal(DatePart(Week)) [DATE_TIME_PART]) [INT64]
+      TableScan(dated) [dated.d#1] column_index_list=[0]

@@ -56,3 +56,25 @@ DROP EXTERNAL SCHEMA ds
 DROP MODEL m
 DROP CONNECTION `p.us.c`
 DROP PROCEDURE p
+
+# Every drop target type bigquery analyzes resolves
+DROP EXTERNAL TABLE et
+  tree: DropStmt EXTERNAL TABLE et
+DROP PROPERTY GRAPH g
+  tree: DropStmt PROPERTY GRAPH g
+
+# A property graph type is an unsupported drop target
+DROP PROPERTY GRAPH TYPE g
+  Unsupported target type PROPERTY GRAPH TYPE in DROP statement at [1:1]
+
+# Drop materialized view has its own resolved node
+DROP MATERIALIZED VIEW ds.mv
+  tree: DropMaterializedViewStmt ds.mv
+DROP MATERIALIZED VIEW IF EXISTS ds.mv
+  tree: DropMaterializedViewStmt ds.mv IF EXISTS
+
+# Drop snapshot table has its own resolved node
+DROP SNAPSHOT TABLE ds.snap
+  tree: DropSnapshotTableStmt ds.snap
+DROP SNAPSHOT TABLE IF EXISTS ds.snap
+  tree: DropSnapshotTableStmt ds.snap IF EXISTS

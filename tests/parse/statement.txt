@@ -3,3 +3,273 @@ SELECT 1; SELECT 'abc
   Syntax error: Expected end of input but got keyword SELECT at [1:11]
 SELECT 1; lbl: BEGIN END
   Syntax error: Expected end of input but got "lbl" at [1:11]
+
+# Transaction is a variable name when an assignment follows
+SET transaction = 5
+  tree: SingleAssignment [0-19] [SET transaction = 5]
+    Identifier(transaction) [4-15] [transaction]
+    IntLiteral(5) [18-19] [5]
+
+# A system variable name is a whole path
+SET @@a.b.c = 1
+  tree: SystemVariableAssignment [0-15] [SET @@a.b.c = 1]
+    SystemVariableExpr [4-11] [@@a.b.c]
+      PathExpression [6-11] [a.b.c]
+        Identifier(a) [6-7] [a]
+        Identifier(b) [8-9] [b]
+        Identifier(c) [10-11] [c]
+    IntLiteral(1) [14-15] [1]
+
+# A parameter may be written apart from its sigil
+SET @ x = 1
+  tree: ParameterAssignment [0-11] [SET @ x = 1]
+    ParameterExpr [4-7] [@ x]
+      Identifier(x) [6-7] [x]
+    IntLiteral(1) [10-11] [1]
+SET @@ x = 1
+  tree: SystemVariableAssignment [0-12] [SET @@ x = 1]
+    SystemVariableExpr [4-8] [@@ x]
+      PathExpression [7-8] [x]
+        Identifier(x) [7-8] [x]
+    IntLiteral(1) [11-12] [1]
+
+# The three batch statements are two keywords each
+START BATCH
+  tree: StartBatchStatement [0-11] [START BATCH]
+RUN BATCH
+  tree: RunBatchStatement [0-9] [RUN BATCH]
+ABORT BATCH
+  tree: AbortBatchStatement [0-11] [ABORT BATCH]
+
+# Start batch carries its optional kind identifier
+Start BAtch dDL
+  tree: StartBatchStatement [0-15] [Start BAtch dDL]
+    Identifier(dDL) [12-15] [dDL]
+START BATCH `x y`
+  tree: StartBatchStatement [0-17] [START BATCH `x y`]
+    Identifier(`x y`) [12-17] [`x y`]
+
+# Assert dumps its expression and optional description
+ASSERT TRUE;
+  tree: AssertStatement [0-11] [ASSERT TRUE]
+    BooleanLiteral(TRUE) [7-11] [TRUE]
+ASSERT(5 + a);
+  tree: AssertStatement [0-13] [ASSERT(5 + a)]
+    BinaryExpression(+) [7-12] [5 + a]
+      IntLiteral(5) [7-8] [5]
+      PathExpression [11-12] [a]
+        Identifier(a) [11-12] [a]
+ASSERT @param = 1 AS "param test";
+  tree: AssertStatement [0-33] [ASSERT @param...param test"]
+    BinaryExpression(=) [7-17] [@param = 1]
+      ParameterExpr [7-13] [@param]
+        Identifier(param) [8-13] [param]
+      IntLiteral(1) [16-17] [1]
+    StringLiteral [21-33] ["param test"]
+      StringLiteralComponent("param test") [21-33] ["param test"]
+
+# Assert is only a statement head at the start of a statement
+ASSERT (ASSERT((SELECT TRUE)));
+  tree: AssertStatement [0-30] [ASSERT (ASSERT((SELECT TRUE)))]
+    FunctionCall [8-29] [ASSERT((SELECT TRUE))]
+      PathExpression [8-14] [ASSERT]
+        Identifier(ASSERT) [8-14] [ASSERT]
+      ExpressionSubquery [15-28] [(SELECT TRUE)]
+        Query [16-27] [SELECT TRUE]
+          Select [16-27] [SELECT TRUE]
+            SelectList [23-27] [TRUE]
+              SelectColumn [23-27] [TRUE]
+                BooleanLiteral(TRUE) [23-27] [TRUE]
+
+# Call dumps its name and tvf arguments
+call myprocedure()
+  tree: CallStatement [0-18] [call myprocedure()]
+    PathExpression [5-16] [myprocedure]
+      Identifier(myprocedure) [5-16] [myprocedure]
+call myprocedure(1 + 2, "a", cast(NULL as string))
+  tree: CallStatement [0-50] [call myprocedure...as string))]
+    PathExpression [5-16] [myprocedure]
+      Identifier(myprocedure) [5-16] [myprocedure]
+    TVFArgument [17-22] [1 + 2]
+      BinaryExpression(+) [17-22] [1 + 2]
+        IntLiteral(1) [17-18] [1]
+        IntLiteral(2) [21-22] [2]
+    TVFArgument [24-27] ["a"]
+      StringLiteral [24-27] ["a"]
+        StringLiteralComponent("a") [24-27] ["a"]
+    TVFArgument [29-49] [cast(NULL as string)]
+      CastExpression [29-49] [cast(NULL as string)]
+        NullLiteral(NULL) [34-38] [NULL]
+        SimpleType [42-48] [string]
+          PathExpression [42-48] [string]
+            Identifier(string) [42-48] [string]
+
+# A connection property list in call is a connection clause
+CALL BQ.REFRESH_MATERIALIZED_VIEW(CONNECTION(k1 = 'v1', k2 = 123))
+  tree: CallStatement [0-66] [CALL BQ.REFRESH_M...k2 = 123))]
+    PathExpression [5-33] [BQ.REFRESH_MATERIALIZED_VIEW]
+      Identifier(BQ) [5-7] [BQ]
+      Identifier(REFRESH_MATERIALIZED_VIEW) [8-33] [REFRESH_MATERIALIZED_VIEW]
+    TVFArgument [34-65] [CONNECTION...k2 = 123)]
+      ConnectionClause [34-65] [CONNECTION...k2 = 123)]
+        ConnectionKeyValuePair [45-54] [k1 = 'v1']
+          Identifier(k1) [45-47] [k1]
+          StringLiteral [50-54] ['v1']
+            StringLiteralComponent('v1') [50-54] ['v1']
+        ConnectionKeyValuePair [56-64] [k2 = 123]
+          Identifier(k2) [56-58] [k2]
+          IntLiteral(123) [61-64] [123]
+
+# Every rejection set test records is reproduced word for word
+set;
+  Syntax error: Unexpected ";" at [1:4]
+set set=set
+  Syntax error: Unexpected keyword SET at [1:5]
+set ? = 1;
+  Syntax error: Unexpected "?" at [1:5]
+set x;
+  Syntax error: Expected "," or "=" but got ";" at [1:6]
+SET a.b = 3;
+  Syntax error: Expected "," or "=" but got "." at [1:6]
+SET x.proto_field.(extension_field).int32_field = 7;
+  Syntax error: Expected "," or "=" but got "." at [1:6]
+SET map_variable["proto_map_key"] = 78;
+  Syntax error: Expected "," or "=" but got "[" at [1:17]
+set x =;
+  Syntax error: Unexpected ";" at [1:8]
+SET () = y;
+  Parenthesized SET statement requires a variable list at [1:6]
+SET a,b = (4, 5);
+  Using SET with multiple variables requires parentheses around the variable list at [1:5]
+SET a, b) = y;
+  Syntax error: Expected "=" but got ")" at [1:9]
+SET (a + 1, 2) = (3, 4);
+  Syntax error: Expected ")" but got "+" at [1:8]
+SET (a, b = y;
+  Syntax error: Expected ")" but got "=" at [1:11]
+SET (a,) = z;
+  Syntax error: Unexpected ")" at [1:8]
+SET (a, 1) = (3, 4);
+  Syntax error: Unexpected integer literal "1" at [1:9]
+SET (a, b) y;
+  Syntax error: Expected "=" but got identifier "y" at [1:12]
+SET (a, b);
+  Syntax error: Expected "=" but got ";" at [1:11]
+SET (a, b) = ;
+  Syntax error: Unexpected ";" at [1:14]
+set @;
+  Syntax error: Unexpected ";" at [1:6]
+set @@;
+  Syntax error: Unexpected ";" at [1:7]
+set @x;
+  Syntax error: Expected "=" but got ";" at [1:7]
+set @@x;
+  Syntax error: Expected "=" but got ";" at [1:8]
+set @x =;
+  Syntax error: Unexpected ";" at [1:9]
+set @@x =;
+  Syntax error: Unexpected ";" at [1:10]
+SET @@map_system_variable["proto_map_key"] = 78;
+  Syntax error: Expected "=" but got "[" at [1:26]
+SET @@x.proto_field.(extension_field).int32_field = 7;
+  Syntax error: Unexpected "(" at [1:21]
+SET @VAL = SELECT * FROM t
+  Syntax error: Unexpected keyword SELECT at [1:12]
+SET @@VAL = SELECT * FROM t
+  Syntax error: Unexpected keyword SELECT at [1:13]
+
+# An at sign that opens a hint is reported at the at sign
+SET @1 = 5
+  Syntax error: Unexpected "@" at [1:5]
+SET @{a=1} = 1
+  Syntax error: Unexpected "@" at [1:5]
+SET @@{a=1} = 1
+  Syntax error: Unexpected "{" at [1:7]
+
+# The second keyword is required and names itself
+ABORT
+  Syntax error: Expected keyword BATCH but got end of statement at [1:6]
+ABORT foo
+  Syntax error: Expected keyword BATCH but got identifier "foo" at [1:7]
+START
+  Syntax error: Expected keyword BATCH or keyword TRANSACTION but got end of statement at [1:6]
+START foo
+  Syntax error: Expected keyword BATCH or keyword TRANSACTION but got identifier "foo" at [1:7]
+START BATCH select
+  Syntax error: Expected end of input but got keyword SELECT at [1:13]
+RUN BATCH extra
+  Syntax error: Expected end of input but got identifier "extra" at [1:11]
+
+# The run statement is read in full and then refused
+RUN 'abc.sql'
+  RUN statement is not supported. at [1:1]
+RUN 'abc.sql' (a = 'b', c => 'd',)
+  RUN statement is not supported. at [1:1]
+RUN foo.bar(a => 'b')
+  RUN statement is not supported. at [1:1]
+RUN
+  Syntax error: Unexpected end of statement at [1:4]
+RUN foo
+  Syntax error: Expected "(" or "." but got end of statement at [1:8]
+RUN 'a' (a)
+  Syntax error: Expected "=" or => but got ")" at [1:11]
+RUN 'a' (a = 5)
+  Syntax error: Expected string literal but got integer literal "5" at [1:14]
+
+# A visibility before macro still reaches the macro refusal
+DEFINE PRIVATE MACRO m1 3m
+  Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:1]
+DEFINE PUBLIC TABLE t (a = 1)
+  Syntax error: Expected keyword MACRO but got keyword TABLE at [1:15]
+
+# Every rejection the three files record is reproduced word for word
+ASSERT;
+  Syntax error: Unexpected ";" at [1:7]
+ASSERT AS "no expression"
+  Syntax error: Unexpected keyword AS at [1:8]
+ASSERT SELECT TRUE;
+  Syntax error: Unexpected keyword SELECT at [1:8]
+ASSERT = (SELECT TRUE);
+  Syntax error: Unexpected "=" at [1:8]
+ASSERT (SELECT TRUE) AS;
+  Syntax error: Expected string literal but got ";" at [1:24]
+ASSERT (SELECT TRUE) "description";
+  Syntax error: Expected end of input but got string literal "description" at [1:22]
+ASSERT (ASSERT(SELECT TRUE));
+  Each function argument is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:16]
+call myprocedure
+  Syntax error: Expected "(" or "." but got end of statement at [1:17]
+SELECT * FROM tvf(a b)
+  Syntax error: Expected ")" but got identifier "b" at [1:21]
+EXECUTE IMMEDIATE ;
+  Syntax error: Unexpected ";" at [1:19]
+EXECUTE IMMEDIATE 
+  Syntax error: Unexpected end of statement at [1:18]
+EXECUTE IMMEDIATE SELECT 1;
+  Syntax error: Unexpected keyword SELECT at [1:19]
+EXECUTE IMMEDIATE x INTO @c;
+  Syntax error: Unexpected "@" at [1:26]
+EXECUTE IMMEDIATE x INTO @@d;
+  Syntax error: Unexpected "@@" at [1:26]
+EXECUTE IMMEDIATE "SELECT 1" INTO a.b;
+  Syntax error: Expected end of input but got "." at [1:36]
+
+# A pipe suffix on either pipe taking statement is upstreams gate error
+CALL proc(123)⏎|> SELECT x⏎
+  Pipe operators are not supported on this statement at [2:1]
+EXECUTE IMMEDIATE "select 1"⏎|> WHERE true⏎
+  Pipe operators are not supported on this statement at [2:1]
+
+# The same input as a statement is an error somewhere else entirely
+/*x*/   
+  Syntax error: Unexpected end of statement at [1:6]
+-- Comment⏎⏎
+  Syntax error: Unexpected end of statement at [3:1]
+SELECT 1 + /*x*/   
+  Syntax error: Unexpected end of statement at [1:17]
+SELECT 1 + -- x⏎
+  Syntax error: Unexpected end of statement at [2:1]
+
+# The script only statements are a syntax error in statement mode
+RAISE;
+  Syntax error: Unexpected keyword RAISE at [1:1]

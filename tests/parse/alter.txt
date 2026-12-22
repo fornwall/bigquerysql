@@ -54,3 +54,147 @@ ALTER VECTOR INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')
   BigQuery: unsupported option description
 ALTER AI INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')
   BigQuery: Unsupported index type in ALTER INDEX statement: 3
+
+# The action list starts at the first action not at the object name
+ALTER TABLE adsdw.foo SET OPTIONS()
+  tree: AlterTableStatement [0-35] [ALTER TABLE...OPTIONS()]
+    PathExpression [12-21] [adsdw.foo]
+      Identifier(adsdw) [12-17] [adsdw]
+      Identifier(foo) [18-21] [foo]
+    AlterActionList [22-35] [SET OPTIONS()]
+      SetOptionsAction [22-35] [SET OPTIONS()]
+        OptionsList [33-35] [()]
+
+# Alter if exists dumps the modifier and the options entries
+ALTER TABLE IF EXISTS foo SET OPTIONS(ttl_seconds=3600)
+  tree: AlterTableStatement(is_if_exists) [0-55] [ALTER TABLE...tl_seconds=3600)]
+    PathExpression [22-25] [foo]
+      Identifier(foo) [22-25] [foo]
+    AlterActionList [26-55] [SET OPTIONS(ttl_seconds=3600)]
+      SetOptionsAction [26-55] [SET OPTIONS(ttl_seconds=3600)]
+        OptionsList [37-55] [(ttl_seconds=3600)]
+          OptionsEntry [38-54] [ttl_seconds=3600]
+            Identifier(ttl_seconds) [38-49] [ttl_seconds]
+            IntLiteral(3600) [50-54] [3600]
+
+# Alter index carries its name the optional on table and the action list
+ALTER SEARCH INDEX i ON t REBUILD
+  tree: AlterIndexStatement [0-33] [ALTER SEARCH...t REBUILD]
+    PathExpression [19-20] [i]
+      Identifier(i) [19-20] [i]
+    PathExpression [24-25] [t]
+      Identifier(t) [24-25] [t]
+    AlterActionList [26-33] [REBUILD]
+      RebuildAction [26-33] [REBUILD]
+ALTER SEARCH INDEX IF EXISTS i ON a.b.t SET OPTIONS(x=1)
+  tree: AlterIndexStatement(is_if_exists) [0-56] [ALTER SEARCH...OPTIONS(x=1)]
+    PathExpression [29-30] [i]
+      Identifier(i) [29-30] [i]
+    PathExpression [34-39] [a.b.t]
+      Identifier(a) [34-35] [a]
+      Identifier(b) [36-37] [b]
+      Identifier(t) [38-39] [t]
+    AlterActionList [40-56] [SET OPTIONS(x=1)]
+      SetOptionsAction [40-56] [SET OPTIONS(x=1)]
+        OptionsList [51-56] [(x=1)]
+          OptionsEntry [52-55] [x=1]
+            Identifier(x) [52-53] [x]
+            IntLiteral(1) [54-55] [1]
+ALTER VECTOR INDEX i SET OPTIONS(a=1)
+  tree: AlterIndexStatement [0-37] [ALTER VECTOR...OPTIONS(a=1)]
+    PathExpression [19-20] [i]
+      Identifier(i) [19-20] [i]
+    AlterActionList [21-37] [SET OPTIONS(a=1)]
+      SetOptionsAction [21-37] [SET OPTIONS(a=1)]
+        OptionsList [32-37] [(a=1)]
+          OptionsEntry [33-36] [a=1]
+            Identifier(a) [33-34] [a]
+            IntLiteral(1) [35-36] [1]
+ALTER AI INDEX IF EXISTS i ON t REBUILD
+  tree: AlterIndexStatement(is_if_exists) [0-39] [ALTER AI INDEX...t REBUILD]
+    PathExpression [25-26] [i]
+      Identifier(i) [25-26] [i]
+    PathExpression [30-31] [t]
+      Identifier(t) [30-31] [t]
+    AlterActionList [32-39] [REBUILD]
+      RebuildAction [32-39] [REBUILD]
+
+# Unsupported object kinds are rejected after the whole statement
+ALTER Aggregate FUNCTION adsdw.foo SET OPTIONS ()
+  ALTER AGGREGATE FUNCTION is not supported at [1:7]
+ALTER CONSTANT adsdw.foo SET OPTIONS ()
+  ALTER CONSTANT is not supported at [1:7]
+ALTER EXTERNAL TABLE adsdw.foo SET OPTIONS ()
+  ALTER EXTERNAL TABLE is not supported at [1:7]
+ALTER FUNCTION adsdw.foo SET OPTIONS ()
+  ALTER FUNCTION is not supported at [1:7]
+ALTER INDEX adsdw.foo SET OPTIONS ()
+  ALTER INDEX is not supported at [1:7]
+ALTER TABLE FUNCTION adsdw.foo SET OPTIONS ()
+  ALTER TABLE FUNCTION is not supported at [1:7]
+
+# The alter on clause rejection points at the target not at the on
+ALTER VIEW v ON t SET OPTIONS(a=1)
+  ALTER VIEW does not support the ON clause at [1:17]
+ALTER VIEW v ON a.b.c SET OPTIONS(a=1)
+  ALTER VIEW does not support the ON clause at [1:17]
+ALTER SCHEMA s ON t SET OPTIONS(a=1)
+  ALTER SCHEMA does not support the ON clause at [1:19]
+ALTER MATERIALIZED VIEW v ON t SET OPTIONS(a=1)
+  ALTER MATERIALIZED VIEW does not support the ON clause at [1:30]
+ALTER APPROX VIEW v ON t SET OPTIONS(a=1)
+  ALTER APPROX VIEW does not support the ON clause at [1:24]
+ALTER EXTERNAL SCHEMA s ON t SET OPTIONS(a=1)
+  ALTER EXTERNAL SCHEMA does not support the ON clause at [1:28]
+ALTER DATABASE d ON t SET OPTIONS(a=1)
+  ALTER DATABASE does not support the ON clause at [1:21]
+ALTER CONNECTION c ON t SET OPTIONS(a=1)
+  ALTER CONNECTION does not support the ON clause at [1:23]
+ALTER MODEL m ON t SET OPTIONS(a=1)
+  ALTER MODEL does not support the ON clause at [1:18]
+ALTER SEQUENCE s ON t SET OPTIONS(a=1)
+  ALTER SEQUENCE does not support the ON clause at [1:21]
+
+# Extra space after on moves alters position and not drops
+ALTER VIEW v ON  t SET OPTIONS(a=1)
+  ALTER VIEW does not support the ON clause at [1:18]
+DROP VIEW foo ON  bar
+  DROP VIEW does not support the ON clause at [1:15]
+
+# Alter table has no on clause to reject
+ALTER TABLE t ON u SET OPTIONS(a=1)
+  Syntax error: Unexpected keyword ON at [1:15]
+
+# Error positions inside the statement win over the kind rejection
+ALTER INDEX;
+  Syntax error: Unexpected ";" at [1:12]
+ALTER AGGREGATE FUNCTION;
+  Syntax error: Unexpected ";" at [1:25]
+ALTER TABLE FUNCTION;
+  Syntax error: Unexpected ";" at [1:21]
+
+# Alter object words that cannot start a statement
+alter  access policy p1 on t1 filter using(true)
+  Syntax error: Unexpected keyword ACCESS at [1:8]
+alter temp row access policy p1 on t1 rename to p2
+  Syntax error: Unexpected keyword TEMP at [1:7]
+alter row  policy p1 on t1 filter using(true)
+  Syntax error: Expected keyword ACCESS but got keyword POLICY at [1:12]
+alter row access  p1 on t1 filter using(true)
+  Syntax error: Expected keyword POLICY but got identifier "p1" at [1:19]
+
+# The three failure positions are upstreams
+rename ;
+  Syntax error: Unexpected ";" at [1:8]
+rename foo;
+  Syntax error: Unexpected ";" at [1:11]
+rename foo bar;
+  Syntax error: Expected "." or keyword TO but got ";" at [1:15]
+rename foo bar baz;
+  Syntax error: Expected "." or keyword TO but got identifier "baz" at [1:16]
+rename foo bar too baz;
+  Syntax error: Expected "." or keyword TO but got identifier "too" at [1:16]
+rename foo to bar;
+  Syntax error: Unexpected keyword TO at [1:12]
+rename foo to bar baz;
+  Syntax error: Unexpected keyword TO at [1:12]

@@ -255,3 +255,58 @@ SELECT * FROM (SELECT nope), (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELEC
 SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r LIMIT 1) AS x FROM sq_scratch.no_such_table_zz
   Table not found: sq_scratch.no_such_table_zz at [1:118]
   BigQuery: Not found: Table bigquerytest-503519:sq_scratch.no_such_table_zz was not found in location US
+
+# A with entry shadows a catalog table and renames by select alias
+WITH KeyValue AS (SELECT 1 AS a) SELECT * FROM KeyValue
+  tree: QueryStmt
+    output_columns:
+      a := KeyValue.a#2 [INT64]
+    WithScan [KeyValue.a#2]
+      with_entry: KeyValue
+        ProjectScan [KeyValue.a#1]
+          a#1 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+      query:
+        ProjectScan [KeyValue.a#2]
+          WithRefScan(KeyValue) [KeyValue.a#2]
+WITH q AS (SELECT Key AS k FROM KeyValue) SELECT k FROM q
+  tree: QueryStmt
+    output_columns:
+      k := q.k#3 [INT64]
+    WithScan [q.k#3]
+      with_entry: q
+        ProjectScan [KeyValue.Key#1]
+          TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+      query:
+        ProjectScan [q.k#3]
+          WithRefScan(q) [q.k#3]
+
+# The with clause rejections are upstreams
+WITH q AS (SELECT 1 a), q AS (SELECT 2 a) SELECT * FROM q
+  Duplicate alias q for WITH subquery at [1:25]
+WITH RECURSIVE q AS (SELECT 1 a), q AS (SELECT 2 a) SELECT * FROM q
+  Duplicate alias q for WITH subquery at [1:35]
+WITH q AS (SELECT Key FROM r), r AS (SELECT 1 Key) SELECT * FROM q
+  Table not found: r at [1:28]
+WITH q AS (SELECT * FROM q) SELECT * FROM q
+  Table not found: q at [1:26]
+WITH q AS (SELECT 1 a) SELECT * FROM q.x
+  Table not found: q.x; Table name q.x starts with a WITH clause alias and references a column from that table, which is invalid in the FROM clause at [1:38]
+SELECT * FROM (WITH q AS (SELECT 1 a) SELECT * FROM q), q
+  Table not found: q at [1:57]
+
+# With recursive owns upstreams rejections
+WITH RECURSIVE t AS (SELECT * FROM t) SELECT * FROM t
+  Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] <recursive-term> at [1:21]
+WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT 'x' FROM t) SELECT * FROM t
+  Cannot coerce type (STRING) of column 1 in the recursive term to type (INT64) of column 1 in non-recursive term at [1:46]
+WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT x.n FROM t x JOIN t y ON true) SELECT * FROM t
+  Multiple recursive references to table 't' are not allowed at [1:71]
+WITH RECURSIVE t1 AS (SELECT * FROM t2), t2 AS (SELECT * FROM t3), t3 AS (SELECT * FROM t1) SELECT 1
+  Unsupported WITH entry dependency cycle: t3 => t1 => t2 => t3 at [1:1]
+WITH q AS (SELECT 1 AS a) WITH DEPTH SELECT * FROM q
+  Recursion depth modifier is not supported at [1:27]
+WITH q AS (SELECT 1 a), r AS (SELECT 2 b) WITH DEPTH SELECT * FROM q
+  Recursion depth modifier is not supported at [1:43]
+WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q) WITH DEPTH SELECT * FROM q
+  Recursion depth modifier is not supported at [1:67]

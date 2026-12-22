@@ -70,3 +70,15 @@ SELECT ARRAY_IS_DISTINCT(ARRAY<FLOAT64>[])
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>))
   Type ARRAY<STRUCT<x INT64>> is not supported by ARRAY_IS_DISTINCT function.
+
+# Array transform reaches its lambda refusal
+SELECT ARRAY_TRANSFORM([1], e -> e)
+  Lambda is not supported at [1:29]
+
+# Array transform expects a lambda second argument
+SELECT ARRAY_TRANSFORM([1], 'a')
+  No matching signature for function ARRAY_TRANSFORM⏎  Argument types: ARRAY<INT64>, STRING⏎  Signature: ARRAY_TRANSFORM(ARRAY<T1>, FUNCTION<T1->T2>)⏎    Argument 2: expected FUNCTION<T1->T2>, found STRING at [1:8]
+
+# Array transform refuses the safe prefix
+SELECT SAFE.ARRAY_TRANSFORM([1], e -> e)
+  Function ARRAY_TRANSFORM does not support SAFE error mode at [1:8]

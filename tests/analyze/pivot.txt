@@ -205,3 +205,85 @@ SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) PIVOT(COUNT(p) FOR x I
   Collation "und:ci" is not supported on argument 1 of aggregate function in a PIVOT clause at [1:65]
 SELECT * FROM (SELECT p, 1 AS x FROM (SELECT COLLATE('A','und:ci') AS p)) PIVOT(COUNT(x) FOR p IN ('a'))
   Collation is not supported in a PIVOT clause yet at [1:94]
+
+# Pivot and unpivot resolve to their distinct scan contracts
+SELECT * FROM t PIVOT(SUM(x) AS total FOR label IN ('a', 'b' AS bee))
+  tree: QueryStmt
+    output_columns:
+      total_a := $pivot.total_a#4 [INT64]
+      total_bee := $pivot.total_bee#5 [INT64]
+    ProjectScan [$pivot.total_a#4, $pivot.total_bee#5]
+      PivotScan [$pivot.total_a#4, $pivot.total_bee#5]
+        pivot_expr: sum(ColumnRef(t.x#1) [INT64]) [INT64] @22-37
+        for_expr: ColumnRef(t.label#2) [STRING]
+        pivot_value: Literal(String("a")) [STRING] preserve_in_literal_remover
+        pivot_value: Literal(String("b")) [STRING]
+        pivot_column: $pivot.total_a#4 expr=0 value=0
+        pivot_column: $pivot.total_bee#5 expr=0 value=1
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+SELECT * FROM (SELECT 1 AS x, 'a' AS label, 2 AS keep) PIVOT(SUM(x) AS total FOR label IN ('a'))
+  tree: QueryStmt
+    output_columns:
+      keep := $groupby.keep#5 [INT64]
+      total_a := $pivot.total_a#6 [INT64]
+    ProjectScan [$groupby.keep#5, $pivot.total_a#6]
+      PivotScan [$groupby.keep#5, $pivot.total_a#6]
+        group_by: keep#5 := ColumnRef($subquery1.keep#3) [INT64]
+        pivot_expr: sum(ColumnRef($subquery1.x#1) [INT64]) [INT64] @61-76
+        for_expr: ColumnRef($subquery1.label#2) [STRING]
+        pivot_value: Literal(String("a")) [STRING] preserve_in_literal_remover
+        pivot_column: $pivot.total_a#6 expr=0 value=0
+        ProjectScan [$subquery1.x#1, $subquery1.label#2, $subquery1.keep#3]
+          x#1 := Literal(Int64(1)) [INT64]
+          label#2 := Literal(String("a")) [STRING]
+          keep#3 := Literal(Int64(2)) [INT64]
+          SingleRowScan
+SELECT * FROM t UNPIVOT(v FOR c IN (x AS 'x'))
+  tree: QueryStmt
+    output_columns:
+      label := $unpivot.label#5 [STRING]
+      v := $unpivot.v#3 [INT64]
+      c := $unpivot.c#4 [STRING]
+    ProjectScan [$unpivot.label#5, $unpivot.v#3, $unpivot.c#4]
+      UnpivotScan [$unpivot.label#5, $unpivot.v#3, $unpivot.c#4]
+        value_column: $unpivot.v#3
+        label_column: $unpivot.c#4
+        label: Literal(String("x")) [STRING]
+        arg: ColumnRef(t.x#1) [INT64]
+        projected_input: label#5 := ColumnRef(t.label#2) [STRING]
+        include_nulls: false
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# A joined array scan drops its pivot or unpivot unresolved
+SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+      v := $array.v#3 [INT64]
+    ProjectScan [t.x#1, t.label#2, $array.v#3]
+      ArrayScan [t.x#1, t.label#2, $array.v#3]
+        element: v#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+SELECT * FROM t, UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (nosuch))
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+      v := $array.v#3 [INT64]
+    ProjectScan [t.x#1, t.label#2, $array.v#3]
+      ArrayScan [t.x#1, t.label#2, $array.v#3]
+        element: v#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+SELECT p.* FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
+  Unrecognized name: p at [1:8]
+
+# An operator after a dropped pivot still refuses the array scan
+SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE is not allowed with array scans at [1:73]
+
+# A lone array scan refuses pivot and unpivot
+SELECT * FROM UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR v IN (0, 1))
+  PIVOT is not allowed with array scans at [1:35]
+SELECT * FROM UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (v))
+  UNPIVOT is not allowed with array scans at [1:35]

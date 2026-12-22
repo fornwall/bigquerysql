@@ -576,3 +576,153 @@ SELECT STRUCT(1)[KEY(0 AS z)]
   Unexpected function call argument alias found at KEY at [1:24]
 SELECT nosuch[OFFSET(1 AS z)]
   Unrecognized name: nosuch at [1:8]
+
+# A builtin call carries its canonical name and overload result type
+SELECT LENGTH(label) AS n FROM t
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#3 [INT64]
+    ProjectScan [$query.n#3]
+      n#3 := length(ColumnRef(t.label#2) [STRING]) [INT64]
+      TableScan(t) [t.label#2] column_index_list=[1]
+
+# A variadic builtin keeps every argument and picks its overload
+SELECT CONCAT(label, 'x', 'y') AS c FROM t
+  tree: QueryStmt
+    output_columns:
+      c := $query.c#3 [STRING]
+    ProjectScan [$query.c#3]
+      c#3 := concat(ColumnRef(t.label#2) [STRING], Literal(String("x")) [STRING], Literal(String("y")) [STRING]) [STRING]
+      TableScan(t) [t.label#2] column_index_list=[1]
+
+# A named argument lands in the slot the registry names and the rest take defaults
+SELECT MAKE_INTERVAL(second => 1, minute => 2) AS i
+  tree: QueryStmt
+    output_columns:
+      i := $query.i#1 [INTERVAL]
+    ProjectScan [$query.i#1]
+      i#1 := make_interval(Literal(Int64(0)) [INT64], Literal(Int64(0)) [INT64], Literal(Int64(0)) [INT64], Literal(Int64(0)) [INT64], Literal(Int64(2)) [INT64], Literal(Int64(1)) [INT64]) [INTERVAL]
+      SingleRowScan
+
+# The chained input is named in the argument list only where the call is chained
+SELECT rand('abc')
+  No matching signature for function RAND⏎  Argument types: STRING⏎  Signature: RAND()⏎    Signature accepts at most 0 arguments, found 1 argument at [1:8]
+
+# A failed chained base preserves its error
+SELECT (1).safe.sqrt()
+  Cannot access field safe on a value with type INT64 at [1:12]
+
+# An unread computed columns destination kms name is not checked
+SELECT x FROM (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS b, 1 AS x)
+  tree: QueryStmt
+    output_columns:
+      x := $subquery1.x#2 [INT64]
+    ProjectScan [$subquery1.x#2]
+      ProjectScan [$subquery1.b#1, $subquery1.x#2]
+        b#1 := keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]
+        x#2 := Literal(Int64(1)) [INT64]
+        SingleRowScan
+
+# An unused with querys destination kms name is not checked
+WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k) SELECT 1
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#2 [INT64]
+    WithScan [$query.$col1#2]
+      with_entry: t
+        ProjectScan [t.k#1]
+          k#1 := keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]
+          SingleRowScan
+      query:
+        ProjectScan [$query.$col1#2]
+          $col1#2 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+
+# A with entry read only by an unused with entry is not checked
+WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k), u AS (SELECT k FROM t) SELECT 1
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    WithScan [$query.$col1#3]
+      with_entry: t
+        ProjectScan [t.k#1]
+          k#1 := keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]
+          SingleRowScan
+      with_entry: u
+        ProjectScan [t.k#2]
+          WithRefScan(t) [t.k#2]
+      query:
+        ProjectScan [$query.$col1#3]
+          $col1#3 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+
+# A filter in an unused with query is not checked
+WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0) SELECT 1
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    WithScan [$query.$col1#3]
+      with_entry: t
+        ProjectScan [t.k#2]
+          k#2 := Literal(Int64(1)) [INT64]
+          FilterScan
+            predicate: $greater(length(keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+            ArrayScan []
+              element: $unnest1#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
+      query:
+        ProjectScan [$query.$col1#3]
+          $col1#3 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+
+# A filter in a with query read only by an unused one is not checked
+WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0), u AS (SELECT * FROM t) SELECT 1
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#4 [INT64]
+    WithScan [$query.$col1#4]
+      with_entry: t
+        ProjectScan [t.k#2]
+          k#2 := Literal(Int64(1)) [INT64]
+          FilterScan
+            predicate: $greater(length(keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+            ArrayScan []
+              element: $unnest1#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
+      with_entry: u
+        ProjectScan [t.k#3]
+          WithRefScan(t) [t.k#3]
+      query:
+        ProjectScan [$query.$col1#4]
+          $col1#4 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+
+# A filter in a read with query is refused
+WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0) SELECT * FROM t
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+
+# A live copy of the same destination kms name is refused
+SELECT c FROM (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS b, 1 AS x), (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS c)
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+
+# A read with query column is refused
+WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k) SELECT k FROM t
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+
+# A set operation branch is refused
+SELECT 1 AS a UNION ALL SELECT LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x'))
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+
+# Different names in one select list report a destination
+SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x'), KEYS.REWRAP_KEYSET('x', 'z', b'x')
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+
+# Different names outside one select list report a destination
+SELECT 1 AS x FROM UNNEST([1]) ORDER BY LENGTH(KEYS.REWRAP_KEYSET('x', 'z', b'x')), LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x'))
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: z
+
+# Different names across a select list and a subquery report a destination
+SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x'), b FROM (SELECT KEYS.REWRAP_KEYSET('x', 'z', b'x') AS b)
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: z
+
+# A keyset argument error is reported despite a subquery in the join condition
+SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS c FROM UNNEST([1]) AS a JOIN UNNEST([1]) AS b ON a = b AND EXISTS(SELECT 1)
+  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y

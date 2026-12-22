@@ -394,3 +394,67 @@ SELECT COUNT(DISTINCT *) FROM UNNEST([1])
   InvalidClause: COUNT(*) cannot be used with DISTINCT at [1:8]
 SELECT COUNT(DISTINCT *) OVER () FROM UNNEST([1])
   InvalidClause: COUNT(*) cannot be used with DISTINCT at [1:8]
+
+# Clamping rejects before argument resolution
+SELECT SUM(missing CLAMPED BETWEEN 0 AND 10) FROM UNNEST([1,2]) AS x
+  The CLAMPED BETWEEN clause is not allowed in the function call arguments for function SUM at [1:8]
+
+# Report rejects before argument resolution
+SELECT SUM(missing WITH REPORT) FROM UNNEST([1,2]) AS x
+  WITH REPORT is not allowed for function SUM at [1:8]
+
+# A differential privacy count takes no report
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=0.01, privacy_unit_column=uid) COUNT(* WITH REPORT(FORMAT=JSON)) FROM UNNEST([STRUCT(1 AS uid)])
+  WITH REPORT is not allowed for function COUNT at [1:92]
+
+# Report options do not resolve names
+SELECT SUM(x WITH REPORT(foo=missing)) OVER () FROM UNNEST([1,2]) AS x
+  tree: QueryStmt
+    output_columns:
+      $col1 := $analytic.$analytic1#3 [INT64]
+    ProjectScan [$analytic.$analytic1#3]
+      AnalyticScan [$array.x#1, $analytic.$analytic1#3]
+        group
+          $analytic1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        ArrayScan [$array.x#1]
+          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+
+# Where filter keeps input columns
+SELECT SUM(Key WHERE Value = 'yes') FROM KeyValue
+  tree: QueryStmt
+    output_columns:
+      $col1 := $aggregate.$agg1#3 [INT64]
+    ProjectScan [$aggregate.$agg1#3]
+      AggregateScan [$aggregate.$agg1#3]
+        aggregate: $agg1#3 := sum(ColumnRef(KeyValue.Key#1) [INT64]) [INT64] WHERE $equal(ColumnRef(KeyValue.Value#2) [STRING], Literal(String("yes")) [STRING]) [BOOL]
+        TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+
+# Where filter coerces null to bool
+SELECT COUNT(* WHERE NULL) FROM KeyValue
+  tree: QueryStmt
+    output_columns:
+      $col1 := $aggregate.$agg1#3 [INT64]
+    ProjectScan [$aggregate.$agg1#3]
+      AggregateScan [$aggregate.$agg1#3]
+        aggregate: $agg1#3 := $count_star() [INT64] WHERE Literal(Null) [BOOL]
+        TableScan(KeyValue) [] column_index_list=[]
+
+# A scalar call refuses null handling before resolving its arguments
+SELECT ABS(missing IGNORE NULLS)
+  IGNORE NULLS and RESPECT NULLS are not supported on scalar functions at [1:8]
+
+# A scalar call refuses distinct before null handling
+SELECT ABS(DISTINCT 1 IGNORE NULLS)
+  Non-aggregate function ABS cannot be called with DISTINCT at [1:8]
+
+# An analytic call without over refuses null handling as a scalar call does
+SELECT LAG(1 IGNORE NULLS)
+  IGNORE NULLS and RESPECT NULLS are not supported on scalar functions at [1:8]
+
+# An analytic call without over refuses distinct by its kind
+SELECT LAG(DISTINCT 1)
+  Non-aggregate analytic function LAG cannot be called with DISTINCT at [1:8]
+
+# An analytic call without over refuses argument order by as a scalar call does
+SELECT LAG(1 ORDER BY 1)
+  ORDER BY in arguments is not supported on scalar functions at [1:14]

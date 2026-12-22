@@ -1,3 +1,15 @@
 # Accepted
 CREATE PROCEDURE p() BEGIN FOR x IN ((TABLE t)) DO SELECT 1; END FOR; END
 CREATE PROCEDURE p() BEGIN FOR x IN (SELECT 1) DO SELECT 1; END FOR; END
+
+# A statement block opener opens no path component
+BEGIN .5 END
+  Syntax error: Expected end of input but got "." at [1:7]
+
+# A for in operands paren stands on the in keyword
+CREATE PROCEDURE p() BEGIN FOR x IN (TABLE t) DO SELECT 1; END FOR; END
+  Syntax error: Unexpected keyword TABLE at [1:38]
+CREATE PROCEDURE p() BEGIN FOR x IN (TABLE pivot(1)) DO SELECT 1; END FOR; END
+  Syntax error: Unexpected keyword TABLE at [1:38]
+CREATE PROCEDURE p() BEGIN FOR x IN ((TABLE pivot(1))) DO SELECT 1; END FOR; END
+  Syntax error: Unexpected keyword TABLE at [1:39]

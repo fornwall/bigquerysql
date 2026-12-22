@@ -215,3 +215,60 @@ CREATE TEMP VIEW sq_scratch.zz_x22_tv OPTIONS(description = 'x', description = '
   CREATE TEMP VIEW is unsupported
 CREATE TEMP RECURSIVE VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS x
   CREATE RECURSIVE VIEW is not supported.
+
+# A materialized view resolves like a view with a partitioning list
+CREATE MATERIALIZED VIEW mv AS SELECT Key AS k FROM KeyValue
+  tree: CreateMaterializedViewStmt
+    name_path: mv
+    output_columns:
+      k := KeyValue.Key#1 [INT64]
+    ColumnDefinition k [INT64] := mv.k#3
+    sql: SELECT Key AS k FROM KeyValue
+    query:
+      ProjectScan [KeyValue.Key#1]
+        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+
+# A partitioning expression of a materialized view names the created columns
+CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT d, s FROM dated
+  tree: CreateMaterializedViewStmt
+    name_path: mv
+    output_columns:
+      d := dated.d#1 [DATE]
+      s := dated.s#2 [STRING]
+    ColumnDefinition d [DATE] := mv.d#3
+    ColumnDefinition s [STRING] := mv.s#4
+    sql: SELECT d, s FROM dated
+    query:
+      ProjectScan [dated.d#1, dated.s#2]
+        TableScan(dated) [dated.d#1, dated.s#2] column_index_list=[0, 1]
+    partition_by_list:
+      ColumnRef(mv.d#3) [DATE]
+    cluster_by_list:
+      ColumnRef(mv.s#4) [STRING]
+CREATE MATERIALIZED VIEW mv PARTITION BY zz AS SELECT Key AS k FROM KeyValue
+  Unrecognized name: zz at [1:42]
+
+# A replica source is a table scan and leaves the view body empty
+CREATE MATERIALIZED VIEW mv AS REPLICA OF KeyValue
+  tree: CreateMaterializedViewStmt
+    name_path: mv
+    replica_source:
+      TableScan(KeyValue) [] column_index_list=[]
+CREATE MATERIALIZED VIEW mv AS REPLICA OF no_such_table
+  Table not found: no_such_table at [1:43]
+
+# A query parameter in a materialized view body is refused where upstream gates it
+CREATE MATERIALIZED VIEW mv AS SELECT @p AS a
+  Query parameters cannot be used inside SQL view bodies at [1:39]
+
+# A recursive view self reference outside the union shape is refused at the body
+CREATE RECURSIVE VIEW a.b AS SELECT * FROM a.b
+  Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] <recursive-term> at [1:30]
+
+# The bare spelling of a recursive views name is not registered
+CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n UNION ALL SELECT n + 1 FROM b WHERE n < 3
+  Table not found: b at [1:72]
+
+# A recursive view reference from an inner recursive query is refused
+CREATE RECURSIVE VIEW a.b AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE r AS (SELECT 2 UNION ALL SELECT 3 FROM a.b CROSS JOIN r) SELECT 4))
+  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.

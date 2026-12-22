@@ -79,3 +79,11 @@ CREATE TABLE t (a STRUCT<x ARRAY<INT64>> DEFAULT STRUCT([LENGTH('a')] AS x))
   InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
 CREATE TABLE t (a STRUCT<x INT64> DEFAULT STRUCT(LENGTH('a') AS x))
   InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
+
+# A default value expression may only call what bigquery names constant
+CREATE TABLE t (a INTERVAL DEFAULT INTERVAL 1 DAY)
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'INTERVAL'
+CREATE TABLE t (a JSON DEFAULT JSON '{"a":1}'['a'])
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'SUBSCRIPT'
+CREATE TABLE t (a DATE DEFAULT EXTRACT(DATE FROM TIMESTAMP '2020-01-01'))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'EXTRACT'

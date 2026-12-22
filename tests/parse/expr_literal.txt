@@ -68,3 +68,368 @@ select FALSE
   tree: BooleanLiteral(FALSE) [7-12] [FALSE]
 select false
   tree: BooleanLiteral(false) [7-12] [false]
+
+# String and bytes literals wrap one component each
+select "x", b"y"
+  tree: QueryStatement [0-16] [select "x", b"y"]
+    Query [0-16] [select "x", b"y"]
+      Select [0-16] [select "x", b"y"]
+        SelectList [7-16] ["x", b"y"]
+          SelectColumn [7-10] ["x"]
+            StringLiteral [7-10] ["x"]
+              StringLiteralComponent("x") [7-10] ["x"]
+          SelectColumn [12-16] [b"y"]
+            BytesLiteral [12-16] [b"y"]
+              BytesLiteralComponent(b"y") [12-16] [b"y"]
+
+# Adjacent string and bytes literals concatenate
+select "abc" "def"
+  tree: QueryStatement [0-18] [select "abc" "def"]
+    Query [0-18] [select "abc" "def"]
+      Select [0-18] [select "abc" "def"]
+        SelectList [7-18] ["abc" "def"]
+          SelectColumn [7-18] ["abc" "def"]
+            StringLiteral [7-18] ["abc" "def"]
+              StringLiteralComponent("abc") [7-12] ["abc"]
+              StringLiteralComponent("def") [13-18] ["def"]
+select br'\n' b'\n' b"b" b"""c"d"e""" b'''f'g'h''' b"1" b"2"
+  tree: QueryStatement [0-60] [select br'...b"1" b"2"]
+    Query [0-60] [select br'...b"1" b"2"]
+      Select [0-60] [select br'...b"1" b"2"]
+        SelectList [7-60] [br'\n' b'\...b"1" b"2"]
+          SelectColumn [7-60] [br'\n' b'\...b"1" b"2"]
+            BytesLiteral [7-60] [br'\n' b'\...b"1" b"2"]
+              BytesLiteralComponent(br'\n') [7-13] [br'\n']
+              BytesLiteralComponent(b'\n') [14-19] [b'\n']
+              BytesLiteralComponent(b"b") [20-24] [b"b"]
+              BytesLiteralComponent(b"""c"d"e""") [25-37] [b"""c"d"e"""]
+              BytesLiteralComponent(b'''f'g'h''') [38-50] [b'''f'g'h''']
+              BytesLiteralComponent(b"1") [51-55] [b"1"]
+              BytesLiteralComponent(b"2") [56-60] [b"2"]
+
+# Raw prefixed literals keep their backslashes verbatim
+select r'a\b', rb"z"
+  tree: QueryStatement [0-20] [select r'a\b', rb"z"]
+    Query [0-20] [select r'a\b', rb"z"]
+      Select [0-20] [select r'a\b', rb"z"]
+        SelectList [7-20] [r'a\b', rb"z"]
+          SelectColumn [7-13] [r'a\b']
+            StringLiteral [7-13] [r'a\b']
+              StringLiteralComponent(r'a\b') [7-13] [r'a\b']
+          SelectColumn [15-20] [rb"z"]
+            BytesLiteral [15-20] [rb"z"]
+              BytesLiteralComponent(rb"z") [15-20] [rb"z"]
+
+# Literal prefixes are case insensitive in both letters
+select R'a', B'a', RB'a', Br'a', rB'a', bR'a'
+  tree: QueryStatement [0-45] [select R'a...'a', bR'a']
+    Query [0-45] [select R'a...'a', bR'a']
+      Select [0-45] [select R'a...'a', bR'a']
+        SelectList [7-45] [R'a', B'a'...'a', bR'a']
+          SelectColumn [7-11] [R'a']
+            StringLiteral [7-11] [R'a']
+              StringLiteralComponent(R'a') [7-11] [R'a']
+          SelectColumn [13-17] [B'a']
+            BytesLiteral [13-17] [B'a']
+              BytesLiteralComponent(B'a') [13-17] [B'a']
+          SelectColumn [19-24] [RB'a']
+            BytesLiteral [19-24] [RB'a']
+              BytesLiteralComponent(RB'a') [19-24] [RB'a']
+          SelectColumn [26-31] [Br'a']
+            BytesLiteral [26-31] [Br'a']
+              BytesLiteralComponent(Br'a') [26-31] [Br'a']
+          SelectColumn [33-38] [rB'a']
+            BytesLiteral [33-38] [rB'a']
+              BytesLiteralComponent(rB'a') [33-38] [rB'a']
+          SelectColumn [40-45] [bR'a']
+            BytesLiteral [40-45] [bR'a']
+              BytesLiteralComponent(bR'a') [40-45] [bR'a']
+
+# Typed date and time literals
+select DATE '2014-01-01'
+  tree: QueryStatement [0-24] [select DATE '2014-01-01']
+    Query [0-24] [select DATE '2014-01-01']
+      Select [0-24] [select DATE '2014-01-01']
+        SelectList [7-24] [DATE '2014-01-01']
+          SelectColumn [7-24] [DATE '2014-01-01']
+            DateOrTimeLiteral(TYPE_DATE) [7-24] [DATE '2014-01-01']
+              StringLiteral [12-24] ['2014-01-01']
+                StringLiteralComponent('2014-01-01') [12-24] ['2014-01-01']
+select TIMESTAMP '2016-01-01 00:00:01'
+  tree: QueryStatement [0-38] [select TIMESTAMP...00:00:01']
+    Query [0-38] [select TIMESTAMP...00:00:01']
+      Select [0-38] [select TIMESTAMP...00:00:01']
+        SelectList [7-38] [TIMESTAMP...00:00:01']
+          SelectColumn [7-38] [TIMESTAMP...00:00:01']
+            DateOrTimeLiteral(TYPE_TIMESTAMP) [7-38] [TIMESTAMP...00:00:01']
+              StringLiteral [17-38] ['2016-01-01 00:00:01']
+                StringLiteralComponent('2016-01-01 00:00:01') [17-38] ['2016-01-01 00:00:01']
+
+# Typed numeric and json literals
+select DECIMAL '1.1'
+  tree: QueryStatement [0-20] [select DECIMAL '1.1']
+    Query [0-20] [select DECIMAL '1.1']
+      Select [0-20] [select DECIMAL '1.1']
+        SelectList [7-20] [DECIMAL '1.1']
+          SelectColumn [7-20] [DECIMAL '1.1']
+            NumericLiteral [7-20] [DECIMAL '1.1']
+              StringLiteral [15-20] ['1.1']
+                StringLiteralComponent('1.1') [15-20] ['1.1']
+select BIGNUMERIC '1.1'
+  tree: QueryStatement [0-23] [select BIGNUMERIC '1.1']
+    Query [0-23] [select BIGNUMERIC '1.1']
+      Select [0-23] [select BIGNUMERIC '1.1']
+        SelectList [7-23] [BIGNUMERIC '1.1']
+          SelectColumn [7-23] [BIGNUMERIC '1.1']
+            BigNumericLiteral [7-23] [BIGNUMERIC '1.1']
+              StringLiteral [18-23] ['1.1']
+                StringLiteralComponent('1.1') [18-23] ['1.1']
+select JSON '1'
+  tree: QueryStatement [0-15] [select JSON '1']
+    Query [0-15] [select JSON '1']
+      Select [0-15] [select JSON '1']
+        SelectList [7-15] [JSON '1']
+          SelectColumn [7-15] [JSON '1']
+            JSONLiteral [7-15] [JSON '1']
+              StringLiteral [12-15] ['1']
+                StringLiteralComponent('1') [12-15] ['1']
+
+# Typed literal concatenation and field access
+select DATE '2014' '-01-01'
+  tree: QueryStatement [0-27] [select DATE '2014' '-01-01']
+    Query [0-27] [select DATE '2014' '-01-01']
+      Select [0-27] [select DATE '2014' '-01-01']
+        SelectList [7-27] [DATE '2014' '-01-01']
+          SelectColumn [7-27] [DATE '2014' '-01-01']
+            DateOrTimeLiteral(TYPE_DATE) [7-27] [DATE '2014' '-01-01']
+              StringLiteral [12-27] ['2014' '-01-01']
+                StringLiteralComponent('2014') [12-18] ['2014']
+                StringLiteralComponent('-01-01') [19-27] ['-01-01']
+select DATE "2016-01-01".foo
+  tree: QueryStatement [0-28] [select DATE "2016-01-01".foo]
+    Query [0-28] [select DATE "2016-01-01".foo]
+      Select [0-28] [select DATE "2016-01-01".foo]
+        SelectList [7-28] [DATE "2016-01-01".foo]
+          SelectColumn [7-28] [DATE "2016-01-01".foo]
+            DotIdentifier [7-28] [DATE "2016-01-01".foo]
+              DateOrTimeLiteral(TYPE_DATE) [7-24] [DATE "2016-01-01"]
+                StringLiteral [12-24] ["2016-01-01"]
+                  StringLiteralComponent("2016-01-01") [12-24] ["2016-01-01"]
+              Identifier(foo) [25-28] [foo]
+
+# Range literal
+select RANGE<DATE> '[2014-01-01,' '2015-01-01)'
+  tree: QueryStatement [0-47] [select RANGE...2015-01-01)']
+    Query [0-47] [select RANGE...2015-01-01)']
+      Select [0-47] [select RANGE...2015-01-01)']
+        SelectList [7-47] [RANGE<DATE...2015-01-01)']
+          SelectColumn [7-47] [RANGE<DATE...2015-01-01)']
+            RangeLiteral [7-47] [RANGE<DATE...2015-01-01)']
+              RangeType [7-18] [RANGE<DATE>]
+                SimpleType [13-17] [DATE]
+                  PathExpression [13-17] [DATE]
+                    Identifier(DATE) [13-17] [DATE]
+              StringLiteral [19-47] ['[2014-01-01,' '2015-01-01)']
+                StringLiteralComponent('[2014-01-01,') [19-33] ['[2014-01-01,']
+                StringLiteralComponent('2015-01-01)') [34-47] ['2015-01-01)']
+select range<date>
+  Syntax error: Expected string literal but got end of statement at [1:19]
+select range<date> 5
+  Syntax error: Expected string literal but got integer literal "5" at [1:20]
+select range<date> b'x'
+  Syntax error: Expected string literal but got bytes literal b'x' at [1:20]
+select range<date
+  Syntax error: Expected ">" but got end of statement at [1:18]
+
+# Typed literal prefix without string is a path
+select date from t
+  tree: QueryStatement [0-18] [select date from t]
+    Query [0-18] [select date from t]
+      Select [0-18] [select date from t]
+        SelectList [7-11] [date]
+          SelectColumn [7-11] [date]
+            PathExpression [7-11] [date]
+              Identifier(date) [7-11] [date]
+        FromClause [12-18] [from t]
+          TablePathExpression [17-18] [t]
+            PathExpression [17-18] [t]
+              Identifier(t) [17-18] [t]
+
+# Hex integer literals keep their source spelling
+select 0x0 + 0x1
+  tree: QueryStatement [0-16] [select 0x0 + 0x1]
+    Query [0-16] [select 0x0 + 0x1]
+      Select [0-16] [select 0x0 + 0x1]
+        SelectList [7-16] [0x0 + 0x1]
+          SelectColumn [7-16] [0x0 + 0x1]
+            BinaryExpression(+) [7-16] [0x0 + 0x1]
+              IntLiteral(0x0) [7-10] [0x0]
+              IntLiteral(0x1) [13-16] [0x1]
+select 0X000000001
+  tree: QueryStatement [0-18] [select 0X000000001]
+    Query [0-18] [select 0X000000001]
+      Select [0-18] [select 0X000000001]
+        SelectList [7-18] [0X000000001]
+          SelectColumn [7-18] [0X000000001]
+            IntLiteral(0X000000001) [7-18] [0X000000001]
+
+# Float literal forms keep their source spelling
+SELECT 1.5
+  tree: QueryStatement [0-10] [SELECT 1.5]
+    Query [0-10] [SELECT 1.5]
+      Select [0-10] [SELECT 1.5]
+        SelectList [7-10] [1.5]
+          SelectColumn [7-10] [1.5]
+            FloatLiteral(1.5) [7-10] [1.5]
+SELECT 42
+  tree: QueryStatement [0-9] [SELECT 42]
+    Query [0-9] [SELECT 42]
+      Select [0-9] [SELECT 42]
+        SelectList [7-9] [42]
+          SelectColumn [7-9] [42]
+            IntLiteral(42) [7-9] [42]
+
+# Float abutting identifier boundary
+SELECT 1.E0x1
+  tree: QueryStatement [0-13] [SELECT 1.E0x1]
+    Query [0-13] [SELECT 1.E0x1]
+      Select [0-13] [SELECT 1.E0x1]
+        SelectList [7-13] [1.E0x1]
+          SelectColumn [7-13] [1.E0x1]
+            FloatLiteral(1.) [7-9] [1.]
+            Alias [9-13] [E0x1]
+              Identifier(E0x1) [9-13] [E0x1]
+SELECT 2.2m
+  Syntax error: Missing whitespace between literal and alias at [1:11]
+SELECT 1.5abc
+  Syntax error: Missing whitespace between literal and alias at [1:11]
+SELECT 3.0e1x
+  Syntax error: Missing whitespace between literal and alias at [1:11]
+SELECT 1.1E0x1
+  Syntax error: Missing whitespace between literal and alias at [1:11]
+SELECT .1E0x1
+  Syntax error: Missing whitespace between literal and alias at [1:10]
+SELECT 1E0x1
+  Syntax error: Missing whitespace between literal and alias at [1:9]
+SELECT 1.1E-0x1
+  Syntax error: Missing whitespace between literal and alias at [1:11]
+SELECT .1E+0x1
+  Syntax error: Missing whitespace between literal and alias at [1:10]
+SELECT 1E-0x1
+  Syntax error: Missing whitespace between literal and alias at [1:9]
+SELECT 1E+0x
+  Syntax error: Missing whitespace between literal and alias at [1:12]
+SELECT 1.0x1
+  Syntax error: Expected end of input but got integer literal "0x1" at [1:10]
+SELECT 1.0x1E1
+  Syntax error: Expected end of input but got integer literal "0x1E1" at [1:10]
+
+# Every unclosed literal flavour is named
+select 'abc
+  Lex: Syntax error: Unclosed string literal at [1:8]
+select '''abc
+  Lex: Syntax error: Unclosed triple-quoted string literal at [1:8]
+select r'abc
+  Lex: Syntax error: Unclosed raw string literal at [1:8]
+select r'''abc
+  Lex: Syntax error: Unclosed triple-quoted raw string literal at [1:8]
+select b'abc
+  Lex: Syntax error: Unclosed bytes literal at [1:8]
+select b'''abc
+  Lex: Syntax error: Unclosed triple-quoted bytes literal at [1:8]
+select rb'abc
+  Lex: Syntax error: Unclosed raw bytes literal at [1:8]
+select br'''abc
+  Lex: Syntax error: Unclosed triple-quoted raw bytes literal at [1:8]
+
+# Malformed literals are lex errors not unsupported
+select "\q"
+  Lex: Syntax error: Illegal escape sequence: \q at [1:9]
+
+# Escape errors are located at the escape
+SELECT "a\qc"
+  Lex: Syntax error: Illegal escape sequence: \q at [1:10]
+select b"""a\e"""
+  Lex: Syntax error: Illegal escape sequence: \e at [1:13]
+select `a\e`
+  Lex: Syntax error: Illegal escape sequence: \e at [1:10]
+select """line1⏎line2\⏎line3"""
+  Lex: Syntax error: Illegal escaped newline at [2:6]
+
+# Incomplete escapes echo what was written
+select 'ab\37AA'
+  Lex: Syntax error: Illegal escape sequence: Octal escape must be followed by 3 octal digits but saw: \37A at [1:11]
+SELECT b"\12"
+  Lex: Syntax error: Illegal escape sequence: Octal escape must be followed by 3 octal digits but saw: \12 at [1:10]
+SELECT "\uE!82"
+  Lex: Syntax error: Illegal escape sequence: \u must be followed by 4 hex digits but saw: \uE!82 at [1:9]
+select 'abc\U00100\x4100'
+  Lex: Syntax error: Illegal escape sequence: \U must be followed by 8 hex digits but saw: \U00100\x4 at [1:12]
+SELECT "\UE282E282"
+  Lex: Syntax error: Illegal escape sequence: Value of \UE282E282 exceeds Unicode limit (0x0010FFFF) at [1:9]
+select '\Uffffffff'
+  Lex: Syntax error: Illegal escape sequence: Value of \Uffffffff exceeds Unicode limit (0x0010FFFF) at [1:9]
+select '\ude8c'
+  Lex: Syntax error: Illegal escape sequence: Unicode value \ude8c is invalid at [1:9]
+select b'\u0041'
+  Lex: Syntax error: Illegal escape sequence: Unicode escape sequence \u cannot be used in bytes literals at [1:10]
+
+# Range without the angle bracket expects only the paren
+select range 'x'
+  Syntax error: Expected "(" but got string literal 'x' at [1:14]
+select range
+  Syntax error: Expected "(" but got end of statement at [1:13]
+select range<>'x'
+  Syntax error: Expected "(" but got "<>" at [1:13]
+
+# Touching literals are rejected at the second one before it is consumed
+select 'a''b'
+  Syntax error: concatenated string literals must be separated by whitespace or comments at [1:11]
+select b'a'b'b'
+  Syntax error: concatenated bytes literals must be separated by whitespace or comments at [1:12]
+select 'a''b' 'unclosed
+  Syntax error: concatenated string literals must be separated by whitespace or comments at [1:11]
+
+# Number abutting identifier is rejected in a select column
+select 0x
+  Syntax error: Missing whitespace between literal and alias at [1:9]
+select 0xg
+  Syntax error: Missing whitespace between literal and alias at [1:9]
+select 00x0
+  Syntax error: Missing whitespace between literal and alias at [1:10]
+select 1x1
+  Syntax error: Missing whitespace between literal and alias at [1:9]
+select 0x0g
+  Syntax error: Missing whitespace between literal and alias at [1:11]
+
+# Number abutting identifier elsewhere is an ordinary unexpected token
+SELECT @1d
+  Syntax error: Unexpected "d" at [1:10]
+SELECT (1x)
+  Syntax error: Expected "," but got "x" at [1:10]
+SELECT f(1x)
+  Syntax error: Expected ")" but got "x" at [1:11]
+SELECT [1x]
+  Syntax error: Expected "]" but got "x" at [1:10]
+INSERT INTO t VALUES (1x)
+  Syntax error: Expected ")" or "," but got "x" at [1:24]
+SELECT 1 FROM t WHERE a = 1x
+  Syntax error: Expected end of input but got "x" at [1:28]
+SELECT 1 LIMIT 1x
+  Syntax error: Expected end of input but got "x" at [1:17]
+
+# A failure before the attached alias is still the answer
+SELECT @@1d
+  Syntax error: Unexpected integer literal "1" at [1:10]
+
+# A lookback override suppresses the retag upstream and not here
+select * from t join @2a t2 on true
+  Syntax error: Unexpected "a" at [1:24]
+
+# A backquoted type prefix is not a typed literal
+select `NUMERIC` '100'
+  Syntax error: Expected end of input but got string literal '100' at [1:18]
+select `BIGNUMERIC` '100'
+  Syntax error: Expected end of input but got string literal '100' at [1:21]
+select `DATE` '2020-01-01'
+  Syntax error: Expected end of input but got string literal '2020-01-01' at [1:15]

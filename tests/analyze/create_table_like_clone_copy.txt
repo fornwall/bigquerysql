@@ -248,3 +248,91 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, NULL, NULL)
   BigQuery: 'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CAST('x' AS TIMESTAMP)
   BigQuery: Invalid timestamp: 'x'
+
+# Create table like copies the source tables columns
+CREATE TABLE d.t2 LIKE t
+  tree: CreateTableStmt
+    name_path: d.t2
+    ColumnDefinition x [INT64] := d.t2.x#1
+    ColumnDefinition label [STRING] := d.t2.label#2
+    like_table: t
+
+# Create table like keeps cluster by and options
+CREATE TABLE d.t2 LIKE t CLUSTER BY label OPTIONS(description='d')
+  tree: CreateTableStmt
+    name_path: d.t2
+    option_list:
+      description := Literal(String("d")) [STRING]
+    ColumnDefinition x [INT64] := d.t2.x#1
+    ColumnDefinition label [STRING] := d.t2.label#2
+    pseudo_column_list: d.t2._partitiondate#3, d.t2._partitiontime#4
+    like_table: t
+    cluster_by_list:
+      ColumnRef(d.t2.label#2) [STRING]
+
+# Create table clone and copy resolve the source into a scan
+CREATE TABLE d.t2 CLONE t
+  tree: CreateTableStmt
+    name_path: d.t2
+    clone_from:
+      TableScan(t) [] column_index_list=[]
+CREATE TABLE d.t2 COPY t
+  tree: CreateTableStmt
+    name_path: d.t2
+    copy_from:
+      TableScan(t) [] column_index_list=[]
+
+# A partition option reads the partitioning the derived table inherits
+CREATE TABLE d.t2 COPY t OPTIONS(partition_expiration_days=NULL)
+  Cannot set the partition_expiration_days option for table t, which is not partitioned
+CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(require_partition_filter=true)
+  CREATE TABLE CLONE from partition not supported
+
+# For system time as of resolves onto the clone sources scan
+CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'
+  tree: CreateTableStmt
+    name_path: d.t2
+    clone_from:
+      TableScan(t) [] column_index_list=[]
+        for_system_time_expr:
+          Literal(Timestamp(1767225600000000000000), has_explicit_type) [TIMESTAMP]
+
+# A snapshot clones a table scan and keeps its own options
+CREATE SNAPSHOT TABLE IF NOT EXISTS ds.snap CLONE KeyValue FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() OPTIONS(description = 'd', expiration_timestamp = '2030-01-01', labels = [('a', 'b')])
+  tree: CreateSnapshotTableStmt
+    name_path: ds.snap
+    create_mode: CREATE_IF_NOT_EXISTS
+    option_list:
+      description := Literal(String("d")) [STRING]
+      expiration_timestamp := Literal(Timestamp(1893456000000000000000)) [TIMESTAMP]
+      labels := Literal(Array([Struct([String("a"), String("b")])])) [ARRAY<STRUCT<STRING, STRING>>]
+    clone_from:
+      TableScan(KeyValue) [] column_index_list=[]
+        for_system_time_expr:
+          current_timestamp() [TIMESTAMP]
+
+# Or replace is refused before anything else is read
+CREATE OR REPLACE SNAPSHOT TABLE ds.snap CLONE no_such_table FOR SYSTEM_TIME AS OF no_such_name OPTIONS(zz_not_an_option = 1)
+  OR REPLACE is not allowed with CREATE SNAPSHOT TABLE. at [1:1]
+
+# A snapshot names only its own options
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(partition_expiration_days = 1)
+  Unknown option: partition_expiration_days at [1:54]
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(expiration_timestamp = 1)
+  Expected type TIMESTAMP; found INT64; failed to set 'expiration_timestamp' in OPTIONS() at [1:77]
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(labels += [('a', 'b')])
+  Operators '+=' and '-=' are not allowed for option labels at [1:54]
+
+# A snapshot option list is read in order after the partition refusal
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(description = (SELECT 'x'), use_longest_match = TRUE)
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in snapshot table OPTIONS
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(use_longest_match = TRUE, description = (SELECT 'x'))
+  Unsupported option 'use_longest_match' in snapshot table OPTIONS
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(description = 'a', DESCRIPTION = 'b')
+  'description' is specified more than once in snapshot table OPTIONS
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(use_longest_match = TRUE)
+  CREATE TABLE CLONE from partition not supported
+
+# Expiration timestamp is set rather than evaluated
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(expiration_timestamp = (SELECT CURRENT_TIMESTAMP()))
+  Expected constant expression but found unsupported statement or clause; failed to set 'expiration_timestamp' in OPTIONS()

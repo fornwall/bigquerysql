@@ -258,3 +258,42 @@ CREATE TABLE sq_scratch.rb_probe PARTITION BY RANGE_BUCKET(x + 1, GENERATE_ARRAY
   PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, id, 10)) AS SELECT id FROM sq_scratch.gt_person
   PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
+
+# Partition by and cluster by resolve against the declared columns
+CREATE TABLE t1 (a DATE, b STRING) PARTITION BY a CLUSTER BY b
+  tree: CreateTableStmt
+    name_path: t1
+    ColumnDefinition a [DATE] := t1.a#1
+    ColumnDefinition b [STRING] := t1.b#2
+    pseudo_column_list: t1._partitiondate#3, t1._partitiontime#4
+    partition_by_list:
+      ColumnRef(t1.a#1) [DATE]
+    cluster_by_list:
+      ColumnRef(t1.b#2) [STRING]
+
+# A volatile call is not a constant partitioning expression
+CREATE TABLE tt (x INT64) PARTITION BY CAST(1 AS INT64)
+  PARTITION BY expression must not be constant at [1:40]
+
+# A partitioning expression may not read a table
+create table t1 (c1 int64) partition by (select key from KeyValue)
+  PARTITION BY expression cannot contain a table scan at [1:58]
+
+# A ddl pseudo column resolves nowhere but the partitioning clauses
+CREATE TABLE t1 (x DATE) PARTITION BY x
+  tree: CreateTableStmt
+    name_path: t1
+    ColumnDefinition x [DATE] := t1.x#1
+    pseudo_column_list: t1._partitiondate#2, t1._partitiontime#3
+    partition_by_list:
+      ColumnRef(t1.x#1) [DATE]
+
+# A ddl pseudo column list prints between the definitions and the keys
+CREATE TABLE t1 (x INT64, PRIMARY KEY (x) NOT ENFORCED) PARTITION BY _PARTITIONDATE
+  tree: CreateTableStmt
+    name_path: t1
+    ColumnDefinition x [INT64] := t1.x#1
+    pseudo_column_list: t1._partitiondate#2, t1._partitiontime#3
+    primary_key: [x]
+    partition_by_list:
+      ColumnRef(t1._partitiondate#2) [DATE]

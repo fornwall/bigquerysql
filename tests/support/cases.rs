@@ -15,7 +15,8 @@
 //! - An error is its message with its position. Its kind may come first, and must when it is
 //!   `Lex` or when an error without a position is not a `BigQueryRestriction`.
 //! - Without an error the input must be accepted. `tree: ` is a line fragment its tree
-//!   contains, or its whole tree when that has several lines.
+//!   contains, or its whole tree when that has several lines. Run the tests with
+//!   `UPDATE_TREES=1` to rewrite the whole trees and fill in `tree: ?`.
 //! - `BigQuery: ` is how BigQuery is known to answer differently: its error, or `accepted`.
 
 use bigquerysql::{AnalysisKind, Error, ErrorKind};
@@ -33,13 +34,41 @@ pub(crate) fn assert_case_files<R: Fn(&str) -> Result<String, Error>>(
     for entry in std::fs::read_dir(directory).expect("the directory exists") {
         let path = entry.expect("a directory entry").path();
         if path.extension().is_some_and(|extension| extension == "txt") {
-            let cases = std::fs::read_to_string(&path).expect("a case file is text");
+            let mut cases = std::fs::read_to_string(&path).expect("a case file is text");
             let topic = path.file_stem().and_then(|stem| stem.to_str());
             let run = run_for(topic.expect("a topic is text"));
+            if std::env::var_os("UPDATE_TREES").is_some() {
+                cases = with_current_trees(&cases, &run);
+                std::fs::write(&path, &cases).expect("a case file is writable");
+            }
             found.extend(mismatches(&path.display().to_string(), &cases, run));
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+fn with_current_trees(cases: &str, run: impl Fn(&str) -> Result<String, Error>) -> String {
+    let mut out = String::new();
+    let mut sql = "";
+    let mut lines = cases.lines().peekable();
+    while let Some(line) = lines.next() {
+        if !line.starts_with("  ") {
+            sql = line;
+        }
+        let mut written = format!("{line}\n");
+        while let Some(more) = lines.next_if(|more| more.starts_with("   ")) {
+            written += &format!("{more}\n");
+        }
+        let is_whole = written.lines().count() > 1 || line == "  tree: ?";
+        if is_whole
+            && line.starts_with("  tree: ")
+            && let Ok(tree) = run(&sql.replace('⏎', "\n"))
+        {
+            written = format!("  tree: {}\n", tree.trim_end().replace('\n', "\n  "));
+        }
+        out += &written;
+    }
+    out
 }
 
 /// Describes each expectation in `cases` that does not hold, after its place in `file`.

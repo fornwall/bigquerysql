@@ -66,3 +66,415 @@ CREATE TABLE t (a INT64
   Syntax error: Expected ")" or "," but got end of statement at [1:24]
 CREATE OR foo TABLE t (a INT64)
   Syntax error: Expected keyword REPLACE but got identifier "foo" at [1:11]
+
+# A primary key table constraint
+CREATE TABLE t (x INT64, PRIMARY KEY(x) OPTIONS(k=1))
+  tree: CreateTableStatement [0-53] [CREATE TABLE...OPTIONS(k=1))]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-53] [(x INT64,...OPTIONS(k=1))]
+      ColumnDefinition [16-23] [x INT64]
+        Identifier(x) [16-17] [x]
+        SimpleColumnSchema [18-23] [INT64]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+      PrimaryKey(ENFORCED) [25-52] [PRIMARY KEY(x) OPTIONS(k=1)]
+        PrimaryKeyElementList [36-39] [(x)]
+          PrimaryKeyElement(ASC) [37-38] [x]
+            Identifier(x) [37-38] [x]
+        OptionsList [47-52] [(k=1)]
+          OptionsEntry [48-51] [k=1]
+            Identifier(k) [48-49] [k]
+            IntLiteral(1) [50-51] [1]
+
+# Check and named foreign key table constraints
+CREATE TABLE t (x INT64, CHECK(x > 0) NOT ENFORCED, CONSTRAINT c FOREIGN KEY(x) REFERENCES u(y) MATCH FULL ON DELETE CASCADE)
+  tree: CreateTableStatement [0-125] [CREATE TABLE...DELETE CASCADE)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-125] [(x INT64,...DELETE CASCADE)]
+      ColumnDefinition [16-23] [x INT64]
+        Identifier(x) [16-17] [x]
+        SimpleColumnSchema [18-23] [INT64]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+      CheckConstraint(NOT ENFORCED) [25-50] [CHECK(x > 0) NOT ENFORCED]
+        BinaryExpression(>) [31-36] [x > 0]
+          PathExpression [31-32] [x]
+            Identifier(x) [31-32] [x]
+          IntLiteral(0) [35-36] [0]
+      ForeignKey [52-124] [CONSTRAINT...DELETE CASCADE]
+        ColumnList [76-79] [(x)]
+          Identifier(x) [77-78] [x]
+        ForeignKeyReference(MATCH FULL ENFORCED) [80-124] [REFERENCES...DELETE CASCADE]
+          PathExpression [91-92] [u]
+            Identifier(u) [91-92] [u]
+          ColumnList [92-95] [(y)]
+            Identifier(y) [93-94] [y]
+          ForeignKeyActions(ON UPDATE NO ACTION ON DELETE CASCADE) [107-124] [ON DELETE CASCADE]
+        Identifier(c) [63-64] [c]
+
+# Create table dumps one column definition per element
+CREATE TABLE t (a INT64, b STRING)
+  tree: CreateTableStatement [0-34] [CREATE TABLE...b STRING)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-34] [(a INT64, b STRING)]
+      ColumnDefinition [16-23] [a INT64]
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-23] [INT64]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+      ColumnDefinition [25-33] [b STRING]
+        Identifier(b) [25-26] [b]
+        SimpleColumnSchema [27-33] [STRING]
+          PathExpression [27-33] [STRING]
+            Identifier(STRING) [27-33] [STRING]
+
+# Create table dumps every clause of the prefix then the ctas body
+CREATE TABLE t (a INT64) LIKE t2 DEFAULT COLLATE 'und:ci' PARTITION BY a CLUSTER BY a WITH CONNECTION c OPTIONS(x=1) AS SELECT 1
+  tree: CreateTableStatement [0-128] [CREATE TABLE...AS SELECT 1]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    TableElementList [15-24] [(a INT64)]
+      ColumnDefinition [16-23] [a INT64]
+        Identifier(a) [16-17] [a]
+        SimpleColumnSchema [18-23] [INT64]
+          PathExpression [18-23] [INT64]
+            Identifier(INT64) [18-23] [INT64]
+    PathExpression [30-32] [t2]
+      Identifier(t2) [30-32] [t2]
+    Collate [41-57] [COLLATE 'und:ci']
+      StringLiteral [49-57] ['und:ci']
+        StringLiteralComponent('und:ci') [49-57] ['und:ci']
+    PartitionBy [58-72] [PARTITION BY a]
+      PathExpression [71-72] [a]
+        Identifier(a) [71-72] [a]
+    ClusterBy [73-85] [CLUSTER BY a]
+      PathExpression [84-85] [a]
+        Identifier(a) [84-85] [a]
+    WithConnectionClause [86-103] [WITH CONNECTION c]
+      ConnectionClause [91-103] [CONNECTION c]
+        PathExpression [102-103] [c]
+          Identifier(c) [102-103] [c]
+    OptionsList [111-116] [(x=1)]
+      OptionsEntry [112-115] [x=1]
+        Identifier(x) [112-113] [x]
+        IntLiteral(1) [114-115] [1]
+    Query [120-128] [SELECT 1]
+      Select [120-128] [SELECT 1]
+        SelectList [127-128] [1]
+          SelectColumn [127-128] [1]
+            IntLiteral(1) [127-128] [1]
+
+# Create table dumps its clone and copy sources
+CREATE TABLE t LIKE s CLONE ds.c WHERE a = 1 COPY `p-q`.r OPTIONS(x=1)
+  tree: CreateTableStatement [0-70] [CREATE TABLE...OPTIONS(x=1)]
+    PathExpression [13-14] [t]
+      Identifier(t) [13-14] [t]
+    PathExpression [20-21] [s]
+      Identifier(s) [20-21] [s]
+    CloneDataSource [28-44] [ds.c WHERE a = 1]
+      PathExpression [28-32] [ds.c]
+        Identifier(ds) [28-30] [ds]
+        Identifier(c) [31-32] [c]
+      WhereClause [33-44] [WHERE a = 1]
+        BinaryExpression(=) [39-44] [a = 1]
+          PathExpression [39-40] [a]
+            Identifier(a) [39-40] [a]
+          IntLiteral(1) [43-44] [1]
+    CopyDataSource [50-57] [`p-q`.r]
+      PathExpression [50-57] [`p-q`.r]
+        Identifier(`p-q`) [50-55] [`p-q`]
+        Identifier(r) [56-57] [r]
+    OptionsList [65-70] [(x=1)]
+      OptionsEntry [66-69] [x=1]
+        Identifier(x) [66-67] [x]
+        IntLiteral(1) [68-69] [1]
+
+# Create external table dumps its own node and its partition columns
+CREATE EXTERNAL TABLE t WITH PARTITION COLUMNS (y INT64) OPTIONS(x=1)
+  tree: CreateExternalTableStatement [0-69] [CREATE EXTERNAL...OPTIONS(x=1)]
+    PathExpression [22-23] [t]
+      Identifier(t) [22-23] [t]
+    WithPartitionColumnsClause [24-56] [WITH PARTITION...(y INT64)]
+      TableElementList [47-56] [(y INT64)]
+        ColumnDefinition [48-55] [y INT64]
+          Identifier(y) [48-49] [y]
+          SimpleColumnSchema [50-55] [INT64]
+            PathExpression [50-55] [INT64]
+              Identifier(INT64) [50-55] [INT64]
+    OptionsList [64-69] [(x=1)]
+      OptionsEntry [65-68] [x=1]
+        Identifier(x) [65-66] [x]
+        IntLiteral(1) [67-68] [1]
+
+# Create live table dumps its own node over the shared clause tail
+CREATE OR REPLACE LIVE TABLE IF NOT EXISTS s.t (x INT64) CLUSTER BY x OPTIONS(a=1) AS SELECT 1
+  tree: CreateLiveTableStatement(is_or_replace, is_if_not_exists) [0-94] [CREATE OR...AS SELECT 1]
+    PathExpression [43-46] [s.t]
+      Identifier(s) [43-44] [s]
+      Identifier(t) [45-46] [t]
+    TableElementList [47-56] [(x INT64)]
+      ColumnDefinition [48-55] [x INT64]
+        Identifier(x) [48-49] [x]
+        SimpleColumnSchema [50-55] [INT64]
+          PathExpression [50-55] [INT64]
+            Identifier(INT64) [50-55] [INT64]
+    ClusterBy [57-69] [CLUSTER BY x]
+      PathExpression [68-69] [x]
+        Identifier(x) [68-69] [x]
+    OptionsList [77-82] [(a=1)]
+      OptionsEntry [78-81] [a=1]
+        Identifier(a) [78-79] [a]
+        IntLiteral(1) [80-81] [1]
+    Query [86-94] [SELECT 1]
+      Select [86-94] [SELECT 1]
+        SelectList [93-94] [1]
+          SelectColumn [93-94] [1]
+            IntLiteral(1) [93-94] [1]
+
+# Create snapshot table dumps its clone source and options
+CREATE OR REPLACE SNAPSHOT TABLE IF NOT EXISTS a.b CLONE c-d.e FOR SYSTEM_TIME AS OF ts WHERE x = 1 OPTIONS(z=1)
+  tree: CreateSnapshotTableStatement(is_or_replace, is_if_not_exists) [0-112] [CREATE OR...OPTIONS(z=1)]
+    PathExpression [47-50] [a.b]
+      Identifier(a) [47-48] [a]
+      Identifier(b) [49-50] [b]
+    CloneDataSource [57-99] [c-d.e FOR...WHERE x = 1]
+      PathExpression [57-62] [c-d.e]
+        Identifier(`c-d`) [57-60] [c-d]
+        Identifier(e) [61-62] [e]
+      ForVersionClause(version_type=SYSTEM_TIME) [63-87] [FOR SYSTEM_TIME AS OF ts]
+        PathExpression [85-87] [ts]
+          Identifier(ts) [85-87] [ts]
+      WhereClause [88-99] [WHERE x = 1]
+        BinaryExpression(=) [94-99] [x = 1]
+          PathExpression [94-95] [x]
+            Identifier(x) [94-95] [x]
+          IntLiteral(1) [98-99] [1]
+    OptionsList [107-112] [(z=1)]
+      OptionsEntry [108-111] [z=1]
+        Identifier(z) [108-109] [z]
+        IntLiteral(1) [110-111] [1]
+
+# Create snapshot schema dumps as upstreams own node kind
+CREATE OR REPLACE SNAPSHOT SCHEMA IF NOT EXISTS s.t CLONE u FOR SYSTEM_TIME AS OF ts OPTIONS(x=1)
+  tree: CreateSnapshotStatement(is_or_replace, is_if_not_exists) [0-97] [CREATE OR...OPTIONS(x=1)]
+    PathExpression [48-51] [s.t]
+      Identifier(s) [48-49] [s]
+      Identifier(t) [50-51] [t]
+    CloneDataSource [58-84] [u FOR SYSTEM_TIME AS OF ts]
+      PathExpression [58-59] [u]
+        Identifier(u) [58-59] [u]
+      ForVersionClause(version_type=SYSTEM_TIME) [60-84] [FOR SYSTEM_TIME AS OF ts]
+        PathExpression [82-84] [ts]
+          Identifier(ts) [82-84] [ts]
+    OptionsList [92-97] [(x=1)]
+      OptionsEntry [93-96] [x=1]
+        Identifier(x) [93-94] [x]
+        IntLiteral(1) [95-96] [1]
+
+# Clone data is a target and a union all separated source list
+CLONE DATA INTO t⏎FROM src
+  tree: CloneDataStatement [0-26] [CLONE DATA INTO t FROM src]
+    PathExpression [16-17] [t]
+      Identifier(t) [16-17] [t]
+    CloneDataSourceList [23-26] [src]
+      CloneDataSource [23-26] [src]
+        PathExpression [23-26] [src]
+          Identifier(src) [23-26] [src]
+CLONE DATA INTO a.b⏎FROM ds.x UNION ALL ds.y UNION ALL ds.z
+  tree: CloneDataStatement [0-59] [CLONE DATA...UNION ALL ds.z]
+    PathExpression [16-19] [a.b]
+      Identifier(a) [16-17] [a]
+      Identifier(b) [18-19] [b]
+    CloneDataSourceList [25-59] [ds.x UNION...UNION ALL ds.z]
+      CloneDataSource [25-29] [ds.x]
+        PathExpression [25-29] [ds.x]
+          Identifier(ds) [25-27] [ds]
+          Identifier(x) [28-29] [x]
+      CloneDataSource [40-44] [ds.y]
+        PathExpression [40-44] [ds.y]
+          Identifier(ds) [40-42] [ds]
+          Identifier(y) [43-44] [y]
+      CloneDataSource [55-59] [ds.z]
+        PathExpression [55-59] [ds.z]
+          Identifier(ds) [55-57] [ds]
+          Identifier(z) [58-59] [z]
+
+# A clone data source carries the time travel suffix before its filter
+CLONE DATA INTO a.b⏎FROM foo.bar FOR SYSTEM_TIME AS OF NOW() where x = 1
+  tree: CloneDataStatement [0-72] [CLONE DATA...where x = 1]
+    PathExpression [16-19] [a.b]
+      Identifier(a) [16-17] [a]
+      Identifier(b) [18-19] [b]
+    CloneDataSourceList [25-72] [foo.bar FOR...where x = 1]
+      CloneDataSource [25-72] [foo.bar FOR...where x = 1]
+        PathExpression [25-32] [foo.bar]
+          Identifier(foo) [25-28] [foo]
+          Identifier(bar) [29-32] [bar]
+        ForVersionClause(version_type=SYSTEM_TIME) [33-60] [FOR SYSTEM_TIME AS OF NOW()]
+          FunctionCall [55-60] [NOW()]
+            PathExpression [55-58] [NOW]
+              Identifier(NOW) [55-58] [NOW]
+        WhereClause [61-72] [where x = 1]
+          BinaryExpression(=) [67-72] [x = 1]
+            PathExpression [67-68] [x]
+              Identifier(x) [67-68] [x]
+            IntLiteral(1) [71-72] [1]
+
+# Constraint tails name their expected keywords
+CREATE TABLE t (x INT64, PRIMARY KEY x)
+  Syntax error: Expected "(" but got identifier "x" at [1:38]
+CREATE TABLE t (x INT64, FOREIGN KEY x)
+  Syntax error: Expected "(" but got identifier "x" at [1:38]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFER u(y))
+  Syntax error: Expected keyword REFERENCES but got identifier "REFER" at [1:41]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) MATCH LOOSE)
+  Syntax error: Expected keyword FULL or keyword NOT or keyword SIMPLE but got identifier "LOOSE" at [1:63]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON DELETE MAYBE)
+  Syntax error: Expected keyword CASCADE or keyword NO or keyword RESTRICT or keyword SET but got identifier "MAYBE" at [1:67]
+CREATE TABLE t (x INT64, CHECK x > 0)
+  Syntax error: Expected ")" or "," but got ">" at [1:34]
+CREATE TABLE t (x INT64, CONSTRAINT c LOUD(x))
+  Syntax error: Expected ")" or "," but got identifier "LOUD" at [1:39]
+
+# A constraints not commits to the enforcement clause
+CREATE TABLE t (x INT64, PRIMARY KEY(x) NOT LOUD)
+  Syntax error: Expected keyword ENFORCED but got identifier "LOUD" at [1:45]
+CREATE TABLE t (x INT64, CHECK(x>0) NOT LOUD)
+  Syntax error: Expected keyword ENFORCED but got identifier "LOUD" at [1:41]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) NOT LOUD)
+  Syntax error: Expected keyword ENFORCED but got identifier "LOUD" at [1:61]
+CREATE TABLE t (x INT64, CONSTRAINT c CHECK(x>0) NOT LOUD)
+  Syntax error: Expected keyword ENFORCED but got identifier "LOUD" at [1:54]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) MATCH SIMPLE NOT LOUD)
+  Syntax error: Expected keyword ENFORCED but got identifier "LOUD" at [1:74]
+CREATE TABLE t (x INT64, PRIMARY KEY(x) NOT)
+  Syntax error: Expected keyword ENFORCED but got ")" at [1:44]
+
+# A references on commits to the clauses still unwritten
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON WHATEVER)
+  Syntax error: Expected keyword DELETE or keyword UPDATE but got identifier "WHATEVER" at [1:60]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON)
+  Syntax error: Expected keyword DELETE or keyword UPDATE but got ")" at [1:59]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON DELETE CASCADE ON WHATEVER)
+  Syntax error: Expected keyword UPDATE but got identifier "WHATEVER" at [1:78]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON UPDATE CASCADE ON UPDATE CASCADE)
+  Syntax error: Expected keyword DELETE but got keyword UPDATE at [1:78]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON DELETE CASCADE ON UPDATE CASCADE ON DELETE CASCADE)
+  Syntax error: Expected ")" or "," but got keyword ON at [1:93]
+
+# A foreign key actions no and set commit to their second word
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON DELETE NO WAY)
+  Syntax error: Expected keyword ACTION but got identifier "WAY" at [1:70]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON DELETE SET SAIL)
+  Syntax error: Expected keyword NULL but got identifier "SAIL" at [1:71]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON UPDATE NO)
+  Syntax error: Expected keyword ACTION but got ")" at [1:69]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON UPDATE SET)
+  Syntax error: Expected keyword NULL but got ")" at [1:70]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u(y) ON UPDATE MAYBE)
+  Syntax error: Expected keyword CASCADE or keyword NO or keyword RESTRICT or keyword SET but got identifier "MAYBE" at [1:67]
+
+# A referenced path may still be extended where its column list is due
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u LOUD)
+  Syntax error: Expected "(" or "." but got identifier "LOUD" at [1:54]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u)
+  Syntax error: Expected "(" or "." but got ")" at [1:53]
+CREATE TABLE t (x INT64, FOREIGN KEY(x) REFERENCES u.v.w LOUD)
+  Syntax error: Expected "(" or "." but got identifier "LOUD" at [1:58]
+CREATE TABLE t (x INT64 REFERENCES u.v LOUD)
+  Syntax error: Expected "(" or "." but got identifier "LOUD" at [1:40]
+ALTER TABLE t ADD FOREIGN KEY(x) REFERENCES u LOUD
+  Syntax error: Expected "(" or "." but got identifier "LOUD" at [1:47]
+CREATE TABLE t (x INT64, FOREIGN KEY LOUD REFERENCES u(y))
+  Syntax error: Expected "(" but got identifier "LOUD" at [1:38]
+
+# Ordering a primary key column is rejected in upstreams words
+create external table t1 (a int32, PRIMARY KEY(a ASC)) options ()
+  Ordering for primary keys is not supported at [1:50]
+create external table t1 (a int32, PRIMARY KEY(a DESC)) options ()
+  Ordering for primary keys is not supported at [1:50]
+
+# A scoped live table is rejected at the scope word
+CREATE PUBLIC LIVE TABLE t AS SELECT 1
+  Syntax error: TEMP, TEMPORARY, PUBLIC, or PRIVATE modifiers are not supported for LIVE TABLE at [1:8]
+create or replace temp live table if not exists t options(x=1) as select a from b
+  Syntax error: TEMP, TEMPORARY, PUBLIC, or PRIVATE modifiers are not supported for LIVE TABLE at [1:19]
+
+# Create snapshot demands a clone source and nothing after it
+CREATE SNAPSHOT TABLE t
+  Syntax error: Expected keyword CLONE but got end of statement at [1:24]
+CREATE SNAPSHOT TABLE t COPY u
+  Syntax error: Expected keyword CLONE but got keyword COPY at [1:25]
+CREATE SNAPSHOT TABLE t CLONE
+  Syntax error: Unexpected end of statement at [1:30]
+CREATE SNAPSHOT TABLE FUNCTION f CLONE u
+  Syntax error: Expected keyword CLONE but got identifier "f" at [1:32]
+CREATE SNAPSHOT TABLE t CLONE u CLONE v
+  Syntax error: Expected end of input but got keyword CLONE at [1:33]
+CREATE SNAPSHOT TABLE t CLONE u LIKE v
+  Syntax error: Expected end of input but got keyword LIKE at [1:33]
+
+# A snapshot of any schema object but a schema is refused at the object kind
+CREATE SNAPSHOT VIEW v CLONE u
+  CREATE SNAPSHOT VIEW is not supported at [1:17]
+CREATE SNAPSHOT MODEL m CLONE u
+  CREATE SNAPSHOT MODEL is not supported at [1:17]
+CREATE SNAPSHOT MATERIALIZED VIEW v CLONE u
+  CREATE SNAPSHOT MATERIALIZED VIEW is not supported at [1:17]
+CREATE SNAPSHOT EXTERNAL TABLE t CLONE u
+  CREATE SNAPSHOT EXTERNAL TABLE is not supported at [1:17]
+CREATE SNAPSHOT AGGREGATE FUNCTION f CLONE u
+  CREATE SNAPSHOT AGGREGATE FUNCTION is not supported at [1:17]
+CREATE SNAPSHOT SEARCH INDEX i CLONE u
+  CREATE SNAPSHOT SEARCH INDEX is not supported at [1:17]
+CREATE SNAPSHOT LIVE TABLE t CLONE u
+  CREATE SNAPSHOT LIVE TABLE is not supported at [1:17]
+CREATE SNAPSHOT VIEW v
+  Syntax error: Expected keyword CLONE but got end of statement at [1:23]
+CREATE SNAPSHOT VIEW 1 CLONE u
+  Syntax error: Unexpected integer literal "1" at [1:22]
+
+# Create snapshot schema demands a clone source like its table sibling
+CREATE SNAPSHOT SCHEMA s
+  Syntax error: Expected keyword CLONE but got end of statement at [1:25]
+CREATE SNAPSHOT SCHEMA s COPY u
+  Syntax error: Expected keyword CLONE but got keyword COPY at [1:26]
+CREATE SNAPSHOT SCHEMA s CLONE u EXTRA
+  Syntax error: Expected end of input but got identifier "EXTRA" at [1:34]
+
+# The feature gated table clauses keep upstreams wording
+create table t1 (a int64) primary key (a)
+  PRIMARY KEY must be defined in the table element list as column attribute or constraint. at [1:27]
+create table t1 (a int64) row deletion policy (a < 1)
+  ROW DELETION POLICY clause is not supported. at [1:27]
+
+# A missing external table options names the clauses still possible
+create external table T
+  Syntax error: Unexpected end of statement at [1:24]
+create external table projectid.datasetid.tablename⏎partition by (key)⏎options (a=b)
+  Syntax error: Unexpected keyword PARTITION at [2:1]
+create external table t1(x int64)
+  Syntax error: Expected keyword DEFAULT or keyword LIKE or keyword OPTIONS or keyword WITH but got end of statement at [1:34]
+create external table a.b.c.T(x int64)⏎clustered by x⏎options ()
+  Syntax error: Expected keyword DEFAULT or keyword LIKE or keyword OPTIONS or keyword WITH but got identifier "clustered" at [2:1]
+create external table t(x int64)⏎with connection c⏎with partition columns⏎options (x=bar)
+  Syntax error: Expected keyword OPTIONS but got keyword WITH at [3:1]
+create external table t(x int64)⏎with commection conn_id⏎options (x=f2)
+  Syntax error: Expected keyword CONNECTION or keyword PARTITION but got identifier "commection" at [2:6]
+create external table t(x int64)⏎with partition columns⏎with conn_id⏎options (x=f1)
+  Syntax error: Expected keyword CONNECTION but got identifier "conn_id" at [3:6]
+
+# The clone data rejections are upstreams
+CLONE t FROM a
+  Syntax error: Expected keyword DATA but got identifier "t" at [1:7]
+CLONE DATA t FROM a
+  Syntax error: Expected keyword INTO but got identifier "t" at [1:12]
+CLONE DATA INTO t
+  Syntax error: Unexpected end of statement at [1:18]
+CLONE DATA INTO t FROM a UNION
+  Syntax error: Expected keyword ALL but got end of statement at [1:31]
+CLONE DATA INTO t FROM a, b
+  Syntax error: Expected end of input but got "," at [1:25]

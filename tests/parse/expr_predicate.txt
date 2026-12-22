@@ -194,3 +194,942 @@ SELECT 1 IS NULL IS NOT DESTINATION OF 2
 SELECT 1 IS NULL IS LABELED M
 SELECT 1 IS NULL IS NOT LABELED M
 SELECT 1 IN (2) IS LABELED M
+
+# Is not false predicate
+SELECT b IS NOT FALSE
+  tree: QueryStatement [0-21] [SELECT b IS NOT FALSE]
+    Query [0-21] [SELECT b IS NOT FALSE]
+      Select [0-21] [SELECT b IS NOT FALSE]
+        SelectList [7-21] [b IS NOT FALSE]
+          SelectColumn [7-21] [b IS NOT FALSE]
+            BinaryExpression(IS NOT) [7-21] [b IS NOT FALSE]
+              PathExpression [7-8] [b]
+                Identifier(b) [7-8] [b]
+              BooleanLiteral(FALSE) [16-21] [FALSE]
+
+# Is unknown predicate
+SELECT x IS UNKNOWN
+  tree: QueryStatement [0-19] [SELECT x IS UNKNOWN]
+    Query [0-19] [SELECT x IS UNKNOWN]
+      Select [0-19] [SELECT x IS UNKNOWN]
+        SelectList [7-19] [x IS UNKNOWN]
+          SelectColumn [7-19] [x IS UNKNOWN]
+            UnaryExpression(IS UNKNOWN) [7-19] [x IS UNKNOWN]
+              PathExpression [7-8] [x]
+                Identifier(x) [7-8] [x]
+SELECT x IS NOT UNKNOWN
+  tree: QueryStatement [0-23] [SELECT x IS NOT UNKNOWN]
+    Query [0-23] [SELECT x IS NOT UNKNOWN]
+      Select [0-23] [SELECT x IS NOT UNKNOWN]
+        SelectList [7-23] [x IS NOT UNKNOWN]
+          SelectColumn [7-23] [x IS NOT UNKNOWN]
+            UnaryExpression(IS NOT UNKNOWN) [7-23] [x IS NOT UNKNOWN]
+              PathExpression [7-8] [x]
+                Identifier(x) [7-8] [x]
+
+# Is unknown chains where is null does not
+SELECT x IS UNKNOWN IS UNKNOWN
+  tree: QueryStatement [0-30] [SELECT x IS UNKNOWN IS UNKNOWN]
+    Query [0-30] [SELECT x IS UNKNOWN IS UNKNOWN]
+      Select [0-30] [SELECT x IS UNKNOWN IS UNKNOWN]
+        SelectList [7-30] [x IS UNKNOWN IS UNKNOWN]
+          SelectColumn [7-30] [x IS UNKNOWN IS UNKNOWN]
+            UnaryExpression(IS UNKNOWN) [7-30] [x IS UNKNOWN IS UNKNOWN]
+              UnaryExpression(IS UNKNOWN) [7-19] [x IS UNKNOWN]
+                PathExpression [7-8] [x]
+                  Identifier(x) [7-8] [x]
+SELECT x IS UNKNOWN.b
+  tree: QueryStatement [0-21] [SELECT x IS UNKNOWN.b]
+    Query [0-21] [SELECT x IS UNKNOWN.b]
+      Select [0-21] [SELECT x IS UNKNOWN.b]
+        SelectList [7-21] [x IS UNKNOWN.b]
+          SelectColumn [7-21] [x IS UNKNOWN.b]
+            DotIdentifier [7-21] [x IS UNKNOWN.b]
+              UnaryExpression(IS UNKNOWN) [7-19] [x IS UNKNOWN]
+                PathExpression [7-8] [x]
+                  Identifier(x) [7-8] [x]
+              Identifier(b) [20-21] [b]
+SELECT x IS NULL IS UNKNOWN
+  Syntax error: Expression to the left of IS must be parenthesized at [1:18]
+SELECT x IS UNKNOWN(1)
+  Syntax error: Function call cannot be applied to this expression. Function calls require a path, e.g. a.b.c() at [1:20]
+
+# The graph predicates that share the is tail
+SELECT a IS SOURCE e, b IS NOT DESTINATION OF e, n IS NOT LABELED (A & B)
+  tree: QueryStatement [0-73] [SELECT a IS...LABELED (A & B)]
+    Query [0-73] [SELECT a IS...LABELED (A & B)]
+      Select [0-73] [SELECT a IS...LABELED (A & B)]
+        SelectList [7-73] [a IS SOURCE...LABELED (A & B)]
+          SelectColumn [7-20] [a IS SOURCE e]
+            BinaryExpression(IS SOURCE OF) [7-20] [a IS SOURCE e]
+              PathExpression [7-8] [a]
+                Identifier(a) [7-8] [a]
+              PathExpression [19-20] [e]
+                Identifier(e) [19-20] [e]
+          SelectColumn [22-47] [b IS NOT DESTINATION OF e]
+            BinaryExpression(IS NOT DESTINATION OF) [22-47] [b IS NOT DESTINATION OF e]
+              PathExpression [22-23] [b]
+                Identifier(b) [22-23] [b]
+              PathExpression [46-47] [e]
+                Identifier(e) [46-47] [e]
+          SelectColumn [49-73] [n IS NOT LABELED (A & B)]
+            GraphIsLabeledPredicate [49-73] [n IS NOT LABELED (A & B)]
+              PathExpression [49-50] [n]
+                Identifier(n) [49-50] [n]
+              GraphLabelOperation(AND) [67-72] [A & B]
+                GraphElementLabel [67-68] [A]
+                  Identifier(A) [67-68] [A]
+                GraphElementLabel [71-72] [B]
+                  Identifier(B) [71-72] [B]
+SELECT a IS SOURCE OF e IS DESTINATION OF d
+  Syntax error: Unexpected keyword IS at [1:25]
+SELECT a IS SOURCE OF e = 1
+  Syntax error: Unexpected "=" at [1:25]
+
+# A primary suffix after is labeled lands on the whole predicate
+SELECT n IS LABELED a.b
+  tree: QueryStatement [0-23] [SELECT n IS LABELED a.b]
+    Query [0-23] [SELECT n IS LABELED a.b]
+      Select [0-23] [SELECT n IS LABELED a.b]
+        SelectList [7-23] [n IS LABELED a.b]
+          SelectColumn [7-23] [n IS LABELED a.b]
+            DotIdentifier [7-23] [n IS LABELED a.b]
+              GraphIsLabeledPredicate [7-21] [n IS LABELED a]
+                PathExpression [7-8] [n]
+                  Identifier(n) [7-8] [n]
+                GraphElementLabel [20-21] [a]
+                  Identifier(a) [20-21] [a]
+              Identifier(b) [22-23] [b]
+
+# Is distinct from predicate
+SELECT a IS DISTINCT FROM b
+  tree: QueryStatement [0-27] [SELECT a IS DISTINCT FROM b]
+    Query [0-27] [SELECT a IS DISTINCT FROM b]
+      Select [0-27] [SELECT a IS DISTINCT FROM b]
+        SelectList [7-27] [a IS DISTINCT FROM b]
+          SelectColumn [7-27] [a IS DISTINCT FROM b]
+            BinaryExpression(IS DISTINCT FROM) [7-27] [a IS DISTINCT FROM b]
+              PathExpression [7-8] [a]
+                Identifier(a) [7-8] [a]
+              PathExpression [26-27] [b]
+                Identifier(b) [26-27] [b]
+
+# Is not distinct from predicate
+SELECT a IS NOT DISTINCT FROM b
+  tree: QueryStatement [0-31] [SELECT a IS...DISTINCT FROM b]
+    Query [0-31] [SELECT a IS...DISTINCT FROM b]
+      Select [0-31] [SELECT a IS...DISTINCT FROM b]
+        SelectList [7-31] [a IS NOT DISTINCT FROM b]
+          SelectColumn [7-31] [a IS NOT DISTINCT FROM b]
+            BinaryExpression(IS NOT DISTINCT FROM) [7-31] [a IS NOT DISTINCT FROM b]
+              PathExpression [7-8] [a]
+                Identifier(a) [7-8] [a]
+              PathExpression [30-31] [b]
+                Identifier(b) [30-31] [b]
+
+# Between predicate
+select col BETWEEN value1 AND value2
+  tree: QueryStatement [0-36] [select col...AND value2]
+    Query [0-36] [select col...AND value2]
+      Select [0-36] [select col...AND value2]
+        SelectList [7-36] [col BETWEEN value1 AND value2]
+          SelectColumn [7-36] [col BETWEEN value1 AND value2]
+            BetweenExpression(BETWEEN) [7-36] [col BETWEEN value1 AND value2]
+              PathExpression [7-10] [col]
+                Identifier(col) [7-10] [col]
+              Location [11-18] [BETWEEN]
+              PathExpression [19-25] [value1]
+                Identifier(value1) [19-25] [value1]
+              PathExpression [30-36] [value2]
+                Identifier(value2) [30-36] [value2]
+
+# Not between predicate
+select col NOT BETWEEN x AND y
+  tree: QueryStatement [0-30] [select col NOT BETWEEN x AND y]
+    Query [0-30] [select col NOT BETWEEN x AND y]
+      Select [0-30] [select col NOT BETWEEN x AND y]
+        SelectList [7-30] [col NOT BETWEEN x AND y]
+          SelectColumn [7-30] [col NOT BETWEEN x AND y]
+            BetweenExpression(NOT BETWEEN) [7-30] [col NOT BETWEEN x AND y]
+              PathExpression [7-10] [col]
+                Identifier(col) [7-10] [col]
+              Location [15-22] [BETWEEN]
+              PathExpression [23-24] [x]
+                Identifier(x) [23-24] [x]
+              PathExpression [29-30] [y]
+                Identifier(y) [29-30] [y]
+
+# Not in predicate
+select a NOT IN (x, y)
+  tree: QueryStatement [0-22] [select a NOT IN (x, y)]
+    Query [0-22] [select a NOT IN (x, y)]
+      Select [0-22] [select a NOT IN (x, y)]
+        SelectList [7-22] [a NOT IN (x, y)]
+          SelectColumn [7-22] [a NOT IN (x, y)]
+            InExpression(NOT IN) [7-22] [a NOT IN (x, y)]
+              PathExpression [7-8] [a]
+                Identifier(a) [7-8] [a]
+              Location [13-15] [IN]
+              InList [17-21] [x, y]
+                PathExpression [17-18] [x]
+                  Identifier(x) [17-18] [x]
+                PathExpression [20-21] [y]
+                  Identifier(y) [20-21] [y]
+
+# In boundaries
+select 1 IN ( (select 1) UNION ALL (select 2) )
+  tree: QueryStatement [0-47] [select 1 IN...select 2) )]
+    Query [0-47] [select 1 IN...select 2) )]
+      Select [0-47] [select 1 IN...select 2) )]
+        SelectList [7-47] [1 IN ( (select...select 2) )]
+          SelectColumn [7-47] [1 IN ( (select...select 2) )]
+            InExpression(IN) [7-47] [1 IN ( (select...select 2) )]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              Query [14-45] [(select 1)...(select 2)]
+                SetOperation(UNION ALL) [14-45] [(select 1)...(select 2)]
+                  SetOperationMetadataList [25-34] [UNION ALL]
+                    SetOperationMetadata [25-34] [UNION ALL]
+                      SetOperationType [25-30] [UNION]
+                      SetOperationAllOrDistinct [31-34] [ALL]
+                  Query [15-23] [select 1]
+                    Select [15-23] [select 1]
+                      SelectList [22-23] [1]
+                        SelectColumn [22-23] [1]
+                          IntLiteral(1) [22-23] [1]
+                  Query [36-44] [select 2]
+                    Select [36-44] [select 2]
+                      SelectList [43-44] [2]
+                        SelectColumn [43-44] [2]
+                          IntLiteral(2) [43-44] [2]
+select a IN a, b, c
+  Syntax error: Unexpected identifier "a" at [1:13]
+
+# Parenthesized in list element and unary operand spans
+select 1 IN ((1)&(2), 3)
+  tree: QueryStatement [0-24] [select 1 IN ((1)&(2), 3)]
+    Query [0-24] [select 1 IN ((1)&(2), 3)]
+      Select [0-24] [select 1 IN ((1)&(2), 3)]
+        SelectList [7-24] [1 IN ((1)&(2), 3)]
+          SelectColumn [7-24] [1 IN ((1)&(2), 3)]
+            InExpression(IN) [7-24] [1 IN ((1)&(2), 3)]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              InList [13-23] [(1)&(2), 3]
+                BinaryExpression(&) [13-20] [(1)&(2)]
+                  IntLiteral(1) [14-15] [1]
+                  IntLiteral(2) [18-19] [2]
+                IntLiteral(3) [22-23] [3]
+select not(not a not like b);
+  tree: QueryStatement [0-28] [select not(not a not like b)]
+    Query [0-28] [select not(not a not like b)]
+      Select [0-28] [select not(not a not like b)]
+        SelectList [7-28] [not(not a not like b)]
+          SelectColumn [7-28] [not(not a not like b)]
+            UnaryExpression(NOT) [7-28] [not(not a not like b)]
+              UnaryExpression(NOT) [11-27] [not a not like b]
+                BinaryExpression(NOT LIKE) [15-27] [a not like b]
+                  PathExpression [15-16] [a]
+                    Identifier(a) [15-16] [a]
+                  PathExpression [26-27] [b]
+                    Identifier(b) [26-27] [b]
+
+# Like predicate
+select a LIKE b
+  tree: QueryStatement [0-15] [select a LIKE b]
+    Query [0-15] [select a LIKE b]
+      Select [0-15] [select a LIKE b]
+        SelectList [7-15] [a LIKE b]
+          SelectColumn [7-15] [a LIKE b]
+            BinaryExpression(LIKE) [7-15] [a LIKE b]
+              PathExpression [7-8] [a]
+                Identifier(a) [7-8] [a]
+              PathExpression [14-15] [b]
+                Identifier(b) [14-15] [b]
+
+# In unnest
+select 1 IN UNNEST([1, 2, 3])
+  tree: QueryStatement [0-29] [select 1 IN UNNEST([1, 2, 3])]
+    Query [0-29] [select 1 IN UNNEST([1, 2, 3])]
+      Select [0-29] [select 1 IN UNNEST([1, 2, 3])]
+        SelectList [7-29] [1 IN UNNEST([1, 2, 3])]
+          SelectColumn [7-29] [1 IN UNNEST([1, 2, 3])]
+            InExpression(IN) [7-29] [1 IN UNNEST([1, 2, 3])]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              UnnestExpression [12-29] [UNNEST([1, 2, 3])]
+                ExpressionWithOptAlias [19-28] [[1, 2, 3]]
+                  ArrayConstructor [19-28] [[1, 2, 3]]
+                    IntLiteral(1) [20-21] [1]
+                    IntLiteral(2) [23-24] [2]
+                    IntLiteral(3) [26-27] [3]
+select x IN UNNEST(select 1)
+  The argument to UNNEST is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:20]
+select 1 IN UNNEST[1]
+  Syntax error: Expected "(" but got "[" at [1:19]
+select x IN UNNEST()
+  Syntax error: Unexpected ")" at [1:20]
+select x IN UNNEST(mode => 'pad')
+  Syntax error: Expected ")" or "," but got "=>" at [1:25]
+select x IN UNNEST(a, mode => 'pad', b)
+  Syntax error: Expected ")" but got "," at [1:36]
+
+# Quantified comparison
+select 1 = any (1,2,3)
+  tree: QueryStatement [0-22] [select 1 = any (1,2,3)]
+    Query [0-22] [select 1 = any (1,2,3)]
+      Select [0-22] [select 1 = any (1,2,3)]
+        SelectList [7-22] [1 = any (1,2,3)]
+          SelectColumn [7-22] [1 = any (1,2,3)]
+            QuantifiedComparisonExpression(=) [7-22] [1 = any (1,2,3)]
+              IntLiteral(1) [7-8] [1]
+              Location [9-10] [=]
+              AnySomeAllOp(ANY) [11-14] [any]
+              InList [16-21] [1,2,3]
+                IntLiteral(1) [16-17] [1]
+                IntLiteral(2) [18-19] [2]
+                IntLiteral(3) [20-21] [3]
+select val <> all unnest(some_array)
+  tree: QueryStatement [0-36] [select val...some_array)]
+    Query [0-36] [select val...some_array)]
+      Select [0-36] [select val...some_array)]
+        SelectList [7-36] [val <> all unnest(some_array)]
+          SelectColumn [7-36] [val <> all unnest(some_array)]
+            QuantifiedComparisonExpression(<>) [7-36] [val <> all unnest(some_array)]
+              PathExpression [7-10] [val]
+                Identifier(val) [7-10] [val]
+              Location [11-13] [<>]
+              AnySomeAllOp(ALL) [14-17] [all]
+              UnnestExpression [18-36] [unnest(some_array)]
+                ExpressionWithOptAlias [25-35] [some_array]
+                  PathExpression [25-35] [some_array]
+                    Identifier(some_array) [25-35] [some_array]
+
+# Quantified like
+select 'a' NOT like ANY ('a', 'b', 'c')
+  tree: QueryStatement [0-39] [select 'a'...'b', 'c')]
+    Query [0-39] [select 'a'...'b', 'c')]
+      Select [0-39] [select 'a'...'b', 'c')]
+        SelectList [7-39] ['a' NOT like...'b', 'c')]
+          SelectColumn [7-39] ['a' NOT like...'b', 'c')]
+            LikeExpression(NOT LIKE) [7-39] ['a' NOT like...'b', 'c')]
+              StringLiteral [7-10] ['a']
+                StringLiteralComponent('a') [7-10] ['a']
+              Location [15-19] [like]
+              AnySomeAllOp(ANY) [20-23] [ANY]
+              InList [25-38] ['a', 'b', 'c']
+                StringLiteral [25-28] ['a']
+                  StringLiteralComponent('a') [25-28] ['a']
+                StringLiteral [30-33] ['b']
+                  StringLiteralComponent('b') [30-33] ['b']
+                StringLiteral [35-38] ['c']
+                  StringLiteralComponent('c') [35-38] ['c']
+
+# A closed predicate takes the primary suffixes but an open one does not
+select a IS NULL.b
+  tree: QueryStatement [0-18] [select a IS NULL.b]
+    Query [0-18] [select a IS NULL.b]
+      Select [0-18] [select a IS NULL.b]
+        SelectList [7-18] [a IS NULL.b]
+          SelectColumn [7-18] [a IS NULL.b]
+            DotIdentifier [7-18] [a IS NULL.b]
+              BinaryExpression(IS) [7-16] [a IS NULL]
+                PathExpression [7-8] [a]
+                  Identifier(a) [7-8] [a]
+                NullLiteral(NULL) [12-16] [NULL]
+              Identifier(b) [17-18] [b]
+select a LIKE b.c
+  tree: QueryStatement [0-17] [select a LIKE b.c]
+    Query [0-17] [select a LIKE b.c]
+      Select [0-17] [select a LIKE b.c]
+        SelectList [7-17] [a LIKE b.c]
+          SelectColumn [7-17] [a LIKE b.c]
+            BinaryExpression(LIKE) [7-17] [a LIKE b.c]
+              PathExpression [7-8] [a]
+                Identifier(a) [7-8] [a]
+              PathExpression [14-17] [b.c]
+                Identifier(b) [14-15] [b]
+                Identifier(c) [16-17] [c]
+select a IS NOT NULL(1)
+  Syntax error: Function call cannot be applied to this expression. Function calls require a path, e.g. a.b.c() at [1:21]
+select a IN (1,2)(3)
+  Syntax error: Function call cannot be applied to this expression. Function calls require a path, e.g. a.b.c() at [1:18]
+
+# In subquery
+select x IN (select 123)
+  tree: QueryStatement [0-24] [select x IN (select 123)]
+    Query [0-24] [select x IN (select 123)]
+      Select [0-24] [select x IN (select 123)]
+        SelectList [7-24] [x IN (select 123)]
+          SelectColumn [7-24] [x IN (select 123)]
+            InExpression(IN) [7-24] [x IN (select 123)]
+              PathExpression [7-8] [x]
+                Identifier(x) [7-8] [x]
+              Location [9-11] [IN]
+              Query [13-23] [select 123]
+                Select [13-23] [select 123]
+                  SelectList [20-23] [123]
+                    SelectColumn [20-23] [123]
+                      IntLiteral(123) [20-23] [123]
+
+# In extra parenthesized subquery is a query not a list
+select 1 IN ( (select 1) )
+  tree: QueryStatement [0-26] [select 1 IN ( (select 1) )]
+    Query [0-26] [select 1 IN ( (select 1) )]
+      Select [0-26] [select 1 IN ( (select 1) )]
+        SelectList [7-26] [1 IN ( (select 1) )]
+          SelectColumn [7-26] [1 IN ( (select 1) )]
+            InExpression(IN) [7-26] [1 IN ( (select 1) )]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              Query [15-23] [select 1]
+                Select [15-23] [select 1]
+                  SelectList [22-23] [1]
+                    SelectColumn [22-23] [1]
+                      IntLiteral(1) [22-23] [1]
+select 1 IN ((select 1), 2)
+  tree: QueryStatement [0-27] [select 1 IN ((select 1), 2)]
+    Query [0-27] [select 1 IN ((select 1), 2)]
+      Select [0-27] [select 1 IN ((select 1), 2)]
+        SelectList [7-27] [1 IN ((select 1), 2)]
+          SelectColumn [7-27] [1 IN ((select 1), 2)]
+            InExpression(IN) [7-27] [1 IN ((select 1), 2)]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              InList [13-26] [(select 1), 2]
+                ExpressionSubquery [13-23] [(select 1)]
+                  Query [14-22] [select 1]
+                    Select [14-22] [select 1]
+                      SelectList [21-22] [1]
+                        SelectColumn [21-22] [1]
+                          IntLiteral(1) [21-22] [1]
+                IntLiteral(2) [25-26] [2]
+
+# A predicate right hand side admits a from query
+select 1 IN (from t)
+  tree: QueryStatement [0-20] [select 1 IN (from t)]
+    Query [0-20] [select 1 IN (from t)]
+      Select [0-20] [select 1 IN (from t)]
+        SelectList [7-20] [1 IN (from t)]
+          SelectColumn [7-20] [1 IN (from t)]
+            InExpression(IN) [7-20] [1 IN (from t)]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              Query [13-19] [from t]
+                FromQuery [13-19] [from t]
+                  FromClause [13-19] [from t]
+                    TablePathExpression [18-19] [t]
+                      PathExpression [18-19] [t]
+                        Identifier(t) [18-19] [t]
+select 1 IN (from t union all from t2)
+  Syntax error: UNION not supported after FROM query; Consider using pipe operator `|> UNION` or parentheses around the FROM query at [1:21]
+
+# The graph predicates take a closed left operand because their arms carry no gate
+SELECT 1 IS NULL IS SOURCE OF e
+  tree: QueryStatement [0-31] [SELECT 1 IS...SOURCE OF e]
+    Query [0-31] [SELECT 1 IS...SOURCE OF e]
+      Select [0-31] [SELECT 1 IS...SOURCE OF e]
+        SelectList [7-31] [1 IS NULL IS SOURCE OF e]
+          SelectColumn [7-31] [1 IS NULL IS SOURCE OF e]
+            BinaryExpression(IS SOURCE OF) [7-31] [1 IS NULL IS SOURCE OF e]
+              BinaryExpression(IS) [7-16] [1 IS NULL]
+                IntLiteral(1) [7-8] [1]
+                NullLiteral(NULL) [12-16] [NULL]
+              PathExpression [30-31] [e]
+                Identifier(e) [30-31] [e]
+SELECT 1 IN (2) IS NOT LABELED M
+  tree: QueryStatement [0-32] [SELECT 1 IN...LABELED M]
+    Query [0-32] [SELECT 1 IN...LABELED M]
+      Select [0-32] [SELECT 1 IN...LABELED M]
+        SelectList [7-32] [1 IN (2) IS NOT LABELED M]
+          SelectColumn [7-32] [1 IN (2) IS NOT LABELED M]
+            GraphIsLabeledPredicate [7-32] [1 IN (2) IS NOT LABELED M]
+              InExpression(IN) [7-15] [1 IN (2)]
+                IntLiteral(1) [7-8] [1]
+                Location [9-11] [IN]
+                InList [13-14] [2]
+                  IntLiteral(2) [13-14] [2]
+              GraphElementLabel [31-32] [M]
+                Identifier(M) [31-32] [M]
+SELECT 1 = 2 IS SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 = 2 IS NOT SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 = 2 IS DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 = 2 IS NOT DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 = 2 IS LABELED M
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 = 2 IS NOT LABELED M
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 LIKE '2' IS SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:19]
+SELECT 1 LIKE '2' IS NOT SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:19]
+SELECT 1 LIKE '2' IS DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:19]
+SELECT 1 LIKE '2' IS NOT DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:19]
+SELECT 1 LIKE '2' IS LABELED M
+  Syntax error: Unexpected keyword IS at [1:19]
+SELECT 1 LIKE '2' IS NOT LABELED M
+  Syntax error: Unexpected keyword IS at [1:19]
+SELECT 1 BETWEEN 2 AND 3 IS SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:26]
+SELECT 1 BETWEEN 2 AND 3 IS NOT SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:26]
+SELECT 1 BETWEEN 2 AND 3 IS DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:26]
+SELECT 1 BETWEEN 2 AND 3 IS NOT DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:26]
+SELECT 1 BETWEEN 2 AND 3 IS LABELED M
+  Syntax error: Unexpected keyword IS at [1:26]
+SELECT 1 BETWEEN 2 AND 3 IS NOT LABELED M
+  Syntax error: Unexpected keyword IS at [1:26]
+SELECT 1 IS DISTINCT FROM 2 IS SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:29]
+SELECT 1 IS DISTINCT FROM 2 IS NOT SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:29]
+SELECT 1 IS DISTINCT FROM 2 IS DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:29]
+SELECT 1 IS DISTINCT FROM 2 IS NOT DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:29]
+SELECT 1 IS DISTINCT FROM 2 IS LABELED M
+  Syntax error: Unexpected keyword IS at [1:29]
+SELECT 1 IS DISTINCT FROM 2 IS NOT LABELED M
+  Syntax error: Unexpected keyword IS at [1:29]
+SELECT 1 IS SOURCE OF e IS SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:25]
+SELECT 1 IS SOURCE OF e IS NOT SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:25]
+SELECT 1 IS SOURCE OF e IS DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:25]
+SELECT 1 IS SOURCE OF e IS NOT DESTINATION OF e
+  Syntax error: Unexpected keyword IS at [1:25]
+SELECT 1 IS SOURCE OF e IS LABELED M
+  Syntax error: Unexpected keyword IS at [1:25]
+SELECT 1 IS SOURCE OF e IS NOT LABELED M
+  Syntax error: Unexpected keyword IS at [1:25]
+
+# A parenthesized query right hand side nests without bound
+select 1 IN ((((select 1))))
+  tree: QueryStatement [0-28] [select 1 IN ((((select 1))))]
+    Query [0-28] [select 1 IN ((((select 1))))]
+      Select [0-28] [select 1 IN ((((select 1))))]
+        SelectList [7-28] [1 IN ((((select 1))))]
+          SelectColumn [7-28] [1 IN ((((select 1))))]
+            InExpression(IN) [7-28] [1 IN ((((select 1))))]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              Query [16-24] [select 1]
+                Select [16-24] [select 1]
+                  SelectList [23-24] [1]
+                    SelectColumn [23-24] [1]
+                      IntLiteral(1) [23-24] [1]
+select val = any ((((select 1))))
+  tree: QueryStatement [0-33] [select val...select 1))))]
+    Query [0-33] [select val...select 1))))]
+      Select [0-33] [select val...select 1))))]
+        SelectList [7-33] [val = any ((((select 1))))]
+          SelectColumn [7-33] [val = any ((((select 1))))]
+            QuantifiedComparisonExpression(=) [7-33] [val = any ((((select 1))))]
+              PathExpression [7-10] [val]
+                Identifier(val) [7-10] [val]
+              Location [11-12] [=]
+              AnySomeAllOp(ANY) [13-16] [any]
+              InList [17-33] [((((select 1))))]
+                ExpressionSubquery [17-33] [((((select 1))))]
+                  Query [21-29] [select 1]
+                    Select [21-29] [select 1]
+                      SelectList [28-29] [1]
+                        SelectColumn [28-29] [1]
+                          IntLiteral(1) [28-29] [1]
+select 1 IN @{k=1} (((select 1)))
+  tree: QueryStatement [0-33] [select 1 IN...select 1)))]
+    Query [0-33] [select 1 IN...select 1)))]
+      Select [0-33] [select 1 IN...select 1)))]
+        SelectList [7-33] [1 IN @{k=1} (((select 1)))]
+          SelectColumn [7-33] [1 IN @{k=1} (((select 1)))]
+            InExpression(IN) [7-33] [1 IN @{k=1} (((select 1)))]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              Hint [12-18] [@{k=1}]
+                HintEntry [14-17] [k=1]
+                  Identifier(k) [14-15] [k]
+                  IntLiteral(1) [16-17] [1]
+              Query [22-30] [select 1]
+                Select [22-30] [select 1]
+                  SelectList [29-30] [1]
+                    SelectColumn [29-30] [1]
+                      IntLiteral(1) [29-30] [1]
+select 1 IN @{k=1} (((select 1)), 2)
+  Syntax error: HINTs cannot be specified on IN clause with value list at [1:13]
+select val = any @{k=1} (((1)))
+  Syntax error: HINTs cannot be specified on ANY/SOME/ALL clause with value list at [1:18]
+select val = any @{k=1} ((select 1))
+  Syntax error: HINTs cannot be specified on ANY/SOME/ALL clause with value list at [1:18]
+select val = any @{k=1} (((select 1)))
+  Syntax error: HINTs cannot be specified on ANY/SOME/ALL clause with value list at [1:18]
+select 'a' LIKE ANY @2 @{k=1} (((select 'b')))
+  Syntax error: HINTs cannot be specified on LIKE clause with value list at [1:21]
+
+# A set operation right hand side nests the same way
+select 1 IN (((select 1) UNION ALL (select 2)))
+  tree: QueryStatement [0-47] [select 1 IN...select 2)))]
+    Query [0-47] [select 1 IN...select 2)))]
+      Select [0-47] [select 1 IN...select 2)))]
+        SelectList [7-47] [1 IN (((select...select 2)))]
+          SelectColumn [7-47] [1 IN (((select...select 2)))]
+            InExpression(IN) [7-47] [1 IN (((select...select 2)))]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              Query [14-45] [(select 1)...(select 2)]
+                SetOperation(UNION ALL) [14-45] [(select 1)...(select 2)]
+                  SetOperationMetadataList [25-34] [UNION ALL]
+                    SetOperationMetadata [25-34] [UNION ALL]
+                      SetOperationType [25-30] [UNION]
+                      SetOperationAllOrDistinct [31-34] [ALL]
+                  Query [15-23] [select 1]
+                    Select [15-23] [select 1]
+                      SelectList [22-23] [1]
+                        SelectColumn [22-23] [1]
+                          IntLiteral(1) [22-23] [1]
+                  Query [36-44] [select 2]
+                    Select [36-44] [select 2]
+                      SelectList [43-44] [2]
+                        SelectColumn [43-44] [2]
+                          IntLiteral(2) [43-44] [2]
+
+# A table clause right hand side answers the retag lookback
+select 1 IN ((TABLE t))
+  tree: QueryStatement [0-23] [select 1 IN ((TABLE t))]
+    Query [0-23] [select 1 IN ((TABLE t))]
+      Select [0-23] [select 1 IN ((TABLE t))]
+        SelectList [7-23] [1 IN ((TABLE t))]
+          SelectColumn [7-23] [1 IN ((TABLE t))]
+            InExpression(IN) [7-23] [1 IN ((TABLE t))]
+              IntLiteral(1) [7-8] [1]
+              Location [9-11] [IN]
+              Query [14-21] [TABLE t]
+                TableClause [14-21] [TABLE t]
+                  PathExpression [20-21] [t]
+                    Identifier(t) [20-21] [t]
+select 1 IN (TABLE t)
+  Syntax error: Expected "," but got identifier "t" at [1:20]
+select 1 NOT IN (TABLE t)
+  Syntax error: Expected "," but got identifier "t" at [1:24]
+select 1 IN (TABLE ds.t)
+  Syntax error: Expected "," but got identifier "ds" at [1:20]
+select 1 IN (TABLE t WHERE true)
+  Syntax error: Expected "," but got identifier "t" at [1:20]
+
+# A backquoted unknown is a syntax error not an unported one
+SELECT x IS `unknown`
+  Syntax error: Expected keyword FALSE or keyword NULL or keyword TRUE or keyword UNKNOWN but got identifier `unknown` at [1:13]
+SELECT x IS `UNKNOWN`
+  Syntax error: Expected keyword FALSE or keyword NULL or keyword TRUE or keyword UNKNOWN but got identifier `UNKNOWN` at [1:13]
+SELECT x IS NOT `unknown`
+  Syntax error: Expected keyword FALSE or keyword NULL or keyword TRUE or keyword UNKNOWN but got identifier `unknown` at [1:17]
+
+# An unparenthesized middle operand is reported at its start
+select col BETWEEN NOT a AND b
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:20]
+select col BETWEEN x
+  Syntax error: Unexpected end of statement at [1:21]
+select x BETWEEN a = b
+  Syntax error: Unexpected end of statement at [1:23]
+select x BETWEEN a IS NULL
+  Syntax error: Unexpected end of statement at [1:27]
+select x BETWEEN a OR b
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a = b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a < b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a > b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a <= b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a >= b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a <> b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a !=b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a OR b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a LIKE b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a IN (b) AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a IS FALSE AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a BETWEEN b AND b AND c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+
+# A closed left operand is rejected only once the rule reduces
+select x IS NULL BETWEEN a AND b
+  Syntax error: Expression to the left of BETWEEN must be parenthesized at [1:18]
+select x IS NULL BETWEEN a
+  Syntax error: Unexpected end of statement at [1:27]
+select x IS NULL IN (1)
+  Syntax error: Expression to the left of IN must be parenthesized at [1:18]
+select x IS NULL IN (
+  Syntax error: Unexpected end of statement at [1:22]
+select x IS NULL NOT IN (1)
+  Syntax error: Expression to the left of IN must be parenthesized at [1:22]
+select x IS NULL NOT IN (
+  Syntax error: Unexpected end of statement at [1:26]
+select x IS NULL LIKE 'a'
+  Syntax error: Expression to the left of LIKE must be parenthesized at [1:18]
+select x IS NULL LIKE
+  Syntax error: Unexpected end of statement at [1:22]
+select x IS NULL IS NULL
+  Syntax error: Expression to the left of IS must be parenthesized at [1:18]
+select x IS NULL IS
+  Syntax error: Expected keyword FALSE or keyword NULL or keyword TRUE or keyword UNKNOWN but got end of statement at [1:20]
+select x IS NULL = 1
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+select x IS NULL =
+  Syntax error: Unexpected end of statement at [1:19]
+select x IS NULL LIKE ANY ('b')
+  Syntax error: Expression to the left of LIKE must be parenthesized at [1:18]
+select x IS NULL LIKE ANY
+  Syntax error: Unexpected end of statement at [1:26]
+select x LIKE ANY ('b') != ANY (1)
+  Syntax error: Expression to the left of the comparison operator must be parenthesized at [1:25]
+select x LIKE ANY ('b') != ANY
+  Syntax error: Unexpected end of statement at [1:31]
+select x LIKE ANY ('b') != ANY (
+  Syntax error: Unexpected end of statement at [1:33]
+select x IS NULL IS UNKNOWN
+  Syntax error: Expression to the left of IS must be parenthesized at [1:18]
+select x = y BETWEEN a AND b
+  Syntax error: Unexpected keyword BETWEEN at [1:14]
+select x = y BETWEEN a
+  Syntax error: Unexpected keyword BETWEEN at [1:14]
+
+# A reduced rule runs its action s checks in upstream s order
+select x IS NULL BETWEEN a = b AND c
+  Syntax error: Expression to the left of BETWEEN must be parenthesized at [1:18]
+select x BETWEEN a = b AND NOT c
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+select x IS NULL BETWEEN a OR b
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:26]
+select x IS NULL = NOT y
+  Syntax error: Unexpected keyword NOT at [1:20]
+select x IS NULL LIKE NOT y
+  Syntax error: Unexpected keyword NOT at [1:23]
+select x IS NULL IN @{k=1} UNNEST([1])
+  Syntax error: HINTs cannot be specified on IN clause with UNNEST at [1:21]
+select x IS NULL IN @{k=1} (1,2)
+  Syntax error: Expression to the left of IN must be parenthesized at [1:18]
+select x IS NULL LIKE ANY @{k=1} UNNEST([1])
+  Syntax error: Expression to the left of LIKE must be parenthesized at [1:18]
+select x IS NULL = ANY @{k=1} (1,2)
+  Syntax error: Expression to the left of the comparison operator must be parenthesized at [1:18]
+
+# A hint takes the braced graph subquery out of the in state
+SELECT 1 IN @{k=1} { MATCH (a) RETURN a }
+  Syntax error: Expected "(" or keyword UNNEST but got "{" at [1:20]
+SELECT 1 IN @{k=1} { GRAPH g MATCH (a) RETURN a }
+  Syntax error: Expected "(" or keyword UNNEST but got "{" at [1:20]
+SELECT 1 IN @1 { MATCH (a) RETURN a }
+  Syntax error: Expected "(" or keyword UNNEST but got "{" at [1:16]
+SELECT 1 IN @{k=1} b
+  Syntax error: Expected "(" or keyword UNNEST but got identifier "b" at [1:20]
+SELECT 1 LIKE ANY @{k=1} { MATCH (a) RETURN a }
+  Syntax error: Expected "(" or keyword UNNEST but got "{" at [1:26]
+SELECT 1 = ANY @{k=1} b
+  Syntax error: Expected "(" or keyword UNNEST but got identifier "b" at [1:23]
+SELECT 1 IN @{k=1} UNNEST([1])
+  Syntax error: HINTs cannot be specified on IN clause with UNNEST at [1:13]
+SELECT 1 IN @{k=1} (1,2)
+  Syntax error: HINTs cannot be specified on IN clause with value list at [1:13]
+
+# Quantified boundaries
+select 'a' LIKE ANY 'a', 'b', 'c'
+  Syntax error: Unexpected string literal 'a' at [1:21]
+select 'a' LIKE any ['a', 'b']
+  Syntax error: Unexpected "[" at [1:21]. If this is a table identifier, escape the name with `, e.g. `table.name` rather than [table.name].
+select 'a' like all not ('a', 'b', 'c')
+  Syntax error: Unexpected keyword NOT at [1:21]
+select 'a' like any ()
+  Syntax error: Unexpected ")" at [1:22]
+select val in (a,b,c) > all (x,y,z)
+  Syntax error: Expression to the left of the comparison operator must be parenthesized at [1:23]
+select a > any (b) < some unnest(the_array)
+  Syntax error: Expression to the left of the comparison operator must be parenthesized at [1:20]
+select "a" like any ("b") != any (select cookie from jar)
+  Syntax error: Expression to the left of the comparison operator must be parenthesized at [1:27]
+select a > any (b) < c
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:20]
+
+# Nonassoc chain message follows the lr conflict
+SELECT⏎    1⏎    = 2⏎    IS NULL⏎
+  Syntax error: Unexpected keyword IS at [4:5]
+SELECT⏎    1⏎    LIKE 2⏎    IN (1,2)⏎
+  Syntax error: Unexpected keyword IN at [4:5]
+SELECT⏎    1⏎    BETWEEN 2 AND 3⏎    NOT IN (1,2)⏎
+  Syntax error: Unexpected keyword NOT at [4:5]
+SELECT⏎    1⏎    > 2⏎    NOT BETWEEN 2 AND 3⏎
+  Syntax error: Unexpected keyword NOT at [4:5]
+SELECT⏎    1⏎    < 2⏎    > 2⏎
+  Syntax error: Unexpected ">" at [4:5]
+SELECT⏎    1⏎    IS NULL⏎    IS TRUE⏎
+  Syntax error: Expression to the left of IS must be parenthesized at [4:5]
+SELECT⏎    1⏎    IN (1,2)⏎    = 2⏎
+  Syntax error: Expression to the left of comparison must be parenthesized at [4:5]
+SELECT⏎    1⏎    IN (SELECT 1)⏎    NOT IN (1,2)⏎
+  Syntax error: Expression to the left of IN must be parenthesized at [4:9]
+SELECT⏎    1⏎    IS TRUE⏎    NOT LIKE 2⏎
+  Syntax error: Expression to the left of LIKE must be parenthesized at [4:9]
+SELECT⏎    1⏎    IS NOT NULL⏎    NOT BETWEEN 2 AND 3⏎
+  Syntax error: Expression to the left of BETWEEN must be parenthesized at [4:9]
+
+# A tier lookahead preempts the reduce the left operand gate rides on
+SELECT 1 IS NULL = 2 = 3
+  Syntax error: Unexpected "=" at [1:22]
+SELECT 1 IS NULL = 2 IS NULL
+  Syntax error: Unexpected keyword IS at [1:22]
+SELECT 1 IS NULL = 2 NOT IN (3)
+  Syntax error: Unexpected keyword NOT at [1:22]
+SELECT 1 IS NULL = 2 NOT DISTINCT FROM 3
+  Syntax error: Unexpected keyword NOT at [1:22]
+SELECT 1 IS NULL = 2 IS DISTINCT FROM 3
+  Syntax error: Unexpected keyword IS at [1:22]
+SELECT 1 IS NULL = 2 IS SOURCE OF e
+  Syntax error: Unexpected keyword IS at [1:22]
+SELECT 1 IS NULL = 2 IS LABELED M
+  Syntax error: Unexpected keyword IS at [1:22]
+SELECT 1 IS NULL = 2 = ANY (3, 4)
+  Syntax error: Unexpected "=" at [1:22]
+SELECT 1 IS NULL = 2 LIKE ANY (3, 4)
+  Syntax error: Unexpected keyword LIKE at [1:22]
+SELECT 1 IS NULL = 2 IN UNNEST([3])
+  Syntax error: Unexpected keyword IN at [1:22]
+SELECT 1 IS NULL = 2 BETWEEN 3 AND 4
+  Syntax error: Unexpected keyword BETWEEN at [1:22]
+SELECT 1 IS NULL LIKE '2' IS NULL
+  Syntax error: Unexpected keyword IS at [1:27]
+SELECT 1 IS NULL LIKE '2' = 3
+  Syntax error: Unexpected "=" at [1:27]
+SELECT 1 IS NULL BETWEEN 2 AND 3 = 4
+  Syntax error: Unexpected "=" at [1:34]
+SELECT 1 BETWEEN 2 IS NULL AND 3 = 4
+  Syntax error: Unexpected "=" at [1:34]
+SELECT f(1 IS NULL = 2 = 3)
+  Syntax error: Unexpected "=" at [1:24]
+SELECT 1 FROM t WHERE 1 IS NULL = 2 = 3
+  Syntax error: Unexpected "=" at [1:37]
+SELECT CASE WHEN 1 IS NULL = 2 = 3 THEN 1 END
+  Syntax error: Unexpected "=" at [1:32]
+SELECT (SELECT 1 IS NULL BETWEEN 2 AND 3 = 4)
+  Syntax error: Unexpected "=" at [1:42]
+
+# The left operand gate is still the answer wherever the rule does reduce
+SELECT 1 IS NULL = 2
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL LIKE '2'
+  Syntax error: Expression to the left of LIKE must be parenthesized at [1:18]
+SELECT 1 IS NULL BETWEEN 2 AND 3
+  Syntax error: Expression to the left of BETWEEN must be parenthesized at [1:18]
+SELECT 1 BETWEEN 2 IS NULL AND 3
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 + 3
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 || '3'
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 AND 3
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 OR 3
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 [1]
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 DISTINCT
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 += 3
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL = 2 NOT NULL
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL IS NULL = 3
+  Syntax error: Expression to the left of IS must be parenthesized at [1:18]
+SELECT 1 IS NULL IS UNKNOWN = 3
+  Syntax error: Expression to the left of IS must be parenthesized at [1:18]
+SELECT 1 IS NULL IN (2) = 3
+  Syntax error: Expression to the left of IN must be parenthesized at [1:18]
+SELECT 1 IS NULL LIKE ANY ('2') = 3
+  Syntax error: Expression to the left of LIKE must be parenthesized at [1:18]
+SELECT 1 IS NULL = ANY (2) = 3
+  Syntax error: Expression to the left of the comparison operator must be parenthesized at [1:18]
+SELECT 1 IS NULL = NOT 2 = 3
+  Syntax error: Unexpected keyword NOT at [1:20]
+SELECT 1 IS NULL BETWEEN 2 AND NOT 3
+  Syntax error: Expression to the left of BETWEEN must be parenthesized at [1:18]
+SELECT 1 BETWEEN 2 IS NULL AND NOT 3
+  Syntax error: Expression in BETWEEN must be parenthesized at [1:18]
+SELECT [1 IS NULL = 2]
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:19]
+
+# Is distinct from takes a closed left operand where the gated is arms refuse one
+SELECT 1 = 1 IS DISTINCT FROM TRUE
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 < 2 IS DISTINCT FROM TRUE
+  Syntax error: Unexpected keyword IS at [1:14]
+SELECT 1 LIKE 'a' IS DISTINCT FROM TRUE
+  Syntax error: Unexpected keyword IS at [1:19]
+SELECT 1 BETWEEN 1 AND 2 IS DISTINCT FROM TRUE
+  Syntax error: Unexpected keyword IS at [1:26]
+SELECT 1 IS DISTINCT FROM 2 IS DISTINCT FROM TRUE
+  Syntax error: Unexpected keyword IS at [1:29]
+SELECT a IS NULL IS DISTINCT FROM c IS NULL
+  Syntax error: Unexpected keyword IS at [1:37]
+SELECT 1 IS NULL IS DISTINCT FROM 2 = 3
+  Syntax error: Unexpected "=" at [1:37]
+SELECT 1 IS NULL IS NULL
+  Syntax error: Expression to the left of IS must be parenthesized at [1:18]
+SELECT 1 IS NULL IS TRUE
+  Syntax error: Expression to the left of IS must be parenthesized at [1:18]
+SELECT 1 IS NULL = 1
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:18]
+SELECT 1 IS NULL IN (1)
+  Syntax error: Expression to the left of IN must be parenthesized at [1:18]
+SELECT 1 IS NULL BETWEEN 1 AND 2
+  Syntax error: Expression to the left of BETWEEN must be parenthesized at [1:18]
+SELECT 1 IS NULL LIKE 'a'
+  Syntax error: Expression to the left of LIKE must be parenthesized at [1:18]
+
+# A not distinct without its is is shifted and then rejected
+SELECT a NOT DISTINCT FROM b
+  Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT at [1:14]
+SELECT a NOT DISTINCT
+  Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT at [1:14]
+SELECT a NOT DISTINCT b
+  Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT at [1:14]
+SELECT a NOT distinct FROM b
+  Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT at [1:14]
+SELECT a NOT DISTINCT FROM b AND c
+  Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT at [1:14]
+SELECT a IS NULL NOT DISTINCT FROM c
+  Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT at [1:22]
+SELECT (a = b) NOT DISTINCT FROM c
+  Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT at [1:20]
+SELECT a = b NOT DISTINCT FROM c
+  Syntax error: Unexpected keyword NOT at [1:14]
+SELECT a LIKE 'x' NOT DISTINCT FROM c
+  Syntax error: Unexpected keyword NOT at [1:19]
+SELECT a BETWEEN 1 AND 2 NOT DISTINCT FROM c
+  Syntax error: Unexpected keyword NOT at [1:26]
+SELECT NOT DISTINCT FROM b
+  Syntax error: Unexpected keyword NOT at [1:8]
+SELECT NOT IN (1)
+  Syntax error: Unexpected keyword NOT at [1:8]
+SELECT NOT LIKE 'x'
+  Syntax error: Unexpected keyword NOT at [1:8]
+SELECT NOT BETWEEN 1 AND 2
+  Syntax error: Unexpected keyword NOT at [1:8]
+SELECT a + NOT IN (1)
+  Syntax error: Unexpected keyword NOT at [1:12]
+SELECT NOT NOT DISTINCT
+  Syntax error: Unexpected keyword NOT at [1:12]

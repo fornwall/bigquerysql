@@ -83,3 +83,334 @@ select STRUCT(1 b)
   Syntax error: Expected ")" or "," but got identifier "b" at [1:17]
 select ((select 1) offset 1)
   Syntax error: Expected "," but got keyword OFFSET at [1:20]
+
+# Bracket and array keyword constructors dump alike
+select [1, 2, 3], ARRAY[1, 2, 3]
+  tree: QueryStatement [0-32] [select [1,...ARRAY[1, 2, 3]]
+    Query [0-32] [select [1,...ARRAY[1, 2, 3]]
+      Select [0-32] [select [1,...ARRAY[1, 2, 3]]
+        SelectList [7-32] [[1, 2, 3], ARRAY[1, 2, 3]]
+          SelectColumn [7-16] [[1, 2, 3]]
+            ArrayConstructor [7-16] [[1, 2, 3]]
+              IntLiteral(1) [8-9] [1]
+              IntLiteral(2) [11-12] [2]
+              IntLiteral(3) [14-15] [3]
+          SelectColumn [18-32] [ARRAY[1, 2, 3]]
+            ArrayConstructor [18-32] [ARRAY[1, 2, 3]]
+              IntLiteral(1) [24-25] [1]
+              IntLiteral(2) [27-28] [2]
+              IntLiteral(3) [30-31] [3]
+
+# Empty array constructor
+select [], ARRAY[]
+  tree: QueryStatement [0-18] [select [], ARRAY[]]
+    Query [0-18] [select [], ARRAY[]]
+      Select [0-18] [select [], ARRAY[]]
+        SelectList [7-18] [[], ARRAY[]]
+          SelectColumn [7-9] [[]]
+            ArrayConstructor [7-9] [[]]
+          SelectColumn [11-18] [ARRAY[]]
+            ArrayConstructor [11-18] [ARRAY[]]
+
+# Typed array constructor
+select ARRAY<int32>[1], ARRAY<int32>[]
+  tree: QueryStatement [0-38] [select ARRAY...ARRAY<int32>[]]
+    Query [0-38] [select ARRAY...ARRAY<int32>[]]
+      Select [0-38] [select ARRAY...ARRAY<int32>[]]
+        SelectList [7-38] [ARRAY<int32...ARRAY<int32>[]]
+          SelectColumn [7-22] [ARRAY<int32>[1]]
+            ArrayConstructor [7-22] [ARRAY<int32>[1]]
+              ArrayType [7-19] [ARRAY<int32>]
+                SimpleType [13-18] [int32]
+                  PathExpression [13-18] [int32]
+                    Identifier(int32) [13-18] [int32]
+              IntLiteral(1) [20-21] [1]
+          SelectColumn [24-38] [ARRAY<int32>[]]
+            ArrayConstructor [24-38] [ARRAY<int32>[]]
+              ArrayType [24-36] [ARRAY<int32>]
+                SimpleType [30-35] [int32]
+                  PathExpression [30-35] [int32]
+                    Identifier(int32) [30-35] [int32]
+
+# Array constructor then subscript
+select [][1]
+  tree: QueryStatement [0-12] [select [][1]]
+    Query [0-12] [select [][1]]
+      Select [0-12] [select [][1]]
+        SelectList [7-12] [[][1]]
+          SelectColumn [7-12] [[][1]]
+            ArrayElement [7-12] [[][1]]
+              ArrayConstructor [7-9] [[]]
+              Location [9-10] [[]
+              IntLiteral(1) [10-11] [1]
+
+# Struct constructor with keyword
+select STRUCT(a, 2 AS b)
+  tree: QueryStatement [0-24] [select STRUCT(a, 2 AS b)]
+    Query [0-24] [select STRUCT(a, 2 AS b)]
+      Select [0-24] [select STRUCT(a, 2 AS b)]
+        SelectList [7-24] [STRUCT(a, 2 AS b)]
+          SelectColumn [7-24] [STRUCT(a, 2 AS b)]
+            StructConstructorWithKeyword [7-24] [STRUCT(a, 2 AS b)]
+              StructConstructorArg [14-15] [a]
+                PathExpression [14-15] [a]
+                  Identifier(a) [14-15] [a]
+              StructConstructorArg [17-23] [2 AS b]
+                IntLiteral(2) [17-18] [2]
+                Alias [19-23] [AS b]
+                  Identifier(b) [22-23] [b]
+
+# Struct constructor empty keyword
+select STRUCT()
+  tree: QueryStatement [0-15] [select STRUCT()]
+    Query [0-15] [select STRUCT()]
+      Select [0-15] [select STRUCT()]
+        SelectList [7-15] [STRUCT()]
+          SelectColumn [7-15] [STRUCT()]
+            StructConstructorWithKeyword [7-15] [STRUCT()]
+
+# Typed struct constructor
+select struct<int32>(5), struct<>()
+  tree: QueryStatement [0-35] [select struct...struct<>()]
+    Query [0-35] [select struct...struct<>()]
+      Select [0-35] [select struct...struct<>()]
+        SelectList [7-35] [struct<int32>(5), struct<>()]
+          SelectColumn [7-23] [struct<int32>(5)]
+            StructConstructorWithKeyword [7-23] [struct<int32>(5)]
+              StructType [7-20] [struct<int32>]
+                StructField [14-19] [int32]
+                  SimpleType [14-19] [int32]
+                    PathExpression [14-19] [int32]
+                      Identifier(int32) [14-19] [int32]
+              StructConstructorArg [21-22] [5]
+                IntLiteral(5) [21-22] [5]
+          SelectColumn [25-35] [struct<>()]
+            StructConstructorWithKeyword [25-35] [struct<>()]
+              StructType [25-33] [struct<>]
+
+# Each expression subquery form wraps the inner query
+select (select 1), EXISTS(select 2), ARRAY(select 3) from T
+  tree: QueryStatement [0-59] [select (select...3) from T]
+    Query [0-59] [select (select...3) from T]
+      Select [0-59] [select (select...3) from T]
+        SelectList [7-52] [(select 1)...(select 3)]
+          SelectColumn [7-17] [(select 1)]
+            ExpressionSubquery [7-17] [(select 1)]
+              Query [8-16] [select 1]
+                Select [8-16] [select 1]
+                  SelectList [15-16] [1]
+                    SelectColumn [15-16] [1]
+                      IntLiteral(1) [15-16] [1]
+          SelectColumn [19-35] [EXISTS(select 2)]
+            ExpressionSubquery(modifier=EXISTS) [19-35] [EXISTS(select 2)]
+              Query [26-34] [select 2]
+                Select [26-34] [select 2]
+                  SelectList [33-34] [2]
+                    SelectColumn [33-34] [2]
+                      IntLiteral(2) [33-34] [2]
+          SelectColumn [37-52] [ARRAY(select 3)]
+            ExpressionSubquery(modifier=ARRAY) [37-52] [ARRAY(select 3)]
+              Query [43-51] [select 3]
+                Select [43-51] [select 3]
+                  SelectList [50-51] [3]
+                    SelectColumn [50-51] [3]
+                      IntLiteral(3) [50-51] [3]
+        FromClause [53-59] [from T]
+          TablePathExpression [58-59] [T]
+            PathExpression [58-59] [T]
+              Identifier(T) [58-59] [T]
+
+# Scalar subquery in binary and grouping
+select ((select 3) + (select x.y from z))
+  tree: QueryStatement [0-41] [select ((select...y from z))]
+    Query [0-41] [select ((select...y from z))]
+      Select [0-41] [select ((select...y from z))]
+        SelectList [7-41] [((select 3...y from z))]
+          SelectColumn [7-41] [((select 3...y from z))]
+            BinaryExpression(+) [8-40] [(select 3)....y from z)]
+              ExpressionSubquery [8-18] [(select 3)]
+                Query [9-17] [select 3]
+                  Select [9-17] [select 3]
+                    SelectList [16-17] [3]
+                      SelectColumn [16-17] [3]
+                        IntLiteral(3) [16-17] [3]
+              ExpressionSubquery [21-40] [(select x.y from z)]
+                Query [22-39] [select x.y from z]
+                  Select [22-39] [select x.y from z]
+                    SelectList [29-32] [x.y]
+                      SelectColumn [29-32] [x.y]
+                        PathExpression [29-32] [x.y]
+                          Identifier(x) [29-30] [x]
+                          Identifier(y) [31-32] [y]
+                    FromClause [33-39] [from z]
+                      TablePathExpression [38-39] [z]
+                        PathExpression [38-39] [z]
+                          Identifier(z) [38-39] [z]
+
+# Extra parentheses around a subquery do not nest
+select ((select 1))
+  tree: QueryStatement [0-19] [select ((select 1))]
+    Query [0-19] [select ((select 1))]
+      Select [0-19] [select ((select 1))]
+        SelectList [7-19] [((select 1))]
+          SelectColumn [7-19] [((select 1))]
+            ExpressionSubquery [7-19] [((select 1))]
+              Query [9-17] [select 1]
+                Select [9-17] [select 1]
+                  SelectList [16-17] [1]
+                    SelectColumn [16-17] [1]
+                      IntLiteral(1) [16-17] [1]
+
+# Expression subquery boundaries
+select ARRAY(((select 1)))
+  tree: QueryStatement [0-26] [select ARRAY(((select 1)))]
+    Query [0-26] [select ARRAY(((select 1)))]
+      Select [0-26] [select ARRAY(((select 1)))]
+        SelectList [7-26] [ARRAY(((select 1)))]
+          SelectColumn [7-26] [ARRAY(((select 1)))]
+            ExpressionSubquery(modifier=ARRAY) [7-26] [ARRAY(((select 1)))]
+              Query [15-23] [select 1]
+                Select [15-23] [select 1]
+                  SelectList [22-23] [1]
+                    SelectColumn [22-23] [1]
+                      IntLiteral(1) [22-23] [1]
+
+# A nested paren closed by a set operator opens a subquery
+select  ((select 1) union all (select 2))
+  tree: QueryStatement [0-41] [select  ((...select 2))]
+    Query [0-41] [select  ((...select 2))]
+      Select [0-41] [select  ((...select 2))]
+        SelectList [8-41] [((select 1...select 2))]
+          SelectColumn [8-41] [((select 1...select 2))]
+            ExpressionSubquery [8-41] [((select 1...select 2))]
+              Query [9-40] [(select 1)...(select 2)]
+                SetOperation(UNION ALL) [9-40] [(select 1)...(select 2)]
+                  SetOperationMetadataList [20-29] [union all]
+                    SetOperationMetadata [20-29] [union all]
+                      SetOperationType [20-25] [union]
+                      SetOperationAllOrDistinct [26-29] [all]
+                  Query [10-18] [select 1]
+                    Select [10-18] [select 1]
+                      SelectList [17-18] [1]
+                        SelectColumn [17-18] [1]
+                          IntLiteral(1) [17-18] [1]
+                  Query [31-39] [select 2]
+                    Select [31-39] [select 2]
+                      SelectList [38-39] [2]
+                        SelectColumn [38-39] [2]
+                          IntLiteral(2) [38-39] [2]
+
+# A query suffix after the inner group also opens a subquery
+select ((select 1) limit 3)
+  tree: QueryStatement [0-27] [select ((select 1) limit 3)]
+    Query [0-27] [select ((select 1) limit 3)]
+      Select [0-27] [select ((select 1) limit 3)]
+        SelectList [7-27] [((select 1) limit 3)]
+          SelectColumn [7-27] [((select 1) limit 3)]
+            ExpressionSubquery [7-27] [((select 1) limit 3)]
+              Query [8-26] [(select 1) limit 3]
+                Query [9-17] [select 1]
+                  Select [9-17] [select 1]
+                    SelectList [16-17] [1]
+                      SelectColumn [16-17] [1]
+                        IntLiteral(1) [16-17] [1]
+                LimitOffset [19-26] [limit 3]
+                  Limit [19-26] [limit 3]
+                    IntLiteral(3) [25-26] [3]
+select ((select 1) for update)
+  FOR UPDATE is not supported at [1:20]
+
+# An alias after the inner group also opens a subquery
+select ((select 1) AS x)
+  tree: QueryStatement [0-24] [select ((select 1) AS x)]
+    Query [0-24] [select ((select 1) AS x)]
+      Select [0-24] [select ((select 1) AS x)]
+        SelectList [7-24] [((select 1) AS x)]
+          SelectColumn [7-24] [((select 1) AS x)]
+            ExpressionSubquery [7-24] [((select 1) AS x)]
+              Query [8-23] [(select 1) AS x]
+                AliasedQueryExpression [8-23] [(select 1) AS x]
+                  Query [9-17] [select 1]
+                    Select [9-17] [select 1]
+                      SelectList [16-17] [1]
+                        SelectColumn [16-17] [1]
+                          IntLiteral(1) [16-17] [1]
+                  Alias [19-23] [AS x]
+                    Identifier(x) [22-23] [x]
+select ((select 1) AS 1)
+  Syntax error: Unexpected integer literal "1" at [1:23]
+select ((select 1) AS all)
+  Syntax error: Unexpected keyword ALL at [1:23]
+select ((select 1) AS x, 2)
+  Syntax error: Expected ")" but got "," at [1:24]
+select ((select 1) x)
+  Syntax error: Expected "," but got identifier "x" at [1:20]
+
+# A parenthesized table clause is a scalar subquery in expression position too
+SELECT (TABLE t) + 1
+  tree: QueryStatement [0-20] [SELECT (TABLE t) + 1]
+    Query [0-20] [SELECT (TABLE t) + 1]
+      Select [0-20] [SELECT (TABLE t) + 1]
+        SelectList [7-20] [(TABLE t) + 1]
+          SelectColumn [7-20] [(TABLE t) + 1]
+            BinaryExpression(+) [7-20] [(TABLE t) + 1]
+              ExpressionSubquery [7-16] [(TABLE t)]
+                Query [8-15] [TABLE t]
+                  TableClause [8-15] [TABLE t]
+                    PathExpression [14-15] [t]
+                      Identifier(t) [14-15] [t]
+              IntLiteral(1) [19-20] [1]
+SELECT (TABLE t JOIN u ON true)
+  Syntax error: Expected "," but got identifier "t" at [1:15]
+SELECT mytvf(TABLE t)
+  Syntax error: Expected ")" but got identifier "t" at [1:20]
+SELECT 1 IN (TABLE t)
+  Syntax error: Expected "," but got identifier "t" at [1:20]
+
+# Array constructor boundaries
+select ARRAY<int32>(1, 2, 3)
+  Syntax error: Expected "[" but got "(" at [1:20]
+select ARRAY<int32>{}
+  Syntax error: Expected "[" but got "{" at [1:20]
+SELECT ARRAY[GROUP]
+  Syntax error: Unexpected keyword GROUP at [1:14]
+SELECT STRUCT(GROUP)
+  Syntax error: Unexpected keyword GROUP at [1:15]
+
+# Struct constructor boundaries
+select struct
+  Syntax error: Expected "(" or "<" or "{" but got end of statement at [1:14]
+select struct<>
+  Syntax error: Expected "(" or "{" but got end of statement at [1:16]
+select struct<int32>[1]
+  Syntax error: Expected "(" or "{" but got "[" at [1:21]
+
+# A keyword subquerys keyword reports bisons expectation set not the paren
+SELECT f(EXISTS)
+  Syntax error: Unexpected ")" at [1:16]
+SELECT f(EXISTS 1)
+  Syntax error: Unexpected integer literal "1" at [1:17]
+SELECT 1 FROM t WHERE EXISTS AND TRUE
+  Syntax error: Unexpected keyword AND at [1:30]
+SELECT EXISTS
+  Syntax error: Unexpected end of statement at [1:14]
+SELECT f(EXISTS @{a=1})
+  Syntax error: Expected "(" or "{" but got ")" at [1:23]
+SELECT EXISTS @1
+  Syntax error: Expected "(" or "{" but got end of statement at [1:17]
+SELECT ARRAY FROM foo
+  Syntax error: Expected "(" or "<" or "[" or "{" but got keyword FROM at [1:14]
+
+# A keyword subquerys paren opens no query to the tokenizer
+SELECT EXISTS(TABLE pivot(1))
+  Syntax error: Unexpected keyword TABLE at [1:15]
+SELECT ARRAY(TABLE pivot(1))
+  Syntax error: Unexpected keyword TABLE at [1:14]
+SELECT EXISTS((TABLE unpivot(1)))
+  Syntax error: Unexpected keyword TABLE at [1:16]
+SELECT ARRAY(TABLE t JOIN u ON true)
+  Syntax error: Unexpected keyword TABLE at [1:14]
+SELECT EXISTS(TABLE t |> WHERE x)
+  Syntax error: Unexpected keyword TABLE at [1:15]
+SELECT EXISTS(TABLE t EXCEPT ALL SELECT 1)
+  Syntax error: Unexpected keyword TABLE at [1:15]

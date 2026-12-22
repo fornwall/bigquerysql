@@ -250,3 +250,367 @@ SELECT ARRAY(SELECT Key FROM GROUP ROWS JOIN KeyValue ON TRUE) FROM KeyValue
   GROUP ROWS is not supported at [1:30]
 SELECT ARRAY(SELECT Key FROM (GROUP ROWS JOIN KeyValue ON TRUE)) FROM KeyValue
   GROUP ROWS is not supported at [1:31]
+
+# Graph argument syntax does not preempt function lookup
+SELECT * FROM no_such_tvf_xyz(GRAPH g)
+  Table-valued function not found: no_such_tvf_xyz at [1:15]
+
+# Range sessionize materializes the default mode
+SELECT * FROM RANGE_SESSIONIZE((SELECT RANGE(DATE '2020-01-01', DATE '2020-01-02') AS r), 'r', [])
+  tree: QueryStmt
+    output_columns:
+      r := RANGE_SESSIONIZE.r#2 [RANGE<DATE>]
+      session_range := RANGE_SESSIONIZE.session_range#3 [RANGE<DATE>]
+    ProjectScan [RANGE_SESSIONIZE.r#2, RANGE_SESSIONIZE.session_range#3]
+      TvfScan(RANGE_SESSIONIZE) [RANGE_SESSIONIZE.r#2, RANGE_SESSIONIZE.session_range#3] column_index_list=[0, 1]
+        argument: relation [$subquery1.r#1]
+        argument: Literal(String("r")) [STRING]
+        argument: Literal(Array([])) [ARRAY<STRING>]
+        argument: Literal(Enum(2), has_explicit_type) [RANGE_SESSIONIZE_MODE]
+          ProjectScan [$subquery1.r#1]
+            r#1 := range(Literal(Date(18262), has_explicit_type) [DATE], Literal(Date(18263), has_explicit_type) [DATE]) [RANGE<DATE>]
+            SingleRowScan
+
+# Gap fill orders named arguments and supplies defaults
+SELECT * FROM GAP_FILL(bucket_width => INTERVAL 1 DAY, table => (SELECT DATE '2020-01-01' AS t), ts_column => 't')
+  tree: QueryStmt
+    output_columns:
+      t := GAP_FILL.t#2 [DATE]
+    ProjectScan [GAP_FILL.t#2]
+      TvfScan(GAP_FILL) [GAP_FILL.t#2] column_index_list=[0]
+        argument: relation [$subquery1.t#1]
+        argument: Literal(String("t")) [STRING]
+        argument: $interval(Literal(Int64(1)) [INT64], Literal(DatePart(Day)) [DATE_TIME_PART]) [INTERVAL]
+        argument: Literal(Array([]), has_explicit_type) [ARRAY<STRING>]
+        argument: Literal(Array([]), has_explicit_type) [ARRAY<STRUCT<STRING, STRING>>]
+        argument: Literal(Null) [INT64]
+        argument: Literal(Bool(true), has_explicit_type) [BOOL]
+          ProjectScan [$subquery1.t#1]
+            t#1 := Literal(Date(18262), has_explicit_type) [DATE]
+            SingleRowScan
+
+# Appends adds change columns and null timestamp bounds
+SELECT * FROM APPENDS(TABLE KeyValue)
+  tree: QueryStmt
+    output_columns:
+      Key := APPENDS.Key#3 [INT64]
+      Value := APPENDS.Value#4 [STRING]
+      _CHANGE_TYPE := APPENDS._CHANGE_TYPE#5 [STRING]
+      _CHANGE_TIMESTAMP := APPENDS._CHANGE_TIMESTAMP#6 [TIMESTAMP]
+    ProjectScan [APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6]
+      TvfScan(APPENDS) [APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6] column_index_list=[0, 1, 2, 3] history_input=table_argument history_bounds=at_statement_time
+        argument: relation [KeyValue.Key#1, KeyValue.Value#2]
+        argument: Literal(Null, has_explicit_type) [TIMESTAMP]
+        argument: Literal(Null, has_explicit_type) [TIMESTAMP]
+          TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=table_clause
+
+# A history timestamp refusal quotes the written argument holding the subquery
+SELECT * FROM APPENDS(TABLE KeyValue, NULL, TIMESTAMP_ADD((SELECT CURRENT_TIMESTAMP()), INTERVAL 1 DAY))
+  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression TIMESTAMP_ADD((SELECT CURRENT_TIMESTAMP()), INTERVAL 1 DAY) contains node SCALAR subquery which is neither.
+SELECT * FROM APPENDS((FROM KeyValue), (SELECT TIMESTAMP '2026-09-15'), NULL)
+  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression (SELECT TIMESTAMP '2026-09-15') contains node SCALAR subquery which is neither.
+FROM KeyValue |> CALL APPENDS((SELECT TIMESTAMP '2026-09-15'), NULL)
+  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression (SELECT TIMESTAMP '2026-09-15') contains node SCALAR subquery which is neither.
+FROM KeyValue |> CALL APPENDS(NULL, (SELECT TIMESTAMP '2026-09-16'))
+  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression (SELECT TIMESTAMP '2026-09-16') contains node SCALAR subquery which is neither.
+
+# Pivot resolves over the function schema
+SELECT * FROM GAP_FILL((SELECT DATE '2020-01-01' t), 't', INTERVAL 1 DAY) PIVOT(COUNT(*) FOR t IN (DATE '2020-01-01'))
+  tree: QueryStmt
+    output_columns:
+      _2020_01_01 := $pivot._2020_01_01#4 [INT64]
+    ProjectScan [$pivot._2020_01_01#4]
+      PivotScan [$pivot._2020_01_01#4]
+        pivot_expr: $count_star() [INT64] @80-88
+        for_expr: ColumnRef(GAP_FILL.t#2) [DATE]
+        pivot_value: Literal(Date(18262), has_explicit_type) [DATE] preserve_in_literal_remover
+        pivot_column: $pivot._2020_01_01#4 expr=0 value=0
+        TvfScan(GAP_FILL) [GAP_FILL.t#2] column_index_list=[0]
+          argument: relation [$subquery1.t#1]
+          argument: Literal(String("t")) [STRING]
+          argument: $interval(Literal(Int64(1)) [INT64], Literal(DatePart(Day)) [DATE_TIME_PART]) [INTERVAL]
+          argument: Literal(Array([]), has_explicit_type) [ARRAY<STRING>]
+          argument: Literal(Array([]), has_explicit_type) [ARRAY<STRUCT<STRING, STRING>>]
+          argument: Literal(Null) [INT64]
+          argument: Literal(Bool(true), has_explicit_type) [BOOL]
+            ProjectScan [$subquery1.t#1]
+              t#1 := Literal(Date(18262), has_explicit_type) [DATE]
+              SingleRowScan
+
+# A standalone from query is its from clauses scan with no projection
+FROM t
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+      label := t.label#2 [STRING]
+    TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+WITH q AS (SELECT 1 AS n) FROM q
+  tree: QueryStmt
+    output_columns:
+      n := q.n#2 [INT64]
+    WithScan [q.n#2]
+      with_entry: q
+        ProjectScan [q.n#1]
+          n#1 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+      query:
+        WithRefScan(q) [q.n#2]
+
+# An unnest operand resolves as an array scan
+SELECT x FROM UNNEST([1, 2]) AS x
+  tree: QueryStmt
+    output_columns:
+      x := $array.x#1 [INT64]
+    ProjectScan [$array.x#1]
+      ArrayScan [$array.x#1]
+        element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+SELECT * FROM UNNEST([1, 2])
+  tree: QueryStmt
+    output_columns:
+      $unnest1 := $array.$unnest1#1 [INT64]
+    ProjectScan [$array.$unnest1#1]
+      ArrayScan [$array.$unnest1#1]
+        element: $unnest1#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+SELECT x, o FROM UNNEST([1, 2]) AS x WITH OFFSET o
+  tree: QueryStmt
+    output_columns:
+      x := $array.x#1 [INT64]
+      o := $array_offset.o#2 [INT64]
+    ProjectScan [$array.x#1, $array_offset.o#2]
+      ArrayScan [$array.x#1, $array_offset.o#2]
+        element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+        offset: o#2
+SELECT offset FROM UNNEST([1, 2]) WITH OFFSET
+  tree: QueryStmt
+    output_columns:
+      offset := $array_offset.offset#2 [INT64]
+    ProjectScan [$array_offset.offset#2]
+      ArrayScan [$array_offset.offset#2]
+        element: $unnest1#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+        offset: offset#2
+
+# An unnest right operand takes the left one as its input
+SELECT x, label FROM t, UNNEST([1, 2]) AS x
+  tree: QueryStmt
+    output_columns:
+      x := $array.x#3 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [$array.x#3, t.label#2]
+      ArrayScan [t.label#2, $array.x#3]
+        element: x#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+        TableScan(t) [t.label#2] column_index_list=[1]
+SELECT x FROM nested LEFT JOIN UNNEST(arr) AS x ON x > 0
+  tree: QueryStmt
+    output_columns:
+      x := $array.x#3 [INT64]
+    ProjectScan [$array.x#3]
+      ArrayScan [nested.arr#1, $array.x#3]
+        element: x#3 := ColumnRef(nested.arr#1) [ARRAY<INT64>]
+        join_expr: $greater(ColumnRef($array.x#3) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+        is_outer
+        TableScan(nested) [nested.arr#1] column_index_list=[0]
+SELECT a, b FROM UNNEST([1]) a, UNNEST([2]) b
+  tree: QueryStmt
+    output_columns:
+      a := $array.a#1 [INT64]
+      b := $array.b#2 [INT64]
+    ProjectScan [$array.a#1, $array.b#2]
+      ArrayScan [$array.a#1, $array.b#2]
+        element: b#2 := Literal(Array([Int64(2)])) [ARRAY<INT64>]
+        ArrayScan [$array.a#1]
+          element: a#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
+
+# An unnest element is a value table column
+SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) AS x
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#2 [INT64]
+    ProjectScan [$query.a#2]
+      a#2 := GetStructField(ColumnRef($array.x#1) [STRUCT<a INT64>], 0) [INT64]
+      ArrayScan [$array.x#1]
+        element: x#1 := Literal(Array([Struct([Int64(1)])])) [ARRAY<STRUCT<a INT64>>]
+
+# A select alias is readable after grouping unless the clause refuses what it contains
+SELECT a + 1 AS z FROM (SELECT 1 AS a, 3 AS c) GROUP BY a ORDER BY z
+  tree: QueryStmt
+    output_columns:
+      z := $query.z#5 [INT64]
+    OrderByScan [$query.z#5]
+      order_by: ColumnRef($query.z#5) [INT64] ASC
+      ProjectScan [$groupby.a#4, $query.z#5]
+        z#5 := $add(ColumnRef($groupby.a#4) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+        AggregateScan [$groupby.a#4]
+          group_by: a#4 := ColumnRef($subquery1.a#1) [INT64]
+          ProjectScan [$subquery1.a#1, $subquery1.c#2, $pre_groupby.z#3]
+            z#3 := $add(ColumnRef($subquery1.a#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+            ProjectScan [$subquery1.a#1, $subquery1.c#2]
+              a#1 := Literal(Int64(1)) [INT64]
+              c#2 := Literal(Int64(3)) [INT64]
+              SingleRowScan
+
+# A value tables fields are visible unqualified and collide with columns
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#2 [INT64]
+    ProjectScan [$query.a#2]
+      a#2 := GetStructField(ColumnRef($array.x#1) [STRUCT<a INT64, b INT64>], 0) [INT64]
+      ArrayScan [$array.x#1]
+        element: x#1 := Literal(Array([Struct([Int64(1), Int64(2)])])) [ARRAY<STRUCT<a INT64, b INT64>>]
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY a
+  tree: QueryStmt
+    output_columns:
+      a := $groupby.a#2 [INT64]
+    ProjectScan [$groupby.a#2]
+      AggregateScan [$groupby.a#2]
+        group_by: a#2 := GetStructField(ColumnRef($array.x#1) [STRUCT<a INT64, b INT64>], 0) [INT64]
+        ArrayScan [$array.x#1]
+          element: x#1 := Literal(Array([Struct([Int64(1), Int64(2)])])) [ARRAY<STRUCT<a INT64, b INT64>>]
+
+# Select star over a value table expands to its fields
+SELECT * FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#2 [INT64]
+      b := $query.b#3 [INT64]
+    ProjectScan [$query.a#2, $query.b#3]
+      a#2 := GetStructField(ColumnRef($array.x#1) [STRUCT<a INT64, b INT64>], 0) [INT64]
+      b#3 := GetStructField(ColumnRef($array.x#1) [STRUCT<a INT64, b INT64>], 1) [INT64]
+      ArrayScan [$array.x#1]
+        element: x#1 := Literal(Array([Struct([Int64(1), Int64(2)])])) [ARRAY<STRUCT<a INT64, b INT64>>]
+SELECT * FROM UNNEST([1,2,3]) x
+  tree: QueryStmt
+    output_columns:
+      x := $array.x#1 [INT64]
+    ProjectScan [$array.x#1]
+      ArrayScan [$array.x#1]
+        element: x#1 := Literal(Array([Int64(1), Int64(2), Int64(3)])) [ARRAY<INT64>]
+
+# A replaced value table keeps its column where a replaced table column is pruned
+SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a)]) x
+  tree: QueryStmt
+    output_columns:
+      a := $query.a#2 [INT64]
+    ProjectScan [$query.a#2]
+      a#2 := Literal(Int64(5)) [INT64]
+      ArrayScan [$array.x#1]
+        element: x#1 := Literal(Array([Struct([Int64(1)])])) [ARRAY<STRUCT<a INT64>>]
+SELECT * REPLACE (5 AS x) FROM t
+  tree: QueryStmt
+    output_columns:
+      x := $query.x#3 [INT64]
+      label := t.label#2 [STRING]
+    ProjectScan [$query.x#3, t.label#2]
+      x#3 := Literal(Int64(5)) [INT64]
+      TableScan(t) [t.label#2] column_index_list=[1]
+
+# The star refusal names the column in one arm and the namelist alias in the other
+SELECT * FROM (SELECT x AS k, label AS v FROM t) GROUP BY v
+  Star expansion expression references column x which is neither grouped nor aggregated at [1:8]
+
+# A table subquery is its inner query scan under the alias it is given
+SELECT a FROM (SELECT 1 AS a) x
+  tree: QueryStmt
+    output_columns:
+      a := x.a#1 [INT64]
+    ProjectScan [x.a#1]
+      ProjectScan [x.a#1]
+        a#1 := Literal(Int64(1)) [INT64]
+        SingleRowScan
+SELECT a, b FROM (SELECT 1 AS a) t, (SELECT 2 AS b)
+  tree: QueryStmt
+    output_columns:
+      a := t.a#1 [INT64]
+      b := $subquery1.b#2 [INT64]
+    ProjectScan [t.a#1, $subquery1.b#2]
+      JoinScan(INNER) [t.a#1, $subquery1.b#2]
+        left:
+          ProjectScan [t.a#1]
+            a#1 := Literal(Int64(1)) [INT64]
+            SingleRowScan
+        right:
+          ProjectScan [$subquery1.b#2]
+            b#2 := Literal(Int64(2)) [INT64]
+            SingleRowScan
+
+# A table subquery exposes its select list under the names it gave them
+SELECT * FROM (SELECT Key AS k FROM KeyValue)
+  tree: QueryStmt
+    output_columns:
+      k := KeyValue.Key#1 [INT64]
+    ProjectScan [KeyValue.Key#1]
+      ProjectScan [KeyValue.Key#1]
+        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+SELECT Key FROM (SELECT Key AS k FROM KeyValue)
+  Unrecognized name: Key at [1:8]
+
+# A subquery alias is a range variable and an unaliased subquery is not
+SELECT t.z FROM (SELECT 1 AS a) t
+  Name z not found inside t at [1:10]
+SELECT 1 FROM (SELECT 1 AS a) t, (SELECT 2 AS b) t
+  Duplicate table alias t in the same FROM clause at [1:50]
+SELECT z FROM (SELECT 1 AS a)
+  Unrecognized name: z at [1:8]
+SELECT a FROM (SELECT 1 AS a, 2 AS a)
+  Column name a is ambiguous at [1:8]
+SELECT `a b` FROM (SELECT 1 AS `a b`, 2 AS `a b`)
+  Column name `a b` is ambiguous at [1:8]
+
+# A generated select alias is expanded by a star and still unreachable by name
+SELECT * FROM (SELECT 1 + 2)
+  tree: QueryStmt
+    output_columns:
+      $col1 := $subquery1.$col1#1 [INT64]
+    ProjectScan [$subquery1.$col1#1]
+      ProjectScan [$subquery1.$col1#1]
+        $col1#1 := $add(Literal(Int64(1)) [INT64], Literal(Int64(2)) [INT64]) [INT64]
+        SingleRowScan
+SELECT `$col1` FROM (SELECT 1 + 2)
+  Unrecognized name: `$col1` at [1:8]
+SELECT t.`$col1` FROM (SELECT 1 + 2) t
+  Name $col1 not found inside t at [1:10]
+
+# A subquerys select list survives the pruning pass
+SELECT b FROM (SELECT b FROM (SELECT 2 AS b, 3 AS c) u) t
+  tree: QueryStmt
+    output_columns:
+      b := u.b#1 [INT64]
+    ProjectScan [u.b#1]
+      ProjectScan [u.b#1]
+        ProjectScan [u.b#1, u.c#2]
+          b#1 := Literal(Int64(2)) [INT64]
+          c#2 := Literal(Int64(3)) [INT64]
+          SingleRowScan
+SELECT 1 FROM (SELECT 1 AS a FROM KeyValue) t
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#4 [INT64]
+    ProjectScan [$query.$col1#4]
+      $col1#4 := Literal(Int64(1)) [INT64]
+      ProjectScan [t.a#3]
+        a#3 := Literal(Int64(1)) [INT64]
+        TableScan(KeyValue) [] column_index_list=[]
+
+# A query without from cannot have a where or order by clause
+SELECT 1 WINDOW w AS () ORDER BY 1
+  Query without FROM clause cannot have a WINDOW clause at [1:10]
+
+# A string literal table parses and is refused at its literal
+SELECT * FROM 'a.csv' AS t
+  String literal table references are not supported at [1:15]
+
+# A string literal table is refused ahead of a missing table
+SELECT * FROM no_such_table, 'a.csv'
+  String literal table references are not supported at [1:30]
+
+# A string literal table is refused ahead of resolution errors
+SELECT undefined_fn(), (SELECT 1 FROM 'a.csv')
+  String literal table references are not supported at [1:39]
+
+# A from clause literal is refused ahead of one in the select list
+SELECT (SELECT 1 FROM 'b.csv') AS y FROM 'a.csv'
+  String literal table references are not supported at [1:42]
+
+# A merge source literal is refused like a from item
+MERGE t USING 'source.csv' ON t.a = source.a WHEN MATCHED THEN DELETE
+  String literal table references are not supported at [1:15]

@@ -17,3 +17,72 @@ select 1
 # CONNECTION with parentheses is a function call in an expression
 CONNECTION()
   tree: FunctionCall [0-12]
+
+# Is distinct from takes a closed left operand where the gated is arms refuse one
+1 IS NULL IS DISTINCT FROM TRUE
+  tree: BinaryExpression(IS DISTINCT FROM) [0-31] [1 IS NULL...FROM TRUE]
+    BinaryExpression(IS) [0-9] [1 IS NULL]
+      IntLiteral(1) [0-1] [1]
+      NullLiteral(NULL) [5-9] [NULL]
+    BooleanLiteral(TRUE) [27-31] [TRUE]
+1 = 1 IS DISTINCT FROM TRUE
+  Syntax error: Unexpected keyword IS at [1:7]
+
+# Standalone expression is the full expression grammar
+abc + @param
+  tree: BinaryExpression(+) [0-12] [abc + @param]
+    PathExpression [0-3] [abc]
+      Identifier(abc) [0-3] [abc]
+    ParameterExpr [6-12] [@param]
+      Identifier(param) [7-12] [param]
+count(*)
+  tree: FunctionCall [0-8] [count(*)]
+    PathExpression [0-5] [count]
+      Identifier(count) [0-5] [count]
+    Star(*) [6-7] [*]
+(select 1)
+  tree: ExpressionSubquery [0-10] [(select 1)]
+    Query [1-9] [select 1]
+      Select [1-9] [select 1]
+        SelectList [8-9] [1]
+          SelectColumn [8-9] [1]
+            IntLiteral(1) [8-9] [1]
+
+# Standalone expression parses model arguments and is not unknown
+f(MODEL m)
+  tree: FunctionCall [0-10] [f(MODEL m)]
+    PathExpression [0-1] [f]
+      Identifier(f) [0-1] [f]
+    ModelArg [2-9] [MODEL m]
+      PathExpression [8-9] [m]
+        Identifier(m) [8-9] [m]
+x IS NOT UNKNOWN
+  tree: UnaryExpression(IS NOT UNKNOWN) [0-16] [x IS NOT UNKNOWN]
+    PathExpression [0-1] [x]
+      Identifier(x) [0-1] [x]
+
+# End of input is named after the parse root
+abc +⏎
+  Syntax error: Unexpected end of expression at [1:6]
+/* comment */⏎
+  Syntax error: Unexpected end of expression at [1:14]
+
+# A tier lookahead preempts the reduce the left operand gate rides on
+1 IS NULL = 2 = 3
+  Syntax error: Unexpected "=" at [1:15]
+1 BETWEEN 2 IS NULL AND 3 = 4
+  Syntax error: Unexpected "=" at [1:27]
+1 IS NULL LIKE '2' IS NULL
+  Syntax error: Unexpected keyword IS at [1:20]
+
+# The left operand gate is still the answer wherever the rule does reduce
+1 IS NULL = 2
+  Syntax error: Expression to the left of comparison must be parenthesized at [1:11]
+
+# Window frame direction errors point to the unconsumed token
+f() OVER (ROWS UNBOUNDED invalid)
+  Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got identifier "invalid" at [1:26]
+f() OVER (ROWS 1 invalid)
+  Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got identifier "invalid" at [1:18]
+f() OVER (ROWS (1 + 2) invalid)
+  Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got identifier "invalid" at [1:24]

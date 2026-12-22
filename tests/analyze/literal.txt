@@ -325,3 +325,75 @@ SELECT STRUCT(DATE '2020-01-01') = STRUCT('abc')
 # Struct supertype is fieldwise and keeps only dominant names
 SELECT IF(TRUE, STRUCT(x AS a), STRUCT(1.5 AS b)) FROM (SELECT 1 AS x)
   tree: if(Literal(Bool(true)) [BOOL], MakeStruct(Cast(ColumnRef($subquery1.x#1) [INT64]) [FLOAT64]) [STRUCT<a FLOAT64>], Literal(Struct([Float64(1.5)])) [STRUCT<a FLOAT64>]) [STRUCT<a FLOAT64>]
+
+# Minus folds into a literal operand
+SELECT -1 AS n
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#1 [INT64]
+    ProjectScan [$query.n#1]
+      n#1 := Literal(Int64(-1)) [INT64]
+      SingleRowScan
+
+# Untyped null defaults to int64
+SELECT NULL AS n
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#1 [INT64]
+    ProjectScan [$query.n#1]
+      n#1 := Literal(Null) [INT64]
+      SingleRowScan
+
+# Null coerces to bool in logical op
+SELECT NULL AND TRUE AS b
+  tree: QueryStmt
+    output_columns:
+      b := $query.b#1 [BOOL]
+    ProjectScan [$query.b#1]
+      b#1 := $and(Literal(Null) [BOOL], Literal(Bool(true)) [BOOL]) [BOOL]
+      SingleRowScan
+
+# Null case branch takes sibling type
+SELECT CASE WHEN x > 0 THEN NULL ELSE 'y' END AS c FROM t
+  tree: QueryStmt
+    output_columns:
+      c := $query.c#3 [STRING]
+    ProjectScan [$query.c#3]
+      c#3 := $case_no_value($greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL], Literal(Null) [STRING], Literal(String("y")) [STRING]) [STRING]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# Bytes literal resolves to its decoded byte sequence
+SELECT b"y" AS v
+  tree: QueryStmt
+    output_columns:
+      v := $query.v#1 [BYTES]
+    ProjectScan [$query.v#1]
+      v#1 := Literal(Bytes([121])) [BYTES]
+      SingleRowScan
+
+# A string literal carries its decoded value not its spelling
+SELECT '\x41\x42' AS v
+  tree: QueryStmt
+    output_columns:
+      v := $query.v#1 [STRING]
+    ProjectScan [$query.v#1]
+      v#1 := Literal(String("AB")) [STRING]
+      SingleRowScan
+
+# Adjacent string literals resolve to one concatenated value
+SELECT "ab" "cd" AS v
+  tree: QueryStmt
+    output_columns:
+      v := $query.v#1 [STRING]
+    ProjectScan [$query.v#1]
+      v#1 := Literal(String("abcd")) [STRING]
+      SingleRowScan
+
+# Hex integer literal resolves to its decoded int64 value
+SELECT 0x1F + 0x0 AS n
+  tree: QueryStmt
+    output_columns:
+      n := $query.n#1 [INT64]
+    ProjectScan [$query.n#1]
+      n#1 := $add(Literal(Int64(31)) [INT64], Literal(Int64(0)) [INT64]) [INT64]
+      SingleRowScan

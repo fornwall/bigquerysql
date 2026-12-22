@@ -29,3 +29,299 @@ SELECT {VALUE {a: 1}}
 SELECT {VALUE {a: 1} }
 SELECT {a:1 VALUE {b: 2}}
 SELECT {VALUE @{a=1} { MATCH (a) RETURN a }: 1}
+
+# A parenthesized key is still the omitted colon spelling
+SELECT {(a{b:1}) }
+  tree: QueryStatement [0-18] [SELECT {(a{b:1}) }]
+    Query [0-18] [SELECT {(a{b:1}) }]
+      Select [0-18] [SELECT {(a{b:1}) }]
+        SelectList [7-18] [{(a{b:1}) }]
+          SelectColumn [7-18] [{(a{b:1}) }]
+            BracedConstructor [7-18] [{(a{b:1}) }]
+              BracedConstructorField [8-16] [(a{b:1})]
+                BracedConstructorLhs [9-10] [a]
+                  PathExpression [9-10] [a]
+                    Identifier(a) [9-10] [a]
+                BracedConstructorFieldValue [10-15] [{b:1}]
+                  BracedConstructor [10-15] [{b:1}]
+                    BracedConstructorField [11-14] [b:1]
+                      BracedConstructorLhs [11-12] [b]
+                        PathExpression [11-12] [b]
+                          Identifier(b) [11-12] [b]
+                      BracedConstructorFieldValue [13-14] [1]
+                        IntLiteral(1) [13-14] [1]
+
+# Parenthesized key with colon spans the parentheses
+SELECT {(a) : 1}
+  tree: QueryStatement [0-16] [SELECT {(a) : 1}]
+    Query [0-16] [SELECT {(a) : 1}]
+      Select [0-16] [SELECT {(a) : 1}]
+        SelectList [7-16] [{(a) : 1}]
+          SelectColumn [7-16] [{(a) : 1}]
+            BracedConstructor [7-16] [{(a) : 1}]
+              BracedConstructorField [8-15] [(a) : 1]
+                BracedConstructorLhs [8-11] [(a)]
+                  PathExpression [9-10] [a]
+                    Identifier(a) [9-10] [a]
+                BracedConstructorFieldValue [14-15] [1]
+                  IntLiteral(1) [14-15] [1]
+
+# Struct braced constructor with and without a type
+SELECT STRUCT<a INT64> {a: 1}
+  tree: QueryStatement [0-29] [SELECT STRUCT<a INT64> {a: 1}]
+    Query [0-29] [SELECT STRUCT<a INT64> {a: 1}]
+      Select [0-29] [SELECT STRUCT<a INT64> {a: 1}]
+        SelectList [7-29] [STRUCT<a INT64> {a: 1}]
+          SelectColumn [7-29] [STRUCT<a INT64> {a: 1}]
+            StructBracedConstructor [7-29] [STRUCT<a INT64> {a: 1}]
+              StructType [7-22] [STRUCT<a INT64>]
+                StructField [14-21] [a INT64]
+                  Identifier(a) [14-15] [a]
+                  SimpleType [16-21] [INT64]
+                    PathExpression [16-21] [INT64]
+                      Identifier(INT64) [16-21] [INT64]
+              BracedConstructor [23-29] [{a: 1}]
+                BracedConstructorField [24-28] [a: 1]
+                  BracedConstructorLhs [24-25] [a]
+                    PathExpression [24-25] [a]
+                      Identifier(a) [24-25] [a]
+                  BracedConstructorFieldValue [27-28] [1]
+                    IntLiteral(1) [27-28] [1]
+SELECT STRUCT {}
+  tree: QueryStatement [0-16] [SELECT STRUCT {}]
+    Query [0-16] [SELECT STRUCT {}]
+      Select [0-16] [SELECT STRUCT {}]
+        SelectList [7-16] [STRUCT {}]
+          SelectColumn [7-16] [STRUCT {}]
+            StructBracedConstructor [7-16] [STRUCT {}]
+              BracedConstructor [14-16] [{}]
+
+# Update constructor needs a bare unquoted update call
+SELECT UPDATE(x) {a:1}
+  tree: QueryStatement [0-22] [SELECT UPDATE(x) {a:1}]
+    Query [0-22] [SELECT UPDATE(x) {a:1}]
+      Select [0-22] [SELECT UPDATE(x) {a:1}]
+        SelectList [7-22] [UPDATE(x) {a:1}]
+          SelectColumn [7-22] [UPDATE(x) {a:1}]
+            UpdateConstructor [7-22] [UPDATE(x) {a:1}]
+              FunctionCall [7-16] [UPDATE(x)]
+                PathExpression [7-13] [UPDATE]
+                  Identifier(`UPDATE`) [7-13] [UPDATE]
+                PathExpression [14-15] [x]
+                  Identifier(x) [14-15] [x]
+              BracedConstructor [17-22] [{a:1}]
+                BracedConstructorField [18-21] [a:1]
+                  BracedConstructorLhs [18-19] [a]
+                    PathExpression [18-19] [a]
+                      Identifier(a) [18-19] [a]
+                  BracedConstructorFieldValue [20-21] [1]
+                    IntLiteral(1) [20-21] [1]
+SELECT `UPDATE`(x) {a:1}
+  tree: QueryStatement [0-24] [SELECT `UPDATE`(x) {a:1}]
+    Query [0-24] [SELECT `UPDATE`(x) {a:1}]
+      Select [0-24] [SELECT `UPDATE`(x) {a:1}]
+        SelectList [7-24] [`UPDATE`(x) {a:1}]
+          SelectColumn [7-24] [`UPDATE`(x) {a:1}]
+            BracedConstructorExtendedExpr [7-24] [`UPDATE`(x) {a:1}]
+              FunctionCall [7-18] [`UPDATE`(x)]
+                PathExpression [7-15] [`UPDATE`]
+                  Identifier(`UPDATE`) [7-15] [`UPDATE`]
+                PathExpression [16-17] [x]
+                  Identifier(x) [16-17] [x]
+              BracedConstructor [19-24] [{a:1}]
+                BracedConstructorField [20-23] [a:1]
+                  BracedConstructorLhs [20-21] [a]
+                    PathExpression [20-21] [a]
+                      Identifier(a) [20-21] [a]
+                  BracedConstructorFieldValue [22-23] [1]
+                    IntLiteral(1) [22-23] [1]
+SELECT (UPDATE(x)) {a:1}
+  tree: QueryStatement [0-24] [SELECT (UPDATE(x)) {a:1}]
+    Query [0-24] [SELECT (UPDATE(x)) {a:1}]
+      Select [0-24] [SELECT (UPDATE(x)) {a:1}]
+        SelectList [7-24] [(UPDATE(x)) {a:1}]
+          SelectColumn [7-24] [(UPDATE(x)) {a:1}]
+            BracedConstructorExtendedExpr [7-24] [(UPDATE(x)) {a:1}]
+              FunctionCall [8-17] [UPDATE(x)]
+                PathExpression [8-14] [UPDATE]
+                  Identifier(`UPDATE`) [8-14] [UPDATE]
+                PathExpression [15-16] [x]
+                  Identifier(x) [15-16] [x]
+              BracedConstructor [19-24] [{a:1}]
+                BracedConstructorField [20-23] [a:1]
+                  BracedConstructorLhs [20-21] [a]
+                    PathExpression [20-21] [a]
+                      Identifier(a) [20-21] [a]
+                  BracedConstructorFieldValue [22-23] [1]
+                    IntLiteral(1) [22-23] [1]
+
+# Braced constructor suffix chains
+SELECT a{}{}
+  tree: QueryStatement [0-12] [SELECT a{}{}]
+    Query [0-12] [SELECT a{}{}]
+      Select [0-12] [SELECT a{}{}]
+        SelectList [7-12] [a{}{}]
+          SelectColumn [7-12] [a{}{}]
+            BracedConstructorExtendedExpr [7-12] [a{}{}]
+              BracedConstructorExtendedExpr [7-10] [a{}]
+                PathExpression [7-8] [a]
+                  Identifier(a) [7-8] [a]
+                BracedConstructor [8-10] [{}]
+              BracedConstructor [10-12] [{}]
+
+# Map braced constructor
+SELECT NEW MAP<int64, string> {a: 1}
+  tree: QueryStatement [0-36] [SELECT NEW...string> {a: 1}]
+    Query [0-36] [SELECT NEW...string> {a: 1}]
+      Select [0-36] [SELECT NEW...string> {a: 1}]
+        SelectList [7-36] [NEW MAP<int64, string> {a: 1}]
+          SelectColumn [7-36] [NEW MAP<int64, string> {a: 1}]
+            TypedBracedConstructor [7-36] [NEW MAP<int64, string> {a: 1}]
+              MapType [11-29] [MAP<int64, string>]
+                SimpleType [15-20] [int64]
+                  PathExpression [15-20] [int64]
+                    Identifier(int64) [15-20] [int64]
+                SimpleType [22-28] [string]
+                  PathExpression [22-28] [string]
+                    Identifier(string) [22-28] [string]
+              BracedConstructor [30-36] [{a: 1}]
+                BracedConstructorField [31-35] [a: 1]
+                  BracedConstructorLhs [31-32] [a]
+                    PathExpression [31-32] [a]
+                      Identifier(a) [31-32] [a]
+                  BracedConstructorFieldValue [34-35] [1]
+                    IntLiteral(1) [34-35] [1]
+
+# New constructor arguments
+select new a.b(1 as x, y as (foo.bar))
+  tree: QueryStatement [0-38] [select new...(foo.bar))]
+    Query [0-38] [select new...(foo.bar))]
+      Select [0-38] [select new...(foo.bar))]
+        SelectList [7-38] [new a.b(1...(foo.bar))]
+          SelectColumn [7-38] [new a.b(1...(foo.bar))]
+            NewConstructor [7-38] [new a.b(1...(foo.bar))]
+              SimpleType [11-14] [a.b]
+                PathExpression [11-14] [a.b]
+                  Identifier(a) [11-12] [a]
+                  Identifier(b) [13-14] [b]
+              NewConstructorArg [15-21] [1 as x]
+                IntLiteral(1) [15-16] [1]
+                Identifier(x) [20-21] [x]
+              NewConstructorArg [23-37] [y as (foo.bar)]
+                PathExpression [23-24] [y]
+                  Identifier(y) [23-24] [y]
+                PathExpression [29-36] [foo.bar]
+                  Identifier(foo) [29-32] [foo]
+                  Identifier(bar) [33-36] [bar]
+select new a.b(1 as x, y as (foo zzz
+  Syntax error: Expected ")" or "." but got identifier "zzz" at [1:34]
+select new a.b(1 as x, y as (foo.
+  Syntax error: Unexpected end of statement at [1:34]
+select new a.b(1 as x, y as (`foo` zzz
+  Syntax error: Expected ")" or "." but got identifier "zzz" at [1:36]
+select new a.b(y as foo.bar)
+  Syntax error: Expected ")" or "," but got "." at [1:24]
+
+# Braced constructor field errors
+SELECT {1 {a: 2}}
+  Syntax error: Unexpected braced constructor. Did you mean to use a ':' before the '{'? at [1:11]
+SELECT NEW ProtoType {1}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:24]
+SELECT NEW ProtoType {foobar}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:29]
+SELECT {,}
+  Syntax error: Unexpected "," at [1:9]
+SELECT {bar:3,,}
+  Syntax error: Unexpected "," at [1:15]
+SELECT {a:1 2: 3}
+  Syntax error: Unexpected integer literal "2" at [1:13]
+SELECT {a:1 b+c: 2}
+  Syntax error: Unexpected "+" at [1:14]
+SELECT {a:1 b}
+  Syntax error: Unexpected "}" at [1:14]
+SELECT NEW ARRAY<int32>{}
+  Syntax error: Unexpected keyword ARRAY at [1:12]
+SELECT NEW struct {1, 2}
+  Syntax error: Unexpected keyword STRUCT at [1:12]
+select new abc.(
+  Syntax error: Unexpected "(" at [1:16]
+select new abc
+  Syntax error: Expected "(" or "{" but got end of statement at [1:15]
+SELECT NEW MAP<int64,string>(1)
+  Syntax error: Expected "{" but got "(" at [1:29]
+select new a.b(1 as x, y as foo.bar)
+  Syntax error: Expected ")" or "," but got "." at [1:32]
+select 1*:2
+  Syntax error: Expected end of input but got "*" at [1:9]
+select *:1
+  Syntax error: Unexpected "*" at [1:8]
+select a*/*c*/:1
+  Syntax error: Expected end of input but got "*" at [1:9]
+select **:1
+  Syntax error: Unexpected ":" at [1:10]
+select ** :1
+  Syntax error: Unexpected ":" at [1:11]
+
+# A hint after value commits to the graph subquery
+SELECT f(VALUE @{a=1})
+  Syntax error: Expected "{" but got ")" at [1:22]
+SELECT VALUE @1
+  Syntax error: Expected "{" but got end of statement at [1:16]
+SELECT * FROM t WHERE VALUE @{a=1} MATCH (x)
+  Syntax error: Expected "{" but got keyword MATCH at [1:36]
+SELECT value @x
+  Syntax error: Expected end of input but got "@" at [1:14]
+
+# A graph bodied value is a key the braced field rule rejects
+SELECT {VALUE { MATCH (a) RETURN a }}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:37]
+SELECT {VALUE { MATCH (a) RETURN a }, b: 1}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:37]
+SELECT {b: 1, VALUE { MATCH (a) RETURN a }}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:43]
+SELECT {VALUE { MATCH (a) RETURN a } + 1}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:41]
+SELECT {VALUE { MATCH (a) RETURN a }.foo}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:41]
+SELECT {VALUE @{a=1} { MATCH (a) RETURN a }}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:44]
+SELECT {VALUE { MATCH (a) RETURN a } {x: 1}}
+  Syntax error: Unexpected braced constructor. Did you mean to use a ':' before the '{'? at [1:38]
+SELECT {VALUE { MATCH (a) RETURN a }
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:37]
+SELECT {VALUE { MATCH (a) RETURN a
+  Syntax error: Expected "}" or keyword NEXT but got end of statement at [1:35]
+
+# A graph dml word opens a graph body as a braced value
+SELECT {VALUE {SET a}}
+  Syntax error: Expected "." or "=" but got "}" at [1:21]
+SELECT {VALUE {REMOVE a}}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:25]
+SELECT {VALUE {DELETE a}}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:25]
+SELECT {VALUE { SET a }}
+  Syntax error: Expected "." or "=" but got "}" at [1:23]
+
+# A body that cannot begin a graph operation block is rejected inside the body
+SELECT {VALUE @{a=1} {a: 1}}
+  Syntax error: Unexpected identifier "a" at [1:23]
+SELECT {VALUE @{a=1} {}}
+  Syntax error: Unexpected "}" at [1:23]
+
+# A malformed graph body is reported where upstream reports it
+SELECT {VALUE { MATCH ( }}
+  Syntax error: Expected ")" but got "}" at [1:25]
+SELECT {VALUE { MATCH (a) RETURN }}
+  Syntax error: Unexpected "}" at [1:34]
+
+# A brace inside the body ends it only where the grammar says so
+SELECT {VALUE { MATCH (a) WHERE a.b = '}' RETURN a }}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:53]
+SELECT {VALUE { MATCH (a) /* } } } */ RETURN a }}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:49]
+SELECT {VALUE { MATCH (`}`) RETURN 1 AS x }}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:44]
+SELECT {VALUE { MATCH (a {p: 1}) RETURN a }}
+  Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value at [1:44]
+SELECT {VALUE { MATCH (a) RETURN 'abc }}
+  Lex: Syntax error: Unclosed string literal at [1:34]

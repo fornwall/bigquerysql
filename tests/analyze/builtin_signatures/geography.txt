@@ -1,3 +1,15 @@
 # St area returns float64
 SELECT ST_AREA(ST_GEOGPOINT(1, 2))
   tree: st_area(GEOGRAPHY) -> FLOAT64
+
+# Wkt point returns geography
+SELECT ST_GEOGFROMTEXT('POINT(1 2)')
+  tree: $col1#1 := st_geogfromtext(Literal(String("POINT(1 2)")) [STRING]) [GEOGRAPHY]
+
+# Wkt named options bind in signature order
+SELECT ST_GEOGFROMTEXT('POINT(1 2)', make_valid => FALSE, planar => FALSE, oriented => FALSE)
+  tree: $col1#1 := st_geogfromtext(Literal(String("POINT(1 2)")) [STRING], Literal(Bool(false)) [BOOL], Literal(Bool(false)) [BOOL], Literal(Bool(false)) [BOOL]) [GEOGRAPHY]
+
+# Safe constructor preserves error mode
+SELECT SAFE.ST_GEOGFROMTEXT('POINT(1 91)')
+  tree: $col1#1 := st_geogfromtext({SAFE_ERROR_MODE} Literal(String("POINT(1 91)")) [STRING]) [GEOGRAPHY]
