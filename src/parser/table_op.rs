@@ -111,8 +111,7 @@ impl Parser<'_> {
             return Ok(None);
         }
         let start = self.bump();
-        if self.eat(kw::SYSTEM) {
-            self.expect(kw::TIME)?;
+        if self.eat_all(&[kw::SYSTEM, kw::TIME])? {
         } else if !self.eat(kw::SYSTEM_TIME) {
             return Err(self.expected([kw::SYSTEM, kw::SYSTEM_TIME]));
         }

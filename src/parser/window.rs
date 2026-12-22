@@ -66,8 +66,7 @@ impl Parser<'_> {
     fn parse_window_frame_bound(&mut self) -> Result<WindowFrameExpr> {
         let start = self.span();
         let mut offset = None;
-        let boundary = if self.eat(kw::CURRENT) {
-            self.expect(kw::ROW)?;
+        let boundary = if self.eat_all(&[kw::CURRENT, kw::ROW])? {
             BoundaryType::CurrentRow
         } else if self.eat(kw::UNBOUNDED) {
             self.expect_choice(&[

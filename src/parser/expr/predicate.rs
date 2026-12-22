@@ -116,8 +116,7 @@ impl Parser<'_> {
         let negated = self.eat(kw::NOT);
 
         // Each pair is an operator and its negation.
-        let operators = if self.eat(kw::DISTINCT) {
-            self.expect(kw::FROM)?;
+        let operators = if self.eat_all(&[kw::DISTINCT, kw::FROM])? {
             Some([BinaryOp::IsDistinctFrom, BinaryOp::IsNotDistinctFrom])
         } else {
             let operators = self.eat_choice(&[

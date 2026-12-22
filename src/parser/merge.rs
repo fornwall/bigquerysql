@@ -83,8 +83,7 @@ impl Parser<'_> {
                 columns,
                 row: self.parse_merge_insert_row()?,
             }
-        } else if self.eat(kw::UPDATE) {
-            self.expect(kw::SET)?;
+        } else if self.eat_all(&[kw::UPDATE, kw::SET])? {
             MergeActionKind::Update(self.parse_update_item_list()?)
         } else if self.eat(kw::DELETE) {
             MergeActionKind::Delete

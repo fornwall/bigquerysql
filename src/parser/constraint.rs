@@ -12,8 +12,7 @@ impl Parser<'_> {
         start: Span,
         constraint_name: Option<Identifier>,
     ) -> Result<TableConstraint> {
-        if self.eat(kw::PRIMARY) {
-            self.expect(kw::KEY)?;
+        if self.eat_all(&[kw::PRIMARY, kw::KEY])? {
             return Ok(TableConstraint::PrimaryKey(PrimaryKey {
                 constraint_name,
                 elements: self.parse_primary_key_element_list()?,

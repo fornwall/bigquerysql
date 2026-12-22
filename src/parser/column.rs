@@ -178,10 +178,16 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_field_schema(&mut self) -> Result<ColumnSchema> {
+        let mut schema = self.parse_field_schema_without_options()?;
+        schema.options = self.parse_optional_options_list()?;
+        schema.span = schema.span.to(self.prev_span());
+        Ok(schema)
+    }
+
+    fn parse_field_schema_without_options(&mut self) -> Result<ColumnSchema> {
         let mut schema = self.parse_column_schema_inner()?;
         schema.collate = self.parse_collate_clause()?.map(Box::new);
         schema.attributes = self.parse_field_attributes()?;
-        schema.options = self.parse_optional_options_list()?;
         schema.span = schema.span.to(self.prev_span());
         Ok(schema)
     }
@@ -193,11 +199,7 @@ impl Parser<'_> {
         let schema = if is_named {
             self.parse_field_schema()?
         } else {
-            let mut schema = self.parse_column_schema_inner()?;
-            schema.collate = self.parse_collate_clause()?.map(Box::new);
-            schema.attributes = self.parse_field_attributes()?;
-            schema.span = schema.span.to(self.prev_span());
-            schema
+            self.parse_field_schema_without_options()?
         };
         Ok(StructColumnField {
             name,
@@ -355,12 +357,10 @@ impl Parser<'_> {
 
     /// Parses `AS`, `ALWAYS AS` or `BY DEFAULT AS`.
     pub(super) fn parse_generated_mode(&mut self) -> Result<GeneratedMode> {
-        if self.eat(kw::BY) {
-            self.expect_all(&[kw::DEFAULT, kw::AS])?;
+        if self.eat_all(&[kw::BY, kw::DEFAULT, kw::AS])? {
             return Ok(GeneratedMode::ByDefault);
         }
-        if self.eat(kw::ALWAYS) {
-            self.expect(kw::AS)?;
+        if self.eat_all(&[kw::ALWAYS, kw::AS])? {
         } else if !self.eat(kw::AS) {
             return Err(self.expected([kw::ALWAYS, kw::AS, kw::BY]));
         }

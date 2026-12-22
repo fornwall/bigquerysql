@@ -198,8 +198,7 @@ impl Parser<'_> {
         let mut items = Vec::new();
         while self.at([kw::DEFAULT, kw::LABEL]) {
             let start = self.span();
-            let (label, options) = if self.eat(kw::DEFAULT) {
-                self.expect(kw::LABEL)?;
+            let (label, options) = if self.eat_all(&[kw::DEFAULT, kw::LABEL])? {
                 (None, self.parse_optional_options_list()?)
             } else {
                 self.bump();
@@ -238,17 +237,14 @@ impl Parser<'_> {
             });
         }
         let start = self.span();
-        let kind = if self.eat(kw::NO) {
-            self.expect(kw::PROPERTIES)?;
+        let kind = if self.eat_all(&[kw::NO, kw::PROPERTIES])? {
             GraphPropertiesKind::NoProperties
         } else if self.eat(kw::PROPERTIES) && self.at(TokenKind::LParen) {
             let (properties, _) =
                 self.parenthesized(|p| p.comma_separated(Self::parse_graph_derived_property))?;
             GraphPropertiesKind::Derived(properties.into())
         } else {
-            if self.eat(kw::ARE) {
-                self.expect(kw::ALL)?;
-            } else if !self.eat(kw::ALL) {
+            if !self.eat_all(&[kw::ARE, kw::ALL])? && !self.eat(kw::ALL) {
                 return Err(self.expected_one_of(&["(", "ALL", "ARE"]));
             }
             self.expect(kw::COLUMNS)?;

@@ -303,7 +303,9 @@ impl Parser<'_> {
         Ok(())
     }
 
-    pub(super) fn parse_pipe_join(&mut self, pipe: Span) -> Result<Join> {
+    /// Parses the join after a `|>`.
+    pub(super) fn parse_pipe_join(&mut self) -> Result<Join> {
+        let pipe = self.prev_span();
         let first_token = self.span();
         let op = self.parse_join_operator()?;
         let right = self.parse_table_primary()?;

@@ -43,109 +43,73 @@ impl Parser<'_> {
         {
             return Err(self.unexpected());
         }
-        match keyword {
+        let parse_after_keyword: fn(&mut Self, CreateHead) -> Result<Statement> = match keyword {
             Some(kw::EXTERNAL) => {
                 if self.at_nth(1, kw::TABLE) && self.at_nth(2, kw::FUNCTION) {
                     return Err(
                         self.error(object, "CREATE EXTERNAL TABLE FUNCTION is not supported")
                     );
                 }
-                self.bump();
-                if self.eat(kw::TABLE) {
-                    self.parse_create_external_table(head)
-                } else if self.eat(kw::SCHEMA) {
-                    self.parse_create_external_schema(head)
-                } else {
-                    Err(self.expected([kw::SCHEMA, kw::TABLE]))
+                |p, head| {
+                    if p.eat(kw::TABLE) {
+                        p.parse_create_external_table(head)
+                    } else if p.eat(kw::SCHEMA) {
+                        p.parse_create_external_schema(head)
+                    } else {
+                        Err(p.expected([kw::SCHEMA, kw::TABLE]))
+                    }
                 }
             }
-            Some(kw::RECURSIVE | kw::VIEW) => self.parse_create_view(head, ViewKind::View),
-            Some(kw::MATERIALIZED) => {
-                self.bump();
-                self.parse_create_view(head, ViewKind::Materialized)
-            }
-            Some(kw::APPROX) => {
-                self.bump();
-                self.parse_create_view(head, ViewKind::Approx)
-            }
-            Some(kw::FUNCTION) => {
-                self.bump();
-                self.parse_create_function(head, false)
-            }
-            Some(kw::AGGREGATE) => {
-                self.bump();
-                self.expect(kw::FUNCTION)?;
-                self.parse_create_function(head, true)
-            }
-            Some(kw::PROCEDURE) => {
-                self.bump();
-                self.parse_create_procedure(head)
-            }
-            Some(kw::MODEL) => {
-                self.bump();
-                self.parse_create_model(head)
-            }
-            Some(kw::LIVE) => {
-                self.bump();
-                self.expect(kw::TABLE)?;
-                self.parse_create_live_table(head)
-            }
-            Some(kw::CONSTANT) => {
-                self.bump();
-                self.parse_create_constant(head)
-            }
-            Some(kw::ROW) => self.parse_create_row_access_policy(head),
+            Some(kw::RECURSIVE | kw::VIEW) => return self.parse_create_view(head, ViewKind::View),
+            Some(kw::MATERIALIZED) => |p, head| p.parse_create_view(head, ViewKind::Materialized),
+            Some(kw::APPROX) => |p, head| p.parse_create_view(head, ViewKind::Approx),
+            Some(kw::FUNCTION) => |p, head| p.parse_create_function(head, false),
+            Some(kw::AGGREGATE) => |p, head| {
+                p.expect(kw::FUNCTION)?;
+                p.parse_create_function(head, true)
+            },
+            Some(kw::PROCEDURE) => Self::parse_create_procedure,
+            Some(kw::MODEL) => Self::parse_create_model,
+            Some(kw::LIVE) => |p, head| {
+                p.expect(kw::TABLE)?;
+                p.parse_create_live_table(head)
+            },
+            Some(kw::CONSTANT) => Self::parse_create_constant,
+            Some(kw::ROW) => return self.parse_create_row_access_policy(head),
             Some(kw::UNIQUE | kw::NULL_FILTERED | kw::SEARCH | kw::VECTOR | kw::AI | kw::INDEX) => {
-                self.parse_create_index(head)
+                return self.parse_create_index(head);
             }
-            Some(kw::SCHEMA) => {
-                self.bump();
-                self.parse_create_schema(head)
-            }
-            Some(kw::SEQUENCE) => {
-                self.bump();
-                self.parse_create_sequence(head)
-            }
-            Some(kw::DATABASE) => {
-                self.bump();
-                self.parse_create_database(head)
-            }
-            Some(kw::CONNECTION) => {
-                self.bump();
-                self.parse_create_connection(head)
-            }
-            Some(kw::LOCALITY) => {
-                self.bump();
-                self.expect(kw::GROUP)?;
-                self.parse_path_expression()?;
-                self.parse_optional_options_list()?;
-                Err(self.error_unprefixed(object, "CREATE LOCALITY GROUP is not supported"))
-            }
-            Some(kw::PRIVILEGE) => self.parse_create_privilege_restriction(head),
-            Some(kw::PROPERTY) => self.parse_create_property_graph(head),
-            Some(kw::SNAPSHOT) => {
-                self.bump();
-                self.parse_create_snapshot(head)
-            }
-            Some(kw::TABLE) => {
-                self.bump();
-                if self.eat(kw::FUNCTION) {
-                    self.parse_create_table_function(head)
+            Some(kw::SCHEMA) => Self::parse_create_schema,
+            Some(kw::SEQUENCE) => Self::parse_create_sequence,
+            Some(kw::DATABASE) => Self::parse_create_database,
+            Some(kw::CONNECTION) => Self::parse_create_connection,
+            Some(kw::LOCALITY) => |p, _| {
+                let locality = p.prev_span();
+                p.expect(kw::GROUP)?;
+                p.parse_path_expression()?;
+                p.parse_optional_options_list()?;
+                Err(p.error_unprefixed(locality, "CREATE LOCALITY GROUP is not supported"))
+            },
+            Some(kw::PRIVILEGE) => return self.parse_create_privilege_restriction(head),
+            Some(kw::PROPERTY) => return self.parse_create_property_graph(head),
+            Some(kw::SNAPSHOT) => Self::parse_create_snapshot,
+            Some(kw::TABLE) => |p, head| {
+                if p.eat(kw::FUNCTION) {
+                    p.parse_create_table_function(head)
                 } else {
-                    self.parse_create_table(head)
+                    p.parse_create_table(head)
                 }
-            }
-            _ if self.at_generic_entity_type() => self.parse_create_entity(head),
-            _ => Err(self.unexpected()),
-        }
+            },
+            _ if self.at_generic_entity_type() => return self.parse_create_entity(head),
+            _ => return Err(self.unexpected()),
+        };
+        self.bump();
+        parse_after_keyword(self, head)
     }
 
     pub(super) fn parse_create_head(&mut self) -> Result<CreateHead> {
         let start = self.expect(kw::CREATE)?;
-        let is_or_replace = self.eat(kw::OR);
-        if is_or_replace {
-            self.expect(kw::REPLACE)?;
-        }
+        let is_or_replace = self.eat_all(&[kw::OR, kw::REPLACE])?;
         let scope = self.eat_choice(&[
             (kw::TEMP, CreateScope::Temporary),
             (kw::TEMPORARY, CreateScope::Temporary),
@@ -246,18 +210,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_if_exists(&mut self) -> Result<bool> {
-        let present = self.eat(kw::IF);
-        if present {
-            self.expect(kw::EXISTS)?;
-        }
-        Ok(present)
+        self.eat_all(&[kw::IF, kw::EXISTS])
     }
 
     pub(super) fn parse_if_not_exists(&mut self) -> Result<bool> {
-        let present = self.eat(kw::IF);
-        if present {
-            self.expect_all(&[kw::NOT, kw::EXISTS])?;
-        }
-        Ok(present)
+        self.eat_all(&[kw::IF, kw::NOT, kw::EXISTS])
     }
 }

@@ -21,115 +21,104 @@ impl Parser<'_> {
     fn parse_pipe_operator(&mut self) -> Result<PipeOperator> {
         use PipeOperatorKind as Kind;
         let start = self.bump();
-        match self.kind().keyword() {
-            Some(kw::WHERE) => {
-                self.pipe_operator(start, |p| Ok(Kind::Where(p.parse_where_clause()?)))
-            }
-            Some(kw::SELECT) => self.pipe_operator(start, |p| {
+        let keyword = self.kind().keyword();
+        // A subpipeline recurses into this function, so an operator is parsed by a call from
+        // the end of it: the locals of every operator would otherwise add to each nesting level.
+        let parse: fn(&mut Self) -> Result<Kind> = match keyword {
+            Some(kw::WHERE) => |p| Ok(Kind::Where(p.parse_where_clause()?)),
+            Some(kw::SELECT) => |p| {
                 let mut select = p.parse_select_clause()?;
                 p.parse_window_clause_in_pipe(&mut select)?;
                 Ok(Kind::Select(select))
-            }),
-            Some(kw::LIMIT) => {
-                self.pipe_operator(start, |p| Ok(Kind::LimitOffset(p.parse_limit_offset()?)))
-            }
-            Some(kw::ORDER) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::LIMIT) => |p| Ok(Kind::LimitOffset(p.parse_limit_offset()?)),
+            Some(kw::ORDER) => |p| {
                 let order_by = p.parse_order_by_clause_of(true, OrderingItemKind::Plain)?;
                 Ok(Kind::OrderBy(order_by))
-            }),
-            Some(kw::DISTINCT) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::DISTINCT) => |p| {
                 p.bump();
                 Ok(Kind::Distinct)
-            }),
-            Some(kw::AS) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::AS) => |p| {
                 p.bump();
                 Ok(Kind::As(Alias::without_as(p.parse_identifier()?)))
-            }),
-            Some(kw::SET) => self.pipe_operator(start, Self::parse_pipe_set),
-            Some(kw::WINDOW) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::SET) => Self::parse_pipe_set,
+            Some(kw::WINDOW) => |p| {
                 let keyword = p.bump();
                 let select = p.parse_pipe_selection(keyword, SelectionList::Pipe)?;
                 Ok(Kind::Window(Box::new(select)))
-            }),
-            Some(kw::TABLESAMPLE) => self.pipe_operator(start, |p| {
-                Ok(Kind::Tablesample(Box::new(p.parse_sample_clause(false)?)))
-            }),
-            Some(kw::MATCH_RECOGNIZE) => self.pipe_operator(start, |p| {
-                let clause = p.parse_match_recognize_clause()?;
-                Ok(Kind::MatchRecognize(Box::new(clause)))
-            }),
-            Some(kw::GROUP) => Err(self.error(
-                self.span(),
-                "GROUP BY should be part of a pipe AGGREGATE operator, \
-                 without a leading pipe symbol",
-            )),
-            Some(kw::ELSE) => Err(self.error(
-                self.span(),
-                "ELSE should be part of a pipe IF, without a leading pipe symbol",
-            )),
-            Some(kw::ELSEIF) => Err(self.error(
-                self.span(),
-                "ELSEIF should be part of a pipe IF, without a leading pipe symbol",
-            )),
-            Some(kw::AGGREGATE) => self.pipe_operator(start, Self::parse_pipe_aggregate),
-            Some(kw::EXTEND) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::TABLESAMPLE) => {
+                |p| Ok(Kind::Tablesample(Box::new(p.parse_sample_clause(false)?)))
+            }
+            Some(kw::MATCH_RECOGNIZE) => |p| {
+                Ok(Kind::MatchRecognize(Box::new(
+                    p.parse_match_recognize_clause()?,
+                )))
+            },
+            Some(kw::GROUP) => {
+                return Err(self.error(
+                    self.span(),
+                    "GROUP BY should be part of a pipe AGGREGATE operator, \
+                     without a leading pipe symbol",
+                ));
+            }
+            Some(keyword @ (kw::ELSE | kw::ELSEIF)) => {
+                let message = format!(
+                    "{} should be part of a pipe IF, without a leading pipe symbol",
+                    keyword.as_str()
+                );
+                return Err(self.error(self.span(), message));
+            }
+            Some(kw::AGGREGATE) => Self::parse_pipe_aggregate,
+            Some(kw::EXTEND) => |p| {
                 let keyword = p.bump();
                 let mut select = p.parse_pipe_selection(keyword, SelectionList::Pipe)?;
                 p.parse_window_clause_in_pipe(&mut select)?;
                 Ok(Kind::Extend(Box::new(select)))
-            }),
-            Some(kw::DROP) => self.pipe_operator(start, Self::parse_pipe_drop),
-            Some(kw::RENAME) => {
-                let mut rename = self.pipe_operator(start, Self::parse_pipe_rename)?;
-                if let Kind::Rename(items) = &rename.kind {
-                    rename.span = start.to(list_span(items));
-                }
-                Ok(rename)
-            }
-            Some(kw::ASSERT) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::DROP) => Self::parse_pipe_drop,
+            Some(kw::RENAME) => return self.parse_pipe_rename(start),
+            Some(kw::ASSERT) => |p| {
                 p.bump();
                 let (exprs, _) = p.comma_separated_with_trailing_comma(
                     |p| p.parse_expr(0),
                     Self::at_expression_start,
                 )?;
                 Ok(Kind::Assert(exprs))
-            }),
-            Some(kw::DESCRIBE) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::DESCRIBE) => |p| {
                 p.bump();
                 Ok(Kind::Describe)
-            }),
-            Some(kw::STATIC_DESCRIBE) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::STATIC_DESCRIBE) => |p| {
                 p.bump();
                 Ok(Kind::StaticDescribe)
-            }),
-            Some(kw::FINISH) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::FINISH) => |p| {
                 p.bump();
                 Ok(Kind::Finish(p.parse_optional_hint()?))
-            }),
-            Some(kw::PIVOT) => self.pipe_operator(start, |p| {
-                Ok(Kind::Pivot(Box::new(p.parse_pivot_clause()?)))
-            }),
-            Some(kw::UNPIVOT) => self.pipe_operator(start, |p| {
-                Ok(Kind::Unpivot(Box::new(p.parse_unpivot_clause()?)))
-            }),
-            Some(kw::EXPORT) => self.pipe_operator(start, Self::parse_pipe_export_data),
-            Some(kw::WITH) if self.at_with_outside_expression() => self.pipe_operator(start, |p| {
+            },
+            Some(kw::PIVOT) => |p| Ok(Kind::Pivot(Box::new(p.parse_pivot_clause()?))),
+            Some(kw::UNPIVOT) => |p| Ok(Kind::Unpivot(Box::new(p.parse_unpivot_clause()?))),
+            Some(kw::EXPORT) => Self::parse_pipe_export_data,
+            Some(kw::WITH) if self.at_with_outside_expression() => |p| {
                 let with_clause = p.parse_with_clause()?;
                 p.eat(TokenKind::Comma);
                 Ok(Kind::With(Box::new(with_clause)))
-            }),
-            Some(kw::CREATE) => self.pipe_operator(start, Self::parse_pipe_create_table),
-            Some(kw::INSERT) => {
-                self.pipe_operator(start, |p| Ok(Kind::Insert(Box::new(p.parse_insert(true)?))))
-            }
-            Some(kw::LOG) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::CREATE) => Self::parse_pipe_create_table,
+            Some(kw::INSERT) => |p| Ok(Kind::Insert(Box::new(p.parse_insert(true)?))),
+            Some(kw::LOG) => |p| {
                 p.bump();
                 Ok(Kind::Log {
                     hint: p.parse_optional_hint()?,
                     subpipeline: p.parse_at(TokenKind::LParen, Self::parse_subpipeline)?,
                 })
-            }),
-            Some(kw::FORK) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::FORK) => |p| {
                 p.bump();
                 let hint = p.parse_optional_hint()?;
                 if hint.is_none() && !p.at(TokenKind::LParen) {
@@ -139,8 +128,8 @@ impl Parser<'_> {
                     hint,
                     subpipelines: p.parse_subpipelines()?,
                 })
-            }),
-            Some(kw::TEE) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::TEE) => |p| {
                 p.bump();
                 Ok(Kind::Tee {
                     hint: p.parse_optional_hint()?,
@@ -148,32 +137,17 @@ impl Parser<'_> {
                         .parse_at(TokenKind::LParen, Self::parse_subpipelines)?
                         .unwrap_or_default(),
                 })
-            }),
-            Some(kw::IF) => self.pipe_operator(start, Self::parse_pipe_if),
-            Some(kw::RECURSIVE) => self.pipe_operator(start, Self::parse_pipe_recursive_union),
-            _ if self.set_operation_starts_at(0) => self.parse_pipe_set_operation(start),
-            _ if self.at_join_start() => self.pipe_operator(start, |p| {
-                Ok(Kind::Join(Box::new(p.parse_pipe_join(start)?)))
-            }),
-            Some(kw::CALL) => self.pipe_operator(start, |p| {
+            },
+            Some(kw::IF) => Self::parse_pipe_if,
+            Some(kw::RECURSIVE) => Self::parse_pipe_recursive_union,
+            _ if self.set_operation_starts_at(0) => return self.parse_pipe_set_operation(start),
+            _ if self.at_join_start() => |p| Ok(Kind::Join(Box::new(p.parse_pipe_join()?))),
+            Some(kw::CALL) => |p| {
                 p.bump();
                 Ok(Kind::Call(Box::new(p.parse_tvf(TvfSuffix::Alias)?)))
-            }),
-            _ => Err(self.expected(kw::JOIN)),
-        }
-    }
-
-    /// Parses an operator whose `|>` is at `start`.
-    ///
-    /// A subpipeline recurses into [`Self::parse_pipe_operators`], so the locals of every
-    /// operator would add to every nesting level if they were inlined there: nesting then
-    /// needs up to 1.8 times the stack in an optimized build.
-    #[inline(never)]
-    fn pipe_operator(
-        &mut self,
-        start: Span,
-        parse: impl FnOnce(&mut Self) -> Result<PipeOperatorKind>,
-    ) -> Result<PipeOperator> {
+            },
+            _ => return Err(self.expected(kw::JOIN)),
+        };
         Ok(PipeOperator {
             kind: parse(self)?,
             span: start.to(self.prev_span()),
@@ -288,7 +262,9 @@ impl Parser<'_> {
         Ok(PipeOperatorKind::Set(items))
     }
 
-    fn parse_pipe_rename(&mut self) -> Result<PipeOperatorKind> {
+    /// Parses a `RENAME`, whose span leaves out a trailing comma.
+    #[inline(never)]
+    fn parse_pipe_rename(&mut self, start: Span) -> Result<PipeOperator> {
         self.bump();
         let (items, _) = self.comma_separated_with_trailing_comma(
             |p| {
@@ -305,7 +281,10 @@ impl Parser<'_> {
             },
             Self::at_identifier,
         )?;
-        Ok(PipeOperatorKind::Rename(items))
+        Ok(PipeOperator {
+            span: start.to(list_span(&items)),
+            kind: PipeOperatorKind::Rename(items),
+        })
     }
 
     pub(super) fn parse_subpipeline_statement(&mut self) -> Result<Statement> {

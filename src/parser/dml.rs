@@ -83,8 +83,7 @@ impl Parser<'_> {
         self.bump();
         let target = if self.at(TokenKind::LParen) {
             Some(ConflictTarget::Columns(self.parse_column_list()?))
-        } else if self.eat(kw::ON) {
-            self.expect_all(&[kw::UNIQUE, kw::CONSTRAINT])?;
+        } else if self.eat_all(&[kw::ON, kw::UNIQUE, kw::CONSTRAINT])? {
             Some(ConflictTarget::Constraint(self.parse_identifier()?))
         } else {
             None

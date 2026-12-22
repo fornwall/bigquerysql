@@ -123,8 +123,7 @@ impl Parser<'_> {
                 span: start.to(self.prev_span()),
             });
         }
-        if self.eat(kw::PRIMARY) {
-            self.expect(kw::KEY)?;
+        if self.eat_all(&[kw::PRIMARY, kw::KEY])? {
             return Ok(AlterAction::DropPrimaryKey {
                 is_if_exists: self.parse_if_exists()?,
                 span: start.to(self.prev_span()),
@@ -149,13 +148,9 @@ impl Parser<'_> {
             return Ok(AlterAction::AlterConstraint {
                 is_if_exists: self.parse_if_exists()?,
                 name: self.parse_identifier()?,
-                kind: if self.eat(kw::SET) {
-                    self.expect(kw::OPTIONS)?;
+                kind: if self.eat_all(&[kw::SET, kw::OPTIONS])? {
                     AlterConstraintKind::SetOptions(self.parse_options_list()?)
-                } else if self.eat(kw::NOT) {
-                    self.expect(kw::ENFORCED)?;
-                    AlterConstraintKind::Enforcement
-                } else if self.eat(kw::ENFORCED) {
+                } else if self.eat(kw::ENFORCED) || self.eat_all(&[kw::NOT, kw::ENFORCED])? {
                     AlterConstraintKind::Enforcement
                 } else {
                     return Err(self.expected([kw::ENFORCED, kw::NOT, kw::SET]));
@@ -173,8 +168,7 @@ impl Parser<'_> {
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_identifier()?;
         let kind = if self.eat(kw::SET) {
-            if self.eat(kw::DATA) {
-                self.expect(kw::TYPE)?;
+            if self.eat_all(&[kw::DATA, kw::TYPE])? {
                 AlterColumnKind::SetDataType(Box::new(self.parse_field_schema()?))
             } else if self.eat(kw::OPTIONS) {
                 AlterColumnKind::SetOptions(self.parse_options_list()?)
@@ -209,9 +203,7 @@ impl Parser<'_> {
     /// schema is valid.
     fn alter_column_type_error(&mut self) -> Result<Error> {
         let schema = self.parse_column_schema_inner()?;
-        if self.eat(kw::NOT) {
-            self.expect(kw::NULL)?;
-        }
+        self.eat_all(&[kw::NOT, kw::NULL])?;
         if self.eat(kw::AS) {
             self.parse_expr_in_parens()?;
             self.expect(kw::STORED)?;

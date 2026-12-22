@@ -84,8 +84,7 @@ impl Parser<'_> {
 
     fn parse_index_order_by_and_options(&mut self) -> Result<IndexItemList> {
         let lparen = self.expect(TokenKind::LParen)?;
-        if self.eat(kw::ALL) {
-            self.expect(kw::COLUMNS)?;
+        if self.eat_all(&[kw::ALL, kw::COLUMNS])? {
             if !self.at(kw::WITH) && !self.at(TokenKind::RParen) {
                 return Err(self.expected_one_of(&[")", "WITH"]));
             }

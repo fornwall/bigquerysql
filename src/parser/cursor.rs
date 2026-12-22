@@ -215,6 +215,15 @@ impl Parser<'_> {
             .try_for_each(|keyword| self.expect(keyword).map(drop))
     }
 
+    /// Consumes all of `keywords` if the first comes next; the others must then follow it.
+    pub(super) fn eat_all(&mut self, keywords: &[Keyword]) -> Result<bool> {
+        let present = self.at(keywords[0]);
+        if present {
+            self.expect_all(keywords)?;
+        }
+        Ok(present)
+    }
+
     pub(super) fn at_pair(&self, first: impl Terminal, second: impl Terminal) -> bool {
         self.at(first) && self.at_nth(1, second)
     }

@@ -1,5 +1,5 @@
-use super::create::CreateHead;
 use super::Parser;
+use super::create::CreateHead;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -177,8 +177,7 @@ impl Parser<'_> {
         let target = self.parse_maybe_dashed_path_expression()?;
         self.expect(kw::FROM)?;
         let mut sources = vec![self.parse_clone_data_source()?];
-        while self.eat(kw::UNION) {
-            self.expect(kw::ALL)?;
+        while self.eat_all(&[kw::UNION, kw::ALL])? {
             sources.push(self.parse_clone_data_source()?);
         }
         Ok(CloneDataStatement {
