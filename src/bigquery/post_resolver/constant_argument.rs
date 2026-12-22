@@ -252,8 +252,6 @@ impl<'a> Simplifier<'a> {
             | r::Expr::FunctionCall { .. }
             | r::Expr::CatalogColumnRef { .. }
             | r::Expr::ArgumentRef { .. }
-            | r::Expr::MakeProto { .. }
-            | r::Expr::GetProtoField { .. }
             | r::Expr::GraphGetElementProperty(_) => None,
         }
     }

@@ -176,7 +176,7 @@ node_parts! {
     WithRefScan, GraphRefScan, GraphPatternScan, GraphNodeScan, GraphEdgeScan, GraphPathScan,
     GraphPathPatternQuantifier, GraphLinearScan, GraphTableScan,
     GraphCallScan, WindowPartitioning, WindowOrdering, AggregateCall, AggregateGrouping,
-    AnalyticCall, AggregateHavingModifier, WindowFrame, WindowFrameExpr, MakeProtoField,
+    AnalyticCall, AggregateHavingModifier, WindowFrame, WindowFrameExpr,
     SubqueryExpr, WithExpr, ArrayAggregate, GraphGetElementProperty, KeyColumnRef,
     GraphLabelExpr, GraphMakeArrayVariable,
 }
@@ -191,7 +191,7 @@ macro_rules! leaves {
 leaves! {
     bool, u8, usize, str, String, &'static [&'static str], crate::Span, Type, Collation,
     crate::types::CollationName, crate::types::CollationNameTree, crate::types::TypeParameters,
-    crate::types::TypeParameterTree, crate::types::ProtoField, Function, SystemProcedure,
+    crate::types::TypeParameterTree, Function, SystemProcedure,
     crate::catalog::TableValuedFunctionSignature, Value, FloatLiteralId,
     CallSignature, OperationCollation, ErrorMode, ArgumentKind, ParameterBinding,
     ParameterDeclaration, NullOrderMode, NullHandlingModifier, SubqueryType,

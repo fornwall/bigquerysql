@@ -1075,11 +1075,9 @@ pub(in crate::analyzer) fn attach_call_hints(
         | r::Expr::SystemVariable { .. }
         | r::Expr::Cast { .. }
         | r::Expr::MakeStruct { .. }
-        | r::Expr::MakeProto { .. }
         | r::Expr::SubqueryExpr(_)
         | r::Expr::WithExpr(_)
         | r::Expr::GetStructField { .. }
-        | r::Expr::GetProtoField { .. }
         | r::Expr::GetJsonField { .. }
         | r::Expr::ArrayAggregate(_)
         | r::Expr::GraphGetElementProperty(_) => {

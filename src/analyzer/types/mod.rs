@@ -38,48 +38,27 @@ pub(super) use type_syntax::{
 };
 pub(crate) use type_syntax::{resolve_standalone_type, resolve_variable_type};
 
-use crate::types::{EnumType, EnumValue, Type};
-use std::sync::LazyLock;
+use crate::column_schema::RoundingMode;
+use crate::types::EnumType;
 
-macro_rules! opaque_enum_type {
-    ($function:ident, $name:literal, [$($value:literal = $number:literal),+ $(,)?]) => {
-        pub(crate) fn $function() -> Type {
-            static TYPE: LazyLock<Type> = LazyLock::new(|| {
-                Type::Enum(
-                    EnumType::opaque($name, vec![$(EnumValue::new($value, $number)),+]).into(),
-                )
-            });
-            LazyLock::force(&TYPE).clone()
-        }
-    };
-}
-
-opaque_enum_type!(
-    differential_privacy_group_selection_strategy_type,
+pub(crate) static DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY: EnumType = EnumType::new(
     "DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY",
-    ["LAPLACE_THRESHOLD" = 1, "PUBLIC_GROUPS" = 2]
+    &[("LAPLACE_THRESHOLD", 1), ("PUBLIC_GROUPS", 2)],
 );
 
-opaque_enum_type!(
-    differential_privacy_count_distinct_strategy_type,
-    "DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY",
-    ["AUTO" = 1, "SAMPLING" = 2, "GREEDY" = 3, "MATCHING" = 4]
-);
+pub(crate) static DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY: EnumType =
+    EnumType::new(
+        "DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY",
+        &[("AUTO", 1), ("SAMPLING", 2), ("GREEDY", 3), ("MATCHING", 4)],
+    );
 
-opaque_enum_type!(
-    bitwise_agg_mode_type,
-    "BITWISE_AGG_MODE",
-    ["STRICT" = 1, "PAD" = 2]
-);
+pub(crate) static BITWISE_AGG_MODE: EnumType =
+    EnumType::new("BITWISE_AGG_MODE", &[("STRICT", 1), ("PAD", 2)]);
 
-pub(crate) fn rounding_mode_type() -> Type {
-    static TYPE: LazyLock<Type> = LazyLock::new(|| {
-        let values = crate::column_schema::RoundingMode::ALL
-            .into_iter()
-            .zip(1..)
-            .map(|(mode, number)| EnumValue::new(mode.as_str(), number))
-            .collect();
-        Type::Enum(EnumType::opaque("ROUNDING_MODE", values).into())
-    });
-    LazyLock::force(&TYPE).clone()
-}
+pub(crate) static ROUNDING_MODE: EnumType = EnumType::new(
+    "ROUNDING_MODE",
+    &[
+        (RoundingMode::HalfAwayFromZero.as_str(), 1),
+        (RoundingMode::HalfEven.as_str(), 2),
+    ],
+);

@@ -3677,7 +3677,6 @@ builtin_functions! {
         sql: &INFIX,
         signatures: &[sig!([req(Bool), rep(Bool)] -> Bool)],
     },
-    InternalProtoMapAtKey => "$proto_map_at_key" = Scalar { script_evaluation: Some(Unsupported) },
     InternalSafeArrayAtOffset => "$safe_array_at_offset" = Scalar {
         sql: &CALL.named("array[safe_offset()]"),
         array_element_arguments: [true, false],
@@ -3685,9 +3684,6 @@ builtin_functions! {
     InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = Scalar {
         sql: &CALL.named("array[safe_ordinal()]"),
         array_element_arguments: [true, false],
-    },
-    InternalSafeProtoMapAtKey => "$safe_proto_map_at_key" = Scalar {
-        script_evaluation: Some(Unsupported),
     },
     InternalSubscript => "$subscript" = Operator {
         sql: &OPERATOR.no_match(NoMatch::Subscript),

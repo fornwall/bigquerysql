@@ -6,8 +6,8 @@ use super::supertype::{
 };
 use super::*;
 use crate::resolved as r;
-use crate::types::StructField;
 use crate::types::sharing_tests::{DEEP, dag};
+use crate::types::{StructField, Type};
 use std::sync::Arc;
 
 #[test]

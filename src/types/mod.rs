@@ -15,14 +15,12 @@
 //!
 //! What a column or parameter declares beyond its type lives beside it: written length,
 //! precision and scale parameters in a [`TypeParameterTree`], and collations in a
-//! [`Collation`]; [`AnalyzedType`] holds all three. The module also defines the protocol
-//! buffer, enum, graph and measure types that [`Type`] refers to.
+//! [`Collation`]; [`AnalyzedType`] holds all three. The module also defines the enum, graph
+//! and measure types that [`Type`] refers to.
 
 use crate::ascii::EqIgnoreCase as _;
-use crate::ascii::NameSet;
 use crate::lexer::keyword::to_identifier_literal;
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -487,13 +485,13 @@ impl Hash for Collation {
 /// Length, precision, and collation annotations are represented separately.
 #[derive(Debug, Clone)]
 pub enum Type {
-    /// `INT32`, which BigQuery SQL cannot name; values arise from catalogs and protos.
+    /// `INT32`, which BigQuery SQL cannot name; only a catalog has columns of it.
     Int32,
     /// `INT64`.
     Int64,
-    /// `UINT32`, which BigQuery SQL cannot name; values arise from catalogs and protos.
+    /// `UINT32`, which BigQuery SQL cannot name; only a catalog has columns of it.
     Uint32,
-    /// `UINT64`, which BigQuery SQL cannot name; values arise from catalogs and protos.
+    /// `UINT64`, which BigQuery SQL cannot name; only a catalog has columns of it.
     Uint64,
     /// `BOOL`.
     Bool,
@@ -511,14 +509,12 @@ pub enum Type {
     DatePart,
     /// The mode argument of `NORMALIZE`, such as `NFC`.
     NormalizeMode,
-    /// A protocol buffer enum or a builtin enum-valued argument type.
-    Enum(Arc<EnumType>),
+    /// The type of an argument such as the rounding mode of `ROUND`.
+    Enum(&'static EnumType),
     /// `ARRAY<T>`.
     Array(Arc<Type>),
     /// `STRUCT<...>`, with fields in order.
     Struct(Arc<Vec<StructField>>),
-    /// A protocol buffer message.
-    Proto(Arc<ProtoType>),
     /// `TIMESTAMP`.
     Timestamp,
     /// `TIME`.
@@ -561,379 +557,44 @@ impl Hash for Type {
     }
 }
 
-/// An enum type: a protocol buffer enum, or a builtin enum such as `ROUNDING_MODE`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// The type of a function argument or option that SQL writes as the name of one of a few values,
+/// such as `ROUNDING_MODE`.
+#[derive(Debug, PartialEq, Eq, Hash)]
 pub struct EnumType {
-    descriptor_name: String,
-    values: Box<[EnumValue]>,
-    opaque: bool,
+    name: &'static str,
+    values: &'static [(&'static str, i32)],
 }
 
 impl EnumType {
-    /// A protocol buffer enum with its full name and values.
-    ///
-    /// # Panics
-    ///
-    /// If `descriptor_name` is empty.
-    pub fn from_proto(descriptor_name: impl Into<String>, values: Vec<EnumValue>) -> Self {
-        Self::build(descriptor_name, values, false)
+    pub(crate) const fn new(name: &'static str, values: &'static [(&'static str, i32)]) -> Self {
+        EnumType { name, values }
     }
 
-    /// A builtin enum that SQL writes as string literals and that integers do not coerce to.
-    ///
-    /// # Panics
-    ///
-    /// If `sql_name` is empty.
-    pub fn opaque(sql_name: impl Into<String>, values: Vec<EnumValue>) -> Self {
-        Self::build(sql_name, values, true)
+    /// The type's name in BigQuery's messages.
+    pub fn name(&self) -> &'static str {
+        self.name
     }
 
-    fn build(descriptor_name: impl Into<String>, values: Vec<EnumValue>, opaque: bool) -> Self {
-        let descriptor_name = descriptor_name.into();
-        assert!(!descriptor_name.is_empty(), "an enum type must have a name");
-        EnumType {
-            descriptor_name,
-            values: values.into(),
-            opaque,
-        }
-    }
-
-    /// The enum's full name, such as `pkg.Color` or `ROUNDING_MODE`.
-    pub fn descriptor_name(&self) -> &str {
-        &self.descriptor_name
-    }
-
-    /// The declared values.
-    pub fn values(&self) -> &[EnumValue] {
-        &self.values
-    }
-
-    /// Whether this is a builtin enum rather than a protocol buffer enum.
-    pub(crate) fn is_opaque(&self) -> bool {
-        self.opaque
+    /// The names of the values, each with its number.
+    pub fn values(&self) -> &'static [(&'static str, i32)] {
+        self.values
     }
 
     /// The number of the value named exactly `name`.
     pub fn find_number(&self, name: &str) -> Option<i32> {
-        self.values
-            .iter()
-            .find(|value| value.name == name)
-            .map(|value| value.number)
+        let mut values = self.values.iter();
+        values
+            .find(|(value, _)| *value == name)
+            .map(|(_, number)| *number)
     }
 
-    /// The name of the first value numbered `number`.
-    pub fn find_name(&self, number: i32) -> Option<&str> {
-        self.values
-            .iter()
-            .find(|value| value.number == number)
-            .map(|value| value.name.as_str())
+    /// The name of the value numbered `number`.
+    pub fn find_name(&self, number: i32) -> Option<&'static str> {
+        let mut values = self.values.iter();
+        values
+            .find(|(_, value)| *value == number)
+            .map(|(name, _)| *name)
     }
-}
-
-/// One named value of an [`EnumType`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EnumValue {
-    /// The value's name.
-    pub name: String,
-    /// The value's number.
-    pub number: i32,
-}
-
-impl EnumValue {
-    /// # Panics
-    ///
-    /// If `name` is empty.
-    pub fn new(name: impl Into<String>, number: i32) -> Self {
-        let name = name.into();
-        assert!(!name.is_empty(), "an enum value must have a name");
-        EnumValue { name, number }
-    }
-}
-
-/// A protocol buffer message type, with the fields and extensions SQL can read.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ProtoType {
-    descriptor_name: String,
-    fields: Box<[ProtoField]>,
-}
-
-impl ProtoType {
-    /// A message type without fields.
-    ///
-    /// # Panics
-    ///
-    /// If `descriptor_name` is empty.
-    pub fn new(descriptor_name: impl Into<String>) -> Self {
-        Self::with_fields(descriptor_name, Vec::new())
-    }
-
-    /// A message type with its fields and extensions.
-    ///
-    /// # Panics
-    ///
-    /// If `descriptor_name` is empty, or two fields share a tag number or two non-extension
-    /// fields share a case-insensitive name.
-    pub fn with_fields(descriptor_name: impl Into<String>, fields: Vec<ProtoField>) -> Self {
-        let descriptor_name = descriptor_name.into();
-        assert!(
-            !descriptor_name.is_empty(),
-            "a proto type must have a descriptor name"
-        );
-        let mut numbers = HashSet::with_capacity(fields.len());
-        let mut names = NameSet::default();
-        for field in &fields {
-            assert!(
-                numbers.insert(field.number),
-                "a proto type cannot use tag number {} twice",
-                field.number,
-            );
-            assert!(
-                field.extension.is_some() || names.insert(&field.name),
-                "a proto type cannot declare field `{}` twice",
-                field.name,
-            );
-        }
-        ProtoType {
-            descriptor_name,
-            fields: fields.into(),
-        }
-    }
-
-    /// The message's full name, such as `pkg.Message`.
-    pub fn descriptor_name(&self) -> &str {
-        &self.descriptor_name
-    }
-
-    /// The fields and extensions, in declaration order.
-    pub fn fields(&self) -> &[ProtoField] {
-        &self.fields
-    }
-
-    /// The non-extension field named `name`, compared case-insensitively.
-    pub fn find_field(&self, name: &str) -> Option<&ProtoField> {
-        self.fields
-            .iter()
-            .find(|field| field.extension.is_none() && field.name.eq_ignore_case(name))
-    }
-
-    /// The extension a parenthesized path such as `(pkg.ext)` names.
-    pub(crate) fn find_extension(&self, path: &[&str]) -> ExtensionLookup<'_> {
-        if let Some(field) = self.fields.iter().find(|field| {
-            field
-                .extension
-                .as_deref()
-                .is_some_and(|extension| extension.matches_path(path))
-        }) {
-            return ExtensionLookup::Found(field);
-        }
-        if let [written] = path
-            && self.fields.iter().any(|field| {
-                field
-                    .extension
-                    .as_deref()
-                    .is_some_and(|extension| extension.is_whole_name(written))
-            })
-        {
-            return ExtensionLookup::WholeNameAsOneIdentifier;
-        }
-        ExtensionLookup::NotFound
-    }
-}
-
-/// The outcome of [`ProtoType::find_extension`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExtensionLookup<'a> {
-    /// The extension the path names.
-    Found(&'a ProtoField),
-    /// The path is one quoted identifier spelling a whole dotted extension name, which BigQuery
-    /// rejects.
-    WholeNameAsOneIdentifier,
-    /// No extension matches.
-    NotFound,
-}
-
-#[derive(Debug, PartialEq, Eq, Hash)]
-struct ExtensionName {
-    name_path: Vec<String>,
-    declared_in_a_message: bool,
-}
-
-impl ExtensionName {
-    fn segments(&self) -> impl DoubleEndedIterator<Item = &str> {
-        self.name_path.iter().flat_map(|part| part.split('.'))
-    }
-
-    fn matches_path(&self, written: &[&str]) -> bool {
-        self.segments().eq(written.iter().copied()) || self.matches_scoped_path(written)
-    }
-
-    fn matches_scoped_path(&self, written: &[&str]) -> bool {
-        if !self.declared_in_a_message {
-            return false;
-        }
-        let Some((field_name, message)) = written.split_last() else {
-            return false;
-        };
-        if message.is_empty() {
-            return false;
-        }
-        let mut segments = self.segments();
-        segments.next_back().is_some_and(|name| name == *field_name)
-            && segments.eq(message.iter().flat_map(|part| part.split('.')))
-    }
-
-    fn is_whole_name(&self, written: &str) -> bool {
-        self.segments().eq(written.split('.'))
-    }
-}
-
-/// A field or extension of a [`ProtoType`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ProtoField {
-    name: String,
-    number: i32,
-    ty: Type,
-    cardinality: ProtoFieldCardinality,
-    extension: Option<Arc<ExtensionName>>,
-}
-
-impl ProtoField {
-    /// A regular field.
-    ///
-    /// # Panics
-    ///
-    /// If `name` is empty, `number` is not positive, or `ty` is an `ARRAY` exactly when
-    /// `cardinality` is not [`Repeated`](ProtoFieldCardinality::Repeated).
-    pub fn new(
-        name: impl Into<String>,
-        number: i32,
-        ty: Type,
-        cardinality: ProtoFieldCardinality,
-    ) -> Self {
-        Self::build(name.into(), number, ty, cardinality, None)
-    }
-
-    /// An extension declared at file scope in `package`.
-    ///
-    /// # Panics
-    ///
-    /// As [`ProtoField::new`].
-    pub fn top_level_extension(
-        package: impl IntoIterator<Item = impl Into<String>>,
-        name: impl Into<String>,
-        number: i32,
-        ty: Type,
-        cardinality: ProtoFieldCardinality,
-    ) -> Self {
-        Self::extension(package, name, false, number, ty, cardinality)
-    }
-
-    /// An extension declared inside `message`, named by its full path.
-    ///
-    /// # Panics
-    ///
-    /// As [`ProtoField::new`], or if `message` is empty.
-    pub fn extension_in_message(
-        message: impl IntoIterator<Item = impl Into<String>>,
-        name: impl Into<String>,
-        number: i32,
-        ty: Type,
-        cardinality: ProtoFieldCardinality,
-    ) -> Self {
-        Self::extension(message, name, true, number, ty, cardinality)
-    }
-
-    fn extension(
-        scope: impl IntoIterator<Item = impl Into<String>>,
-        name: impl Into<String>,
-        declared_in_a_message: bool,
-        number: i32,
-        ty: Type,
-        cardinality: ProtoFieldCardinality,
-    ) -> Self {
-        let mut name_path: Vec<String> = scope.into_iter().map(Into::into).collect();
-        assert!(
-            !declared_in_a_message || !name_path.is_empty(),
-            "an extension declared in a message is qualified by that message's name"
-        );
-        let name = name.into();
-        name_path.push(name.clone());
-        Self::build(
-            name,
-            number,
-            ty,
-            cardinality,
-            Some(
-                ExtensionName {
-                    name_path,
-                    declared_in_a_message,
-                }
-                .into(),
-            ),
-        )
-    }
-
-    fn build(
-        name: String,
-        number: i32,
-        ty: Type,
-        cardinality: ProtoFieldCardinality,
-        extension: Option<Arc<ExtensionName>>,
-    ) -> Self {
-        assert!(!name.is_empty(), "a proto field must have a name");
-        assert!(number > 0, "a proto field tag number must be positive");
-        assert_eq!(
-            matches!(&ty, Type::Array(_)),
-            cardinality == ProtoFieldCardinality::Repeated,
-            "a repeated proto field has ARRAY type, and only a repeated field does"
-        );
-        ProtoField {
-            name,
-            number,
-            ty,
-            cardinality,
-            extension,
-        }
-    }
-
-    /// The field name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The tag number.
-    pub fn number(&self) -> i32 {
-        self.number
-    }
-
-    /// The SQL type of the field's value.
-    pub fn ty(&self) -> &Type {
-        &self.ty
-    }
-
-    /// Whether the field is optional, required or repeated.
-    pub fn cardinality(&self) -> ProtoFieldCardinality {
-        self.cardinality
-    }
-
-    /// The extension's qualified name, as its scope's path followed by its name; `None` for a
-    /// regular field.
-    pub fn extension_name_path(&self) -> Option<&[String]> {
-        self.extension
-            .as_deref()
-            .map(|extension| extension.name_path.as_slice())
-    }
-}
-
-/// A protocol buffer field's label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ProtoFieldCardinality {
-    /// `optional`.
-    Optional,
-    /// `required`.
-    Required,
-    /// `repeated`; the field's type is an `ARRAY`.
-    Repeated,
 }
 
 /// A STRUCT field with an optional name and a resolved SQL type.
@@ -1121,7 +782,6 @@ impl Type {
             Type::DatePart | Type::NormalizeMode | Type::Enum(_) => (15, "ENUM"),
             Type::Array(_) => (16, "ARRAY"),
             Type::Struct(_) => (17, "STRUCT"),
-            Type::Proto(_) => (18, "PROTO"),
             Type::Timestamp => (19, "TIMESTAMP"),
             Type::Time => (20, "TIME"),
             Type::Datetime => (21, "DATETIME"),
@@ -1163,7 +823,6 @@ impl Type {
                 | Type::Enum(_)
                 | Type::Array(_)
                 | Type::Struct(_)
-                | Type::Proto(_)
                 | Type::Range(_)
                 | Type::GraphElement(_)
                 | Type::GraphPath(_)
@@ -1226,10 +885,9 @@ impl Type {
     }
 
     fn name_in(&self, style: NameStyle) -> Cow<'static, str> {
-        let descriptor_name = |name: &str| match style {
-            NameStyle::Sql | NameStyle::Internal => to_identifier_literal(name),
-            NameStyle::Message | NameStyle::InternalMessage => name.to_string(),
-            NameStyle::Debug => format!("{}<{name}>", self.internal_name()),
+        let enum_name = |name, descriptor_name| match style {
+            NameStyle::Debug => Cow::Owned(format!("ENUM<{descriptor_name}>")),
+            _ => Cow::Borrowed(name),
         };
         Cow::Owned(match self {
             Type::Array(element) => format!("ARRAY<{}>", element.name_in(style)),
@@ -1247,12 +905,13 @@ impl Type {
             ),
             Type::GraphElement(element) => element.name_in(style),
             Type::GraphPath(path) => path.name_in(style),
-            Type::DatePart if style != NameStyle::Debug => return "DATE_TIME_PART".into(),
-            Type::NormalizeMode if style != NameStyle::Debug => return "NORMALIZE_MODE".into(),
-            Type::DatePart => descriptor_name("googlesql.functions.DateTimestampPart"),
-            Type::NormalizeMode => descriptor_name("googlesql.functions.NormalizeMode"),
-            Type::Enum(enum_type) => descriptor_name(&enum_type.descriptor_name),
-            Type::Proto(proto) => descriptor_name(&proto.descriptor_name),
+            Type::DatePart => {
+                return enum_name("DATE_TIME_PART", "googlesql.functions.DateTimestampPart");
+            }
+            Type::NormalizeMode => {
+                return enum_name("NORMALIZE_MODE", "googlesql.functions.NormalizeMode");
+            }
+            Type::Enum(enum_type) => return enum_name(enum_type.name, enum_type.name),
             scalar => {
                 return Cow::Borrowed(match style {
                     NameStyle::Sql | NameStyle::Message => scalar.external_name(),
@@ -1268,7 +927,7 @@ impl Type {
 enum NameStyle {
     /// In full, as BigQuery SQL names it.
     Sql,
-    /// As BigQuery's messages do: with at most three fields and descriptor names unquoted.
+    /// As BigQuery's messages do: with at most three fields.
     Message,
     /// As `Sql`, but with GoogleSQL's internal names of the floating point types.
     Internal,
@@ -1359,8 +1018,7 @@ mod tests {
             Type::Range(Arc::new(Type::Date)),
             Type::GraphElement(GraphElementType::new(["g"], GraphElementKind::Node, Vec::new()).into()),
             Type::Json,
-            Type::Proto(ProtoType::with_fields("pkg.Message", Vec::new()).into()),
-            Type::Enum(EnumType::from_proto("pkg.TestEnum", vec![EnumValue::new("ZERO", 0)]).into()),
+            Type::Enum(&crate::analyzer::types::ROUNDING_MODE),
             Type::Int64,
         ];
         for ty in whole {
@@ -1374,113 +1032,18 @@ mod tests {
     }
 
     #[test]
-    fn a_proto_extension_path_is_matched_exactly_where_a_catalog_path_ignores_case() {
-        #[rustfmt::skip]
-        let descriptor = ProtoType::with_fields("pkg.Message", vec![
-            ProtoField::new("value", 1, Type::Int64, ProtoFieldCardinality::Required),
-            ProtoField::top_level_extension(["pkg"], "extension", 100, Type::String, ProtoFieldCardinality::Optional),
-            ProtoField::extension_in_message(["pkg", "Holder"], "scoped", 101, Type::String, ProtoFieldCardinality::Optional),
-        ]);
-        let found = |path: &[&str]| match descriptor.find_extension(path) {
-            ExtensionLookup::Found(field) => Some(field.number()),
-            _ => None,
-        };
-        assert_eq!(found(&["pkg", "extension"]), Some(100));
-        assert_eq!(
-            descriptor.find_extension(&["pkg.extension"]),
-            ExtensionLookup::WholeNameAsOneIdentifier,
-            "upstream's Catalog::ConvertPathToProtoName returns \"\" for a path element holding a \
-             '.', so resolver_expr.cc's FindExtensionFieldDescriptor cannot look the name up in \
-             the pool and takes its own branch for it. `googlesql-frontend` under \
-             `CATALOG_SAMPLE` answers `Specifying the fully qualified extension name as a quoted \
-             identifier is disallowed: `googlesql_test.int_top_level_extension`` for SELECT \
-             KitchenSink.(`googlesql_test.int_top_level_extension`) FROM TestTable"
-        );
-        assert_eq!(
-            descriptor.find_extension(&["pkg.missing"]),
-            ExtensionLookup::NotFound,
-            "the rejection above is owed to a quoted whole name that *is* an extension of this \
-             descriptor; upstream reaches it through DescriptorPool::FindExtensionByName and \
-             answers `Extension `googlesql_test.nonexistent_ext` not found` otherwise, measured \
-             the same way"
-        );
-        assert_eq!(
-            found(&["pkg", "Holder", "scoped"]),
-            Some(101),
-            "the fully qualified spelling of an extension declared inside a message"
-        );
-        assert_eq!(
-            found(&["pkg.Holder", "scoped"]),
-            Some(101),
-            "and the spelling that quotes the declaring message, which upstream resolves through \
-             Resolver::FindMessageTypeForExtension rather than through the pool: \
-             `googlesql-frontend` builds a tree for SELECT \
-             KitchenSink.(`googlesql_test.KitchenSinkExtension`.int_extension) FROM TestTable"
-        );
-        assert_eq!(
-            descriptor.find_extension(&["pkg", "Holder.scoped"]),
-            ExtensionLookup::NotFound,
-            "the extension field name is never the quoted half: upstream looks the last written \
-             identifier up with Descriptor::FindExtensionByName, and answers `Extension \
-             googlesql_test.`KitchenSinkExtension.int_extension` not found` for the mirror of \
-             this"
-        );
-        assert_eq!(
-            found(&["pkg", "extension", "extra"]),
-            None,
-            "a path longer than the registered one names nothing"
-        );
-        assert_eq!(
-            found(&["pkg", "Extension"]),
-            None,
-            "an extension path names a proto descriptor symbol and is matched exactly, the way \
-             upstream's DescriptorPool::FindExtensionByName does; `catalog::path_matches` walks \
-             the same dotted segments but ignores ASCII case, and unifying the two walkers on \
-             that rule would make two distinct registered extensions the same one"
-        );
-        assert_eq!(
-            descriptor.find_field("VaLuE").unwrap().number(),
-            1,
-            "a non-extension field is found case-insensitively, so the two rules living side by \
-             side in one descriptor is the decision and not an oversight"
-        );
-    }
-
-    #[test]
-    fn enum_and_proto_types_spell_their_descriptor_name() {
-        #[rustfmt::skip]
-        let enum_type = Type::Enum(EnumType::from_proto(
-            "pkg.TestEnum",
-            vec![EnumValue::new("ZERO", 0), EnumValue::new("ALIAS_ZERO", 0), EnumValue::new("ONE", 1)],
-        ).into());
-        let Type::Enum(descriptor) = &enum_type else {
-            unreachable!()
-        };
-        assert_eq!(descriptor.find_number("ONE"), Some(1));
-        assert_eq!(descriptor.find_name(0), Some("ZERO"));
-        assert_eq!(enum_type.short_type_name(), "pkg.TestEnum");
-        assert_eq!(enum_type.debug_string(), "ENUM<pkg.TestEnum>");
-        assert_eq!(enum_type.to_string(), "`pkg.TestEnum`");
-
-        #[rustfmt::skip]
-        let proto_type = Type::Proto(ProtoType::with_fields(
-            "pkg.Message",
-            vec![
-                ProtoField::new("value", 1, Type::Int64, ProtoFieldCardinality::Required),
-                ProtoField::top_level_extension(["pkg"], "extension", 100, Type::String, ProtoFieldCardinality::Optional),
-            ],
-        ).into());
-        assert_eq!(proto_type.short_type_name(), "pkg.Message");
-        assert_eq!(proto_type.debug_string(), "PROTO<pkg.Message>");
-        assert_eq!(proto_type.to_string(), "`pkg.Message`");
-        let Type::Proto(descriptor) = &proto_type else {
-            unreachable!()
-        };
-        assert_eq!(descriptor.find_field("VaLuE").unwrap().number(), 1);
-        assert_eq!(
-            descriptor.find_extension(&["pkg", "extension"]),
-            ExtensionLookup::Found(&descriptor.fields()[1])
-        );
+    fn an_enum_type_is_named_and_finds_its_values() {
+        static MODE: EnumType = EnumType::new("SOME_MODE", &[("FIRST", 1), ("SECOND", 2)]);
+        let ty = Type::Enum(&MODE);
+        assert_eq!(MODE.find_number("SECOND"), Some(2));
+        assert_eq!(MODE.find_number("second"), None);
+        assert_eq!(MODE.find_name(1), Some("FIRST"));
+        assert_eq!(MODE.find_name(3), None);
+        assert_eq!(ty.short_type_name(), "SOME_MODE");
+        assert_eq!(ty.debug_string(), "ENUM<SOME_MODE>");
+        assert_eq!(ty.to_string(), "SOME_MODE");
+        static OTHER: EnumType = EnumType::new("SOME_MODE", &[("FIRST", 1)]);
+        assert_ne!(ty, Type::Enum(&OTHER));
     }
 
     #[test]

@@ -25,16 +25,6 @@ fn a_field_path_written_twice_in_group_by_is_one_grouping_key() {
              [STRUCT<a INT64, b STRING>], 0) [INT64]",
         ),
         (
-            "SELECT COUNT(*) AS n FROM protos GROUP BY p.key, p.key",
-            "group_by: key#3 := GetProtoField(ColumnRef(protos.p#1) \
-             [`pkg.TestMessage`], key) [INT64]",
-        ),
-        (
-            "SELECT COUNT(*) AS n FROM protos GROUP BY p.(pkg.ext), p.(pkg.ext)",
-            "group_by: $groupbycol1#3 := GetProtoField(ColumnRef(protos.p#1) \
-             [`pkg.TestMessage`], ext) [STRING]",
-        ),
-        (
             "CREATE TABLE FUNCTION tf(n INT64) AS \
              SELECT COUNT(*) AS c FROM KeyValue GROUP BY n, n",
             "group_by: n#4 := ArgumentRef(n) [INT64]",

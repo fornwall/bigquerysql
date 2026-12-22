@@ -645,16 +645,13 @@ fn any_operand(expr: &r::Expr, test: &mut dyn FnMut(&r::Expr) -> bool) -> bool {
                     .any(|computed| test(&computed.expr))
                 || test(&array.aggregate)
         }
-        r::Expr::MakeProto { fields, .. } => fields.iter().any(|field| test(&field.expr)),
         r::Expr::Cast { expr, format, .. } => {
             test(expr)
                 || format.as_deref().is_some_and(|format| {
                     test(&format.format) || format.time_zone.as_ref().is_some_and(test)
                 })
         }
-        r::Expr::GetStructField { expr, .. }
-        | r::Expr::GetProtoField { expr, .. }
-        | r::Expr::GetJsonField { expr, .. } => test(expr),
+        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => test(expr),
         r::Expr::GraphGetElementProperty(property) => test(&property.expr),
         r::Expr::WithExpr(with) => {
             with.assignment_list

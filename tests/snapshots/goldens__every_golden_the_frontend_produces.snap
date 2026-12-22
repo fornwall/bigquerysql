@@ -19446,25 +19446,6 @@ MergeStmt
       target: GetStructField(ColumnRef(deep.st#2) [STRUCT<a INT64, b STRUCT<c INT64, d STRING>>], 0) [INT64]
       set_value: ColumnRef(KeyValue.Key#5) [INT64]
 
-== analyze::dml::update_resolves_a_proto_field_path_and_owns_upstreams_two_refusals_over_it :: UPDATE protos SET p.label = 'x' WHERE true
-UpdateStmt
-  column_access_list: READ_WRITE
-  where_expr: Literal(Bool(true)) [BOOL]
-  UpdateItem
-    target: GetProtoField(ColumnRef(protos.p#1) [`pkg.TestMessage`], label) [STRING]
-    set_value: Literal(String("x")) [STRING]
-  table_scan:
-    TableScan(protos) [protos.p#1] column_index_list=[0]
-
-== analyze::dml::update_resolves_a_proto_field_path_and_owns_upstreams_two_refusals_over_it :: UPDATE protos SET p.has_label = true WHERE true
-ERROR: UPDATE ... SET cannot modify proto has bit [at 1:19]
-
-== analyze::dml::update_resolves_a_proto_field_path_and_owns_upstreams_two_refusals_over_it :: UPDATE protos SET p.values[0] = 1 WHERE true
-ERROR: UPDATE ... SET does not support array modification with [] [at 1:28]
-
-== analyze::dml::update_resolves_a_proto_field_path_and_owns_upstreams_two_refusals_over_it :: UPDATE protos SET p = NULL, p.label = 'y' WHERE true
-ERROR: Update item p.label overlaps with p [at 1:29]
-
 == analyze::dml::update_from_resolves_into_a_second_scan_and_no_join :: UPDATE KeyValue SET Value = 'a' FROM t WHERE KeyValue.Key = t.x
 UpdateStmt
   column_access_list: READ, WRITE
@@ -19511,9 +19492,6 @@ ERROR: String literal table references are not supported [at 1:21]
 
 == analyze::dml::a_nested_delete_using_clause_is_refused_at_using :: UPDATE nested SET (DELETE arr USING t WHERE TRUE) WHERE TRUE
 ERROR: Nested DELETE statement does not support USING clause [at 1:31]
-
-== analyze::dot_star_proto_enum::an_extension_names_its_message_in_parts_and_never_its_whole_name_as_one_identifier :: SELECT p.(`pkg.missing`) FROM protos
-ERROR: Extension `pkg.missing` not found for protocol buffer pkg.TestMessage [at 1:11]
 
 == analyze::drop_function::a_drop_function_resolves_its_name_and_its_optional_argument_types :: DROP FUNCTION ds.f
 DropFunctionStmt ds.f

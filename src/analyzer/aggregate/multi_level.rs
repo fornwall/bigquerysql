@@ -311,9 +311,7 @@ impl Analyzer<'_> {
                 return Ok(expr);
             }
             prefix = match prefix {
-                r::Expr::GetStructField { expr, .. }
-                | r::Expr::GetProtoField { expr, .. }
-                | r::Expr::GetJsonField { expr, .. } => expr,
+                r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => expr,
                 _ => {
                     return Err(Error::not_grouped_or_aggregated(
                         Some(path.span),

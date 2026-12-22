@@ -1,0 +1,22 @@
+# Dot star expands a range variable to its columns
+SELECT t.* FROM (SELECT 1 AS a, 'x' AS b) AS t
+  tree: a := t.a#1 [INT64]
+  tree: b := t.b#2 [STRING]
+SELECT t.* REPLACE ('y' AS b) FROM (SELECT 1 AS a, 'x' AS b) AS t
+  tree: b#3 := Literal(String("y")) [STRING]
+
+# Dot star expands a struct value through get struct field
+SELECT s.* FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s)
+  tree: a#2 := GetStructField(ColumnRef($subquery1.s#1) [STRUCT<a INT64, b INT64>], 0) [INT64]
+# A later source's subquery must not take an earlier source's pending column into its own
+# scan chain, so both land in one $preproject scan.
+SELECT STRUCT(1 AS a).*, (SELECT AS STRUCT 2 AS b, 3 AS c).*
+  tree: ProjectScan [$preproject.$struct#1, $preproject.$struct#5]
+
+# Dot star rejections match BigQuery
+SELECT key.* FROM (SELECT 1 AS key)
+  Dot-star is not supported for type INT64 at [1:8]
+SELECT arr.* FROM (SELECT [1,2] AS arr)
+  Dot-star is not supported for type ARRAY<INT64> at [1:8]
+SELECT STRUCT(8 AS a).* EXCEPT (a)
+  SELECT .* expands to zero columns after applying EXCEPT at [1:8]

@@ -115,9 +115,18 @@ experimental: any release may change its API.
   `Type` by default, and converts it with `try_map()`.
 - `service::system_variable` checks an assignment with
   `SystemVariable::check_writable()` and `SystemVariable::assigned_text()`.
+- `types::EnumType` is one of a few builtin types, such as `ROUNDING_MODE`:
+  `Type::Enum` holds a `&'static EnumType`, `descriptor_name()` is `name()`, and
+  `values()` lists names with their numbers in place of `EnumValue`.
 
 ### Removed
 
+- The PROTO type, which BigQuery does not have: `Type::Proto`,
+  `types::ProtoType`, `ProtoField` and `ProtoFieldCardinality`,
+  `EnumType::from_proto` and `opaque`, and `MakeProto`, `MakeProtoField` and
+  `GetProtoField` in `resolved`. The syntax for it still parses, and is an error
+  in analysis as in BigQuery.
+- `BuiltinFunction::InternalProtoMapAtKey` and `InternalSafeProtoMapAtKey`.
 - `service::message::OptionList`; pass the text of the option list.
 - `service::stored_body::analyze_property_graph`; use `analyze_with` with
   `StoredBodies::AsRead`.

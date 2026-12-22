@@ -5,7 +5,7 @@ use crate::catalog::{
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
-use crate::types::{ProtoField, ProtoFieldCardinality, ProtoType, StructField};
+use crate::types::StructField;
 
 mod deep_chains;
 mod dump;
@@ -81,8 +81,6 @@ fn catalog() -> crate::SimpleCatalog {
             TableValuedFunctionOutput::Fixed(columns),
         )
     };
-    let key = ProtoField::new("key", 1, Type::Int64, ProtoFieldCardinality::Required);
-    let message = Type::Proto(Arc::new(ProtoType::with_fields("Message", vec![key])));
     crate::SimpleCatalog::new()
         .with_table(table(
             "t",
@@ -109,7 +107,6 @@ fn catalog() -> crate::SimpleCatalog {
             vec![TableValuedFunctionArgument::any_relation()],
             "x",
         ))
-        .with_type(["Message"], message)
         .with_property_graph(property_graph())
         .with_model(NamedObject(["m".to_owned()]))
         .with_connection(NamedObject(["conn".to_owned()]))

@@ -25,7 +25,7 @@ fn the_statements_build_every_node_and_expression() {
     }
     exprs.sort_unstable();
     exprs.dedup();
-    assert_eq!(exprs.len(), 20, "{exprs:?}");
+    assert_eq!(exprs.len(), 18, "{exprs:?}");
 }
 
 #[test]

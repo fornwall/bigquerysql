@@ -362,9 +362,6 @@ pub(in crate::analyzer) fn get_struct_field(
             ty: Type::Json,
         });
     }
-    if let Type::Proto(proto) = base.ty().clone() {
-        return super::proto::get_proto_field(base, &proto, field);
-    }
     if let r::Expr::Parameter {
         binding,
         declaration: r::ParameterDeclaration::UndeclaredUntyped(_),

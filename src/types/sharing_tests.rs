@@ -2,8 +2,8 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::sync::Arc;
 
 use super::{
-    GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType, MeasureType, ProtoField,
-    ProtoFieldCardinality, ProtoType, StructField, Type,
+    GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType, MeasureType, StructField,
+    Type,
 };
 
 /// A type holding `leaf` at `2^depth` paths. At [`DEEP`], a walk that repeats shared parts does
@@ -80,25 +80,12 @@ fn graph(kind: GraphElementKind, table: &str, ty: Type) -> Arc<GraphElementType>
     ))
 }
 
-fn proto(ty: Type) -> Type {
-    Type::Proto(Arc::new(ProtoType::with_fields(
-        "test.Message",
-        vec![ProtoField::new(
-            "value",
-            1,
-            ty,
-            ProtoFieldCardinality::Optional,
-        )],
-    )))
-}
-
 fn mixed_dag(depth: usize, mut ty: Type) -> Type {
     for level in 0..depth {
-        ty = match level % 5 {
+        ty = match level % 4 {
             0 => Type::Array(Arc::new(ty)),
             1 => Type::Range(Arc::new(ty)),
-            2 => proto(ty),
-            3 => Type::GraphElement(graph(GraphElementKind::Node, "nodes", ty)),
+            2 => Type::GraphElement(graph(GraphElementKind::Node, "nodes", ty)),
             _ => Type::GraphPath(Arc::new(GraphPathType::new(
                 graph(GraphElementKind::Node, "nodes", ty.clone()),
                 graph(GraphElementKind::Edge, "edges", ty),
@@ -151,9 +138,6 @@ fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
     assert_eq!(first, respelled);
     assert_eq!(hash_of(&first), hash_of(&respelled));
 
-    for comparison in COMPARISONS {
-        assert!(!comparison(&proto(lower.clone()), &proto(upper.clone())));
-    }
     let measure = Type::Measure(Arc::new(MeasureType::new(dag(24, Type::Int64))));
     let another = Type::Measure(Arc::new(MeasureType::new(dag(24, Type::Int64))));
     assert!(measure.eq(&measure.clone()));
@@ -191,7 +175,6 @@ fn measure_search_stops_at_noncomposite_type_boundaries() {
     assert!(dag(8, Type::Array(Arc::new(measure.clone()))).contains_measure());
     for opaque in [
         Type::Range(Arc::new(measure.clone())),
-        proto(measure.clone()),
         Type::GraphElement(graph(GraphElementKind::Node, "nodes", measure)),
     ] {
         assert!(!dag(8, opaque).contains_measure());

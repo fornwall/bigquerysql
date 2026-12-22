@@ -3,7 +3,7 @@ use crate::ascii::AsciiCase as _;
 use crate::function::FunctionKind;
 use crate::resolved::visit::Visitable as _;
 use crate::resolved::*;
-use crate::types::{ProtoField, ProtoFieldCardinality, Type};
+use crate::types::Type;
 use std::ptr;
 
 impl Validator<'_> {
@@ -43,19 +43,12 @@ impl Validator<'_> {
                 is_correlated,
             } => self.check_column_ref("ColumnRef", column, *is_correlated, scope),
             Expr::MakeStruct { fields, ty } => self.check_make_struct(fields, ty),
-            Expr::MakeProto { fields, ty } => self.check_make_proto(fields, ty),
             Expr::GetStructField {
                 expr,
                 field_idx,
                 ty,
                 ..
             } => self.check_get_struct_field(expr.ty(), *field_idx, ty),
-            Expr::GetProtoField {
-                expr,
-                field,
-                get_has_bit,
-                ty,
-            } => self.check_get_proto_field(expr.ty(), field, *get_has_bit, ty),
             Expr::GetJsonField { expr, ty, .. } => report! { self, "GetJsonField",
                 InconsistentColumnType if *expr.ty() != Type::Json =>
                     "input type is {}, not JSON", expr.ty();
@@ -225,33 +218,6 @@ impl Validator<'_> {
         }
     }
 
-    fn check_make_proto(&mut self, fields: &[MakeProtoField], ty: &Type) {
-        let Type::Proto(proto) = ty else {
-            report! { self, "MakeProto", LengthMismatch => "type is {ty}, not a PROTO" }
-            return;
-        };
-        for (index, MakeProtoField { field, expr }) in fields.iter().enumerate() {
-            let (name, number) = (field.name(), field.number());
-            let mut earlier = fields[..index].iter();
-            report! { self, "MakeProto",
-                InconsistentColumnType if !proto.fields().contains(field) =>
-                    "field {name} is not declared by {}", proto.descriptor_name();
-                InconsistentColumnType if expr.ty() != field.ty() =>
-                    "field {name} expects {} but its expression has {}", field.ty(), expr.ty();
-                LengthMismatch if earlier.any(|earlier| earlier.field.number() == number) =>
-                    "tag number {number} is assigned twice";
-            }
-        }
-        for declared in proto.fields() {
-            let is_required = declared.cardinality() == ProtoFieldCardinality::Required;
-            let mut assigned = fields.iter().map(|assigned| assigned.field.number());
-            report! { self, "MakeProto",
-                LengthMismatch if is_required && !assigned.any(|n| n == declared.number()) =>
-                    "required field {} is missing", declared.name();
-            }
-        }
-    }
-
     fn check_get_struct_field(&mut self, input: &Type, index: usize, ty: &Type) {
         let Type::Struct(fields) = input else {
             report! { self, "GetStructField",
@@ -268,32 +234,6 @@ impl Validator<'_> {
                 LengthMismatch => "field_idx {index} is out of range for a {}-field STRUCT",
                     fields.len();
             },
-        }
-    }
-
-    fn check_get_proto_field(
-        &mut self,
-        input: &Type,
-        field: &ProtoField,
-        get_has_bit: bool,
-        ty: &Type,
-    ) {
-        let Type::Proto(proto) = input else {
-            report! { self, "GetProtoField",
-                InconsistentColumnType => "input type is {input}, not a PROTO";
-            }
-            return;
-        };
-        let name = field.name();
-        let is_repeated = field.cardinality() == ProtoFieldCardinality::Repeated;
-        let expected = if get_has_bit { &Type::Bool } else { field.ty() };
-        report! { self, "GetProtoField",
-            InconsistentColumnType if !proto.fields().contains(field) =>
-                "field {name} is not declared by {}", proto.descriptor_name();
-            InconsistentColumnType if get_has_bit && is_repeated =>
-                "repeated field {name} has no presence bit";
-            InconsistentColumnType if ty != expected =>
-                "field {name} expects {expected} but the node reports {ty}";
         }
     }
 

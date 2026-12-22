@@ -27,7 +27,6 @@ pub(super) const STATEMENTS: &[&str] = &[
     "SELECT * FROM GAP_FILL(TABLE series, ts_column => 'ts', bucket_width => INTERVAL 1 HOUR)",
     "SELECT (SELECT o.x + MAX(k) FROM u), EXISTS(SELECT 1), 1 IN (SELECT 1), ARRAY(SELECT 1) FROM t AS o",
     "SELECT CAST(CURRENT_TIMESTAMP() AS STRING FORMAT 'YYYY' AT TIME ZONE 'UTC'), STRUCT(x AS a).a, JSON '{}'.a, c, @@time_zone, @p, WITH(a AS x, b AS a + 1, b) FROM t",
-    "SELECT NEW Message(1 AS key).key",
     "GRAPH g MATCH ANY SHORTEST (a:Person {id: 1})-[e:Knows]->{1,2}(b) RETURN a.id AS x",
     "GRAPH g MATCH p = (a:Person|!Person)-[e]-(b) LET y = a.id OPTIONAL MATCH (a)<-[f IS Knows]-(d) CALL (a) { MATCH (z) RETURN z.id AS i } RETURN y, i",
     "GRAPH g LET x = [1, 2] LET z = ARRAY_AGG(x + 1 ORDER BY x) RETURN z",

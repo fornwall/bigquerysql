@@ -88,9 +88,6 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                     nodes.skip_children();
                     false
                 }
-                r::Expr::MakeProto { .. } | r::Expr::GetProtoField { .. } => {
-                    return ExpressionEvaluation::Unsupported("PROTO expressions");
-                }
                 r::Expr::GraphGetElementProperty(_) => {
                     return ExpressionEvaluation::Unsupported("GRAPH expressions");
                 }

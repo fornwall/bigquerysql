@@ -249,11 +249,6 @@ fn fold_value(
         }
         (_, Type::String) => V::String(to_text(value, env)?),
         (V::String(text), _) => return parse_text(text, to, env),
-        (V::Int64(number), Type::Enum(ty)) => i32::try_from(*number)
-            .ok()
-            .filter(|number| ty.find_name(*number).is_some())
-            .map(V::Enum)
-            .ok_or(Invalid)?,
         (V::Int64(v), Type::Bool) => V::Bool(*v != 0),
         (V::Int64(v), Type::Float64) => V::Float64(*v as f64),
         (V::Int64(v), Type::Numeric | Type::BigNumeric) => V::Decimal(v.to_string()),

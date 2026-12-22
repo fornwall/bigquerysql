@@ -943,7 +943,7 @@ impl SimpleCatalog {
         self.tables.iter().map(Arc::as_ref)
     }
 
-    /// Adds a named type, such as a proto or enum type, that SQL can reference by its path.
+    /// Adds a named type, that SQL can reference by its path.
     ///
     /// # Panics
     ///
@@ -1456,19 +1456,12 @@ mod tests {
 
     #[test]
     fn each_object_kind_is_its_own_qualified_case_insensitive_namespace() {
-        let enum_type = Type::Enum(
-            crate::types::EnumType::from_proto(
-                "pkg.TestEnum",
-                vec![crate::types::EnumValue::new("ZERO", 0)],
-            )
-            .into(),
-        );
         let catalog = SimpleCatalog::new()
             .with_table(table("shared", "table_column"))
             .with_property_graph(SimplePropertyGraph::new(["dataset", "shared"]))
             .with_model(SimpleModel::new(["dataset", "shared"]))
             .with_connection(SimpleConnection::new(["dataset", "shared"]))
-            .with_type(["pkg", "TestEnum"], enum_type.clone());
+            .with_type(["pkg", "Key"], Type::Int64);
 
         let graph = catalog
             .find_property_graph(&["DATASET", "SHARED"])
@@ -1484,8 +1477,8 @@ mod tests {
             .find_connection(&["dataset", "shared"])
             .expect("a connection lives in its own namespace, not the model one");
         assert_eq!(connection.name(), "shared");
-        assert_eq!(catalog.find_type(&["PKG", "testenum"]).unwrap(), enum_type);
-        assert_eq!(catalog.find_type(&["pkg.TestEnum"]).unwrap(), enum_type);
+        assert_eq!(catalog.find_type(&["PKG", "key"]).unwrap(), Type::Int64);
+        assert_eq!(catalog.find_type(&["pkg.Key"]).unwrap(), Type::Int64);
         assert_eq!(
             catalog.find_table(&["shared"]).unwrap().columns()[0].name(),
             "table_column"

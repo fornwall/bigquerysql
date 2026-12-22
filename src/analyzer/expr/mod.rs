@@ -9,7 +9,6 @@ mod operator;
 pub(super) use operator::{binary_operator_function, unary_operator_function};
 mod parameter;
 mod predicate;
-mod proto;
 mod quantified;
 pub(super) mod special_args;
 pub(in crate::analyzer) mod subquery;
@@ -21,6 +20,7 @@ pub(in crate::analyzer) use call::{
 };
 
 use crate::analyzer::select::star::unpack_is_not_supported;
+use crate::analyzer::types::resolve_constructor_type;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::bigquery::type_name::TypeNames;
@@ -82,6 +82,34 @@ impl Analyzer<'_> {
             format!(
                 "Braced constructors are not supported for type {}",
                 ty.short_type_name()
+            ),
+        ))
+    }
+
+    /// `NEW` and `expr.(path)` are for the PROTO type, which BigQuery parses but does not have.
+    fn reject_new_constructor(&self, ty: &ast::Type) -> Result<r::Expr> {
+        let resolved = resolve_constructor_type(ty, self.catalog, self.src)?;
+        Err(Error::type_mismatch(
+            Some(ty.span),
+            format!(
+                "NEW constructors are not allowed for type {}",
+                resolved.short_type_name()
+            ),
+        ))
+    }
+
+    fn reject_generalized_field_access(
+        &mut self,
+        expr: &ast::Expr,
+        path: &ast::PathExpression,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
+        let base = self.resolve_expr(expr, scope)?;
+        Err(Error::type_mismatch(
+            Some(path.span),
+            format!(
+                "Generalized field access is not supported on expressions of type {}",
+                base.ty().short_type_name()
             ),
         ))
     }
@@ -218,7 +246,7 @@ impl Analyzer<'_> {
                 self.resolve_field_access_expr(expr, name, scope)
             }
             ast::Expr::DotGeneralizedField { expr, path, .. } => {
-                self.resolve_proto_extension_expr(expr, path, scope)
+                self.reject_generalized_field_access(expr, path, scope)
             }
             ast::Expr::Extract {
                 part,
@@ -304,9 +332,7 @@ impl Analyzer<'_> {
                 Some(expr.span()),
                 "REPLACE_FIELDS() is not supported",
             )),
-            ast::Expr::NewConstructor { ty, args, .. } => {
-                self.resolve_new_constructor(ty, args, scope)
-            }
+            ast::Expr::NewConstructor { ty, .. } => self.reject_new_constructor(ty),
             ast::Expr::WithExpression {
                 select_list,
                 expr,

@@ -718,7 +718,6 @@ trees! {
     AggregateHavingModifier("AggregateHavingModifier") |modifier| {
         kind, having_expr = &modifier.expr
     }
-    MakeProtoField("MakeProtoField") |field| { field_descriptor = text(field.field.name()), expr }
 }
 
 impl Tree for r::AlterAction {
@@ -1290,22 +1289,12 @@ impl Tree for r::Expr {
             r::Expr::MakeStruct { fields, ty } => {
                 node!("MakeStruct"; type = ty, field_list = fields)
             }
-            r::Expr::MakeProto { fields, ty } => node!("MakeProto"; type = ty, field_list = fields),
             r::Expr::GetStructField {
                 expr,
                 field_idx,
                 ty,
                 field_expr_is_positional,
             } => node!("GetStructField"; type = ty, expr, field_idx, field_expr_is_positional?),
-            r::Expr::GetProtoField {
-                expr,
-                field,
-                get_has_bit,
-                ty,
-            } => {
-                let field = text(field.name());
-                node!("GetProtoField"; type = ty, expr, field_descriptor = field, get_has_bit?)
-            }
             r::Expr::GetJsonField {
                 expr,
                 field_name,

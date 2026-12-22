@@ -1,7 +1,8 @@
 use std::sync::{Arc, LazyLock};
 
 use crate::analyzer::types::{
-    bitwise_agg_mode_type, differential_privacy_count_distinct_strategy_type, rounding_mode_type,
+    BITWISE_AGG_MODE, DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY,
+    ROUNDING_MODE,
 };
 use crate::types::{StructField, Type};
 
@@ -113,10 +114,10 @@ builtin_argument_types! {
             ("status", Type::String),
             ("details", Type::Json),
         ]);
-        RoundingMode = rounding_mode_type();
-        BitwiseAggMode = bitwise_agg_mode_type();
+        RoundingMode = Type::Enum(&ROUNDING_MODE);
+        BitwiseAggMode = Type::Enum(&BITWISE_AGG_MODE);
         DifferentialPrivacyCountDistinctContributionBoundingStrategy =
-            differential_privacy_count_distinct_strategy_type();
+            Type::Enum(&DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY);
     }
     templated {
         Any1 Any2 ArrayAny1 ArrayAny2 ArrayAny3 ArrayAny4 RangeAny1 MeasureAny1

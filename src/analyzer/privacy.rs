@@ -120,9 +120,9 @@ impl Analyzer<'_> {
                     PrivacyMode::DifferentialPrivacy,
                     "delta" | "epsilon" | "group_selection_epsilon",
                 ) => Some(Type::Float64),
-                (PrivacyMode::DifferentialPrivacy, "group_selection_strategy") => {
-                    Some(types::differential_privacy_group_selection_strategy_type())
-                }
+                (PrivacyMode::DifferentialPrivacy, "group_selection_strategy") => Some(Type::Enum(
+                    &types::DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY,
+                )),
                 _ => {
                     return Err(Error::invalid_clause_argument(
                         Some(entry.name.span),
@@ -247,7 +247,7 @@ impl Analyzer<'_> {
                     format!(
                         "Invalid enum value {} for type {}",
                         identifier.name,
-                        enum_type.descriptor_name(),
+                        enum_type.name(),
                     ),
                 ));
             };

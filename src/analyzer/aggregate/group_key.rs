@@ -13,7 +13,6 @@ enum FieldPathStep<'a> {
 #[derive(PartialEq)]
 enum Field<'a> {
     Struct(usize),
-    Proto(&'a crate::types::ProtoField, bool),
     Json(&'a str),
     GraphProperty(&'a str),
 }
@@ -36,12 +35,6 @@ fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
             ty,
             field_expr_is_positional: _,
         } => FieldPathStep::Field(expr, Field::Struct(*field_idx), ty),
-        r::Expr::GetProtoField {
-            expr,
-            field,
-            get_has_bit,
-            ty,
-        } => FieldPathStep::Field(expr, Field::Proto(field, *get_has_bit), ty),
         r::Expr::GetJsonField {
             expr,
             field_name,
@@ -62,7 +55,6 @@ fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
         | r::Expr::SystemVariable { .. }
         | r::Expr::Cast { .. }
         | r::Expr::MakeStruct { .. }
-        | r::Expr::MakeProto { .. }
         | r::Expr::SubqueryExpr(_)
         | r::Expr::WithExpr(_) => FieldPathStep::NotAFieldPath,
     }
@@ -97,7 +89,6 @@ fn hash_group_key(expr: &r::Expr, hasher: &mut FastHasher) -> bool {
             true
         }
         r::Expr::GetStructField { .. }
-        | r::Expr::GetProtoField { .. }
         | r::Expr::GetJsonField { .. }
         | r::Expr::GraphGetElementProperty(_) => {
             let FieldPathStep::Field(base, field, _) = field_path_step(expr) else {
@@ -105,7 +96,6 @@ fn hash_group_key(expr: &r::Expr, hasher: &mut FastHasher) -> bool {
             };
             match field {
                 Field::Struct(index) => index.hash(hasher),
-                Field::Proto(field, _) => field.name().hash(hasher),
                 Field::Json(name) | Field::GraphProperty(name) => name.hash(hasher),
             }
             hash_group_key(base, hasher)
@@ -120,7 +110,6 @@ fn hash_group_key(expr: &r::Expr, hasher: &mut FastHasher) -> bool {
         | r::Expr::ArrayAggregate(_)
         | r::Expr::AnalyticFunctionCall(_)
         | r::Expr::MakeStruct { .. }
-        | r::Expr::MakeProto { .. }
         | r::Expr::Constant { .. }
         | r::Expr::SystemVariable { .. }
         | r::Expr::SubqueryExpr(_)
@@ -162,15 +151,6 @@ pub(super) fn field_path(expr: &r::Expr) -> Option<(&r::ResolvedColumn, Vec<Stri
                 return None;
             };
             fields.get(index)?.name.clone()?
-        }
-        Field::Proto(field, get_has_bit) => {
-            let mut name = field
-                .extension_name_path()
-                .map_or_else(|| field.name().to_string(), |path| path.join("."));
-            if get_has_bit {
-                name.insert_str(0, "has_");
-            }
-            name
         }
         Field::Json(name) | Field::GraphProperty(name) => name.to_string(),
     };
@@ -231,7 +211,6 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
         }
         (
             r::Expr::GetStructField { .. }
-            | r::Expr::GetProtoField { .. }
             | r::Expr::GetJsonField { .. }
             | r::Expr::GraphGetElementProperty(_),
             _,
@@ -310,7 +289,6 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
             | r::Expr::Constant { .. }
             | r::Expr::SystemVariable { .. }
             | r::Expr::MakeStruct { .. }
-            | r::Expr::MakeProto { .. }
             | r::Expr::SubqueryExpr(_)
             | r::Expr::WithExpr(_),
             _,

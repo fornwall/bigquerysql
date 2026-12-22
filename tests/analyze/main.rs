@@ -19,7 +19,7 @@ mod data_movement;
 mod dml;
 mod dml_nested;
 mod dml_writability;
-mod dot_star_proto_enum;
+mod dot_star;
 mod expr_subquery_and_constructor;
 mod external_query_catalog;
 mod extract_and_quantified;

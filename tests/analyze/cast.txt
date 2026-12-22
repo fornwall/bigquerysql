@@ -62,7 +62,7 @@ SELECT CAST(STRUCT<a INT64, b INT64>(1, x) AS STRUCT<c STRING, d STRING>) AS s F
 SELECT CAST(CAST((1, x) AS STRUCT<a INT64, b INT64>) AS STRUCT<c STRING, d STRING>) AS s FROM t
   tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
 
-# Type lookup resolves proto and enum types
+# A type of an unknown name is an error at the name
 SELECT CAST(NULL AS INT8)
   Type not found: INT8 at [1:21]
 SELECT CAST(NULL AS VARCHAR)
@@ -75,10 +75,6 @@ CREATE TABLE u (a NOSUCHTYPE)
   Type not found: NOSUCHTYPE at [1:19]
 SELECT STRUCT<a NOSUCHTYPE>(1)
   Type not found: NOSUCHTYPE at [1:17]
-SELECT CAST(NULL AS TestEnum)
-  tree: Literal(Null, has_explicit_type) [`googlesql_test.TestEnum`]
-SELECT CAST(NULL AS `googlesql_test.KitchenSinkPB`)
-  tree: Literal(Null, has_explicit_type) [`googlesql_test.KitchenSinkPB`]
 
 # A struct to struct cast is decided field by field
 SELECT CAST(STRUCT(-0.0 AS a) AS STRUCT<b STRING>)

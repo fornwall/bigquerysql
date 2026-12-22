@@ -74,9 +74,6 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                     enum_literal_coercion_failure(at, name, enum_type, target)
                 })?
             }
-            (r::Value::Int64(number), Type::Enum(_)) => folded_cast_value(&e, target, env, || {
-                cast_failure(at, &number.to_string(), target)
-            })?,
             (r::Value::Int64(v), Type::Float32) => r::Value::Float64(f64::from(*v as f32)),
             (r::Value::Int64(v), Type::Int32 | Type::Uint32 | Type::Int64 | Type::Uint64) => {
                 let fits = match target {
@@ -275,7 +272,7 @@ fn enum_literal_coercion_failure(
     let mut trailer = String::new();
     if let Some(suggestion) = crate::analyzer::expr::suggestion::closest_enum_value(
         name,
-        enum_type.values().iter().map(|value| value.name.as_str()),
+        enum_type.values().iter().map(|(value, _)| *value),
     ) {
         let _ = write!(trailer, "; Did you mean '{suggestion}'?");
         if suggestion.eq_ignore_case(name) {

@@ -22,6 +22,8 @@ scripts/fuzz.sh [seconds]
   and prefer explicit, conservative rejection when uncertain. Follow documented,
   observed BigQuery over upstream GoogleSQL. For unspecified or variable behavior,
   choose simple, deterministic behavior and document differences.
+- Remove a feature that GoogleSQL has and BigQuery lacks, public API included; do not
+  keep it for completeness. Its syntax gets BigQuery's error, pinned in `tests/`.
 - `Unsupported` means valid GoogleSQL not implemented yet; `Parse` and `Lex` mean
   invalid input.
 - Mark intentional shortcuts `SHORTCUT` with the required replacement; link
@@ -49,9 +51,10 @@ scripts/fuzz.sh [seconds]
 - Sequence post-resolver checks in `post_resolver::validate`, gating rules skipped
   by each `Checking` kind. Positioned rules belong in `analyzer/`; measured
   unpositioned rules belong in `src/bigquery/post_resolver/`.
-- After `evaluate_options`, use `pre_order.rs`'s `Nodes`. Walk separately only for
-  ancestry, query-block scope, or another order, using `push_children_except_options`.
-  Query rules must not read option or hint values.
+- After `evaluate_options`, rules walk with `nodes_except_options` or
+  `nodes_through_called_bodies` of `src/bigquery/post_resolver/walk.rs`. Walk separately
+  only for ancestry, query-block scope, or another order, using
+  `push_children_except_options`. Query rules must not read option or hint values.
 - Evaluate options through `OptionEvaluator`; record builtin refusals in the
   registry's `constant_expression`.
 - Collect deferred rejections without pre-empting resolver errors; test priority.

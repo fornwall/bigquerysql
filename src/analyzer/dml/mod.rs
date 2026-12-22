@@ -24,17 +24,6 @@ const INSERT_CAST_PRODUCER: &str = "$insert_cast";
 fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
     match target {
         r::Expr::ColumnRef { .. } => Ok(()),
-        r::Expr::GetProtoField {
-            expr, get_has_bit, ..
-        } => {
-            if *get_has_bit {
-                return Err(Error::invalid_clause(
-                    Some(at),
-                    "UPDATE ... SET cannot modify proto has bit",
-                ));
-            }
-            verify_update_target_is_writable(expr, at)
-        }
         r::Expr::GetStructField { expr, .. } => verify_update_target_is_writable(expr, at),
         r::Expr::GetJsonField { .. } => Err(Error::feature_not_enabled(
             Some(at),
@@ -940,9 +929,7 @@ impl UpdateItemAndPath {
 /// The expression whose field `path` names, if it names a field.
 fn field_base(path: &r::Expr) -> Option<&r::Expr> {
     match path {
-        r::Expr::GetStructField { expr, .. }
-        | r::Expr::GetProtoField { expr, .. }
-        | r::Expr::GetJsonField { expr, .. } => Some(expr),
+        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => Some(expr),
         _ => None,
     }
 }
@@ -979,24 +966,6 @@ fn is_same_field_path(left: &r::Expr, right: &r::Expr) -> bool {
                 ..
             },
         ) => left_idx == right_idx && is_same_field_path(left, right),
-        (
-            r::Expr::GetProtoField {
-                expr: left,
-                field: left_field,
-                get_has_bit: left_bit,
-                ..
-            },
-            r::Expr::GetProtoField {
-                expr: right,
-                field: right_field,
-                get_has_bit: right_bit,
-                ..
-            },
-        ) => {
-            left_field.number() == right_field.number()
-                && left_bit == right_bit
-                && is_same_field_path(left, right)
-        }
         (
             r::Expr::GetJsonField {
                 expr: left,

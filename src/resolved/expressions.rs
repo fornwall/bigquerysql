@@ -78,11 +78,6 @@ tree_types! {
             fields: Vec<Expr>,
             ty: Type,
         },
-        /// A protocol buffer value built from field values.
-        MakeProto {
-            fields: Vec<MakeProtoField>,
-            ty: Type,
-        },
         SubqueryExpr(Box<SubqueryExpr>),
         /// A struct field read; `field_expr_is_positional` marks access by position
         /// rather than by name.
@@ -91,13 +86,6 @@ tree_types! {
             field_idx: usize,
             ty: Type,
             field_expr_is_positional: bool,
-        },
-        /// A protocol buffer field read; `get_has_bit` asks whether the field is set.
-        GetProtoField {
-            expr: Box<Expr>,
-            field: crate::types::ProtoField,
-            get_has_bit: bool,
-            ty: Type,
         },
         /// A JSON member read with field access syntax, such as `json_col.name`.
         GetJsonField {
@@ -164,12 +152,6 @@ tree_types! {
         pub ty: Type,
         pub error_mode: ErrorMode,
         pub signature: CallSignature,
-    }
-
-    /// One field value of a [`Expr::MakeProto`].
-    pub struct MakeProtoField {
-        pub field: crate::types::ProtoField,
-        pub expr: Expr,
     }
 
     /// The `FORMAT` clause of a `CAST`, with its optional `AT TIME ZONE`.
@@ -520,10 +502,8 @@ impl Expr {
             Expr::SystemVariable { ty, .. } => ty,
             Expr::Cast { ty, .. } => ty,
             Expr::MakeStruct { ty, .. } => ty,
-            Expr::MakeProto { ty, .. } => ty,
             Expr::SubqueryExpr(s) => &s.ty,
             Expr::GetStructField { ty, .. } => ty,
-            Expr::GetProtoField { ty, .. } => ty,
             Expr::GetJsonField { ty, .. } => ty,
             Expr::WithExpr(with_expr) => &with_expr.ty,
             Expr::GraphGetElementProperty(property) => &property.ty,
@@ -572,8 +552,6 @@ impl Expr {
             | Expr::Parameter { .. }
             | Expr::Constant { .. }
             | Expr::SystemVariable { .. }
-            | Expr::MakeProto { .. }
-            | Expr::GetProtoField { .. }
             | Expr::GetJsonField { .. }
             | Expr::GraphGetElementProperty(_) => Collation::Unspecified,
         }
@@ -609,11 +587,9 @@ impl Expr {
             | Expr::SystemVariable { .. }
             | Expr::Cast { .. }
             | Expr::MakeStruct { .. }
-            | Expr::MakeProto { .. }
             | Expr::ArrayAggregate(_)
             | Expr::SubqueryExpr(_)
             | Expr::GetStructField { .. }
-            | Expr::GetProtoField { .. }
             | Expr::GetJsonField { .. }
             | Expr::WithExpr(_)
             | Expr::GraphGetElementProperty(_) => None,
@@ -636,7 +612,6 @@ pub enum Value {
     Decimal(String),
     Bool(bool),
     String(String),
-    /// `BYTES`, or a serialized protocol buffer.
     Bytes(Vec<u8>),
     Null,
     Array(Vec<Value>),
@@ -681,7 +656,7 @@ impl Value {
                 Value::Decimal(_) => matches!(ty, Type::Numeric | Type::BigNumeric),
                 Value::Bool(_) => *ty == Type::Bool,
                 Value::String(_) => *ty == Type::String,
-                Value::Bytes(_) => matches!(ty, Type::Bytes | Type::Proto(_)),
+                Value::Bytes(_) => *ty == Type::Bytes,
                 Value::Date(_) => *ty == Type::Date,
                 Value::Timestamp(_) => *ty == Type::Timestamp,
                 Value::Time(_) => *ty == Type::Time,

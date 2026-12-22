@@ -107,12 +107,8 @@ pub(crate) fn is_constant_expression(expr: &r::Expr) -> bool {
             !function.is_volatile() && args.iter().all(is_constant_expression)
         }
         r::Expr::MakeStruct { fields, .. } => fields.iter().all(is_constant_expression),
-        r::Expr::MakeProto { fields, .. } => fields
-            .iter()
-            .all(|field| is_constant_expression(&field.expr)),
         r::Expr::Cast { expr, .. }
         | r::Expr::GetStructField { expr, .. }
-        | r::Expr::GetProtoField { expr, .. }
         | r::Expr::GetJsonField { expr, .. } => is_constant_expression(expr),
         r::Expr::GraphGetElementProperty(_) => false,
     }

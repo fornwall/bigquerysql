@@ -6,7 +6,7 @@ use bigquerysql::{
         SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
         TableValuedFunctionResult, TableValuedFunctionSignature,
     },
-    types::{EnumType, EnumValue, ProtoField, ProtoFieldCardinality, ProtoType, StructField},
+    types::StructField,
 };
 use std::sync::Arc;
 
@@ -240,28 +240,6 @@ pub(crate) fn catalog() -> SimpleCatalog {
             Type::Int64,
             r::Value::Int64(-1),
         ))
-        .with_type(
-            ["TestEnum"],
-            Type::Enum(
-                EnumType::from_proto(
-                    "googlesql_test.TestEnum",
-                    vec![
-                        EnumValue::new("TESTENUM0", 0),
-                        EnumValue::new("TESTENUM1", 1),
-                    ],
-                )
-                .into(),
-            ),
-        )
-        .with_type(
-            ["googlesql_test.KitchenSinkPB"],
-            Type::Proto(ProtoType::new("googlesql_test.KitchenSinkPB").into()),
-        )
-        .with_type(["TestMessage"], test_message())
-        .with_table(SimpleTable::new(
-            "protos",
-            vec![Column::new("p", test_message())],
-        ))
 }
 
 fn graph_properties() -> SimplePropertyGraph {
@@ -311,37 +289,4 @@ fn graph_properties() -> SimplePropertyGraph {
         labels.push(label);
     }
     SimplePropertyGraph::with_schema(["graph_properties"], properties, labels, nodes, Vec::new())
-}
-
-pub(crate) fn test_message() -> Type {
-    Type::Proto(
-        ProtoType::with_fields(
-            "pkg.TestMessage",
-            vec![
-                ProtoField::new("key", 1, Type::Int64, ProtoFieldCardinality::Required),
-                ProtoField::new("label", 2, Type::String, ProtoFieldCardinality::Optional),
-                ProtoField::new(
-                    "values",
-                    3,
-                    Type::Array(Type::Int64.into()),
-                    ProtoFieldCardinality::Repeated,
-                ),
-                ProtoField::top_level_extension(
-                    ["pkg"],
-                    "ext",
-                    100,
-                    Type::String,
-                    ProtoFieldCardinality::Optional,
-                ),
-                ProtoField::extension_in_message(
-                    ["pkg", "Holder"],
-                    "scoped",
-                    101,
-                    Type::String,
-                    ProtoFieldCardinality::Optional,
-                ),
-            ],
-        )
-        .into(),
-    )
 }

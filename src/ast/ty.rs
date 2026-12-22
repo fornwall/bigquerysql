@@ -9,7 +9,7 @@ node! {
     } as format!("{}Type", kind.name()),
     /// The constructor of a [`Type`].
     kind TypeKind {
-        /// A named type such as `INT64` or `my.proto.Message`.
+        /// A named type such as `INT64`; a path of several names parses too.
         Simple(PathExpression),
         /// `ARRAY<element>`.
         Array(Box<Type>),

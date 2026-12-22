@@ -10,7 +10,7 @@ use std::marker::PhantomData;
 use std::mem::{Discriminant, discriminant};
 use std::sync::Arc;
 
-use super::{GraphElementType, Type};
+use super::{EnumType, GraphElementType, Type};
 
 /// Which differences between two types count.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,8 +31,7 @@ fn shared_address(ty: &Type) -> Option<*const ()> {
     Some(match ty {
         Type::Array(element) | Type::Range(element) => Arc::as_ptr(element).cast(),
         Type::Struct(fields) => Arc::as_ptr(fields).cast(),
-        Type::Enum(enum_type) => Arc::as_ptr(enum_type).cast(),
-        Type::Proto(proto) => Arc::as_ptr(proto).cast(),
+        Type::Enum(enum_type) => std::ptr::from_ref::<EnumType>(enum_type).cast(),
         Type::GraphElement(element) => Arc::as_ptr(element).cast(),
         Type::GraphPath(path) => Arc::as_ptr(path).cast(),
         Type::Measure(measure) => Arc::as_ptr(measure).cast(),
@@ -129,17 +128,6 @@ impl<'a> TypeComparisons<'a> {
             (Type::Array(a), Type::Array(b)) | (Type::Range(a), Type::Range(b)) => {
                 this.types(a, b, comparison)
             }
-            (Type::Proto(a), Type::Proto(b)) => {
-                a.descriptor_name == b.descriptor_name
-                    && a.fields.len() == b.fields.len()
-                    && a.fields.iter().zip(&b.fields).all(|(a, b)| {
-                        a.name == b.name
-                            && a.number == b.number
-                            && a.cardinality == b.cardinality
-                            && a.extension == b.extension
-                            && this.types(&a.ty, &b.ty, Comparison::Exact)
-                    })
-            }
             (Type::GraphElement(a), Type::GraphElement(b)) => this.graph_elements(a, b, comparison),
             (Type::GraphPath(a), Type::GraphPath(b)) => [
                 (a.node_type(), b.node_type()),
@@ -219,8 +207,7 @@ pub(super) fn hash(mut ty: &Type, state: &mut impl Hasher) {
                 discriminant(&field.ty).hash(state);
             }
         }
-        Type::Enum(enum_type) => enum_type.descriptor_name.hash(state),
-        Type::Proto(proto) => proto.descriptor_name.hash(state),
+        Type::Enum(enum_type) => enum_type.name.hash(state),
         Type::GraphElement(element) => element.hash(state),
         Type::GraphPath(path) => path.hash(state),
         Type::Measure(measure) => measure.hash(state),

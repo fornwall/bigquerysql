@@ -54,6 +54,7 @@ reasons! {
         "recorded with a keyword reserved that BigQuery does not reserve";
     InapplicableConfiguration: Inapplicable,
         "recorded with an analyzer configuration BigQuery does not expose";
+    ProtoType: Inapplicable, "BigQuery has no PROTO type";
     CatalogObjectTypeBigQueryLacks: Inapplicable,
         "recorded over a sample-catalog object typed with something BigQuery does not have";
     CatalogObjectCapabilityBigQueryLacks: Inapplicable,

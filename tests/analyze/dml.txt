@@ -260,8 +260,8 @@ INSERT INTO KeyValue (Key, Value) SELECT [], 1
   Query column 2 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:35]
 
 # Update generalized fields are rejected before the base and value resolve
-UPDATE protos SET p.(pkg.ext) = 'x' WHERE true
-  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:22]
+UPDATE deep SET st.(pkg.ext) = 'x' WHERE true
+  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:21]
 UPDATE deep SET missing.(pkg.field) = unknown_rhs WHERE TRUE
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:26]
 UPDATE deep SET missing[OFFSET(0)].(pkg.field) = 1 WHERE TRUE

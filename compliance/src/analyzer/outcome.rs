@@ -191,7 +191,21 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>
     } else if evaluation.reason.is_none() && bigquery_error.is_some() {
         evaluation.reason = Some(Reason::BigQuerySyntaxError);
     }
+    if matches!(evaluation.kind(), Some(Kind::Library | Kind::Harness)) && names_a_proto_type(case)
+    {
+        evaluation.reason = Some(Reason::ProtoType);
+        evaluation.actual.clear();
+    }
     evaluation
+}
+
+/// Whether the statement or the recording has a type of a `.proto` file. The tests write the names
+/// of these with the package `googlesql_test`, and a tree writes a message as `PROTO<name>`.
+fn names_a_proto_type(case: &Case) -> bool {
+    let recorded = case.expected.as_ref().map_or("", Expected::text);
+    [&case.sql, recorded]
+        .iter()
+        .any(|text| text.contains("googlesql_test.") || text.contains("PROTO<"))
 }
 
 /// The first table of `case` that BigQuery cannot have, where BigQuery looks the tables up before it
@@ -433,8 +447,6 @@ mod tests {
     use crate::analyzer::testdata_dir;
     use crate::harness::word::uses_word;
     use crate::reference::catalog::sample_catalog;
-    use bigquerysql::SimpleCatalog;
-    use bigquerysql::types::{EnumType, EnumValue};
 
     fn case(sql: &str, recorded: &str) -> Case {
         let recorded = if recorded.starts_with("ERROR: ") {
@@ -479,13 +491,6 @@ mod tests {
                 "{sql}"
             );
         }
-
-        let test_enum = EnumType::from_proto("pkg.TestEnum", vec![EnumValue::new("ZERO", 0)]);
-        let catalog = SimpleCatalog::new().with_type(["TestEnum"], Type::Enum(test_enum.into()));
-        assert_eq!(
-            answer(Mode::Type, "array<TestEnum>", &catalog),
-            "ARRAY<`pkg.TestEnum`>"
-        );
     }
 
     #[test]
@@ -506,6 +511,35 @@ mod tests {
     }
 
     #[test]
+    fn a_failing_case_with_a_proto_type_is_ignored() {
+        for (sql, recorded, reason) in [
+            (
+                "SELECT NEW googlesql_test.TestExtraPB {a: 1}",
+                "ERROR: Another [at 1:8]",
+                Some(Reason::ProtoType),
+            ),
+            (
+                "SELECT 1",
+                "| +-a#1 [PROTO<googlesql.AnonOutputWithReport>]",
+                Some(Reason::ProtoType),
+            ),
+            (
+                "SELECT NEW googlesql_test.TestExtraPB {a: 1}",
+                "ERROR: Braced constructors are not supported [at 1:8]",
+                None,
+            ),
+            (
+                "SELECT {a: 1}",
+                "ERROR: Another [at 1:8]",
+                Some(Reason::WrongErrorMessage),
+            ),
+        ] {
+            let evaluation = evaluate(&case(sql, recorded), &sample_catalog(), None);
+            assert_eq!(evaluation.reason, reason, "{sql}");
+        }
+    }
+
+    #[test]
     fn a_not_found_error_names_the_object_and_says_whether_the_fixture_lists_it() {
         let table = "
             property graph aml_dml | PropertyGraphGap listed | Not found: Property graph aml_dml
@@ -522,9 +556,8 @@ mod tests {
             function fn_array_filter | FunctionGap listed | Function not found: fn_array_filter [at 1:8]
             function nested_catalog.fn_for_argument_alias | CatalogObjectCapabilityBigQueryLacks listed | Function not found: nested_catalog.fn_for_argument_alias [at 1:8]
             function MAP_GET | FunctionGap | Function not found: MAP_GET [at 1:8]
-            type googlesql_test.TestEnum | CatalogObjectTypeBigQueryLacks listed | Type not found: googlesql_test.TestEnum [at 1:21]
-            type googlesql_test.TestEnum | CatalogObjectTypeBigQueryLacks listed | Type not found: `googlesql_test.TestEnum` [at 1:21]
-            type googlesql_test.TestApproxDistanceFunctionOptionsProto | CatalogObjectTypeBigQueryLacks listed | Type not found: googlesql_test.TestApproxDistanceFunctionOptionsProto [at 1:12]
+            type googlesql.functions.RoundingMode | CatalogObjectTypeBigQueryLacks listed | Type not found: googlesql.functions.RoundingMode [at 1:21]
+            type googlesql.functions.RoundingMode | CatalogObjectTypeBigQueryLacks listed | Type not found: `googlesql.functions.RoundingMode` [at 1:21]
             type DeclInt | TypeGap listed | Type not found: DeclInt [at 1:21]
             type int32 | TypeGap | Type not found: int32 [at 1:18]
             type VECTOR | TypeGap | Type not found: VECTOR [at 1:18]

@@ -1,0 +1,142 @@
+# BigQuery has no PROTO type, but parses most of GoogleSQL's syntax for it. Its answers are the dry
+# runs of 2026-12-22.
+
+# A NEW constructor is an error at its type, before its arguments resolve
+SELECT NEW INT64(nosuch AS key, 2 AS key, 3 AS (a.b))
+  NEW constructors are not allowed for type INT64 at [1:12]
+SELECT NEW STRING()
+  NEW constructors are not allowed for type STRING at [1:12]
+SELECT NEW DATE(2020 AS year)
+  NEW constructors are not allowed for type DATE at [1:12]
+SELECT NEW x(1)
+  Type not found: x at [1:12]
+SELECT NEW a.b(1 AS x)
+  Type not found: a.b at [1:12]
+SELECT NEW `a.b`(1 AS x)
+  Type not found: `a.b` at [1:12]
+SELECT NEW ROUNDING_MODE(1 AS a)
+  Type not found: ROUNDING_MODE at [1:12]
+SELECT NEW int32(1 AS a)
+  Type not found: int32 at [1:12]
+SELECT WITH(a AS 1, NEW x(a))
+  Type not found: x at [1:25]
+SELECT NEW STRUCT<a INT64>(1 AS a)
+  Syntax error: Unexpected keyword STRUCT at [1:12]
+SELECT NEW PROTO(1 AS a)
+  Syntax error: Unexpected keyword PROTO at [1:12]
+
+# A field access through a parenthesized path resolves its base first
+SELECT s.(a.b) FROM (SELECT STRUCT(1 AS a) AS s)
+  Generalized field access is not supported on expressions of type STRUCT<a INT64> at [1:11]
+SELECT s.(a).c FROM (SELECT 1 AS s)
+  Generalized field access is not supported on expressions of type INT64 at [1:11]
+SELECT s.(`a.b`) FROM (SELECT JSON '{}' AS s)
+  Generalized field access is not supported on expressions of type JSON at [1:11]
+SELECT s.(a.b) FROM (SELECT [1] AS s)
+  Generalized field access is not supported on expressions of type ARRAY<INT64> at [1:11]
+SELECT NULL.(a.b)
+  Generalized field access is not supported on expressions of type INT64 at [1:14]
+SELECT nosuch.(a.b)
+  Unrecognized name: nosuch at [1:8]
+
+# KEY and SAFE_KEY read a map, after their argument resolves
+SELECT [1][KEY(1)]
+  Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on ARRAY<INT64> at [1:12]
+SELECT [STRUCT(1 AS key, 2 AS value)][safe_key(1)]
+  Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on ARRAY<STRUCT<key INT64, value INT64>> at [1:39]
+SELECT [1][KEY(nosuch)]
+  Unrecognized name: nosuch at [1:16]
+SELECT [1][KEY()]
+  KEY is not a function. It can only be used for map element access using map[KEY(key)] at [1:12]
+SELECT [1][KEY('a', 'b')]
+  KEY is not a function. It can only be used for map element access using map[KEY(key)] at [1:12]
+SELECT STRUCT(1 AS a)[KEY(1)]
+  Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL. at [1:23]
+SELECT [1][SAFE_KEY(nosuch AS z)]
+  Unexpected function call argument alias found at SAFE_KEY at [1:28]
+SELECT JSON '{}'[safe_key('a' AS z)]
+  Unexpected function call argument alias found at safe_key at [1:31]
+SELECT 'abc'[KEY(1)]
+  Subscript access using [KEY()] is not supported on values of type STRING at [1:13]
+SELECT JSON '{}'[KEY('a')]
+  Subscript access using [KEY()] is not supported on values of type JSON at [1:17]
+
+# Braced constructors are not supported
+SELECT {a: 1}
+  Braced constructors are not supported at [1:8]
+SELECT NEW x {a: 1}
+  Braced constructors are not supported at [1:8]
+SELECT STRUCT {a: 1}
+  Braced constructors are not supported at [1:8]
+SELECT STRUCT<x INT64> {x: 1}
+  Braced constructors are not supported at [1:8]
+SELECT UPDATE(x) {a: 1}
+  Braced constructors are not supported at [1:8]
+SELECT NEW STRUCT<a INT64> {a: 1}
+  Syntax error: Unexpected keyword STRUCT at [1:12]
+SELECT (STRUCT(1 AS x)){x: 2}
+  InvalidClauseArgument: Syntax error: Unexpected braced constructor at [1:24]
+
+# REPLACE_FIELDS is not supported, before its arguments resolve
+SELECT REPLACE_FIELDS(nosuch, 1 AS a)
+  REPLACE_FIELDS() is not supported at [1:8]
+SELECT REPLACE_FIELDS(p, 1 AS a.b, 2 AS c.(d.e))
+  REPLACE_FIELDS() is not supported at [1:8]
+SELECT REPLACE_FIELDS(p, 1 AS (a.b).c)
+  REPLACE_FIELDS() is not supported at [1:8]
+SELECT REPLACE_FIELDS(p, 1 AS a[OFFSET(0)])
+  REPLACE_FIELDS() is not supported at [1:8]
+
+# EXTRACT parses the parts of a message
+SELECT EXTRACT(FIELD(a) FROM s) FROM (SELECT STRUCT(1 AS a) AS s)
+  EXTRACT does not support arguments of type: STRUCT<a INT64> at [1:30]
+SELECT EXTRACT(HAS(a) FROM s) FROM (SELECT STRUCT(1 AS a) AS s)
+  EXTRACT does not support arguments of type: STRUCT<a INT64> at [1:28]
+SELECT EXTRACT(ONEOF_CASE(a) FROM s) FROM (SELECT STRUCT(1 AS a) AS s)
+  EXTRACT does not support arguments of type: STRUCT<a INT64> at [1:35]
+
+# Its functions do not exist
+SELECT FILTER_FIELDS(STRUCT(1 AS a), +a)
+  Function not found: FILTER_FIELDS at [1:8]
+SELECT PROTO_DEFAULT_IF_NULL(1)
+  Function not found: PROTO_DEFAULT_IF_NULL at [1:8]
+SELECT PROTO_MAP_CONTAINS_KEY([1], 1)
+  Function not found: PROTO_MAP_CONTAINS_KEY at [1:8]
+SELECT PROTO_MODIFY_MAP([1], 1, 2)
+  Function not found: PROTO_MODIFY_MAP at [1:8]
+SELECT FROM_PROTO(1)
+  Function not found: FROM_PROTO at [1:8]
+SELECT TO_PROTO(1)
+  Function not found: TO_PROTO at [1:8]
+SELECT ENUM_VALUE_DESCRIPTOR_PROTO(1)
+  Function not found: ENUM_VALUE_DESCRIPTOR_PROTO at [1:8]
+
+# No name of a message or an enum is a type
+SELECT CAST(NULL AS `PROTO`)
+  Type not found: `PROTO` at [1:21]
+SELECT CAST(NULL AS `ENUM`)
+  Type not found: `ENUM` at [1:21]
+SELECT CAST(b'' AS google.protobuf.Timestamp)
+  Type not found: google.protobuf.Timestamp at [1:20]
+SELECT CAST(NULL AS `google.protobuf.Timestamp`)
+  Type not found: `google.protobuf.Timestamp` at [1:21]
+SELECT CAST(1 AS google.type.DayOfWeek)
+  Type not found: google.type.DayOfWeek at [1:18]
+SELECT AS google.type.Date 2020 AS year, 1 AS month, 2 AS day
+  Type not found: google.type.Date at [1:11]
+CREATE FUNCTION sq_scratch.f(x a.b) AS (x)
+  Type not found: a.b at [1:32]
+CREATE TABLE sq_scratch.zz_t (x a.b)
+  Type not found: a.b at [1:33]
+SELECT CAST(NULL AS PROTO<a.b>)
+  Syntax error: Unexpected keyword PROTO at [1:21]
+
+# Statements about a proto bundle do not parse
+CREATE PROTO BUNDLE (a.b)
+  Syntax error: Unexpected keyword PROTO at [1:8]
+CREATE OR REPLACE PROTO BUNDLE (a.b)
+  Syntax error: Unexpected keyword PROTO at [1:19]
+ALTER PROTO BUNDLE INSERT (a.b)
+  Syntax error: Unexpected keyword PROTO at [1:7]
+DROP PROTO BUNDLE
+  Syntax error: Unexpected keyword PROTO at [1:6]

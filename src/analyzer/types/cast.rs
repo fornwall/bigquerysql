@@ -33,9 +33,6 @@ pub(in crate::analyzer) fn cast_allowed(from: &Type, to: &Type) -> bool {
     if let (Range(from_element), Range(to_element)) = (from, to) {
         return from_element.equals(to_element);
     }
-    if matches!(to, Enum(_)) && matches!(from, String | Int32 | Int64 | Uint32 | Uint64) {
-        return true;
-    }
     matches!(
         (from, to),
         (Bool, Int32 | Int64 | Uint32 | Uint64)

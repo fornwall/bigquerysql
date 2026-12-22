@@ -41,7 +41,6 @@ pub(super) fn kind_cost(ty: &Type) -> i32 {
         Type::Float64 => 17,
         Type::Float32 => 18,
         Type::String => 19,
-        Type::Proto(_) => 21,
         Type::Struct(_) => 22,
         Type::Array(_) => 23,
         Type::Geography => 24,
@@ -232,16 +231,11 @@ pub(in crate::analyzer) fn coerces_by_value(operand: Operand<'_>, to: &Type) -> 
 }
 
 pub(super) fn is_literal_only_coercion(from: &Type, to: &Type) -> bool {
-    (*from == Type::String
+    *from == Type::String
         && matches!(
             to,
             Type::Date | Type::Timestamp | Type::Time | Type::Datetime | Type::Uuid | Type::Enum(_)
-        ))
-        || (matches!(from, Type::Int32 | Type::Int64) && is_open_enum(to))
-}
-
-fn is_open_enum(ty: &Type) -> bool {
-    matches!(ty, Type::Enum(enum_type) if !enum_type.is_opaque())
+        )
 }
 
 pub(super) fn is_float_literal_coercion(from: &Type, to: &Type) -> bool {
@@ -250,12 +244,11 @@ pub(super) fn is_float_literal_coercion(from: &Type, to: &Type) -> bool {
 
 fn is_narrowing_literal_coercion(from: &Type, to: &Type) -> bool {
     use Type::{Float32, Int32, Int64, Uint32, Uint64};
-    (matches!(from, Int32 | Int64 | Uint32 | Uint64) && is_open_enum(to))
-        || matches!(
-            (from, to),
-            (Int32, Uint32 | Uint64 | Float32)
-                | (Int64, Int32 | Uint32 | Uint64 | Float32)
-                | (Uint32, Int32 | Float32)
-                | (Uint64, Int32 | Int64 | Uint32 | Float32)
-        )
+    matches!(
+        (from, to),
+        (Int32, Uint32 | Uint64 | Float32)
+            | (Int64, Int32 | Uint32 | Uint64 | Float32)
+            | (Uint32, Int32 | Float32)
+            | (Uint64, Int32 | Int64 | Uint32 | Float32)
+    )
 }

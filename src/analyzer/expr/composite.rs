@@ -4,6 +4,7 @@ use crate::analyzer::types::{
     resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
 };
 use crate::analyzer::{Analyzer, Scope, functions};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
@@ -279,7 +280,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         if let ast::Expr::FunctionCall { name, .. } = position
             && let Some((element, args @ [_])) = subscript_call(position)
-            && element_function(element).is_some()
+            && is_accessor(element)
         {
             super::CallArguments::new(None, args).reject_alias(name)?;
         }
@@ -290,17 +291,10 @@ impl Analyzer<'_> {
         let Type::Array(element_ty) = base.ty().clone() else {
             return self.resolve_non_array_subscript(base, position, bracket_loc, span, scope);
         };
-        let named_position = subscript_call(position).and_then(|(name, args)| match args {
-            [arg] => Some((element_function(name)?, arg)),
-            _ => None,
-        });
-        let (function, arg) =
-            named_position.unwrap_or((BuiltinFunction::InternalArrayAtOffset, position));
-        let pos = self.resolve_expr(arg, scope)?;
-        if matches!(
-            function,
-            BuiltinFunction::InternalProtoMapAtKey | BuiltinFunction::InternalSafeProtoMapAtKey
-        ) {
+        if let Some((name, [key])) = subscript_call(position)
+            && is_map_accessor(name)
+        {
+            self.resolve_expr(key, scope)?;
             return Err(Error::type_mismatch(
                 Some(position.span()),
                 format!(
@@ -309,6 +303,13 @@ impl Analyzer<'_> {
                 ),
             ));
         }
+        let named_position = subscript_call(position).and_then(|(name, args)| match args {
+            [arg] => Some((element_function(name)?, arg)),
+            _ => None,
+        });
+        let (function, arg) =
+            named_position.unwrap_or((BuiltinFunction::InternalArrayAtOffset, position));
+        let pos = self.resolve_expr(arg, scope)?;
         let pos = self.coerce_expr_to_type(
             pos,
             &Type::Int64,
@@ -413,7 +414,7 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let call = subscript_call(position).filter(|(name, _)| element_function(name).is_some());
+        let call = subscript_call(position).filter(|(name, _)| is_accessor(name));
         let arg = match call {
             Some((name, args)) => {
                 let [arg] = args else {
@@ -496,10 +497,18 @@ fn element_function(name: &str) -> Option<BuiltinFunction> {
         "ordinal" => BuiltinFunction::InternalArrayAtOrdinal,
         "safe_offset" => BuiltinFunction::InternalSafeArrayAtOffset,
         "safe_ordinal" => BuiltinFunction::InternalSafeArrayAtOrdinal,
-        "key" => BuiltinFunction::InternalProtoMapAtKey,
-        "safe_key" => BuiltinFunction::InternalSafeProtoMapAtKey,
         _ => return None,
     })
+}
+
+/// Whether `name` says in `base[name(position)]` how to read the position.
+fn is_accessor(name: &str) -> bool {
+    element_function(name).is_some() || is_map_accessor(name)
+}
+
+/// GoogleSQL reads an entry of a map with these.
+fn is_map_accessor(name: &str) -> bool {
+    name.eq_ignore_case("key") || name.eq_ignore_case("safe_key")
 }
 
 fn subscript_call(position: &ast::Expr) -> Option<(&str, &[ast::Expr])> {

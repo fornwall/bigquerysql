@@ -726,20 +726,9 @@ missing function (to do): builtin_rewrites_to_lateral_join builtin_rewrites_to_l
     fn_repeated_with_required_named fn_req_any_array_optional_any_arg_returns_any_arg
     fn_req_any_array_returns_any_arg fn_req_opt_unnamed_named fn_result_type_from_arg
 
-# Messages and enums of googlesql/testdata/*.proto. `alt_descriptor_pool` has other types with the
-# same names. `googlesql.functions.RoundingMode` is the name of ROUNDING_MODE in a descriptor pool;
-# the short name is a builtin. BigQuery answers "Type not found" for the distance options message
-# (dry run 2026-11-04).
-missing type (BigQuery lacks the type): alt_descriptor_pool.googlesql_test.TestEnum
-    alt_descriptor_pool.googlesql_test.TestExtraPB googlesql.functions.RoundingMode
-    googlesql_test.AnotherTestEnum googlesql_test.EmptyMessage googlesql_test.KeyValueStruct
-    googlesql_test.KitchenSinkPB googlesql_test.KitchenSinkPB.Nested googlesql_test.NullableInt
-    googlesql_test.Proto3KitchenSink googlesql_test.Proto3KitchenSink.TestMapEntry
-    googlesql_test.RecursivePB googlesql_test.SimpleProto3Message
-    googlesql_test.TestApproxDistanceFunctionOptionsProto googlesql_test.TestBcPB
-    googlesql_test.TestEnum googlesql_test.TestExtraPB googlesql_test.TestInvalidTypeAnnotations
-    googlesql_test.TestOptionalFields.Nested nested_catalog.googlesql_test.KitchenSinkPB
-    nested_catalog.googlesql_test.TestEnum
+# The name of ROUNDING_MODE in a descriptor pool; the short name is a builtin. A test that names a
+# message or enum of googlesql/testdata/*.proto is recognised by the package `googlesql_test`.
+missing type (BigQuery lacks the type): googlesql.functions.RoundingMode
 
 # Mock types (`MakeDeclarativeType`), which have no counterpart in `Type`.
 missing type (to do): DeclArray DeclDelegatedButUnsupportedEquality DeclExplicitCoercion DeclInt

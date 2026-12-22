@@ -36,7 +36,6 @@ pub(super) fn resolve(list: &ast::TypeParameterList, ty: &Type) -> Result<TypePa
              on its struct fields"
         ),
         Type::Enum(_)
-        | Type::Proto(_)
         | Type::Range(_)
         | Type::GraphElement(_)
         | Type::GraphPath(_)

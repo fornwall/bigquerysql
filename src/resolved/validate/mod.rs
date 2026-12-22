@@ -362,9 +362,8 @@ impl<'stmt> Validator<'stmt> {
 
 /// The column a chain of field accesses starts from.
 fn field_path_root(mut expr: &Expr) -> Option<&ResolvedColumn> {
-    while let Expr::GetStructField { expr: input, .. }
-    | Expr::GetProtoField { expr: input, .. }
-    | Expr::GetJsonField { expr: input, .. } = expr
+    while let Expr::GetStructField { expr: input, .. } | Expr::GetJsonField { expr: input, .. } =
+        expr
     {
         expr = input;
     }

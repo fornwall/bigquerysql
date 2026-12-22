@@ -37,12 +37,9 @@ fn comparison(ty: &Type) -> Comparison {
         | Type::Uuid => Comparison::Ordering,
         Type::GraphElement(_) => Comparison::Grouping,
         Type::GraphPath(_) => Comparison::Equality,
-        Type::Array(_)
-        | Type::Struct(_)
-        | Type::Json
-        | Type::Geography
-        | Type::Proto(_)
-        | Type::Measure(_) => Comparison::Unsupported,
+        Type::Array(_) | Type::Struct(_) | Type::Json | Type::Geography | Type::Measure(_) => {
+            Comparison::Unsupported
+        }
     }
 }
 

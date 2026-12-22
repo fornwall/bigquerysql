@@ -6,25 +6,17 @@ use crate::catalog::{
     TableValuedFunctionSignature,
 };
 use crate::resolved as r;
-use crate::types::{EnumType, EnumValue, Type};
-use std::sync::LazyLock;
+use crate::types::{EnumType, Type};
 
 pub(super) fn signature() -> TableValuedFunctionSignature {
-    static MODE: LazyLock<Type> = LazyLock::new(|| {
-        Type::Enum(
-            EnumType::opaque(
-                "RANGE_SESSIONIZE_MODE",
-                vec![EnumValue::new("OVERLAPS", 1), EnumValue::new("MEETS", 2)],
-            )
-            .into(),
-        )
-    });
+    static MODE: EnumType =
+        EnumType::new("RANGE_SESSIONIZE_MODE", &[("OVERLAPS", 1), ("MEETS", 2)]);
     TableValuedFunctionSignature {
         arguments: vec![
             Argument::any_relation(),
             Argument::positional(Type::String),
             Argument::positional(Type::Array(Type::String.into())),
-            Argument::positional(MODE.clone()).optional(Some(r::Value::Enum(2))),
+            Argument::positional(Type::Enum(&MODE)).optional(Some(r::Value::Enum(2))),
         ],
         result: TableValuedFunctionResult::AnyRelation,
     }

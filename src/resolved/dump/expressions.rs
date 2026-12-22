@@ -136,14 +136,6 @@ impl Expr {
                 d.comma_separated(fields);
                 write!(d, ") [{ty}]");
             }
-            Expr::MakeProto { fields, ty } => {
-                write!(d, "MakeProto(");
-                d.separated(fields, ", ", |d, field| {
-                    write!(d, "{} := ", field.field.name());
-                    field.expr.dump(d);
-                });
-                write!(d, ") [{ty}]");
-            }
             Expr::GetStructField {
                 expr,
                 field_idx,
@@ -154,17 +146,6 @@ impl Expr {
                 write!(d, "GetStructField(");
                 expr.dump(d);
                 write!(d, ", {field_idx}{positional}) [{ty}]");
-            }
-            Expr::GetProtoField {
-                expr,
-                field,
-                get_has_bit,
-                ty,
-            } => {
-                let has_bit = text_if(*get_has_bit, ", has_bit");
-                write!(d, "GetProtoField(");
-                expr.dump(d);
-                write!(d, ", {}{has_bit}) [{ty}]", field.name());
             }
             Expr::GetJsonField {
                 expr,
