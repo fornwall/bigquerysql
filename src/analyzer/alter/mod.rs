@@ -9,7 +9,7 @@ use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::field_name::renamed_column_error;
 use crate::bigquery::option_setting::option_of_unpartitioned_table;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -49,9 +49,9 @@ fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
         }
         _ => None,
     })?;
-    Some(Error::invalid_clause(
-        Some(stmt.span),
-        format!("ALTER TABLE with {changes} does not support IF EXISTS clause"),
+    Some(invalid!(
+        stmt.span,
+        "ALTER TABLE with {changes} does not support IF EXISTS clause"
     ))
 }
 
@@ -64,9 +64,10 @@ fn unsupported_action(object: r::AlterObject, action: &ast::AlterAction) -> Opti
     };
     let is_supported = match action {
         ast::AlterAction::SetAs { .. } | ast::AlterAction::AlterConstraint { .. } => {
-            return Some(Error::feature_not_enabled(
-                Some(action.span()),
-                format!("ALTER {} {name} is not supported", object.sql()),
+            return Some(invalid!(
+                action.span(),
+                "ALTER {} {name} is not supported",
+                object.sql()
             ));
         }
         ast::AlterAction::Rebuild { .. } => false,
@@ -84,9 +85,10 @@ fn unsupported_action(object: r::AlterObject, action: &ast::AlterAction) -> Opti
         _ => true,
     };
     (!is_supported).then(|| {
-        Error::feature_not_enabled(
-            Some(action.span()),
-            format!("{name} not supported in ALTER {}", object.sql()),
+        invalid!(
+            action.span(),
+            "{name} not supported in ALTER {}",
+            object.sql()
         )
     })
 }
@@ -131,10 +133,7 @@ impl Analyzer<'_> {
             && let [r::AlterAction::SetOptions { option_list }] = alter_action_list.as_mut_slice()
         {
             if alter.table.as_ref().is_ok_and(|table| table.is_temporary) {
-                return Err(Error::bigquery_restriction(
-                    None,
-                    "ALTER TABLE on temporary tables is not supported",
-                ));
+                reject!("ALTER TABLE on temporary tables is not supported");
             }
             if let Ok(table) = &alter.table
                 && !table.is_partitioned
@@ -176,9 +175,10 @@ impl Analyzer<'_> {
             | ast::AlterAction::DropSubEntity { .. }
                 if alter.object == r::AlterObject::Model =>
             {
-                Err(Error::invalid_clause(
-                    Some(action.span()),
-                    format!("ALTER MODEL does not support {}", action_name(action)),
+                Err(invalid!(
+                    action.span(),
+                    "ALTER MODEL does not support {}",
+                    action_name(action)
                 ))
             }
 
@@ -214,10 +214,10 @@ impl Analyzer<'_> {
                             if is_primary_key(constraint))
                     })
                 {
-                    return Err(Error::invalid_clause(
-                        Some(*span),
-                        "ALTER TABLE only supports one ADD PRIMARY KEY action",
-                    ));
+                    reject!(
+                        *span,
+                        "ALTER TABLE only supports one ADD PRIMARY KEY action"
+                    );
                 }
                 let table = alter.constraint_table()?.cloned();
                 if alter.object != r::AlterObject::Table
@@ -255,10 +255,7 @@ impl Analyzer<'_> {
                     .iter()
                     .any(|earlier| matches!(earlier, ast::AlterAction::RenameTo { .. }))
                 {
-                    return Err(Error::invalid_clause(
-                        Some(*span),
-                        "Multiple RENAME TO actions are not supported",
-                    ));
+                    reject!(*span, "Multiple RENAME TO actions are not supported");
                 }
                 Ok(r::AlterAction::RenameTo {
                     new_path: identifier_vector(name),
@@ -300,13 +297,12 @@ impl Analyzer<'_> {
         span: Span,
     ) -> Result<r::Constraint> {
         match (constraint, table.map(ColumnIndex::of_table)) {
-            (ast::TableConstraint::Check(_), _) => Err(Error::feature_not_enabled(
-                Some(span),
-                "CHECK CONSTRAINT is not supported",
-            )),
-            (ast::TableConstraint::PrimaryKey(_), None) => Err(Error::invalid_clause(
-                Some(span),
-                "A path_expression is required for ADD PRIMARY KEY actions",
+            (ast::TableConstraint::Check(_), _) => {
+                Err(invalid!(span, "CHECK CONSTRAINT is not supported"))
+            }
+            (ast::TableConstraint::PrimaryKey(_), None) => Err(invalid!(
+                span,
+                "A path_expression is required for ADD PRIMARY KEY actions"
             )),
             (ast::TableConstraint::PrimaryKey(key), Some(columns)) => self
                 .resolve_primary_key_spec(key, &columns)
@@ -385,8 +381,8 @@ impl Alter<'_> {
             && self.hides_table_from_constraints()
         {
             return Err(Error::unsupported(format!(
-                "a constraint dropped by ALTER {} IF EXISTS beside no ALTER COLUMN or SET \
-                 OPTIONS action (real BigQuery answers internal error 80038528)",
+                "a constraint dropped by ALTER {} IF EXISTS beside no ALTER COLUMN or SET OPTIONS \
+                 action (real BigQuery answers internal error 80038528)",
                 self.object.sql()
             )));
         }
@@ -406,12 +402,10 @@ impl Alter<'_> {
         } else {
             "RENAME COLUMN"
         };
-        Err(Error::invalid_clause(
-            Some(action.span()),
-            format!(
-                "ALTER TABLE does not support combining {} with {other}",
-                action_name(action)
-            ),
+        Err(invalid!(
+            action.span(),
+            "ALTER TABLE does not support combining {} with {other}",
+            action_name(action)
         ))
     }
 }
@@ -421,8 +415,9 @@ fn is_primary_key(constraint: &ast::TableConstraint) -> bool {
 }
 
 fn constraint_table_not_found(name: &ast::PathExpression) -> Error {
-    Error::constraint_table_not_found(
-        Some(name.span),
+    Error::analysis_of(
+        AnalysisKind::ConstraintTableNotFound,
+        name.span,
         format!("Table not found: {}", name.to_sql()),
     )
     .with_object_path(name.name_strs())

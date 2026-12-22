@@ -69,7 +69,7 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
         assert_eq!(error.span(), Some(Span::new(0, sql.len())), "for `{sql}`");
         assert_eq!(
             error.kind(),
-            ErrorKind::Analysis(AnalysisKind::InvalidClause),
+            ErrorKind::Analysis(AnalysisKind::Invalid),
             "for `{sql}`"
         );
     }

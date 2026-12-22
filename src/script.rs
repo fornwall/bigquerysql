@@ -2,7 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast::visit::{Node, Visitable};
 use crate::ast::{self, StatementKind as S};
 use crate::bigquery::statement_type::StatementType;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 
 /// Checks the rules BigQuery applies to a script as a whole before running any of it:
 /// block nesting depth, `DECLARE` only at the start of a block and without
@@ -98,10 +98,10 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
             _ => continue,
         }
         if named && positional {
-            return Err(Error::parameter_not_allowed(
-                Some(Span::new(0, 0)),
-                "Cannot mix named and positional parameters in scripts",
-            ));
+            reject!(
+                Span::new(0, 0),
+                "Cannot mix named and positional parameters in scripts"
+            );
         }
     }
     Ok(())
@@ -145,13 +145,11 @@ pub(crate) fn validate_procedure_body<'a>(
     };
     check_declarations(&body.statements, false, &mut declared)?;
     if let Some(shadowed) = declared.first_shadowed_argument {
-        return Err(Error::duplicate_name(
-            Some(shadowed.span),
-            format!(
-                "Variable '{}' previously declared as an argument",
-                shadowed.name
-            ),
-        ));
+        reject!(
+            shadowed.span,
+            "Variable '{}' previously declared as an argument",
+            shadowed.name
+        );
     }
     check_re_raises(&body.statements, false)?;
     check_labels(&body.statements, &mut Labels::default())
@@ -173,10 +171,7 @@ impl<'a> DeclaredVariables<'a> {
             self.first_shadowed_argument = Some(name);
         }
         if is_among(&self.variables) {
-            return Err(Error::duplicate_name(
-                Some(name.span),
-                format!("Variable '{}' redeclaration", name.name),
-            ));
+            reject!(name.span, "Variable '{}' redeclaration", name.name);
         }
         self.variables.push(&name.name);
         Ok(())
@@ -196,10 +191,10 @@ fn check_declarations<'a>(
             continue;
         };
         if !allowed {
-            return Err(Error::invalid_clause(
-                Some(statement.span),
-                "Variable declarations are allowed only at the start of a block or script",
-            ));
+            reject!(
+                statement.span,
+                "Variable declarations are allowed only at the start of a block or script"
+            );
         }
         for name in &declaration.names {
             declared.declare(name)?;
@@ -291,10 +286,10 @@ fn check_re_raises(list: &ast::StatementList, in_handler: bool) -> Result<()> {
     for statement in list {
         match &statement.kind {
             S::Raise(raise) if raise.message.is_none() && !in_handler => {
-                return Err(Error::invalid_clause(
-                    Some(statement.span),
-                    "Cannot re-raise an existing exception outside of an exception handler",
-                ));
+                reject!(
+                    statement.span,
+                    "Cannot re-raise an existing exception outside of an exception handler"
+                );
             }
             S::BeginEndBlock(block) => {
                 check_re_raises(&block.statements, in_handler)?;
@@ -322,8 +317,9 @@ fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
             _ => unsupported_dynamic_statement(kind).is_some(),
         };
         if depth > MAX_NESTING && is_scripting_statement {
-            return Err(Error::resource_exhausted(
-                Some(statement.span),
+            return Err(Error::analysis_of(
+                AnalysisKind::ResourceExhausted,
+                statement.span,
                 format!(
                     "Script statement nesting level exceeds maximum supported limit of \
                      {MAX_NESTING}"
@@ -389,10 +385,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
         };
         if let Some(label) = label {
             if labels.is_loop_label(&label.name).is_some() {
-                return Err(Error::duplicate_name(
-                    Some(label.span),
-                    format!("Label {} already exists", label.name.name),
-                ));
+                reject!(label.span, "Label {} already exists", label.name.name);
             }
             labels.enclosing.push((&label.name, is_loop));
         }
@@ -418,23 +411,22 @@ fn check_jump(
             return Ok(());
         }
         let unlabelled = if is_continue { "" } else { " without label" };
-        return Err(Error::invalid_clause(
-            Some(span),
-            format!("{keyword}{unlabelled} is only allowed inside of a loop body"),
-        ));
+        reject!(
+            span,
+            "{keyword}{unlabelled} is only allowed inside of a loop body"
+        );
     };
     match labels.is_loop_label(&label.name) {
         None => Err(Error::name_not_found(
-            Some(span),
+            span,
             format!(
                 "Label {} does not exist or is out of scope",
                 label.name.name
             ),
         )),
-        Some(false) if is_continue => Err(Error::invalid_clause(
-            Some(span),
-            format!("{keyword} with label must refer to a loop"),
-        )),
+        Some(false) if is_continue => {
+            Err(invalid!(span, "{keyword} with label must refer to a loop"))
+        }
         Some(_) => Ok(()),
     }
 }

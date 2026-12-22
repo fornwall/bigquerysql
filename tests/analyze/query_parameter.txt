@@ -13,7 +13,7 @@
 default: SELECT x FROM t WHERE x = @cutoff
   ParameterNotFound: Query parameter 'cutoff' not found at [1:27]
 default: SELECT x FROM t WHERE x = ?
-  ParameterNotAllowed: Positional parameters are not supported at [1:27]
+  Positional parameters are not supported at [1:27]
 @p INT64: SELECT x FROM t WHERE label = ? AND x = @p
   Positional parameters are not supported at [1:31]
 ?STRING, BOOL: SELECT ?, ?, ? FROM t
@@ -21,7 +21,7 @@ default: SELECT x FROM t WHERE x = ?
 ?STRING, BOOL: SELECT x FROM t WHERE x = @p
   Named parameters are not supported at [1:27]
 none: SELECT x FROM t WHERE x = @p
-  ParameterNotAllowed: Parameters are not supported at [1:27]
+  Parameters are not supported at [1:27]
 none: SELECT x FROM t WHERE x = ?
   Parameters are not supported at [1:27]
 @…: SELECT ?

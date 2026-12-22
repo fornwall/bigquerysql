@@ -2,7 +2,7 @@ use super::{ResolvedTvfCall, TvfArgumentResolution};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::catalog::{Column, TableValuedFunctionSignature};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
 
@@ -91,7 +91,7 @@ impl Analyzer<'_> {
         }
         .map_err(|reason| {
             let message = super::invalid_tvf_message_because(builtin.name(), &reason);
-            Error::invalid_clause_argument(Some(tvf.span), message)
+            invalid!(tvf.span, "{message}")
         })?;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Builtin(builtin),
@@ -121,5 +121,5 @@ pub(crate) fn check_planned_builtin_tvf(
         B::ExternalObjectTransform => return external_object_transform::check(call),
         B::RangeSessionize | B::ExternalQuery => Ok(()),
     }
-    .map_err(|reason| Error::bigquery_restriction(None, reason))
+    .map_err(|reason| invalid!("{reason}"))
 }

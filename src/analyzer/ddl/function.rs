@@ -17,7 +17,7 @@ use crate::catalog::{
     Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -50,10 +50,10 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
         Some(ast::FunctionBody::Code(_)) | None => None,
     };
     if language.is_none() && sql_body.is_none() {
-        return Err(Error::invalid_clause(
-            Some(stmt.span),
-            "Function must specify LANGUAGE or have a SQL body in parentheses",
-        ));
+        reject!(
+            stmt.span,
+            "Function must specify LANGUAGE or have a SQL body in parentheses"
+        );
     }
     if language.is_some()
         && let Some(sql) = sql_body
@@ -62,31 +62,28 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
             sql.expression.unparenthesized(),
             ast::Expr::StringLiteral { .. }
         ) {
-            return Err(Error::invalid_clause(
-                Some(sql.span),
-                "Function body should not be enclosed in ( ) for non-SQL functions",
-            ));
+            reject!(
+                sql.span,
+                "Function body should not be enclosed in ( ) for non-SQL functions"
+            );
         }
-        return Err(Error::invalid_clause(
-            Some(stmt.span),
-            "Function cannot specify a LANGUAGE and include a SQL body",
-        ));
+        reject!(
+            stmt.span,
+            "Function cannot specify a LANGUAGE and include a SQL body"
+        );
     }
     let Some(language) = language else {
         return Ok("SQL".to_string());
     };
     if stmt.returns.is_none() {
-        return Err(Error::invalid_clause(
-            Some(stmt.span),
-            "Non-SQL functions must specify a return type",
-        ));
+        reject!(stmt.span, "Non-SQL functions must specify a return type");
     }
     if language.name.eq_ignore_case("SQL") {
-        return Err(Error::invalid_clause(
-            Some(language.span),
-            "To write SQL functions, omit the LANGUAGE clause and write the function body \
-             using 'AS (expression)'",
-        ));
+        reject!(
+            language.span,
+            "To write SQL functions, omit the LANGUAGE clause and write the function body using \
+             'AS (expression)'"
+        );
     }
     Ok(language.name.clone())
 }
@@ -99,35 +96,33 @@ fn table_function_language(
 ) -> Result<String> {
     let Some(language) = &stmt.language else {
         if matches!(stmt.body, Some(ast::FunctionBody::Code(_))) {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "Function cannot specify a literal string body without a LANGUAGE",
-            ));
+            reject!(
+                stmt.span,
+                "Function cannot specify a literal string body without a LANGUAGE"
+            );
         }
         return Ok(if has_query_body { SQL } else { UNDECLARED }.to_string());
     };
     if language.name.eq_ignore_case("SQL") {
-        return Err(Error::invalid_clause(
-            Some(language.span),
-            "To write SQL table-valued functions, omit the LANGUAGE clause and write the \
-             function body using 'AS SELECT ...'",
-        ));
+        reject!(
+            language.span,
+            "To write SQL table-valued functions, omit the LANGUAGE clause and write the function \
+             body using 'AS SELECT ...'"
+        );
     }
     if has_query_body {
-        return Err(Error::invalid_clause(
-            Some(stmt.span),
-            "Function cannot specify a LANGUAGE and include a SQL body",
-        ));
+        reject!(
+            stmt.span,
+            "Function cannot specify a LANGUAGE and include a SQL body"
+        );
     }
     if !language.name.eq_ignore_case("REMOTE") && stmt.returns.is_none() {
-        return Err(Error::invalid_clause(
-            Some(stmt.span),
-            format!(
-                "TVF whose language is {} must specify a return type; only REMOTE TVF and SQL \
-                 TVF can omit return type",
-                language.name
-            ),
-        ));
+        reject!(
+            stmt.span,
+            "TVF whose language is {} must specify a return type; only REMOTE TVF and SQL TVF can \
+             omit return type",
+            language.name
+        );
     }
     Ok(language.name.clone())
 }
@@ -150,18 +145,12 @@ impl Analyzer<'_> {
         declared: &Type,
         at: Option<Span>,
     ) -> Result<r::Expr> {
-        self.coerce_expr_to_type(
-            body,
-            declared,
-            at,
-            AnalysisKind::TypeMismatch,
-            &|target, actual| {
-                format!(
-                    "Function declared to return {target} but the function body produces \
-                     incompatible type {actual}"
-                )
-            },
-        )
+        self.coerce_expr_to_type(body, declared, at, &|target, actual| {
+            format!(
+                "Function declared to return {target} but the function body produces incompatible \
+                 type {actual}"
+            )
+        })
     }
 
     pub(in crate::analyzer) fn resolve_create_function(
@@ -172,10 +161,10 @@ impl Analyzer<'_> {
         if stmt.scope == ast::CreateScope::Temporary
             && (name.names.len() > 1 || name.names.iter().any(|id| id.name.contains('.')))
         {
-            return Err(Error::bigquery_restriction(
-                Some(name.span),
-                "Temporary function name contains a period, which is not allowed",
-            ));
+            reject!(
+                name.span,
+                "Temporary function name contains a period, which is not allowed"
+            );
         }
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE FUNCTION")?;
@@ -241,13 +230,11 @@ impl Analyzer<'_> {
                 self.resolve_function_body_expression(&arguments, &sql.expression)?
             };
             if resolved.value_collation().is_specified() {
-                return Err(Error::invalid_clause_argument(
-                    Some(sql.span),
-                    format!(
-                        "Collation {} in return type of user-defined function body is not allowed",
-                        functions::collation_debug(&resolved.value_collation()),
-                    ),
-                ));
+                reject!(
+                    sql.span,
+                    "Collation {} in return type of user-defined function body is not allowed",
+                    functions::collation_debug(&resolved.value_collation())
+                );
             }
             function_expression = Some(match &declared_return_type {
                 None => {
@@ -274,10 +261,10 @@ impl Analyzer<'_> {
         // `is_temp` accepts no other scope.
         if stmt.scope != ast::CreateScope::Default && sql_security != ast::SqlSecurity::Unspecified
         {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "SQL SECURITY clause is not supported on statements with the TEMP modifier.",
-            ));
+            reject!(
+                stmt.span,
+                "SQL SECURITY clause is not supported on statements with the TEMP modifier."
+            );
         }
 
         if !stmt.is_aggregate && !is_temp && checks_library_while_resolving(&language_string) {
@@ -323,20 +310,17 @@ impl Analyzer<'_> {
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
         if is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")? {
-            return Err(Error::bigquery_restriction(
-                None,
-                "CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.",
-            ));
+            reject!("CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.");
         }
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection
             && stmt.language.is_none()
         {
-            return Err(Error::invalid_clause(
-                Some(connection.span),
-                "WITH CONNECTION clause must be used with LANGUAGE clause",
-            ));
+            reject!(
+                connection.span,
+                "WITH CONNECTION clause must be used with LANGUAGE clause"
+            );
         }
         if stmt.with_connection.is_some() {
             return Err(Error::unsupported(
@@ -478,11 +462,11 @@ impl Analyzer<'_> {
         } else {
             for output in &output_column_list {
                 if is_internal_alias(&output.name) {
-                    return Err(Error::invalid_clause(
-                        Some(query.span),
-                        "Table-valued function SQL body without a RETURNS TABLE clause is \
-                         missing one or more explicit output column names",
-                    ));
+                    reject!(
+                        query.span,
+                        "Table-valued function SQL body without a RETURNS TABLE clause is missing \
+                         one or more explicit output column names"
+                    );
                 }
                 schema.push(Column::new(output.name.clone(), output.column.ty.clone()));
             }
@@ -496,10 +480,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let create_mode = create_mode_of!(stmt, "CREATE PROCEDURE")?;
         if is_temp(stmt.span, stmt.scope, "CREATE PROCEDURE")? {
-            return Err(Error::bigquery_restriction(
-                Some(stmt.span),
-                "CREATE TEMP PROCEDURE is not supported",
-            ));
+            reject!(stmt.span, "CREATE TEMP PROCEDURE is not supported");
         }
 
         let arguments =
@@ -507,10 +488,10 @@ impl Analyzer<'_> {
 
         let external_security = stmt.external_security;
         if external_security != ast::SqlSecurity::Unspecified && stmt.body.is_some() {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "EXTERNAL SECURITY clause cannot be used with BEGIN END statement",
-            ));
+            reject!(
+                stmt.span,
+                "EXTERNAL SECURITY clause cannot be used with BEGIN END statement"
+            );
         }
         if stmt.connection.is_some() {
             return Err(Error::unsupported(
@@ -530,16 +511,17 @@ impl Analyzer<'_> {
         let mut language_string = String::new();
         if let Some(language) = &stmt.language {
             if language.name.eq_ignore_case("SQL") {
-                return Err(Error::invalid_clause(
-                    Some(language.span),
-                    "To write SQL procedure, write the function body using 'BEGIN ... END'",
-                ));
+                reject!(
+                    language.span,
+                    "To write SQL procedure, write the function body using 'BEGIN ... END'"
+                );
             }
             if !is_spark_language(&language.name) {
-                return Err(Error::bigquery_restriction(
-                    Some(language.span),
-                    format!("CREATE PROCEDURE does not support {}", language.name),
-                ));
+                reject!(
+                    language.span,
+                    "CREATE PROCEDURE does not support {}",
+                    language.name
+                );
             }
             language_string.clone_from(&language.name);
         }
@@ -559,14 +541,12 @@ impl Analyzer<'_> {
                     .name
                     .as_ref()
                     .expect("`resolve_function_parameters` requires every parameter's name");
-                return Err(Error::bigquery_restriction(
-                    Some(parameter.span),
-                    format!(
-                        "ANY TYPE parameter can only be used with procedure having \
-                         OPTIONS(strict_mode=false): {}",
-                        name.name
-                    ),
-                ));
+                reject!(
+                    parameter.span,
+                    "ANY TYPE parameter can only be used with procedure having \
+                     OPTIONS(strict_mode=false): {}",
+                    name.name
+                );
             }
         }
         // BigQuery checks the body only of a procedure without a table parameter, so no error of
@@ -625,17 +605,17 @@ impl Analyzer<'_> {
         let mut arguments = Vec::with_capacity(parameters.parameters.len());
         for parameter in &parameters.parameters {
             let Some(name) = &parameter.name else {
-                return Err(Error::invalid_clause(
-                    Some(parameter.span),
-                    "Parameters in function declarations must include both name and type",
-                ));
+                reject!(
+                    parameter.span,
+                    "Parameters in function declarations must include both name and type"
+                );
             };
             if let ast::FunctionParameterType::Templated(templated) = &parameter.ty {
                 if let Some(alias) = &parameter.alias {
-                    return Err(Error::invalid_clause(
-                        Some(alias.span),
-                        "Templated arguments with type aliases are not supported yet",
-                    ));
+                    reject!(
+                        alias.span,
+                        "Templated arguments with type aliases are not supported yet"
+                    );
                 }
                 if !matches!(
                     templated.kind,
@@ -643,18 +623,18 @@ impl Analyzer<'_> {
                         | ast::TemplatedTypeKind::AnyTable
                         | ast::TemplatedTypeKind::AnyString
                 ) {
-                    return Err(Error::feature_not_enabled(
-                        Some(templated.span),
+                    reject!(
+                        templated.span,
                         "Templated arguments other than ANY TYPE or ANY TABLE in function \
-                         declarations are not supported yet",
-                    ));
+                         declarations are not supported yet"
+                    );
                 }
             }
             if let Some(alias) = &parameter.alias {
-                return Err(Error::invalid_clause(
-                    Some(alias.span),
-                    "Non-templated arguments in function declarations do not support type aliases",
-                ));
+                reject!(
+                    alias.span,
+                    "Non-templated arguments in function declarations do not support type aliases"
+                );
             }
             if kind == DeclarationKind::Procedure
                 && parameter.is_table()
@@ -663,49 +643,46 @@ impl Analyzer<'_> {
                     ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
                 )
             {
-                return Err(Error::invalid_clause(
-                    Some(parameter.span),
-                    "Table parameters cannot have OUT or INOUT mode",
-                ));
+                reject!(
+                    parameter.span,
+                    "Table parameters cannot have OUT or INOUT mode"
+                );
             }
             if parameter.is_not_aggregate && !is_aggregate {
-                return Err(Error::invalid_clause(
-                    Some(parameter.span),
-                    "Parameters can only be marked NOT AGGREGATE in functions created with \
-                     CREATE AGGREGATE FUNCTION",
-                ));
+                reject!(
+                    parameter.span,
+                    "Parameters can only be marked NOT AGGREGATE in functions created with CREATE \
+                     AGGREGATE FUNCTION"
+                );
             }
             if !seen.insert(&name.name) {
-                return Err(Error::duplicate_name(
-                    Some(name.span),
-                    format!("Duplicate argument name {}", name.name),
-                ));
+                reject!(name.span, "Duplicate argument name {}", name.name);
             }
             if parameter.is_table() {
                 if kind == DeclarationKind::ScalarFunction {
-                    return Err(Error::invalid_clause(
-                        Some(parameter.span),
-                        "TABLE parameters are not allowed in CREATE FUNCTION statement",
-                    ));
+                    reject!(
+                        parameter.span,
+                        "TABLE parameters are not allowed in CREATE FUNCTION statement"
+                    );
                 }
                 if parameter.default_value.is_some() {
-                    return Err(Error::invalid_clause(
-                        Some(parameter.span),
-                        "TABLE parameters are not allowed to have default values",
-                    ));
+                    reject!(
+                        parameter.span,
+                        "TABLE parameters are not allowed to have default values"
+                    );
                 }
             } else if let Some(default_value) = &parameter.default_value {
-                return Err(Error::feature_not_enabled(
-                    Some(default_value.span()),
-                    "Function arguments with DEFAULT values are not supported",
-                ));
+                reject!(
+                    default_value.span(),
+                    "Function arguments with DEFAULT values are not supported"
+                );
             }
             let argument_kind = match &parameter.ty {
                 // Ahead of the types it names: `FUNCTION<MissingType -> INT64>` answers this.
                 ast::FunctionParameterType::Simple(ty)
                     if matches!(ty.kind, ast::TypeKind::Function { .. }) =>
                 {
-                    return Err(Error::feature_not_enabled(Some(ty.span), function_typed));
+                    reject!(ty.span, "{function_typed}");
                 }
                 ast::FunctionParameterType::Simple(ty) => TableValuedFunctionArgumentKind::Scalar(
                     self.resolve_signature_type(ty, type_context, type_names)?,
@@ -727,10 +704,7 @@ impl Analyzer<'_> {
                         TableValuedFunctionArgumentKind::AnyRelation
                     }
                     ast::TemplatedTypeKind::AnyString if kind != DeclarationKind::Procedure => {
-                        return Err(Error::feature_not_enabled(
-                            Some(templated.span),
-                            ANY_STRING_ARGUMENT,
-                        ));
+                        reject!(templated.span, "{ANY_STRING_ARGUMENT}");
                     }
                     _ => TableValuedFunctionArgumentKind::AnyScalar,
                 },
@@ -792,8 +766,9 @@ impl Analyzer<'_> {
 
     fn resolve_drop_function_parameter(&self, parameter: &ast::FunctionParameter) -> Result<Type> {
         if let Some(alias) = &parameter.alias {
-            return Err(Error::invalid_clause(
-                Some(alias.span),
+            reject!(
+                alias.span,
+                "{}",
                 match parameter.ty {
                     ast::FunctionParameterType::Templated(_) => {
                         "Templated arguments with type aliases are not supported yet"
@@ -802,8 +777,8 @@ impl Analyzer<'_> {
                     | ast::FunctionParameterType::Table(_) => {
                         "Non-templated arguments in DROP FUNCTION do not support type aliases"
                     }
-                },
-            ));
+                }
+            );
         }
         if parameter.is_table() {
             return Err(Error::unsupported(
@@ -815,18 +790,19 @@ impl Analyzer<'_> {
             ast::FunctionParameterType::Simple(ty) => {
                 self.resolve_signature_type(ty, "function arguments", TypeNames::WithInt64Aliases)
             }
-            ast::FunctionParameterType::Templated(templated) => Err(Error::feature_not_enabled(
-                Some(templated.span),
+            ast::FunctionParameterType::Templated(templated) => Err(invalid!(
+                templated.span,
+                "{}",
                 match templated.kind {
                     ast::TemplatedTypeKind::AnyString => ANY_STRING_ARGUMENT,
                     ast::TemplatedTypeKind::AnyType => {
                         "Templated arguments in DROP FUNCTION are not supported yet"
                     }
                     _ => {
-                        "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION \
-                         are not supported yet"
+                        "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
+                         not supported yet"
                     }
-                },
+                }
             )),
             ast::FunctionParameterType::Table(_) => {
                 unreachable!("a table parameter returned above")
@@ -856,10 +832,7 @@ impl Analyzer<'_> {
             columns.push(Column::new(name, ty));
         }
         if columns.len() != 1 && columns.iter().any(|column| column.name.is_empty()) {
-            return Err(Error::invalid_clause(
-                Some(schema.span),
-                unnamed_column_error,
-            ));
+            reject!(schema.span, "{unnamed_column_error}");
         }
         Ok(columns)
     }
@@ -899,26 +872,24 @@ impl Analyzer<'_> {
             analyzer.resolve_aggregate_function_body("SQL function body", expr)
         })?;
         if body.has_grouping_call {
-            return Err(Error::invalid_clause(
-                Some(statement),
-                "GROUPING function is not supported in SQL function body.",
-            ));
+            reject!(
+                statement,
+                "GROUPING function is not supported in SQL function body."
+            );
         }
         if body.has_a_pre_aggregate_column {
-            return Err(Error::feature_not_enabled(
-                Some(expr.span()),
-                "Function body with aggregate functions with ORDER BY not currently supported",
-            ));
+            reject!(
+                expr.span(),
+                "Function body with aggregate functions with ORDER BY not currently supported"
+            );
         }
         if let Some((name, at)) = aggregate_argument_outside_aggregate(&body.expr) {
-            return Err(Error::invalid_clause(
+            reject!(
                 at,
-                format!(
-                    "Function argument {} cannot be referenced outside aggregate function calls \
-                     unless marked as NOT AGGREGATE",
-                    crate::lexer::keyword::to_identifier_literal(name)
-                ),
-            ));
+                "Function argument {} cannot be referenced outside aggregate function calls \
+                 unless marked as NOT AGGREGATE",
+                crate::lexer::keyword::to_identifier_literal(name)
+            );
         }
         Ok(body)
     }
@@ -948,13 +919,11 @@ impl Analyzer<'_> {
                     (None, _) => Err("not returned"),
                 };
                 problem.map_err(|problem| {
-                    Error::invalid_clause(
-                        Some(at),
-                        format!(
-                            "Required column name {} {problem} from SQL body of CREATE TABLE \
-                             FUNCTION statement",
-                            column.name
-                        ),
+                    invalid!(
+                        at,
+                        "Required column name {} {problem} from SQL body of CREATE TABLE FUNCTION \
+                         statement",
+                        column.name
                     )
                 })?
             };
@@ -965,14 +934,12 @@ impl Analyzer<'_> {
                 } else {
                     format!("output column {}", column.name)
                 };
-                return Err(Error::invalid_clause_argument(
-                    Some(at),
-                    format!(
-                        "Collation {} on {column_name} is not allowed when an explicit result \
-                         schema is present",
-                        functions::collation_debug(&output.column.collation),
-                    ),
-                ));
+                reject!(
+                    at,
+                    "Collation {} on {column_name} is not allowed when an explicit result schema \
+                     is present",
+                    functions::collation_debug(&output.column.collation)
+                );
             }
             if !types::implicitly_coerces_to(
                 &r::Expr::local_column_ref(output.column.clone()),
@@ -984,7 +951,7 @@ impl Analyzer<'_> {
                     (format!("Column {}", column.name), "this column")
                 };
                 return Err(Error::type_mismatch(
-                    Some(at),
+                    at,
                     format!(
                         "{column_name} for the output table of a CREATE TABLE FUNCTION statement \
                          has type {}, but the SQL body provides incompatible type {} for {role}",
@@ -1093,11 +1060,9 @@ fn reject_query_parameter_in_body(
         _ => None,
     });
     match parameter {
-        Some((span, parameter)) => Err(Error::invalid_clause_argument(
-            Some(span),
-            format!(
-                "Query parameter is not allowed in the body of {routine} '{name}': {parameter}"
-            ),
+        Some((span, parameter)) => Err(invalid!(
+            span,
+            "Query parameter is not allowed in the body of {routine} '{name}': {parameter}"
         )),
         None => Ok(()),
     }

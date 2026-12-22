@@ -3,7 +3,7 @@ use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -39,7 +39,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
              my_dataset.my_object_table, [\"SIGNED_URL\"])."
         }
     };
-    Err(Error::bigquery_restriction(None, reason))
+    Err(invalid!("{reason}"))
 }
 
 fn check_transform_types(types: Option<&r::Value>) -> std::result::Result<(), String> {

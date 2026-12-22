@@ -1,5 +1,5 @@
 use crate::ast;
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -19,16 +19,10 @@ impl Analyzer<'_> {
         let scope = self.graph_pattern_filter_scope(std::slice::from_ref(element), working_names);
         let resolved = self.resolve_expr_in("COST expression", cost, &scope)?;
         if resolved.is_null_literal() {
-            return Err(Error::invalid_clause(
-                Some(cost.span()),
-                "COST expression cannot be NULL literal",
-            ));
+            reject!(cost.span(), "COST expression cannot be NULL literal");
         }
         if !resolved.ty().is_numeric() {
-            return Err(Error::invalid_clause(
-                Some(cost.span()),
-                "Cost expression must be a numerical type",
-            ));
+            reject!(cost.span(), "Cost expression must be a numerical type");
         }
         Ok(Some(resolved))
     }
@@ -47,13 +41,11 @@ impl Analyzer<'_> {
         };
         for ty in &cost_types[1..] {
             let Some(common) = types::common_supertype(&supertype, ty) else {
-                return Err(Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "Edge cost expressions have no valid supertype. Consider adding explicit \
-                         CASTs to the cost expressions. Found types: {supertype}, {ty}"
-                    ),
-                ));
+                reject!(
+                    span,
+                    "Edge cost expressions have no valid supertype. Consider adding explicit \
+                     CASTs to the cost expressions. Found types: {supertype}, {ty}"
+                );
             };
             supertype = common;
         }

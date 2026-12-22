@@ -11,7 +11,7 @@ pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
     loop {
         walk.collect(root);
         if let Some(message) = walk.error() {
-            return reject(message);
+            reject!("{message}");
         }
         let Some(next) = walk.queries.get(at) else {
             return Ok(());

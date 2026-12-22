@@ -25,10 +25,9 @@ pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
     match option.value.as_literal() {
         Some(r::Value::Null) => Ok(()),
         Some(r::Value::String(written)) if names_a_value(written) => Ok(()),
-        Some(r::Value::String(written)) => reject(invalid_option_value(
-            written,
-            &option.name,
-            OptionTarget::Schema.list_name(),
+        Some(r::Value::String(written)) => Err(invalid!(
+            "{}",
+            invalid_option_value(written, &option.name, OptionTarget::Schema.list_name(),)
         )),
         _ => Err(unevaluated(&option.name)),
     }
@@ -65,9 +64,7 @@ pub(super) fn expirations_are_positive(
             Some(r::Value::Null) => {}
             Some(r::Value::Float64(days)) if *days > 0.0 => {}
             Some(r::Value::Float64(_)) => {
-                return reject(
-                    "default_partition_expiration_days value in OPTIONS must be positive",
-                );
+                reject!("default_partition_expiration_days value in OPTIONS must be positive");
             }
             _ => unevaluated_option = unevaluated_option.or(Some(option.name.as_str())),
         }
@@ -108,7 +105,7 @@ pub(super) fn expiration_labels_then_time_travel(
         && let Some(r::Value::Float64(days)) = days.value.as_literal()
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
-        return reject("Table expiration is less than 3600000ms");
+        reject!("Table expiration is less than 3600000ms");
     }
     if creates {
         labels(values)?;
@@ -118,14 +115,14 @@ pub(super) fn expiration_labels_then_time_travel(
     };
     match hours.value.as_literal() {
         Some(r::Value::Null) => Ok(()),
-        Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => reject(format!(
-            "Invalid max_time_travel_hours: The provided value \"{hours}\" is outside the \
-             allowed range. Please use a value between \"{}\" and \"{}\", in multiples of \
+        Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => Err(invalid!(
+            "Invalid max_time_travel_hours: The provided value \"{hours}\" is outside the allowed \
+             range. Please use a value between \"{}\" and \"{}\", in multiples of \
              {TIME_TRAVEL_HOURS_STEP}.",
             TIME_TRAVEL_HOURS.start(),
-            TIME_TRAVEL_HOURS.end(),
+            TIME_TRAVEL_HOURS.end()
         )),
-        Some(r::Value::Int64(hours)) if hours % TIME_TRAVEL_HOURS_STEP != 0 => reject(format!(
+        Some(r::Value::Int64(hours)) if hours % TIME_TRAVEL_HOURS_STEP != 0 => Err(invalid!(
             "Invalid max_time_travel_hours: \"{hours}\" has to be multiple of \
              {TIME_TRAVEL_HOURS_STEP}."
         )),

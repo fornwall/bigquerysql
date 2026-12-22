@@ -209,7 +209,7 @@ fn check_present_type(value: &r::Expr, index: usize, expected: Expected, span: S
         return Ok(());
     };
     Err(Error::type_mismatch(
-        Some(span),
+        span,
         format!(
             "Invalid type for argument {} to FORMAT; Expected {}; Got {}",
             index + 2,
@@ -261,7 +261,7 @@ fn invalid_format(pattern: &str, span: Span) -> Result<()> {
 }
 
 fn invalid(span: Span, message: String) -> Result<()> {
-    Err(Error::invalid_clause_argument(Some(span), message))
+    Err(invalid!(span, "{message}"))
 }
 
 #[cfg(test)]

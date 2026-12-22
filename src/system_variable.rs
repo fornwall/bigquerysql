@@ -70,8 +70,8 @@ impl SystemVariable {
                 variable,
                 sql,
                 format!(
-                    "Invalid dataset ID '{text}'. Invalid dataset ID: {text}. Dataset IDs must \
-                     be alphanumeric (plus underscores) and must be at most 1024 characters long"
+                    "Invalid dataset ID '{text}'. Invalid dataset ID: {text}. Dataset IDs must be \
+                     alphanumeric (plus underscores) and must be at most 1024 characters long"
                 ),
             )),
             (["time_zone"], text) if !text.as_deref().is_some_and(is_time_zone) => {
@@ -162,7 +162,7 @@ pub(crate) fn resolve(path: &[&str], span: Span) -> Result<&'static SystemVariab
     lookup(path).ok_or_else(|| {
         let first = path.first().copied().unwrap_or_default();
         Error::name_not_found(
-            Some(span),
+            span,
             format!("Unrecognized name: @@{}", to_identifier_literal(first)),
         )
     })
@@ -183,7 +183,7 @@ pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static Sys
     match lookup(&names) {
         Some(found) if found.access != Access::ReadOnlyAndNotFound => Ok(found),
         _ => Err(Error::name_not_found(
-            Some(variable.span()),
+            variable.span(),
             format!("System variable not found: @@{}", names.join(".")),
         )
         .with_source(sql)),
@@ -196,8 +196,8 @@ fn is_dataset_id(text: &str) -> bool {
 }
 
 /// An error about an assignment, at its variable or its value.
-fn assignment_error(at: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
-    Error::invalid_clause(Some(at.span()), message).with_source(sql)
+fn assignment_error(at: &ast::Expr, sql: &str, message: impl std::fmt::Display) -> Error {
+    invalid!(at.span(), "{message}").with_source(sql)
 }
 
 const MULTI_REGION_LOCATIONS: &[&str] = &["EU", "US"];
@@ -259,16 +259,14 @@ pub fn canonical_location(text: &str) -> Option<&'static str> {
         .copied()
 }
 
-const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs \
-     and can be separated by a comma. Label keys must start with a letter";
+const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs and \
+     can be separated by a comma. Label keys must start with a letter";
 
 /// Normalizes a `@@query_label` value, a comma-separated list of `key:value` pairs, to
 /// the form BigQuery reports (`key: value` pairs joined by `, `), or returns the error
 /// BigQuery reports, without a position, for an invalid list.
 fn normalized_query_labels(text: &str) -> Result<String> {
-    query_label_pairs(text).map_err(|why| {
-        Error::invalid_clause(None, format!("Invalid query label list '{text}'. {why}"))
-    })
+    query_label_pairs(text).map_err(|why| invalid!("Invalid query label list '{text}'. {why}"))
 }
 
 fn query_label_pairs(text: &str) -> std::result::Result<String, String> {

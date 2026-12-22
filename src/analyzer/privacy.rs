@@ -2,7 +2,7 @@ use super::{Analyzer, PrivacyMode, Scope, types};
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::privacy_option;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -13,14 +13,12 @@ pub(super) fn reject_privacy_query_without_grouping(
     aggregates: bool,
 ) -> Result<()> {
     if !aggregates {
-        return Err(Error::invalid_clause(
+        reject!(
             select.select_list.first().map(ast::SelectColumn::span),
-            format!(
-                "You must use GROUP BY or aggregation function in a SELECT WITH {} query, \
-                 but it was absent",
-                privacy_mode.keyword(),
-            ),
-        ));
+            "You must use GROUP BY or aggregation function in a SELECT WITH {} query, but it was \
+             absent",
+            privacy_mode.keyword()
+        );
     }
     if privacy_mode == PrivacyMode::DifferentialPrivacy
         && let Some(ast::GroupBy {
@@ -33,10 +31,10 @@ pub(super) fn reject_privacy_query_without_grouping(
             ast::GroupingItemKind::Empty | ast::GroupingItemKind::Expr(_) => None,
         })
     {
-        return Err(Error::invalid_clause(
-            Some(span),
-            format!("GROUP BY {kind} is not supported in anonymization queries"),
-        ));
+        reject!(
+            span,
+            "GROUP BY {kind} is not supported in anonymization queries"
+        );
     }
     Ok(())
 }
@@ -62,29 +60,26 @@ impl Analyzer<'_> {
             return Ok(None);
         };
         let Some(mode) = PrivacyMode::of_keyword(&with.kind.name) else {
-            return Err(Error::invalid_clause(
-                Some(with.kind.span),
-                format!(
-                    "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
-                     AGGREGATION_THRESHOLD but got: {}",
-                    with.kind.name
-                ),
-            ));
+            reject!(
+                with.kind.span,
+                "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
+                 AGGREGATION_THRESHOLD but got: {}",
+                with.kind.name
+            );
         };
         if select.distinct {
-            return Err(Error::invalid_clause(
-                Some(select.span),
-                format!("SELECT WITH {} does not support DISTINCT", mode.keyword(),),
-            ));
+            reject!(
+                select.span,
+                "SELECT WITH {} does not support DISTINCT",
+                mode.keyword()
+            );
         }
         if select.from.is_none() {
-            return Err(Error::invalid_clause(
-                Some(select.span),
-                format!(
-                    "SELECT without FROM clause cannot specify WITH {}",
-                    mode.keyword(),
-                ),
-            ));
+            reject!(
+                select.span,
+                "SELECT without FROM clause cannot specify WITH {}",
+                mode.keyword()
+            );
         }
         Ok(Some(mode))
     }
@@ -104,10 +99,11 @@ impl Analyzer<'_> {
             let name: &str = &entry.name.name;
             let key = crate::ascii::lower(name);
             if !names.insert(name) {
-                return Err(Error::invalid_clause_argument(
-                    Some(entry.name.span),
-                    format!("Duplicate {} specified for '{name}'", mode.option_clause()),
-                ));
+                reject!(
+                    entry.name.span,
+                    "Duplicate {} specified for '{name}'",
+                    mode.option_clause()
+                );
             }
             let ty = match (mode, key.as_str()) {
                 (_, "privacy_unit_column") => None,
@@ -124,10 +120,7 @@ impl Analyzer<'_> {
                     &types::DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY,
                 )),
                 _ => {
-                    return Err(Error::invalid_clause_argument(
-                        Some(entry.name.span),
-                        format!("Unknown {}: {name}", mode.option_clause()),
-                    ));
+                    reject!(entry.name.span, "Unknown {}: {name}", mode.option_clause());
                 }
             };
             let coercion_message = |expected: &str, found: &str| {
@@ -142,10 +135,11 @@ impl Analyzer<'_> {
                 None => {
                     let value = entry.value.unparenthesized();
                     if !matches!(value, ast::Expr::Path(_)) {
-                        return Err(Error::invalid_clause_argument(
-                            Some(value.span()),
-                            format!("{} option must be a path expression", mode.sentence_label()),
-                        ));
+                        reject!(
+                            value.span(),
+                            "{} option must be a path expression",
+                            mode.sentence_label()
+                        );
                     }
                     analyzer.resolve_expr(value, from_scope)
                 }
@@ -163,8 +157,8 @@ impl Analyzer<'_> {
         .then(|| {
             let message = match mode {
                 PrivacyMode::DifferentialPrivacy => {
-                    "At most one of the options max_groups_contributed or max_rows_contributed \
-                     may be specified in differential privacy options, instead got: \
+                    "At most one of the options max_groups_contributed or max_rows_contributed may \
+                     be specified in differential privacy options, instead got: \
                      max_groups_contributed, max_rows_contributed"
                 }
                 PrivacyMode::AggregationThreshold => {
@@ -172,7 +166,7 @@ impl Analyzer<'_> {
                      max_rows_contributed and max_groups_contributed"
                 }
             };
-            Error::invalid_clause_argument(Some(entries.span), message)
+            invalid!(entries.span, "{message}")
         });
         let mut options = PrivacyOptions {
             resolved,
@@ -241,26 +235,18 @@ impl Analyzer<'_> {
             && let [identifier] = path.names.as_slice()
         {
             let Some(number) = enum_type.find_number(&identifier.name) else {
-                return Err(Error::invalid_clause_argument(
-                    Some(identifier.span),
-                    format!(
-                        "Invalid enum value {} for type {}",
-                        identifier.name,
-                        enum_type.name(),
-                    ),
-                ));
+                reject!(
+                    identifier.span,
+                    "Invalid enum value {} for type {}",
+                    identifier.name,
+                    enum_type.name()
+                );
             };
             return Ok(r::Expr::literal(r::Value::Enum(number), ty.clone()));
         }
         let empty = Scope::default();
         let resolved = self.resolve_expr(expr, &empty)?;
-        self.coerce_expr_to_type(
-            resolved,
-            ty,
-            Some(expr.span()),
-            AnalysisKind::InvalidClauseArgument,
-            make_error,
-        )
+        self.coerce_expr_to_type(resolved, ty, Some(expr.span()), make_error)
     }
 }
 

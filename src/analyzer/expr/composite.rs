@@ -6,7 +6,7 @@ use crate::analyzer::types::{
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
@@ -52,9 +52,10 @@ impl Analyzer<'_> {
             let e = self.resolve_expr(element, scope)?;
             if matches!(e.ty(), Type::Array(_)) {
                 return Err(Error::type_mismatch(
-                    Some(element.span()),
+                    element.span(),
                     format!(
-                        "Cannot construct array with element type {} because nested arrays are not supported",
+                        "Cannot construct array with element type {} because nested arrays are \
+                         not supported",
                         e.ty().short_type_name()
                     ),
                 ));
@@ -77,13 +78,11 @@ impl Analyzer<'_> {
                     } else {
                         ""
                     };
-                    return Err(Error::no_common_supertype(
-                        Some(span),
-                        format!(
-                            "Array elements of types {} do not have a common supertype{explanation}",
-                            functions::argument_type_set(&resolved)
-                        ),
-                    ));
+                    reject!(
+                        span,
+                        "Array elements of types {} do not have a common supertype{explanation}",
+                        functions::argument_type_set(&resolved)
+                    );
                 };
                 ty
             }
@@ -96,7 +95,6 @@ impl Analyzer<'_> {
                     e,
                     &element_ty,
                     Some(element.span()),
-                    AnalysisKind::TypeMismatch,
                     &|target, found| {
                         format!("Array element type {found} does not coerce to {target}")
                     },
@@ -122,9 +120,11 @@ impl Analyzer<'_> {
                 .collect::<Vec<_>>()
                 .join(", ");
             return Err(Error::type_mismatch(
-                Some(span),
+                span,
                 format!(
-                    "No matching signature for operator ARRAY[...]\n  Argument types: {types}\n  Signature: [T1, ...][]\n    Argument {}: expected T1, found {}: which is not allowed for ANY arguments",
+                    "No matching signature for operator ARRAY[...]\n  Argument types: {types}\n  \
+                     Signature: [T1, ...][]\n    Argument {}: expected T1, found {}: which is not \
+                     allowed for ANY arguments",
                     index + 1,
                     arg.ty().short_type_name()
                 ),
@@ -193,7 +193,7 @@ impl Analyzer<'_> {
             && fields.len() != args.len()
         {
             return Err(Error::type_mismatch(
-                Some(t.span),
+                t.span,
                 format!(
                     "STRUCT type has {} fields but constructor call has {} fields",
                     fields.len(),
@@ -211,7 +211,7 @@ impl Analyzer<'_> {
                     if !e.ty().equals(target) {
                         if !implicitly_coerces_to(&e, target) {
                             return Err(Error::type_mismatch(
-                                Some(arg.span()),
+                                arg.span(),
                                 format!(
                                     "Struct field {} has type {} which does not coerce to {}",
                                     i + 1,
@@ -234,11 +234,11 @@ impl Analyzer<'_> {
                         *has_explicit_type = true;
                     }
                     if let Some(alias) = alias {
-                        return Err(Error::invalid_clause(
-                            Some(alias.span),
+                        reject!(
+                            alias.span,
                             "STRUCT constructors cannot specify both an explicit type and field \
-                             names with AS",
-                        ));
+                             names with AS"
+                        );
                     }
                 }
                 None => inferred_fields.push(crate::types::StructField {
@@ -293,9 +293,10 @@ impl Analyzer<'_> {
         {
             self.resolve_expr(key, scope)?;
             return Err(Error::type_mismatch(
-                Some(position.span()),
+                position.span(),
                 format!(
-                    "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on {}",
+                    "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
+                     accessor on {}",
                     base.ty().short_type_name()
                 ),
             ));
@@ -307,17 +308,9 @@ impl Analyzer<'_> {
         let (function, arg) =
             named_position.unwrap_or((BuiltinFunction::InternalArrayAtOffset, position));
         let pos = self.resolve_expr(arg, scope)?;
-        let pos = self.coerce_expr_to_type(
-            pos,
-            &Type::Int64,
-            Some(arg.span()),
-            AnalysisKind::TypeMismatch,
-            &|_, found| {
-                format!(
-                    "Array position in [] must be coercible to INT64 type, but has type {found}"
-                )
-            },
-        )?;
+        let pos = self.coerce_expr_to_type(pos, &Type::Int64, Some(arg.span()), &|_, found| {
+            format!("Array position in [] must be coercible to INT64 type, but has type {found}")
+        })?;
         functions::resolve_synthetic_call(
             function,
             vec![base, pos],
@@ -336,9 +329,9 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let must_be_wrapped = || {
-            Error::invalid_clause_argument(
-                Some(position.span()),
-                "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL.",
+            invalid!(
+                position.span(),
+                "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL."
             )
         };
         let call = subscript_call(position);
@@ -348,13 +341,10 @@ impl Analyzer<'_> {
         let (name, arg) = match call {
             Some((name, args)) => {
                 let [arg] = args else {
-                    return Err(Error::invalid_clause_argument(
-                        Some(position.span()),
-                        format!(
-                            "Subscript access using [{name}()] on structs only supports one \
-                             argument"
-                        ),
-                    ));
+                    reject!(
+                        position.span(),
+                        "Subscript access using [{name}()] on structs only supports one argument"
+                    );
                 };
                 (Some(name), arg)
             }
@@ -377,22 +367,20 @@ impl Analyzer<'_> {
             ..
         } = &resolved
         else {
-            return Err(Error::invalid_clause_argument(
-                Some(position.span()),
-                "Field element access is only supported for literal integer positions",
-            ));
+            reject!(
+                position.span(),
+                "Field element access is only supported for literal integer positions"
+            );
         };
         let field = usize::try_from(position_value.wrapping_sub(starting_position))
             .ok()
             .and_then(|index| Some((index, fields.get(index)?)));
         let Some((field_idx, field)) = field else {
-            return Err(Error::invalid_clause_argument(
-                Some(position.span()),
-                format!(
-                    "Field {position_name} {position_value} is out of bounds in {}",
-                    base.ty().debug_string()
-                ),
-            ));
+            reject!(
+                position.span(),
+                "Field {position_name} {position_value} is out of bounds in {}",
+                base.ty().debug_string()
+            );
         };
         Ok(r::Expr::GetStructField {
             expr: Box::new(base),
@@ -414,14 +402,12 @@ impl Analyzer<'_> {
         let arg = match call {
             Some((name, args)) => {
                 let [arg] = args else {
-                    return Err(Error::invalid_clause_argument(
-                        Some(position.span()),
-                        format!(
-                            "Subscript access using [{name}()] on value of type {} only \
-                             support one argument",
-                            base.ty().short_type_name()
-                        ),
-                    ));
+                    reject!(
+                        position.span(),
+                        "Subscript access using [{name}()] on value of type {} only support one \
+                         argument",
+                        base.ty().short_type_name()
+                    );
                 };
                 arg
             }
@@ -429,13 +415,11 @@ impl Analyzer<'_> {
         };
         let pos = self.resolve_expr(arg, scope)?;
         if let Some((name, _)) = call {
-            return Err(Error::no_matching_signature(
-                Some(bracket_loc),
-                format!(
-                    "Subscript access using [{name}()] is not supported on values of type {}",
-                    base.ty().short_type_name()
-                ),
-            ));
+            reject!(
+                bracket_loc,
+                "Subscript access using [{name}()] is not supported on values of type {}",
+                base.ty().short_type_name()
+            );
         }
         self.resolve_operator_at(
             BuiltinFunction::InternalSubscript,

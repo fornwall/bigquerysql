@@ -19,9 +19,9 @@ GRAPH g MATCH TRAIL (SIMPLE (a)-[e]->(b)) RETURN 1 AS x
 GRAPH absent INSERT (n:Person {id: 1})
   PropertyGraphNotFound: Not found: Property graph absent
 GRAPH g INSERT (n:Person {id: 1})
-  FeatureNotEnabled: Graph INSERT is not supported at [1:9]
+  Graph INSERT is not supported at [1:9]
 GRAPH g MATCH (a) CALL (a) { INSERT (n:Person {id: 1}) } RETURN 1 AS x
-  FeatureNotEnabled: Graph INSERT is not supported at [1:30]
+  Graph INSERT is not supported at [1:30]
 
 # Element table keys and labels are checked
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id, name))

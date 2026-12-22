@@ -151,96 +151,60 @@ fn next_column(column: u32, ch: char) -> u32 {
     }
 }
 
-macro_rules! analysis_kinds {
-    (
-        $(#[$enum_meta:meta])*
-        pub enum AnalysisKind {
-            $($(#[$variant_meta:meta])* $variant:ident => $constructor:ident,)+
-        }
-    ) => {
-        $(#[$enum_meta])*
-        pub enum AnalysisKind {
-            $($(#[$variant_meta])* $variant,)+
-        }
-
-        // The constructors only forward to `analysis_of`, which stays out of line: inlined,
-        // each of their hundreds of call sites copied the message conversion and the error
-        // layout into the surrounding code.
-        impl Error {
-            $(
-                #[cold]
-                pub(crate) fn $constructor(span: Option<Span>, message: impl Into<String>) -> Error {
-                    Error::analysis_of(AnalysisKind::$variant, span, message)
-                }
-            )+
-        }
+/// The error of a statement that breaks a rule, formatted as [`format!`] does, at a [`Span`] or
+/// an option of one if that comes before the message.
+macro_rules! invalid {
+    ($message:literal $($arguments:tt)*) => {
+        $crate::error::Error::invalid(None, format_args!($message $($arguments)*))
+    };
+    ($span:expr, $($message:tt)+) => {
+        $crate::error::Error::invalid(Option::from($span), format_args!($($message)+))
     };
 }
 
-analysis_kinds! {
-    /// What an [`ErrorKind::Analysis`] error reports, for programs that react to errors
-    /// without matching their messages.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub enum AnalysisKind {
-        /// The catalog has no table at the referenced path.
-        TableNotFound => table_not_found,
-        /// The catalog has no table-valued function at the referenced path.
-        TableValuedFunctionNotFound => table_valued_function_not_found,
-        /// The catalog has no model at the referenced path.
-        ModelNotFound => model_not_found,
-        /// The catalog has no connection at the referenced path.
-        ConnectionNotFound => connection_not_found,
-        /// The catalog has no property graph at the referenced path.
-        PropertyGraphNotFound => property_graph_not_found,
-        /// A constraint statement names a table the catalog does not have.
-        ConstraintTableNotFound => constraint_table_not_found,
-        /// A catalog lookup failed; see [`Error::catalog_cause`].
-        CatalogFailure => catalog_failure,
-        /// A column, alias, field or other name does not resolve in scope.
-        NameNotFound => name_not_found,
-        /// A name resolves to more than one column or object.
-        NameAmbiguous => name_ambiguous,
-        /// A column is referenced outside `GROUP BY` and outside an aggregate.
-        NotGroupedOrAggregated => not_grouped_or_aggregated,
-        /// An aggregate or analytic function in a clause that forbids it.
-        AggregateOrAnalyticNotAllowed => aggregate_or_analytic_not_allowed,
-        /// A name declared twice where it must be unique.
-        DuplicateName => duplicate_name,
-        /// An expression has a type its context does not accept.
-        TypeMismatch => type_mismatch,
-        /// Values that must share a type have no common supertype.
-        NoCommonSupertype => no_common_supertype,
-        /// No signature of the called function accepts the argument types.
-        NoMatchingSignature => no_matching_signature,
-        /// A `CAST` between types that cannot be converted.
-        InvalidCast => invalid_cast,
-        /// A literal whose text is not a valid value of its type.
-        InvalidLiteral => invalid_literal,
-        /// A clause not allowed in its position or combination.
-        InvalidClause => invalid_clause,
-        /// A clause argument of the wrong form, such as a non-literal `LIMIT`.
-        InvalidClauseArgument => invalid_clause_argument,
-        /// Valid GoogleSQL syntax that BigQuery does not accept.
-        FeatureNotEnabled => feature_not_enabled,
-        /// A name that no BigQuery type has.
-        TypeNotFound => type_not_found,
-        /// The input exceeds a nesting or size limit.
-        ResourceExhausted => resource_exhausted,
-        /// A named query parameter the analysis options do not declare.
-        ParameterNotFound => parameter_not_found,
-        /// A query parameter where parameters are not allowed.
-        ParameterNotAllowed => parameter_not_allowed,
-        /// A restriction of BigQuery on otherwise resolvable SQL.
-        BigQueryRestriction => bigquery_restriction,
-        /// An invalid option value, column default, field name, clustering, key or connection,
-        /// which BigQuery reports as an invalid value rather than an invalid query.
-        InvalidValue => invalid_value,
-        /// A primary key added to a table that has one, which BigQuery reports as a duplicate.
-        AlreadyExists => already_exists,
-        /// An error BigQuery reports when it runs the statement as a step of a script, rather
-        /// than when it analyzes the statement.
-        ScriptStepRestriction => script_step_restriction,
-    }
+/// Returns the error that [`invalid!`] makes of the same arguments.
+macro_rules! reject {
+    ($($error:tt)+) => {
+        return Err(invalid!($($error)+))
+    };
+}
+
+/// What an [`ErrorKind::Analysis`] error reports, for programs that react to errors
+/// without matching their messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AnalysisKind {
+    /// The statement breaks a rule of BigQuery that no other kind names.
+    Invalid,
+    /// The catalog has no table at the referenced path.
+    TableNotFound,
+    /// The catalog has no table-valued function at the referenced path.
+    TableValuedFunctionNotFound,
+    /// The catalog has no model at the referenced path.
+    ModelNotFound,
+    /// The catalog has no connection at the referenced path.
+    ConnectionNotFound,
+    /// The catalog has no property graph at the referenced path.
+    PropertyGraphNotFound,
+    /// A constraint statement names a table the catalog does not have.
+    ConstraintTableNotFound,
+    /// A catalog lookup failed; see [`Error::catalog_cause`].
+    CatalogFailure,
+    /// A column, alias, field or other name does not resolve in scope.
+    NameNotFound,
+    /// A named query parameter the analysis options do not declare.
+    ParameterNotFound,
+    /// An expression has a type its context does not accept.
+    TypeMismatch,
+    /// The input exceeds a nesting or size limit.
+    ResourceExhausted,
+    /// An invalid option value, column default, field name, clustering, key or connection,
+    /// which BigQuery reports as an invalid value rather than an invalid query.
+    InvalidValue,
+    /// A primary key added to a table that has one, which BigQuery reports as a duplicate.
+    AlreadyExists,
+    /// An error BigQuery reports when it runs the statement as a step of a script, rather
+    /// than when it analyzes the statement.
+    ScriptStepRestriction,
 }
 
 /// What an [`Error`] reports: invalid SQL, SQL that does not analyze, or SQL this crate does
@@ -504,6 +468,28 @@ impl Error {
         true
     }
 
+    #[cold]
+    pub(crate) fn type_mismatch(
+        span: impl Into<Option<Span>>,
+        message: impl Into<String>,
+    ) -> Error {
+        Error::analysis_of(AnalysisKind::TypeMismatch, span, message)
+    }
+
+    #[cold]
+    pub(crate) fn name_not_found(
+        span: impl Into<Option<Span>>,
+        message: impl Into<String>,
+    ) -> Error {
+        Error::analysis_of(AnalysisKind::NameNotFound, span, message)
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn invalid(span: Option<Span>, message: fmt::Arguments<'_>) -> Error {
+        Error::analysis_of(AnalysisKind::Invalid, span, fmt::format(message))
+    }
+
     fn new(
         kind: ErrorKind,
         message: String,
@@ -556,10 +542,10 @@ impl Error {
     #[inline(never)]
     pub(crate) fn analysis_of(
         kind: AnalysisKind,
-        span: Option<Span>,
+        span: impl Into<Option<Span>>,
         message: impl Into<String>,
     ) -> Error {
-        Error::new(ErrorKind::Analysis(kind), message.into(), span, None)
+        Error::new(ErrorKind::Analysis(kind), message.into(), span.into(), None)
     }
 
     pub(crate) fn with_source(mut self, src: &str) -> Error {
@@ -614,9 +600,9 @@ pub(crate) mod stored_body {
     /// reports ahead of its own name resolution.
     #[must_use]
     pub fn too_deeply_nested() -> Error {
-        let mut error = Error::bigquery_restriction(
-            None,
-            crate::service::stored_body::TOO_MANY_NESTED_STORED_BODIES,
+        let mut error = invalid!(
+            "{}",
+            crate::service::stored_body::TOO_MANY_NESTED_STORED_BODIES
         );
         error.details_mut().names_its_stored_body = true;
         error
@@ -719,11 +705,11 @@ mod tests {
         let err = Error::parse("SELECT 1", Span::new(7, 8), "boom");
         assert_eq!(err.clone().with_source("\n\n\nSELECT 1"), err);
 
-        let filled = Error::type_mismatch(Some(Span::new(7, 8)), "boom").with_source("SELECT 1");
+        let filled = Error::type_mismatch(Span::new(7, 8), "boom").with_source("SELECT 1");
         assert_eq!(filled.position().map(|p| (p.line, p.column)), Some((1, 8)));
         assert_eq!(filled.clone().with_source("\n\n\nSELECT 1"), filled);
 
-        let spanless = Error::type_mismatch(None, "boom").with_source("SELECT 1");
+        let spanless = Error::analysis(AnalysisKind::TypeMismatch, "boom").with_source("SELECT 1");
         assert_eq!(spanless.position(), None);
         assert_eq!(spanless.caret_string("SELECT 1"), "boom");
     }

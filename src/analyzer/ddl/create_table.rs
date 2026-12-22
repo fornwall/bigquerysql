@@ -14,7 +14,7 @@ use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::temporary_table::{
     SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
 };
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::resolved as r;
 use crate::types::{Collation, CollationName};
 use std::sync::Arc;
@@ -26,10 +26,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         self.reject_created_name("table", &stmt.name, stmt.scope)?;
         if stmt.scope != ast::CreateScope::Temporary && is_session_path(&stmt.name) {
-            return Err(Error::invalid_clause(
-                Some(stmt.name.span),
-                SESSION_NOT_ALLOWED,
-            ));
+            reject!(stmt.name.span, "{SESSION_NOT_ALLOWED}");
         }
         let source = CloneOrCopySource::of(stmt);
         let snapshot = match source {
@@ -92,23 +89,18 @@ impl Analyzer<'_> {
                             self.report_lookup_failure(&stmt.name)?;
                         }
                         if !base.column_definition_list.is_empty() {
-                            return Err(Error::invalid_clause(
+                            reject!(
                                 stmt.elements.as_ref().map(|list| list.span),
-                                format!(
-                                    "CREATE TABLE {} cannot define column list",
-                                    source.keyword
-                                ),
-                            ));
+                                "CREATE TABLE {} cannot define column list",
+                                source.keyword
+                            );
                         }
                         Some(Box::new(
                             self.resolve_clone_or_copy_source(source, snapshot)?,
                         ))
                     }
                     None if base.like_table.is_none() && base.column_definition_list.is_empty() => {
-                        return Err(Error::invalid_clause(
-                            Some(stmt.span),
-                            "No column definitions in CREATE TABLE",
-                        ));
+                        reject!(stmt.span, "No column definitions in CREATE TABLE");
                     }
                     None => None,
                 };
@@ -133,16 +125,10 @@ impl Analyzer<'_> {
         stmt: &ast::CreateExternalTableStatement,
     ) -> Result<r::Statement> {
         if stmt.scope == ast::CreateScope::Temporary {
-            return Err(Error::bigquery_restriction(
-                Some(stmt.span),
-                "CREATE TEMP EXTERNAL TABLE is not supported",
-            ));
+            reject!(stmt.span, "CREATE TEMP EXTERNAL TABLE is not supported");
         }
         if let Some(like) = &stmt.like_path {
-            return Err(Error::feature_not_enabled(
-                Some(like.span),
-                "CREATE EXTERNAL TABLE LIKE is not supported",
-            ));
+            reject!(like.span, "CREATE EXTERNAL TABLE LIKE is not supported");
         }
         let CreateTableParts {
             base,
@@ -181,10 +167,10 @@ impl Analyzer<'_> {
         stmt: &ast::CreateSnapshotTableStatement,
     ) -> Result<r::Statement> {
         if stmt.is_or_replace {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "OR REPLACE is not allowed with CREATE SNAPSHOT TABLE.",
-            ));
+            reject!(
+                stmt.span,
+                "OR REPLACE is not allowed with CREATE SNAPSHOT TABLE."
+            );
         }
         let create_mode = create_mode(
             stmt.span,
@@ -228,10 +214,10 @@ impl Analyzer<'_> {
         let mut foreign_key_list = Vec::new();
         if !columns.is_empty() {
             if let Some(like) = ast.like_path {
-                return Err(Error::invalid_clause(
-                    Some(like.span),
-                    "Cannot have both column definition list and LIKE",
-                ));
+                reject!(
+                    like.span,
+                    "Cannot have both column definition list and LIKE"
+                );
             }
             column_definition_list = self.resolve_column_definitions(
                 &columns,
@@ -246,13 +232,11 @@ impl Analyzer<'_> {
         } else if (ast.query.is_some() || ast.option_target == OptionTarget::ExternalTable)
             && let Some(word) = constraint_without_columns(elements)
         {
-            return Err(Error::invalid_clause(
-                Some(ast.span),
-                format!(
-                    "{word} definition is only allowed with explicit column definitions in {}",
-                    ast.statement,
-                ),
-            ));
+            reject!(
+                ast.span,
+                "{word} definition is only allowed with explicit column definitions in {}",
+                ast.statement
+            );
         }
 
         let like_table = match ast.like_path {
@@ -271,10 +255,7 @@ impl Analyzer<'_> {
         let is_temp = is_temp(ast.span, ast.scope, ast.statement)?;
         let option_list = self.resolve_options_list(ast.options, Some(ast.option_target))?;
         if is_temp && !option_list.is_empty() {
-            return Err(Error::bigquery_restriction(
-                None,
-                "OPTIONS on temporary tables are not supported",
-            ));
+            reject!("OPTIONS on temporary tables are not supported");
         }
 
         let query = match ast.query {
@@ -306,10 +287,7 @@ impl Analyzer<'_> {
             ast::TableConstraint::Check(check) => Some(check),
             _ => None,
         }) {
-            return Err(Error::feature_not_enabled(
-                Some(check.span),
-                "CHECK constraints are not supported",
-            ));
+            reject!(check.span, "CHECK constraints are not supported");
         }
 
         let with_partition_columns = ast
@@ -425,7 +403,7 @@ impl Analyzer<'_> {
                     )
                 }
             };
-            return Err(Error::feature_not_enabled(Some(span), message));
+            reject!(span, "{message}");
         }
         let columns = column_definitions(elements);
         let column_definition_list = self.resolve_column_definitions(
@@ -453,13 +431,10 @@ impl Analyzer<'_> {
         if scope == ast::CreateScope::Temporary
             && self.analyze_options.temporary_table_holder == crate::TemporaryTableHolder::None
         {
-            return Err(Error::bigquery_restriction(
-                None,
-                format!(
-                    "Use of CREATE TEMPORARY {} requires a script or session",
-                    object.to_upper()
-                ),
-            ));
+            reject!(
+                "Use of CREATE TEMPORARY {} requires a script or session",
+                object.to_upper()
+            );
         }
         Ok(())
     }
@@ -477,7 +452,7 @@ pub(in crate::analyzer) fn reject_malformed_created_name(
     } else {
         return Ok(());
     };
-    Err(Error::invalid_clause(Some(name.span), message))
+    Err(invalid!(name.span, "{message}"))
 }
 
 fn annotations_of_copied_collation(collation: &Collation) -> Option<r::ColumnAnnotations> {

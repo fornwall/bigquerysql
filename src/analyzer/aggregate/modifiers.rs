@@ -29,13 +29,11 @@ impl Analyzer<'_> {
         if self.privacy_mode() == Some(PrivacyMode::AggregationThreshold)
             && let Some(modifier) = grouping_or_filter_modifier(modifiers)
         {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                format!(
-                    "Aggregation Threshold Aggregation does not support aggregate functions with \
-                     {modifier} modifiers"
-                ),
-            ));
+            reject!(
+                at,
+                "Aggregation Threshold Aggregation does not support aggregate functions with \
+                 {modifier} modifiers"
+            );
         }
         Ok(())
     }
@@ -55,7 +53,7 @@ impl Analyzer<'_> {
         })?;
         if !types::supports_ordering(expr.ty()) {
             return Err(Error::type_mismatch(
-                Some(having.span),
+                having.span,
                 format!(
                     "HAVING modifier does not support expressions of type {}",
                     expr.ty().short_type_name()
@@ -81,10 +79,10 @@ impl Analyzer<'_> {
             return Err(aggregate.modifier_in_arguments("ORDER BY", order_by.span));
         }
         if resolved.args.is_empty() {
-            return Err(Error::invalid_clause_argument(
-                Some(order_by.span),
-                "ORDER BY in aggregate function call with no arguments is not allowed",
-            ));
+            reject!(
+                order_by.span,
+                "ORDER BY in aggregate function call with no arguments is not allowed"
+            );
         }
         let mut resolved_order = Vec::with_capacity(order_by.items.len());
         let mut any_ordinal = false;
@@ -97,10 +95,11 @@ impl Analyzer<'_> {
                 }
             })?;
             if multi_level && self.has_grouping_call() {
-                return Err(Error::invalid_clause_argument(
-                    Some(order_by.span),
-                    "GROUPING function not allowed in ORDER BY modifier of a multi-level aggregate.",
-                ));
+                reject!(
+                    order_by.span,
+                    "GROUPING function not allowed in ORDER BY modifier of a multi-level \
+                     aggregate."
+                );
             }
             match classify_sort_key(expr, item.span, OrderByOrdinals::Allowed)? {
                 SortKey::Ordinal(_) => any_ordinal = true,
@@ -108,20 +107,20 @@ impl Analyzer<'_> {
             }
         }
         if any_ordinal {
-            return Err(Error::invalid_clause_argument(
-                Some(order_by.span),
-                "Aggregate functions do not allow ORDER BY by index in arguments",
-            ));
+            reject!(
+                order_by.span,
+                "Aggregate functions do not allow ORDER BY by index in arguments"
+            );
         }
         if resolved.distinct {
             for (item, expr) in &resolved_order {
                 // BigQuery's message says "arguments", and the delimiter of STRING_AGG does not count.
                 if !same_expression_for_group_by(&resolved.args[0], expr) {
-                    return Err(Error::invalid_clause_argument(
-                        Some(item.span),
-                        "An aggregate function that has both DISTINCT and ORDER BY arguments \
-                         can only ORDER BY expressions that are arguments to the function",
-                    ));
+                    reject!(
+                        item.span,
+                        "An aggregate function that has both DISTINCT and ORDER BY arguments can \
+                         only ORDER BY expressions that are arguments to the function"
+                    );
                 }
             }
         }
@@ -142,10 +141,11 @@ impl Analyzer<'_> {
                 } => column,
                 expr => {
                     if multi_level {
-                        return Err(Error::invalid_clause_argument(
-                            Some(item.span),
-                            "ORDER BY argument is neither an aggregate function nor a grouping key.",
-                        ));
+                        reject!(
+                            item.span,
+                            "ORDER BY argument is neither an aggregate function nor a grouping \
+                             key."
+                        );
                     }
                     match self.aggregation().precomputed_column_of(&expr).cloned() {
                         Some(column) => column,
@@ -194,10 +194,10 @@ impl Analyzer<'_> {
             return Err(aggregate.modifier_in_arguments("OFFSET", offset.span()));
         }
         if let Some(all) = limit_offset.limit.all {
-            return Err(Error::invalid_clause_argument(
-                Some(all.span),
-                "LIMIT ALL in aggregate function arguments is not supported",
-            ));
+            reject!(
+                all.span,
+                "LIMIT ALL in aggregate function arguments is not supported"
+            );
         }
         let expr = limit_offset
             .limit
@@ -252,9 +252,9 @@ impl ModifiedAggregate<'_> {
             Function::Builtin(function) => &function.null_handling_error_name(&self.call.name),
             Function::UserDefined(_) => &*self.call.name,
         };
-        Error::invalid_clause(
-            Some(self.call.span),
-            format!("IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function {name}"),
+        invalid!(
+            self.call.span,
+            "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function {name}"
         )
     }
 
@@ -269,9 +269,6 @@ impl ModifiedAggregate<'_> {
             }
             function => functions::capitalized_qualified_name(function, &self.call.name),
         };
-        Error::invalid_clause_argument(
-            Some(at),
-            format!("{name} does not support {modifier} in arguments"),
-        )
+        invalid!(at, "{name} does not support {modifier} in arguments")
     }
 }

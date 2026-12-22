@@ -39,13 +39,11 @@ pub(super) fn check_named_arguments(
     if candidates.any(|signature| {
         signature.repeated() > 0 && signature.repeated_end(names.len()) > positional
     }) {
-        return Err(Error::invalid_clause_argument(
-            Some(span),
-            format!(
-                "Call to function {} is missing repeated arguments.",
-                full_name(builtin)
-            ),
-        ));
+        reject!(
+            span,
+            "Call to function {} is missing repeated arguments.",
+            full_name(builtin)
+        );
     }
     Ok(())
 }
@@ -106,19 +104,15 @@ pub(in crate::analyzer) enum Misplaced<'a> {
 impl Misplaced<'_> {
     pub(in crate::analyzer) fn error(&self, function_name: &str) -> Error {
         match self {
-            Misplaced::RepeatedName(entry) => Error::invalid_clause_argument(
-                Some(entry.span),
-                format!(
-                    "Duplicate named argument {} found in call to function {function_name}",
-                    entry.name,
-                ),
+            Misplaced::RepeatedName(entry) => invalid!(
+                entry.span,
+                "Duplicate named argument {} found in call to function {function_name}",
+                entry.name
             ),
-            Misplaced::PositionalAfterNamed { last_named } => Error::invalid_clause_argument(
-                Some(last_named.span),
-                format!(
-                    "Call to function {function_name} must not specify positional arguments after \
-                     named arguments; named arguments must be specified last in the argument list",
-                ),
+            Misplaced::PositionalAfterNamed { last_named } => invalid!(
+                last_named.span,
+                "Call to function {function_name} must not specify positional arguments after \
+                 named arguments; named arguments must be specified last in the argument list"
             ),
         }
     }
@@ -150,12 +144,10 @@ pub(in crate::analyzer) fn not_found_in_signature(
     function_name: &str,
     name: ArgumentName<'_>,
 ) -> Error {
-    Error::invalid_clause_argument(
-        Some(name.span),
-        format!(
-            "Named argument {} not found in signature for call to function {function_name}",
-            name.name
-        ),
+    invalid!(
+        name.span,
+        "Named argument {} not found in signature for call to function {function_name}",
+        name.name
     )
 }
 
@@ -176,7 +168,8 @@ pub(in crate::analyzer) fn at_argument(
 
 pub(in crate::analyzer) fn requires_argument_name(name: &str, slot: usize) -> String {
     format!(
-        "Positional argument at {} is invalid because argument `{name}` can only be referred to by name",
+        "Positional argument at {} is invalid because argument `{name}` can only be referred to \
+         by name",
         slot + 1
     )
 }

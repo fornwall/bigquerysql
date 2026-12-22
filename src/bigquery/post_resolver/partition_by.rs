@@ -5,19 +5,17 @@ use crate::bigquery::option_setting::{option_of_unpartitioned_table, partition_o
 use crate::function::{BuiltinFunction, Function};
 use crate::types::DateTimestampPart;
 
-const SCHEMA_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be _PARTITIONDATE, \
-    DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), \
-    DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
-    TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), \
-    DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
-    GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
+const SCHEMA_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), \
+     DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, \
+     DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, \
+     DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
+     GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
 
-const QUERY_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be \
-    DATE(<timestamp_column>), DATE(<datetime_column>), \
-    DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
-    TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), \
-    DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
-    GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
+const QUERY_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), \
+     DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
+     TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, \
+     MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, \
+     <int64_value>]))";
 
 pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
     let entries = created.partition_by_list;
@@ -25,10 +23,10 @@ pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
         return Ok(());
     }
     if entries.len() != 1 {
-        return reject(format!(
+        reject!(
             "Only a single PARTITION BY expression is supported but found {}",
             entries.len()
-        ));
+        );
     }
     let names = |column: &r::ResolvedColumn, pseudo_column: &str| {
         created.pseudo_column(column).is_none_or(|pseudo| {
@@ -38,11 +36,14 @@ pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
     if is_partition_expression(&entries[0], names) {
         return Ok(());
     }
-    reject(if created.declares_schema() {
-        SCHEMA_PARTITION_BY_MESSAGE
-    } else {
-        QUERY_PARTITION_BY_MESSAGE
-    })
+    Err(invalid!(
+        "{}",
+        if created.declares_schema() {
+            SCHEMA_PARTITION_BY_MESSAGE
+        } else {
+            QUERY_PARTITION_BY_MESSAGE
+        }
+    ))
 }
 
 pub(super) fn partition_by_identity_column(created: Created<'_>) -> Result<()> {

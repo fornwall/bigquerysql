@@ -109,12 +109,10 @@ pub(in crate::analyzer) fn reject_sql_argument_annotations(
     if !argument.value_collation().is_specified() {
         return Ok(());
     }
-    Err(Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "Annotations on arguments of SQL functions are not supported, but found \
-             annotations on argument {parameter_name}"
-        ),
+    Err(invalid!(
+        span,
+        "Annotations on arguments of SQL functions are not supported, but found annotations on \
+         argument {parameter_name}"
     ))
 }
 
@@ -128,7 +126,7 @@ fn collation_conflict(
     span: Span,
 ) -> Error {
     Error::type_mismatch(
-        Some(span),
+        span,
         format!(
             "Collation conflict: \"{}\" vs. \"{}\". Collation on argument {} ({}) in function \
              {sql_name} is not compatible with other arguments",
@@ -204,7 +202,7 @@ pub(super) fn resolve_call_collations(
             let annotation = arg.value_collation();
             if annotation.is_specified() {
                 return Err(Error::type_mismatch(
-                    Some(span),
+                    span,
                     format!(
                         "Collation is not allowed on argument {} ({}). Use COLLATE(arg, '') to \
                          remove collation",

@@ -13,11 +13,11 @@ impl Analyzer<'_> {
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<ResolvedTvfCall> {
         if !(1..=3).contains(&tvf.args.len()) {
-            return Err(Error::no_matching_signature(
-                Some(tvf.span),
+            reject!(
+                tvf.span,
                 "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-                 optional start_node and flatten_results arguments.",
-            ));
+                 optional start_node and flatten_results arguments."
+            );
         }
         let graph = match self.constant_string_argument(tvf)? {
             Some(name) => Some(self.graph_named_by(&name, tvf.args[0].span)?),
@@ -55,10 +55,7 @@ impl Analyzer<'_> {
     fn graph_named_by(&self, name: &str, span: Span) -> Result<Arc<PropertyGraph>> {
         let path: Vec<&str> = name.split('.').filter(|part| !part.is_empty()).collect();
         if path.is_empty() {
-            return Err(Error::invalid_clause(
-                None,
-                "property_graph name cannot be empty",
-            ));
+            reject!("property_graph name cannot be empty");
         }
         self.property_graph_named(&path, Some(span))
     }
@@ -143,8 +140,8 @@ fn expand_graph(
     if !has_result_column {
         return Err(graph_expand_invalid_graph(
             tvf,
-            "No columns are selected. Please ensure at least one property is defined on a node \
-             or edge table.",
+            "No columns are selected. Please ensure at least one property is defined on a node or \
+             edge table.",
         ));
     }
     // SHORTCUT: a fork, a chain, a diamond or parallel edges answer one left join per edge, and
@@ -155,8 +152,8 @@ fn expand_graph(
         ([_, _], [edge]) => Some(*edge),
         _ => {
             return Err(graph_expand_static_schema_gap(
-                "the expansion reaches more than two node tables or more than one edge, and \
-                 what a wider one expands to is not implemented",
+                "the expansion reaches more than two node tables or more than one edge, and what \
+                 a wider one expands to is not implemented",
             ));
         }
     };
@@ -168,8 +165,8 @@ fn expand_graph(
         .any(|property| property.is_measure)
     {
         return Err(graph_expand_static_schema_gap(
-            "the catalog graph declares a measure property whose definition and source keys \
-             are not yet bound to an expanded result column",
+            "the catalog graph declares a measure property whose definition and source keys are \
+             not yet bound to an expanded result column",
         ));
     }
     // SHORTCUT: flatten_results => FALSE over a join publishes each joined table as one
@@ -232,8 +229,7 @@ fn expansion_root<'g>(
     if roots.is_empty() && !node_tables.is_empty() {
         return Err(graph_expand_invalid_graph(
             tvf,
-            "Cycle detected in graph relationships. The semantic view requires an acyclic \
-             graph.",
+            "Cycle detected in graph relationships. The semantic view requires an acyclic graph.",
         ));
     }
     if let Some(start_node) = start_node {
@@ -450,8 +446,8 @@ fn join_keys(
             // service answers such a join.
             if (node_side.renamed || edge_side.renamed) && !node_side.ty.equals(&edge_side.ty) {
                 return Err(graph_expand_static_schema_gap(
-                    "a property renames a join column to another type, and what that join \
-                     answers is not measured",
+                    "a property renames a join column to another type, and what that join answers \
+                     is not measured",
                 ));
             }
             Ok(r::GraphExpandJoinKey {
@@ -505,8 +501,9 @@ fn needs_valid_edge(every_edge_was_ambiguous: bool) -> String {
 }
 
 fn graph_expand_invalid_graph(tvf: &ast::Tvf, reason: &str) -> Error {
-    Error::catalog_failure(
-        Some(tvf.span),
+    Error::analysis_of(
+        AnalysisKind::CatalogFailure,
+        tvf.span,
         invalid_tvf_message_because("GRAPH_EXPAND", reason),
     )
 }

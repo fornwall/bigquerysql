@@ -130,22 +130,16 @@ impl Analyzer<'_> {
         };
         let query = &gql.graph_table;
         if let Some(graph) = &query.graph {
-            return Err(Error::invalid_clause(
-                Some(graph.span),
-                "CALL subquery cannot specify a graph reference",
-            ));
+            reject!(graph.span, "CALL subquery cannot specify a graph reference");
         }
         if call.partitioning {
-            return Err(Error::invalid_clause(
-                Some(query.span),
-                "CALL PER on a subquery is not supported",
-            ));
+            reject!(query.span, "CALL PER on a subquery is not supported");
         }
         let Some(capture_list) = &call.names else {
-            return Err(Error::invalid_clause(
-                Some(call.subquery.span),
-                "CALL with a subquery requires a name capture list",
-            ));
+            reject!(
+                call.subquery.span,
+                "CALL with a subquery requires a name capture list"
+            );
         };
         let ast::GraphTableBody::Block(ops) = &query.body else {
             return Err(Error::unsupported(
@@ -177,13 +171,13 @@ impl Analyzer<'_> {
                 {
                     Lookup::Ambiguous => return Err(ambiguous_name(name.span, &name.name)),
                     Lookup::AccessError(message) => {
-                        return Err(Error::invalid_clause(Some(name.span), message));
+                        reject!(name.span, "{message}");
                     }
                     found => match found.column() {
                         Some(named) => (&named.column, named.is_explicit, true),
                         None => {
                             return Err(Error::name_not_found(
-                                Some(name.span),
+                                name.span,
                                 format!(
                                     "Unrecognized name: {}",
                                     crate::lexer::keyword::to_identifier_literal(&name.name)
@@ -247,9 +241,9 @@ impl WorkingTable {
         if !self.scan.column_list().is_empty() {
             return Ok(());
         }
-        Err(Error::invalid_clause(
-            Some(call_span),
-            "OPTIONAL CALL is not supported on an input with no columns defined",
+        Err(invalid!(
+            call_span,
+            "OPTIONAL CALL is not supported on an input with no columns defined"
         ))
     }
 }

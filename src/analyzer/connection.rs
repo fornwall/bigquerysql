@@ -1,6 +1,6 @@
 use super::Analyzer;
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -11,9 +11,9 @@ pub(super) enum DefaultConnection {
 
 pub(super) fn connection_name(clause: &ast::ConnectionClause) -> Result<&ast::Expr> {
     clause.name().ok_or_else(|| {
-        Error::invalid_clause(
-            Some(clause.span),
-            "Multiple connections in CONNECTION clause is not supported",
+        invalid!(
+            clause.span,
+            "Multiple connections in CONNECTION clause is not supported"
         )
     })
 }
@@ -42,10 +42,7 @@ impl Analyzer<'_> {
             ast::Expr::Path(path) => (path.name_strs(), path.span),
             _ => {
                 if default == DefaultConnection::Rejected {
-                    return Err(Error::feature_not_enabled(
-                        Some(name.span()),
-                        "CONNECTION DEFAULT is not supported",
-                    ));
+                    reject!(name.span(), "CONNECTION DEFAULT is not supported");
                 }
                 (vec![DEFAULT_CONNECTION_NAME], name.span())
             }
@@ -58,7 +55,7 @@ impl Analyzer<'_> {
             }
         };
         super::catalog_hit(self.catalog.find_connection(&path), Some(span))?
-            .ok_or_else(|| Error::connection_not_found(Some(span), missing()))
+            .ok_or_else(|| Error::analysis_of(AnalysisKind::ConnectionNotFound, span, missing()))
     }
 }
 

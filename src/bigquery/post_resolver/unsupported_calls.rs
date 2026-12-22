@@ -24,7 +24,7 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     {
         return Ok(());
     }
-    reject(format!(
+    Err(invalid!(
         "SAFE with function {} is not supported.",
         function.called_name(*alias)
     ))
@@ -57,19 +57,19 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
         B::AeadEnvelopeEncrypt | B::AeadEnvelopeDecryptString | B::AeadEnvelopeDecryptBytes
             if *error_mode == r::ErrorMode::DefaultErrorMode =>
         {
-            reject(format!("Unsupported {} function.", builtin.sql_name()))
+            Err(invalid!("Unsupported {} function.", builtin.sql_name()))
         }
-        B::ArrayIncludes | B::ArrayIncludesAll | B::ArrayIncludesAny => reject(format!(
+        B::ArrayIncludes | B::ArrayIncludesAll | B::ArrayIncludesAny => Err(invalid!(
             "Function {} is not yet implemented.",
             builtin.name().to_upper()
         )),
         B::ArrayIsDistinct => match args.first().map(r::Expr::ty) {
             Some(array @ Type::Array(element)) => match element.as_ref() {
-                Type::Range(_) => reject(format!(
+                Type::Range(_) => Err(invalid!(
                     "Array of element type {} is not supported by ARRAY_IS_DISTINCT",
                     element.external_name()
                 )),
-                Type::Float64 | Type::Struct(_) | Type::Interval => reject(format!(
+                Type::Float64 | Type::Struct(_) | Type::Interval => Err(invalid!(
                     "Type {} is not supported by ARRAY_IS_DISTINCT function.",
                     array.debug_string()
                 )),
@@ -93,7 +93,7 @@ pub(super) fn unsupported_aggregate(stmt: &r::Statement, first: &str) -> Result<
         }
     });
     if errors.is_empty() {
-        return reject(first);
+        reject!("{first}");
     }
     let read = (errors.into_iter()).find(|(location, _)| liveness.surely_reads(location));
     reject_if(read.map(|(_, error)| error))

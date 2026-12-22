@@ -26,7 +26,7 @@ pub(crate) use partitioning::is_constant_expression;
 pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryOutput, QueryProducer};
 
 use crate::ast;
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::resolved as r;
 
 /// The create mode of a statement node, called for example `CREATE TABLE` in errors.
@@ -49,9 +49,9 @@ pub(super) fn create_mode(
     statement: &str,
 ) -> Result<r::CreateMode> {
     match (is_or_replace, is_if_not_exists) {
-        (true, true) => Err(Error::invalid_clause(
-            Some(span),
-            format!("{statement} cannot have both OR REPLACE and IF NOT EXISTS"),
+        (true, true) => Err(invalid!(
+            span,
+            "{statement} cannot have both OR REPLACE and IF NOT EXISTS"
         )),
         (true, false) => Ok(r::CreateMode::CreateOrReplace),
         (false, true) => Ok(r::CreateMode::CreateIfNotExists),
@@ -64,9 +64,9 @@ pub(super) fn is_temp(span: Span, scope: ast::CreateScope, statement: &str) -> R
     match scope {
         ast::CreateScope::Default => Ok(false),
         ast::CreateScope::Temporary => Ok(true),
-        ast::CreateScope::Public | ast::CreateScope::Private => Err(Error::feature_not_enabled(
-            Some(span),
-            format!("{statement} with PUBLIC or PRIVATE modifiers is not supported"),
+        ast::CreateScope::Public | ast::CreateScope::Private => Err(invalid!(
+            span,
+            "{statement} with PUBLIC or PRIVATE modifiers is not supported"
         )),
     }
 }

@@ -35,7 +35,7 @@ SELECT * FROM GRAPH_EXPAND(1, 'g')
 SELECT * FROM GRAPH_EXPAND(LOWER('g'))
   Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:28]
 SELECT * FROM GRAPH_EXPAND('', 'g')
-  InvalidClause: property_graph name cannot be empty
+  property_graph name cannot be empty
 SELECT * FROM GRAPH_EXPAND('g', 'g')
   PropertyGraphNotFound: Not found: Property graph g
 SELECT * FROM GRAPH_EXPAND('p.ds.absent', 'g')
@@ -253,4 +253,4 @@ SELECT * FROM GRAPH_TABLE(d.absent MATCH (n) COLUMNS(1 AS x))
 SELECT * FROM GRAPH_EXPAND('g')
   PropertyGraphNotFound: Not found: Property graph g
 SELECT * FROM GRAPH_EXPAND('..')
-  InvalidClause: property_graph name cannot be empty
+  property_graph name cannot be empty

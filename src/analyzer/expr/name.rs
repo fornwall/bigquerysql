@@ -42,10 +42,11 @@ impl Analyzer<'_> {
                     && self.grouping_rewrite_of(&value_table.column).is_none()
                     && matches!(value_table.lookup_field(&field.name), Lookup::Ambiguous)
                 {
-                    return Err(Error::name_ambiguous(
-                        Some(field.span),
-                        format!("Name {} is ambiguous inside {first}", field.name),
-                    ));
+                    reject!(
+                        field.span,
+                        "Name {} is ambiguous inside {first}",
+                        field.name
+                    );
                 }
                 let column = value_table.column.clone();
                 let (column, extra) = self.post_grouping(
@@ -62,13 +63,11 @@ impl Analyzer<'_> {
                 }
                 let Some(field) = path.names.get(1) else {
                     if range_var.pattern_variable {
-                        return Err(Error::invalid_clause(
-                            Some(path.names[0].span),
-                            format!(
-                                "Pattern variable {} cannot be used as a value table",
-                                to_identifier_literal(first)
-                            ),
-                        ));
+                        reject!(
+                            path.names[0].span,
+                            "Pattern variable {} cannot be used as a value table",
+                            to_identifier_literal(first)
+                        );
                     }
                     if self.is_grouped_table_alias(range_var) {
                         return Err(self
@@ -102,14 +101,15 @@ impl Analyzer<'_> {
                         unreachable!("a range variable holds columns only")
                     }
                     Lookup::Ambiguous => {
-                        return Err(Error::name_ambiguous(
-                            Some(field.span),
-                            format!("Name {} is ambiguous inside {first}", field.name),
-                        ));
+                        reject!(
+                            field.span,
+                            "Name {} is ambiguous inside {first}",
+                            field.name
+                        );
                     }
                     Lookup::NotFound => {
                         return Err(Error::name_not_found(
-                            Some(field.span),
+                            field.span,
                             format!("Name {} not found inside {first}", field.name),
                         ));
                     }
@@ -143,13 +143,14 @@ impl Analyzer<'_> {
                 (self.column_ref(&column), consumed)
             }
             Lookup::AccessError(message) => {
-                return Err(Error::invalid_clause(Some(path.names[0].span), message));
+                reject!(path.names[0].span, "{message}");
             }
             Lookup::Ambiguous => {
-                return Err(Error::name_ambiguous(
-                    Some(path.span),
-                    format!("Column name {} is ambiguous", to_identifier_literal(first)),
-                ));
+                reject!(
+                    path.span,
+                    "Column name {} is ambiguous",
+                    to_identifier_literal(first)
+                );
             }
             Lookup::NotFound => {
                 match self.resolve_function_argument_ref(first, path.names[0].span) {
@@ -162,7 +163,7 @@ impl Analyzer<'_> {
                             if let Some(suggestion) = suggest_name(scope, first) {
                                 let _ = write!(message, "; Did you mean {suggestion}?");
                             }
-                            return Err(Error::name_not_found(Some(path.span), message));
+                            return Err(Error::name_not_found(path.span, message));
                         }
                     },
                 }
@@ -203,19 +204,18 @@ impl Analyzer<'_> {
                 match property {
                     Some(property) if property.same_name_column => {}
                     Some(_) => {
-                        return Err(Error::name_ambiguous(
-                            Some(path.span),
-                            format!(
-                                "Name {} is ambiguous because it exists as both a column and a graph property",
-                                path.to_sql()
-                            ),
-                        ));
+                        reject!(
+                            path.span,
+                            "Name {} is ambiguous because it exists as both a column and a graph \
+                             property",
+                            path.to_sql()
+                        );
                     }
                     None => {
-                        return Err(Error::invalid_clause_argument(
-                            Some(path.span),
-                            "Columns are not supported in graph measure property expressions",
-                        ));
+                        reject!(
+                            path.span,
+                            "Columns are not supported in graph measure property expressions"
+                        );
                     }
                 }
             }
@@ -249,7 +249,7 @@ impl Analyzer<'_> {
                 }
                 None => {
                     return Err(Error::name_not_found(
-                        Some(path.span),
+                        path.span,
                         format!("Unrecognized name: {}", to_identifier_literal(&first.name)),
                     ));
                 }
@@ -328,7 +328,7 @@ pub(in crate::analyzer) fn get_struct_field(
     } = &base
     {
         return Err(Error::type_mismatch(
-            Some(field.span),
+            field.span,
             format!(
                 "Cannot access field {} on parameter {} whose type is unknown",
                 field.name,
@@ -341,7 +341,7 @@ pub(in crate::analyzer) fn get_struct_field(
     }
     let Type::Struct(struct_fields) = base.ty().clone() else {
         return Err(Error::type_mismatch(
-            Some(field.span),
+            field.span,
             format!(
                 "Cannot access field {} on a value with type {}",
                 field.name,
@@ -355,12 +355,10 @@ pub(in crate::analyzer) fn get_struct_field(
             .is_some_and(|n| n.eq_ignore_case(&field.name))
     });
     match (hits.next(), hits.next()) {
-        (Some(_), Some(_)) => Err(Error::name_ambiguous(
-            Some(field.span),
-            format!(
-                "Struct field name {} is ambiguous",
-                to_identifier_literal(&field.name)
-            ),
+        (Some(_), Some(_)) => Err(invalid!(
+            field.span,
+            "Struct field name {} is ambiguous",
+            to_identifier_literal(&field.name)
         )),
         (Some((idx, found)), None) => Ok(r::Expr::GetStructField {
             ty: found.ty.clone(),
@@ -380,7 +378,7 @@ pub(in crate::analyzer) fn get_struct_field(
             if let Some(suggestion) = closest_name(&field.name, names) {
                 let _ = write!(message, "; Did you mean {suggestion}?");
             }
-            Err(Error::name_not_found(Some(field.span), message))
+            Err(Error::name_not_found(field.span, message))
         }
     }
 }

@@ -9,14 +9,14 @@ pub(super) fn ddl_statement_hint(stmt: &r::Statement) -> Result<()> {
     if stmt.hint_list().is_empty() || stmt.category() != StatementCategory::Ddl || runs_as_query {
         return Ok(());
     }
-    reject("Hints (@{...}) are unsupported.")
+    Err(invalid!("Hints (@{{...}}) are unsupported."))
 }
 
 pub(super) fn query_plan_hint(stmt: &r::Statement) -> Result<()> {
     let Some(name) = last_kept_hint(stmt) else {
         return Ok(());
     };
-    reject(format!("Unexpected identifier \"{name}\""))
+    Err(invalid!("Unexpected identifier \"{name}\""))
 }
 
 fn last_kept_hint(stmt: &r::Statement) -> Option<&str> {

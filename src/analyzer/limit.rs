@@ -27,10 +27,7 @@ impl Analyzer<'_> {
     fn resolve_limit(&mut self, limit: &ast::Limit, scope: &Scope) -> Result<r::Expr> {
         match &limit.expr {
             Some(expr) => self.resolve_limit_operand(expr, scope, LimitOperandClause::Limit),
-            None => Err(Error::feature_not_enabled(
-                Some(limit.span),
-                "LIMIT ALL is not supported",
-            )),
+            None => Err(invalid!(limit.span, "LIMIT ALL is not supported")),
         }
     }
 
@@ -67,10 +64,10 @@ impl Analyzer<'_> {
             )));
         }
         if !is_int64_literal_or_parameter(&resolved) {
-            return Err(Error::invalid_clause_argument(
-                Some(expr.span()),
-                format!("{clause_name} expects an integer literal or parameter"),
-            ));
+            reject!(
+                expr.span(),
+                "{clause_name} expects an integer literal or parameter"
+            );
         }
         non_negative_operand(clause_name, expr.span(), resolved)
     }
@@ -100,16 +97,13 @@ pub(super) fn non_negative_operand(clause: &str, span: Span, resolved: r::Expr) 
         r::Expr::Literal {
             value: r::Value::Null,
             ..
-        } => Err(Error::invalid_clause_argument(
-            Some(span),
-            format!("{clause} must not be null"),
-        )),
+        } => Err(invalid!(span, "{clause} must not be null")),
         r::Expr::Literal {
             value: r::Value::Int64(n),
             ..
-        } if *n < 0 => Err(Error::invalid_clause_argument(
-            Some(span),
-            format!("{clause} expects a non-negative integer literal or parameter"),
+        } if *n < 0 => Err(invalid!(
+            span,
+            "{clause} expects a non-negative integer literal or parameter"
         )),
         _ => Ok(resolved),
     }

@@ -3,7 +3,7 @@ use super::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -24,11 +24,11 @@ impl Analyzer<'_> {
             _ => postfix.get(1),
         };
         if let Some(invalid) = invalid {
-            return Err(Error::invalid_clause(
-                Some(invalid.span()),
+            reject!(
+                invalid.span(),
                 "Unsupported combination of table operators. The only allowed combination is \
-                 PIVOT/UNPIVOT followed by TABLESAMPLE. ",
-            ));
+                 PIVOT/UNPIVOT followed by TABLESAMPLE. "
+            );
         }
         Ok(())
     }
@@ -68,21 +68,19 @@ impl Analyzer<'_> {
 
         if let Some(partition) = &sample.size.partition_by {
             if !sample.method.name.eq_ignore_case("reservoir") {
-                return Err(Error::invalid_clause_argument(
-                    Some(partition.span),
-                    format!(
-                        "The TABLESAMPLE {} method does not support PARTITION BY. Remove \
-                             PARTITION BY, or use the TABLESAMPLE RESERVOIR method",
-                        sample.method.name
-                    ),
-                ));
+                reject!(
+                    partition.span,
+                    "The TABLESAMPLE {} method does not support PARTITION BY. Remove PARTITION \
+                     BY, or use the TABLESAMPLE RESERVOIR method",
+                    sample.method.name
+                );
             }
             if unit != ast::SampleUnit::Rows {
-                return Err(Error::invalid_clause_argument(
-                    Some(partition.span),
-                    "TABLESAMPLE with PERCENT does not support PARTITION BY. Remove PARTITION \
-                         BY, or use TABLESAMPLE RESERVOIR with ROWS",
-                ));
+                reject!(
+                    partition.span,
+                    "TABLESAMPLE with PERCENT does not support PARTITION BY. Remove PARTITION BY, \
+                     or use TABLESAMPLE RESERVOIR with ROWS"
+                );
             }
             let local_scope = Scope {
                 correlated: None,
@@ -153,10 +151,10 @@ impl Analyzer<'_> {
             literal_or_parameter(&resolved) && *resolved.ty() == Type::Int64
         };
         if !valid {
-            return Err(Error::invalid_clause_argument(
-                Some(ast.span()),
-                format!("{clause} expects an integer literal or parameter"),
-            ));
+            reject!(
+                ast.span(),
+                "{clause} expects an integer literal or parameter"
+            );
         }
 
         let resolved = match resolved {
@@ -185,10 +183,10 @@ impl Analyzer<'_> {
             r::Expr::Literal { .. } | r::Expr::Parameter { .. }
         ) || !matches!(resolved.ty(), Type::Int64 | Type::Float64)
         {
-            return Err(Error::invalid_clause_argument(
-                Some(ast.span()),
-                "PERCENT expects either a double or an integer literal or parameter",
-            ));
+            reject!(
+                ast.span(),
+                "PERCENT expects either a double or an integer literal or parameter"
+            );
         }
         let in_range = match &resolved {
             r::Expr::Literal {
@@ -204,10 +202,7 @@ impl Analyzer<'_> {
             _ => unreachable!("node kind checked above"),
         };
         if !in_range {
-            return Err(Error::invalid_clause_argument(
-                Some(ast.span()),
-                "PERCENT value must be in the range [0, 100]",
-            ));
+            reject!(ast.span(), "PERCENT value must be in the range [0, 100]");
         }
         Ok(resolved)
     }

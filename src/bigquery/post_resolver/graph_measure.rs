@@ -22,19 +22,17 @@ pub(super) fn definitions(stmt: &r::Statement) -> Result<()> {
                 Some(r::Expr::AggregateFunctionCall(call)) => match call.function {
                     Function::Builtin(B::Sum | B::Avg | B::Count | B::Min | B::Max) => {}
                     Function::Builtin(B::InternalCountStar) => {
-                        return Err(Error::invalid_clause(
-                            None,
-                            "COUNT(*) is not allowed in a measure expression in BigQuery. Please specify a column, e.g., COUNT(<column_name>).",
-                        ));
+                        reject!(
+                            "COUNT(*) is not allowed in a measure expression in BigQuery. Please \
+                             specify a column, e.g., COUNT(<column_name>)."
+                        );
                     }
                     Function::Builtin(function @ (B::ArrayAgg | B::AnyValue)) => {
-                        return Err(Error::invalid_clause(
-                            None,
-                            format!(
-                                "Aggregate function {} is not allowed in a measure expression in BigQuery.",
-                                function.name().to_lower()
-                            ),
-                        ));
+                        reject!(
+                            "Aggregate function {} is not allowed in a measure expression in \
+                             BigQuery.",
+                            function.name().to_lower()
+                        );
                     }
                     _ => {
                         return Err(Error::unsupported(
@@ -54,13 +52,11 @@ pub(super) fn definitions(stmt: &r::Statement) -> Result<()> {
             }
         }
         if !references_property {
-            return Err(Error::invalid_clause(
-                None,
-                format!(
-                    "Invalid measure expression '{}'. A measure expression must contain at least one aggregate function referencing a graph property.",
-                    definition.property_declaration_name,
-                ),
-            ));
+            reject!(
+                "Invalid measure expression '{}'. A measure expression must contain at least one \
+                 aggregate function referencing a graph property.",
+                definition.property_declaration_name
+            );
         }
     }
     Ok(())

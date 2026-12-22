@@ -1,5 +1,5 @@
 use crate::analyzer::Analyzer;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::options::QueryParameters;
 use crate::resolved::{self as r, ParameterBinding};
 use crate::types::Type;
@@ -11,8 +11,14 @@ impl Analyzer<'_> {
         mut binding: ParameterBinding,
         span: Span,
     ) -> Result<r::Expr> {
-        let not_allowed = |message| Err(Error::parameter_not_allowed(Some(span), message));
-        let not_found = |message| Err(Error::parameter_not_found(Some(span), message));
+        let not_allowed = |message| Err(invalid!(span, "{message}"));
+        let not_found = |message| {
+            Err(Error::analysis_of(
+                AnalysisKind::ParameterNotFound,
+                span,
+                message,
+            ))
+        };
         let query_snapshot = self.enclosing.query_snapshot;
         if let Some(message) = self.enclosing.query_parameter_error
             && !query_snapshot

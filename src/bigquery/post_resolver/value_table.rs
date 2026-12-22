@@ -20,9 +20,12 @@ pub(super) fn value_table_of_a_non_struct(stmt: &r::Statement) -> Result<()> {
         }
         _ => return Ok(()),
     };
-    reject(if matches!(stmt, r::Statement::ExportData(_)) {
-        format!("No support for value tables that are not of type struct. Type is {ty}")
-    } else {
-        format!("Only value tables of type struct are supported but result type is {ty}")
-    })
+    Err(invalid!(
+        "{}",
+        if matches!(stmt, r::Statement::ExportData(_)) {
+            format!("No support for value tables that are not of type struct. Type is {ty}")
+        } else {
+            format!("Only value tables of type struct are supported but result type is {ty}")
+        }
+    ))
 }

@@ -80,12 +80,10 @@ impl<'a> CallArguments<'a> {
             _ => None,
         });
         match alias {
-            Some(alias) => Err(Error::invalid_clause_argument(
-                Some(alias.span),
-                format!(
-                    "Unexpected function call argument alias found at {}",
-                    name.to_sql()
-                ),
+            Some(alias) => Err(invalid!(
+                alias.span,
+                "Unexpected function call argument alias found at {}",
+                name.to_sql()
             )),
             None => Ok(()),
         }
@@ -127,9 +125,9 @@ fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Sp
     } else {
         return Ok(());
     };
-    Err(Error::invalid_clause(
-        Some(span),
-        format!("Chained function call cannot use {rejected}"),
+    Err(invalid!(
+        span,
+        "Chained function call cannot use {rejected}"
     ))
 }
 
@@ -149,7 +147,8 @@ fn misplaced_user_defined_argument(
     } else {
         return Error::unsupported(format!(
             "a repeated name or a positional argument after a named one in a call to `{name}`: \
-             BigQuery's error names the routine's function group, which the catalog does not expose"
+             BigQuery's error names the routine's function group, which the catalog does not \
+             expose"
         ));
     };
     misplaced.error(&format!("{group}:{name}"))
@@ -170,10 +169,10 @@ fn reject_scalar_call_modifiers(function: &Function, call: &UnresolvedCall<'_>) 
     }
     if let Some(modifiers) = call.modifiers {
         if modifiers.null_handling.is_some() {
-            return Err(Error::invalid_clause_argument(
-                Some(call.span),
-                "IGNORE NULLS and RESPECT NULLS are not supported on scalar functions",
-            ));
+            reject!(
+                call.span,
+                "IGNORE NULLS and RESPECT NULLS are not supported on scalar functions"
+            );
         }
         if let Some(error) = argument_modifier_on_scalar_call(modifiers) {
             return Err(error);
@@ -206,11 +205,11 @@ fn reject_unsupported_modifiers(
             format!("WITH REPORT is not allowed for function {name}")
         } else {
             format!(
-                "The CLAMPED BETWEEN clause is not allowed in the function call arguments \
-                 for function {name}"
+                "The CLAMPED BETWEEN clause is not allowed in the function call arguments for \
+                 function {name}"
             )
         };
-        return Err(Error::invalid_clause_argument(Some(call.span), message));
+        reject!(call.span, "{message}");
     }
     if call.error_mode == r::ErrorMode::SafeErrorMode
         && builtin.is_some_and(|f| {
@@ -321,11 +320,11 @@ impl Analyzer<'_> {
                     // instead; resolve them under array path flattening before reporting the name.
                     reject_scalar_call_modifiers(&found.function, &call)?;
                     if !matches!(call.args.len(), 1 | 2) {
-                        return Err(Error::no_matching_signature(
-                            Some(span),
+                        reject!(
+                            span,
                             "Number of arguments does not match for function FLATTEN. Supported \
-                             signature: FLATTEN(ARRAY, [depth => INT64])",
-                        ));
+                             signature: FLATTEN(ARRAY, [depth => INT64])"
+                        );
                     }
                 }
                 return Err(self.unresolvable_builtin_not_found(builtin, &call, scope));
@@ -424,7 +423,7 @@ impl Analyzer<'_> {
                     == crate::bigquery::option_setting::OptionConstantExpressionSupport::Unavailable
             {
                 return Err(Error::name_not_found(
-                    Some(span),
+                    span,
                     format!("Function not found: {}", function.name().to_upper()),
                 ));
             }
@@ -466,12 +465,10 @@ impl Analyzer<'_> {
             && let Some(name) = found.single
             && name.eq_ignore_case("grouping")
         {
-            let error = Error::invalid_clause_argument(
-                Some(call.span),
-                format!(
-                    "Function {} does not support chained function calls",
-                    to_identifier_literal(name)
-                ),
+            let error = invalid!(
+                call.span,
+                "Function {} does not support chained function calls",
+                to_identifier_literal(name)
             );
             return Err(self.chained_name_error(call.args.chained_base(), name, scope, error));
         }
@@ -486,7 +483,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Error {
         let not_found = Error::name_not_found(
-            Some(call.span),
+            call.span,
             format!("Function not found: {}", function.name().to_upper()),
         );
         let last = &call.path.names[call.path.names.len() - 1].name;
@@ -511,12 +508,10 @@ impl Analyzer<'_> {
             }
         };
         let not_found = if is_table_valued {
-            Error::invalid_clause_argument(
-                Some(span),
-                format!(
-                    "Table-valued function is not expected here: {}",
-                    path.to_sql()
-                ),
+            invalid!(
+                span,
+                "Table-valued function is not expected here: {}",
+                path.to_sql()
             )
         } else {
             functions::function_not_found(&path, Self::safe_qualifier(name), span)
@@ -541,14 +536,12 @@ impl Analyzer<'_> {
             Function::Builtin(builtin) => {
                 let resolved = self.resolve_call_arguments(*builtin, &call, scope)?;
                 if must_not_vary && builtin.is_volatile() {
-                    return Err(Error::invalid_clause(
-                        Some(call.span),
-                        format!(
-                            "Function {} is not allowed in expressions that are stored as each \
-                             invocation might return a different value",
-                            builtin.sql_name()
-                        ),
-                    ));
+                    reject!(
+                        call.span,
+                        "Function {} is not allowed in expressions that are stored as each \
+                         invocation might return a different value",
+                        builtin.sql_name()
+                    );
                 }
                 functions::resolve_call(resolved, false)?
             }
@@ -560,13 +553,11 @@ impl Analyzer<'_> {
         call.args.reject_alias(call.path)?;
         if function.kind() == FunctionKind::Analytic {
             let base = call.args.chained_base();
-            return Err(Error::invalid_clause(
-                Some(base.map_or(call.span, ast::Expr::span_with_parentheses)),
-                format!(
-                    "Analytic function {} cannot be called without an OVER clause",
-                    functions::sql_name(&function, &call.name)
-                ),
-            ));
+            reject!(
+                base.map_or(call.span, ast::Expr::span_with_parentheses),
+                "Analytic function {} cannot be called without an OVER clause",
+                functions::sql_name(&function, &call.name)
+            );
         }
         Ok(resolved.into_scalar(call.error_mode, call.hint_list))
     }
@@ -673,13 +664,11 @@ impl Analyzer<'_> {
                     Some(_) => format!("'{}'", parameter.name),
                     None => (index + 1).to_string(),
                 };
-                return Err(Error::invalid_clause_argument(
-                    Some(at),
-                    format!(
-                        "Argument {label} to {} must be a literal or query parameter",
-                        call.name
-                    ),
-                ));
+                reject!(
+                    at,
+                    "Argument {label} to {} must be a literal or query parameter",
+                    call.name
+                );
             }
             if function.is_sql_function() {
                 functions::reject_sql_argument_annotations(arg, &parameter.name, at)?;
@@ -833,10 +822,7 @@ pub(in crate::analyzer) fn argument_modifier_on_scalar_call(
     } else {
         return None;
     };
-    Some(Error::invalid_clause(
-        Some(span),
-        format!("{what} not supported on scalar functions"),
-    ))
+    Some(invalid!(span, "{what} not supported on scalar functions"))
 }
 
 /// The error for calling one of the names that only wrap a position or key in `[...]`.
@@ -849,12 +835,10 @@ fn element_wrapper_error(name: &str, span: crate::Span) -> Option<Error> {
         _ => return None,
     };
     let upper = name.to_upper();
-    Some(Error::invalid_clause(
-        Some(span),
-        format!(
-            "{upper} is not a function. It can only be used for {kind} element access using \
-             {kind}[{upper}({argument})]"
-        ),
+    Some(invalid!(
+        span,
+        "{upper} is not a function. It can only be used for {kind} element access using \
+         {kind}[{upper}({argument})]"
     ))
 }
 
@@ -875,7 +859,8 @@ pub(in crate::analyzer) fn user_defined_call(
     let signature = function.signature();
     let Some(ty) = signature.result.clone() else {
         return Err(Error::unsupported(
-            "a call to a function whose signature has no result type and which has no templated_body",
+            "a call to a function whose signature has no result type and which has no \
+             templated_body",
         ));
     };
     let arguments = signature

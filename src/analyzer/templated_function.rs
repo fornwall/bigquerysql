@@ -32,12 +32,10 @@ impl Analyzer<'_> {
         let name = &call.name;
         let resolving = &self.templated_functions.resolving;
         if (resolving.iter()).any(|path| ascii::same_names(path, function.name_path())) {
-            return Err(Error::invalid_clause(
-                Some(call.span),
-                format!(
-                    "The function Templated_SQL_Function:{name} is recursive\nInvalid function {name}"
-                ),
-            ));
+            reject!(
+                call.span,
+                "The function Templated_SQL_Function:{name} is recursive\nInvalid function {name}"
+            );
         }
         let mut arguments = function.signature().arguments.clone();
         for (argument, arg) in arguments.iter_mut().zip(&args) {
@@ -109,55 +107,45 @@ impl Analyzer<'_> {
                 {
                     return error;
                 }
-                Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "Invalid function {name}\n{}\nAnalysis of function \
-                         Templated_SQL_Function:{name} failed",
-                        nested_function_failure(error.message())
-                    ),
+                invalid!(
+                    span,
+                    "Invalid function {name}\n{}\nAnalysis of function \
+                     Templated_SQL_Function:{name} failed",
+                    nested_function_failure(error.message())
                 )
             })?;
         for node in r::visit::Node::Expr(&body).descendants() {
             match node {
                 r::visit::Node::Expr(r::Expr::Constant { constant, .. }) => {
-                    return Err(Error::bigquery_restriction(
-                        None,
-                        format!(
-                            "Invalid reference to script variable {}; in templated function {name}",
-                            constant.name
-                        ),
-                    ));
+                    reject!(
+                        "Invalid reference to script variable {}; in templated function {name}",
+                        constant.name
+                    );
                 }
                 r::visit::Node::Expr(r::Expr::SystemVariable { name_path, .. }) => {
-                    return Err(Error::bigquery_restriction(
-                        None,
-                        format!(
-                            "Invalid reference to system variable @@{}; in templated function {name}",
-                            name_path.join(".")
-                        ),
-                    ));
+                    reject!(
+                        "Invalid reference to system variable @@{}; in templated function {name}",
+                        name_path.join(".")
+                    );
                 }
                 _ => {}
             }
         }
         if body.value_collation().is_specified() {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                format!(
-                    "Invalid function {name}\nCollation {} in return type of user-defined function body is not allowed",
-                    functions::collation_debug(&body.value_collation()),
-                ),
-            ));
+            reject!(
+                span,
+                "Invalid function {name}\nCollation {} in return type of user-defined function \
+                 body is not allowed",
+                functions::collation_debug(&body.value_collation())
+            );
         }
         let body = match &function.signature().result {
             None => body,
             Some(ty) => analyzer
                 .coerce_to_declared_return_type(body, ty, None)
                 .map_err(|error| {
-                    Error::analysis_of(
-                        AnalysisKind::TypeMismatch,
-                        Some(span),
+                    Error::type_mismatch(
+                        span,
                         format!(
                             "Invalid function {name}\nAnalysis of function \
                              Templated_SQL_Function:{name} failed:\n{}",

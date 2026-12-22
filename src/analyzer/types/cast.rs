@@ -80,12 +80,10 @@ pub(in crate::analyzer) fn cast_resolution_error(
     } else {
         ""
     };
-    Error::invalid_cast(
-        Some(span),
-        format!(
-            "{prefix}Invalid cast from {} to {}",
-            from.short_type_name(),
-            to.short_type_name()
-        ),
+    invalid!(
+        span,
+        "{prefix}Invalid cast from {} to {}",
+        from.short_type_name(),
+        to.short_type_name()
     )
 }

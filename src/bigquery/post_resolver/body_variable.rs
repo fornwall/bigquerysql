@@ -22,9 +22,12 @@ pub(super) fn stored_body_variable(stmt: &r::Statement) -> Result<()> {
                 .map_or_default(|name| format!("; in function {name}"))
         );
         return if is_script_variable {
-            Err(Error::script_step_restriction(None, message))
+            Err(Error::analysis(
+                AnalysisKind::ScriptStepRestriction,
+                message,
+            ))
         } else {
-            reject(message)
+            Err(invalid!("{message}"))
         };
     }
     Ok(())

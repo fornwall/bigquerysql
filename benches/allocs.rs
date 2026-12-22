@@ -76,7 +76,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("join_2", 78),
     ("join_8", 207),
     // Counts one less in some runs.
-    ("join_32", 718),
+    ("join_32", 717),
     ("union_2", 56),
     ("union_32", 547),
     ("calls_100", 430),
@@ -91,13 +91,13 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("group_ordinals_800", 4_907),
     ("group_exprs_800", 6_498),
     ("order_by_w200", 257),
-    ("window_w50_paths", 116),
-    ("window_w50_computed", 424),
+    ("window_w50_paths", 114),
+    ("window_w50_computed", 422),
     ("subquery_nest_10", 395),
     ("correlated_last_refs_w4000", 4_897),
-    ("pipe_300_call_tvf", 1_339),
-    ("err_unresolved_name", 21),
-    ("err_no_matching_signature", 60),
+    ("pipe_300_call_tvf", 1_337),
+    ("err_unresolved_name", 20),
+    ("err_no_matching_signature", 61),
 ];
 
 const VALIDATE_ALLOC_PINS: &[(&str, u64)] = &[("script_1k", 3), ("script_blocks_200", 5)];

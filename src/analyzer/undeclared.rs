@@ -98,7 +98,7 @@ fn fold_named(
                     && !first.equals(&ty)
                 {
                     let error = Error::type_mismatch(
-                        Some(span),
+                        span,
                         format!(
                             "Undeclared parameter '{}' is used assuming different types ({} vs {})",
                             entry.key(),
@@ -142,8 +142,8 @@ mod tests {
         assert_eq!(
             fold_named(inferred).expect_err("both names have conflicting inferences"),
             Error::type_mismatch(
-                Some(Span::new(3, 4)),
-                "Undeclared parameter 'a' is used assuming different types (STRING vs BYTES)",
+                Span::new(3, 4),
+                "Undeclared parameter 'a' is used assuming different types (STRING vs BYTES)"
             ),
         );
     }

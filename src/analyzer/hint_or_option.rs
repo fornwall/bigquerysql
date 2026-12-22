@@ -5,7 +5,7 @@ use crate::bigquery::ddl_option::{self, DdlOption, OptionTarget};
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::option_setting::failed_to_set;
 use crate::bigquery::routine_language::library_type_error;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::Result;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
@@ -32,10 +32,7 @@ impl Analyzer<'_> {
                 if target
                     .is_some_and(|target| ddl_option::lookup(target, &entry.name.name).is_none())
                 {
-                    return Err(Error::invalid_clause_argument(
-                        Some(entry.name.span),
-                        unknown_option_message(&entry.name),
-                    ));
+                    reject!(entry.name.span, "{}", unknown_option_message(&entry.name));
                 }
                 self.resolve_option(entry, target, true)
             })
@@ -65,10 +62,7 @@ impl Analyzer<'_> {
                 if ddl_option::lookup(target, &entry.name.name).is_none() {
                     self.deferred_errors.defer_error(
                         ErrorPriority::RoutineOptionName,
-                        Error::bigquery_restriction(
-                            Some(entry.name.span),
-                            unknown_option_message(&entry.name),
-                        ),
+                        invalid!(entry.name.span, "{}", unknown_option_message(&entry.name)),
                     );
                 }
                 self.resolve_option(entry, Some(target), true)
@@ -104,13 +98,11 @@ impl Analyzer<'_> {
             if entry.op != ast::AssignmentOp::Assign
                 && !(self.enclosing.altered_option && name.name.eq_ignore_case("tags"))
             {
-                return Err(Error::invalid_clause_argument(
-                    Some(name.span),
-                    format!(
-                        "Operators '+=' and '-=' are not allowed for option {}",
-                        name.name
-                    ),
-                ));
+                reject!(
+                    name.span,
+                    "Operators '+=' and '-=' are not allowed for option {}",
+                    name.name
+                );
             }
         }
         Ok(r::ResolvedOption {
@@ -131,10 +123,7 @@ impl Analyzer<'_> {
             }
             let option = self.resolve_option(entry, Some(OptionTarget::Function), true)?;
             if let Some(error) = library_type_error(&option.value)? {
-                return Err(Error::bigquery_restriction(
-                    Some(entry.name.span),
-                    format!("{error}; {}", failed_to_set("library")),
-                ));
+                reject!(entry.name.span, "{error}; {}", failed_to_set("library"));
             }
         }
         Ok(())
@@ -184,14 +173,12 @@ impl Analyzer<'_> {
             ast::Expr::Path(path) if path.names.len() == 1 && identifiers_are_strings => {
                 let name = &path.names[0].name;
                 if self.catalog.find_constant(name).is_ok() {
-                    return Err(Error::invalid_clause_argument(
-                        Some(value.span()),
-                        format!(
-                            "Unable to determine if {name} is a string or expression.  If a \
-                             string is intended, please enclose it with quotation marks.  If an \
-                             expression is intended, please enclose it with parentheses."
-                        ),
-                    ));
+                    reject!(
+                        value.span(),
+                        "Unable to determine if {name} is a string or expression.  If a string is \
+                         intended, please enclose it with quotation marks.  If an expression is \
+                         intended, please enclose it with parentheses."
+                    );
                 }
                 Ok(r::Expr::literal(
                     r::Value::String(name.clone()),
@@ -213,23 +200,17 @@ impl Analyzer<'_> {
             return Ok(value);
         };
         let value = types::coerce_null(value, &ty, self.fold_env());
-        self.coerce_expr_to_type(
-            value,
-            &ty,
-            Some(ast_value.span()),
-            AnalysisKind::TypeMismatch,
-            &|expected, found| {
-                if option.fails_to_set {
-                    expected_type_failed_to_set(expected, found, option.name)
-                } else {
-                    format!(
-                        "Option {} value has type {found} which cannot be coerced to expected \
-                         type {expected}",
-                        name.name
-                    )
-                }
-            },
-        )
+        self.coerce_expr_to_type(value, &ty, Some(ast_value.span()), &|expected, found| {
+            if option.fails_to_set {
+                expected_type_failed_to_set(expected, found, option.name)
+            } else {
+                format!(
+                    "Option {} value has type {found} which cannot be coerced to expected type \
+                     {expected}",
+                    name.name
+                )
+            }
+        })
     }
 }
 
@@ -247,10 +228,7 @@ pub(super) fn reject_unpositioned_option_names(
 ) -> Result<()> {
     let mut names = entries.iter().map(|entry| &entry.name.name);
     match names.find(|name| ddl_option::lookup(target, name).is_none()) {
-        Some(name) if target.is_set_before_analysis() => Err(Error::bigquery_restriction(
-            None,
-            format!("unsupported option {name}"),
-        )),
+        Some(name) if target.is_set_before_analysis() => Err(invalid!("unsupported option {name}")),
         _ => Ok(()),
     }
 }
@@ -266,12 +244,10 @@ fn resolve_num_shards(expr: &ast::Expr, src: &str) -> Result<r::Expr> {
     let value = value
         .and_then(|value| i64::try_from(value).ok())
         .ok_or_else(|| {
-            Error::invalid_literal(
-                Some(*span),
-                format!(
-                    "Invalid INT64 literal in @{NUM_SHARDS} hint: {}",
-                    span.text(src)
-                ),
+            invalid!(
+                *span,
+                "Invalid INT64 literal in @{NUM_SHARDS} hint: {}",
+                span.text(src)
             )
         })?;
     Ok(r::Expr::literal(r::Value::Int64(value), Type::Int64))

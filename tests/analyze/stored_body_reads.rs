@@ -38,10 +38,7 @@ impl Catalog for FailingView {
         };
         assert_eq!(view.name, "v");
         self.reads.set(self.reads.get() + 1);
-        Err(Error::analysis(
-            AnalysisKind::BigQueryRestriction,
-            BODY_ERROR,
-        ))
+        Err(Error::analysis(AnalysisKind::Invalid, BODY_ERROR))
     }
 }
 

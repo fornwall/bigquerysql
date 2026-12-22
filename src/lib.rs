@@ -39,6 +39,10 @@
 //! [`REQUIRED_STACK_SIZE`]: REQUIRED_STACK_SIZE
 #![doc = include_str!("../README.md")]
 
+// First, so that every module sees its macros.
+#[macro_use]
+mod error;
+
 mod analysis;
 mod analyzer;
 mod ascii;
@@ -49,7 +53,6 @@ pub mod column_schema;
 mod descendants;
 pub mod dialect;
 pub mod encoding;
-mod error;
 mod function;
 mod hash;
 mod labelled_enum;

@@ -2,7 +2,7 @@ use super::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::catalog::PropertyGraph;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use std::sync::Arc;
 
@@ -19,12 +19,10 @@ pub(super) struct GraphQuery {
 }
 
 pub(super) fn ambiguous_name(span: Span, name: &str) -> Error {
-    Error::name_ambiguous(
-        Some(span),
-        format!(
-            "Ambiguous name: {}",
-            crate::lexer::keyword::to_identifier_literal(name)
-        ),
+    invalid!(
+        span,
+        "Ambiguous name: {}",
+        crate::lexer::keyword::to_identifier_literal(name)
     )
 }
 
@@ -46,13 +44,11 @@ impl Analyzer<'_> {
             .iter()
             .any(|captured| captured.name.eq_ignore_case(name))
         {
-            return Err(Error::name_ambiguous(
-                Some(span),
-                format!(
-                    "Variable name: {} already exists",
-                    crate::lexer::keyword::to_identifier_literal(name)
-                ),
-            ));
+            reject!(
+                span,
+                "Variable name: {} already exists",
+                crate::lexer::keyword::to_identifier_literal(name)
+            );
         }
         Ok(())
     }
@@ -103,9 +99,9 @@ impl Analyzer<'_> {
             (ast::GraphTableBody::Block(ops), Some(_))
                 if query.graph.is_none() && !starts_with_match(ops) =>
             {
-                Err(Error::invalid_clause(
-                    Some(ops.span),
-                    "Match should be the first operator when the graph reference is omitted",
+                Err(invalid!(
+                    ops.span,
+                    "Match should be the first operator when the graph reference is omitted"
                 ))
             }
             (_, Some(graph)) => Ok(graph),
@@ -131,8 +127,8 @@ impl Analyzer<'_> {
         let found = super::catalog_hit(self.catalog.find_property_graph(names), span)
             .map_err(|error| error.with_object_path(names.iter().copied()))?;
         found.ok_or_else(|| {
-            Error::property_graph_not_found(
-                None,
+            Error::analysis(
+                AnalysisKind::PropertyGraphNotFound,
                 format!("Not found: Property graph {}", names.join(".")),
             )
             .with_object_path(names.iter().copied())

@@ -476,17 +476,15 @@ pub(in crate::analyzer) fn set_operation_column_supertype(
     at: Span,
 ) -> Result<Type> {
     let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e))) else {
-        return Err(Error::no_common_supertype(
-            Some(at),
-            format!(
-                "Column {column} in {} has incompatible types: {}",
-                op_type.sql(),
-                args.iter()
-                    .map(|e| crate::analyzer::functions::set_member_name(e))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        ));
+        reject!(
+            at,
+            "Column {column} in {} has incompatible types: {}",
+            op_type.sql(),
+            args.iter()
+                .map(|e| crate::analyzer::functions::set_member_name(e))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     };
     if op_type != r::SetOperationType::UnionAll {
         reject_set_operation_column_without_grouping(&unified, column, op_type.sql(), at)?;
@@ -502,10 +500,10 @@ fn reject_set_operation_column_without_grouping(
 ) -> Result<()> {
     match ungroupable_description(ty) {
         Some(description) => Err(Error::type_mismatch(
-            Some(at),
+            at,
             format!(
-                "Column {column} in {operation_sql} has type that does not support set \
-                 operation comparisons: {description}"
+                "Column {column} in {operation_sql} has type that does not support set operation \
+                 comparisons: {description}"
             ),
         )),
         None => Ok(()),

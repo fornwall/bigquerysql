@@ -35,8 +35,8 @@ pub(crate) struct DeferredErrors {
 }
 
 impl DeferredErrors {
-    pub(crate) fn defer(&mut self, priority: ErrorPriority, message: impl Into<String>) {
-        self.defer_error(priority, Error::bigquery_restriction(None, message));
+    pub(crate) fn defer(&mut self, priority: ErrorPriority, message: impl std::fmt::Display) {
+        self.defer_error(priority, invalid!("{message}"));
     }
 
     pub(crate) fn defer_error(&mut self, priority: ErrorPriority, error: Error) {
@@ -70,7 +70,7 @@ impl DeferredErrors {
     pub(crate) fn generated_column(&self, column_id: usize) -> Option<Error> {
         let mut columns = self.generated_columns.iter();
         let (_, message) = columns.find(|(id, _)| *id == column_id)?;
-        Some(Error::bigquery_restriction(None, *message))
+        Some(invalid!("{}", *message))
     }
 
     pub(crate) fn defer_key_constraint(&mut self, error: Option<&'static str>) {

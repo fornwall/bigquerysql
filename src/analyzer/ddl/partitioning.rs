@@ -54,7 +54,7 @@ impl Analyzer<'_> {
             )?;
             if *resolved.ty() == Type::Float64 {
                 return Err(Error::type_mismatch(
-                    Some(expr.span()),
+                    expr.span(),
                     format!("{clause} expression may not be a floating point type"),
                 ));
             }
@@ -64,15 +64,12 @@ impl Analyzer<'_> {
                 && let Some(what) = types::ungroupable_description(resolved.ty())
             {
                 return Err(Error::type_mismatch(
-                    Some(expr.span()),
+                    expr.span(),
                     format!("{clause} expression must be groupable, but type is {what}"),
                 ));
             }
             if is_constant_expression(&resolved) {
-                return Err(Error::invalid_clause_argument(
-                    Some(expr.span()),
-                    format!("{clause} expression must not be constant"),
-                ));
+                reject!(expr.span(), "{clause} expression must not be constant");
             }
             out.push(resolved);
         }

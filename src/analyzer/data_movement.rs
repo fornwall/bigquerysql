@@ -37,7 +37,7 @@ fn check_export_uri(uri: &r::Value) -> Result<()> {
     } else {
         "uri must start with a valid prefix."
     };
-    Err(Error::bigquery_restriction(None, message))
+    Err(invalid!("{message}"))
 }
 
 impl Analyzer<'_> {
@@ -112,9 +112,8 @@ impl Analyzer<'_> {
             "EXPORT METADATA statement does not support WITH CONNECTION clause.",
         )?;
         self.scan_table(&stmt.name, None)?;
-        Err(Error::bigquery_restriction(
-            None,
-            "EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg",
+        Err(invalid!(
+            "EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg"
         ))
     }
 
@@ -138,16 +137,12 @@ impl Analyzer<'_> {
             .iter()
             .any(|name| sets_option(options, name))
         {
-            return Err(Error::bigquery_restriction(
-                None,
-                "Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.",
-            ));
+            reject!("Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.");
         }
         if stmt.is_temp {
             return Err(match self.analyze_options.temporary_table_holder {
-                crate::TemporaryTableHolder::None => Error::bigquery_restriction(
-                    None,
-                    "Use of LOAD DATA statement with TEMP TABLE requires a script or session",
+                crate::TemporaryTableHolder::None => invalid!(
+                    "Use of LOAD DATA statement with TEMP TABLE requires a script or session"
                 ),
                 crate::TemporaryTableHolder::ScriptOrSession => {
                     Error::unsupported("resolving LOAD DATA INTO TEMP TABLE in a script or session")
@@ -205,7 +200,7 @@ impl Analyzer<'_> {
             DdlOptionEvaluation::Evaluated(value) => Ok(Some(value)),
             DdlOptionEvaluation::EvaluationError(error) => {
                 let message = format!("{error}; {}", failed_to_set(name));
-                Err(Error::bigquery_restriction(None, message))
+                Err(invalid!("{message}"))
             }
             DdlOptionEvaluation::NotEvaluated => Ok(None),
         }
@@ -217,7 +212,7 @@ fn reject_connection(
     message: &'static str,
 ) -> Result<()> {
     match clause {
-        Some(_) => Err(Error::bigquery_restriction(None, message)),
+        Some(_) => Err(invalid!("{message}")),
         None => Ok(()),
     }
 }
@@ -225,8 +220,8 @@ fn reject_connection(
 fn reject_unsupported_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
     if let Some(partitions) = &stmt.partitions {
         return Err(Error::unsupported(format!(
-            "the {} clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only \
-             the destination's columns, as in GoogleSQL, is not known)",
+            "the {} clause of LOAD DATA (BigQuery accepts it, but whether its filter may name \
+             only the destination's columns, as in GoogleSQL, is not known)",
             if partitions.is_overwrite {
                 "OVERWRITE PARTITIONS"
             } else {

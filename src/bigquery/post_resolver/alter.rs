@@ -17,7 +17,7 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
             set.updated_annotations.as_ref(),
             false,
         ) {
-            return reject(message);
+            reject!("{message}");
         }
         if !type_change_allowed(existing_type, &set.updated_type) {
             if existing_type.nests_fields() {
@@ -99,9 +99,8 @@ fn changed_collation(
     }
 }
 
-fn reject_schema_mismatch<T>(name_path: &[String], detail: impl Into<String>) -> Result<T> {
-    Err(Error::bigquery_restriction(None, detail)
-        .with_object_path(name_path.iter().map(String::as_str)))
+fn reject_schema_mismatch<T>(name_path: &[String], detail: impl std::fmt::Display) -> Result<T> {
+    Err(invalid!("{detail}").with_object_path(name_path.iter().map(String::as_str)))
 }
 
 fn type_change_allowed(from: &Type, to: &Type) -> bool {
@@ -157,9 +156,9 @@ pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
                 [r::AlterAction::SetOptions { .. }]
             ) =>
         {
-            return reject(
+            reject!(
                 "ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain \
-                 multiple option assignments",
+                 multiple option assignments"
             );
         }
         _ => return Ok(()),
@@ -173,7 +172,7 @@ pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
     if groups.len() < 2 {
         return Ok(());
     }
-    reject(format!(
+    Err(invalid!(
         "ALTER {} does not support mixing {} actions",
         alter.object.sql(),
         groups.join(" and ")
@@ -202,10 +201,10 @@ pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> R
         ));
     }
     let name = action.sql();
-    reject(format!(
+    Err(invalid!(
         "ALTER {} supports only one {} statement for each column.",
         alter.object.sql(),
-        name.find("DROP").map_or(name, |drop| &name[drop..]),
+        name.find("DROP").map_or(name, |drop| &name[drop..])
     ))
 }
 
@@ -283,7 +282,7 @@ pub(super) fn action_after_set_options(alter: &r::AlterObjectStmt) -> Result<()>
         r::AlterObject::Schema => ("SCHEMA", "SET OPTIONS or SET DEFAULT COLLATE"),
         object => (object.sql(), "SET OPTIONS"),
     };
-    reject(format!(
+    Err(invalid!(
         "ALTER {object} supports only one {supported} action"
     ))
 }
@@ -308,12 +307,12 @@ fn action_group(action: &r::AlterAction) -> &'static str {
         | r::AlterAction::AlterColumnSetGenerated { .. }
         | r::AlterAction::AlterColumnDropDefault { .. }
         | r::AlterAction::AlterColumnSetDefault(_) => {
-            "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | \
-             DROP GENERATED | SET GENERATED}"
+            "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | \
+             SET GENERATED}"
         }
         r::AlterAction::Rebuild => unreachable!(
-            "REBUILD resolves only onto an `AlterIndexStmt`, and `resolve_alter` rejects it \
-             for every object an `AlterObjectStmt` can name"
+            "REBUILD resolves only onto an `AlterIndexStmt`, and `resolve_alter` rejects it for \
+             every object an `AlterObjectStmt` can name"
         ),
         r::AlterAction::RenameTo { .. } => "RENAME TO",
     }

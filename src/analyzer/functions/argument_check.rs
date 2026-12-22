@@ -133,13 +133,11 @@ impl ArgumentCheck {
             .iter()
             .find(|arg| !supported(input_argument_type(arg)))
         {
-            Some(bad) => Err(Error::no_matching_signature(
-                Some(span),
-                format!(
-                    "{} is not defined for arguments of type {}",
-                    comparison_name(b),
-                    argument_debug_string(bad)
-                ),
+            Some(bad) => Err(invalid!(
+                span,
+                "{} is not defined for arguments of type {}",
+                comparison_name(b),
+                argument_debug_string(bad)
             )),
             None => Ok(()),
         };
@@ -154,9 +152,9 @@ impl ArgumentCheck {
                         has_explicit_type: false,
                         ..
                     }) => Ok(()),
-                    Some(_) => Err(Error::invalid_clause_argument(
-                        Some(span),
-                        "The second argument of COLLATE() must be a string literal",
+                    Some(_) => Err(invalid!(
+                        span,
+                        "The second argument of COLLATE() must be a string literal"
                     )),
                 };
             }
@@ -166,13 +164,11 @@ impl ArgumentCheck {
             Self::GreatestLeast => {
                 undefined(types::supports_ordering)?;
                 if args.iter().any(|a| matches!(a.ty(), Type::Array(_))) {
-                    return Err(Error::feature_not_enabled(
-                        Some(span),
-                        format!(
-                            "{}() on arrays require the FEATURE_ARRAY_GREATEST_LEAST flag",
-                            b.sql_name()
-                        ),
-                    ));
+                    reject!(
+                        span,
+                        "{}() on arrays require the FEATURE_ARRAY_GREATEST_LEAST flag",
+                        b.sql_name()
+                    );
                 }
                 return Ok(());
             }
@@ -180,13 +176,11 @@ impl ArgumentCheck {
                 if args.len() >= usize::from(minimum) {
                     return Ok(());
                 }
-                return Err(Error::no_matching_signature(
-                    Some(span),
-                    format!(
-                        "Function {}() requires at least {minimum} arguments",
-                        b.sql_name()
-                    ),
-                ));
+                reject!(
+                    span,
+                    "Function {}() requires at least {minimum} arguments",
+                    b.sql_name()
+                );
             }
             Self::RangeConstructor => range_constructor(args)?,
             Self::ArrayConcat => array_concat(args),
@@ -198,7 +192,7 @@ impl ArgumentCheck {
             Self::RangeArgumentsMustBeTyped(ranges) => range_arguments_must_be_typed(args, ranges),
             Self::ArrayElementEquality => array_element_equality(b, args),
         };
-        mismatch.map_err(|message| Error::type_mismatch(Some(span), message))
+        mismatch.map_err(|message| Error::type_mismatch(span, message))
     }
 }
 
@@ -306,8 +300,8 @@ fn range_bucket(args: &[r::Expr]) -> Checked {
     }
     match buckets.ty() {
         Type::Array(element) if !types::supports_ordering(element) => Err(format!(
-            "Second argument to RANGE_BUCKET of type {} is not supported because array \
-             element type does not support ordering",
+            "Second argument to RANGE_BUCKET of type {} is not supported because array element \
+             type does not support ordering",
             buckets.ty().short_type_name()
         )),
         Type::Array(_) => Ok(()),
@@ -375,8 +369,8 @@ fn array_is_distinct(args: &[r::Expr]) -> Checked {
     match arg.ty() {
         Type::Array(element) if types::supports_grouping(element) => Ok(()),
         Type::Array(_) => Err(format!(
-            "ARRAY_IS_DISTINCT cannot be used on argument of type {} because the array's \
-             element type does not support grouping",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type {} because the array's element \
+             type does not support grouping",
             arg.ty().short_type_name()
         )),
         _ => Err(format!(
@@ -409,21 +403,19 @@ fn check_key_type(
                     && supported.contains(&FPE_KEY_TYPE)
                     && args.len() > usize::from(position) + 1 =>
             {
-                return Err(Error::invalid_clause_argument(
-                    Some(span),
-                    format!("Metadata argument is not supported for key type '{value}'"),
-                ));
+                reject!(
+                    span,
+                    "Metadata argument is not supported for key type '{value}'"
+                );
             }
             _ => return Ok(()),
         },
         Some(_) => "must be a string literal or query parameter".to_owned(),
     };
-    Err(Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "{} argument (key type) in function {} {requirement}",
-            if position == 0 { "First" } else { "Second" },
-            builtin.sql_name()
-        ),
+    Err(invalid!(
+        span,
+        "{} argument (key type) in function {} {requirement}",
+        if position == 0 { "First" } else { "Second" },
+        builtin.sql_name()
     ))
 }

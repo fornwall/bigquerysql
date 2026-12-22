@@ -23,7 +23,7 @@ impl Analyzer<'_> {
             Err(date_part_error) => {
                 if !is_extractable_source(&source_ty) {
                     return Err(Error::type_mismatch(
-                        Some(source.span()),
+                        source.span(),
                         format!(
                             "EXTRACT does not support arguments of type: {}",
                             source_ty.short_type_name()
@@ -53,20 +53,18 @@ impl Analyzer<'_> {
 
         if let Some(zone) = time_zone {
             if matches!(source_ty, Type::Date | Type::Time | Type::Datetime) {
-                return Err(Error::invalid_clause_argument(
-                    Some(span),
-                    format!(
-                        "EXTRACT from {} does not support AT TIME ZONE",
-                        source_ty.short_type_name()
-                    ),
-                ));
+                reject!(
+                    span,
+                    "EXTRACT from {} does not support AT TIME ZONE",
+                    source_ty.short_type_name()
+                );
             }
             args.push(self.resolve_expr(zone, scope)?);
         }
 
         if types::is_string_literal(&args[0]) {
             return Err(Error::type_mismatch(
-                Some(span),
+                span,
                 "EXTRACT does not support literal STRING arguments",
             ));
         }
@@ -87,13 +85,11 @@ fn is_extractable_source(ty: &Type) -> bool {
 }
 
 fn unsupported_date_part(source: &Type, part: DateTimestampPart, span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "EXTRACT from {} does not support the {} date part",
-            source.short_type_name(),
-            part.to_sql()
-        ),
+    invalid!(
+        span,
+        "EXTRACT from {} does not support the {} date part",
+        source.short_type_name(),
+        part.to_sql()
     )
 }
 
@@ -139,39 +135,30 @@ pub(super) fn resolve_date_part_argument(part: &ast::Expr) -> Result<DateTimesta
                 return Err(invalid_date_part_name(true, &name.to_sql(), name.span));
             }
             if args.len() != 1 || *distinct || modifiers.is_some() || chained_base.is_some() {
-                return Err(Error::invalid_clause_argument(
-                    Some(super::call_error_span(chained_base.as_deref(), name, *span)),
-                    format!(
-                        "Found invalid date part argument function call syntax for {}()",
-                        name.to_sql()
-                    ),
-                ));
+                reject!(
+                    super::call_error_span(chained_base.as_deref(), name, *span),
+                    "Found invalid date part argument function call syntax for {}()",
+                    name.to_sql()
+                );
             }
             let ast::Expr::Path(arg_path) = args[0].unparenthesized() else {
-                return Err(Error::invalid_clause_argument(
-                    Some(args[0].span()),
-                    format!(
-                        "Found invalid date part argument syntax in argument of {}",
-                        name.to_sql()
-                    ),
-                ));
+                reject!(
+                    args[0].span(),
+                    "Found invalid date part argument syntax in argument of {}",
+                    name.to_sql()
+                );
             };
             if arg_path.names.len() != 1 {
-                return Err(Error::invalid_clause_argument(
-                    Some(arg_path.span),
-                    format!(
-                        "A valid date part argument is required, but found {}",
-                        arg_path.to_sql()
-                    ),
-                ));
+                reject!(
+                    arg_path.span,
+                    "A valid date part argument is required, but found {}",
+                    arg_path.to_sql()
+                );
             }
             (&name.names[0], Some(&arg_path.names[0]))
         }
         other => {
-            return Err(Error::invalid_clause_argument(
-                Some(other.span()),
-                "A valid date part name is required",
-            ));
+            reject!(other.span(), "A valid date part name is required");
         }
     };
     date_part_from_names(name, weekday)
@@ -192,14 +179,12 @@ fn date_part_from_names(
 
     if let Some(weekday) = weekday {
         if part_value != DateTimestampPart::Week {
-            return Err(Error::invalid_clause_argument(
-                Some(weekday.span),
-                format!(
-                    "Date part arguments are not supported for {}, but found {}",
-                    part_value.name(),
-                    weekday.name
-                ),
-            ));
+            reject!(
+                weekday.span,
+                "Date part arguments are not supported for {}, but found {}",
+                part_value.name(),
+                weekday.name
+            );
         }
         part_value = match weekday.name.to_upper().as_str() {
             "SUNDAY" => DateTimestampPart::Week,
@@ -210,14 +195,12 @@ fn date_part_from_names(
             "FRIDAY" => DateTimestampPart::WeekFriday,
             "SATURDAY" => DateTimestampPart::WeekSaturday,
             _ => {
-                return Err(Error::invalid_clause_argument(
-                    Some(weekday.span),
-                    format!(
-                        "A valid date part argument for {} is required, but found {}",
-                        part_value.name(),
-                        weekday.name
-                    ),
-                ));
+                reject!(
+                    weekday.span,
+                    "A valid date part argument for {} is required, but found {}",
+                    part_value.name(),
+                    weekday.name
+                );
             }
         };
     }
@@ -225,11 +208,9 @@ fn date_part_from_names(
 }
 
 fn invalid_date_part_name(comma: bool, found: &str, span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "A valid date part name is required{} but found {found}",
-            if comma { "," } else { "" }
-        ),
+    invalid!(
+        span,
+        "A valid date part name is required{} but found {found}",
+        if comma { "," } else { "" }
     )
 }

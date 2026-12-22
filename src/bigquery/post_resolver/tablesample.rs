@@ -13,7 +13,7 @@ pub(super) fn reservoir_method(stmt: &r::Statement) -> Result<()> {
 }
 
 fn unsupported_method(sample: &r::SampleScan) -> Result<()> {
-    reject(format!(
+    Err(invalid!(
         "Unsupported sampling method {} for TABLESAMPLE.",
         sample.method.to_upper()
     ))
@@ -24,20 +24,20 @@ pub(super) fn sample_clause(sample: &r::SampleScan) -> Result<()> {
         return unsupported_method(sample);
     }
     if sample.unit != ast::SampleUnit::Percent {
-        return reject("Units for SYSTEM sampling must be PERCENT.");
+        reject!("Units for SYSTEM sampling must be PERCENT.");
     }
     if sample.repeatable_argument.is_some() {
-        return reject("REPEATABLE clause is unsupported.");
+        reject!("REPEATABLE clause is unsupported.");
     }
     if sample.weight_column.is_some() {
-        return reject("WITH WEIGHT is unsupported with TABLESAMPLE.");
+        reject!("WITH WEIGHT is unsupported with TABLESAMPLE.");
     }
     Ok(())
 }
 
 pub(super) fn sample_of_a_base_table(sample: &r::SampleScan) -> Result<()> {
     if sampled_table(sample).is_none() {
-        return reject("TABLESAMPLE SYSTEM can only be applied directly to base tables.");
+        reject!("TABLESAMPLE SYSTEM can only be applied directly to base tables.");
     }
     Ok(())
 }
@@ -111,7 +111,7 @@ pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn sampling_not_supported<T>(table: &str) -> Result<T> {
-    reject(format!(
+    Err(invalid!(
         "Sampling of table {table} not supported. Possible reasons: (1) sampled table referenced \
          more than once or (2) sampling used inside IN subquery."
     ))

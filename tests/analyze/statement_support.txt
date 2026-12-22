@@ -1,6 +1,6 @@
 # A check constraint is a feature BigQuery leaves off
 CREATE TABLE t1 (a INT64, CHECK (a > 0))
-  FeatureNotEnabled: CHECK constraints are not supported at [1:27]
+  CHECK constraints are not supported at [1:27]
 
 # Unimplemented statements and clauses are unsupported
 ALTER TABLE t REBUILD

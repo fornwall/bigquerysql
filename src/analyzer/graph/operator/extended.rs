@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::ast;
 use crate::catalog::PropertyGraph;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -23,7 +23,7 @@ impl Analyzer<'_> {
         let array = self.resolve_expr_in("FOR", &for_op.expr, &scope)?;
         let Type::Array(element_type) = array.ty() else {
             return Err(Error::type_mismatch(
-                Some(for_op.expr.span()),
+                for_op.expr.span(),
                 "Expression in graph FOR operator must be of type ARRAY ",
             ));
         };
@@ -129,17 +129,16 @@ impl Analyzer<'_> {
             .expect("a graph set operation has metadata");
         for metadata in &set_op.metadata {
             if let Some(propagation) = &metadata.column_propagation {
-                return Err(Error::analysis_of(
-                    AnalysisKind::FeatureNotEnabled,
-                    Some(propagation.span),
-                    "Gql set operation does not support column propagation mode",
-                ));
+                reject!(
+                    propagation.span,
+                    "Gql set operation does not support column propagation mode"
+                );
             }
             if metadata.operator() != first.operator() {
-                return Err(Error::invalid_clause(
-                    Some(metadata.op.span),
-                    "Gql set operation must have the same set operation type",
-                ));
+                reject!(
+                    metadata.op.span,
+                    "Gql set operation must have the same set operation type"
+                );
             }
         }
         let op_type = operation_type(first);
@@ -224,16 +223,14 @@ fn align_graph_set_branches(
         match aligned.filter(|_| branch.namelist.len() == first_names.len()) {
             Some(aligned) => branch.namelist = shared_names(aligned),
             None => {
-                return Err(Error::invalid_clause(
-                    Some(error_location),
-                    format!(
-                        "GQL set operation requires all input queries to have identical column \
-                         names, but the first query has [{}] and query {} has [{}]",
-                        first_names.join(", "),
-                        index + 1,
-                        names(branch).join(", "),
-                    ),
-                ));
+                reject!(
+                    error_location,
+                    "GQL set operation requires all input queries to have identical column names, \
+                     but the first query has [{}] and query {} has [{}]",
+                    first_names.join(", "),
+                    index + 1,
+                    names(branch).join(", ")
+                );
             }
         }
     }

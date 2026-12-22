@@ -6,7 +6,7 @@ use crate::ast;
 use crate::catalog::{
     GraphElementLabel, GraphElementTable, GraphPropertyDeclaration, PropertyGraph,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
@@ -44,10 +44,10 @@ impl Analyzer<'_> {
         );
         let (named, filter_expr) = self.bind_graph_element(graph, filler, ty, working_names)?;
         if let Some(cost) = filler.and_then(|filler| filler.cost.as_ref()) {
-            return Err(Error::invalid_clause(
-                Some(cost.span()),
-                "Cost definition is only allowed on a graph edge pattern",
-            ));
+            reject!(
+                cost.span(),
+                "Cost definition is only allowed on a graph edge pattern"
+            );
         }
         let hint_list = self.resolve_hint(filler.and_then(|filler| filler.hint.as_deref()))?;
         let scan = r::Scan::GraphNode(Box::new(r::GraphNodeScan {
@@ -134,14 +134,12 @@ impl Analyzer<'_> {
         let outer = outer.and_then(|scope| scope.lookup(&name.name).column());
         if outer.is_some_and(|named| matches!(named.column.ty, Type::GraphElement(_))) {
             let name = crate::encoding::literal::to_single_quoted_string_literal(&name.name);
-            return Err(Error::invalid_clause(
-                Some(filler.span),
-                format!(
-                    "The name {name} is already defined; redefining graph element variables in a \
-                     subquery is not allowed. To refer to the same graph element, use a different \
-                     name and add an explicit filter that checks for equality"
-                ),
-            ));
+            reject!(
+                filler.span,
+                "The name {name} is already defined; redefining graph element variables in a \
+                 subquery is not allowed. To refer to the same graph element, use a different \
+                 name and add an explicit filter that checks for equality"
+            );
         }
         Ok(())
     }
@@ -200,10 +198,10 @@ impl Analyzer<'_> {
         working_names: &[NamedColumn],
     ) -> Result<Option<r::Expr>> {
         if let (Some(_), Some(where_clause)) = (&filler.properties, &filler.where_clause) {
-            return Err(Error::invalid_clause(
-                Some(where_clause.span),
-                "WHERE clause cannot be used together with property specification",
-            ));
+            reject!(
+                where_clause.span,
+                "WHERE clause cannot be used together with property specification"
+            );
         }
         if let Some(properties) = &filler.properties {
             return self.resolve_property_specification(graph, properties, element, working_names);
@@ -253,13 +251,11 @@ fn label_expr(
         ast::GraphLabelExpr::Label(ast_label) => {
             let name = ast_label.name.name.as_str();
             let Some(label) = graph.label(name) else {
-                return Err(Error::invalid_clause(
-                    Some(ast_label.span),
-                    format!(
-                        "Label {name} not found in property graph {}",
-                        graph.name_path.last().map_or("", String::as_str)
-                    ),
-                ));
+                reject!(
+                    ast_label.span,
+                    "Label {name} not found in property graph {}",
+                    graph.name_path.last().map_or("", String::as_str)
+                );
             };
             let applies = match kind {
                 GraphElementKind::Node => graph
@@ -276,13 +272,11 @@ fn label_expr(
                     GraphElementKind::Node => ("node", "edge"),
                     GraphElementKind::Edge => ("edge", "node"),
                 };
-                return Err(Error::invalid_clause(
-                    Some(ast_label.span),
-                    format!(
-                        "Label {} is only valid for {valid}s, but used here on a {used}",
-                        label.name
-                    ),
-                ));
+                reject!(
+                    ast_label.span,
+                    "Label {} is only valid for {valid}s, but used here on a {used}",
+                    label.name
+                );
             }
             Ok(r::GraphLabelExpr::Label {
                 label: Arc::clone(label),

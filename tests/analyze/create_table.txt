@@ -341,15 +341,15 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'binary') OPTIONS (fo
 
 # A temp external table is rejected before anything resolves
 CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://b/y'])
-  BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 CREATE OR REPLACE TEMP EXTERNAL TABLE IF NOT EXISTS et OPTIONS(uris=['gs://b/y'])
-  BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 CREATE TEMP EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])
-  BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://b/y'])
-  BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'])
-  BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 
 # Create table as select numbers its columns after the query
 CREATE TABLE tt AS SELECT 1 a, 2 b

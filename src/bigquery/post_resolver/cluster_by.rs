@@ -5,24 +5,24 @@ use crate::types::CollationName;
 pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
     for entry in created.cluster_by_list {
         let Some(column) = column_entry(entry) else {
-            return reject("Entries in the CLUSTER BY clause must be column names");
+            reject!("Entries in the CLUSTER BY clause must be column names");
         };
         let name = &column.name;
         let ty = &column.ty;
         if created.pseudo_column(column).is_some() {
-            return reject(format!(
+            reject!(
                 "In the CLUSTER BY list, {name} is not a regular column. Clustering by \
                  pseudo-columns is not supported"
-            ));
+            );
         }
         if *ty == Type::Interval {
-            return reject("Use of INTERVAL type as a CLUSTER BY column is not supported");
+            reject!("Use of INTERVAL type as a CLUSTER BY column is not supported");
         }
         if ty.is_composite() {
-            return reject(format!(
+            reject!(
                 "CLUSTER BY columns may only have simple types, but column {name} has type {}",
                 ty.short_type_name()
-            ));
+            );
         }
     }
     Ok(())

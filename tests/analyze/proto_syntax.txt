@@ -71,7 +71,7 @@ SELECT UPDATE(x) {a: 1}
 SELECT NEW STRUCT<a INT64> {a: 1}
   Syntax error: Unexpected keyword STRUCT at [1:12]
 SELECT (STRUCT(1 AS x)){x: 2}
-  InvalidClauseArgument: Syntax error: Unexpected braced constructor at [1:24]
+  Syntax error: Unexpected braced constructor at [1:24]
 
 # REPLACE_FIELDS is not supported, before its arguments resolve
 SELECT REPLACE_FIELDS(nosuch, 1 AS a)

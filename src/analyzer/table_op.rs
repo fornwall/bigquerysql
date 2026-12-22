@@ -5,7 +5,7 @@ use super::select::star::unpack_is_not_supported;
 use super::{Analyzer, Scope, functions, shared_names, types};
 use crate::ast;
 use crate::encoding::civil::civil_from_days;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable as _};
 use crate::types::Type;
@@ -54,9 +54,10 @@ impl Analyzer<'_> {
         let for_expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, &input_scope)?;
         if let Some(no_grouping_type) = types::ungroupable_description(for_expr.ty()) {
             return Err(Error::type_mismatch(
-                Some(pivot.for_expr.span()),
+                pivot.for_expr.span(),
                 format!(
-                    "Type {no_grouping_type} cannot be used as a FOR expression because it is not groupable"
+                    "Type {no_grouping_type} cannot be used as a FOR expression because it is not \
+                     groupable"
                 ),
             ));
         }
@@ -69,17 +70,16 @@ impl Analyzer<'_> {
         for value in &pivot.values {
             let resolved = self.resolve_expr_in("IN clause", &value.expr, &input_scope)?;
             if !super::ddl::is_constant_expression(&resolved) {
-                return Err(Error::invalid_clause_argument(
-                    Some(value.expr.span()),
-                    "IN expression in PIVOT clause must be constant",
-                ));
+                reject!(
+                    value.expr.span(),
+                    "IN expression in PIVOT clause must be constant"
+                );
             }
             let target = for_expr.expr.ty().clone();
             let resolved = self.coerce_expr_to_type(
                 resolved,
                 &target,
                 Some(value.expr.span()),
-                AnalysisKind::TypeMismatch,
                 &|target, found| {
                     format!(
                         "PIVOT IN list item must be type {target} to match the PIVOT FOR \
@@ -111,9 +111,10 @@ impl Analyzer<'_> {
                     named.name.to_string()
                 };
                 return Err(Error::type_mismatch(
-                    Some(pivot.span),
+                    pivot.span,
                     format!(
-                        "Column {column} of type {no_grouping_type} cannot be used as an implicit grouping column of a PIVOT clause"
+                        "Column {column} of type {no_grouping_type} cannot be used as an implicit \
+                         grouping column of a PIVOT clause"
                     ),
                 ));
             }
@@ -167,10 +168,10 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         reject_value_table(&input_scope, "UNPIVOT", unpivot.span)?;
         if unpivot.in_items.is_empty() {
-            return Err(Error::invalid_clause_argument(
-                Some(unpivot.in_items.span),
-                "UNPIVOT IN clause must have at least one column group",
-            ));
+            reject!(
+                unpivot.in_items.span,
+                "UNPIVOT IN clause must have at least one column group"
+            );
         }
 
         let input_ids = input
@@ -185,10 +186,10 @@ impl Analyzer<'_> {
 
         for item in &unpivot.in_items {
             if item.columns.len() != group_width {
-                return Err(Error::invalid_clause_argument(
-                    Some(item.columns.span),
-                    "All column groups in UNPIVOT IN clause must have the same number of columns",
-                ));
+                reject!(
+                    item.columns.span,
+                    "All column groups in UNPIVOT IN clause must have the same number of columns"
+                );
             }
             let mut column_list = Vec::with_capacity(group_width);
             let mut column_names = Vec::with_capacity(group_width);
@@ -204,31 +205,29 @@ impl Analyzer<'_> {
                     is_correlated,
                 } = resolved
                 else {
-                    return Err(Error::invalid_clause_argument(
-                        Some(expr.span()),
-                        "UNPIVOT IN clause cannot have expressions, only column names are allowed",
-                    ));
+                    reject!(
+                        expr.span(),
+                        "UNPIVOT IN clause cannot have expressions, only column names are allowed"
+                    );
                 };
                 if !input_ids.contains(column.id) || is_correlated {
-                    return Err(Error::invalid_clause_argument(
-                        Some(expr.span()),
-                        "Correlated column references in UNPIVOT IN clause is not allowed",
-                    ));
+                    reject!(
+                        expr.span(),
+                        "Correlated column references in UNPIVOT IN clause is not allowed"
+                    );
                 }
                 if !referenced.insert(column.id) {
-                    return Err(Error::invalid_clause_argument(
-                        Some(expr.span()),
-                        "Column names in UNPIVOT IN clause cannot be repeated",
-                    ));
+                    reject!(
+                        expr.span(),
+                        "Column names in UNPIVOT IN clause cannot be repeated"
+                    );
                 }
                 if column.collation.is_specified() {
-                    return Err(Error::invalid_clause_argument(
-                        Some(expr.span()),
-                        format!(
-                            "Collation {} in UNPIVOT IN clause is not supported",
-                            functions::collation_debug(&column.collation)
-                        ),
-                    ));
+                    reject!(
+                        expr.span(),
+                        "Collation {} in UNPIVOT IN clause is not supported",
+                        functions::collation_debug(&column.collation)
+                    );
                 }
                 column_list.push(r::Expr::local_column_ref(column));
             }
@@ -236,9 +235,10 @@ impl Analyzer<'_> {
                 for (found, wanted) in column_list.iter().zip(&first.column_list) {
                     if found.ty() != wanted.ty() {
                         return Err(Error::type_mismatch(
-                            Some(item.columns.span),
+                            item.columns.span,
                             format!(
-                                "The datatype of column does not match other datatypes in the IN clause. Expected {}, Found {}",
+                                "The datatype of column does not match other datatypes in the IN \
+                                 clause. Expected {}, Found {}",
                                 wanted.ty().short_type_name(),
                                 found.ty().short_type_name(),
                             ),
@@ -256,8 +256,9 @@ impl Analyzer<'_> {
                 .is_some_and(|first| first.ty() != label.ty())
             {
                 return Err(Error::type_mismatch(
-                    Some(item.span),
-                    "All UNPIVOT labels must be the same type; when non-string labels are present then all labels must be explicitly provided",
+                    item.span,
+                    "All UNPIVOT labels must be the same type; when non-string labels are present \
+                     then all labels must be explicitly provided",
                 ));
             }
             label_list.push(label);
@@ -270,10 +271,11 @@ impl Analyzer<'_> {
             .map(unpivot_value_name)
             .collect::<Result<Vec<_>>>()?;
         if value_names.len() != group_width {
-            return Err(Error::invalid_clause_argument(
-                Some(unpivot.value_columns.span),
-                "The number of output value columns does not match the number of columns in each column group of the UNPIVOT IN clause",
-            ));
+            reject!(
+                unpivot.value_columns.span,
+                "The number of output value columns does not match the number of columns in each \
+                 column group of the UNPIVOT IN clause"
+            );
         }
         let mut value_column_list = Vec::with_capacity(value_names.len());
         for (name, column) in value_names
@@ -284,7 +286,8 @@ impl Analyzer<'_> {
         }
         let label_name = only_name(
             &unpivot.for_expr,
-            "Only name of the new column is accepted as label column in UNPIVOT. Qualified names are not allowed",
+            "Only name of the new column is accepted as label column in UNPIVOT. Qualified names \
+             are not allowed",
         )?;
         let label_type = label_list[0].ty().clone();
         let label_column = self.new_column(UNPIVOT_PRODUCER, label_name, label_type);
@@ -349,10 +352,7 @@ fn reject_value_table(scope: &Scope, operator: &str, at: Span) -> Result<()> {
     {
         return Ok(());
     }
-    Err(Error::invalid_clause(
-        Some(at),
-        format!("{operator} is not allowed on value tables"),
-    ))
+    Err(invalid!(at, "{operator} is not allowed on value tables"))
 }
 
 fn collect_column_refs(expr: &r::Expr, out: &mut ColumnIdSet) {
@@ -374,17 +374,18 @@ fn collect_column_refs(expr: &r::Expr, out: &mut ColumnIdSet) {
 }
 
 fn unpivot_value_name(expr: &ast::Expr) -> Result<&str> {
-    let message = "Only names of the new columns are accepted as value columns in UNPIVOT. Qualified names are not allowed";
+    let message = "Only names of the new columns are accepted as value columns in UNPIVOT. \
+                   Qualified names are not allowed";
     match expr {
         ast::Expr::Path(path) => only_name(path, message),
-        _ => Err(Error::invalid_clause_argument(Some(expr.span()), message)),
+        _ => Err(invalid!(expr.span(), "{message}")),
     }
 }
 
 fn only_name<'a>(path: &'a ast::PathExpression, message: &str) -> Result<&'a str> {
     match &path.names[..] {
         [name] => Ok(&name.name),
-        _ => Err(Error::invalid_clause_argument(Some(path.span), message)),
+        _ => Err(invalid!(path.span, "{message}")),
     }
 }
 
@@ -397,9 +398,7 @@ fn resolve_unpivot_label(expr: &ast::Expr) -> Result<r::Expr> {
         ast::Expr::IntLiteral { value, span } => {
             let value = value
                 .and_then(|value| i64::try_from(value).ok())
-                .ok_or_else(|| {
-                    Error::invalid_literal(Some(*span), "Invalid integer label for UNPIVOT clause")
-                })?;
+                .ok_or_else(|| invalid!(*span, "Invalid integer label for UNPIVOT clause"))?;
             Ok(r::Expr::literal(r::Value::Int64(value), Type::Int64))
         }
         _ => unreachable!("the parser restricts UNPIVOT labels to string and integer literals"),
@@ -417,10 +416,11 @@ fn pivot_column_name(
         name.push_str(&alias.name.name);
         name.push('_');
     } else if !is_only_expr {
-        return Err(Error::invalid_clause_argument(
-            Some(ast_expr.span),
-            "PIVOT expression must specify an alias unless it is the only pivot expression in the PIVOT clause",
-        ));
+        reject!(
+            ast_expr.span,
+            "PIVOT expression must specify an alias unless it is the only pivot expression in the \
+             PIVOT clause"
+        );
     }
     if let Some(alias) = &ast_value.alias {
         name.push_str(&alias.name.name);
@@ -495,13 +495,11 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
             out.push_str(mode.to_sql());
         }
         _ => {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                format!(
-                    "PIVOT values of type {} must specify an alias",
-                    ty.short_type_name()
-                ),
-            ));
+            reject!(
+                at,
+                "PIVOT values of type {} must specify an alias",
+                ty.short_type_name()
+            );
         }
     }
     Ok(())
@@ -532,8 +530,9 @@ fn append_numeric_name(raw: &str, out: &mut String) {
 }
 
 fn implicit_alias_error(at: Span) -> Result<()> {
-    Err(Error::invalid_clause_argument(
-        Some(at),
-        "Generating an implicit alias for this PIVOT value is not supported; please provide an explicit alias",
+    Err(invalid!(
+        at,
+        "Generating an implicit alias for this PIVOT value is not supported; please provide an \
+         explicit alias"
     ))
 }

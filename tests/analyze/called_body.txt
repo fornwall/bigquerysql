@@ -27,7 +27,7 @@ CREATE FUNCTION f() AS ((SELECT SUM(x) OVER (ORDER BY x NULLS LAST RANGE 1 PRECE
 CREATE FUNCTION f() AS ((SELECT 1 FROM (SELECT 1) TABLESAMPLE SYSTEM (10 PERCENT))); SELECT f()
   TABLESAMPLE SYSTEM can only be applied directly to base tables.
 CREATE FUNCTION f() AS ((SELECT 1 x INTERSECT ALL SELECT 1)); SELECT f()
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 CREATE FUNCTION f() AS ((SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) x)); SELECT f()
   elementwise_sum aggregate function is not supported.
 CREATE FUNCTION f() AS (ARRAY_IS_DISTINCT([COLLATE('a', 'und:ci')])); SELECT f()

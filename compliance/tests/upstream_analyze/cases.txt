@@ -5,7 +5,8 @@
 # `KNOWN <VERDICT> <reason>: ` records an expected divergence. The harness fails
 # on new divergences, matching KNOWN rows, or a changed divergence verdict.
 # Reasons must not contain the `: ` delimiter. Matching rejections are reported
-# separately from matching trees; product restrictions are also identified.
+# separately from matching trees. A statement that only BigQuery refuses has no
+# tree to compare, so it belongs in the root crate's tests.
 # `IDS-DIFFER` predicts trees that become equal once each side's column ids are
 # renumbered in order of first appearance; any other difference is `TREE-DIFFERS`.
 #
@@ -460,9 +461,7 @@ WITH q AS (SELECT Key, Value FROM KeyValue) SELECT q.Value, COUNT(*) FROM q GROU
 WITH RECURSIVE q AS (SELECT 1 AS a) SELECT * FROM q
 WITH RECURSIVE r AS (SELECT a FROM s), s AS (SELECT 2 AS a) SELECT a FROM r
 WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q WHERE a < 3) SELECT * FROM q
-WITH RECURSIVE q AS (SELECT 1 AS a UNION DISTINCT SELECT a + 1 FROM q WHERE a < 3) SELECT * FROM q
 WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT 2 UNION ALL SELECT a + 1 FROM q WHERE a < 3) SELECT * FROM q
-WITH RECURSIVE a AS (WITH RECURSIVE b AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM b WHERE n < 5) (SELECT n FROM b) UNION ALL (SELECT a.n + 1 FROM a CROSS JOIN b)) SELECT * FROM a
 # BY NAME tree comparisons check branch projections, output order, dropped
 # columns, and NULL padding; acceptance alone cannot distinguish these plans.
 SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING SELECT 3 AS a, 4 AS b
@@ -900,7 +899,6 @@ SELECT COALESCE(Value, 'x'), Key IS NULL FROM KeyValue
 # --- query parameters --------------------------------------------------------
 # Both sides declare types from src/reference/parameters.rs. The harness excludes
 # PARAMETERS_THE_REQUESTED_LANGUAGE_REFUSES and sends upstream types as TypeProto JSON.
-SELECT @test_param_bool, @test_param_int64, @test_param_double, @test_param_numeric, @test_param_bignumeric, @test_param_bytes, @test_param_string, @test_param_timestamp, @test_param_MixEdCaSe, @test_param_empty_struct, @test_param_struct_two_int64, @test_param_json, @test_param_array_int64, @test_param_array_double, @test_param_array_string, @test_param_array_struct_int64, @`select`, @_p3_StrinG, @_P4_string
 # STRING parameters coerce to temporal slots without an analysis-time value,
 # so the resolved expression is a Cast rather than a folded literal.
 SELECT ARRAY<DATE>[@test_param_string]
@@ -1178,7 +1176,6 @@ FROM KeyValue |> UNION ALL (FROM KeyValue |> WHERE Key > 1)
 # names render from the signature; table functions retain their explicit name list.
 create function myfunc(x int64) as (x + 1)
 create or replace table function tvf() as (select 1 as x)
-create table function tvf() options(a=1) as (select 1 as x)
 # A CONNECTION argument, bare and qualified — `Connection::Name()` either way.
 SELECT * FROM tvf_one_connection_arg_with_fixed_output(CONNECTION connection1)
 SELECT * FROM tvf_one_connection_arg_with_fixed_output(CONNECTION nested_catalog.NestedConnection)
@@ -1191,25 +1188,17 @@ create function myfunc(x int64) returns float64 as (x + 1)
 create function myfunc() as ((select 1))
 create or replace temp function myfunc(a int64, b string) as (concat(b, cast(a as string)))
 create function myfunc(s struct<a int64>) as (s.a)
-create function mypackage.myfunc() as (42) options (a=b, bruce=lee)
-create function myfunc() returns string language testlang
-create function myfunc(x int64) returns string language testlang as "return 'a';"
 KNOWN TREE-DIFFERS upstream stamps rejects_collation on a non-SQL function's signature under FEATURE_COLLATION_SUPPORT and BigQuery does not enforce it on a call, so bigquerysql does not model the flag: create temp function jsf(x float64) returns float64 not deterministic language js as "return x+1;"
 create function myfunc() returns int64 sql security invoker as (1)
 create function anyf(x any type) as (x)
 create function anyf(x any type) returns int64 as (x)
-create aggregate function agg(x string) returns bytes language java as "test program"
-create temp aggregate function if not exists agg(x string, y int64 not aggregate) returns bytes language something
-create table function tf() returns table<x string>
 create table function tf() returns table<x int64> as select 1 x
 create table function tf(n int64) returns table<c int64> as select n as c
 create table function tf(n int64) as select n as c
 create table function tf(t table<a int64>) as select a as c from t
 create table function tf(t table<a int64, b string>) returns table<b string, a int64> as select a, b from t
-create table function tf(t table<int64>) as select * from t
 create table function tf() as select as value 5
 create table function tf(x any type) as select 1 as c
-create table function tf(t any table) returns table<x string>
 create table function mypackage.tf(n int64) as select n as c
 create function f(x array<struct<a int64>>) returns bool as (array_length(x) > 0)
 create function f() sql security definer as (1)
@@ -1273,8 +1262,6 @@ ALTER MATERIALIZED VIEW IF EXISTS a.b.mv SET OPTIONS()
 ALTER SCHEMA s SET OPTIONS(description = "d")
 ALTER SCHEMA IF EXISTS a.b.s SET OPTIONS()
 ALTER EXTERNAL SCHEMA es SET OPTIONS(description = "d")
-ALTER EXTERNAL SCHEMA IF EXISTS a.b.es SET OPTIONS()
-ALTER CONNECTION c SET OPTIONS(description = "d")
 ALTER CONNECTION IF EXISTS a.b.c SET OPTIONS()
 ALTER MODEL m SET OPTIONS(description = "d")
 ALTER MODEL IF EXISTS a.b.m SET OPTIONS()
@@ -1329,24 +1316,16 @@ CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING ((Key = 1) A
 CREATE TABLE t (a INT64 DEFAULT 1)
 CREATE TABLE t (a INT64 DEFAULT CAST(1 as INT64))
 CREATE TABLE t (a STRING DEFAULT "")
-CREATE TABLE t (a STRING DEFAULT 'a' || "b")
 CREATE TABLE t (a INT64 DEFAULT (1))
-CREATE TABLE t (a INT64 DEFAULT ((1 + 2)))
-CREATE TABLE t (a INT64 DEFAULT ( 1 + 2 ))
-CREATE TABLE t (a INT64 DEFAULT 1 /* c */ + 2)
-CREATE TABLE t (a INT64 DEFAULT /* c */ 1 + 2)
 CREATE TABLE t (a STRING DEFAULT 'a\'b')
 CREATE TABLE t (a STRING DEFAULT r'a\b')
 CREATE TABLE t (a STRING DEFAULT '''triple''')
 CREATE TABLE t (a STRING DEFAULT 'ü€')
-CREATE TABLE t (a INT64 DEFAULT `abs`(-1))
-CREATE TABLE t (a STRING DEFAULT CONCAT('a' ,   'b'))
 CREATE TABLE t (a INT64 DEFAULT 1, b INT64 DEFAULT 2, c INT64, d INT64 DEFAULT 3)
 CREATE TABLE t (a ARRAY<INT64> DEFAULT [1, 2])
 CREATE TABLE t (a INT64 DEFAULT NULL)
 CREATE TABLE t (a INT64 DEFAULT -1)
 CREATE TABLE t (a BYTES DEFAULT b"abc")
-CREATE TABLE t (a INT64 DEFAULT abs(-1), b STRING)
 CREATE TABLE t (a STRING, b INT64 DEFAULT 1, c INT64)
 CREATE TABLE t (a INT64 DEFAULT 1, b INT64 DEFAULT 2)
 CREATE TABLE t (a STRING DEFAULT "x" OPTIONS(description = "d"))
@@ -1354,11 +1333,9 @@ CREATE TABLE t (a INT64 DEFAULT 1) OPTIONS(description = "d")
 ALTER TABLE KeyValue ALTER COLUMN value SET DEFAULT 'banana'
 ALTER TABLE KeyValue ALTER COLUMN ValuE SET DEFAULT 'banana'
 ALTER TABLE KeyValue ALTER COLUMN value SET DEFAULT NULL
-ALTER TABLE KeyValue ALTER COLUMN value SET DEFAULT concat("prefix_", generate_uuid())
 ALTER TABLE KeyValue ALTER COLUMN IF EXISTS key SET DEFAULT 123
 ALTER TABLE KeyValue ALTER COLUMN IF EXISTS non_exist_column SET DEFAULT 'abc'
 ALTER TABLE IF EXISTS not_a_table ALTER COLUMN key SET DEFAULT 'abcdefg'
-ALTER TABLE KeyValue ADD COLUMN foo STRING DEFAULT 'abc'
 # Column annotations cover top-level/nested type parameters, NOT NULL,
 # and per-column OPTIONS.
 CREATE TABLE u (a NUMERIC(5, 2), b STRING(3), c BYTES(3))
@@ -1366,7 +1343,6 @@ CREATE TABLE u (a STRUCT<x STRING(3), y NUMERIC(5, 2)>)
 CREATE TABLE u (a ARRAY<STRING(3)>)
 CREATE TABLE u (a STRING NOT NULL, b INT64)
 CREATE TABLE u (a STRING OPTIONS(description = "d"))
-CREATE TABLE u (a STRING(MAX))
 
 # View sql clips the defining query's source range, including for materialized
 # views. Token-boundary cases check the stored text.
@@ -1376,7 +1352,6 @@ CREATE OR REPLACE VIEW v AS (SELECT Key AS k FROM KeyValue)
 CREATE VIEW v SQL SECURITY INVOKER AS SELECT Key AS k FROM KeyValue
 CREATE MATERIALIZED VIEW mv AS SELECT Key AS k FROM KeyValue
 CREATE MATERIALIZED VIEW mv OPTIONS(description = "x") AS SELECT Key AS k FROM KeyValue
-CREATE MATERIALIZED VIEW IF NOT EXISTS mv AS (SELECT Key AS k FROM KeyValue LIMIT 5)
 CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT date AS d, string AS s FROM SimpleTypes
 CREATE MATERIALIZED VIEW mv PARTITION BY DATE_TRUNC(d, MONTH) AS SELECT date AS d FROM SimpleTypes
 CREATE MATERIALIZED VIEW mv AS REPLICA OF KeyValue
@@ -1389,30 +1364,14 @@ CREATE VIEW v AS SELECT 1 AS a /* trail */
 CREATE VIEW v AS  (  ( SELECT  Key   AS  k FROM   KeyValue )  )
 CREATE VIEW v AS SELECT 'é☃ was here' AS a
 CREATE MATERIALIZED VIEW mv AS /* lead */ (SELECT Key AS k FROM KeyValue)
-CREATE MATERIALIZED VIEW mv AS SELECT 'é☃' AS a /* trail */
-
-# The one view kind BigQuery refuses before it resolves anything, so upstream
-# builds a tree where bigquerysql answers BigQuery's own sentence.
-CREATE APPROX VIEW v AS SELECT Key AS k FROM KeyValue
 
 # CREATE EXTERNAL TABLE and CREATE MODEL trees, including sample-catalog
 # connections and the $connection_default spelling.
 CREATE EXTERNAL TABLE et (x INT64, y STRING) OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
 CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL OPTIONS(description = "d")) OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
-CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS()
 CREATE EXTERNAL TABLE et WITH CONNECTION connection1 OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
-CREATE EXTERNAL TABLE et WITH CONNECTION nested_catalog.NestedConnection OPTIONS()
-CREATE EXTERNAL TABLE et (x INT64) WITH CONNECTION DEFAULT OPTIONS()
 CREATE MODEL m OPTIONS(model_type = "linear_reg") AS SELECT 1 AS label, 2 AS f
-CREATE MODEL m OPTIONS() AS SELECT Key AS k, Value AS v FROM KeyValue
-CREATE MODEL IF NOT EXISTS m INPUT (a INT64, b STRING) OUTPUT (c BOOL) OPTIONS()
 CREATE MODEL m REMOTE OPTIONS(endpoint = "e")
-CREATE MODEL m AS (training_data AS (SELECT 1 AS a), custom_holiday AS (SELECT 2 AS b))
-CREATE MODEL m AS (training_data AS (SELECT Key AS k FROM KeyValue))
-
-# CREATE TEMP EXTERNAL TABLE reaches BigQuery's statement-level rejection
-# before other validation.
-CREATE TEMP EXTERNAL TABLE et (x INT64) OPTIONS(a = 1)
 
 # --- UPDATE ... SET on a struct field path ------------------------------------
 # A nested field update marks its target column READ_WRITE. Sibling paths merge
@@ -1444,7 +1403,6 @@ SELECT (SELECT kv) FROM KeyValue kv
 SELECT ARRAY(SELECT AS STRUCT kv.Key) FROM KeyValue kv
 SELECT kv FROM KeyValue kv UNION ALL SELECT kv FROM KeyValue kv
 SELECT AS STRUCT kv FROM KeyValue kv
-SELECT t FROM AllPseudoColumns t
 SELECT t FROM PassthroughTableWithPseudoColumn t
 SELECT t FROM DuplicateColumns t
 # The id is spent per *resolution*, not per written reference: the second row
@@ -1515,8 +1473,6 @@ CREATE TABLE t1 (x NUMERIC(5, 2)) AS SELECT 1 AS x
 # The wrapper sits under the statement's other clauses, so the ids it spends
 # come before the pseudo-columns a PARTITION BY or CLUSTER BY allocates.
 CREATE TABLE t1 (x STRING, y FLOAT64) CLUSTER BY x AS SELECT 'a' AS x, 1 AS y
-CREATE TABLE t1 (x FLOAT64, PRIMARY KEY(x) NOT ENFORCED) AS SELECT 1 AS x
-CREATE TEMP TABLE t1 (x FLOAT64) AS SELECT 1 AS x
 CREATE OR REPLACE TABLE t1 (x FLOAT64) AS SELECT 1 AS x
 # Alternating unchanged and coerced columns check assignment projection order.
 # BigQuery accepted sq_scratch.cac_ca through cac_cj on 2026-08-02.
@@ -1631,7 +1587,6 @@ SELECT APPROX_QUANTILES(NULL, 2) FROM KeyValue
 SELECT APPROX_QUANTILES(Key, CAST(2 AS INT32)) FROM KeyValue
 SELECT APPROX_QUANTILES(Key, CAST(CAST(2 AS INT32) AS INT64)) FROM KeyValue
 SELECT APPROX_QUANTILES(Key, @test_param_int32) FROM KeyValue
-SELECT APPROX_QUANTILES(Key, 2 RESPECT NULLS) OVER () FROM KeyValue
 SELECT APPROX_TOP_COUNT(Value, 2)[OFFSET(0)].value FROM KeyValue
 SELECT APPROX_TOP_COUNT(Value, 2)[OFFSET(0)].count FROM KeyValue
 SELECT APPROX_TOP_SUM(Value, Key, 2)[OFFSET(0)].sum FROM KeyValue
@@ -1752,17 +1707,12 @@ SELECT ARRAY_AGG(DISTINCT Key IGNORE NULLS WHERE Value = 'yes') FROM KeyValue
 SELECT SUM(Key WHERE Key IN (1, 2)), COUNT(* WHERE Value IS NOT NULL) FROM KeyValue
 SELECT Value, COUNT(* WHERE Key > 1) FROM KeyValue GROUP BY Value
 SELECT SUM(x WHERE EXISTS(SELECT 1 FROM UNNEST([2,3]) y WHERE y = x)) FROM UNNEST([1,2,3]) x
-SELECT SUM(Key WHERE TRUE) OVER () FROM KeyValue
-SELECT SUM(Key WHERE Key > 1) OVER (PARTITION BY Value) FROM KeyValue
-SELECT ARRAY_AGG(Key IGNORE NULLS WHERE Key > 1 ORDER BY Value LIMIT 2) FROM KeyValue
-SELECT ANY_VALUE(Key WHERE Key > 1 HAVING MAX Value) FROM KeyValue
 SELECT SUM(Key WHERE 1) FROM KeyValue
 SELECT SUM(Key WHERE SUM(Key) > 0) FROM KeyValue
 
 # Recursive BY NAME follows the first seed names, casts before reordering, and preserves query labels.
 WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT CONCAT(b, 'y') AS b, a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
 WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL STRICT CORRESPONDING SELECT CONCAT(b, 'y') AS b, a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
-WITH RECURSIVE t AS (SELECT 1 AS a UNION DISTINCT BY NAME SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
 WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a + 1 AS b FROM t WHERE a < 3) SELECT * FROM t
 WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a AS a, 1 AS b FROM t) SELECT * FROM t
 WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a AS a, 1 AS a FROM t) SELECT * FROM t
@@ -1833,9 +1783,6 @@ WITH RECURSIVE t AS (SELECT 1 AS n LIMIT 1 |> UNION ALL (SELECT n + 1 AS n FROM 
 WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL BY NAME (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
 WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL STRICT CORRESPONDING (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
 WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT 2 AS n) |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT n FROM t ORDER BY n
-WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed |> UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
-WITH RECURSIVE t AS ((WITH seed AS (SELECT 1 AS n) SELECT * FROM seed) |> UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
-WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
 WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT t.n + seed.n AS n FROM t, seed WHERE t.n < 3)) SELECT * FROM t
 WITH RECURSIVE t AS (SELECT CAST(1 AS FLOAT64) AS n |> UNION ALL (SELECT CAST(n + 1 AS INT64) AS n FROM t WHERE n < 3)) SELECT * FROM t
 WITH RECURSIVE t AS (SELECT CAST(1 AS FLOAT64) AS n |> UNION ALL BY NAME (SELECT CAST(n + 1 AS INT64) AS n FROM t WHERE n < 3)) SELECT * FROM t
@@ -1906,3 +1853,4 @@ SELECT FloorDiv(n => 1, n => 2)
 SELECT FloorDiv(n => 1, 'x')
 SELECT FloorDiv('x', 2)
 SELECT UdaWithHavingMax('x', 'wrong') FROM KeyValue
+

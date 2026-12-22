@@ -7,10 +7,7 @@ use std::sync::Arc;
 
 pub(in crate::analyzer) fn array_of(element: Type, at: Span) -> Result<Type> {
     if matches!(element, Type::Array(_)) {
-        return Err(Error::feature_not_enabled(
-            Some(at),
-            "Arrays of arrays are not supported",
-        ));
+        reject!(at, "Arrays of arrays are not supported");
     }
     Ok(Type::Array(Arc::new(element)))
 }
@@ -24,7 +21,7 @@ pub(in crate::analyzer) fn resolve_type_path(
         [name] => type_name::lookup(&name.name, names),
         _ => None,
     };
-    ty.ok_or_else(|| Error::type_not_found(Some(at), format!("Type not found: {}", path.to_sql())))
+    ty.ok_or_else(|| invalid!(at, "Type not found: {}", path.to_sql()))
 }
 
 /// What a type is written in, which decides the names, parameters and collation it may have.
@@ -51,18 +48,15 @@ impl TypeContext<'_> {
             return Ok(TypeParameters::default());
         };
         if let TypeContext::Other(context, _) = self {
-            return Err(Error::feature_not_enabled(
-                Some(parameters.span),
-                format!("Parameterized types are not supported in {context}"),
-            ));
+            reject!(
+                parameters.span,
+                "Parameterized types are not supported in {context}"
+            );
         }
         let resolved = crate::analyzer::type_parameters::resolve(parameters, ty, src)?;
         if let TypeContext::Cast(parameters_error) = self {
             parameters_error.get_or_insert_with(|| {
-                Error::bigquery_restriction(
-                    None,
-                    "Parameterized types are not allowed in CAST expressions.",
-                )
+                invalid!("Parameterized types are not allowed in CAST expressions.")
             });
         }
         Ok(resolved)
@@ -79,9 +73,9 @@ impl TypeContext<'_> {
             TypeContext::Cast(_) => " in cast".to_owned(),
             TypeContext::Other(context, _) => format!(" in {context}"),
         };
-        Err(Error::feature_not_enabled(
-            Some(collate.span),
-            format!("Type with collation name is not supported{context}"),
+        Err(invalid!(
+            collate.span,
+            "Type with collation name is not supported{context}"
         ))
     }
 }
@@ -96,10 +90,7 @@ pub(crate) fn resolve_variable_type(t: &ast::Type, src: &str) -> Result<Analyzed
         if let Node::Type(ty) = node
             && let Some(collate) = &ty.collate
         {
-            return Err(Error::feature_not_enabled(
-                Some(collate.span),
-                "Type with collation name is not supported",
-            ));
+            reject!(collate.span, "Type with collation name is not supported");
         }
     }
     let resolved = resolve_type(t, src, &mut TypeContext::Variable).map_err(|error| {
@@ -114,10 +105,7 @@ pub(crate) fn resolve_variable_type(t: &ast::Type, src: &str) -> Result<Analyzed
         parameters.parameters.is_max() || parameters.children.iter().any(contains_max)
     }
     if contains_max(&resolved.type_parameters) {
-        return Err(Error::feature_not_enabled(
-            Some(t.span),
-            format!("Unsupported variable type: {}", t.span.text(src)),
-        ));
+        reject!(t.span, "Unsupported variable type: {}", t.span.text(src));
     }
     Ok(resolved)
 }
@@ -190,26 +178,20 @@ fn resolve_type(t: &ast::Type, src: &str, context: &mut TypeContext<'_>) -> Resu
         }
         ast::TypeKind::Map { key, value } => {
             if let Some(collate) = &t.collate {
-                return Err(Error::feature_not_enabled(
-                    Some(collate.span),
-                    "Collation is not supported on MAP or its key and value types",
-                ));
+                reject!(
+                    collate.span,
+                    "Collation is not supported on MAP or its key and value types"
+                );
             }
             resolve_type(key, src, context)?;
             resolve_type(value, src, context)?;
-            return Err(Error::feature_not_enabled(
-                Some(t.span),
-                "MAP datatype is not supported",
-            ));
+            reject!(t.span, "MAP datatype is not supported");
         }
         ast::TypeKind::Simple(path) => resolve_type_path(path, t.span, context.names())?,
         // A routine parameter's own `FUNCTION<…>` type fails before it gets here, with an
         // error that names the routine kind.
         ast::TypeKind::Function { .. } => {
-            return Err(Error::feature_not_enabled(
-                Some(t.span),
-                "FUNCTION type not supported",
-            ));
+            reject!(t.span, "FUNCTION type not supported");
         }
     };
     let parameters = context.parameters(t, &ty, src)?;

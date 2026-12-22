@@ -47,7 +47,7 @@ fn resolved_trees_match_the_reference_implementation() {
         *counts.entry(comparison).or_default() += 1;
         let is_expected = match known {
             Some((expected, _)) => comparison == expected,
-            None => ["SAME-TREE", "SAME-ERROR", "BIGQUERY-RESTRICTION"].contains(&comparison),
+            None => ["SAME-TREE", "SAME-ERROR"].contains(&comparison),
         };
         if !is_expected {
             let ours = ours.unwrap_or_else(|error| upstream_error(&error));

@@ -125,7 +125,7 @@ impl Analyzer<'_> {
 
 pub(super) fn snapshot_type_error(ty: &Type, span: Span) -> Error {
     Error::type_mismatch(
-        Some(span),
+        span,
         format!(
             "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type {}",
             ty.short_type_name(),

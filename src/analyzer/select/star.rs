@@ -116,7 +116,7 @@ impl<'a> StarNames<'a> {
 }
 
 pub(in crate::analyzer) fn unpack_is_not_supported(unpack: Span) -> Error {
-    Error::feature_not_enabled(Some(unpack), "Unpack expression (**) is not supported")
+    invalid!(unpack, "Unpack expression (**) is not supported")
 }
 
 /// The identifier an EXCEPT, DROP or BY NAME ON list names.
@@ -135,16 +135,10 @@ pub(in crate::analyzer) fn reject_star_without_columns(
     span: Span,
 ) -> Result<()> {
     if kind == SelectKind::QueryWithoutFrom {
-        return Err(Error::invalid_clause(
-            Some(span),
-            "SELECT * must have a FROM clause",
-        ));
+        reject!(span, "SELECT * must have a FROM clause");
     }
     if scope.columns.is_empty() {
-        return Err(Error::invalid_clause(
-            Some(span),
-            "SELECT * would expand to zero columns",
-        ));
+        reject!(span, "SELECT * would expand to zero columns");
     }
     Ok(())
 }
@@ -180,10 +174,10 @@ impl Analyzer<'_> {
             replacements.expand(Arc::clone(&nc.name), nc.is_explicit, column, span, items);
         }
         if items.len() == before {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                format!("SELECT {star} expands to zero columns after applying EXCEPT"),
-            ));
+            reject!(
+                span,
+                "SELECT {star} expands to zero columns after applying EXCEPT"
+            );
         }
         Ok(())
     }
@@ -203,22 +197,19 @@ impl Analyzer<'_> {
             for name in excluded {
                 let literal = to_identifier_literal(&name.name);
                 if is_internal_alias(&name.name) {
-                    return Err(Error::invalid_clause_argument(
-                        Some(name.span),
-                        format!("Cannot use EXCEPT with internal alias {literal}"),
-                    ));
+                    reject!(name.span, "Cannot use EXCEPT with internal alias {literal}");
                 }
                 if names.count(&name.name) == 0 {
                     return Err(Error::name_not_found(
-                        Some(name.span),
+                        name.span,
                         format!("Column {literal} in SELECT * EXCEPT list does not exist"),
                     ));
                 }
                 if !replacements.excluded.insert(&name.name) {
-                    return Err(Error::duplicate_name(
-                        Some(name.span),
-                        format!("Duplicate column {literal} in SELECT * EXCEPT list"),
-                    ));
+                    reject!(
+                        name.span,
+                        "Duplicate column {literal} in SELECT * EXCEPT list"
+                    );
                 }
             }
         }
@@ -233,36 +224,36 @@ impl Analyzer<'_> {
             };
             let resolved = self.resolve_expr_in(context, &item.expr, scope)?;
             if self.reads_analytic(&resolved) {
-                return Err(Error::invalid_clause(
-                    Some(item.expr.span()),
-                    "Cannot use analytic functions inside SELECT * REPLACE",
-                ));
+                reject!(
+                    item.expr.span(),
+                    "Cannot use analytic functions inside SELECT * REPLACE"
+                );
             }
             if is_internal_alias(&item.name.name) {
-                return Err(Error::invalid_clause_argument(
-                    Some(item.span),
-                    format!("Cannot use REPLACE with internal alias {literal}"),
-                ));
+                reject!(
+                    item.span,
+                    "Cannot use REPLACE with internal alias {literal}"
+                );
             }
             if replacements.excluded.contains(&item.name.name) {
-                return Err(Error::invalid_clause_argument(
-                    Some(item.name.span),
-                    format!("Column {literal} cannot occur in both SELECT * EXCEPT and REPLACE"),
-                ));
+                reject!(
+                    item.name.span,
+                    "Column {literal} cannot occur in both SELECT * EXCEPT and REPLACE"
+                );
             }
             match names.count(&item.name.name) {
                 0 => {
                     return Err(Error::name_not_found(
-                        Some(item.name.span),
+                        item.name.span,
                         format!("Column {literal} in SELECT * REPLACE list does not exist"),
                     ));
                 }
                 1 => {}
                 _ => {
-                    return Err(Error::name_ambiguous(
-                        Some(item.name.span),
-                        format!("Column {literal} in SELECT * REPLACE list is ambiguous"),
-                    ));
+                    reject!(
+                        item.name.span,
+                        "Column {literal} in SELECT * REPLACE list is ambiguous"
+                    );
                 }
             }
             let replacement = SelectItem {
@@ -276,10 +267,10 @@ impl Analyzer<'_> {
             };
             let key = item.name.name.to_lower();
             if replacements.replaced.insert(key, replacement).is_some() {
-                return Err(Error::duplicate_name(
-                    Some(item.name.span),
-                    format!("Duplicate column {literal} in SELECT * REPLACE list"),
-                ));
+                reject!(
+                    item.name.span,
+                    "Duplicate column {literal} in SELECT * REPLACE list"
+                );
             }
         }
         Ok(replacements)

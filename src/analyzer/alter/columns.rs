@@ -5,7 +5,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::field_name::reserved_column_name_error;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 use std::rc::Rc;
@@ -27,26 +27,24 @@ impl Analyzer<'_> {
                 .iter()
                 .any(|action| matches!(action, ast::AlterAction::DropColumn { .. }))
         {
-            return Err(Error::invalid_clause(
-                Some(add.span),
+            reject!(
+                add.span,
                 "ALTER TABLE does not support mixing ADD COLUMN of generated columns with DROP \
-                 COLUMN yet",
-            ));
+                 COLUMN yet"
+            );
         }
         if alter.adds(&name.name) {
-            return Err(Error::duplicate_name(
-                Some(name.span),
-                format!(
-                    "Duplicate column name {} in ALTER TABLE ADD COLUMN",
-                    name.name
-                ),
-            ));
+            reject!(
+                name.span,
+                "Duplicate column name {} in ALTER TABLE ADD COLUMN",
+                name.name
+            );
         }
         if let Some(fill) = &add.fill {
-            return Err(Error::invalid_clause(
-                Some(fill.span()),
-                "ALTER TABLE ADD COLUMN with FILL USING is not supported yet",
-            ));
+            reject!(
+                fill.span(),
+                "ALTER TABLE ADD COLUMN with FILL USING is not supported yet"
+            );
         }
         let has = |wanted: fn(&ast::ColumnAttribute) -> bool| {
             crate::analyzer::ddl::column_attributes(schema).any(wanted)
@@ -59,29 +57,22 @@ impl Analyzer<'_> {
             None
         };
         if let Some(key) = key {
-            return Err(Error::invalid_clause(
-                Some(name.span),
-                format!(
-                    "ALTER TABLE ADD COLUMN does not support {key} attribute (column: {})",
-                    name.name
-                ),
-            ));
+            reject!(
+                name.span,
+                "ALTER TABLE ADD COLUMN does not support {key} attribute (column: {})",
+                name.name
+            );
         }
         if let Some(position) = &add.position {
-            return Err(Error::invalid_clause(
-                Some(position.span),
-                format!(
-                    "ALTER TABLE ADD COLUMN with column position is not supported (column: {})",
-                    name.name
-                ),
-            ));
+            reject!(
+                position.span,
+                "ALTER TABLE ADD COLUMN with column position is not supported (column: {})",
+                name.name
+            );
         }
         let exists = table.is_some_and(|table| column_named(table, &name.name).is_some());
         if exists && !add.is_if_not_exists && !alter.drops(&name.name) {
-            return Err(Error::duplicate_name(
-                Some(name.span),
-                format!("Column already exists: {}", name.name),
-            ));
+            reject!(name.span, "Column already exists: {}", name.name);
         }
 
         let scope = match schema.info.as_deref() {
@@ -97,10 +88,10 @@ impl Analyzer<'_> {
             ),
             Some(ast::ColumnInfo::Generated(generated)) => {
                 if matches!(generated.value, ast::GeneratedColumnValue::Identity(_)) {
-                    return Err(Error::invalid_clause(
-                        Some(name.span),
-                        "ALTER TABLE ADD COLUMN does not support generated identity columns yet",
-                    ));
+                    reject!(
+                        name.span,
+                        "ALTER TABLE ADD COLUMN does not support generated identity columns yet"
+                    );
                 }
                 let (_, table) = self.scan_table(&alter.stmt.name, None)?;
                 let table_name = alter.stmt.name.names.last().map(ast::Identifier::as_str);
@@ -135,7 +126,7 @@ impl Analyzer<'_> {
         if let Some(message) = error {
             self.deferred_errors.defer_error(
                 ErrorPriority::AlteredFieldName,
-                Error::invalid_value(None, message),
+                Error::analysis(AnalysisKind::InvalidValue, message),
             );
         }
     }
@@ -153,17 +144,17 @@ impl Analyzer<'_> {
                     if sets_generated(&earlier.kind))
             })
         {
-            return Err(Error::invalid_clause(
-                Some(action.span),
-                "ALTER TABLE does not support multiple SET GENERATED actions",
-            ));
+            reject!(
+                action.span,
+                "ALTER TABLE does not support multiple SET GENERATED actions"
+            );
         }
         if alter.object == r::AlterObject::MaterializedView {
             alter.table_or_none()?;
-            return Err(Error::feature_not_enabled(
-                Some(action.span),
-                format!("ALTER MATERIALIZED VIEW does not support {name}"),
-            ));
+            reject!(
+                action.span,
+                "ALTER MATERIALIZED VIEW does not support {name}"
+            );
         }
         let (missing_span, restriction) = match &action.kind {
             ast::AlterColumnKind::SetDataType(_) => (
@@ -283,13 +274,11 @@ impl Analyzer<'_> {
             (annotated(|a| a.not_null), "NOT NULL"),
         ] {
             if present {
-                return Err(Error::invalid_clause(
-                    Some(schema.span),
-                    format!(
-                        "For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type \
-                         cannot contain {what}"
-                    ),
-                ));
+                reject!(
+                    schema.span,
+                    "For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot \
+                     contain {what}"
+                );
             }
         }
         let updated_type_parameter_tree =
@@ -298,10 +287,10 @@ impl Analyzer<'_> {
         if let Some(column) = existing {
             if !types::type_is_assignable(&column.ty, &updated_type) {
                 return Err(Error::type_mismatch(
-                    Some(action.span),
+                    action.span,
                     format!(
-                        "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing \
-                         column type ({}) is assignable to the new type ({})",
+                        "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column \
+                         type ({}) is assignable to the new type ({})",
                         column.ty.short_type_name(),
                         updated_type.short_type_name(),
                     ),
@@ -373,22 +362,18 @@ impl<'a> Alter<'a> {
         name: &ast::Identifier,
     ) -> Result<r::AlterAction> {
         if self.drops(&name.name) {
-            return Err(Error::invalid_clause(
-                Some(name.span),
-                format!(
-                    "ALTER TABLE DROP COLUMN cannot drop column {} multiple times",
-                    name.name
-                ),
-            ));
+            reject!(
+                name.span,
+                "ALTER TABLE DROP COLUMN cannot drop column {} multiple times",
+                name.name
+            );
         }
         if self.adds(&name.name) {
-            return Err(Error::invalid_clause(
-                Some(name.span),
-                format!(
-                    "Column {} cannot be added and dropped by the same ALTER TABLE statement",
-                    name.name
-                ),
-            ));
+            reject!(
+                name.span,
+                "Column {} cannot be added and dropped by the same ALTER TABLE statement",
+                name.name
+            );
         }
         self.check_column(
             name,
@@ -415,34 +400,27 @@ impl<'a> Alter<'a> {
                 .position(|new_name| new_name.eq_ignore_case(&name.name))
         };
         if renamed_to(&self.new_column_names, new_name).is_some() {
-            return Err(Error::duplicate_name(
-                Some(new_name.span),
-                format!(
-                    "Another column was renamed to {} in a previous command of the same ALTER \
-                     TABLE statement",
-                    new_name.name
-                ),
-            ));
+            reject!(
+                new_name.span,
+                "Another column was renamed to {} in a previous command of the same ALTER TABLE \
+                 statement",
+                new_name.name
+            );
         }
         if let Some(table) = self.table_or_none()? {
             if !self.renamed_columns.contains(&new_name.name)
                 && column_named(table, &new_name.name).is_some()
             {
-                return Err(Error::duplicate_name(
-                    Some(new_name.span),
-                    format!("Column already exists: {}", new_name.name),
-                ));
+                reject!(new_name.span, "Column already exists: {}", new_name.name);
             }
             if let Some(index) = renamed_to(&self.new_column_names, name) {
                 self.new_column_names[index] = &new_name.name;
             } else if self.renamed_columns.contains(&name.name) {
-                return Err(Error::invalid_clause(
-                    Some(name.span),
-                    format!(
-                        "Column {} has been renamed in a previous alter action",
-                        name.name
-                    ),
-                ));
+                reject!(
+                    name.span,
+                    "Column {} has been renamed in a previous alter action",
+                    name.name
+                );
             } else {
                 self.check_column(
                     name,
@@ -477,12 +455,13 @@ impl<'a> Alter<'a> {
         };
         match column_named(table, &name.name) {
             None if !is_if_exists => Err(Error::name_not_found(
-                Some(missing_span),
+                missing_span,
                 format!("{missing}: {}", name.name),
             )),
-            Some(column) if column.is_pseudo => Err(Error::invalid_clause(
-                Some(name.span),
-                format!("{restriction} pseudo-column {}", name.name),
+            Some(column) if column.is_pseudo => Err(invalid!(
+                name.span,
+                "{restriction} pseudo-column {}",
+                name.name
             )),
             _ => Ok(()),
         }

@@ -9,7 +9,7 @@ impl Analyzer<'_> {
         function: BuiltinFunction,
     ) -> Result<()> {
         let (name, span) = (&call.name, call.span);
-        let error = |at, message: &str| Err(Error::invalid_clause_argument(Some(at), message));
+        let error = |at, message: &str| Err(invalid!(at, "{message}"));
         if (call.modifiers).is_some_and(|modifiers| modifiers.having_modifier.is_some()) {
             return error(
                 group_by.span,
@@ -178,7 +178,7 @@ impl Analyzer<'_> {
             let key = self.resolve_expr_in("GROUP BY inside aggregate", expr, &scope)?;
             if let Some(description) = types::ungroupable_description(key.ty()) {
                 return Err(Error::type_mismatch(
-                    Some(item.span),
+                    item.span,
                     format!("GROUP BY modifier has type {description}, which is not groupable."),
                 ));
             }
@@ -188,14 +188,15 @@ impl Analyzer<'_> {
                 ..
             } = &key
             {
-                return Err(Error::invalid_clause_argument(
-                    Some(item.span),
+                reject!(
+                    item.span,
+                    "{}",
                     if matches!(value, r::Value::Int64(_)) {
                         "GROUP BY modifiers cannot specify ordinals."
                     } else {
                         "GROUP BY modifiers cannot be literal values."
-                    },
-                ));
+                    }
+                );
             }
             self.reject_struct_group_by_key(&key)?;
             self.add_aggregate_group_key(key);
@@ -214,10 +215,11 @@ impl Analyzer<'_> {
 
     pub(super) fn reject_nested_grouping(&self, span: Span) -> Result<()> {
         if self.has_grouping_call() {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                "Multi-level aggregate function does not support GROUPING as a nested aggregate function.",
-            ));
+            reject!(
+                span,
+                "Multi-level aggregate function does not support GROUPING as a nested aggregate \
+                 function."
+            );
         }
         Ok(())
     }
@@ -232,10 +234,10 @@ impl Analyzer<'_> {
         let predicate =
             self.in_aggregate_level(true, |analyzer| analyzer.resolve_expr(&having.expr, scope))?;
         if self.has_grouping_call() {
-            return Err(Error::invalid_clause_argument(
-                Some(having.expr.span()),
-                "GROUPING function not allowed in HAVING modifier of a multi-level aggregate.",
-            ));
+            reject!(
+                having.expr.span(),
+                "GROUPING function not allowed in HAVING modifier of a multi-level aggregate."
+            );
         }
         self.coerce_to_bool(predicate, "HAVING modifier", having.expr.span())
             .map(Box::new)
@@ -312,14 +314,13 @@ impl Analyzer<'_> {
             prefix = match prefix {
                 r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => expr,
                 _ => {
-                    return Err(Error::not_grouped_or_aggregated(
-                        Some(path.span),
-                        format!(
-                            "{} expression references column {} which is neither grouped nor aggregated",
-                            self.expr_context.clause,
-                            path.to_sql()
-                        ),
-                    ));
+                    reject!(
+                        path.span,
+                        "{} expression references column {} which is neither grouped nor \
+                         aggregated",
+                        self.expr_context.clause,
+                        path.to_sql()
+                    );
                 }
             };
         }

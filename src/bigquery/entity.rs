@@ -1,7 +1,7 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::statement_type::StatementType;
 use crate::bigquery::{DdlVerb, name_parts};
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::resolved::CreateMode;
 
 /// An object type of the generic `CREATE`, `ALTER` and `DROP` statements.
@@ -223,14 +223,8 @@ impl Entity {
     pub(crate) fn check_statement(&self, verb: DdlVerb, span: Span) -> Result<()> {
         match self.support(verb) {
             Supported(_) | UnsupportedOnceResolved => Ok(()),
-            Unsupported => Err(Error::bigquery_restriction(
-                Some(span),
-                self.unsupported_statement(verb),
-            )),
-            UnsupportedExploreDdl => Err(Error::bigquery_restriction(
-                None,
-                "EXPLORE DDL is not supported",
-            )),
+            Unsupported => Err(invalid!(span, "{}", self.unsupported_statement(verb))),
+            UnsupportedExploreDdl => Err(invalid!("EXPLORE DDL is not supported")),
         }
     }
 

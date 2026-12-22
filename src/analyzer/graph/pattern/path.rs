@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::ast;
 use crate::catalog::PropertyGraph;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPathType, Type};
 
@@ -49,10 +49,10 @@ impl Analyzer<'_> {
         };
         // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are rejected at the count.
         if let Some(count) = &prefix.count {
-            return Err(Error::feature_not_enabled(
-                Some(count.count.span()),
-                "Path search prefix with path count is not supported",
-            ));
+            reject!(
+                count.count.span(),
+                "Path search prefix with path count is not supported"
+            );
         }
         Ok(match prefix.kind {
             ast::GraphPathSearchPrefixKind::Any => Some(r::GraphPathSearchPrefix::Any),
@@ -60,16 +60,10 @@ impl Analyzer<'_> {
             ast::GraphPathSearchPrefixKind::Cheapest => Some(r::GraphPathSearchPrefix::Cheapest),
             ast::GraphPathSearchPrefixKind::All => None,
             ast::GraphPathSearchPrefixKind::AllShortest => {
-                return Err(Error::invalid_clause(
-                    Some(prefix.span),
-                    "ALL SHORTEST search is unimplemented",
-                ));
+                reject!(prefix.span, "ALL SHORTEST search is unimplemented");
             }
             ast::GraphPathSearchPrefixKind::AllCheapest => {
-                return Err(Error::invalid_clause(
-                    Some(prefix.span),
-                    "ALL CHEAPEST search is not supported",
-                ));
+                reject!(prefix.span, "ALL CHEAPEST search is not supported");
             }
         })
     }

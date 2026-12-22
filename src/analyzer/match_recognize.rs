@@ -38,11 +38,9 @@ fn correlated_access_error(phase: MatchRecognizePhase, at: Span) -> Error {
         MatchRecognizePhase::Define => "DEFINE",
         MatchRecognizePhase::Measures => "MEASURES",
     };
-    Error::invalid_clause(
-        Some(at),
-        format!(
-            "Correlated access to MATCH_RECOGNIZE columns in the {clause} clause is not allowed"
-        ),
+    invalid!(
+        at,
+        "Correlated access to MATCH_RECOGNIZE columns in the {clause} clause is not allowed"
     )
 }
 
@@ -261,10 +259,7 @@ impl MatchRecognizeContext {
             return Err(not_directly_in_measures(name, at));
         }
         if column != MatchColumn::MatchNumber && state.aggregate_depth == 0 {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!("Function {} must be aggregated", name.to_upper()),
-            ));
+            reject!(span, "Function {} must be aggregated", name.to_upper());
         }
         Ok(state.read_match_column(column))
     }
@@ -274,12 +269,10 @@ impl MatchRecognizeContext {
             Some(state) if state.phase == Some(MatchRecognizePhase::Measures) => {
                 Ok(state.read_match_column(MatchColumn::MatchRowNumber))
             }
-            _ => Err(Error::invalid_clause(
-                Some(span),
-                format!(
-                    "aggregate function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
-                    name.to_upper()
-                ),
+            _ => Err(invalid!(
+                span,
+                "aggregate function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
+                name.to_upper()
             )),
         }
     }
@@ -309,13 +302,11 @@ impl Analyzer<'_> {
                 Ok(())
             }
             Some(earlier) if earlier.is(&range) => Ok(()),
-            Some(earlier) => Err(Error::invalid_clause(
-                Some(at),
-                format!(
-                    "Column access ranges over {} in an expression that already ranges over a {}",
-                    range.description(),
-                    earlier.description()
-                ),
+            Some(earlier) => Err(invalid!(
+                at,
+                "Column access ranges over {} in an expression that already ranges over a {}",
+                range.description(),
+                earlier.description()
             )),
         }
     }
@@ -348,26 +339,22 @@ impl Analyzer<'_> {
             return Ok(None);
         };
         if safe {
-            return Err(Error::invalid_clause_argument(
-                Some(*span),
-                format!(
-                    "Function {} does not support SAFE error mode",
-                    simple.to_upper()
-                ),
-            ));
+            reject!(
+                *span,
+                "Function {} does not support SAFE error mode",
+                simple.to_upper()
+            );
         }
         let phase = self.match_recognize.state().and_then(|state| state.phase);
         let at = super::expr::call_error_span(chained_base.as_deref(), name, *span);
         match function {
             MatchFunction::Navigation(_) if phase != Some(MatchRecognizePhase::Define) => {
-                return Err(Error::invalid_clause(
-                    Some(at),
-                    format!(
-                        "function {} must be directly inside a MATCH_RECOGNIZE's DEFINE clause, \
-                         without any enclosing subquery",
-                        simple.to_upper()
-                    ),
-                ));
+                reject!(
+                    at,
+                    "function {} must be directly inside a MATCH_RECOGNIZE's DEFINE clause, \
+                     without any enclosing subquery",
+                    simple.to_upper()
+                );
             }
             MatchFunction::Column(_) if phase != Some(MatchRecognizePhase::Measures) => {
                 let clause = self.match_recognize.clauses.last();
@@ -375,13 +362,11 @@ impl Analyzer<'_> {
                 {
                     return Err(not_directly_in_measures(simple, at));
                 }
-                return Err(Error::invalid_clause(
-                    Some(at),
-                    format!(
-                        "function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
-                        simple.to_upper()
-                    ),
-                ));
+                reject!(
+                    at,
+                    "function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
+                    simple.to_upper()
+                );
             }
             MatchFunction::Navigation(_) | MatchFunction::Column(_) => {}
         }
@@ -399,8 +384,8 @@ impl Analyzer<'_> {
         }
         if modifiers.is_some() || hint.is_some() || chained_base.is_some() {
             return Err(Error::unsupported(format!(
-                "`IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on \
-                 {}, which GoogleSQL resolves as the ordinary scalar function it is",
+                "`IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on {}, \
+                 which GoogleSQL resolves as the ordinary scalar function it is",
                 simple.to_upper()
             )));
         }
@@ -431,13 +416,11 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let state = self.match_recognize.clause_mut();
         if state.is_in_navigation {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!(
-                    "function {} cannot be nested in another PREV() or NEXT() call",
-                    name.to_upper()
-                ),
-            ));
+            reject!(
+                span,
+                "function {} cannot be nested in another PREV() or NEXT() call",
+                name.to_upper()
+            );
         }
         if !(1..=2).contains(&args.len()) {
             return Err(no_matching_signature_for(name, span));
@@ -453,10 +436,11 @@ impl Analyzer<'_> {
                     _ => false,
                 })
         }) {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!("{} cannot reference a pattern variable", name.to_upper()),
-            ));
+            reject!(
+                span,
+                "{} cannot reference a pattern variable",
+                name.to_upper()
+            );
         }
         state.is_in_navigation = true;
         let resolved = args
@@ -518,11 +502,11 @@ impl Analyzer<'_> {
         let message =
             if clause.is_some_and(|clause| clause.phase.is_some() && clause.subquery_depth > 0) {
                 "Pattern variables can only be referenced in the same MATCH_RECOGNIZE clause \
-             defining them directly without subqueries"
+                 defining them directly without subqueries"
             } else {
                 "Cannot access columns through pattern variables."
             };
-        Error::invalid_clause(Some(at), message)
+        invalid!(at, "{message}")
     }
 
     fn resolve_match_recognize_options(
@@ -545,19 +529,14 @@ impl Analyzer<'_> {
         for (entry, option) in list.iter().zip(&options) {
             let at = Some(entry.name.span);
             if !option.name.eq_ignore_case("use_longest_match") {
-                return Err(Error::invalid_clause_argument(
-                    at,
-                    format!("Unrecognized MATCH_RECOGNIZE option `{}`", option.name),
-                ));
+                reject!(at, "Unrecognized MATCH_RECOGNIZE option `{}`", option.name);
             }
             if seen {
-                return Err(Error::duplicate_name(
+                reject!(
                     at,
-                    format!(
-                        "MATCH_RECOGNIZE option `{}` cannot be specified multiple times",
-                        option.name
-                    ),
-                ));
+                    "MATCH_RECOGNIZE option `{}` cannot be specified multiple times",
+                    option.name
+                );
             }
             seen = true;
             if option.value.ty() != &Type::Bool {
@@ -574,19 +553,18 @@ impl Analyzer<'_> {
                 option.value,
                 r::Expr::Literal { .. } | r::Expr::Parameter { .. }
             ) {
-                return Err(Error::invalid_clause_argument(
+                reject!(
                     at,
-                    format!(
-                        "MATCH_RECOGNIZE option `{}` requires a boolean literal or parameter",
-                        option.name
-                    ),
-                ));
+                    "MATCH_RECOGNIZE option `{}` requires a boolean literal or parameter",
+                    option.name
+                );
             }
             if option.value.is_null_literal() {
-                return Err(Error::invalid_clause_argument(
+                reject!(
                     at,
-                    format!("MATCH_RECOGNIZE option `{}` cannot be NULL", option.name),
-                ));
+                    "MATCH_RECOGNIZE option `{}` cannot be NULL",
+                    option.name
+                );
             }
         }
         Ok(options)
@@ -830,13 +808,11 @@ impl Analyzer<'_> {
                 unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE expression");
             };
             if !referenced.contains(lower(&alias.name.name).as_str()) {
-                return Err(Error::invalid_clause(
-                    Some(alias.span),
-                    format!(
-                        "Pattern variable `{}` is defined but not used in the pattern",
-                        alias.name.name
-                    ),
-                ));
+                reject!(
+                    alias.span,
+                    "Pattern variable `{}` is defined but not used in the pattern",
+                    alias.name.name
+                );
             }
             let resolved =
                 self.resolve_expr_in("MATCH_RECOGNIZE DEFINE predicate", expr, pattern_scope)?;
@@ -904,7 +880,7 @@ impl Analyzer<'_> {
                 let folded = lower(&variable.name);
                 let Some(standard) = definitions.get(folded.as_str()) else {
                     return Err(Error::name_not_found(
-                        Some(pattern.span),
+                        pattern.span,
                         format!(
                             "Pattern variable `{}` is not defined in the DEFINE clause",
                             variable.name
@@ -981,10 +957,10 @@ impl Analyzer<'_> {
                 ) = (&lower, &upper)
                     && upper < lower
                 {
-                    return Err(Error::invalid_clause_argument(
-                        Some(quantifier.span),
-                        "Quantifier upper bound cannot be smaller than the lower bound",
-                    ));
+                    reject!(
+                        quantifier.span,
+                        "Quantifier upper bound cannot be smaller than the lower bound"
+                    );
                 }
                 Ok((lower, upper))
             }
@@ -1003,10 +979,11 @@ impl Analyzer<'_> {
                 ..
             }
         ) {
-            return Err(Error::invalid_clause_argument(
-                Some(bound.span()),
-                "MATCH_RECOGNIZE quantifier bound expects a non-negative integer literal or parameter",
-            ));
+            reject!(
+                bound.span(),
+                "MATCH_RECOGNIZE quantifier bound expects a non-negative integer literal or \
+                 parameter"
+            );
         }
         Ok(resolved)
     }
@@ -1025,13 +1002,11 @@ fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<FastMap<
         let name = alias.name.name.clone();
         let folded = name.to_lower();
         if definitions.insert(folded, name).is_some() {
-            return Err(Error::duplicate_name(
-                Some(alias.span),
-                format!(
-                    "Pattern variable `{}` is defined multiple times",
-                    alias.name.name
-                ),
-            ));
+            reject!(
+                alias.span,
+                "Pattern variable `{}` is defined multiple times",
+                alias.name.name
+            );
         }
     }
     Ok(definitions)
@@ -1105,19 +1080,18 @@ fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
 }
 
 fn not_directly_in_measures(name: &str, at: Span) -> Error {
-    Error::invalid_clause(
-        Some(at),
-        format!(
-            "{} must be called directly from the MEASURES clause, not from a subquery",
-            name.to_upper()
-        ),
+    invalid!(
+        at,
+        "{} must be called directly from the MEASURES clause, not from a subquery",
+        name.to_upper()
     )
 }
 
 fn no_matching_signature_for(name: &str, span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        format!("No matching signature for function {}", name.to_upper()),
+    invalid!(
+        span,
+        "No matching signature for function {}",
+        name.to_upper()
     )
 }
 
@@ -1149,15 +1123,18 @@ mod tests {
     fn a_rejected_match_recognize_hands_its_state_slot_back() {
         for (sql, message) in [
             (
-                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE, b AS FALSE)",
+                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN \
+                 (a) DEFINE a AS TRUE, b AS FALSE)",
                 "Pattern variable `b` is defined but not used in the pattern",
             ),
             (
-                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS x)",
+                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN \
+                 (a) DEFINE a AS x)",
                 "MATCH_RECOGNIZE DEFINE predicate should return type BOOL, but returns INT64",
             ),
             (
-                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES zzz AS m PATTERN (a) DEFINE a AS TRUE)",
+                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES zzz AS m \
+                 PATTERN (a) DEFINE a AS TRUE)",
                 "Unrecognized name: zzz",
             ),
         ] {

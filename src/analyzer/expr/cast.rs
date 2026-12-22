@@ -6,13 +6,13 @@ use crate::analyzer::types::{
 use crate::analyzer::value::{self, CastFailure};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
 pub(super) fn cast_operators_are_not_supported(span: crate::Span) -> Error {
-    Error::feature_not_enabled(Some(span), "CAST operators are not supported")
+    invalid!(span, "CAST operators are not supported")
 }
 
 enum Cast {
@@ -92,14 +92,12 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::CastFormat> {
         if !format_is_defined(from, target) {
-            return Err(Error::invalid_clause(
-                Some(clause.span),
-                format!(
-                    "FORMAT is not allowed for cast from {} to {}",
-                    from.short_type_name(),
-                    target.short_type_name(),
-                ),
-            ));
+            reject!(
+                clause.span,
+                "FORMAT is not allowed for cast from {} to {}",
+                from.short_type_name(),
+                target.short_type_name()
+            );
         }
         let format =
             self.resolve_format_or_time_zone_expr(&clause.format, "FORMAT expression", scope)?;
@@ -107,14 +105,12 @@ impl Analyzer<'_> {
             None => None,
             Some(written) => {
                 if *from != Type::Timestamp && *target != Type::Timestamp {
-                    return Err(Error::invalid_clause(
-                        Some(written.span()),
-                        format!(
-                            "AT TIME ZONE is not allowed for cast from {} to {}",
-                            from.short_type_name(),
-                            target.short_type_name(),
-                        ),
-                    ));
+                    reject!(
+                        written.span(),
+                        "AT TIME ZONE is not allowed for cast from {} to {}",
+                        from.short_type_name(),
+                        target.short_type_name()
+                    );
                 }
                 Some(self.resolve_format_or_time_zone_expr(
                     written,
@@ -137,7 +133,6 @@ impl Analyzer<'_> {
             resolved,
             &Type::String,
             Some(written.span()),
-            AnalysisKind::TypeMismatch,
             &|target, found| {
                 format!("{clause_name} should return type {target}, but returns {found}")
             },

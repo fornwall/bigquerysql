@@ -71,7 +71,7 @@ impl Analyzer<'_> {
             Type::Array(element) => Some(element),
             _ => {
                 return Err(Error::type_mismatch(
-                    Some(in_loc),
+                    in_loc,
                     format!(
                         "Second argument of IN UNNEST must be an array but was {}",
                         functions::argument_user_facing_name(&args[1])
@@ -80,23 +80,19 @@ impl Analyzer<'_> {
             }
         };
         if !supports_equality(args[0].ty()) {
-            return Err(Error::no_matching_signature(
-                Some(in_loc),
-                format!(
-                    "First argument to IN UNNEST of type {} does not support equality comparison",
-                    functions::argument_debug_string(&args[0])
-                ),
-            ));
+            reject!(
+                in_loc,
+                "First argument to IN UNNEST of type {} does not support equality comparison",
+                functions::argument_debug_string(&args[0])
+            );
         }
         if element.is_some_and(|element| !supports_equality(element)) {
-            return Err(Error::no_matching_signature(
-                Some(in_loc),
-                format!(
-                    "Second argument to IN UNNEST of type {} is not supported because array \
-                     element type is not equality comparable",
-                    functions::argument_debug_string(&args[1])
-                ),
-            ));
+            reject!(
+                in_loc,
+                "Second argument to IN UNNEST of type {} is not supported because array element \
+                 type is not equality comparable",
+                functions::argument_debug_string(&args[1])
+            );
         }
         let inner =
             self.resolve_operator(BuiltinFunction::InternalInArray, args, operands, in_loc)?;
@@ -142,7 +138,7 @@ impl Analyzer<'_> {
                 let ty = unify_args(compared.map(Arg::of)).ok_or_else(no_match)?;
                 if !supports_equality(&ty) {
                     return Err(Error::type_mismatch(
-                        Some(operand.span()),
+                        operand.span(),
                         format!(
                             "Argument 1 to CASE must support equality; Type {} does not",
                             ty.short_type_name()

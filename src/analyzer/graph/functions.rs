@@ -67,10 +67,10 @@ impl Analyzer<'_> {
         };
         let resolved_element = self.resolve_expr(element, scope)?;
         let Type::GraphElement(element_type) = resolved_element.ty() else {
-            return Err(Error::invalid_clause_argument(
-                Some(element.span()),
-                "First argument of PROPERTY_EXISTS must be GRAPH_ELEMENT",
-            ));
+            reject!(
+                element.span(),
+                "First argument of PROPERTY_EXISTS must be GRAPH_ELEMENT"
+            );
         };
         let ast::Expr::Path(path) = property.unparenthesized() else {
             return Err(not_a_property_identifier(property.span()));
@@ -86,14 +86,12 @@ impl Analyzer<'_> {
         let graph = self.property_graph_named(&reference, None)?;
         let name = property_name.name.as_str();
         if graph.property_declaration(name).is_none() {
-            return Err(Error::invalid_clause_argument(
-                Some(property.span()),
-                format!(
-                    "Property {} is not defined in PropertyGraph {}",
-                    to_identifier_literal(name),
-                    graph.full_name()
-                ),
-            ));
+            reject!(
+                property.span(),
+                "Property {} is not defined in PropertyGraph {}",
+                to_identifier_literal(name),
+                graph.full_name()
+            );
         }
         let name = r::Expr::literal(r::Value::String(name.to_owned()), Type::String);
         Ok(r::Expr::call(
@@ -113,15 +111,15 @@ pub(in crate::analyzer) fn property_exists_arity(
     if args.len() == 2 {
         return Ok(());
     }
-    Err(Error::invalid_clause_argument(
-        Some(span),
-        "PROPERTY_EXISTS should have exactly two arguments",
+    Err(invalid!(
+        span,
+        "PROPERTY_EXISTS should have exactly two arguments"
     ))
 }
 
 fn not_a_property_identifier(span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        "Second argument of PROPERTY_EXISTS must be identifier of the property",
+    invalid!(
+        span,
+        "Second argument of PROPERTY_EXISTS must be identifier of the property"
     )
 }

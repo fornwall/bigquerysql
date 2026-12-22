@@ -37,9 +37,9 @@ pub(crate) fn string_literal_table_error_or(
 }
 
 pub(crate) fn string_literal_table(literal: &ast::Expr) -> Error {
-    Error::feature_not_enabled(
-        Some(literal.span()),
-        "String literal table references are not supported",
+    invalid!(
+        literal.span(),
+        "String literal table references are not supported"
     )
 }
 

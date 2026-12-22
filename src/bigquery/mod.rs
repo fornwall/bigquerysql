@@ -64,12 +64,9 @@ pub(crate) fn unimplemented_function(builtin: BuiltinFunction) -> Option<Error> 
             | BuiltinFunction::TimestampFromUnixSeconds
     )
     .then(|| {
-        Error::bigquery_restriction(
-            None,
-            format!(
-                "Function {} is not yet implemented",
-                builtin.name().to_upper()
-            ),
+        invalid!(
+            "Function {} is not yet implemented",
+            builtin.name().to_upper()
         )
     })
 }
@@ -78,7 +75,8 @@ pub(crate) fn syntax_error_hint(error: &Error) -> &'static str {
     if error.kind() == crate::ErrorKind::Parse
         && error.message() == "Syntax error: Unexpected \"[\""
     {
-        ". If this is a table identifier, escape the name with `, e.g. `table.name` rather than [table.name]."
+        ". If this is a table identifier, escape the name with `, e.g. `table.name` rather than \
+         [table.name]."
     } else {
         ""
     }
@@ -142,10 +140,7 @@ macro_rules! unanalyzed_statements {
                 $(StatementKind::$kind(_) => $name,)+
                 _ => return None,
             };
-            Some(Error::bigquery_restriction(
-                Some(statement.span),
-                format!("Statement not supported: {name}"),
-            ))
+            Some(invalid!(statement.span, "Statement not supported: {name}"))
         }
     };
 }

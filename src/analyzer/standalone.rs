@@ -2,7 +2,7 @@ use crate::analysis::{ExpressionAnalysis, ExpressionContext};
 use crate::ast;
 use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::catalog::Catalog;
-use crate::error::{AnalysisKind, Result};
+use crate::error::Result;
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
 use crate::types::Type;
@@ -81,12 +81,8 @@ impl super::Analyzer<'_> {
         target: &Type,
     ) -> Result<r::Expr> {
         let image = written.span().text(self.src);
-        self.coerce_expr_to_type(
-            resolved,
-            target,
-            Some(written.span()),
-            AnalysisKind::TypeMismatch,
-            &|target_name, _| format!("Cannot coerce expression {image} to type {target_name}"),
-        )
+        self.coerce_expr_to_type(resolved, target, Some(written.span()), &|target_name, _| {
+            format!("Cannot coerce expression {image} to type {target_name}")
+        })
     }
 }

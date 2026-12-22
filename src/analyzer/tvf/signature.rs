@@ -216,5 +216,5 @@ pub(super) fn tvf_signature_error(
     message.push_str(&signature_text(call.sql_name, call.signature, true));
     message.push_str("\n    ");
     message.push_str(reason);
-    Error::no_matching_signature(Some(call.tvf.span), message)
+    invalid!(call.tvf.span, "{message}")
 }

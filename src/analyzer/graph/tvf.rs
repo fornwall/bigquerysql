@@ -26,22 +26,22 @@ impl Analyzer<'_> {
         }
         if let Some(per) = &call.per {
             if !per.is_empty() {
-                return Err(Error::invalid_clause(
-                    Some(per.span),
-                    "CALL PER() TVF must have an empty list of arguments",
-                ));
+                reject!(
+                    per.span,
+                    "CALL PER() TVF must have an empty list of arguments"
+                );
             }
             if call.optional {
-                return Err(Error::invalid_clause(
-                    Some(call.span),
-                    "OPTIONAL on CALL PER() with an empty list is not supported",
-                ));
+                reject!(
+                    call.span,
+                    "OPTIONAL on CALL PER() with an empty list is not supported"
+                );
             }
             if input.scan.column_list().is_empty() {
-                return Err(Error::invalid_clause(
-                    Some(call.span),
-                    "The input table to a CALL PER() TVF must have at least one column",
-                ));
+                reject!(
+                    call.span,
+                    "The input table to a CALL PER() TVF must have at least one column"
+                );
             }
             let argument_scope = Scope {
                 name_errors: Rc::new(
@@ -52,7 +52,8 @@ impl Analyzer<'_> {
                             (
                                 named.name.to_string(),
                                 format!(
-                                    "Name '{}', defined in the current scope, cannot be used as a TVF argument in a CALL PER() with an empty list",
+                                    "Name '{}', defined in the current scope, cannot be used as a \
+                                     TVF argument in a CALL PER() with an empty list",
                                     named.name
                                 )
                                 .into(),
@@ -70,19 +71,17 @@ impl Analyzer<'_> {
             let mut seen = NameSet::default();
             for named in names.iter() {
                 if super::super::is_internal_alias(&named.name) {
-                    return Err(Error::invalid_clause(
-                        Some(call.tvf.span),
-                        "Anonymous column name in CALL PER() TVF output",
-                    ));
+                    reject!(
+                        call.tvf.span,
+                        "Anonymous column name in CALL PER() TVF output"
+                    );
                 }
                 if !seen.insert(&named.name) {
-                    return Err(Error::duplicate_name(
-                        Some(call.tvf.span),
-                        format!(
-                            "Duplicate column name in CALL PER() TVF output: {}",
-                            named.name
-                        ),
-                    ));
+                    reject!(
+                        call.tvf.span,
+                        "Duplicate column name in CALL PER() TVF output: {}",
+                        named.name
+                    );
                 }
             }
             self.reject_graph_output_capture_collisions(&names, call.span)?;
@@ -136,7 +135,7 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
             [source] => *source,
             [] => {
                 return Err(Error::name_not_found(
-                    Some(item.name.span),
+                    item.name.span,
                     format!(
                         "Name {} not found in the TVF output",
                         to_identifier_literal(&item.name.name)
@@ -153,13 +152,11 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
             .iter()
             .any(|previous: &NamedColumn| previous.name.eq_ignore_case(name))
         {
-            return Err(Error::duplicate_name(
-                Some(location),
-                format!(
-                    "Name {} is already specified in the TVF output",
-                    to_identifier_literal(name)
-                ),
-            ));
+            reject!(
+                location,
+                "Name {} is already specified in the TVF output",
+                to_identifier_literal(name)
+            );
         }
         yielded.push(NamedColumn::as_explicit_as(
             source,

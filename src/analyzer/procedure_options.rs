@@ -34,10 +34,10 @@ impl Analyzer<'_> {
                 .iter()
                 .find(|entry| entry.name.name == STRICT_MODE && !may_be_literal(&entry.value))
         {
-            return Err(Error::bigquery_restriction(
-                Some(entry.value.span()),
-                "strict_mode must be literal true or false",
-            ));
+            reject!(
+                entry.value.span(),
+                "strict_mode must be literal true or false"
+            );
         }
         entries
             .iter()
@@ -76,17 +76,14 @@ impl Analyzer<'_> {
             resolved,
             &Type::Bool,
             Some(value.span()),
-            AnalysisKind::BigQueryRestriction,
             &|expected, found| expected_type_failed_to_set(expected, found, STRICT_MODE),
-        )?;
+        );
+        let resolved = resolved.map_err(|error| error.reclassified_as(AnalysisKind::Invalid))?;
         if reads_subquery(&resolved) {
-            return Err(Error::bigquery_restriction(
-                None,
-                format!(
-                    "{NOT_A_CONSTANT_EXPRESSION}; {}",
-                    failed_to_set(STRICT_MODE)
-                ),
-            ));
+            reject!(
+                "{NOT_A_CONSTANT_EXPRESSION}; {}",
+                failed_to_set(STRICT_MODE)
+            );
         }
         Ok(resolved)
     }
@@ -106,8 +103,9 @@ impl Analyzer<'_> {
                              BigQuery error is not known",
                         )
                     } else {
-                        Error::parameter_not_found(
-                            Some(*span),
+                        Error::analysis_of(
+                            AnalysisKind::ParameterNotFound,
+                            *span,
                             format!(
                                 "Query parameter '{}' not found; {}",
                                 name.name,
@@ -116,10 +114,9 @@ impl Analyzer<'_> {
                         )
                     },
                 ),
-                ast::Expr::PositionalParameter { span, .. } => Some(Error::parameter_not_allowed(
-                    Some(*span),
-                    "Positional parameters are not supported",
-                )),
+                ast::Expr::PositionalParameter { span, .. } => {
+                    Some(invalid!(*span, "Positional parameters are not supported"))
+                }
                 _ => None,
             })
     }
@@ -140,8 +137,9 @@ impl Analyzer<'_> {
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
             else {
-                return Err(Error::script_step_restriction(
-                    Some(entry.name.span),
+                return Err(Error::analysis_of(
+                    AnalysisKind::ScriptStepRestriction,
+                    entry.name.span,
                     unknown_option_message(&entry.name),
                 ));
             };
@@ -168,7 +166,11 @@ impl Analyzer<'_> {
                     None => continue,
                 }
             };
-            return Err(Error::script_step_restriction(Some(statement), message));
+            return Err(Error::analysis_of(
+                AnalysisKind::ScriptStepRestriction,
+                statement,
+                message,
+            ));
         }
         let is_set = |name: &str| {
             options
@@ -177,13 +179,18 @@ impl Analyzer<'_> {
         };
         let Some(language) = &stmt.language else {
             return match routine_language::spark_option_of_sql_procedure_error(is_set) {
-                Some(message) => Err(Error::script_step_restriction(Some(statement), message)),
+                Some(message) => Err(Error::analysis_of(
+                    AnalysisKind::ScriptStepRestriction,
+                    statement,
+                    message,
+                )),
                 None => Ok(()),
             };
         };
         if !is_set(ENGINE) {
-            return Err(Error::script_step_restriction(
-                Some(statement),
+            return Err(Error::analysis_of(
+                AnalysisKind::ScriptStepRestriction,
+                statement,
                 format!(
                     "Missing engine option for language {}",
                     language.name.to_upper()
@@ -194,10 +201,10 @@ impl Analyzer<'_> {
         debug_assert!(stmt.connection.is_none());
         let has_body = !code.is_empty();
         match routine_language::missing_spark_connection_error(&language.name, has_body, is_set) {
-            Some(message) => Err(Error::invalid_value(None, message)),
+            Some(message) => Err(Error::analysis(AnalysisKind::InvalidValue, message)),
             None => Err(Error::unsupported(
-                "a Spark procedure whose option values BigQuery checks in ways this analyzer \
-                 does not model",
+                "a Spark procedure whose option values BigQuery checks in ways this analyzer does \
+                 not model",
             )),
         }
     }
@@ -220,7 +227,11 @@ fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<
                 format!("Argument '{}' has an unsupported type", name.name)
             }
         };
-        return Err(Error::script_step_restriction(Some(stmt.span), message));
+        return Err(Error::analysis_of(
+            AnalysisKind::ScriptStepRestriction,
+            stmt.span,
+            message,
+        ));
     }
     Ok(())
 }
@@ -297,15 +308,15 @@ fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
         None => return Ok(()),
         Some(
             ast::Expr::NamedParameter { span, .. } | ast::Expr::PositionalParameter { span, .. },
-        ) => Error::bigquery_restriction(Some(*span), "Parameters are not supported"),
+        ) => invalid!(*span, "Parameters are not supported"),
         Some(_) => match missing_function(value) {
             Some((name, span)) => {
-                Error::bigquery_restriction(Some(span), format!("Function not found: {name}"))
+                invalid!(span, "Function not found: {name}")
             }
             None => Error::unsupported(
                 "a procedure option value that calls a function or operator in a shape whose \
-                 BigQuery error is not known (BigQuery resolves these values without its \
-                 function catalog)",
+                 BigQuery error is not known (BigQuery resolves these values without its function \
+                 catalog)",
             ),
         },
     })

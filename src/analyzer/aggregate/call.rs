@@ -73,10 +73,10 @@ impl Analyzer<'_> {
         match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
         let Function::Builtin(builtin) = function else {
-            return Err(Error::invalid_clause_argument(
-                Some(call.span),
-                "GROUP BY modifiers are not yet supported on user-defined functions.",
-            ));
+            reject!(
+                call.span,
+                "GROUP BY modifiers are not yet supported on user-defined functions."
+            );
         };
         let counted = counted_aggregate(builtin, call.args);
         self.validate_aggregate_group_by(group_by, &call, counted)?;
@@ -145,10 +145,7 @@ impl Analyzer<'_> {
         if let Function::Builtin(builtin) = function {
             if builtin == BuiltinFunction::Grouping {
                 if self.aggregates_into(AggregationOutput::GraphReturn) {
-                    return Err(Error::invalid_clause_argument(
-                        Some(call.span),
-                        "GROUPING function is not allowed in RETURN",
-                    ));
+                    reject!(call.span, "GROUPING function is not allowed in RETURN");
                 }
                 if self
                     .aggregation
@@ -194,14 +191,12 @@ impl Analyzer<'_> {
 
         let has_analytic_argument = self.num_analytic_functions() > aggregate.before.analytic;
         if !self.expr_context.allows_aggregation && !has_analytic_argument {
-            return Err(Error::aggregate_or_analytic_not_allowed(
-                Some(call.span),
-                format!(
-                    "Aggregate function {} not allowed in {}",
-                    functions::sql_name(function, &call.name),
-                    self.expr_context.error_clause()
-                ),
-            ));
+            reject!(
+                call.span,
+                "Aggregate function {} not allowed in {}",
+                functions::sql_name(function, &call.name),
+                self.expr_context.error_clause()
+            );
         }
         if call.distinct
             && let Function::Builtin(builtin) = function
@@ -221,13 +216,11 @@ impl Analyzer<'_> {
             } else {
                 "Function"
             };
-            return Err(Error::invalid_clause_argument(
-                Some(where_clause.span),
-                format!(
-                    "{} {kind} does not support WHERE modifier",
-                    builtin.sql_name()
-                ),
-            ));
+            reject!(
+                where_clause.span,
+                "{} {kind} does not support WHERE modifier",
+                builtin.sql_name()
+            );
         }
         Ok(resolved.into_aggregate(call.distinct, call.error_mode))
     }
@@ -255,10 +248,13 @@ impl Analyzer<'_> {
             && resolved.distinct
             && aggregate.supports_order_by_arguments()
         {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                "Horizontal aggregates are implicitly ordered by the underlying array order unless an explicit ORDER BY is specified. An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY expressions that are arguments to the function",
-            ));
+            reject!(
+                span,
+                "Horizontal aggregates are implicitly ordered by the underlying array order \
+                 unless an explicit ORDER BY is specified. An aggregate function that has both \
+                 DISTINCT and ORDER BY arguments can only ORDER BY expressions that are arguments \
+                 to the function"
+            );
         }
         let order_by_item_list = match &modifiers.order_by {
             Some(order_by) => self.resolve_aggregate_order_by(aggregate, order_by, resolved)?,
@@ -304,13 +300,10 @@ impl Analyzer<'_> {
     ) -> Result<AggregateModifiers> {
         let (call, modifiers) = (aggregate.call, aggregate.modifiers);
         let cannot_inline = |modifier: &str| {
-            Error::invalid_clause(
-                Some(call.span),
-                format!(
-                    "SQL function inliner cannot inline aggregate function {} with {modifier} \
-                     modifier",
-                    call.name
-                ),
+            invalid!(
+                call.span,
+                "SQL function inliner cannot inline aggregate function {} with {modifier} modifier",
+                call.name
             )
         };
         if call.error_mode == r::ErrorMode::SafeErrorMode {
@@ -417,10 +410,7 @@ impl Analyzer<'_> {
             .expression_key(&argument)
             .or_else(|| agg.definition_key(&argument));
         let Some(group_by_column) = key.cloned() else {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                GROUPING_NEEDS_A_GROUP_BY_KEY,
-            ));
+            reject!(span, "{GROUPING_NEEDS_A_GROUP_BY_KEY}");
         };
         let name = format!("$grouping_call{}", agg.grouping_call_list.len() + 1);
         let output_column = self.new_column("$grouping_call", name, Type::Int64);
@@ -470,17 +460,17 @@ impl Analyzer<'_> {
     fn reject_calls_nested_in_aggregate(&self, aggregate: &ModifiedAggregate<'_>) -> Result<()> {
         let (before, span) = (aggregate.before, aggregate.call.span);
         if self.resolved_call_counts().aggregates > before.aggregates {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "Multi-level aggregation requires the enclosing aggregate function to have one \
-                 or more GROUP BY modifiers.",
-            ));
+            reject!(
+                span,
+                "Multi-level aggregation requires the enclosing aggregate function to have one or \
+                 more GROUP BY modifiers."
+            );
         }
         if self.num_analytic_functions() > before.analytic {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "Analytic functions cannot be arguments to aggregate functions",
-            ));
+            reject!(
+                span,
+                "Analytic functions cannot be arguments to aggregate functions"
+            );
         }
         Ok(())
     }
@@ -581,7 +571,7 @@ pub(in crate::analyzer) fn differential_privacy_function(
     at: Span,
 ) -> Result<Option<BuiltinFunction>> {
     let form = differential_privacy_form(function).transpose();
-    form.map_err(|name| Error::name_not_found(Some(at), format!("Function not found: `{name}`")))
+    form.map_err(|name| Error::name_not_found(at, format!("Function not found: `{name}`")))
 }
 
 /// The aggregate a call to `function` counts by: COUNT whose first argument is `*` is COUNT(*),
@@ -607,13 +597,11 @@ fn under_privacy_mode(
     if let Some(mode) = privacy_mode
         && function == BuiltinFunction::Grouping
     {
-        return Err(Error::invalid_clause_argument(
-            Some(call.span),
-            format!(
-                "GROUPING function is not supported in {} queries",
-                mode.sentence_label().to_lower(),
-            ),
-        ));
+        reject!(
+            call.span,
+            "GROUPING function is not supported in {} queries",
+            mode.sentence_label().to_lower()
+        );
     }
     let form = if privacy_mode != Some(PrivacyMode::DifferentialPrivacy) {
         None
@@ -634,8 +622,9 @@ fn under_privacy_mode(
 
 fn unsupported_in_differential_privacy(aggregate: &ModifiedAggregate<'_>) -> Error {
     let name = &aggregate.call.name;
-    Error::invalid_clause_argument(
-        Some(aggregate.call.span),
+    invalid!(
+        aggregate.call.span,
+        "{}",
         match grouping_or_filter_modifier(aggregate.modifiers) {
             Some(modifier) => format!(
                 "Differential Privacy Aggregation does not support aggregate functions with \
@@ -645,6 +634,6 @@ fn unsupported_in_differential_privacy(aggregate: &ModifiedAggregate<'_>) -> Err
                 "Unsupported function in DIFFERENTIAL_PRIVACY clause: {}",
                 crate::function::bare_function_name(name).to_upper()
             ),
-        },
+        }
     )
 }

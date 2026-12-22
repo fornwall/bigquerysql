@@ -25,10 +25,7 @@ pub(super) fn is_count_star(function: BuiltinFunction, call: &UnresolvedCall<'_>
         return Ok(false);
     }
     if call.distinct {
-        return Err(Error::invalid_clause(
-            Some(call.span),
-            "COUNT(*) cannot be used with DISTINCT",
-        ));
+        reject!(call.span, "COUNT(*) cannot be used with DISTINCT");
     }
     Ok(true)
 }
@@ -67,12 +64,10 @@ pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
     {
         return Ok(());
     }
-    Err(Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "DISTINCT is not allowed for function {}",
-            name.names[0].name.to_upper()
-        ),
+    Err(invalid!(
+        span,
+        "DISTINCT is not allowed for function {}",
+        name.names[0].name.to_upper()
     ))
 }
 
@@ -125,7 +120,7 @@ impl Analyzer<'_> {
         } = arg.unparenthesized()
         else {
             return Err(Error::type_mismatch(
-                Some(arg.span()),
+                arg.span(),
                 "Expected INTERVAL expression",
             ));
         };
@@ -134,7 +129,7 @@ impl Analyzer<'_> {
         if let Some(to) = part_to {
             super::extract::resolve_date_part_identifier(to)?;
             return Err(Error::type_mismatch(
-                Some(*span),
+                *span,
                 "INTERVAL argument only support single date part field.",
             ));
         }
@@ -184,7 +179,7 @@ impl Analyzer<'_> {
             );
         }
         Err(Error::type_mismatch(
-            Some(at),
+            at,
             "Interval value must be coercible to INT64 type",
         ))
     }
@@ -197,23 +192,18 @@ fn date_part_argument(arg: &ast::Expr) -> Result<r::Expr> {
 
 fn normalize_mode_argument(arg: &ast::Expr) -> Result<r::Expr> {
     let ast::Expr::Path(path) = arg.unparenthesized() else {
-        return Err(Error::invalid_clause_argument(
-            Some(arg.span()),
-            "Argument is not a valid NORMALIZE mode",
-        ));
+        reject!(arg.span(), "Argument is not a valid NORMALIZE mode");
     };
     if path.names.len() != 1 {
-        return Err(Error::invalid_clause_argument(
-            Some(arg.span()),
-            format!("Argument is not a valid NORMALIZE mode: {}", path.to_sql()),
-        ));
+        reject!(
+            arg.span(),
+            "Argument is not a valid NORMALIZE mode: {}",
+            path.to_sql()
+        );
     }
     let name = &path.names[0].name;
     let Some(mode) = crate::types::NormalizeMode::parse(name) else {
-        return Err(Error::invalid_clause_argument(
-            Some(arg.span()),
-            format!("Argument is not a valid NORMALIZE mode: {name}"),
-        ));
+        reject!(arg.span(), "Argument is not a valid NORMALIZE mode: {name}");
     };
     Ok(r::Expr::literal(
         r::Value::NormalizeMode(mode),

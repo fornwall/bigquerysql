@@ -1,6 +1,6 @@
 use crate::ast;
 use crate::catalog::{Catalog, Table, TableKind, TableValuedFunction};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::function::UserDefinedFunction;
 use crate::resolved::{self as r, visit::Node};
 use std::collections::HashMap;
@@ -11,7 +11,9 @@ pub const MAX_NESTING_DEPTH: usize = 16;
 
 /// The error for a chain of views and persistent functions nested deeper than
 /// [`MAX_NESTING_DEPTH`], which also covers a circular reference.
-pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persistent user-defined functions or possible circular reference of views/persistent user-defined functions referenced in query. Only 16 levels of nested views/persistent user-defined functions are allowed.";
+pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persistent user-defined functions or possible circular reference of \
+     views/persistent user-defined functions referenced in query. Only 16 levels of nested \
+     views/persistent user-defined functions are allowed.";
 
 pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
     let mut sources = Sources::of(catalog);
@@ -138,10 +140,7 @@ impl<'c> Sources<'c> {
     /// Whether `body` is read at a deeper level than before, which may exceed the limit.
     fn reaches(&mut self, body: String, depth: usize) -> Result<bool> {
         if depth >= MAX_NESTING_DEPTH {
-            return Err(Error::bigquery_restriction(
-                None,
-                TOO_MANY_NESTED_STORED_BODIES,
-            ));
+            reject!("{TOO_MANY_NESTED_STORED_BODIES}");
         }
         let deepest = self.depths.entry(body).or_default();
         let is_deeper = depth > *deepest;

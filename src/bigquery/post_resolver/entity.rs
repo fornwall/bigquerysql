@@ -33,11 +33,11 @@ pub(super) fn generic_statement(stmt: &r::Statement) -> Result<()> {
             if entity.alter_actions == AlterActions::DataPolicy
                 && alter.alter_action_list.len() != 1
             {
-                return reject(format!(
-                    "ALTER {} statements accept and require exactly one action which must be \
-                     SET OPTIONS.",
+                reject!(
+                    "ALTER {} statements accept and require exactly one action which must be SET \
+                     OPTIONS.",
                     entity.sql
-                ));
+                );
             }
         }
         _ => {}
@@ -55,7 +55,10 @@ fn constant_options(entity: &Entity, verb: DdlVerb, options: &[r::ResolvedOption
     for option in options {
         if let Some(problem) = not_constant(&option.value, OptionEvaluator::Ddl) {
             let list = format!("{noun} OPTIONS");
-            return reject(option_evaluation_failed(&problem, &option.name, &list));
+            reject!(
+                "{}",
+                option_evaluation_failed(&problem, &option.name, &list)
+            );
         }
     }
     Ok(())

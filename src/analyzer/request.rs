@@ -118,8 +118,8 @@ impl<'a> Request<'a> {
                     .map_err(|error| error.with_source(self.sql))?;
                 match crate::catalog::evaluated_request_option(self.catalog, &option)? {
                     value @ (r::Value::String(_) | r::Value::Null) => Ok(value),
-                    _ => Err(Error::catalog_failure(
-                        None,
+                    _ => Err(Error::analysis(
+                        AnalysisKind::CatalogFailure,
                         "Request option evaluator returned a non-STRING kms_key_name",
                     )),
                 }
@@ -198,7 +198,7 @@ impl<'a> Request<'a> {
         };
         if let ast::Expr::Path(path) = &entry.value {
             return Err(Error::name_not_found(
-                Some(entry.value.span()),
+                entry.value.span(),
                 unrecognized_location_name(&path.names[0].name),
             ));
         }
@@ -223,9 +223,10 @@ impl<'a> Request<'a> {
                 if crate::system_variable::canonical_location(text).is_none() =>
             {
                 let start = self.statement.span.start;
-                Err(Error::bigquery_restriction(
-                    Some(Span::new(start, start)),
-                    invalid_location(text),
+                Err(invalid!(
+                    Span::new(start, start),
+                    "{}",
+                    invalid_location(text)
                 ))
             }
             _ => Ok(()),
@@ -330,7 +331,8 @@ fn validate_kms_keys(values: &[r::Value]) -> Result<()> {
         Some(r::Value::String(name)) if !name.is_empty() => name,
         _ => return Ok(()),
     };
-    validate_kms_key_name(name).map_err(|message| Error::invalid_value(None, message))?;
+    validate_kms_key_name(name)
+        .map_err(|message| Error::analysis(AnalysisKind::InvalidValue, message))?;
     Err(Error::unsupported(
         "a well-formed Cloud KMS key name on CREATE TABLE AS SELECT: BigQuery next checks the \
          key's location against the dataset's and then looks the key up in Cloud KMS",
@@ -342,8 +344,8 @@ fn set_kms_keys(statement: &mut r::Statement, keys: Vec<r::Value>) -> Result<()>
         r::Statement::CreateTableAsSelect(create) => &mut create.base.option_list,
         r::Statement::CreateMaterializedView(create) => &mut create.base.option_list,
         _ => {
-            return Err(Error::catalog_failure(
-                None,
+            return Err(Error::analysis(
+                AnalysisKind::CatalogFailure,
                 "Evaluated keys have no resolved option list",
             ));
         }
@@ -353,8 +355,8 @@ fn set_kms_keys(statement: &mut r::Statement, keys: Vec<r::Value>) -> Result<()>
         .filter(|option| option.name.eq_ignore_case("kms_key_name"))
         .collect();
     if options.len() != keys.len() {
-        return Err(Error::catalog_failure(
-            None,
+        return Err(Error::analysis(
+            AnalysisKind::CatalogFailure,
             "Request option evaluation count did not match resolved options",
         ));
     }

@@ -8,7 +8,7 @@ use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, WindowOrdering, WindowSupport};
 use crate::hash::FastMap;
 use crate::resolved as r;
@@ -231,10 +231,11 @@ impl<'a> Analyzer<'a> {
             let window = self.flatten_window(&definition.window)?;
             let name = definition.name.name.to_lower();
             if self.analytic.named_windows.iter().any(|w| w.name == name) {
-                return Err(Error::duplicate_name(
-                    Some(definition.name.span),
-                    format!("Duplicate window alias {}", definition.name.name),
-                ));
+                reject!(
+                    definition.name.span,
+                    "Duplicate window alias {}",
+                    definition.name.name
+                );
             }
             self.analytic
                 .named_windows
@@ -257,10 +258,7 @@ impl<'a> Analyzer<'a> {
             return Ok(out);
         };
         if let Some(clause) = self.analytic.named_windows_disabled_in {
-            return Err(Error::invalid_clause(
-                Some(base.span),
-                format!("Cannot reference a named window in {clause}"),
-            ));
+            reject!(base.span, "Cannot reference a named window in {clause}");
         }
         let referenced = self
             .analytic
@@ -270,31 +268,31 @@ impl<'a> Analyzer<'a> {
             .map(|w| &w.window);
         let Some(referenced) = referenced else {
             return Err(Error::name_not_found(
-                Some(base.span),
+                base.span,
                 format!("Unrecognized window alias {}", base.name),
             ));
         };
         if spec.partition_by.is_some() {
-            return Err(Error::invalid_clause(
-                Some(base.span),
-                "If a window has a PARTITION BY, it cannot reference a named window",
-            ));
+            reject!(
+                base.span,
+                "If a window has a PARTITION BY, it cannot reference a named window"
+            );
         }
         if (spec.order_by.is_some() || spec.frame.is_some()) && referenced.frame.is_some() {
-            return Err(Error::invalid_clause(
-                Some(base.span),
+            reject!(
+                base.span,
                 "If a window has an inline ORDER BY or window frame clause, it cannot reference \
-                 another window that contains or inherits a window frame clause",
-            ));
+                 another window that contains or inherits a window frame clause"
+            );
         }
         if let Some(order_by) = &spec.order_by
             && referenced.order_by.is_some()
         {
-            return Err(Error::invalid_clause(
-                Some(order_by.span),
+            reject!(
+                order_by.span,
                 "If a window inherits an ORDER BY from its referenced window, it cannot have an \
-                 inline ORDER BY",
-            ));
+                 inline ORDER BY"
+            );
         }
         if out.partition_by.is_none() && out.order_by.is_none() {
             out.grouping = referenced.grouping;
@@ -328,24 +326,22 @@ impl<'a> Analyzer<'a> {
         let call_span = super::expr::call_error_span(base, name, *call_span);
         let span = super::expr::call_error_span(base, name, span);
         if let Some(message) = self.enclosing.analytic_call_error {
-            return Err(Error::invalid_clause(Some(span), message));
+            reject!(span, "{message}");
         }
         match self.expr_context.analytic {
             AnalyticContext::Allowed => {}
             AnalyticContext::Forbidden => {
-                return Err(Error::aggregate_or_analytic_not_allowed(
-                    Some(span),
-                    format!(
-                        "Analytic function not allowed in {}",
-                        self.expr_context.error_clause()
-                    ),
-                ));
+                reject!(
+                    span,
+                    "Analytic function not allowed in {}",
+                    self.expr_context.error_clause()
+                );
             }
             AnalyticContext::InAnalyticArgument(at) => {
-                return Err(Error::invalid_clause(
-                    Some(at),
-                    "Analytic function cannot be an argument of another analytic function",
-                ));
+                reject!(
+                    at,
+                    "Analytic function cannot be an argument of another analytic function"
+                );
             }
         }
         let null_handling = self.analytic_call_modifiers(modifiers.as_deref(), call_span)?;
@@ -357,10 +353,10 @@ impl<'a> Analyzer<'a> {
         } = self.match_windowed_call(found, call, scope)?;
         if let Some(where_clause) = call.modifiers.and_then(|it| it.where_clause.as_ref()) {
             if resolved.function.kind() != FunctionKind::Aggregate {
-                return Err(Error::invalid_clause_argument(
-                    Some(where_clause.span),
-                    "WHERE modifier is not supported for non-aggregate function calls",
-                ));
+                reject!(
+                    where_clause.span,
+                    "WHERE modifier is not supported for non-aggregate function calls"
+                );
             }
             resolved.where_expr = Some(self.resolve_aggregate_where_modifier(where_clause, scope)?);
         }
@@ -384,13 +380,11 @@ impl<'a> Analyzer<'a> {
         resolved.window_frame = window_frame.map(Box::new);
 
         if null_handling != r::NullHandlingModifier::DefaultNullHandling && !support.null_handling {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!(
-                    "IGNORE NULLS and RESPECT NULLS are not allowed for analytic function {}",
-                    super::functions::sql_name(&resolved.function, &call.name)
-                ),
-            ));
+            reject!(
+                span,
+                "IGNORE NULLS and RESPECT NULLS are not allowed for analytic function {}",
+                super::functions::sql_name(&resolved.function, &call.name)
+            );
         }
         resolved.null_handling = null_handling;
 
@@ -476,13 +470,11 @@ impl<'a> Analyzer<'a> {
         let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
         let Some(support) = support else {
             if builtin == BuiltinFunction::Agg {
-                return Err(Error::invalid_clause(
-                    Some(call.span),
-                    format!(
-                        "{} function cannot be used as an analytic function",
-                        builtin.sql_name()
-                    ),
-                ));
+                reject!(
+                    call.span,
+                    "{} function cannot be used as an analytic function",
+                    builtin.sql_name()
+                );
             }
             return Err(super::functions::over_clause_not_supported(
                 &Function::Builtin(builtin),
@@ -539,16 +531,16 @@ impl<'a> Analyzer<'a> {
             return Ok(r::NullHandlingModifier::DefaultNullHandling);
         };
         let reject = |at: Span, what: &str| {
-            Err(Error::invalid_clause(
-                Some(at),
-                format!("{what} is not supported on analytic functions"),
+            Err(invalid!(
+                at,
+                "{what} is not supported on analytic functions"
             ))
         };
         if modifiers.group_by.is_some() || modifiers.having.is_some() {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "GROUP BY modifiers not supported on analytic function calls.",
-            ));
+            reject!(
+                span,
+                "GROUP BY modifiers not supported on analytic function calls."
+            );
         }
         if let Some(order_by) = &modifiers.order_by {
             return reject(order_by.span, "ORDER BY in arguments");
@@ -582,7 +574,7 @@ impl<'a> Analyzer<'a> {
             let key = self.resolve_window_key(expr, clause, allow_ordinals, scope)?;
             if let Some(what) = types::unpartitionable_description(key.expr.ty()) {
                 return Err(Error::type_mismatch(
-                    Some(expr.span()),
+                    expr.span(),
                     format!("Partitioning by expressions of type {what} is not allowed"),
                 ));
             }
@@ -608,7 +600,7 @@ impl<'a> Analyzer<'a> {
             let key = self.resolve_window_key(&item.expr, clause, allow_ordinals, scope)?;
             if !types::supports_ordering(key.expr.ty()) {
                 return Err(Error::type_mismatch(
-                    Some(item.span),
+                    item.span,
                     format!(
                         "Ordering by expressions of type {} is not allowed",
                         key.expr.ty().external_name()
@@ -671,10 +663,7 @@ impl<'a> Analyzer<'a> {
         } = resolved
         {
             if !allow_ordinals {
-                return Err(Error::invalid_clause(
-                    Some(expr.span()),
-                    format!("Ordinals are not allowed in {clause}"),
-                ));
+                reject!(expr.span(), "Ordinals are not allowed in {clause}");
             }
             self.add_deprecation_warning(
                 expr.span(),
@@ -742,8 +731,8 @@ impl<'a> Analyzer<'a> {
                      supported"
                 }
                 _ if has_offset => {
-                    "A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING \
-                     window frame boundary requires an ORDER BY"
+                    "A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING window \
+                     frame boundary requires an ORDER BY"
                 }
                 _ => {
                     "A RANGE-based window without ORDER BY cannot include a CURRENT ROW window \
@@ -751,22 +740,22 @@ impl<'a> Analyzer<'a> {
                      RANGE clause or use RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"
                 }
             };
-            return invalid_clause(Some(frame.span), message);
+            reject!(frame.span, "{message}");
         };
         if !has_offset {
             return Ok(());
         }
         let order_by = &self.analytic.clauses[order_by];
         let [key] = &order_by.keys[..] else {
-            return invalid_clause(
-                Some(order_by.span),
+            reject!(
+                order_by.span,
                 "A RANGE-based window with OFFSET PRECEDING or OFFSET FOLLOWING boundaries must \
-                 have exactly one ORDER BY key",
+                 have exactly one ORDER BY key"
             );
         };
         if !key.expr.ty().is_numeric() {
             return Err(Error::type_mismatch(
-                Some(order_by.span),
+                order_by.span,
                 format!(
                     "ORDER BY key must be numeric in a RANGE-based window with OFFSET PRECEDING \
                      or OFFSET FOLLOWING boundaries, but has type {}",
@@ -818,24 +807,21 @@ impl<'a> Analyzer<'a> {
                      so the value GoogleSQL checks for NULL and for a negative offset is unknown",
                 ));
             }
-            return Err(Error::invalid_clause(
+            reject!(
                 at,
-                "Window framing expression must be a literal or parameter",
-            ));
+                "Window framing expression must be a literal or parameter"
+            );
         }
         let coerced = self.coerce_window_offset(resolved, target, Some(offset.span()), unit)?;
         if let r::Expr::Literal { value, .. } = &coerced {
             if matches!(value, r::Value::Null) {
-                return Err(Error::invalid_clause_argument(
-                    at,
-                    "Window framing expression cannot be NULL",
-                ));
+                reject!(at, "Window framing expression cannot be NULL");
             }
             if is_negative(value) {
-                return Err(Error::invalid_clause_argument(
+                reject!(
                     at,
-                    "Window framing expression cannot evaluate to a negative value",
-                ));
+                    "Window framing expression cannot evaluate to a negative value"
+                );
             }
         }
         Ok(framed(coerced))
@@ -857,10 +843,10 @@ impl<'a> Analyzer<'a> {
         let resolved = self.resolve_expr_in(context, &qualify.expr, scope)?;
         let predicate = self.coerce_to_bool(resolved, "QUALIFY clause", qualify.expr.span())?;
         if !self.analytic.has_analytic() {
-            return Err(Error::invalid_clause(
-                Some(qualify.expr.span()),
-                "The QUALIFY clause requires analytic function to be present",
-            ));
+            reject!(
+                qualify.expr.span(),
+                "The QUALIFY clause requires analytic function to be present"
+            );
         }
         Ok(predicate)
     }
@@ -972,10 +958,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-fn invalid_clause(at: Option<Span>, message: impl Into<String>) -> Result<()> {
-    Err(Error::invalid_clause(at, message))
-}
-
 /// An OVER call matched against a signature, before its window resolves.
 struct WindowedCall<'a> {
     call: UnresolvedCall<'a>,
@@ -992,10 +974,11 @@ fn check_window_support(
 ) -> Result<()> {
     let function = &call.function;
     let reject = |at: Span, problem: &str| {
-        invalid_clause(
-            Some(at),
-            format!("{problem} for analytic function {}", function.name()),
-        )
+        Err(invalid!(
+            at,
+            "{problem} for analytic function {}",
+            function.name()
+        ))
     };
     match &window.order_by {
         None if support.ordering == WindowOrdering::Required => {
@@ -1015,9 +998,9 @@ fn check_window_support(
         return Ok(());
     }
     if call.args.is_empty() {
-        return invalid_clause(
-            Some(span),
-            "DISTINCT function call with no arguments not possible",
+        reject!(
+            span,
+            "DISTINCT function call with no arguments not possible"
         );
     }
     super::aggregate::reject_ungroupable_distinct_argument(
@@ -1031,15 +1014,15 @@ fn check_window_support(
         return reject(span, "DISTINCT is not allowed");
     }
     if let Some(order_by) = &window.order_by {
-        return invalid_clause(
-            Some(order_by.span),
-            "Window ORDER BY is not allowed if DISTINCT is specified",
+        reject!(
+            order_by.span,
+            "Window ORDER BY is not allowed if DISTINCT is specified"
         );
     }
     if let Some(frame) = &window.frame {
-        return invalid_clause(
-            Some(frame.span),
-            "Window framing clause is not allowed if DISTINCT is specified",
+        reject!(
+            frame.span,
+            "Window framing clause is not allowed if DISTINCT is specified"
         );
     }
     Ok(())
@@ -1067,55 +1050,49 @@ fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> 
     let (start, end) = (frame.start.boundary_type(), frame.end.boundary_type());
     match start {
         ast::BoundaryType::UnboundedFollowing => {
-            return invalid_clause(
+            reject!(
                 start_at,
-                "Starting window framing expression cannot be UNBOUNDED FOLLOWING",
+                "Starting window framing expression cannot be UNBOUNDED FOLLOWING"
             );
         }
         ast::BoundaryType::CurrentRow if end == ast::BoundaryType::OffsetPreceding => {
-            return invalid_clause(
+            reject!(
                 end_at,
-                format!(
-                    "Starting window framing expression cannot be {} when the ending window \
-                     framing expression is {}",
-                    start.label(),
-                    end.label()
-                ),
+                "Starting window framing expression cannot be {} when the ending window framing \
+                 expression is {}",
+                start.label(),
+                end.label()
             );
         }
         ast::BoundaryType::OffsetFollowing => {
             if end_at.is_none() {
-                return invalid_clause(
+                reject!(
                     start_at,
-                    format!(
-                        "Starting window framing expression cannot be {} because the implicit \
-                         ending window framing expression is {}",
-                        start.label(),
-                        end.label()
-                    ),
+                    "Starting window framing expression cannot be {} because the implicit ending \
+                     window framing expression is {}",
+                    start.label(),
+                    end.label()
                 );
             }
             if matches!(
                 end,
                 ast::BoundaryType::OffsetPreceding | ast::BoundaryType::CurrentRow
             ) {
-                return invalid_clause(
+                reject!(
                     end_at,
-                    format!(
-                        "Ending window framing expression cannot be {} when the starting window \
-                         framing expression is {}",
-                        end.label(),
-                        start.label()
-                    ),
+                    "Ending window framing expression cannot be {} when the starting window \
+                     framing expression is {}",
+                    end.label(),
+                    start.label()
                 );
             }
         }
         _ => {}
     }
     if end == ast::BoundaryType::UnboundedPreceding {
-        return invalid_clause(
+        reject!(
             end_at,
-            "Ending window framing expression cannot be UNBOUNDED PRECEDING",
+            "Ending window framing expression cannot be UNBOUNDED PRECEDING"
         );
     }
     Ok(())
@@ -1138,21 +1115,15 @@ impl Analyzer<'_> {
         at: Option<Span>,
         unit: ast::FrameUnit,
     ) -> Result<r::Expr> {
-        self.coerce_expr_to_type(
-            expr,
-            target,
-            at,
-            AnalysisKind::TypeMismatch,
-            &|target, found| match unit {
-                ast::FrameUnit::Rows => format!(
-                    "Window framing expression for ROWS can only be of integer type, but has \
-                     type {found}"
-                ),
-                ast::FrameUnit::Range => format!(
-                    "Window framing expression has type {found} that cannot coerce to the type \
-                     of the ORDER BY expression, which is {target}"
-                ),
-            },
-        )
+        self.coerce_expr_to_type(expr, target, at, &|target, found| match unit {
+            ast::FrameUnit::Rows => format!(
+                "Window framing expression for ROWS can only be of integer type, but has type \
+                 {found}"
+            ),
+            ast::FrameUnit::Range => format!(
+                "Window framing expression has type {found} that cannot coerce to the type of the \
+                 ORDER BY expression, which is {target}"
+            ),
+        })
     }
 }

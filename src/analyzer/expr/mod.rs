@@ -84,12 +84,10 @@ impl Analyzer<'_> {
             "braced constructor",
             TypeNames::WithInt64Aliases,
         )?;
-        Err(Error::feature_not_enabled(
-            Some(span),
-            format!(
-                "Braced constructors are not supported for type {}",
-                ty.short_type_name()
-            ),
+        Err(invalid!(
+            span,
+            "Braced constructors are not supported for type {}",
+            ty.short_type_name()
         ))
     }
 
@@ -97,7 +95,7 @@ impl Analyzer<'_> {
     fn reject_new_constructor(&self, ty: &ast::Type) -> Result<r::Expr> {
         let resolved = resolve_constructor_type(ty, self.src)?;
         Err(Error::type_mismatch(
-            Some(ty.span),
+            ty.span,
             format!(
                 "NEW constructors are not allowed for type {}",
                 resolved.short_type_name()
@@ -113,7 +111,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let base = self.resolve_expr(expr, scope)?;
         Err(Error::type_mismatch(
-            Some(path.span),
+            path.span,
             format!(
                 "Generalized field access is not supported on expressions of type {}",
                 base.ty().short_type_name()
@@ -127,12 +125,9 @@ impl Analyzer<'_> {
             && name.name.eq_ignore_case("map")
             && !name.span.text(self.src).starts_with('`')
         {
-            return Error::feature_not_enabled(
-                Some(span),
-                "MAP braced constructors are not supported",
-            );
+            return invalid!(span, "MAP braced constructors are not supported");
         }
-        Error::invalid_clause_argument(Some(span), "Syntax error: Unexpected braced constructor")
+        invalid!(span, "Syntax error: Unexpected braced constructor")
     }
 
     // Out of line: inlined, the depth check and its error path took about 140 bytes at each of
@@ -276,44 +271,33 @@ impl Analyzer<'_> {
             ast::Expr::StructConstructorWithKeyword { ty, args, span } => {
                 self.resolve_struct_constructor_with_keyword(ty.as_deref(), args, *span, scope)
             }
-            ast::Expr::Star { span } => Err(Error::invalid_clause_argument(
-                Some(*span),
-                "Argument * can only be used in COUNT(*)",
-            )),
+            ast::Expr::Star { span } => {
+                Err(invalid!(*span, "Argument * can only be used in COUNT(*)"))
+            }
             ast::Expr::AnalyticFunctionCall {
                 function,
                 window,
                 span,
             } => self.resolve_analytic_call(function, window, *span, scope),
-            ast::Expr::EstimatorFunctionCall { span, .. } => {
-                Err(Error::aggregate_or_analytic_not_allowed(
-                    Some(*span),
-                    format!(
-                        "Estimator functions are not allowed in {}",
-                        self.expr_context.error_clause()
-                    ),
-                ))
+            ast::Expr::EstimatorFunctionCall { span, .. } => Err(invalid!(
+                *span,
+                "Estimator functions are not allowed in {}",
+                self.expr_context.error_clause()
+            )),
+            ast::Expr::SequenceArg { span, .. } => {
+                Err(invalid!(*span, "Sequence args are not supported"))
             }
-            ast::Expr::SequenceArg { span, .. } => Err(Error::feature_not_enabled(
-                Some(*span),
-                "Sequence args are not supported",
-            )),
-            ast::Expr::ModelArg { span, .. } => Err(Error::feature_not_enabled(
-                Some(*span),
-                "Model args are not supported",
-            )),
-            ast::Expr::FunctionRefArg { span, .. } => Err(Error::feature_not_enabled(
-                Some(*span),
-                "Function references are not supported",
-            )),
+            ast::Expr::ModelArg { span, .. } => {
+                Err(invalid!(*span, "Model args are not supported"))
+            }
+            ast::Expr::FunctionRefArg { span, .. } => {
+                Err(invalid!(*span, "Function references are not supported"))
+            }
             ast::Expr::CastOperator { span, .. } => Err(cast_operators_are_not_supported(*span)),
             ast::Expr::InputTableArgument { .. } => Err(Error::unsupported(
                 "`INPUT TABLE` argument (pipe `CALL` resolution not ported)",
             )),
-            ast::Expr::Lambda { span, .. } => Err(Error::feature_not_enabled(
-                Some(*span),
-                "Lambda is not supported",
-            )),
+            ast::Expr::Lambda { span, .. } => Err(invalid!(*span, "Lambda is not supported")),
             ast::Expr::ExpressionWithAlias { .. } => Err(Error::unsupported(
                 "aliased function argument (`AS` argument binding not ported)",
             )),
@@ -334,9 +318,9 @@ impl Analyzer<'_> {
             ast::Expr::BracedConstructor(_)
             | ast::Expr::BracedNewConstructor { .. }
             | ast::Expr::StructBracedConstructor { .. }
-            | ast::Expr::UpdateConstructor { .. } => Err(Error::feature_not_enabled(
-                Some(expr.span()),
-                "Braced constructors are not supported",
+            | ast::Expr::UpdateConstructor { .. } => Err(invalid!(
+                expr.span(),
+                "Braced constructors are not supported"
             )),
             ast::Expr::TypedBracedConstructor { ty, .. } => {
                 self.reject_typed_braced_constructor(ty, expr.span())
@@ -344,10 +328,9 @@ impl Analyzer<'_> {
             ast::Expr::BracedConstructorExtendedExpr { expr, ctor, .. } => {
                 Err(self.braced_extension_error(expr, ctor.span))
             }
-            ast::Expr::ReplaceFields { .. } => Err(Error::feature_not_enabled(
-                Some(expr.span()),
-                "REPLACE_FIELDS() is not supported",
-            )),
+            ast::Expr::ReplaceFields { .. } => {
+                Err(invalid!(expr.span(), "REPLACE_FIELDS() is not supported"))
+            }
             ast::Expr::NewConstructor { ty, .. } => self.reject_new_constructor(ty),
             ast::Expr::WithExpression {
                 select_list,
@@ -358,10 +341,10 @@ impl Analyzer<'_> {
                 if self.expr_context.horizontal_aggregation
                     == crate::analyzer::HorizontalAggregationContext::InAggregate
                 {
-                    return Err(Error::invalid_clause(
-                        Some(*span),
-                        "WITH expressions are not supported in horizontal aggregation.",
-                    ));
+                    reject!(
+                        *span,
+                        "WITH expressions are not supported in horizontal aggregation."
+                    );
                 }
                 self.resolve_with_expression(select_list, expr, scope)
             }

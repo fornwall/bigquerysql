@@ -3,8 +3,8 @@ use super::*;
 use crate::analyzer::scope::NamedColumn;
 use crate::stable_sort;
 
-const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND operator to \
-     pre-compute these expressions and assign names, and then reference those columns by name here";
+const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND operator to pre-compute these expressions and assign names, and \
+     then reference those columns by name here";
 
 type SelectList<'a> = Names<&'a [SelectItem<'a>]>;
 
@@ -42,21 +42,19 @@ impl Analyzer<'_> {
             if items.len() == 1 {
                 return Ok(());
             }
-            Err(Error::invalid_clause_argument(
-                Some(at),
-                format!(
-                    "The GROUP BY clause only supports {name} when there are no other grouping \
-                     elements"
-                ),
+            Err(invalid!(
+                at,
+                "The GROUP BY clause only supports {name} when there are no other grouping \
+                 elements"
             ))
         };
         let not_with_and_order_by = |name: &str, at: Span| {
             if !and_order_by {
                 return Ok(());
             }
-            Err(Error::invalid_clause_argument(
-                Some(at),
-                format!("GROUP AND ORDER BY cannot be used with {name}"),
+            Err(invalid!(
+                at,
+                "GROUP AND ORDER BY cannot be used with {name}"
             ))
         };
 
@@ -66,10 +64,7 @@ impl Analyzer<'_> {
                     if let (Some(alias), ast::Expr::Unpack { .. }) =
                         (&item.alias, expr.unparenthesized())
                     {
-                        return Err(Error::invalid_clause(
-                            Some(alias.span),
-                            "AS alias is not allowed on unpack expressions",
-                        ));
+                        reject!(alias.span, "AS alias is not allowed on unpack expressions");
                     }
                     let column = self.resolve_grouping_item(
                         expr,
@@ -91,10 +86,10 @@ impl Analyzer<'_> {
                 }
                 ast::GroupingItemKind::Empty => {
                     if items.len() > 1 {
-                        return Err(Error::invalid_clause_argument(
-                            Some(item.span),
-                            "GROUP BY () is only allowed when there are no other grouping items",
-                        ));
+                        reject!(
+                            item.span,
+                            "GROUP BY () is only allowed when there are no other grouping items"
+                        );
                     }
                     not_with_and_order_by("GROUP BY ()", item.span)?;
                 }
@@ -186,10 +181,10 @@ impl Analyzer<'_> {
                         )
                     })
                 {
-                    return Err(Error::invalid_clause_argument(
-                        Some(expr.span()),
-                        format!("Nested column list is not allowed in {tuple_owner}"),
-                    ));
+                    reject!(
+                        expr.span(),
+                        "Nested column list is not allowed in {tuple_owner}"
+                    );
                 }
                 fields.iter().collect()
             } else {
@@ -272,19 +267,16 @@ impl Analyzer<'_> {
                 format!("Column `{}`", item.name)
             };
             if contains_volatile_function(&item.resolved) {
-                return Err(Error::invalid_clause_argument(
-                    Some(item.span()),
-                    format!(
-                        "{subject}, which is included in the grouping list by GROUP BY ALL, \
-                         contains a volatile expression which must be explicitly listed as a \
-                         group by key. To include this expression in GROUP BY, explicitly \
-                         enumerate group by columns"
-                    ),
-                ));
+                reject!(
+                    item.span(),
+                    "{subject}, which is included in the grouping list by GROUP BY ALL, contains \
+                     a volatile expression which must be explicitly listed as a group by key. To \
+                     include this expression in GROUP BY, explicitly enumerate group by columns"
+                );
             }
             if let Some(description) = types::ungroupable_description(item.resolved.ty()) {
                 return Err(Error::type_mismatch(
-                    Some(item.span()),
+                    item.span(),
                     format!(
                         "{subject}, which is included in the grouping list by GROUP BY ALL, has \
                          type {description} which cannot be used in a grouping key"
@@ -342,23 +334,18 @@ impl Analyzer<'_> {
             } else {
                 let is_anonymous = implicit_field_name(expr).is_none();
                 if select_list.is_none() && from_grouping_set && is_anonymous {
-                    return Err(Error::invalid_clause_argument(
-                        Some(at),
-                        format!(
-                            "Anonymous columns are not allowed in grouping sets; \
-                             {EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS}"
-                        ),
-                    ));
+                    reject!(
+                        at,
+                        "Anonymous columns are not allowed in grouping sets; \
+                         {EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS}"
+                    );
                 }
                 if let r::Expr::Literal {
                     has_explicit_type: false,
                     ..
                 } = resolved
                 {
-                    return Err(Error::invalid_clause_argument(
-                        Some(at),
-                        "Cannot GROUP BY literal values",
-                    ));
+                    reject!(at, "Cannot GROUP BY literal values");
                 }
                 value = Some(resolved);
             }
@@ -390,7 +377,7 @@ impl Analyzer<'_> {
 
         if let Some(description) = types::ungroupable_description(key.ty()) {
             return Err(Error::type_mismatch(
-                Some(at),
+                at,
                 format!("Grouping by expressions of type {description} is not allowed"),
             ));
         }
@@ -433,10 +420,10 @@ impl Analyzer<'_> {
         let item = &select_list[index];
         self.reject_aggregate_or_analytic_group_key(item, alias, at)?;
         if path.names.len() != 1 {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                format!("Cannot GROUP BY field references from SELECT list alias {alias}"),
-            ));
+            reject!(
+                at,
+                "Cannot GROUP BY field references from SELECT list alias {alias}"
+            );
         }
         Ok(Some((index, item)))
     }
@@ -447,7 +434,7 @@ impl Analyzer<'_> {
         ordinal: i64,
         at: Span,
     ) -> Result<(usize, &'s SelectItem<'s>)> {
-        let invalid = |message| Err(Error::invalid_clause_argument(Some(at), message));
+        let invalid = |message| Err(invalid!(at, "{message}"));
         let Some(select_list) = select_list else {
             return invalid("GROUP BY ordinal not allowed in pipe AGGREGATE".to_owned());
         };
@@ -501,14 +488,12 @@ impl Aggregation {
         if existing.is_none()
             && keys.any(|other| compare_for_group_by(key, &other.expr) == GroupKeyMatch::Unknown)
         {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                format!(
-                    "Unable to check whether multiple grouping set expressions are equivalent, \
-                     so the output column list cannot be determined; \
-                     {EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS}"
-                ),
-            ));
+            reject!(
+                at,
+                "Unable to check whether multiple grouping set expressions are equivalent, so the \
+                 output column list cannot be determined; \
+                 {EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS}"
+            );
         }
         Ok(existing)
     }
@@ -522,13 +507,11 @@ fn reject_null_order_without_direction(
         return Ok(());
     };
     match (&order.null_order, order.direction) {
-        (Some(null_order), ast::OrderingDirection::Unspecified) if !and_order_by => {
-            Err(Error::invalid_clause_argument(
-                Some(null_order.span),
-                "GROUP BY items cannot have NULLS FIRST/LAST without ASC/DESC except when using \
-                 GROUP AND ORDER BY",
-            ))
-        }
+        (Some(null_order), ast::OrderingDirection::Unspecified) if !and_order_by => Err(invalid!(
+            null_order.span,
+            "GROUP BY items cannot have NULLS FIRST/LAST without ASC/DESC except when using GROUP \
+             AND ORDER BY"
+        )),
         _ => Ok(()),
     }
 }
@@ -538,13 +521,11 @@ fn aliased_item(select_list: &SelectList<'_>, alias: &str, at: Span) -> Result<O
     let mut positions = select_list.positions(alias);
     let found = positions.next().filter(|_| !is_internal_alias(alias));
     if found.is_some() && positions.next().is_some() {
-        return Err(Error::name_ambiguous(
-            Some(at),
-            format!(
-                "Name {alias} in GROUP BY clause is ambiguous; it may refer to multiple columns \
-                 in the SELECT-list"
-            ),
-        ));
+        reject!(
+            at,
+            "Name {alias} in GROUP BY clause is ambiguous; it may refer to multiple columns in \
+             the SELECT-list"
+        );
     }
     Ok(found)
 }
@@ -615,12 +596,9 @@ pub(crate) fn reject_struct_group_by_key(key: &r::Expr) -> Result<()> {
         return Ok(());
     }
     let reject = |what: &str| {
-        Err(Error::bigquery_restriction(
-            None,
-            format!(
-                "Struct {what} are not supported within group by keys of type {}.",
-                key.ty().external_name()
-            ),
+        Err(invalid!(
+            "Struct {what} are not supported within group by keys of type {}.",
+            key.ty().external_name()
         ))
     };
     let descendants = |f: fn(&r::Expr) -> bool| {

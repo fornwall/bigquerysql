@@ -288,10 +288,10 @@ impl Aggregation {
     fn into_scan(mut self, input: r::Scan) -> Result<r::Scan> {
         let mut aggregates = self.aggregate_list.iter();
         if let Some(grouping) = aggregates.find(|computed| is_grouping_call(&computed.expr)) {
-            return Err(Error::invalid_clause_argument(
+            reject!(
                 self.call_span(&grouping.column),
-                GROUPING_NEEDS_A_GROUP_BY_KEY,
-            ));
+                "{GROUPING_NEEDS_A_GROUP_BY_KEY}"
+            );
         }
         let hint_list = std::mem::take(&mut self.hints);
         let input = super::wrap_in_project(input, self.pre_aggregate_list);
@@ -492,12 +492,7 @@ impl Analyzer<'_> {
             group_by_list,
             ..
         } = pivot_state;
-        let invalid = |message| {
-            Err(Error::invalid_clause_argument(
-                Some(ast_expr.span()),
-                message,
-            ))
-        };
+        let invalid = |message| Err(invalid!(ast_expr.span(), "{message}"));
         let call = match (resolved, aggregate_list.pop()) {
             (r::Expr::ColumnRef { column, .. }, Some(computed))
                 if column.id == computed.column.id
@@ -592,12 +587,10 @@ fn validate_aggregate_and_analytic_support(
     let Some(contents) = contents.or(analytic) else {
         return Ok(());
     };
-    Err(Error::invalid_clause(
-        Some(at),
-        format!(
-            "Column {name} contains {contents}, which is not allowed in {}",
-            context.error_clause()
-        ),
+    Err(invalid!(
+        at,
+        "Column {name} contains {contents}, which is not allowed in {}",
+        context.error_clause()
     ))
 }
 
@@ -671,7 +664,7 @@ pub(super) fn reject_ungroupable_distinct_argument(
     for arg in args {
         if let Some(description) = types::ungroupable_description(arg.ty()) {
             return Err(Error::type_mismatch(
-                Some(span),
+                span,
                 format!(
                     "{functions} with DISTINCT cannot be used with arguments of type {description}"
                 ),

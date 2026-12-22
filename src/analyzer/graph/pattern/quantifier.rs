@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -75,10 +75,10 @@ impl Analyzer<'_> {
     fn resolve_graph_quantifier_bound(&mut self, bound: &ast::Expr) -> Result<r::Expr> {
         let resolved = self.resolve_expr(bound, &Scope::default())?;
         if !crate::analyzer::limit::is_int64_literal_or_parameter(&resolved) {
-            return Err(Error::invalid_clause_argument(
-                Some(bound.span()),
-                "graph quantifier expects an integer literal or parameter",
-            ));
+            reject!(
+                bound.span(),
+                "graph quantifier expects an integer literal or parameter"
+            );
         }
         Ok(resolved)
     }

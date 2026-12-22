@@ -55,11 +55,11 @@ CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (case when k
 
 # Alter row access policy is rejected at the statement
 ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
-  BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
-  BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL
-  BigQueryRestriction: Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]
+  Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]
 
 # Row access policy statements have a compact rendering of their own
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("foo@google.com") FILTER USING (Key = 321)

@@ -22,7 +22,7 @@ impl ast::IndexType {
                 (None, format!("{} AI INDEX is not supported", verb.sql()))
             }
         };
-        Err(Error::bigquery_restriction(span, message))
+        Err(invalid!(span, "{message}"))
     }
 }
 
@@ -67,7 +67,7 @@ impl IndexType {
         let (clause, span) = clauses.into_iter().find(|(_, span)| span.is_some())?;
         let index = self.sql().to_lower();
         let message = format!(" {clause} is not supported when creating {index}");
-        Some(Error::bigquery_restriction(span, message))
+        Some(invalid!(span, "{message}"))
     }
 
     pub(crate) fn unsupported_alter_action(self, action: &str) -> String {
@@ -78,13 +78,10 @@ impl IndexType {
     }
 
     pub(crate) fn missing_on_clause(self, verb: DdlVerb) -> Error {
-        Error::bigquery_restriction(
-            None,
-            format!(
-                "{} {} statement must have the ON <table> clause.",
-                verb.sql(),
-                self.sql()
-            ),
+        invalid!(
+            "{} {} statement must have the ON <table> clause.",
+            verb.sql(),
+            self.sql()
         )
     }
 }

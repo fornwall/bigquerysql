@@ -117,7 +117,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         if let Some(message) = self.enclosing.subquery_error {
-            return Err(Error::invalid_clause(Some(span), message));
+            reject!(span, "{message}");
         }
         self.reject_horizontal_aggregate_subquery(span)?;
         let hint_list = self.resolve_hint(hint)?;
@@ -132,17 +132,15 @@ impl Analyzer<'_> {
             Type::Bool
         } else {
             let [only] = &namelist[..] else {
-                return Err(Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "{} subquery cannot have more than one column unless using SELECT AS \
-                         STRUCT to build STRUCT values",
-                        match subquery_type {
-                            r::SubqueryType::Array => "ARRAY",
-                            _ => "Scalar",
-                        }
-                    ),
-                ));
+                reject!(
+                    span,
+                    "{} subquery cannot have more than one column unless using SELECT AS STRUCT \
+                     to build STRUCT values",
+                    match subquery_type {
+                        r::SubqueryType::Array => "ARRAY",
+                        _ => "Scalar",
+                    }
+                );
             };
             self.prune_subquery_to_namelist(&mut subquery, &namelist);
             let ty = only.column.ty.clone();
@@ -177,13 +175,11 @@ impl Analyzer<'_> {
         let (mut subquery, namelist) = self.resolve_subquery(query, scope)?;
 
         let [only] = &namelist[..] else {
-            return Err(Error::invalid_clause(
-                Some(query.span),
-                format!(
-                    "Subquery of type {} must have only one output column",
-                    r::SubqueryType::In.label()
-                ),
-            ));
+            reject!(
+                query.span,
+                "Subquery of type {} must have only one output column",
+                r::SubqueryType::In.label()
+            );
         };
         let lhs_collation = resolved_lhs.value_collation();
         let column_collation = only.column.collation.clone();
@@ -196,7 +192,7 @@ impl Analyzer<'_> {
             functions::merge_collation(&mut in_collation, &column_collation)
         {
             return Err(Error::type_mismatch(
-                Some(query.span),
+                query.span,
                 format!(
                     "Collation conflict: \"{}\" vs. \"{}\". Collation for IN operator is \
                      different on input expr ({}) and subquery column ({})",
@@ -263,7 +259,8 @@ impl Analyzer<'_> {
                     continue;
                 };
                 let message = format!(
-                    "Column {} contains an analytic function, which is computed after this subquery",
+                    "Column {} contains an analytic function, which is computed after this \
+                     subquery",
                     to_identifier_literal(&alias.name)
                 );
                 let error = (alias.name.to_string(), message.into());
@@ -354,14 +351,12 @@ impl Analyzer<'_> {
         let operands = [Arg::of(&lhs), Arg::Typed(Operand::plain(column_ty))];
         let target = is_comparable.then(|| types::unify_args(operands.into_iter()));
         let Some(target) = target.flatten() else {
-            return Err(Error::no_common_supertype(
-                Some(at),
-                format!(
-                    "Cannot execute IN subquery with uncomparable types {} and {}",
-                    lhs_ty.short_type_name(),
-                    column_ty.short_type_name()
-                ),
-            ));
+            reject!(
+                at,
+                "Cannot execute IN subquery with uncomparable types {} and {}",
+                lhs_ty.short_type_name(),
+                column_ty.short_type_name()
+            );
         };
         let lhs = add_cast_or_convert_literal(lhs, &target, self.fold_env(), Some(at))?;
         if target == *column_ty {
@@ -412,23 +407,19 @@ pub(crate) fn free_columns(root: Node<'_>) -> Vec<&r::ResolvedColumn> {
 
 fn array_element_type(ty: Type, span: crate::Span) -> Result<Type> {
     if ty.contains_measure() {
-        return Err(Error::invalid_clause(
-            Some(span),
-            format!(
-                "Cannot use array subquery with column of type {}",
-                ty.short_type_name()
-            ),
-        ));
+        reject!(
+            span,
+            "Cannot use array subquery with column of type {}",
+            ty.short_type_name()
+        );
     }
     if matches!(ty, Type::Array(_)) {
-        return Err(Error::feature_not_enabled(
-            Some(span),
-            format!(
-                "Cannot use array subquery with column of type {} because nested arrays are not \
-                 supported",
-                ty.short_type_name()
-            ),
-        ));
+        reject!(
+            span,
+            "Cannot use array subquery with column of type {} because nested arrays are not \
+             supported",
+            ty.short_type_name()
+        );
     }
     Ok(ty)
 }

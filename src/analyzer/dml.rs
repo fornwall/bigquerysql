@@ -7,7 +7,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
@@ -22,20 +22,18 @@ fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
     match target {
         r::Expr::ColumnRef { .. } => Ok(()),
         r::Expr::GetStructField { expr, .. } => verify_update_target_is_writable(expr, at),
-        r::Expr::GetJsonField { .. } => Err(Error::feature_not_enabled(
-            Some(at),
-            "UPDATE ... SET does not support modifying a JSON field",
+        r::Expr::GetJsonField { .. } => Err(invalid!(
+            at,
+            "UPDATE ... SET does not support modifying a JSON field"
         )),
-        r::Expr::MakeStruct { .. } => Err(Error::invalid_clause(
-            Some(at),
-            "UPDATE ... SET does not support updating the entire row",
+        r::Expr::MakeStruct { .. } => Err(invalid!(
+            at,
+            "UPDATE ... SET does not support updating the entire row"
         )),
-        r::Expr::Constant { constant, .. } => Err(Error::invalid_clause(
-            Some(at),
-            format!(
-                "Constant {} cannot be used as a column to update",
-                constant.name
-            ),
+        r::Expr::Constant { constant, .. } => Err(invalid!(
+            at,
+            "Constant {} cannot be used as a column to update",
+            constant.name
         )),
         // GoogleSQL fails an internal check on any other target; no target path is known to
         // resolve to one.
@@ -54,8 +52,8 @@ fn element_update_error(ty: &Type, at: Span) -> Error {
         ),
     };
     match ty {
-        Type::Array(_) | Type::Json => Error::feature_not_enabled(Some(at), message),
-        _ => Error::invalid_clause(Some(at), message),
+        Type::Array(_) | Type::Json => invalid!(at, "{message}"),
+        _ => invalid!(at, "{message}"),
     }
 }
 
@@ -174,10 +172,10 @@ impl Analyzer<'_> {
                 && !super::produces_untyped_literal(&scan, from)
             {
                 return Err(Error::type_mismatch(
-                    Some(query.span),
+                    query.span,
                     format!(
                         "Query column {} has type {} which cannot be inserted into column {}, \
-                             which has type {}",
+                         which has type {}",
                         i + 1,
                         from.ty.short_type_name(),
                         to.name,
@@ -211,10 +209,7 @@ impl Analyzer<'_> {
         )?;
         if let Some(using) = &stmt.using {
             return Err(self.missing_table_error().unwrap_or_else(|| {
-                Error::feature_not_enabled(
-                    Some(using.span),
-                    "DELETE with USING clause is not supported",
-                )
+                invalid!(using.span, "DELETE with USING clause is not supported")
             }));
         }
         let where_expr = self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
@@ -248,10 +243,10 @@ impl Analyzer<'_> {
         stmt: &ast::TruncateStatement,
     ) -> Result<r::Statement> {
         if stmt.where_expr.is_some() {
-            return Err(Error::bigquery_restriction(
-                Some(stmt.span),
-                "TRUNCATE TABLE with WHERE clause is not supported.",
-            ));
+            reject!(
+                stmt.span,
+                "TRUNCATE TABLE with WHERE clause is not supported."
+            );
         }
         let (table_scan, _) = self.scan_table(&stmt.target, None)?;
         Ok(r::Statement::Truncate(r::TruncateStmt {
@@ -332,10 +327,7 @@ impl Analyzer<'_> {
                     continue;
                 }
                 ast::UpdateItemValue::Nested(_) => {
-                    return Err(Error::invalid_clause(
-                        Some(item.span),
-                        "Merge does not support nested DML statements",
-                    ));
+                    reject!(item.span, "Merge does not support nested DML statements");
                 }
             };
             let target = self.in_context("UPDATE clause", |a| {
@@ -384,9 +376,9 @@ impl Analyzer<'_> {
                 let base = analyzer.resolve_update_target(expr, scope)?;
                 super::expr::name::get_struct_field(base, name)
             }
-            ast::Expr::DotGeneralizedField { path, .. } => Err(Error::feature_not_enabled(
-                Some(path.span),
-                "UPDATE ... SET does not support generalized field access",
+            ast::Expr::DotGeneralizedField { path, .. } => Err(invalid!(
+                path.span,
+                "UPDATE ... SET does not support generalized field access"
             )),
             ast::Expr::ArrayElement {
                 array, position, ..
@@ -449,10 +441,10 @@ impl Analyzer<'_> {
                 _ => None,
             };
             if let Some(misplaced) = misplaced {
-                return Err(Error::invalid_clause(
-                    Some(clause.action.span),
-                    format!("{misplaced} for NOT MATCHED BY TARGET clause"),
-                ));
+                reject!(
+                    clause.action.span,
+                    "{misplaced} for NOT MATCHED BY TARGET clause"
+                );
             }
 
             let mut insert_column_list = Vec::new();
@@ -562,10 +554,10 @@ impl Analyzer<'_> {
         let (mut table_scan, scope) = self.scan_table_operand(path, alias.as_ref())?;
         table_scan.hint_list = self.resolve_hint(hint.as_ref())?;
         if let Some(offset) = with_offset {
-            return Err(Error::invalid_clause(
-                Some(offset.span),
-                format!("Non-nested {statement} statement does not support WITH OFFSET"),
-            ));
+            reject!(
+                offset.span,
+                "Non-nested {statement} statement does not support WITH OFFSET"
+            );
         }
         Ok((table_scan, scope))
     }
@@ -578,10 +570,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let Some(expr) = where_expr else {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!("{statement} must have a WHERE clause"),
-            ));
+            reject!(span, "{statement} must have a WHERE clause");
         };
         let clause = if statement == "UPDATE" {
             "UPDATE scope"
@@ -619,7 +608,6 @@ impl Analyzer<'_> {
             resolved,
             target,
             Some(span),
-            AnalysisKind::TypeMismatch,
             message,
         )?))
     }
@@ -644,10 +632,7 @@ impl Analyzer<'_> {
             )?;
         }
         match returning {
-            Some(returning) => Err(Error::feature_not_enabled(
-                Some(returning.span),
-                "THEN RETURN is not supported",
-            )),
+            Some(returning) => Err(invalid!(returning.span, "THEN RETURN is not supported")),
             None => Ok(()),
         }
     }
@@ -677,10 +662,10 @@ fn insert_columns(
         &names.pseudo_columns,
     )?;
     if let Some(using) = list.iter().find_map(|item| item.using.as_ref()) {
-        return Err(Error::feature_not_enabled(
-            Some(using.span),
-            "USING clause in INSERT column list is not supported",
-        ));
+        reject!(
+            using.span,
+            "USING clause in INSERT column list is not supported"
+        );
     }
     Ok(columns)
 }
@@ -713,10 +698,7 @@ fn listed_columns<'a>(
                 Some(_) => "INSERT has columns with duplicate name",
                 None => "MERGE has INSERT operation with duplicated column names",
             };
-            return Err(Error::duplicate_name(
-                Some(name.span),
-                format!("{duplicate}: {}", name.name),
-            ));
+            reject!(name.span, "{duplicate}: {}", name.name);
         }
         let mut matches = columns_named(columns, pseudo_columns, &name.name);
         let Some(named) = matches.next() else {
@@ -725,7 +707,7 @@ fn listed_columns<'a>(
                 None => "target table ".to_string(),
             };
             return Err(Error::name_not_found(
-                Some(name.span),
+                name.span,
                 format!("Column {} is not present in {table}", name.name),
             ));
         };
@@ -744,10 +726,7 @@ fn listed_columns<'a>(
 
 fn reject_on_conflict(clause: &Option<ast::OnConflictClause>) -> Result<()> {
     match clause {
-        Some(clause) => Err(Error::feature_not_enabled(
-            Some(clause.span),
-            "ON CONFLICT is not supported",
-        )),
+        Some(clause) => Err(invalid!(clause.span, "ON CONFLICT is not supported")),
         None => Ok(()),
     }
 }
@@ -831,9 +810,9 @@ fn non_nested_target<'a>(
         }
         expr = lhs;
     };
-    Err(Error::invalid_clause(
-        Some(span),
-        format!("Non-nested {statement} statement requires a table name"),
+    Err(invalid!(
+        span,
+        "Non-nested {statement} statement requires a table name"
     ))
 }
 
@@ -853,13 +832,11 @@ fn verify_update_item_overlap(
         } else {
             continue;
         };
-        return Err(Error::duplicate_name(
-            Some(target_ast.span()),
-            format!(
-                "Update item {} {conflict}",
-                generalized_path_string(target_ast)
-            ),
-        ));
+        reject!(
+            target_ast.span(),
+            "Update item {} {conflict}",
+            generalized_path_string(target_ast)
+        );
     }
     Ok(())
 }
@@ -900,12 +877,10 @@ fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<
     {
         return Ok(());
     }
-    Err(Error::invalid_clause(
-        Some(at),
-        format!(
-            "Cannot {statement} value on non-writable column: {}",
-            column.name
-        ),
+    Err(invalid!(
+        at,
+        "Cannot {statement} value on non-writable column: {}",
+        column.name
     ))
 }
 
@@ -920,10 +895,7 @@ fn writable_columns(
         .map(|named| named.column.clone())
         .collect();
     if columns.is_empty() {
-        return Err(Error::invalid_clause(
-            Some(at),
-            "No writable column in target table",
-        ));
+        reject!(at, "No writable column in target table");
     }
     Ok(columns)
 }
@@ -948,10 +920,7 @@ fn catalog_column<'a>(
 }
 
 fn ambiguous_column(name: &str, span: Span) -> Error {
-    Error::name_ambiguous(
-        Some(span),
-        format!("Column {name} is ambiguous and cannot be referenced"),
-    )
+    invalid!(span, "Column {name} is ambiguous and cannot be referenced")
 }
 
 fn cannot_insert_into_column(name: &str) -> impl Fn(&str, &str) -> String + '_ {
@@ -964,9 +933,9 @@ fn cannot_insert_into_column(name: &str) -> impl Fn(&str, &str) -> String + '_ {
 }
 
 fn wrong_column_count(span: Span, has: usize, expected: usize) -> Error {
-    Error::invalid_clause(
-        Some(span),
-        format!("Inserted row has wrong column count; Has {has}, expected {expected}"),
+    invalid!(
+        span,
+        "Inserted row has wrong column count; Has {has}, expected {expected}"
     )
 }
 
@@ -980,13 +949,11 @@ fn scope_with_target(
 ) -> Result<Scope> {
     for range_var in target.range_vars.iter() {
         if scope.range_vars.first(&range_var.name).is_some() {
-            return Err(Error::duplicate_name(
-                Some(at),
-                format!(
-                    "Alias {} in the {source} was already defined as the {statement} target",
-                    to_identifier_literal(&range_var.name)
-                ),
-            ));
+            reject!(
+                at,
+                "Alias {} in the {source} was already defined as the {statement} target",
+                to_identifier_literal(&range_var.name)
+            );
         }
     }
     Rc::make_mut(&mut scope.range_vars).extend(target.range_vars.iter().cloned());

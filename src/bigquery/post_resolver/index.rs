@@ -25,16 +25,16 @@ pub(super) fn created_index(
         return search_index_columns(create, own_types, types);
     }
     if !(items.iter()).all(|item| holds_a_vector(item.column_ref.ty())) {
-        return reject(
+        reject!(
             "The vector index field must be either the generated embedding column or the array of \
-             double when creating a vector index",
+             double when creating a vector index"
         );
     }
     constant_options(&create.option_list, OptionTarget::VectorIndex)?;
     vector_index_partitioning(create, values)?;
     let mut stored = create.storing_expression_list.iter();
     if !stored.all(|stored| matches!(stored, r::Expr::ColumnRef { .. })) {
-        return reject("Storing expression supports top level column names only.");
+        reject!("Storing expression supports top level column names only.");
     }
     Ok(())
 }
@@ -54,18 +54,18 @@ fn vector_index_partitioning(
         None => None,
     };
     match index_type.as_deref() {
-        Some(r::Value::String(ty)) if ty.eq_ignore_case("IVF") => {
-            reject("Partition by clause is not supported for IVF index type.")
-        }
-        Some(_) if partition_by.len() > 1 => {
-            reject("Only one partition by expression is supported when creating vector index.")
-        }
+        Some(r::Value::String(ty)) if ty.eq_ignore_case("IVF") => Err(invalid!(
+            "Partition by clause is not supported for IVF index type."
+        )),
+        Some(_) if partition_by.len() > 1 => Err(invalid!(
+            "Only one partition by expression is supported when creating vector index."
+        )),
         Some(_) if !is_partition_expression(&partition_by[0], |_, _| true) => {
-            reject("Invalid Partition By expression")
+            Err(invalid!("Invalid Partition By expression"))
         }
-        Some(_) if !create.table_scan.table.is_partitioned => {
-            reject("The base table and vector index must have the same partitioning configuration.")
-        }
+        Some(_) if !create.table_scan.table.is_partitioned => Err(invalid!(
+            "The base table and vector index must have the same partitioning configuration."
+        )),
         _ => Err(Error::unsupported(
             "a partitioned vector index, which must be partitioned as its table is",
         )),
@@ -107,7 +107,10 @@ fn search_index_options(
         match values.value(option, &list)?.as_deref() {
             Some(r::Value::String(written)) if !is_in(valid, written) => {
                 let list = target.list_name();
-                reject(invalid_option_value(written, name.as_str(), list))
+                Err(invalid!(
+                    "{}",
+                    invalid_option_value(written, name.as_str(), list)
+                ))
             }
             _ => Ok(()),
         }
@@ -128,7 +131,10 @@ fn indexed_types(names: &[r::Value], target: OptionTarget) -> Result<Vec<Type>> 
             continue;
         };
         let Some(ty) = indexed_type(name) else {
-            return reject(invalid_option_value(name, "data_types", target.list_name()));
+            reject!(
+                "{}",
+                invalid_option_value(name, "data_types", target.list_name())
+            );
         };
         types.push(ty);
         repeats |= !seen.insert(name);
@@ -138,10 +144,10 @@ fn indexed_types(names: &[r::Value], target: OptionTarget) -> Result<Vec<Type>> 
     } else {
         types.into_iter().collect()
     };
-    types.or_else(|problem| {
+    types.map_err(|problem| {
         // BigQuery calls the list of a column the same.
         let list = OptionTarget::SearchIndex.list_name();
-        reject(format!("{problem}; failed to set 'data_types' in {list}."))
+        invalid!("{problem}; failed to set 'data_types' in {list}.")
     })
 }
 
@@ -188,20 +194,23 @@ fn search_index_columns(
         let types: Vec<_> = types.iter().map(schema_type_name).collect();
         let (name, types) = (&column.name, types.join(", "));
         let ty = column.ty.array_element().unwrap_or(&column.ty);
-        return reject(match ty {
-            _ if has_own => {
-                format!("The column {name} does not contain data types [{types}] to index.")
+        reject!(
+            "{}",
+            match ty {
+                _ if has_own => {
+                    format!("The column {name} does not contain data types [{types}] to index.")
+                }
+                Type::Struct(_) => format!(
+                    "There is no index field generated for the index configuration node '{name}' \
+                     to match with the list of data types to index [{types}]."
+                ),
+                ty => format!(
+                    "The data type of column '{name}' is {} which is not in the list of data \
+                     types to index [{types}].",
+                    schema_type_name(ty)
+                ),
             }
-            Type::Struct(_) => format!(
-                "There is no index field generated for the index configuration node '{name}' to \
-                 match with the list of data types to index [{types}]."
-            ),
-            ty => format!(
-                "The data type of column '{name}' is {} which is not in the list of data types to \
-                 index [{types}].",
-                schema_type_name(ty)
-            ),
-        });
+        );
     }
     let mut columns = create.table_scan.table.columns.iter();
     if let Some(types) = types
@@ -209,7 +218,7 @@ fn search_index_columns(
         && create.index_item_list.is_empty()
         && !columns.any(|column| holds_a_type(&column.ty, &types))
     {
-        return reject("There is no index fields generated by the given SearchIndexConfiguration.");
+        reject!("There is no index fields generated by the given SearchIndexConfiguration.");
     }
     Ok(())
 }

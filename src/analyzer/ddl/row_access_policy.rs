@@ -90,37 +90,32 @@ fn reject_policy_syntax_mismatch(
     if let Some(grant_to) = &stmt.grant_to
         && !grant_to.has_grant_keyword_and_parens
     {
-        return Err(Error::invalid_clause(
-            Some(grant_to.span),
-            "Expected keyword GRANT before TO",
-        ));
+        reject!(grant_to.span, "Expected keyword GRANT before TO");
     }
     if !stmt.filter_using.has_filter_keyword {
-        return Err(Error::invalid_clause(
-            Some(stmt.filter_using.span),
-            "Expected keyword FILTER before USING",
-        ));
+        reject!(
+            stmt.filter_using.span,
+            "Expected keyword FILTER before USING"
+        );
     }
     if stmt.name.is_none() && stmt.grant_to.is_none() {
-        return Err(Error::invalid_clause(
-            Some(stmt.span),
-            "Omitting the GRANT TO clause is not supported for unnamed row access policies",
-        ));
+        reject!(
+            stmt.span,
+            "Omitting the GRANT TO clause is not supported for unnamed row access policies"
+        );
     }
     if stmt.name.is_none() && create_mode != r::CreateMode::CreateDefault {
-        return Err(Error::invalid_clause(
-            Some(stmt.span),
-            format!(
-                "CREATE ROW ACCESS POLICY with {} but policy name not specified",
-                create_mode.label(),
-            ),
-        ));
+        reject!(
+            stmt.span,
+            "CREATE ROW ACCESS POLICY with {} but policy name not specified",
+            create_mode.label()
+        );
     }
     Ok(())
 }
 
 fn missing_access_keyword(span: Span) -> Error {
-    Error::invalid_clause(Some(span), "Expected keyword ACCESS between ROW and POLICY")
+    invalid!(span, "Expected keyword ACCESS between ROW and POLICY")
 }
 
 fn policy_name(name: &ast::PathExpression) -> String {

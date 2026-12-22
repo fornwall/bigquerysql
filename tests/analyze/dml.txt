@@ -27,9 +27,9 @@ UPDATE deep SET j['a'] = 1 WHERE true
 UPDATE deep SET cs.a = 1 WHERE true
   Constant cs cannot be used as a column to update at [1:17]
 UPDATE deep SET sarr[0].e = 1 WHERE true
-  FeatureNotEnabled: UPDATE ... SET does not support array modification with [] at [1:22]
+  UPDATE ... SET does not support array modification with [] at [1:22]
 UPDATE deep SET n[0] = 1 WHERE true
-  InvalidClause: UPDATE ... SET does not support value modification with [] for type INT64 at [1:19]
+  UPDATE ... SET does not support value modification with [] for type INT64 at [1:19]
 
 # Update set on a whole row alias is rejected
 UPDATE KeyValue T SET T = STRUCT(1, 'x') WHERE true
@@ -44,11 +44,11 @@ UPDATE deep SET st.a = 1, n = 2 WHERE true
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.st.a = 1 WHEN MATCHED THEN UPDATE SET T.st.a = 2
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.st.b.c = 2
 UPDATE deep SET st.a = 1, st.a = 2 WHERE true
-  DuplicateName: Update item st.a assigned more than once at [1:27]
+  Update item st.a assigned more than once at [1:27]
 UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')), st.a = 2 WHERE true
-  DuplicateName: Update item st.a overlaps with st at [1:49]
+  Update item st.a overlaps with st at [1:49]
 UPDATE deep SET st.b.c = 1, st.b = STRUCT(2, 'x') WHERE true
-  DuplicateName: Update item st.b overlaps with st.b.c at [1:29]
+  Update item st.b overlaps with st.b.c at [1:29]
 
 # Merge rejects actions in the wrong match clause
 MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN MATCHED THEN INSERT (Key) VALUES (S.Key)
@@ -240,11 +240,11 @@ INSERT INTO KeyValue (Key, Value) SELECT [], 1
 
 # Update generalized fields are rejected before the base and value resolve
 UPDATE deep SET st.(pkg.ext) = 'x' WHERE true
-  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:21]
+  UPDATE ... SET does not support generalized field access at [1:21]
 UPDATE deep SET missing[OFFSET(0)].(pkg.field) = 1 WHERE TRUE
-  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
+  UPDATE ... SET does not support generalized field access at [1:37]
 MERGE deep T USING (SELECT 1 AS x) S ON TRUE WHEN MATCHED THEN UPDATE SET missing.(pkg.field) = unknown_rhs
-  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:84]
+  UPDATE ... SET does not support generalized field access at [1:84]
 
 # USING in an INSERT column list is parsed, and an error once the columns are found
 INSERT INTO sq_scratch.gt_person (id, name USING FUNCTION CONCAT) VALUES (1, 'a')

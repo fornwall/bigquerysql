@@ -30,7 +30,7 @@ pub(super) fn validate(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> 
         {
             has_wrapped_key_call |= is_wrapped_keyset_function(*builtin);
             if let Some(message) = keyset_argument_error(*builtin, args) {
-                return reject(message);
+                reject!("{message}");
             }
         }
     }
@@ -67,12 +67,15 @@ fn check_destination_kms_names(stmt: &r::Statement, options: &crate::AnalyzeOpti
     let same_name = malformed.iter().all(|(other, _)| other == name);
     let mut is_read = malformed.iter().map(|(_, is_read)| *is_read);
     if (same_name && is_read.clone().any(|is_read| is_read)) || is_read.all(|is_read| is_read) {
-        return reject(format!(
-            "KMS Key should be in the following format: gcp-kms://projects/{{project_id}}/locations/{{location}}/keyRings/{{key_ring_name}}/cryptoKeys/{{key_name}}\nProvided: {name}"
-        ));
+        reject!(
+            "KMS Key should be in the following format: \
+             gcp-kms://projects/{{project_id}}/locations/{{location}}/keyRings/{{key_ring_name}}/\
+             cryptoKeys/{{key_name}}\nProvided: {name}"
+        );
     }
     Err(Error::unsupported(
-        "the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or computed column the statement may never read",
+        "the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or \
+         computed column the statement may never read",
     ))
 }
 
@@ -84,7 +87,8 @@ fn required_keyset_constructor(
         BuiltinFunction::DlpDeterministicEncrypt | BuiltinFunction::DlpDeterministicDecrypt => {
             Some((
                 BuiltinFunction::DlpKeyChain,
-                "The STRUCT input to dlp encryption functions must be the direct output of DLP_KEY_CHAIN function without transformations.",
+                "The STRUCT input to dlp encryption functions must be the direct output of \
+                 DLP_KEY_CHAIN function without transformations.",
             ))
         }
         BuiltinFunction::AeadEncrypt
@@ -99,7 +103,8 @@ fn required_keyset_constructor(
         {
             Some((
                 BuiltinFunction::KeysKeysetChain,
-                "The STRUCT input to encryption functions must be the direct output of KEYS.KEYSET_CHAIN function without transformations.",
+                "The STRUCT input to encryption functions must be the direct output of \
+                 KEYS.KEYSET_CHAIN function without transformations.",
             ))
         }
         _ => None,
@@ -144,7 +149,7 @@ fn malformed_destination(
     let mut destination = None;
     for (index, argument) in args.iter().take(checked).enumerate() {
         let required = |what| {
-            reject(format!(
+            Err(invalid!(
                 "{} requires argument at index {index} to be {what}",
                 builtin.name()
             ))
@@ -179,7 +184,7 @@ fn malformed_destination(
             ));
         }
         if matches!(args[1].as_literal(), Some(r::Value::String(ty)) if ty == FPE_KEY_TYPE) {
-            return reject("KEYS.NEW_KEYSET with key type FPE_FF1 requires metadata JSON");
+            reject!("KEYS.NEW_KEYSET with key type FPE_FF1 requires metadata JSON");
         }
     }
     Ok(destination)

@@ -1,4 +1,4 @@
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::resolved::visit::Node;
 
@@ -32,10 +32,7 @@ fn reject_correlated(root: Node<'_>, clause: &str) -> Result<()> {
         matches!(node, Node::Expr(r::Expr::SubqueryExpr(subquery))
             if !subquery.parameter_list.is_empty())
     }) {
-        return Err(Error::bigquery_restriction(
-            None,
-            format!("Correlated Subquery is unsupported in {clause} clause."),
-        ));
+        reject!("Correlated Subquery is unsupported in {clause} clause.");
     }
     Ok(())
 }

@@ -1,7 +1,7 @@
 use super::index::HashIndex;
 use super::{Analyzer, Scope, SharedNames, aggregate, types, wrap_in_project};
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 
 pub(super) struct OrderByPlan {
@@ -42,27 +42,20 @@ pub(super) fn classify_sort_key(
         } => match ordinals {
             OrderByOrdinals::Allowed => *n,
             OrderByOrdinals::RejectedInGql => {
-                return Err(Error::invalid_clause_argument(
-                    Some(span),
-                    "ORDER BY ordinal is not allowed in GQL",
-                ));
+                reject!(span, "ORDER BY ordinal is not allowed in GQL");
             }
         },
         r::Expr::Literal { .. } => {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                "Cannot ORDER BY literal values",
-            ));
+            reject!(span, "Cannot ORDER BY literal values");
         }
         _ => return Ok(SortKey::Expr(expr)),
     };
     if ordinal < 1 {
-        return Err(Error::invalid_clause_argument(
-            Some(span),
-            format!(
-                "ORDER BY column number item is out of range. Column numbers must be greater than or equal to one. Found : {ordinal}"
-            ),
-        ));
+        reject!(
+            span,
+            "ORDER BY column number item is out of range. Column numbers must be greater than or \
+             equal to one. Found : {ordinal}"
+        );
     }
     Ok(SortKey::Ordinal(ordinal))
 }
@@ -70,10 +63,7 @@ pub(super) fn classify_sort_key(
 pub(super) fn reject_order_by_collate(item: &ast::OrderingExpression) -> Result<()> {
     match &item.collate {
         None => Ok(()),
-        Some(collate) => Err(Error::feature_not_enabled(
-            Some(collate.span),
-            "COLLATE is not supported",
-        )),
+        Some(collate) => Err(invalid!(collate.span, "COLLATE is not supported")),
     }
 }
 
@@ -156,10 +146,10 @@ impl Analyzer<'_> {
                 SortKey::Ordinal(n) => {
                     let at = usize::try_from(n - 1).ok();
                     let Some(named) = at.and_then(|at| select_columns.get(at)) else {
-                        return Err(Error::invalid_clause_argument(
-                            Some(item.span),
-                            format!("ORDER BY is out of SELECT column number range: {n}"),
-                        ));
+                        reject!(
+                            item.span,
+                            "ORDER BY is out of SELECT column number range: {n}"
+                        );
                     };
                     named.column.clone()
                 }

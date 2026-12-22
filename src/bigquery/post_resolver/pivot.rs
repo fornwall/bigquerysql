@@ -7,20 +7,14 @@ pub(super) fn pivot_expression_restrictions(stmt: &r::Statement) -> Result<()> {
             continue;
         };
         if pivot.for_expr.expr.value_collation().is_specified() {
-            return Err(Error::bigquery_restriction(
-                Some(pivot.for_expr.parse_location),
-                CLAUSE_COLLATION,
-            ));
+            reject!(pivot.for_expr.parse_location, "{CLAUSE_COLLATION}");
         }
         for pivot_expr in &pivot.pivot_expr_list {
             let Some(call) = pivot_expr.expr.as_aggregate_call() else {
                 continue;
             };
             if let Some(message) = rewriter_error(call) {
-                return Err(Error::bigquery_restriction(
-                    Some(pivot_expr.parse_location),
-                    message,
-                ));
+                reject!(pivot_expr.parse_location, "{message}");
             }
         }
     }
@@ -62,7 +56,8 @@ fn unsupported_aggregate_error(call: &r::AggregateCall) -> Option<String> {
                 _ => return None,
             };
             Some(format!(
-                "Use of aggregate function {printed_name} as PIVOT expression is not supported{way_out}"
+                "Use of aggregate function {printed_name} as PIVOT expression is not \
+                 supported{way_out}"
             ))
         }
     }

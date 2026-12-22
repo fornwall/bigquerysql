@@ -1,4 +1,4 @@
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -17,13 +17,11 @@ fn reject_type(ty: &Type, span: Span) -> Result<()> {
     while let Some(ty) = next.take().or_else(|| remaining.pop()) {
         match ty {
             Type::GraphElement(_) | Type::GraphPath(_) | Type::Measure(_) => {
-                return Err(Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "Returning expressions of type {} is not allowed",
-                        ty.internal_name()
-                    ),
-                ));
+                reject!(
+                    span,
+                    "Returning expressions of type {} is not allowed",
+                    ty.internal_name()
+                );
             }
             Type::Array(element) => next = Some(element),
             Type::Struct(fields) => {

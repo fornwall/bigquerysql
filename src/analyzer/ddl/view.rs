@@ -4,7 +4,7 @@ use crate::analyzer::with::{SubqueryName, references_table_path};
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 
 impl Analyzer<'_> {
@@ -18,10 +18,7 @@ impl Analyzer<'_> {
                 base: self.resolve_create_view_base(stmt, "VIEW", OptionTarget::View)?,
             })),
             ast::ViewKind::Materialized => self.resolve_create_materialized_view(stmt),
-            ast::ViewKind::Approx => Err(Error::bigquery_restriction(
-                None,
-                "CREATE APPROX VIEW is not supported",
-            )),
+            ast::ViewKind::Approx => Err(invalid!("CREATE APPROX VIEW is not supported")),
         }
     }
 

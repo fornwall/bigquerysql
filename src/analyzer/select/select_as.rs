@@ -1,7 +1,7 @@
 use crate::analyzer::scope::{NamedColumn, SharedNames, shared_names};
 use crate::analyzer::{Analyzer, is_internal_alias, project_scan, types};
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
@@ -23,19 +23,16 @@ impl Analyzer<'_> {
                     .iter()
                     .any(|column| matches!(column.column.ty, Type::Measure(_)))
                 {
-                    return Err(Error::invalid_clause(
-                        Some(select_as.span),
-                        "SELECT AS STRUCT cannot contain MEASURE",
-                    ));
+                    reject!(select_as.span, "SELECT AS STRUCT cannot contain MEASURE");
                 }
                 Ok(self.convert_scan_to_struct(scan, &namelist))
             }
             ast::SelectAsMode::Value => {
                 let [only] = &namelist[..] else {
-                    return Err(Error::invalid_clause(
-                        Some(select_as.span),
-                        "SELECT AS VALUE query must have exactly one column",
-                    ));
+                    reject!(
+                        select_as.span,
+                        "SELECT AS VALUE query must have exactly one column"
+                    );
                 };
                 let column = only.column.clone();
                 Ok((
@@ -49,9 +46,9 @@ impl Analyzer<'_> {
                     path.span,
                     crate::bigquery::type_name::TypeNames::WithInt64Aliases,
                 )?;
-                Err(Error::invalid_clause(
-                    Some(path.span),
-                    "SELECT AS TypeName can only be used for type STRUCT",
+                Err(invalid!(
+                    path.span,
+                    "SELECT AS TypeName can only be used for type STRUCT"
                 ))
             }
         }

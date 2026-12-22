@@ -498,7 +498,7 @@ fn merge_collations(
             functions::merge_collation(accumulated, &named.column.collation).map_err(
                 |(incoming, accumulated)| {
                     Error::type_mismatch(
-                        Some(syntax.span),
+                        syntax.span,
                         format!(
                             "Collation conflict: \"{}\" vs. \"{}\"; in column {}, item {} of set \
                              operation scan",
@@ -538,22 +538,20 @@ fn propagation_mode(metadata: &ast::SetOperationMetadata) -> ast::ColumnPropagat
 /// columns by name only under the strict modes.
 fn validate_operators(syntax: &SetOperationSyntax<'_>, recursive: bool) -> Result<()> {
     if let Some(hint) = syntax.metadata[1..].iter().find_map(|m| m.hint.as_ref()) {
-        return Err(Error::invalid_clause(
-            Some(hint.span),
-            "Syntax error: Hints on set operations must appear on the first  operation.",
-        ));
+        reject!(
+            hint.span,
+            "Syntax error: Hints on set operations must appear on the first  operation."
+        );
     }
     for metadata in syntax.metadata {
         if metadata.column_match.is_none()
             && let Some(propagation) = &metadata.column_propagation
         {
-            return Err(Error::invalid_clause(
-                Some(propagation.span),
-                format!(
-                    "{} in set operations cannot be used without CORRESPONDING",
-                    propagation_mode_name(metadata),
-                ),
-            ));
+            reject!(
+                propagation.span,
+                "{} in set operations cannot be used without CORRESPONDING",
+                propagation_mode_name(metadata)
+            );
         }
     }
     if recursive {
@@ -576,13 +574,14 @@ fn validate_recursive_column_match(metadata: &ast::SetOperationMetadata) -> Resu
     {
         return Ok(());
     }
-    Err(Error::invalid_clause(
-        Some(metadata.span),
+    Err(invalid!(
+        metadata.span,
+        "{}",
         if is_by_name(metadata) {
             "Only BY NAME is supported in recursive queries"
         } else {
             "Only STRICT CORRESPONDING is supported in recursive queries"
-        },
+        }
     ))
 }
 
@@ -610,8 +609,8 @@ fn validate_same_operator(
             .column_match
             .as_ref()
             .or(first.column_match.as_ref());
-        let message = "Different set operation modifiers cannot be used in the same query \
-                       without using parentheses for grouping";
+        let message = "Different set operation modifiers cannot be used in the same query without \
+                       using parentheses for grouping";
         (at.map(|m| m.span), message.to_string())
     } else if propagation_mode(metadata) != propagation_mode(first) {
         let at = metadata.column_propagation.as_ref();
@@ -635,7 +634,7 @@ fn validate_same_operator(
     } else {
         return Ok(());
     };
-    Err(Error::invalid_clause(at, message))
+    Err(invalid!(at, "{message}"))
 }
 
 /// The columns a BY NAME ON or CORRESPONDING BY list names; empty without a list.
@@ -667,16 +666,14 @@ fn mismatched_column_count(
     first: &NameList,
     (index, branch): (usize, &NameList),
 ) -> Error {
-    Error::invalid_clause(
-        Some(at),
-        format!(
-            "Queries in {} have mismatched column count; {}{}, {}{}",
-            op_type.sql(),
-            syntax.branch_label(0),
-            format_column_count(first),
-            syntax.branch_label(index),
-            format_column_count(branch),
-        ),
+    invalid!(
+        at,
+        "Queries in {} have mismatched column count; {}{}, {}{}",
+        op_type.sql(),
+        syntax.branch_label(0),
+        format_column_count(first),
+        syntax.branch_label(index),
+        format_column_count(branch)
     )
 }
 
@@ -711,7 +708,7 @@ fn format_column_count(namelist: &NameList) -> String {
 }
 
 pub(super) fn table_statement_error(table: &ast::TableClause) -> Error {
-    Error::feature_not_enabled(Some(table.span), "TABLE statements are not supported")
+    invalid!(table.span, "TABLE statements are not supported")
 }
 
 fn pipe_input_span(input: &ast::PipeSetInput) -> Span {

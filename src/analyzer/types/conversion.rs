@@ -6,7 +6,7 @@ use crate::analyzer::value::{
     CastFailure, FoldEnv, cast_needs_zone_offsets, decimal_value, fold_cast, literal_debug_string,
 };
 use crate::ascii::EqIgnoreCase as _;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
 use std::fmt::Write as _;
@@ -236,5 +236,8 @@ fn enum_literal_coercion_failure(
 }
 
 fn no_decimal_value(text: &str, target: &Type) -> Error {
-    Error::invalid_value(None, format!("Invalid {target} value: {text}"))
+    Error::analysis(
+        AnalysisKind::InvalidValue,
+        format!("Invalid {target} value: {text}"),
+    )
 }

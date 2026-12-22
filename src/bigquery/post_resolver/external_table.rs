@@ -18,10 +18,10 @@ const SELF_DESCRIBING_FORMATS: [&str; 3] = ["DATASTORE_BACKUP", "DELTA_LAKE", "I
 /// The clauses an external table does not take, which BigQuery reports before any option value.
 pub(super) fn unsupported_clause(create: &r::CreateExternalTableStmt) -> Result<()> {
     if create.base.primary_key.is_some() {
-        return reject("PRIMARY KEY is unsupported for external tables.");
+        reject!("PRIMARY KEY is unsupported for external tables.");
     }
     if create.base.collation_name.is_specified() {
-        return reject("DEFAULT COLLATE is unsupported on external tables.");
+        reject!("DEFAULT COLLATE is unsupported on external tables.");
     }
     Ok(())
 }
@@ -60,19 +60,17 @@ pub(super) fn declared_schema(
     if !columns.is_empty()
         && let Some(format) = format
     {
-        return reject(format!(
-            "Specifying a schema is disallowed for STORAGE_FORMAT_{format}"
-        ));
+        reject!("Specifying a schema is disallowed for STORAGE_FORMAT_{format}");
     }
     fields::ddl_field_names(columns)?;
     fields::declared_field_repeated_in_another_case(columns)?;
     for column in columns {
         if column.identity.is_some() {
-            return reject(format!(
+            reject!(
                 "Field {} is specified as an identity column, but identity columns are not \
                  enabled.",
                 column.name
-            ));
+            );
         }
         let mut fields = declared_fields(column);
         let collated = fields.find(|field| field.annotations.collation_name.is_specified());

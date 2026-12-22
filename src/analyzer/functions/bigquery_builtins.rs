@@ -14,10 +14,6 @@ use crate::types::{StructField, Type};
 use super::constraint::remove_wrapping_casts;
 use super::matcher::input_argument_type;
 
-fn invalid(span: Span, message: impl Into<String>) -> Error {
-    Error::invalid_clause_argument(Some(span), message)
-}
-
 fn literal(expr: &r::Expr) -> Option<&r::Value> {
     remove_wrapping_casts(expr).as_literal()
 }
@@ -72,23 +68,22 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
         if given == expected {
             return Ok(());
         }
-        Err(invalid(
+        Err(invalid!(
             span,
-            format!(
-                "The 1st argument of {} should be {}, but is {}",
-                name(),
-                expected.short_type_name(),
-                given.short_type_name()
-            ),
+            "The 1st argument of {} should be {}, but is {}",
+            name(),
+            expected.short_type_name(),
+            given.short_type_name()
         ))
     };
     let not_constant = |subject: &str| match args[0] {
         r::Expr::Literal {
             has_explicit_type: false,
             ..
-        } => Err(invalid(
+        } => Err(invalid!(
             span,
-            format!("The {subject} of {} cannot be a constant", name()),
+            "The {subject} of {} cannot be a constant",
+            name()
         )),
         _ => Ok(()),
     };
@@ -100,13 +95,11 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
                 && value < minimum
             {
                 let ordinal = ["1st", "2nd", "3rd", "4th"][index];
-                return Err(invalid(
+                reject!(
                     span,
-                    format!(
-                        "{}'s {ordinal} argument should be >= {minimum}, but is {value}",
-                        name()
-                    ),
-                ));
+                    "{}'s {ordinal} argument should be >= {minimum}, but is {value}",
+                    name()
+                );
             }
         }
         Ok(())
@@ -125,11 +118,10 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
             exact_input()?;
             not_constant("1st argument")?;
             match args.get(1).and_then(string) {
-                Some(drop) if !matches!(drop, "none" | "most_frequent") => Err(invalid(
+                Some(drop) if !matches!(drop, "none" | "most_frequent") => Err(invalid!(
                     span,
-                    format!(
-                        "ML.ONE_HOT_ENCODER's 2nd argument can only be 'none' or 'most_frequent', but is {drop}"
-                    ),
+                    "ML.ONE_HOT_ENCODER's 2nd argument can only be 'none' or 'most_frequent', but \
+                     is {drop}"
                 )),
                 _ => counts(2),
             }
@@ -138,37 +130,40 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
             not_constant("1st argument")?;
             let numeric_input = args[0].ty() != &Type::String;
             match string(&args[1]) {
-                Some("mean" | "median") if !numeric_input => Err(invalid(
+                Some("mean" | "median") if !numeric_input => Err(invalid!(
                     span,
-                    "The 'mean' and 'median' of ML.IMPUTER can only be used with numerical input, but is used with STRING",
+                    "The 'mean' and 'median' of ML.IMPUTER can only be used with numerical input, \
+                     but is used with STRING"
                 )),
                 None | Some("mean" | "median" | "most_frequent") => Ok(()),
-                Some(strategy) => Err(invalid(
+                Some(strategy) => Err(invalid!(
                     span,
-                    format!(
-                        "The strategy of ML.IMPUTER should be among 'mean', 'median' and 'most_frequent', but is {strategy}"
-                    ),
+                    "The strategy of ML.IMPUTER should be among 'mean', 'median' and \
+                     'most_frequent', but is {strategy}"
                 )),
             }
         }
         B::MlBucketize if !matches!(args[1].ty(), Type::Array(element) if element.is_numeric()) => {
-            Err(invalid(
+            Err(invalid!(
                 span,
-                "Argument 2 to ML.BUCKETIZE should be numerical array",
+                "Argument 2 to ML.BUCKETIZE should be numerical array"
             ))
         }
-        B::MlLpNorm if vector_kind(input_argument_type(&args[0])).is_none() => Err(invalid(
+        B::MlLpNorm if vector_kind(input_argument_type(&args[0])).is_none() => Err(invalid!(
             span,
-            "The 1st input of ML.LP_NORM should be ARRAY<NUMERICAL>, ARRAY<STRUCT<INT64, NUMERICAL>> or ARRAY<STRUCT<STRING, NUMERICAL>> type.",
+            "The 1st input of ML.LP_NORM should be ARRAY<NUMERICAL>, ARRAY<STRUCT<INT64, \
+             NUMERICAL>> or ARRAY<STRUCT<STRING, NUMERICAL>> type."
         )),
         B::MlDistance => {
             let first = vector_kind(args[0].ty());
             if first.is_some() && first == vector_kind(args[1].ty()) {
                 return Ok(());
             }
-            Err(invalid(
+            Err(invalid!(
                 span,
-                "Argument 1 and argument 2 to ML.DISTANCE should be both ARRAY<NUMERICAL> types or both ARRAY<STRUCT<INT64, NUMERICAL>> types or both ARRAY<STRUCT<STRING, NUMERICAL>> types.",
+                "Argument 1 and argument 2 to ML.DISTANCE should be both ARRAY<NUMERICAL> types \
+                 or both ARRAY<STRUCT<INT64, NUMERICAL>> types or both ARRAY<STRUCT<STRING, \
+                 NUMERICAL>> types."
             ))
         }
         _ => Ok(()),
@@ -186,19 +181,19 @@ fn expansion(builtin: B, args: &[r::Expr], span: Span) -> Result<Type> {
         let message = if cross {
             "Argument 1 STRUCT to ML.FEATURE_CROSS must have at least 2 and at most 10 fields"
         } else {
-            "Argument 1 STRUCT to ML.POLYNOMIAL_EXPAND should contain more than 0 and less than 10 fields"
+            "Argument 1 STRUCT to ML.POLYNOMIAL_EXPAND should contain more than 0 and less than 10 \
+             fields"
         };
-        return Err(invalid(span, message));
+        reject!(span, "{message}");
     }
     let mut names = HashSet::new();
     for (index, field) in fields.iter().enumerate() {
         if field.name.as_deref().unwrap_or("").is_empty() {
-            return Err(invalid(
+            reject!(
                 span,
-                format!(
-                    "Field {index} in the argument 1 STRUCT to {name} should be explicitly assigned a name"
-                ),
-            ));
+                "Field {index} in the argument 1 STRUCT to {name} should be explicitly assigned a \
+                 name"
+            );
         }
         if cross
             && !matches!(
@@ -206,30 +201,27 @@ fn expansion(builtin: B, args: &[r::Expr], span: Span) -> Result<Type> {
                 Type::String | Type::Bool | Type::Date | Type::Datetime
             )
         {
-            return Err(invalid(
+            reject!(
                 span,
-                format!(
-                    "{} type of field {index} in the argument 1 STRUCT to ML.FEATURE_CROSS is not supported. Currently the function supports STRING, BOOL, DATE, DATETIME types. For other types, please CAST to STRING first",
-                    field.ty
-                ),
-            ));
+                "{} type of field {index} in the argument 1 STRUCT to ML.FEATURE_CROSS is not \
+                 supported. Currently the function supports STRING, BOOL, DATE, DATETIME types. \
+                 For other types, please CAST to STRING first",
+                field.ty
+            );
         }
         if !cross && !field.ty.is_numeric() {
-            return Err(invalid(
+            reject!(
                 span,
-                format!(
-                    "Field {index} in the argument 1 STRUCT to ML.POLYNOMIAL_EXPAND should be of numerical type"
-                ),
-            ));
+                "Field {index} in the argument 1 STRUCT to ML.POLYNOMIAL_EXPAND should be of \
+                 numerical type"
+            );
         }
         if !names.insert(field.name.as_deref().unwrap_or("").to_lower()) {
-            return Err(invalid(
+            reject!(
                 span,
-                format!(
-                    "Duplicate field '{}' is not allowed in the argument 1 STRUCT to {name}",
-                    field.name.as_deref().unwrap_or("")
-                ),
-            ));
+                "Duplicate field '{}' is not allowed in the argument 1 STRUCT to {name}",
+                field.name.as_deref().unwrap_or("")
+            );
         }
     }
     let degree = match args.get(1) {
@@ -315,46 +307,46 @@ fn prompt(builtin: B, expr: &r::Expr, span: Span) -> Result<()> {
                     || named_object_ref(&field.ty)
                     || matches!(&field.ty, Type::Array(element) if element.as_ref() == &Type::String || named_object_ref(element));
                 if !allowed {
-                    return Err(invalid(
+                    reject!(
                         span,
-                        format!(
-                            "Unsupported type {} for field `{}`. Supported types are STRING or ObjectRef.; An ARRAY of these types is also supported.",
-                            field.ty.short_type_name(),
-                            field.name.as_deref().unwrap_or("")
-                        ),
-                    ));
+                        "Unsupported type {} for field `{}`. Supported types are STRING or \
+                         ObjectRef.; An ARRAY of these types is also supported.",
+                        field.ty.short_type_name(),
+                        field.name.as_deref().unwrap_or("")
+                    );
                 }
             }
             Ok(())
         }
-        _ => Err(invalid(
+        _ => Err(invalid!(
             span,
-            format!(
-                "The first argument to {} must be a string or a struct.",
-                builtin.name()
-            ),
+            "The first argument to {} must be a string or a struct.",
+            builtin.name()
         )),
     }
 }
 
 fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
-    const PARSE_MESSAGE: &str = "Failed to parse the option `output_schema`. It must be a valid Google SQL string that specifies the column names and types. For example, to specify a schema with two columns, foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar INT64`.";
+    const PARSE_MESSAGE: &str = "Failed to parse the option `output_schema`. It must be a valid Google SQL string that \
+         specifies the column names and types. For example, to specify a schema with two columns, \
+         foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar \
+         INT64`.";
     if image.is_empty() {
-        return Err(invalid(
+        reject!(
             span,
-            "The output_schema argument of ai.generate must not be empty if set.",
-        ));
+            "The output_schema argument of ai.generate must not be empty if set."
+        );
     }
     if crate::parse_type(image).is_ok_and(|ty| matches!(ty.kind, ast::TypeKind::Struct(_))) {
-        return Err(invalid(
+        reject!(
             span,
-            "Field name in option `output_schema` cannot be empty.",
-        ));
+            "Field name in option `output_schema` cannot be empty."
+        );
     }
     let synthetic = format!("CREATE TEMP TABLE ai_result ({image})");
-    let parsed = crate::parse(&synthetic).map_err(|_| invalid(span, PARSE_MESSAGE))?;
+    let parsed = crate::parse(&synthetic).map_err(|_| invalid!(span, "{PARSE_MESSAGE}"))?;
     let ast::StatementKind::CreateTable(table) = parsed.kind else {
-        return Err(invalid(span, PARSE_MESSAGE));
+        reject!(span, "{PARSE_MESSAGE}");
     };
     if table.query.is_some()
         || table.options.is_some()
@@ -366,7 +358,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
         || table.clone_from.is_some()
         || table.copy_from.is_some()
     {
-        return Err(invalid(span, PARSE_MESSAGE));
+        reject!(span, "{PARSE_MESSAGE}");
     }
     fn convert(schema: &ast::ColumnSchema, depth: usize, span: Span) -> Result<Type> {
         if depth > 64 {
@@ -383,7 +375,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                     .any(|attribute| !matches!(attribute, ast::ColumnAttribute::NotNull { .. }))
             })
         {
-            return Err(invalid(span, PARSE_MESSAGE));
+            reject!(span, "{PARSE_MESSAGE}");
         }
         match &schema.kind {
             ast::ColumnSchemaKind::Simple(path) => {
@@ -392,23 +384,22 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                     span,
                     crate::bigquery::type_name::TypeNames::BuiltinOnly,
                 )
-                .map_err(|_| invalid(span, PARSE_MESSAGE))?;
+                .map_err(|_| invalid!(span, "{PARSE_MESSAGE}"))?;
                 match ty {
                     Type::Int64 | Type::Float64 | Type::Bool | Type::String => Ok(ty),
-                    Type::Bytes | Type::Date | Type::Timestamp => Err(invalid(
+                    Type::Bytes | Type::Date | Type::Timestamp => Err(invalid!(
                         span,
-                        format!(
-                            "Unsupported field type: TYPE_{}. Only INT64, FLOAT64, BOOL, STRING, ARRAY, and STRUCT are supported.",
-                            ty.to_string().to_upper()
-                        ),
+                        "Unsupported field type: TYPE_{}. Only INT64, FLOAT64, BOOL, STRING, \
+                         ARRAY, and STRUCT are supported.",
+                        ty.to_string().to_upper()
                     )),
-                    _ => Err(invalid(span, PARSE_MESSAGE)),
+                    _ => Err(invalid!(span, "{PARSE_MESSAGE}")),
                 }
             }
             ast::ColumnSchemaKind::Array(element) => {
                 let element = convert(element, depth + 1, span)?;
                 if matches!(element, Type::Array(_)) {
-                    return Err(invalid(span, PARSE_MESSAGE));
+                    reject!(span, "{PARSE_MESSAGE}");
                 }
                 Ok(Type::Array(Arc::new(element)))
             }
@@ -417,10 +408,10 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                 for field in fields {
                     let name = field.name.as_ref().map_or("", |name| name.name.as_str());
                     if name.is_empty() {
-                        return Err(invalid(
+                        reject!(
                             span,
-                            "Field name in option `output_schema` cannot be empty.",
-                        ));
+                            "Field name in option `output_schema` cannot be empty."
+                        );
                     }
                     output.push(StructField::named(
                         name,
@@ -430,30 +421,30 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                 order_fields(&mut output, span)?;
                 Ok(Type::Struct(output.into()))
             }
-            _ => Err(invalid(span, PARSE_MESSAGE)),
+            _ => Err(invalid!(span, "{PARSE_MESSAGE}")),
         }
     }
     fn order_fields(fields: &mut [StructField], span: Span) -> Result<()> {
         let mut names = HashSet::new();
         for field in fields.iter() {
             if !names.insert(field.name.clone()) {
-                return Err(invalid(
+                reject!(
                     span,
-                    format!(
-                        "Duplicate field in option `output_schema`: {}",
-                        field.name.as_deref().unwrap_or("")
-                    ),
-                ));
+                    "Duplicate field in option `output_schema`: {}",
+                    field.name.as_deref().unwrap_or("")
+                );
             }
         }
         stable_sort::sort_by(fields, |left, right| left.name.cmp(&right.name));
         Ok(())
     }
     let mut fields = Vec::new();
-    let elements = table.elements.ok_or_else(|| invalid(span, PARSE_MESSAGE))?;
+    let elements = table
+        .elements
+        .ok_or_else(|| invalid!(span, "{PARSE_MESSAGE}"))?;
     for element in elements.items {
         let ast::TableElement::Column(column) = element else {
-            return Err(invalid(span, PARSE_MESSAGE));
+            reject!(span, "{PARSE_MESSAGE}");
         };
         fields.push(StructField::named(
             column.name.name,
@@ -483,13 +474,11 @@ pub(super) fn result(
         B::MlNormalizer => {
             let written = input_argument_type(&args[0]);
             let kind = vector_kind(written).ok_or_else(|| {
-                invalid(
+                invalid!(
                     span,
-                    format!(
-                        "Argument 1 to ML.NORMALIZER should be of type ARRAY<numerical>, \
-                         ARRAY<STRUCT<INT64, numerical>> or ARRAY<STRUCT<STRING, numerical>>, \
-                         but is {written}.",
-                    ),
+                    "Argument 1 to ML.NORMALIZER should be of type ARRAY<numerical>, \
+                     ARRAY<STRUCT<INT64, numerical>> or ARRAY<STRUCT<STRING, numerical>>, but is \
+                     {written}."
                 )
             })?;
             return Ok(match kind {
@@ -514,16 +503,16 @@ pub(super) fn result(
     }
     if builtin == B::AiEmbed {
         if !matches!(args[0].ty(), Type::String | Type::Json | Type::Struct(_)) {
-            return Err(invalid(
+            reject!(
                 span,
-                "The first argument to ai.embed must be a string or ObjectRef struct.",
-            ));
+                "The first argument to ai.embed must be a string or ObjectRef struct."
+            );
         }
         if named("endpoint").is_some() == named("model").is_some() {
-            return Err(invalid(
+            reject!(
                 span,
-                "ai.embed requires exactly one of 'endpoint' or 'model' argument.",
-            ));
+                "ai.embed requires exactly one of 'endpoint' or 'model' argument."
+            );
         }
     }
     if matches!(builtin, B::AiEmbed | B::AiSimilarity) {
@@ -538,22 +527,19 @@ pub(super) fn result(
                     } else {
                         "content2"
                     };
-                    return Err(invalid(
+                    reject!(
                         span,
-                        format!(
-                            "Unsupported type {} for field `{field}`. Supported types are STRING or ObjectRef.",
-                            arg.ty().short_type_name()
-                        ),
-                    ));
+                        "Unsupported type {} for field `{field}`. Supported types are STRING or \
+                         ObjectRef.",
+                        arg.ty().short_type_name()
+                    );
                 }
             } else if builtin == B::AiSimilarity && arg.ty() != &Type::String {
-                return Err(invalid(
+                reject!(
                     span,
-                    format!(
-                        "The {} argument to ai.similarity must be a string or ObjectRef struct.",
-                        if index == 0 { "first" } else { "second" },
-                    ),
-                ));
+                    "The {} argument to ai.similarity must be a string or ObjectRef struct.",
+                    if index == 0 { "first" } else { "second" }
+                );
             }
         }
     }
@@ -562,20 +548,18 @@ pub(super) fn result(
             && let Some(expr) = named(parameter)
             && string(expr).is_none()
         {
-            return Err(invalid(
+            reject!(
                 span,
-                format!(
-                    "The {parameter} argument of {} must be a string literal.",
-                    builtin.name()
-                ),
-            ));
+                "The {parameter} argument of {} must be a string literal.",
+                builtin.name()
+            );
         }
     }
     if matches!(builtin, B::AiIf | B::AiScore | B::AiClassify)
         && let Some(expr) = named("model_params")
         && !matches!(literal(expr), Some(r::Value::Null))
     {
-        return Err(invalid(span, "'model_params' parameter is not supported."));
+        reject!(span, "'model_params' parameter is not supported.");
     }
     if builtin == B::AiClassify {
         let valid = match args[1].ty() {
@@ -586,10 +570,11 @@ pub(super) fn result(
             _ => false,
         };
         if !valid {
-            return Err(invalid(
+            reject!(
                 span,
-                "The categories argument to ai.classify must be an array of string or array of struct with two string fields for label and description.",
-            ));
+                "The categories argument to ai.classify must be an array of string or array of \
+                 struct with two string fields for label and description."
+            );
         }
     }
     if matches!(builtin, B::AiIf | B::AiClassify) {
@@ -603,26 +588,23 @@ pub(super) fn result(
             };
             let valid = matches!(expr.ty(), Type::Array(element) if matches!(element.as_ref(), Type::Struct(fields) if fields.len() == 2 && (fields[0].ty == Type::String || object_ref(&fields[0].ty)) && fields[1].ty == expected_label));
             if !valid {
-                return Err(invalid(
+                reject!(
                     span,
-                    format!(
-                        "The examples argument to {} must be an array of struct with two fields for content values and labels. The content values can be string or objectref.",
-                        builtin.name()
-                    ),
-                ));
+                    "The examples argument to {} must be an array of struct with two fields for \
+                     content values and labels. The content values can be string or objectref.",
+                    builtin.name()
+                );
             }
         }
         if let Some(expr) = named("embeddings")
             && !matches!(literal(expr), Some(r::Value::Null))
             && matches!(expr, r::Expr::Literal { .. })
         {
-            return Err(invalid(
+            reject!(
                 span,
-                format!(
-                    "The embeddings argument of {} cannot be literal.",
-                    builtin.name()
-                ),
-            ));
+                "The embeddings argument of {} cannot be literal.",
+                builtin.name()
+            );
         }
     }
     if builtin == B::AiTranslate
@@ -635,16 +617,17 @@ pub(super) fn result(
             }
         )
     {
-        return Err(invalid(
+        reject!(
             span,
-            "The return_details argument of AI.TRANSLATE must be a bool literal.",
-        ));
+            "The return_details argument of AI.TRANSLATE must be a bool literal."
+        );
     }
     Ok(match builtin {
         B::AiAgg => {
             if named("output_schema").is_some() {
                 return Err(Error::unsupported(
-                    "AI.AGG with a customized output_schema (BigQuery did not offer it when tested)",
+                    "AI.AGG with a customized output_schema (BigQuery did not offer it when \
+                     tested)",
                 ));
             }
             Type::String
@@ -676,19 +659,19 @@ pub(super) fn result(
         B::AiClassify => match named("output_mode") {
             None => Type::String,
             Some(expr) if matches!(literal(expr), Some(r::Value::Null)) => {
-                return Err(invalid(
+                reject!(
                     span,
-                    "output_mode must be specified for multi-label AI.CLASSIFY.",
-                ));
+                    "output_mode must be specified for multi-label AI.CLASSIFY."
+                );
             }
             Some(expr) => match string(expr) {
                 Some("single") => Type::String,
                 Some("multi") => A::ArrayString.concrete().clone(),
                 _ => {
-                    return Err(invalid(
+                    reject!(
                         span,
-                        "output_mode must be one of (multi, single) for multi-label AI.CLASSIFY.",
-                    ));
+                        "output_mode must be one of (multi, single) for multi-label AI.CLASSIFY."
+                    );
                 }
             },
         },

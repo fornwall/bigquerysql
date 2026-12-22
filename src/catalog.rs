@@ -7,10 +7,10 @@
 //! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
 //! as its documentation shows.
 
-use crate::Error;
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::resolved::{Expr, ProcedureSignature, ResolvedOption, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
+use crate::{AnalysisKind, Error};
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
@@ -64,9 +64,8 @@ pub use crate::function::{
 /// procedures, models, connections, constants and property graphs, each by the identifier path
 /// written in the SQL: `["shop", "orders"]` for `shop.orders`, and `["shop.orders"]` for
 /// `` `shop.orders` ``. A lookup returns [`CatalogError::NotFound`] when nothing has that name,
-/// which analysis reports as the "not found" error BigQuery reports,
-/// and [`CatalogError::Failed`] when the lookup itself failed, which stops analysis with an
-/// [`AnalysisKind::CatalogFailure`](crate::AnalysisKind::CatalogFailure) error.
+/// which analysis reports as BigQuery's "not found" error, and [`CatalogError::Failed`] when the
+/// lookup itself failed, which stops analysis with an [`AnalysisKind::CatalogFailure`] error.
 ///
 /// Every method has a default, so an implementation overrides only the lookups it needs:
 /// lookups find nothing, and the hooks for what analysis cannot know without data or a clock,
@@ -303,9 +302,10 @@ pub enum DdlOptionEvaluation {
 fn evaluator_failure(error: CatalogError, evaluator: &str) -> Error {
     match error {
         CatalogError::Failed(failure) => Error::from_catalog_failure(None, failure),
-        CatalogError::NotFound => {
-            Error::catalog_failure(None, format!("{evaluator} evaluator was not found"))
-        }
+        CatalogError::NotFound => Error::analysis(
+            AnalysisKind::CatalogFailure,
+            format!("{evaluator} evaluator was not found"),
+        ),
     }
 }
 

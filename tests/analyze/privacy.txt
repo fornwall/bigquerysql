@@ -61,13 +61,13 @@ SELECT WITH AGGREGATION_THRESHOLD OPTIONS(max_groups_contributed=2, threshold=1,
 SELECT WITH anonymization x FROM t
   Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, AGGREGATION_THRESHOLD but got: anonymization at [1:13]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) x FROM t
-  InvalidClause: You must use GROUP BY or aggregation function in a SELECT WITH DIFFERENTIAL_PRIVACY query, but it was absent at [1:55]
+  You must use GROUP BY or aggregation function in a SELECT WITH DIFFERENTIAL_PRIVACY query, but it was absent at [1:55]
 
 # Differential privacy enum options resolve
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, group_selection_strategy=LAPLACE_THRESHOLD, privacy_unit_column=label) COUNT(*) FROM t
   tree: name=group_selection_strategy value=Literal(Enum(1), DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy=NOT_A_STRATEGY) COUNT(*) FROM t
-  InvalidClauseArgument: Invalid enum value NOT_A_STRATEGY for type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:67]
+  Invalid enum value NOT_A_STRATEGY for type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:67]
 
 # Differentially private no matching signature calls every aggregate an operator
 SELECT WITH DIFFERENTIAL_PRIVACY PERCENTILE_CONT(label, 0.5) FROM t

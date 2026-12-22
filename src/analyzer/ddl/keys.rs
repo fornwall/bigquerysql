@@ -5,7 +5,7 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -24,7 +24,7 @@ impl Analyzer<'_> {
                         continue;
                     };
                     if key.is_some() {
-                        return Err(Error::duplicate_name(Some(pk.span), MULTIPLE));
+                        reject!(pk.span, "{MULTIPLE}");
                     }
                     key = Some(self.resolve_primary_key_spec(pk, index)?);
                 }
@@ -40,7 +40,7 @@ impl Analyzer<'_> {
                         continue;
                     };
                     if key.is_some() || attributes.next().is_some() {
-                        return Err(Error::duplicate_name(Some(column.span), MULTIPLE));
+                        reject!(column.span, "{MULTIPLE}");
                     }
                     self.defer_primary_key_error(enforced, false);
                     let offset = index
@@ -66,13 +66,11 @@ impl Analyzer<'_> {
         let mut column_names = NameSet::default();
         for element in pk.elements.iter().flat_map(|list| list.iter()) {
             if !column_names.insert(&element.name.name) {
-                return Err(Error::duplicate_name(
-                    Some(element.span),
-                    format!(
-                        "Duplicate column {} specified in PRIMARY KEY of CREATE TABLE",
-                        element.name.name
-                    ),
-                ));
+                reject!(
+                    element.span,
+                    "Duplicate column {} specified in PRIMARY KEY of CREATE TABLE",
+                    element.name.name
+                );
             }
             column_name_list.push(element.name.name.clone());
             if index.is_empty() {
@@ -80,7 +78,7 @@ impl Analyzer<'_> {
             }
             let Some(offset) = index.find(&element.name.name) else {
                 return Err(Error::name_not_found(
-                    Some(element.span),
+                    element.span,
                     format!(
                         "Unsupported primary key column {} either does not exist or is a \
                          pseudocolumn",
@@ -97,7 +95,7 @@ impl Analyzer<'_> {
             let message = "Named primary key constraint is not supported.";
             self.deferred_errors.defer_error(
                 ErrorPriority::PrimaryKeyName,
-                Error::invalid_value(None, message),
+                Error::analysis(AnalysisKind::InvalidValue, message),
             );
         }
         Ok(r::PrimaryKey {
@@ -160,10 +158,10 @@ impl Analyzer<'_> {
                             continue;
                         };
                         if reference.columns.len() != 1 {
-                            return Err(Error::invalid_clause(
-                                Some(reference.columns.span),
-                                "Foreign key definition must include exactly one column name",
-                            ));
+                            reject!(
+                                reference.columns.span,
+                                "Foreign key definition must include exactly one column name"
+                            );
                         }
                         let key = self.resolve_foreign_key_reference(
                             constraint_name.as_ref(),
@@ -180,10 +178,7 @@ impl Analyzer<'_> {
                 if let Some(name) = constraint_name
                     && !names.insert(&name.name)
                 {
-                    return Err(Error::duplicate_name(
-                        Some(span),
-                        format!("Duplicate constraint name {}", name.name),
-                    ));
+                    reject!(span, "Duplicate constraint name {}", name.name);
                 }
                 out.push(key);
             }
@@ -217,10 +212,10 @@ impl Analyzer<'_> {
     ) -> Result<r::ForeignKey> {
         let referenced = &reference.columns;
         if referencing.len() != referenced.len() {
-            return Err(Error::invalid_clause(
-                Some(reference.columns.span),
-                "Number of foreign columns does not match the number of referenced columns",
-            ));
+            reject!(
+                reference.columns.span,
+                "Number of foreign columns does not match the number of referenced columns"
+            );
         }
         let table = self.find_table(&reference.path)?;
         let table_name = reference.path.to_string();
@@ -238,20 +233,14 @@ impl Analyzer<'_> {
         let mut seen_referenced = NameSet::default();
         for (from, to) in referencing.iter().zip(referenced) {
             if !seen_referencing.insert(&from.name) {
-                return Err(Error::duplicate_name(
-                    Some(from.span),
-                    "Duplicate foreign key column name",
-                ));
+                reject!(from.span, "Duplicate foreign key column name");
             }
             if !seen_referenced.insert(&to.name) {
-                return Err(Error::duplicate_name(
-                    Some(to.span),
-                    "Duplicate referenced column name",
-                ));
+                reject!(to.span, "Duplicate referenced column name");
             }
             let Some(offset) = index.find(&from.name) else {
                 return Err(Error::name_not_found(
-                    Some(from.span),
+                    from.span,
                     format!(
                         "Unsupported foreign key column {} either does not exist or is a \
                          pseudocolumn",
@@ -271,17 +260,15 @@ impl Analyzer<'_> {
             let referenced_offset = match (matches.next(), matches.next()) {
                 (Some((i, _)), None) => i,
                 (Some(_), Some(_)) => {
-                    return Err(Error::name_ambiguous(
-                        Some(to.span),
-                        format!(
-                            "Column name {} found more than once in {table_name}",
-                            to.name,
-                        ),
-                    ));
+                    reject!(
+                        to.span,
+                        "Column name {} found more than once in {table_name}",
+                        to.name
+                    );
                 }
                 _ => {
                     return Err(Error::name_not_found(
-                        Some(to.span),
+                        to.span,
                         format!("Column name {} not found in {table_name}", to.name),
                     ));
                 }
@@ -293,7 +280,7 @@ impl Analyzer<'_> {
             if !supports_equality(referencing_type, referenced_type) {
                 if !types::supports_equality(referencing_type) {
                     return Err(Error::type_mismatch(
-                        Some(from.span),
+                        from.span,
                         format!(
                             "The type of the referencing column {} does not support equality \
                              ('=') and therefore is not compatible with foreign keys",
@@ -301,14 +288,13 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                return Err(Error::no_common_supertype(
-                    Some(to.span),
-                    format!(
-                        "Referenced column {} from {table_name} is not compatible with the \
-                         referencing column {}",
-                        to.name, from.name
-                    ),
-                ));
+                reject!(
+                    to.span,
+                    "Referenced column {} from {table_name} is not compatible with the \
+                     referencing column {}",
+                    to.name,
+                    from.name
+                );
             }
         }
         Ok(key)

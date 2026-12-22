@@ -7,7 +7,7 @@ use crate::ast;
 use crate::bigquery::DdlVerb;
 use crate::bigquery::option_setting::failed_to_set;
 use crate::catalog::TableKind;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 
 /// The types of vector index, each with the option that only it has.
@@ -36,7 +36,7 @@ fn check_vector_index_value(option: &r::ResolvedOption, name_span: Span) -> Resu
         return Ok(());
     }
     let message = format!("'{written}' is not a valid value; {}", failed_to_set(&name));
-    Err(Error::bigquery_restriction(Some(name_span), message))
+    Err(invalid!(name_span, "{message}"))
 }
 
 /// The error of an option that the type of the vector index does not have.
@@ -82,13 +82,13 @@ impl Analyzer<'_> {
         };
         if let Some(table) = unindexed {
             let index = kind.label().to_ascii_lowercase();
-            return Err(Error::invalid_value(
-                None,
+            return Err(Error::analysis(
+                AnalysisKind::InvalidValue,
                 format!("Cannot create {index} index on table of type {table}"),
             ));
         }
         if options_come_first && let Some(message) = option_of_another_vector_index(&option_list) {
-            return Err(Error::bigquery_restriction(None, message));
+            reject!("{message}");
         }
 
         let mut columns = IndexColumns {
@@ -107,7 +107,7 @@ impl Analyzer<'_> {
             None => Vec::new(),
             Some(clause) if kind == r::IndexType::Search => {
                 let message = format!("PARTITION BY is not supported for CREATE {}.", kind.sql());
-                return Err(Error::bigquery_restriction(Some(clause.span), message));
+                reject!(clause.span, "{message}");
             }
             Some(clause) => self.resolve_partitioning(&clause.exprs, "PARTITION BY", &scope)?,
         };
@@ -145,10 +145,7 @@ impl Analyzer<'_> {
     ) -> Result<Vec<r::ResolvedOption>> {
         let entries = option_entries(options);
         if kind == r::IndexType::Vector && entries.is_empty() {
-            return Err(Error::bigquery_restriction(
-                None,
-                "Vector Index options cannot be empty.",
-            ));
+            reject!("Vector Index options cannot be empty.");
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
         let resolved = self.resolve_options_list(options, Some(kind.option_target()))?;
@@ -159,7 +156,7 @@ impl Analyzer<'_> {
             if !resolved.iter().any(|option| {
                 option.name.eq_ignore_case("index_type") && !option.value.is_null_literal()
             }) {
-                return Err(Error::bigquery_restriction(None, "Index type is required."));
+                reject!("Index type is required.");
             }
         }
         Ok(resolved)
@@ -174,10 +171,10 @@ impl Analyzer<'_> {
     ) -> Result<(bool, Vec<r::IndexItem>)> {
         let is_search = kind == r::IndexType::Search;
         if !is_search && items.len() != 1 {
-            return Err(Error::bigquery_restriction(
-                Some(items.span),
-                " One and only one column is required to be indexed when creating vector index",
-            ));
+            reject!(
+                items.span,
+                " One and only one column is required to be indexed when creating vector index"
+            );
         }
         let unsupported = |key: &str| {
             let problem = format!("'{key}' is not a supported index key expression");
@@ -198,7 +195,7 @@ impl Analyzer<'_> {
             };
             let reject = |message: &str| {
                 let message = message.to_owned();
-                Err(Error::bigquery_restriction(Some(item.span), message))
+                Err(invalid!(item.span, "{message}"))
             };
             if all_columns && option_entries(item.options.as_ref()).is_empty() {
                 return reject(
@@ -310,13 +307,11 @@ impl Analyzer<'_> {
             return Err(kind.missing_on_clause(DdlVerb::Drop));
         };
         let [name] = &stmt.name.names[..] else {
-            return Err(Error::invalid_clause(
-                Some(stmt.name.span),
-                format!(
-                    "The DROP {} statement requires an index name, not a path",
-                    kind.sql()
-                ),
-            ));
+            reject!(
+                stmt.name.span,
+                "The DROP {} statement requires an index name, not a path",
+                kind.sql()
+            );
         };
         Ok(r::Statement::DropIndex(r::DropIndexStmt {
             hint_list: Vec::new(),
@@ -340,7 +335,7 @@ impl IndexColumns<'_> {
             r::Expr::ColumnRef { column, .. } if !self.seen.insert(column.id) => {
                 let (name, index) = (&column.name, self.index_name);
                 let message = format!("Column {name} found multiple times in {index}");
-                Err(Error::duplicate_name(Some(span), message))
+                Err(invalid!(span, "{message}"))
             }
             _ => Ok(()),
         }
@@ -349,7 +344,7 @@ impl IndexColumns<'_> {
 
 fn unsupported_in_create(problem: &str, kind: r::IndexType, span: Span) -> Error {
     let message = format!("{problem} for CREATE {} statement", kind.sql());
-    Error::bigquery_restriction(Some(span), message)
+    invalid!(span, "{message}")
 }
 
 fn reject_unsupported_alter_index_action(
@@ -359,9 +354,10 @@ fn reject_unsupported_alter_index_action(
     match action {
         ast::AlterAction::RenameTo { .. }
         | ast::AlterAction::SetCollate { .. }
-        | ast::AlterAction::SetAs { .. } => Err(Error::bigquery_restriction(
-            Some(action.span()),
-            kind.unsupported_alter_action(&crate::analyzer::alter::action_name(action)),
+        | ast::AlterAction::SetAs { .. } => Err(invalid!(
+            action.span(),
+            "{}",
+            kind.unsupported_alter_action(&crate::analyzer::alter::action_name(action))
         )),
         _ => Ok(()),
     }

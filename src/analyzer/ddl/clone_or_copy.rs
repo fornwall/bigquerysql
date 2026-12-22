@@ -1,7 +1,7 @@
 use crate::analyzer::{Analyzer, wrap_in_filter};
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 
 /// The table that `CLONE` or `COPY` creates a table from.
@@ -118,10 +118,7 @@ pub(super) fn reject_conflicting_sources(stmt: &ast::CreateTableStatement) -> Re
         (copy && clone, "COPY and CLONE"),
     ] {
         if conflict {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                format!("{clauses} cannot both be used for CREATE TABLE"),
-            ));
+            reject!(stmt.span, "{clauses} cannot both be used for CREATE TABLE");
         }
     }
     let Some(source) = CloneOrCopySource::of(stmt) else {
@@ -133,13 +130,11 @@ pub(super) fn reject_conflicting_sources(stmt: &ast::CreateTableStatement) -> Re
         (stmt.cluster_by.as_ref().map(|c| c.span), "CLUSTER BY"),
     ] {
         if span.is_some() {
-            return Err(Error::invalid_clause(
+            reject!(
                 span,
-                format!(
-                    "CREATE TABLE {} cannot be used together with {clause}",
-                    source.keyword
-                ),
-            ));
+                "CREATE TABLE {} cannot be used together with {clause}",
+                source.keyword
+            );
         }
     }
     Ok(())

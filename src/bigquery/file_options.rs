@@ -167,7 +167,7 @@ impl FileOptions {
             Some(value) => {
                 let list = self.target.list_name();
                 if let Some(message) = value_error(option, &value, name, list) {
-                    return self.unless_skipped(Error::bigquery_restriction(span, message));
+                    return self.unless_skipped(invalid!(span, "{message}"));
                 }
                 self.values.push((option, value));
             }
@@ -183,7 +183,7 @@ impl FileOptions {
         time_zones: Option<&dyn TimeZoneOffsets>,
     ) -> Result<()> {
         self.check_in_order(declares_columns, has_partition_columns, time_zones)
-            .or_else(|message| self.unless_skipped(Error::bigquery_restriction(None, message)))
+            .or_else(|message| self.unless_skipped(invalid!("{message}")))
     }
 
     /// `error`, or that analysis cannot tell the error once it has skipped a value, which

@@ -24,7 +24,7 @@ pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     if error_mode != r::ErrorMode::SafeErrorMode {
         return Ok(());
     }
-    reject(format!(
+    Err(invalid!(
         "SAFE is unsupported with {kind} function {}",
         safe_error_name(function, alias)
     ))
@@ -44,10 +44,10 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     } = call;
     bitwise_mode(function, args)?;
     if let Some((name, ty)) = unsupported_sketch_argument(function, *alias, args) {
-        return reject(format!(
+        reject!(
             "Unsupported type {} for aggregate function {name}",
             ty.external_name()
-        ));
+        );
     }
     if *distinct {
         composite_distinct("Aggregate functions", args)?;
@@ -56,36 +56,36 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         && let Function::Builtin(builtin) = function
         && does_not_support_distinct(*builtin)
     {
-        return reject(format!(
+        reject!(
             "Aggregate function {} cannot be used with DISTINCT modifier.",
             builtin.sql_name()
-        ));
+        );
     }
     if let Some(message) = unsupported_null_order(order_by_item_list, "aggregate functions") {
-        return reject(message);
+        reject!("{message}");
     }
     if *null_handling != r::NullHandlingModifier::DefaultNullHandling
         && let Function::Builtin(
             percentile @ (BuiltinFunction::PercentileCont | BuiltinFunction::PercentileDisc),
         ) = function
     {
-        return reject(format!(
+        reject!(
             "Function {} does not support IGNORE NULLS or RESPECT NULLS.",
             percentile.name()
-        ));
+        );
     }
     if having_modifier.is_some()
         && !matches!(function, Function::Builtin(BuiltinFunction::AnyValue))
     {
-        return reject(format!(
+        reject!(
             "Unsupported having modifier in the aggregate function {}.",
             function.called_name(*alias)
-        ));
+        );
     }
     if call.where_expr.is_some()
         && let Some(call) = call_and_unsupported_modifiers(call)
     {
-        return reject(format!("WHERE clause not supported in {call}"));
+        reject!("WHERE clause not supported in {call}");
     }
     Ok(())
 }
@@ -96,7 +96,7 @@ fn bitwise_mode(function: &Function, args: &[r::Expr]) -> Result<()> {
     match function {
         Function::Builtin(
             builtin @ (BuiltinFunction::BitAnd | BuiltinFunction::BitOr | BuiltinFunction::BitXor),
-        ) if args.len() > 1 => reject(format!(
+        ) if args.len() > 1 => Err(invalid!(
             "mode argument is not supported for {} function with BYTES type",
             builtin.name()
         )),
@@ -111,7 +111,7 @@ pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
         composite_distinct("Analytic aggregate functions", &call.args)?;
     }
     if call.where_expr.is_some() {
-        return reject("WHERE clause is not supported inside Window function call");
+        reject!("WHERE clause is not supported inside Window function call");
     }
     Ok(())
 }

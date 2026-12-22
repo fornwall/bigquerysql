@@ -102,13 +102,11 @@ pub(super) fn reject_value_tables(
 ) -> Result<()> {
     let value_table = |b: &&BranchNames<'_>| b.columns.iter().any(|c| c.is_value_table_column);
     branches.iter().find(value_table).map_or(Ok(()), |branch| {
-        Err(Error::invalid_clause(
-            Some(syntax.first().op.span),
-            format!(
-                "Value table type not allowed in set operations when {} is used: {}",
-                mode_name(syntax.first()),
-                syntax.branch_label(branch.branch),
-            ),
+        Err(invalid!(
+            syntax.first().op.span,
+            "Value table type not allowed in set operations when {} is used: {}",
+            mode_name(syntax.first()),
+            syntax.branch_label(branch.branch)
         ))
     })
 }
@@ -124,26 +122,21 @@ pub(super) fn names_from_branches(
         let at = Some(syntax.branch_span(branch.branch));
         for (index, column) in branch.columns.iter().enumerate() {
             if is_internal_alias(&column.name) {
-                return Err(Error::invalid_clause(
+                reject!(
                     at,
-                    format!(
-                        "Anonymous columns are not allowed in set operations when {mode_name} is \
-                         used: {}, column {}",
-                        syntax.branch_label(branch.branch),
-                        index + 1,
-                    ),
-                ));
+                    "Anonymous columns are not allowed in set operations when {mode_name} is \
+                     used: {}, column {}",
+                    syntax.branch_label(branch.branch),
+                    index + 1
+                );
             }
             if branch.repeats_earlier_name(index) {
-                return Err(Error::duplicate_name(
+                reject!(
                     at,
-                    format!(
-                        "Duplicate columns found when using {mode_name} in set operations: {} in \
-                         {}",
-                        column.name,
-                        syntax.branch_label(branch.branch),
-                    ),
-                ));
+                    "Duplicate columns found when using {mode_name} in set operations: {} in {}",
+                    column.name,
+                    syntax.branch_label(branch.branch)
+                );
             }
         }
     }
@@ -200,7 +193,7 @@ pub(super) fn names_from_branches(
     };
     match mismatch {
         None => Ok(names),
-        Some(message) => Err(Error::invalid_clause(Some(operator.op.span), message)),
+        Some(message) => Err(invalid!(operator.op.span, "{message}")),
     }
 }
 
@@ -219,13 +212,11 @@ fn names_from_list(
     for element in list {
         let identifier = listed_identifier(element)?;
         if !listed.insert(&identifier.name) {
-            return Err(Error::duplicate_name(
-                Some(identifier.span),
-                format!(
-                    "Duplicate identifiers are not allowed in the {list_name} list: {}",
-                    identifier.name
-                ),
-            ));
+            reject!(
+                identifier.span,
+                "Duplicate identifiers are not allowed in the {list_name} list: {}",
+                identifier.name
+            );
         }
         names.push((identifier.name.as_str().into(), identifier.span));
     }
@@ -233,14 +224,12 @@ fn names_from_list(
     for branch in branches {
         for (index, column) in branch.columns.iter().enumerate() {
             if listed.contains(&column.name) && branch.repeats_earlier_name(index) {
-                return Err(Error::duplicate_name(
-                    Some(syntax.branch_span(branch.branch)),
-                    format!(
-                        "The column name {} from the {list_name} list appears multiple times in {}",
-                        column.name,
-                        syntax.branch_label(branch.branch),
-                    ),
-                ));
+                reject!(
+                    syntax.branch_span(branch.branch),
+                    "The column name {} from the {list_name} list appears multiple times in {}",
+                    column.name,
+                    syntax.branch_label(branch.branch)
+                );
             }
         }
     }
@@ -278,21 +267,19 @@ fn names_from_list(
         P::Strict => {
             let differs = |b: &&BranchNames<'_>| !b.has_exactly(names.iter().map(|(name, _)| name));
             if let Some(branch) = branches.iter().find(differs) {
-                return Err(Error::invalid_clause(
-                    Some(syntax.branch_span(branch.branch)),
-                    format!(
-                        "{} must share the same set of column names as the {preposition} list \
-                         when using {} {preposition}",
-                        syntax.capitalized_branch_label(branch.branch),
-                        matching_sql(operator),
-                    ),
-                ));
+                reject!(
+                    syntax.branch_span(branch.branch),
+                    "{} must share the same set of column names as the {preposition} list when \
+                     using {} {preposition}",
+                    syntax.capitalized_branch_label(branch.branch),
+                    matching_sql(operator)
+                );
             }
             None
         }
     };
     match missing {
         None => Ok(names.into_iter().map(|(name, _)| name).collect()),
-        Some((span, message)) => Err(Error::name_not_found(Some(*span), message)),
+        Some((span, message)) => Err(Error::name_not_found(*span, message)),
     }
 }

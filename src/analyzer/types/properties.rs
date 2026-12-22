@@ -47,7 +47,7 @@ pub(in crate::analyzer) fn reject_unorderable_order_by(ty: &Type, at: Span) -> R
         return Ok(());
     }
     Err(Error::type_mismatch(
-        Some(at),
+        at,
         format!(
             "ORDER BY does not support expressions of type {}",
             ty.short_type_name()
@@ -114,13 +114,11 @@ pub(in crate::analyzer) fn range_of(element: Type, at: Span) -> Result<Type> {
     let supported = range_element(&element).is_some();
     let range = Type::Range(Arc::new(element));
     if !supported {
-        return Err(Error::feature_not_enabled(
-            Some(at),
-            format!(
-                "Unsupported type: {} is not supported",
-                range.short_type_name()
-            ),
-        ));
+        reject!(
+            at,
+            "Unsupported type: {} is not supported",
+            range.short_type_name()
+        );
     }
     Ok(range)
 }

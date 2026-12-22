@@ -128,16 +128,13 @@ impl ArgConstraint {
         let argument = bad_arg_prefix(bad, arity, &sql_name());
         Err(match self.form {
             ArgForm::Of(_) => Error::type_mismatch(
-                Some(at),
+                at,
                 format!(
                     "{argument} must support {requirement}; Type {} does not",
                     arg.ty().short_type_name()
                 ),
             ),
-            _ => Error::invalid_clause_argument(
-                Some(at),
-                format!("{argument} must be {requirement}"),
-            ),
+            _ => invalid!(at, "{argument} must be {requirement}"),
         })
     }
 
@@ -151,12 +148,7 @@ impl ArgConstraint {
         env: FoldEnv<'_>,
     ) -> Result<()> {
         let prefix = || bad_arg_prefix(bad, arity, &sql_name());
-        let reject = |what: &str| {
-            Err(Error::invalid_clause_argument(
-                Some(at),
-                format!("{} must be {what}", prefix()),
-            ))
-        };
+        let reject = |what: &str| Err(invalid!(at, "{} must be {what}", prefix()));
         let r::Expr::Literal { value, .. } = arg else {
             if let Some(UnfoldableCast { null_possible }) = unfoldable_cast_over_literal(arg, env)?
                 && (self.min.is_some() || self.max.is_some() || (self.is_non_null && null_possible))

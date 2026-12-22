@@ -175,17 +175,17 @@ SELECT e FROM (SELECT 1 AS arr) AS tt, tt.arr AS e
 SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.no_such AS e
   NameNotFound: Name no_such not found inside tt at [1:47]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS tt
-  DuplicateName: Duplicate alias tt found at [1:51]
+  Duplicate alias tt found at [1:51]
 SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS e
-  DuplicateName: Duplicate alias e found at [1:71]
+  Duplicate alias e found at [1:71]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt RIGHT JOIN tt.arr AS e ON true
-  InvalidClause: Array scan is not allowed with RIGHT JOIN: tt.arr at [1:54]
+  Array scan is not allowed with RIGHT JOIN: tt.arr at [1:54]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt FULL JOIN tt.arr AS e ON true
-  InvalidClause: Array scan is not allowed with FULL JOIN: tt.arr at [1:53]
+  Array scan is not allowed with FULL JOIN: tt.arr at [1:53]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt NATURAL JOIN tt.arr AS e
-  InvalidClause: Array scan is not allowed with NATURAL JOIN: tt.arr at [1:56]
+  Array scan is not allowed with NATURAL JOIN: tt.arr at [1:56]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e TABLESAMPLE SYSTEM (10 PERCENT)
-  InvalidClause: TABLESAMPLE is not allowed with array scans at [1:56]
+  TABLESAMPLE is not allowed with array scans at [1:56]
 
 # An implicit column or field cannot head an array path
 SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt, vt.sq_scratch.sweep

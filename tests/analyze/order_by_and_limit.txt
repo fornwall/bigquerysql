@@ -37,7 +37,7 @@ SELECT * FROM dup
 
 # A limit count must be a non negative integer constant
 SELECT 1 LIMIT 1.5
-  InvalidClauseArgument: LIMIT expects an integer literal or parameter at [1:16]
+  LIMIT expects an integer literal or parameter at [1:16]
 SELECT 1 LIMIT 1 OFFSET 1.5
   OFFSET expects an integer literal or parameter at [1:25]
 SELECT x FROM t LIMIT x

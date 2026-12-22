@@ -63,9 +63,9 @@ SELECT * FROM (SELECT 1 AS a, 2 AS b) PIVOT(GROUPING(b) FOR a IN (1))
   PIVOT expression must be an aggregate function call at [1:45]
 # BigQuery fails internally (error 80038528) on these, so only the error is pinned
 SELECT COUNT(*) AS n FROM t ORDER BY GROUPING(x)
-  InvalidClauseArgument: GROUPING must have an argument that exists within the group-by expression list. at [1:38]
+  GROUPING must have an argument that exists within the group-by expression list. at [1:38]
 SELECT COUNT(*) AS n FROM t HAVING GROUPING(x) = 0
-  InvalidClauseArgument: GROUPING must have an argument that exists within the group-by expression list. at [1:36]
+  GROUPING must have an argument that exists within the group-by expression list. at [1:36]
 SELECT GROUPING(x) FROM t GROUP BY x
 SELECT x, GROUPING(x) FROM t GROUP BY ALL
 FROM t |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g GROUP BY x

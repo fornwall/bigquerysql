@@ -40,11 +40,11 @@ impl Analyzer<'_> {
                 &query.pipe_operators[..query.pipe_operators.len() - 1],
             )?;
             if let Some(extra) = arguments.get(1) {
-                return Err(Error::invalid_clause(
-                    Some(pipe_input_span(extra)),
+                reject!(
+                    pipe_input_span(extra),
                     "The final UNION in a recursive query is the recursive term and must have \
-                     only one query argument",
-                ));
+                     only one query argument"
+                );
             }
             seeds.push(Branch::new((scan, scope.columns)));
         }
@@ -158,10 +158,7 @@ fn recursive_union(query: &ast::Query) -> Result<SetOperationSyntax<'_>> {
     let order_by = query.order_by.as_ref().map(|c| (c.span, "ORDER BY"));
     let limit = query.limit_offset.as_ref().map(|c| (c.span, "LIMIT"));
     if let Some((at, clause)) = order_by.or(limit) {
-        return Err(Error::invalid_clause(
-            Some(at),
-            format!("A recursive query may not use {clause}"),
-        ));
+        reject!(at, "A recursive query may not use {clause}");
     }
     let syntax = match (query.pipe_operators.last(), &query.body) {
         (Some(last), _) => match &last.kind {
@@ -176,11 +173,11 @@ fn recursive_union(query: &ast::Query) -> Result<SetOperationSyntax<'_>> {
     syntax
         .filter(|syntax| syntax.first().op.kind == ast::SetOpType::Union)
         .ok_or_else(|| {
-            Error::invalid_clause(
-                Some(query.span),
-                "Recursive query does not have the form <non-recursive-term> UNION \
-                 [ALL|DISTINCT] <recursive-term> or the pipe form <non-recursive-term> |> UNION \
-                 [ALL|DISTINCT] <recursive-term>",
+            invalid!(
+                query.span,
+                "Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] \
+                 <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] \
+                 <recursive-term>"
             )
         })
 }
@@ -214,7 +211,7 @@ fn reject_uncoercible_recursive_columns(
         let value = value_of(&computed, &column.column);
         if !implicitly_coerces_to(&value, &target.column.ty) {
             return Err(Error::type_mismatch(
-                Some(at),
+                at,
                 format!(
                     "Cannot coerce type ({}) of column {source_label} in the recursive term to \
                      type ({}) of column {target_label} in non-recursive term",
@@ -242,7 +239,7 @@ fn check_recursive_scan_collations(
             functions::merge_collation(&mut merged, &term.collation)
         {
             return Err(Error::type_mismatch(
-                Some(scan_at),
+                scan_at,
                 format!(
                     "Collation conflict: \"{}\" vs. \"{}\"; in column {}, item 2 of recursive scan",
                     functions::scalar_collation_name(&incoming),
@@ -255,7 +252,7 @@ fn check_recursive_scan_collations(
     for (index, (seed, term)) in pairs() {
         if seed.collation != term.collation {
             return Err(Error::type_mismatch(
-                Some(recursive_at),
+                recursive_at,
                 format!(
                     "Collation conflict: \"{}\" vs. \"{}\"; in column {} of recursive scan",
                     functions::annotation_map_debug(&seed.collation),
@@ -310,8 +307,8 @@ impl RecursionBarrier {
                  table-valued function"
             }
             Self::ExceptRhs => {
-                "A subquery containing a recursive reference must not be used as the right \
-                 operand of EXCEPT"
+                "A subquery containing a recursive reference must not be used as the right operand \
+                 of EXCEPT"
             }
         };
         message.to_string()
@@ -359,7 +356,7 @@ fn validate_recursive_term(
                     seen_recursive_reference = true;
                     continue;
                 };
-                return Err(Error::invalid_clause(Some(info.span), message));
+                reject!(info.span, "{message}");
             }
             Node::Scan(r::Scan::Project(project)) => {
                 stack.push((Node::Scan(&project.input), passed));

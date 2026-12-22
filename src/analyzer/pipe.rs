@@ -54,9 +54,8 @@ impl Analyzer<'_> {
         pending_with: &mut Vec<(&'a ast::WithClause, Vec<r::WithEntry>)>,
     ) -> Result<(r::Scan, Scope)> {
         let at = operator.span;
-        let not_enabled = |message: &'static str| -> Result<(r::Scan, Scope)> {
-            Err(Error::feature_not_enabled(Some(at), message))
-        };
+        let not_enabled =
+            |message: &'static str| -> Result<(r::Scan, Scope)> { Err(invalid!(at, "{message}")) };
         match &operator.kind {
             ast::PipeOperatorKind::Where(clause) => self.resolve_pipe_where(scan, scope, clause),
             ast::PipeOperatorKind::LimitOffset(limit_offset) => {
@@ -324,19 +323,17 @@ fn reject_unsupported_pipe_select(select: &ast::Select) -> Result<()> {
         (None, Some(hint)) => (hint.span, "Pipe SELECT does not support hints yet"),
         (None, None) => return Ok(()),
     };
-    Err(Error::invalid_clause(Some(at), message))
+    Err(invalid!(at, "{message}"))
 }
 
 fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>) -> Result<()> {
     let Some(with_modifier) = with_modifier else {
         return Ok(());
     };
-    Err(Error::feature_not_enabled(
-        Some(with_modifier.span),
-        format!(
-            "AGGREGATE WITH {} is not supported",
-            with_modifier.kind.name.to_upper(),
-        ),
+    Err(invalid!(
+        with_modifier.span,
+        "AGGREGATE WITH {} is not supported",
+        with_modifier.kind.name.to_upper()
     ))
 }
 
@@ -356,10 +353,7 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
     let is_kept = |entry: &&NamedColumn| !dropped.contains(&CaseInsensitiveName(&entry.name));
     let kept = shared_names(scope.columns.iter().filter(is_kept).cloned());
     if kept.is_empty() {
-        return Err(Error::invalid_clause(
-            Some(at),
-            "Pipe DROP dropped all columns in the input table",
-        ));
+        reject!(at, "Pipe DROP dropped all columns in the input table");
     }
     let names: Vec<&str> = names.iter().map(|name| name.name.as_str()).collect();
     Ok(scope.with_columns_shadowing(&names, kept))
@@ -408,9 +402,9 @@ fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {
     if !grouping_items_are_empty {
         return Ok(());
     }
-    Err(Error::invalid_clause(
-        Some(select.span),
-        "Pipe AGGREGATE cannot have both an empty aggregate list and an empty GROUP BY",
+    Err(invalid!(
+        select.span,
+        "Pipe AGGREGATE cannot have both an empty aggregate list and an empty GROUP BY"
     ))
 }
 
@@ -479,12 +473,10 @@ fn reject_duplicate_pipe_column(seen: bool, name: &ast::Identifier, operator: &s
     if !seen {
         return Ok(());
     }
-    Err(Error::invalid_clause_argument(
-        Some(name.span),
-        format!(
-            "Duplicate column name in pipe {operator}: {}",
-            to_identifier_literal(&name.name)
-        ),
+    Err(invalid!(
+        name.span,
+        "Duplicate column name in pipe {operator}: {}",
+        to_identifier_literal(&name.name)
     ))
 }
 
@@ -492,12 +484,10 @@ fn reject_internal_alias(name: &ast::Identifier, operator: &str) -> Result<()> {
     if !is_internal_alias(&name.name) {
         return Ok(());
     }
-    Err(Error::invalid_clause_argument(
-        Some(name.span),
-        format!(
-            "Cannot use pipe {operator} with internal alias {}",
-            to_identifier_literal(&name.name)
-        ),
+    Err(invalid!(
+        name.span,
+        "Cannot use pipe {operator} with internal alias {}",
+        to_identifier_literal(&name.name)
     ))
 }
 
@@ -509,12 +499,10 @@ fn reject_ambiguous_pipe_column(
     let Some(second) = scope.columns.positions(&name.name).nth(1) else {
         return Ok(());
     };
-    Err(Error::invalid_clause_argument(
-        Some(name.span),
-        format!(
-            "Column name in pipe {operator} exists more than once in input table: {}",
-            to_identifier_literal(&scope.columns[second].name)
-        ),
+    Err(invalid!(
+        name.span,
+        "Column name in pipe {operator} exists more than once in input table: {}",
+        to_identifier_literal(&scope.columns[second].name)
     ))
 }
 
@@ -539,7 +527,7 @@ fn check_pipe_column(
         Lookup::AccessError(_) => "present but is not a column",
         Lookup::NotFound => {
             return Err(Error::name_not_found(
-                Some(name.span),
+                name.span,
                 format!(
                     "Column name in pipe {operator} not found in input table: {}",
                     to_identifier_literal(&name.name)
@@ -547,11 +535,9 @@ fn check_pipe_column(
             ));
         }
     };
-    Err(Error::invalid_clause_argument(
-        Some(name.span),
-        format!(
-            "Name in pipe {operator} is {kind}; {operator} can only {verb} columns: {}",
-            to_identifier_literal(&name.name)
-        ),
+    Err(invalid!(
+        name.span,
+        "Name in pipe {operator} is {kind}; {operator} can only {verb} columns: {}",
+        to_identifier_literal(&name.name)
     ))
 }

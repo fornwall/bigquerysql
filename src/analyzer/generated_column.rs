@@ -4,7 +4,7 @@
 use super::{Analyzer, NamedColumn, Scope};
 use crate::ast::{self, visit::Visitable as _};
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
@@ -41,14 +41,12 @@ impl Analyzer<'_> {
                     && matches!(generated.value, ast::GeneratedColumnValue::Identity(_))
                     && let Some(other) = others.find(|column| column.identity.is_some())
                 {
-                    return Err(Error::invalid_clause(
-                        Some(column.span),
-                        format!(
-                            "A table can have at most one identity column; column {} is already \
-                             specified as an identity column",
-                            other.name
-                        ),
-                    ));
+                    reject!(
+                        column.span,
+                        "A table can have at most one identity column; column {} is already \
+                         specified as an identity column",
+                        other.name
+                    );
                 }
                 match self.resolve_column_definition(column, table_name, &scope, option_target) {
                     Ok(definition) => {
@@ -83,10 +81,10 @@ impl Analyzer<'_> {
         let expr = match &generated.value {
             ast::GeneratedColumnValue::Expr(expr) => expr,
             ast::GeneratedColumnValue::Identity(identity) => {
-                return Err(Error::invalid_clause(
-                    Some(identity.span),
-                    "An identity column must have an explicit type",
-                ));
+                reject!(
+                    identity.span,
+                    "An identity column must have an explicit type"
+                );
             }
         };
         self.enclosed(
@@ -107,7 +105,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::IdentityColumn, Option<&'static str>)> {
         if ty.is_some_and(|ty| *ty != Type::Int64) {
             return Err(Error::type_mismatch(
-                Some(identity.span),
+                identity.span,
                 "Identity columns must have an integer type",
             ));
         }
@@ -117,18 +115,13 @@ impl Analyzer<'_> {
             };
             let mut value = self.resolve_expr_in("IDENTITY clause", expr, &Scope::default())?;
             if let Some(ty) = ty {
-                value = self.coerce_expr_to_type(
-                    value,
-                    ty,
-                    Some(expr.span()),
-                    AnalysisKind::TypeMismatch,
-                    &|target, actual| {
+                value =
+                    self.coerce_expr_to_type(value, ty, Some(expr.span()), &|target, actual| {
                         format!(
                             "{clause} value has type {actual} which cannot be assigned to an \
                              identity column with type {target}"
                         )
-                    },
-                )?;
+                    })?;
             }
             match value {
                 r::Expr::Literal {
@@ -136,7 +129,7 @@ impl Analyzer<'_> {
                     ..
                 } => Ok(value),
                 _ => Err(Error::type_mismatch(
-                    Some(expr.span()),
+                    expr.span(),
                     "Identity column attributes must be an integer value",
                 )),
             }
@@ -163,20 +156,18 @@ impl Analyzer<'_> {
             (start_with > max, max, "MAXVALUE", "less"),
         ] {
             if is_beyond {
-                return Err(Error::invalid_clause(
-                    Some(identity.span),
-                    format!(
-                        "Invalid START WITH value {start_with} and {name} value {limit}; START \
-                         WITH must be {relation} than or equal to {name}"
-                    ),
-                ));
+                reject!(
+                    identity.span,
+                    "Invalid START WITH value {start_with} and {name} value {limit}; START WITH \
+                     must be {relation} than or equal to {name}"
+                );
             }
         }
         if increment_by == 0 {
-            return Err(Error::invalid_clause(
+            reject!(
                 increment_clause.map(|clause| clause.span),
-                "INCREMENT BY cannot be 0",
-            ));
+                "INCREMENT BY cannot be 0"
+            );
         }
         let has_limit =
             |limit, default, unlimited| limit != unlimited && !(is_if_exists && limit == default);
@@ -216,7 +207,6 @@ impl Analyzer<'_> {
                 expression,
                 ty,
                 Some(generated.value.span()),
-                AnalysisKind::TypeMismatch,
                 &|target, actual| {
                     format!(
                         "Generated column expression has type {actual} which cannot be assigned \
@@ -263,5 +253,5 @@ fn recursive_columns(columns: &[&ast::ColumnDefinition]) -> Error {
             names.join(", "),
         ),
     };
-    Error::invalid_clause(Some(columns[0].span), message)
+    invalid!(columns[0].span, "{message}")
 }

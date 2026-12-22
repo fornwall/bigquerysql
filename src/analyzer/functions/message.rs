@@ -140,7 +140,7 @@ pub(super) fn no_matching_signature(
             append_signatures(&mut message, b, reasons, |signature| {
                 signature.differential_privacy_text(&sql_name)
             });
-            return Error::no_matching_signature(Some(span), message);
+            return invalid!(span, "{message}");
         }
         NoMatch::NewLine => match sql.render {
             Render::DateAddOrSub => interval_call(qualifier, &sql_name, args, 1),
@@ -168,10 +168,10 @@ pub(super) fn no_matching_signature(
         }
         NoMatch::FirstAgainstTheRest(headline) => {
             let message = first_against_rest(qualifier, headline.unwrap_or(&sql_name), args);
-            return Error::no_matching_signature(Some(span), message);
+            return invalid!(span, "{message}");
         }
         NoMatch::Subscript => {
-            return Error::no_matching_signature(Some(span), unsupported_subscript(args));
+            return invalid!(span, "{}", unsupported_subscript(args));
         }
         NoMatch::InlineOverAnArray(headline) => {
             let name = headline.unwrap_or(&sql_name);
@@ -184,7 +184,7 @@ pub(super) fn no_matching_signature(
             {
                 message.push_str(STRING_LITERAL_TO_BYTES_HINT);
             }
-            return Error::no_matching_signature(Some(span), message);
+            return invalid!(span, "{message}");
         }
     };
     let signature_name = sql.signature_sql_name(source_name);
@@ -195,7 +195,7 @@ pub(super) fn no_matching_signature(
             input.names.iter().any(Option::is_some),
         )
     });
-    Error::no_matching_signature(Some(span), message)
+    invalid!(span, "{message}")
 }
 
 /// The error for a call of a user-defined function whose arguments do not match its signature,
@@ -224,7 +224,7 @@ pub(in crate::analyzer) fn no_matching_user_defined_signature(
     let arguments: Vec<String> = arguments.collect();
     let signature = format!("{name}({})", arguments.join(", "));
     push_signature_listing(&mut message, &signature, reason);
-    Error::no_matching_signature(Some(span), message)
+    invalid!(span, "{message}")
 }
 
 fn no_matching_call(
@@ -293,8 +293,8 @@ fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
     message
 }
 
-const STRING_LITERAL_TO_BYTES_HINT: &str = ". STRING and BYTES are different types that are not directly comparable. \
-     To write a BYTES literal, use a b-prefixed literal such as b'bytes value'";
+const STRING_LITERAL_TO_BYTES_HINT: &str = ". STRING and BYTES are different types that are not directly comparable. To write a BYTES \
+     literal, use a b-prefixed literal such as b'bytes value'";
 
 fn string_literal_vs_bytes(lhs: &r::Expr, rhs: &r::Expr) -> bool {
     let string_literal = |e: &r::Expr| *e.ty() == Type::String && is_literal(e);
@@ -327,7 +327,7 @@ pub(in crate::analyzer) fn no_matching_signature_for_case(
     } else {
         case_without_operand(args)
     };
-    Error::no_matching_signature(Some(span), message)
+    invalid!(span, "{message}")
 }
 
 fn case_without_operand(args: &[r::Expr]) -> String {
@@ -381,10 +381,10 @@ pub(in crate::analyzer) fn check_bitwise_same_type(
     let (lt, rt) = (lhs.ty(), rhs.ty());
     if lt != rt || !matches!(lt, Type::Int64 | Type::Bytes) {
         return Err(Error::type_mismatch(
-            Some(span),
+            span,
             format!(
-                "Bitwise operator {op} requires two integer/BYTES arguments of the same type, \
-                 but saw {} and {}",
+                "Bitwise operator {op} requires two integer/BYTES arguments of the same type, but \
+                 saw {} and {}",
                 lt.debug_string(),
                 rt.debug_string()
             ),
@@ -403,7 +403,7 @@ pub(in crate::analyzer) fn check_shift_first_argument(
         return Ok(());
     }
     Err(Error::type_mismatch(
-        Some(span),
+        span,
         format!(
             "The first argument to bitwise operator {op} must be an integer or BYTES but saw {}",
             lt.debug_string()
@@ -412,11 +412,9 @@ pub(in crate::analyzer) fn check_shift_first_argument(
 }
 
 pub(in crate::analyzer) fn safe_error_mode_not_supported(name: &str, span: Span) -> Error {
-    Error::feature_not_enabled(
-        Some(span),
-        format!(
-            "Function {} does not support SAFE error mode",
-            crate::lexer::keyword::to_identifier_literal(name)
-        ),
+    invalid!(
+        span,
+        "Function {} does not support SAFE error mode",
+        crate::lexer::keyword::to_identifier_literal(name)
     )
 }

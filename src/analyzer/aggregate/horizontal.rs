@@ -22,16 +22,13 @@ impl Analyzer<'_> {
                 },
             );
         if let Some((at, modifier)) = unsupported {
-            return Err(Error::invalid_clause_argument(
-                Some(at),
-                format!("Horizontal aggregates do not support {modifier}"),
-            ));
+            reject!(at, "Horizontal aggregates do not support {modifier}");
         }
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                "Horizontal aggregations of horizontal aggregations are not allowed",
-            ));
+            reject!(
+                span,
+                "Horizontal aggregations of horizontal aggregations are not allowed"
+            );
         }
         assert!(self.horizontal_aggregate_input.is_none());
         let saved = self.aggregation.replace(Aggregation {
@@ -48,10 +45,11 @@ impl Analyzer<'_> {
         let input = self.horizontal_aggregate_input.take();
         let call = result?;
         let Some(input) = input else {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                "Horizontal aggregation without an array-typed variable is not allowed. Normal vertical aggregation is not allowed in this syntactic context",
-            ));
+            reject!(
+                span,
+                "Horizontal aggregation without an array-typed variable is not allowed. Normal \
+                 vertical aggregation is not allowed in this syntactic context"
+            );
         };
         let r::Expr::AggregateFunctionCall(aggregate) = call else {
             unreachable!("horizontal aggregate resolves an aggregate function call")
@@ -85,13 +83,12 @@ impl Analyzer<'_> {
                 unreachable!("horizontal aggregation binds an array column")
             };
             if array.id != column.id {
-                return Err(Error::invalid_clause_argument(
-                    Some(at),
-                    format!(
-                        "Horizontal aggregation on more than one array-typed variable is not allowed. First variable: {}",
-                        array.name
-                    ),
-                ));
+                reject!(
+                    at,
+                    "Horizontal aggregation on more than one array-typed variable is not allowed. \
+                     First variable: {}",
+                    array.name
+                );
             }
             return Ok(r::Expr::local_column_ref(input.element_column.clone()));
         }
@@ -118,9 +115,9 @@ impl Analyzer<'_> {
         span: Span,
     ) -> Result<()> {
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate {
-            Err(Error::invalid_clause(
-                Some(span),
-                "Horizontal aggregation expression must not include a subquery",
+            Err(invalid!(
+                span,
+                "Horizontal aggregation expression must not include a subquery"
             ))
         } else {
             Ok(())

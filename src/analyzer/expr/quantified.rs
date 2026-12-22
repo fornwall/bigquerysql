@@ -16,13 +16,11 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         match op {
-            ast::QuantifiedOp::Compare(cmp) => Err(Error::feature_not_enabled(
-                Some(op_loc),
-                format!(
-                    "Quantified comparisons ({} {}) are not supported",
-                    cmp.symbol(),
-                    quantifier.keyword()
-                ),
+            ast::QuantifiedOp::Compare(cmp) => Err(invalid!(
+                op_loc,
+                "Quantified comparisons ({} {}) are not supported",
+                cmp.symbol(),
+                quantifier.keyword()
             )),
             ast::QuantifiedOp::Like { negated } => {
                 self.resolve_like_quantified(left, negated, quantifier, op_loc, rhs, scope)
@@ -47,13 +45,11 @@ impl Analyzer<'_> {
                 let function = like_function(quantifier, negated, false);
                 self.resolve_operator(function, args, operands, like_loc)
             }
-            ast::PredicateRhs::Subquery(query) => Err(Error::feature_not_enabled(
-                Some(query.span),
-                format!(
-                    "The LIKE ANY|SOME|ALL operator does not support subquery expression \
-                     as patterns. Patterns must be string or bytes; did you mean LIKE \
-                     {op_type} (pattern1, pattern2, ...)?"
-                ),
+            ast::PredicateRhs::Subquery(query) => Err(invalid!(
+                query.span,
+                "The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. \
+                 Patterns must be string or bytes; did you mean LIKE {op_type} (pattern1, \
+                 pattern2, ...)?"
             )),
             ast::PredicateRhs::Unnest(unnest) => {
                 self.validate_unnest_single_expression(unnest, &format!("LIKE {op_type}"))?;
@@ -63,9 +59,10 @@ impl Analyzer<'_> {
                     && !crate::analyzer::types::is_untyped_parameter(&args[1])
                 {
                     return Err(Error::type_mismatch(
-                        Some(like_loc),
+                        like_loc,
                         format!(
-                            "Second argument of LIKE ANY|SOME|ALL UNNEST must be an array but was {}",
+                            "Second argument of LIKE ANY|SOME|ALL UNNEST must be an array but was \
+                             {}",
                             functions::argument_debug_string(&args[1])
                         ),
                     ));
@@ -82,9 +79,9 @@ impl Analyzer<'_> {
         expression_type: &str,
     ) -> Result<()> {
         let reject = |span, what: &str| {
-            Err(Error::invalid_clause_argument(
-                Some(span),
-                format!("UNNEST expression used with {expression_type} does not allow {what}"),
+            Err(invalid!(
+                span,
+                "UNNEST expression used with {expression_type} does not allow {what}"
             ))
         };
         if let Some(second) = unnest.args.get(1) {

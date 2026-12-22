@@ -104,7 +104,7 @@ pub(super) fn function_not_found(
             None => write!(message, "; Did you mean {suggestion}?"),
         };
     }
-    Error::name_not_found(Some(span), message)
+    Error::name_not_found(span, message)
 }
 
 /// A call of a builtin whose arguments are resolved.
@@ -160,23 +160,19 @@ impl<'a> Call<'a> {
 
 /// The error for `DISTINCT` in a call of `function` as `name`.
 pub(super) fn distinct_on_non_aggregate(function: &Function, name: &str, span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "Non-aggregate {} cannot be called with DISTINCT",
-            qualified_name(function, name)
-        ),
+    invalid!(
+        span,
+        "Non-aggregate {} cannot be called with DISTINCT",
+        qualified_name(function, name)
     )
 }
 
 /// The error for `OVER` on a call of `function` as `name`.
 pub(super) fn over_clause_not_supported(function: &Function, name: &str, span: Span) -> Error {
-    Error::invalid_clause(
-        Some(span),
-        format!(
-            "{} does not support an OVER clause",
-            capitalized_qualified_name(function, name)
-        ),
+    invalid!(
+        span,
+        "{} does not support an OVER clause",
+        capitalized_qualified_name(function, name)
     )
 }
 
@@ -285,9 +281,9 @@ pub(in crate::analyzer) fn reject_measure_arguments(
     span: Span,
 ) -> Result<()> {
     match (args.iter()).position(|arg| matches!(arg.ty(), Type::Measure(_))) {
-        Some(index) => Err(Error::invalid_clause(
-            Some(arg_spans.at(index).unwrap_or(span)),
-            "MEASURE-typed arguments are only permitted in the AGG function",
+        Some(index) => Err(invalid!(
+            arg_spans.at(index).unwrap_or(span),
+            "MEASURE-typed arguments are only permitted in the AGG function"
         )),
         None => Ok(()),
     }

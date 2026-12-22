@@ -14,7 +14,7 @@ impl Analyzer<'_> {
             crate::analyzer::catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
         else {
             return Err(Error::name_not_found(
-                Some(ast.name.span),
+                ast.name.span,
                 format!("Procedure is not found: {}", ast.name.to_sql()),
             ));
         };
@@ -61,10 +61,7 @@ impl Analyzer<'_> {
             if let Some(name) = crate::analyzer::functions::named::tvf_argument_name(argument)
                 && !name.name.eq_ignore_case(&parameter.name)
             {
-                return Err(Error::invalid_clause(
-                    Some(name.span),
-                    format!("Unrecognized procedure argument: {}", name.name),
-                ));
+                reject!(name.span, "Unrecognized procedure argument: {}", name.name);
             }
             let value = crate::analyzer::functions::named::named_argument_value(
                 argument_expression(argument),
@@ -99,10 +96,7 @@ impl Analyzer<'_> {
             ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
         );
         if is_output && variable.is_none() {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "Procedure OUT/INOUT argument must be a variable",
-            ));
+            reject!(span, "Procedure OUT/INOUT argument must be a variable");
         }
         let Some(target) = &parameter.ty else {
             return Err(Error::unsupported(
@@ -119,13 +113,11 @@ impl Analyzer<'_> {
 }
 
 fn argument_count_error(ast: &ast::CallStatement, expected: &dyn std::fmt::Display) -> Error {
-    Error::no_matching_signature(
-        Some(ast.name.span),
-        format!(
-            "Procedure {} expects {expected} argument(s), {} provided",
-            ast.name.to_sql(),
-            ast.args.len()
-        ),
+    invalid!(
+        ast.name.span,
+        "Procedure {} expects {expected} argument(s), {} provided",
+        ast.name.to_sql(),
+        ast.args.len()
     )
 }
 
@@ -141,10 +133,10 @@ fn check_call_argument_kinds(arguments: &[ast::TvfArgument]) -> Result<()> {
                 return Err(Error::unsupported("graph arguments to CALL"));
             }
         };
-        return Err(Error::invalid_clause_argument(
-            Some(argument.span),
-            format!("{kind} typed procedure argument is not supported"),
-        ));
+        reject!(
+            argument.span,
+            "{kind} typed procedure argument is not supported"
+        );
     }
     Ok(())
 }

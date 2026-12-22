@@ -263,7 +263,7 @@ SELECT EDIT_DISTANCE('a', max_distance => 1, 'b')
 
 # Coalesce with no arguments has no type to return
 SELECT COALESCE()
-  NoMatchingSignature: No matching signature for function COALESCE with no arguments
+  No matching signature for function COALESCE with no arguments
     Signature: COALESCE([T1, ...])
       Unable to determine type for function return type of kind T1 at [1:8]
 

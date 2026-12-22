@@ -5,7 +5,7 @@ use super::{
 };
 use crate::ast;
 use crate::catalog::TableValuedFunctionArgumentKind;
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -45,39 +45,31 @@ impl Analyzer<'_> {
             None
         };
         if tp.with_offset.is_some() {
-            return Err(Error::invalid_clause(
-                Some(tp.span),
-                "WITH OFFSET can only be used with array scans",
-            ));
+            reject!(tp.span, "WITH OFFSET can only be used with array scans");
         }
         let alias = tp.alias.as_ref().map(|a| a.name.name.clone());
         let range_var = range_variable_name(alias.clone(), names.last().copied());
 
         let (mut scan, scope) = if let Some(index) = named_subquery {
             if let Some(clause) = &tp.for_system_time {
-                return Err(Error::invalid_clause(
-                    Some(clause.span),
-                    "FOR SYSTEM_TIME AS OF cannot be used with tables defined in WITH clause",
-                ));
+                reject!(
+                    clause.span,
+                    "FOR SYSTEM_TIME AS OF cannot be used with tables defined in WITH clause"
+                );
             }
             self.with_ref_scan(index, range_var, path.span)?
         } else {
             if let Some(clause) = self.enclosing.partitioning {
-                return Err(Error::invalid_clause_argument(
-                    Some(path.span),
-                    format!("{clause} expression cannot contain a table scan"),
-                ));
+                reject!(path.span, "{clause} expression cannot contain a table scan");
             }
 
             let (scan, names) = if let Some(argument) = relation_argument {
                 if let Some(clause) = &tp.for_system_time {
-                    return Err(Error::invalid_clause(
-                        Some(clause.span),
-                        format!(
-                            "FOR SYSTEM_TIME AS OF cannot be used with TABLE parameter {} to FUNCTION",
-                            names[0],
-                        ),
-                    ));
+                    reject!(
+                        clause.span,
+                        "FOR SYSTEM_TIME AS OF cannot be used with TABLE parameter {} to FUNCTION",
+                        names[0]
+                    );
                 }
                 argument
             } else {
@@ -107,8 +99,9 @@ impl Analyzer<'_> {
                 self.catalog
                     .table_path_in_project(&names, project)
                     .map_err(|error| match error {
-                        crate::catalog::CatalogError::NotFound => Error::table_not_found(
-                            Some(path.span),
+                        crate::catalog::CatalogError::NotFound => Error::analysis_of(
+                            AnalysisKind::TableNotFound,
+                            path.span,
                             format!("Table not found: {}", path.to_sql()),
                         ),
                         crate::catalog::CatalogError::Failed(message) => {
@@ -123,8 +116,9 @@ impl Analyzer<'_> {
         let found = catalog_hit(self.catalog.find_table(lookup), Some(path.span))
             .map_err(|error| error.with_object_path(lookup.iter().copied()))?;
         let Some(table) = found else {
-            return Err(Error::table_not_found(
-                Some(path.span),
+            return Err(Error::analysis_of(
+                AnalysisKind::TableNotFound,
+                path.span,
                 self.table_not_found_sentence(path),
             )
             .with_object_path(lookup.iter().copied()));

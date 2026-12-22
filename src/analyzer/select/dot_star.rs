@@ -30,10 +30,7 @@ impl Analyzer<'_> {
                     .ungrouped_table_alias(&name.name, name.span));
             }
             if range_var.columns.is_empty() {
-                return Err(Error::invalid_clause(
-                    Some(path.span),
-                    "Dot-star would expand to zero columns",
-                ));
+                reject!(path.span, "Dot-star would expand to zero columns");
             }
             let columns = Rc::clone(&range_var.columns);
             let replacements = match modifiers {
@@ -48,18 +45,19 @@ impl Analyzer<'_> {
 
         let resolved = self.resolve_expr_in(kind.expr_context(), expr, scope)?;
         if group_by_modifier_calls(expr, self.src).is_some() {
-            return Err(Error::invalid_clause_argument(
-                Some(expr.span()),
-                "Dot-star and star expansion is not permitted on expressions that use GROUP BY modifiers on an aggregate function.",
-            ));
+            reject!(
+                expr.span(),
+                "Dot-star and star expansion is not permitted on expressions that use GROUP BY \
+                 modifiers on an aggregate function."
+            );
         }
         let calls = self.expr_calls(&resolved);
         if let Some(message) = kind.missing_call(calls) {
-            return Err(Error::invalid_clause(Some(expr.span()), message));
+            reject!(expr.span(), "{message}");
         }
         let Type::Struct(fields) = resolved.ty() else {
             return Err(Error::type_mismatch(
-                Some(span),
+                span,
                 format!(
                     "Dot-star is not supported for type {}",
                     resolved.ty().short_type_name(),
@@ -68,7 +66,7 @@ impl Analyzer<'_> {
         };
         if fields.is_empty() {
             return Err(Error::type_mismatch(
-                Some(span),
+                span,
                 "Star expansion is not allowed on a struct with zero fields",
             ));
         }
@@ -108,10 +106,10 @@ impl Analyzer<'_> {
             items,
         );
         if items.len() == before {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                "SELECT .* expands to zero columns after applying EXCEPT",
-            ));
+            reject!(
+                span,
+                "SELECT .* expands to zero columns after applying EXCEPT"
+            );
         }
         for item in &mut items[before..] {
             match &mut item.kind {

@@ -3,7 +3,7 @@ use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::bigquery::dataset_name::dataset_name_error;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 
 impl Analyzer<'_> {
@@ -12,10 +12,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateSchemaStatement,
     ) -> Result<r::Statement> {
         if stmt.is_or_replace {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "OR REPLACE is not allowed with CREATE SCHEMA.",
-            ));
+            reject!(stmt.span, "OR REPLACE is not allowed with CREATE SCHEMA.");
         }
         let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, "CREATE SCHEMA")?;
         Ok(r::Statement::CreateSchema(r::CreateSchemaStmt {
@@ -38,10 +35,10 @@ impl Analyzer<'_> {
         stmt: &ast::CreateConnectionStatement,
     ) -> Result<r::Statement> {
         if stmt.is_or_replace && stmt.is_if_not_exists {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION.",
-            ));
+            reject!(
+                stmt.span,
+                "OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION."
+            );
         }
         let create_mode = create_mode_of!(stmt, "CREATE CONNECTION")?;
         let option_list =
@@ -59,10 +56,10 @@ impl Analyzer<'_> {
         stmt: &ast::CreateExternalSchemaStatement,
     ) -> Result<r::Statement> {
         if stmt.is_or_replace {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA.",
-            ));
+            reject!(
+                stmt.span,
+                "OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA."
+            );
         }
         let statement = "CREATE EXTERNAL SCHEMA";
         let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, statement)?;
@@ -110,7 +107,7 @@ impl Analyzer<'_> {
 
 pub(in crate::analyzer) fn check_dataset_name(name_path: &[String]) -> Result<()> {
     match dataset_name_error(name_path) {
-        Some(message) => Err(Error::bigquery_restriction(None, message)),
+        Some(message) => Err(invalid!("{message}")),
         None => Ok(()),
     }
 }

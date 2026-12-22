@@ -51,7 +51,7 @@ mod with_recursive;
 use std::borrow::Cow;
 
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
 use crate::resolved::{self as r, Statement as S};
 use crate::types::{Type, TypeParameterTree, TypeParameters};
@@ -260,7 +260,7 @@ fn declaration(
         S::CreateExternalSchema(create) => connection_and_schema::created_external_schema(create),
         S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop),
         S::CreatePropertyGraph(create) if create.is_temp => {
-            reject("CREATE TEMP PROPERTY GRAPH is unsupported")
+            Err(invalid!("CREATE TEMP PROPERTY GRAPH is unsupported"))
         }
         S::CreateSchema(schema) => {
             schema_options::created_option_values(&schema.option_list)?;
@@ -297,18 +297,18 @@ fn declaration(
         }
         S::CreateView(view) => {
             if view.base.recursive {
-                return reject("CREATE RECURSIVE VIEW is not supported.");
+                reject!("CREATE RECURSIVE VIEW is not supported.");
             }
             if view.base.is_temp {
-                return reject("CREATE TEMP VIEW is unsupported");
+                reject!("CREATE TEMP VIEW is unsupported");
             }
             ColumnWalk::new(OptionTarget::ViewColumn, values, deferred)
                 .annotated_columns(&view.base.column_definition_list)?;
             option_values::view_option_values(view)
         }
-        S::CreateMaterializedView(view) if view.base.recursive => {
-            reject("CREATE MATERIALIZED RECURSIVE VIEW is not supported.")
-        }
+        S::CreateMaterializedView(view) if view.base.recursive => Err(invalid!(
+            "CREATE MATERIALIZED RECURSIVE VIEW is not supported."
+        )),
         S::AlterTableSetOptions(alter) => {
             let options = &mut alter.option_list;
             option_values::altered_options(options, OptionTarget::AlterTableSetOptions, values)?;
@@ -495,17 +495,13 @@ fn bare_called_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
     }
 }
 
-fn reject<T>(message: impl Into<String>) -> Result<T> {
-    Err(Error::bigquery_restriction(None, message))
-}
-
-/// As [`reject`], for what BigQuery reports as an invalid value.
+/// Refuses what BigQuery reports as an invalid value.
 fn reject_value<T>(message: impl Into<String>) -> Result<T> {
-    Err(Error::invalid_value(None, message))
+    Err(Error::analysis(AnalysisKind::InvalidValue, message))
 }
 
-fn reject_if(message: Option<impl Into<String>>) -> Result<()> {
-    message.map_or(Ok(()), reject)
+fn reject_if(message: Option<impl std::fmt::Display>) -> Result<()> {
+    message.map_or(Ok(()), |message| reject!("{message}"))
 }
 
 fn reject_value_if(message: Option<impl Into<String>>) -> Result<()> {

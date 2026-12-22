@@ -34,9 +34,10 @@ fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Res
             crate::analyzer::alter::action_name(action)
         ),
     };
-    Err(Error::bigquery_restriction(
-        Some(action.span()),
-        format!("ALTER {} {restriction}", entity.sql),
+    Err(invalid!(
+        action.span(),
+        "ALTER {} {restriction}",
+        entity.sql
     ))
 }
 
@@ -47,19 +48,17 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
         if let Some(clause) = &stmt.with_condition {
-            return Err(Error::bigquery_restriction(
-                Some(clause.span),
-                "WITH CONDITION is not supported.",
-            ));
+            reject!(clause.span, "WITH CONDITION is not supported.");
         }
         entity.check_statement(DdlVerb::Create, stmt.span)?;
         let statement = format!("CREATE {}", stmt.entity_type.name);
         let create_mode = create_mode_of!(stmt, &statement)?;
         if is_temp(stmt.span, stmt.scope, &statement)? {
-            return Err(Error::feature_not_enabled(
-                Some(stmt.span),
-                format!("CREATE TEMP {} is not supported", stmt.entity_type.name),
-            ));
+            reject!(
+                stmt.span,
+                "CREATE TEMP {} is not supported",
+                stmt.entity_type.name
+            );
         }
         let (entity_body_json, entity_body_text) = match &stmt.body {
             Some(body) => self.resolve_entity_body(body)?,
@@ -102,21 +101,20 @@ impl Analyzer<'_> {
         if entity.alter_actions == AlterActions::ExactlyOneSetOptions
             && !matches!(actions[..], [ast::AlterAction::SetOptions { .. }])
         {
-            return Err(Error::bigquery_restriction(
-                Some(stmt.span),
-                format!(
-                    "ALTER {} statements accept and require exactly one action which must be SET \
-                     OPTIONS. A single SET OPTIONS action may contain multiple comma-delimited \
-                     option assignments.",
-                    entity.sql
-                ),
-            ));
+            reject!(
+                stmt.span,
+                "ALTER {} statements accept and require exactly one action which must be SET \
+                 OPTIONS. A single SET OPTIONS action may contain multiple comma-delimited option \
+                 assignments.",
+                entity.sql
+            );
         }
         if stmt.name.is_none() && entity.alter_requires_name() {
-            return Err(Error::bigquery_restriction(
-                Some(stmt.actions.span),
-                format!("ALTER {} statements require a path expression.", entity.sql),
-            ));
+            reject!(
+                stmt.actions.span,
+                "ALTER {} statements require a path expression.",
+                entity.sql
+            );
         }
         for action in actions {
             reject_entity_alter_action(entity, action)?;
@@ -129,8 +127,8 @@ impl Analyzer<'_> {
                     option_list: self.resolve_options_list(Some(options), None)?,
                 }),
                 ast::AlterAction::SetAs { .. } => Err(Error::unsupported(format!(
-                    "the SET AS body of ALTER {} (BigQuery resolves it, and bigquerysql models \
-                     no generic entity body on an alter action)",
+                    "the SET AS body of ALTER {} (BigQuery resolves it, and bigquerysql models no \
+                     generic entity body on an alter action)",
                     entity.sql
                 ))),
                 _ => unreachable!("`reject_entity_alter_action` allows no other action"),

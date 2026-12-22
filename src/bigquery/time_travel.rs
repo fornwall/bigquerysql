@@ -29,20 +29,20 @@ pub fn table_snapshot_invalid_timestamp(failure: &str, path: &str) -> String {
 }
 
 pub(crate) fn invalid_snapshot_cast(path: &str, from: &Type) -> Error {
-    Error::bigquery_restriction(
-        None,
+    invalid!(
+        "{}",
         table_snapshot_invalid_timestamp(
             &format!(
                 "Unsupported cast from {} to TIMESTAMP",
                 from.short_type_name()
             ),
             path,
-        ),
+        )
     )
 }
 
 pub(crate) fn null_snapshot(path: &str) -> Error {
-    Error::bigquery_restriction(None, table_snapshot_is_null(path))
+    invalid!("{}", table_snapshot_is_null(path))
 }
 
 pub(crate) enum UnsupportedSnapshotExpression {
@@ -143,9 +143,9 @@ pub(crate) fn unsupported_snapshot_function(name: &str) -> Error {
 
 pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> Result<()> {
     match unsupported_snapshot_expression(expression) {
-        Some(UnsupportedSnapshotExpression::Rejected(message)) => Err(Error::bigquery_restriction(
-            None,
-            table_snapshot_failed_to_evaluate(&message, path),
+        Some(UnsupportedSnapshotExpression::Rejected(message)) => Err(invalid!(
+            "{}",
+            table_snapshot_failed_to_evaluate(&message, path)
         )),
         Some(UnsupportedSnapshotExpression::UnknownFunction(name)) => {
             Err(unsupported_snapshot_function(&name))

@@ -110,7 +110,7 @@ SELECT @{a=1} 1 AS x FROM (SELECT 1 AS y) TABLESAMPLE SYSTEM (10 ROWS)
 SELECT @{a=1} COLLATE(label, 'binary') FROM t
   Collation 'binary' in collate function is not supported.
 SELECT @{a=1} 1 AS x EXCEPT ALL SELECT 1
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 @{a=1} CREATE TABLE tt (x INT64) CLUSTER BY x, x
   Hints (@{...}) are unsupported.
 @{a=1} CREATE VIEW v OPTIONS(use_longest_match=true) AS SELECT 1 AS x

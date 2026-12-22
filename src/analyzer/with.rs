@@ -5,7 +5,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::Result;
 use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
 
@@ -102,11 +102,10 @@ impl Analyzer<'_> {
         let mut entries = Vec::with_capacity(queries.len());
         for (entry, self_recursive) in order {
             if let Some(modifiers) = &entry.modifiers {
-                return Err(Error::analysis_of(
-                    AnalysisKind::FeatureNotEnabled,
-                    Some(modifiers.recursion_depth.span),
-                    "Recursion depth modifier is not supported",
-                ));
+                reject!(
+                    modifiers.recursion_depth.span,
+                    "Recursion depth modifier is not supported"
+                );
             }
             let unique_alias = self.with_clauses.unique_alias(&entry.name.name);
             let (scan, namelist) = if self_recursive {
@@ -174,10 +173,10 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let subquery = &self.with_clauses.subqueries[index];
         if subquery.state == SubqueryState::NonRecursiveTerm {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "Recursive reference is not allowed in non-recursive UNION term",
-            ));
+            reject!(
+                span,
+                "Recursive reference is not allowed in non-recursive UNION term"
+            );
         }
         let mut names = FastMap::default();
         for named in subquery.namelist.iter() {
@@ -241,10 +240,11 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
         match entry {
             ast::WithClauseEntry::Query(query) => {
                 if !aliases.insert(&query.name.name) {
-                    return Err(Error::duplicate_name(
-                        Some(query.name.span),
-                        format!("Duplicate alias {} for WITH subquery", query.name.name),
-                    ));
+                    reject!(
+                        query.name.span,
+                        "Duplicate alias {} for WITH subquery",
+                        query.name.name
+                    );
                 }
                 queries.push(query);
             }
@@ -259,15 +259,12 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
                     group_rows = Some(entry.span);
                     continue;
                 };
-                return Err(Error::invalid_clause(Some(entry.span), message));
+                reject!(entry.span, "{message}");
             }
         }
     }
     if let Some(at) = group_rows {
-        return Err(Error::feature_not_enabled(
-            Some(at),
-            "GROUP ROWS is not supported",
-        ));
+        reject!(at, "GROUP ROWS is not supported");
     }
     Ok(queries)
 }
@@ -275,10 +272,10 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
 pub(super) fn reject_pipe_with_group_rows(with: &ast::WithClause) -> Result<()> {
     for entry in &with.entries {
         if let ast::WithClauseEntry::GroupRows(group_rows) = entry {
-            return Err(Error::invalid_clause(
-                Some(group_rows.span),
-                "GROUP ROWS not supported in Pipe WITH operator",
-            ));
+            reject!(
+                group_rows.span,
+                "GROUP ROWS not supported in Pipe WITH operator"
+            );
         }
     }
     Ok(())
@@ -317,13 +314,11 @@ fn sort_recursive_entries<'a>(
                         .map(|&at| entries[at].name.name.as_str())
                         .collect();
                     names.push(entries[index].name.name.as_str());
-                    return Err(Error::invalid_clause(
-                        Some(span),
-                        format!(
-                            "Unsupported WITH entry dependency cycle: {}",
-                            names.join(" => ")
-                        ),
-                    ));
+                    reject!(
+                        span,
+                        "Unsupported WITH entry dependency cycle: {}",
+                        names.join(" => ")
+                    );
                 }
                 state[index] = 1;
                 chain.push(index);
@@ -426,13 +421,11 @@ mod tests {
 
     #[test]
     fn table_path_visitation_restores_query_and_subpipeline_aliases() {
-        let sql = "WITH outer_cte AS (SELECT * FROM base) \
-                   SELECT * FROM (SELECT 1 |> WITH inner_cte AS (SELECT * FROM outer_cte) \
-                   |> CROSS JOIN inner_cte) AS q CROSS JOIN outer_cte \
-                   |> WITH final_cte AS (SELECT * FROM outer_cte) |> CROSS JOIN final_cte \
-                   |> TEE (|> WITH branch_cte AS (SELECT * FROM outer_cte) \
-                           |> CROSS JOIN branch_cte), (|> CROSS JOIN branch_cte) \
-                   |> CROSS JOIN branch_cte";
+        let sql = "WITH outer_cte AS (SELECT * FROM base) SELECT * FROM (SELECT 1 |> WITH \
+                   inner_cte AS (SELECT * FROM outer_cte) |> CROSS JOIN inner_cte) AS q CROSS \
+                   JOIN outer_cte |> WITH final_cte AS (SELECT * FROM outer_cte) |> CROSS JOIN \
+                   final_cte |> TEE (|> WITH branch_cte AS (SELECT * FROM outer_cte) |> CROSS \
+                   JOIN branch_cte), (|> CROSS JOIN branch_cte) |> CROSS JOIN branch_cte";
         let statement = parse(sql).unwrap();
         let ast::StatementKind::Query(statement) = statement.kind else {
             panic!("the test input is a query")
@@ -468,7 +461,8 @@ mod tests {
     fn failed_queries_restore_the_named_subquery_scope() {
         for sql in [
             "WITH q AS (SELECT 1 AS n), broken AS (SELECT missing) SELECT * FROM q",
-            "WITH RECURSIVE q AS (WITH helper AS (SELECT 1) SELECT missing AS n UNION ALL SELECT n FROM q) SELECT * FROM q",
+            "WITH RECURSIVE q AS (WITH helper AS (SELECT 1) SELECT missing AS n UNION ALL SELECT \
+             n FROM q) SELECT * FROM q",
         ] {
             let statement = parse(sql).unwrap();
             let ast::StatementKind::Query(statement) = statement.kind else {

@@ -30,9 +30,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     } = expr
         && let Some(spec) = unsupported_collate_spec(args)
     {
-        return reject(format!(
-            "Collation '{spec}' in collate function is not supported."
-        ));
+        reject!("Collation '{spec}' in collate function is not supported.");
     }
     let (function, collation_list) = match expr {
         r::Expr::FunctionCall {
@@ -59,10 +57,10 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
         && let Some(collation) = collation_list.operation()
         && collation.is_specified()
     {
-        return reject(format!(
+        reject!(
             "Function '{reported}' with collation '{}' is not supported.",
             collation_description(collation)
-        ));
+        );
     }
     Ok(())
 }
@@ -80,7 +78,7 @@ pub(super) fn collated_array_is_distinct(expr: &r::Expr) -> Result<()> {
                 && arg.value_collation().is_specified()
         })
     {
-        return reject("Collation is not supported by ARRAY_IS_DISTINCT function.");
+        reject!("Collation is not supported by ARRAY_IS_DISTINCT function.");
     }
     Ok(())
 }

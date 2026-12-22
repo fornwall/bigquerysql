@@ -11,7 +11,7 @@ pub(super) fn unsupported_measure_use(stmt: &r::Statement) -> Result<()> {
     }
     Descendants::new(root, push_children_in_rewriter_order)
         .find_map(unsupported)
-        .map_or(Ok(()), reject)
+        .map_or(Ok(()), |message| reject!("{message}"))
 }
 
 fn unsupported(node: Node<'_>) -> Option<&'static str> {
@@ -21,7 +21,8 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
                 && matches!(subquery.ty, Type::Measure(_)) =>
         {
             Some(
-                "Measure type rewriter does not support scalar subqueries that emit measure columns",
+                "Measure type rewriter does not support scalar subqueries that emit measure \
+                 columns",
             )
         }
         Node::Expr(r::Expr::AggregateFunctionCall(call))
@@ -32,8 +33,9 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
                 ) =>
         {
             Some(
-                "Measure type rewriter expects argument to AGG function to be a direct column reference or \
- a struct field access resolving to measure, or a row field access resolving to measure",
+                "Measure type rewriter expects argument to AGG function to be a direct column \
+                 reference or a struct field access resolving to measure, or a row field access \
+                 resolving to measure",
             )
         }
         Node::Expr(r::Expr::WithExpr(with)) if with.expr.ty().contains_measure() => {
@@ -46,7 +48,8 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
                 .any(|entry| repeats_a_column(entry.subquery.column_list())) =>
         {
             Some(
-                "Measure type rewriter does not support WITH scans emitting duplicate measure columns",
+                "Measure type rewriter does not support WITH scans emitting duplicate measure \
+                 columns",
             )
         }
         Node::MeasureGroup(group)
@@ -56,7 +59,8 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
                 .any(|computed| is_agg(Some(&computed.expr))) =>
         {
             Some(
-                "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan",
+                "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE \
+                 scan",
             )
         }
         _ => None,

@@ -11,7 +11,7 @@ use crate::catalog::{
     TableValuedFunctionSignature,
 };
 use crate::error::plural;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{Collation, Type, TypeParameterTree};
 
@@ -128,8 +128,9 @@ impl Analyzer<'_> {
                     path.join(".")
                 )));
             }
-            return Err(Error::table_valued_function_not_found(
-                Some(tvf.name.span),
+            return Err(Error::analysis_of(
+                AnalysisKind::TableValuedFunctionNotFound,
+                tvf.name.span,
                 format!(
                     "Table-valued function not found: {}",
                     crate::lexer::keyword::to_path_literal(path)
@@ -147,9 +148,13 @@ impl Analyzer<'_> {
         if let Some(reason) = &function.unsupported_call_reason {
             return Err(Error::unsupported(reason));
         }
-        let result_schema = function
-            .resolve(&bound.concrete)
-            .ok_or_else(|| Error::catalog_failure(Some(tvf.span), invalid_tvf_message(&name)))?;
+        let result_schema = function.resolve(&bound.concrete).ok_or_else(|| {
+            Error::analysis_of(
+                AnalysisKind::CatalogFailure,
+                tvf.span,
+                invalid_tvf_message(&name),
+            )
+        })?;
         self.uses.stored_body = true;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Catalog(function),
@@ -208,13 +213,11 @@ impl Analyzer<'_> {
             if let Some((collation, column)) = collation
                 && collation.is_specified()
             {
-                return Err(Error::invalid_clause_argument(
-                    Some(resolution.span),
-                    format!(
-                        "Collation {} on {column}argument of TVF call is not allowed",
-                        super::functions::collation_debug(&collation)
-                    ),
-                ));
+                reject!(
+                    resolution.span,
+                    "Collation {} on {column}argument of TVF call is not allowed",
+                    super::functions::collation_debug(&collation)
+                );
             }
             if let TableValuedFunctionArgumentKind::RelationWithSchema {
                 columns,
@@ -356,13 +359,11 @@ impl Analyzer<'_> {
                 let name = expected
                     .and_then(|expected| expected.name.as_deref())
                     .map_or_else(String::new, |name| format!(" ('{name}')"));
-                return Err(Error::invalid_clause_argument(
-                    Some(value.unparenthesized().span()),
-                    format!(
-                        "Table-valued function {sql_name} argument {}{name} {requirement}",
-                        index + 1
-                    ),
-                ));
+                reject!(
+                    value.unparenthesized().span(),
+                    "Table-valued function {sql_name} argument {}{name} {requirement}",
+                    index + 1
+                );
             }
         };
         Ok(plain(argument, span))
@@ -371,8 +372,9 @@ impl Analyzer<'_> {
     pub(super) fn find_model(&self, path: &ast::PathExpression) -> Result<String> {
         let names = path.name_strs();
         super::catalog_hit(self.catalog.find_model(&names), Some(path.span))?.ok_or_else(|| {
-            Error::model_not_found(
-                Some(path.span),
+            Error::analysis_of(
+                AnalysisKind::ModelNotFound,
+                path.span,
                 format!("Model not found: {}", names.join(".")),
             )
         })
@@ -384,10 +386,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<(r::Scan, SharedNames)> {
         if clause.where_clause.is_some() {
-            return Err(Error::invalid_clause(
-                Some(clause.span),
-                "TABLE clause with WHERE is not supported",
-            ));
+            reject!(clause.span, "TABLE clause with WHERE is not supported");
         }
         let (mut scan, names) = match &clause.source {
             ast::TableClauseSource::Tvf(inner) => self.resolve_tvf(inner, scope, None)?,
@@ -469,14 +468,11 @@ fn pipe_input_slot(
 ) -> Result<usize> {
     let supported = signature_text(sql_name, signature, true);
     let Some(table) = signature.first_relation_argument() else {
-        return Err(Error::no_matching_signature(
-            Some(tvf.span),
-            format!(
-                "Table-valued function cannot be called with pipe CALL syntax because its \
-                 signature does not include a table-typed argument; Supported signature: \
-                 {supported}"
-            ),
-        ));
+        reject!(
+            tvf.span,
+            "Table-valued function cannot be called with pipe CALL syntax because its signature \
+             does not include a table-typed argument; Supported signature: {supported}"
+        );
     };
     let is_optional = |argument: &TableValuedFunctionArgument| argument.optional;
     if signature.arguments[..table].iter().any(is_optional)
@@ -493,16 +489,14 @@ fn pipe_input_slot(
             1 => "only 1 argument".to_string(),
             found => format!("only {found} arguments"),
         };
-        return Err(Error::no_matching_signature(
-            Some(tvf.span),
-            format!(
-                "Table-valued function call in pipe CALL requires at least {table} positional \
-                 argument{} because its first table argument is in position {}, but the call has \
-                 {has}; Supported signature: {supported}",
-                plural(table),
-                table + 1,
-            ),
-        ));
+        reject!(
+            tvf.span,
+            "Table-valued function call in pipe CALL requires at least {table} positional \
+             argument{} because its first table argument is in position {}, but the call has \
+             {has}; Supported signature: {supported}",
+            plural(table),
+            table + 1
+        );
     }
     let positional_prefix = names
         .iter()
@@ -510,16 +504,14 @@ fn pipe_input_slot(
         .unwrap_or(names.len());
     if positional_prefix < table {
         let at = names[positional_prefix].expect("`position` found a named argument at this index");
-        return Err(Error::no_matching_signature(
-            Some(at.span),
-            format!(
-                "Table-valued function call in pipe CALL requires at least {table} positional \
-                 argument{} before any named arguments because its first table argument is in \
-                 position {}; Supported signature: {supported}",
-                plural(table),
-                table + 1,
-            ),
-        ));
+        reject!(
+            at.span,
+            "Table-valued function call in pipe CALL requires at least {table} positional \
+             argument{} before any named arguments because its first table argument is in \
+             position {}; Supported signature: {supported}",
+            plural(table),
+            table + 1
+        );
     }
     Ok(table)
 }
@@ -563,12 +555,10 @@ fn match_relation_schema(
     let provided = &resolution.relation_columns[..];
     let argument = index + 1;
     let mismatch = |message: String| {
-        Err(Error::no_matching_signature(
-            Some(resolution.span),
-            format!(
-                "{message} of {}",
-                signature_text(call.sql_name, call.signature, false)
-            ),
+        Err(invalid!(
+            resolution.span,
+            "{message} of {}",
+            signature_text(call.sql_name, call.signature, false)
         ))
     };
     if required.iter().any(|wanted| {
@@ -591,8 +581,7 @@ fn match_relation_schema(
                 continue;
             }
             return mismatch(format!(
-                "Function does not allow extra input column named \"{}\" for argument \
-                     {argument}",
+                "Function does not allow extra input column named \"{}\" for argument {argument}",
                 column.name
             ));
         }
@@ -601,8 +590,8 @@ fn match_relation_schema(
             .any(|(seen, _)| seen.eq_ignore_case(&column.name))
         {
             return mismatch(format!(
-                "Table-valued function does not allow duplicate input columns named \"{}\" \
-                     for argument {argument}",
+                "Table-valued function does not allow duplicate input columns named \"{}\" for \
+                 argument {argument}",
                 column.name
             ));
         }

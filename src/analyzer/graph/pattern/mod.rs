@@ -3,7 +3,7 @@ use crate::ascii::EqIgnoreCase as _;
 
 use crate::ast;
 use crate::catalog::PropertyGraph;
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, Type};
@@ -272,9 +272,9 @@ impl Analyzer<'_> {
         let mut variables_with_cost: FastMap<String, bool> = FastMap::default();
         for path in &pattern.paths {
             if path.parenthesized && path.search_prefix.is_some() {
-                return invalid(
+                reject!(
                     path.span,
-                    "Search prefix is not allowed inside a parenthesized path pattern",
+                    "Search prefix is not allowed inside a parenthesized path pattern"
                 );
             }
             let in_cheapest = path
@@ -283,12 +283,12 @@ impl Analyzer<'_> {
                 .is_some_and(|prefix| prefix.kind == ast::GraphPathSearchPrefixKind::Cheapest);
             let info = self.path_info(path, &mut variables_with_cost, in_cheapest, 0)?;
             if info.min_node_count == 0 {
-                return invalid(path.span, "Minimum node count of path pattern cannot be 0");
+                reject!(path.span, "Minimum node count of path pattern cannot be 0");
             }
             if in_cheapest && !info.has_edge_cost {
-                return invalid(
+                reject!(
                     path.span,
-                    "CHEAPEST search prefix must include at least one edge cost expression",
+                    "CHEAPEST search prefix must include at least one edge cost expression"
                 );
             }
         }
@@ -347,13 +347,13 @@ impl Analyzer<'_> {
 
         if let Some(quantifier) = &path.quantifier {
             if info.child_is_quantified {
-                return invalid(path.span, "Nested quantifiers are not allowed");
+                reject!(path.span, "Nested quantifiers are not allowed");
             }
             if info.min_path_length == 0 {
-                return invalid(
+                reject!(
                     path.span,
                     "Minimum path length of a path-primary within a quantified path pattern \
-                     cannot be 0",
+                     cannot be 0"
                 );
             }
             if can_match_nothing(quantifier, self.src)? {
@@ -364,9 +364,9 @@ impl Analyzer<'_> {
         }
 
         if in_cheapest && path.quantifier.is_some() && !info.has_edge_cost {
-            return invalid(
+            reject!(
                 path.span,
-                "Quantified pattern in CHEAPEST must include at least one edge cost expression",
+                "Quantified pattern in CHEAPEST must include at least one edge cost expression"
             );
         }
         Ok(info)
@@ -379,20 +379,20 @@ impl Analyzer<'_> {
         if let Some(name) = &path.path_name
             && path.parenthesized
         {
-            return invalid(name.span, "Path variables cannot be assigned on subpaths");
+            reject!(name.span, "Path variables cannot be assigned on subpaths");
         }
         if path.path_mode.is_some() && path.search_prefix.is_some() {
-            return invalid(
+            reject!(
                 path.span,
-                "Path pattern with path mode and search prefix is not allowed",
+                "Path pattern with path mode and search prefix is not allowed"
             );
         }
         for factor in &path.factors {
             if let ast::GraphPathBase::Path(subpath) = factor {
                 if let Some(prefix) = &subpath.search_prefix {
-                    return invalid(
+                    reject!(
                         prefix.span,
-                        "Path search prefix is not supported in a subpath",
+                        "Path search prefix is not supported in a subpath"
                     );
                 }
                 self.validate_subpaths(subpath, depth + 1)?;
@@ -415,9 +415,10 @@ fn reject_redeclared_group_variable(
         })
     });
     match redeclared {
-        Some(redeclared) => Err(Error::invalid_clause(
-            Some(span),
-            format!("Group variable {} is multiply declared", redeclared.name),
+        Some(redeclared) => Err(invalid!(
+            span,
+            "Group variable {} is multiply declared",
+            redeclared.name
         )),
         None => Ok(()),
     }
@@ -437,24 +438,20 @@ fn validate_edge_cost_declaration(
     let key = name.name.to_lower();
     let has_cost = filler.cost.is_some();
     if variables_with_cost.get(&key).copied() == Some(true) {
-        return invalid(
+        reject!(
             edge.span,
-            format!(
-                "Cannot multiply declare variable that previously defined a cost expression \
-                 in the same path pattern: {}",
-                name.name
-            ),
+            "Cannot multiply declare variable that previously defined a cost expression in the \
+             same path pattern: {}",
+            name.name
         );
     }
     if has_cost {
         info.has_edge_cost = true;
         if variables_with_cost.contains_key(&key) {
-            return invalid(
+            reject!(
                 edge.span,
-                format!(
-                    "Edge cost expression cannot be redefined for variable: {}",
-                    name.name
-                ),
+                "Edge cost expression cannot be redefined for variable: {}",
+                name.name
             );
         }
     }
@@ -481,27 +478,22 @@ fn can_match_nothing(quantifier: &ast::Quantifier, src: &str) -> Result<bool> {
         .transpose()?
         .flatten();
     let Some(upper) = upper else {
-        return Err(Error::feature_not_enabled(
-            Some(quantifier.span),
-            "Unbounded quantifier is not supported",
-        ));
+        reject!(quantifier.span, "Unbounded quantifier is not supported");
     };
     let upper_value = literal_int(upper, src)?;
     if upper_value.is_some_and(|value| value <= 0) {
-        return invalid(
+        reject!(
             upper.span(),
-            "Value of upper bound must be greater than zero",
+            "Value of upper bound must be greater than zero"
         );
     }
     if let (Some(lower), Some(lower_value), Some(upper_value)) = (lower, lower_value, upper_value)
         && lower_value > upper_value
     {
-        return invalid(
+        reject!(
             lower.span(),
-            format!(
-                "Invalid ast_lower_quantifier: lower bound cannot be greater than upper bound: \
-                 {lower_value} > {upper_value}"
-            ),
+            "Invalid ast_lower_quantifier: lower bound cannot be greater than upper bound: \
+             {lower_value} > {upper_value}"
         );
     }
     Ok(matches!(quantifier.kind, Kind::Bounded { .. }) && lower_value.unwrap_or(0) == 0)
@@ -512,8 +504,4 @@ fn literal_int(expr: &ast::Expr, src: &str) -> Result<Option<i64>> {
         return Ok(None);
     };
     int_literal(*value, span.text(src), false, *span).map(Some)
-}
-
-fn invalid<T>(span: Span, message: impl Into<String>) -> Result<T> {
-    Err(Error::invalid_clause(Some(span), message))
 }

@@ -16,6 +16,10 @@ experimental: any release may change its API.
   `PipeSetInput` and `TvfArgumentValue` box their `TableClause`. `ast::Expr` and
   `ast::TableExpr` no longer implement `Drop`, so a `match` can move their fields
   out.
+- `AnalysisKind` names only what a program can act on: an object, name or parameter that
+  does not exist, a wrong type, an exceeded limit, and what BigQuery reports other than as an
+  invalid query. Every other broken rule is `Invalid`, in place of 15 kinds such as
+  `InvalidClause`, `DuplicateName` and `ProductRestriction`.
 - An enum that the syntax tree and the resolved tree share, such as `DropMode`, is
   in `ast` alone.
 - Every line of a syntax tree's `debug_string` has a node, such as `Location` for
@@ -116,7 +120,6 @@ experimental: any release may change its API.
 
 | Before | After |
 | --- | --- |
-| `AnalysisKind::ProductRestriction` | `BigQueryRestriction` |
 | `ast::ColumnMatchList`, `PipeDropList` | `IdentifierOrUnpackList` |
 | `ast::ReturningClause::columns` | `select_list` |
 | `ast::AuxLoadDataStatement::is_temp_table` | `is_temp` |

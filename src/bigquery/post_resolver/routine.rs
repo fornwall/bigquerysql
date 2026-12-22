@@ -31,18 +31,18 @@ pub(super) fn unsupported_function(function: &r::CreateFunctionStmt) -> Result<(
 
 fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
     if has_option(&function.option_list, "data_governance_type") {
-        return reject(
+        reject!(
             "Unknown option: data_governance_type; failed to parse CREATE [TEMP] FUNCTION \
-             statement",
+             statement"
         );
     }
     let name = function.name_path.join(".");
     let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     if name.starts_with(|first: char| first.is_ascii_digit()) || !name.bytes().all(is_word) {
-        return reject(format!(
+        reject!(
             "Unsupported characters in temp function name \"{name}\". Supported characters are \
              (a-z|A-Z|0-9|_)"
-        ));
+        );
     }
     Ok(())
 }
@@ -68,7 +68,10 @@ pub(super) fn temporary_or_aggregate_language(function: &r::CreateFunctionStmt) 
     } else {
         "CREATE TEMP FUNCTION with language \"python\" is not supported".to_string()
     };
-    Err(Error::script_step_restriction(None, message))
+    Err(Error::analysis(
+        AnalysisKind::ScriptStepRestriction,
+        message,
+    ))
 }
 
 pub(super) fn stored_scalar_language(function: &r::CreateFunctionStmt) -> Result<()> {
@@ -76,7 +79,7 @@ pub(super) fn stored_scalar_language(function: &r::CreateFunctionStmt) -> Result
     if function.is_temp || function.is_aggregate || [SQL, JAVASCRIPT, PYTHON].contains(&language) {
         return Ok(());
     }
-    reject(unsupported_language(language))
+    Err(invalid!("{}", unsupported_language(language)))
 }
 
 /// A stored SQL function takes no determinism specifier, and a stored JavaScript function only
@@ -86,12 +89,12 @@ pub(super) fn stored_function_determinism(function: &r::CreateFunctionStmt) -> R
     match function.determinism_level {
         _ if function.is_temp => Ok(()),
         D::Unspecified => Ok(()),
-        _ if function.language == SQL => {
-            reject("determinism specifier is not available for SQL UDFs")
-        }
-        D::Immutable | D::Stable | D::Volatile if function.language == JAVASCRIPT => {
-            reject("Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.")
-        }
+        _ if function.language == SQL => Err(invalid!(
+            "determinism specifier is not available for SQL UDFs"
+        )),
+        D::Immutable | D::Stable | D::Volatile if function.language == JAVASCRIPT => Err(invalid!(
+            "Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers."
+        )),
         D::Deterministic | D::NotDeterministic | D::Immutable | D::Stable | D::Volatile => Ok(()),
     }
 }
@@ -101,13 +104,13 @@ pub(super) fn templated_aggregate_argument(function: &r::CreateFunctionStmt) -> 
     if !function.is_aggregate || !arguments.any(|argument| argument.ty.is_none()) {
         return Ok(());
     }
-    Err(Error::invalid_clause(
-        None,
+    Err(invalid!(
+        "{}",
         if function.is_temp {
             "User defined aggregate function does not support template argument"
         } else {
             "ANY TYPE arguments are not supported for aggregate functions"
-        },
+        }
     ))
 }
 
@@ -123,15 +126,13 @@ pub(super) fn scalar_option_value(language: &str, option: &r::ResolvedOption) ->
 
 fn library(language: &str, value: &r::Expr) -> Result<()> {
     if let Some(error) = library_type_error(value)? {
-        return reject(format!(
-            "{error}; failed to set 'library' in function OPTIONS"
-        ));
+        reject!("{error}; failed to set 'library' in function OPTIONS");
     }
     match value.as_literal() {
         _ if language != SQL => Ok(()),
         Some(r::Value::Null) => Ok(()),
         Some(r::Value::Array(libraries)) if libraries.is_empty() => Ok(()),
-        Some(_) => reject("Invalid library option for language SQL"),
+        Some(_) => Err(invalid!("Invalid library option for language SQL")),
         None => Err(Error::unsupported(
             "a library option computed by an expression on a SQL function (BigQuery rejects it \
              unless the expression evaluates to NULL or to an empty array)",
@@ -142,13 +143,12 @@ fn library(language: &str, value: &r::Expr) -> Result<()> {
 fn data_governance_type(value: &r::Expr) -> Result<()> {
     match value.as_literal() {
         Some(r::Value::Null) => Ok(()),
-        Some(r::Value::String(value)) if !value.eq_ignore_case("DATA_MASKING") => reject(format!(
+        Some(r::Value::String(value)) if !value.eq_ignore_case("DATA_MASKING") => Err(invalid!(
             "'{value}' is not a valid value; failed to set 'data_governance_type' in function \
              OPTIONS"
         )),
         _ => Err(Error::unsupported(
-            "DATA_MASKING functions (their signature and body require a separate closed \
-             validator)",
+            "DATA_MASKING functions (their signature and body require a separate closed validator)",
         )),
     }
 }
@@ -156,7 +156,7 @@ fn data_governance_type(value: &r::Expr) -> Result<()> {
 /// The language of a stored table function, then a column that its query returns twice.
 pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Result<()> {
     if function.language != SQL {
-        return reject(unsupported_language(&function.language));
+        reject!("{}", unsupported_language(&function.language));
     }
     if let TableValuedFunctionResult::RelationWithSchema(columns) = &function.signature.result
         && function.query.is_some()
@@ -197,8 +197,10 @@ fn unnamed_or_repeated_column(columns: &[Column]) -> Result<()> {
         .find(|column| column.name.is_empty() || !seen.insert(&*column.name))
     {
         None => Ok(()),
-        Some(column) if column.name.is_empty() => reject("TABLE column name cannot be empty"),
-        Some(column) => reject(format!(
+        Some(column) if column.name.is_empty() => {
+            Err(invalid!("TABLE column name cannot be empty"))
+        }
+        Some(column) => Err(invalid!(
             "TABLE has multiple columns named \"{}\"",
             column.name
         )),

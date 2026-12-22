@@ -66,10 +66,7 @@ impl Analyzer<'_> {
         is_leftmost: bool,
     ) -> Result<(r::Scan, Scope)> {
         if is_lateral(te) {
-            return Err(Error::feature_not_enabled(
-                Some(te.span()),
-                "LATERAL join is not supported",
-            ));
+            reject!(te.span(), "LATERAL join is not supported");
         }
         match te {
             ast::TableExpr::Path(tp) => self.resolve_table_path(tp),
@@ -102,10 +99,10 @@ impl Analyzer<'_> {
             ast::PostfixTableOperator::Sample(sample) => Some(sample),
             ast::PostfixTableOperator::MatchRecognize(_) => None,
         }) {
-            return Err(Error::invalid_clause(
-                Some(sample.span),
-                "TABLESAMPLE from table-valued function calls is not supported",
-            ));
+            reject!(
+                sample.span,
+                "TABLESAMPLE from table-valued function calls is not supported"
+            );
         }
         let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
         let scope = self.operand_scope(alias, names);
@@ -133,21 +130,15 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let at = Some(gr.span);
         if !self.enclosing.expression_subquery {
-            return Err(Error::invalid_clause(
-                at,
-                "GROUP ROWS is not supported in this (sub)query.",
-            ));
+            reject!(at, "GROUP ROWS is not supported in this (sub)query.");
         }
         if !is_leftmost {
-            return Err(Error::invalid_clause(
+            reject!(
                 at,
-                "GROUP ROWS must be the left-most thing in the FROM clause.",
-            ));
+                "GROUP ROWS must be the left-most thing in the FROM clause."
+            );
         }
-        Err(Error::feature_not_enabled(
-            at,
-            "GROUP ROWS is not supported",
-        ))
+        Err(invalid!(at, "GROUP ROWS is not supported"))
     }
 
     fn resolve_table_subquery(&mut self, ts: &ast::TableSubquery) -> Result<(r::Scan, Scope)> {
@@ -225,13 +216,11 @@ impl Analyzer<'_> {
                         self.resolve_on_condition(expr, *span, &kind, &scope)?
                     }
                     _ if kind.takes_condition => {
-                        return Err(Error::invalid_clause(
-                            Some(join.op_loc.span),
-                            format!(
-                                "{} must have an immediately following ON or USING clause",
-                                kind.name
-                            ),
-                        ));
+                        reject!(
+                            join.op_loc.span,
+                            "{} must have an immediately following ON or USING clause",
+                            kind.name
+                        );
                     }
                     _ => None,
                 };
@@ -374,13 +363,12 @@ impl Analyzer<'_> {
             .first(&name.name)
             .is_some_and(|range| !range.value_table)
         {
-            return Err(Error::invalid_clause_argument(
-                Some(name.span),
-                format!(
-                    "Name {} in USING clause is a table alias, not a column name, on {side} side of join",
-                    name.name
-                ),
-            ));
+            reject!(
+                name.span,
+                "Name {} in USING clause is a table alias, not a column name, on {side} side of \
+                 join",
+                name.name
+            );
         }
         match scope.lookup_column(&name.name) {
             scope::Lookup::Column(named) => Ok((named.column.clone(), None)),
@@ -397,15 +385,13 @@ impl Analyzer<'_> {
                 let column = self.new_column_for_expr(producer, name.name.clone(), &expr);
                 Ok((column, Some(expr)))
             }
-            scope::Lookup::Ambiguous => Err(Error::name_ambiguous(
-                Some(name.span),
-                format!(
-                    "Column {} in USING clause is ambiguous on {side} side of join",
-                    name.name
-                ),
+            scope::Lookup::Ambiguous => Err(invalid!(
+                name.span,
+                "Column {} in USING clause is ambiguous on {side} side of join",
+                name.name
             )),
             scope::Lookup::NotFound => Err(Error::name_not_found(
-                Some(name.span),
+                name.span,
                 format!(
                     "Column {} in USING clause not found on {side} side of join",
                     name.name
@@ -435,7 +421,7 @@ impl Analyzer<'_> {
             Ok(equal) => Ok(equal),
             Err(error) if error.is_unsupported() => Err(error),
             Err(_) if lhs_ty.equivalent(&rhs_ty) => Err(Error::type_mismatch(
-                Some(name.span),
+                name.span,
                 format!(
                     "Column '{}' in USING has types that do not support equality comparison: {}",
                     to_identifier_literal(&name.name),
@@ -443,7 +429,7 @@ impl Analyzer<'_> {
                 ),
             )),
             Err(_) => Err(Error::type_mismatch(
-                Some(name.span),
+                name.span,
                 format!(
                     "Column '{}' in USING has incompatible types that cannot be directly compared \
                      using equality on either side of the join: {} and {}",
@@ -469,22 +455,18 @@ impl Analyzer<'_> {
             _ => None,
         };
         if let Some(kind) = outer_kind {
-            return Err(Error::invalid_clause(
+            reject!(
                 at,
-                format!(
-                    "Array scan is not allowed with {kind}: {}",
-                    source.error_label()
-                ),
-            ));
+                "Array scan is not allowed with {kind}: {}",
+                source.error_label()
+            );
         }
         if join.natural {
-            return Err(Error::invalid_clause(
+            reject!(
                 at,
-                format!(
-                    "Array scan is not allowed with NATURAL JOIN: {}",
-                    source.error_label()
-                ),
-            ));
+                "Array scan is not allowed with NATURAL JOIN: {}",
+                source.error_label()
+            );
         }
         let hint_list = self.resolve_join_hints(join)?;
         let ast::TableExpr::Path(tp) = &join.right else {
@@ -510,10 +492,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<Option<r::Expr>> {
         if !kind.takes_condition {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!("ON clause cannot be used with {}", kind.name),
-            ));
+            reject!(span, "ON clause cannot be used with {}", kind.name);
         }
         let resolved = self.resolve_expr_in(JOIN_ON_CLAUSE, expr, scope)?;
         let resolved = self.coerce_to_bool(resolved, JOIN_ON_CLAUSE, expr.span())?;
@@ -540,22 +519,20 @@ pub(super) struct UsingResolution {
 #[inline(never)]
 fn reject_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<()> {
     if join.natural {
-        return Err(Error::invalid_clause(
-            Some(join.op_loc.span),
+        reject!(
+            join.op_loc.span,
+            "{}",
             if kind.takes_condition {
                 "Natural join not supported".to_string()
             } else {
                 format!("NATURAL cannot be used with {}", kind.name)
-            },
-        ));
+            }
+        );
     }
     if let Some(ast::JoinCondition::Using { span, .. }) = &join.condition
         && !kind.takes_condition
     {
-        return Err(Error::invalid_clause(
-            Some(*span),
-            format!("USING clause cannot be used with {}", kind.name),
-        ));
+        reject!(*span, "USING clause cannot be used with {}", kind.name);
     }
     Ok(())
 }
@@ -620,13 +597,11 @@ fn merge_scopes(
             continue;
         }
         if scope.range_vars.first(&range_var.name).is_some() {
-            return Err(Error::duplicate_name(
-                Some(at),
-                format!(
-                    "Duplicate table alias {} in the same FROM clause",
-                    range_var.name
-                ),
-            ));
+            reject!(
+                at,
+                "Duplicate table alias {} in the same FROM clause",
+                range_var.name
+            );
         }
         Rc::make_mut(&mut scope.range_vars).push(range_var);
     }

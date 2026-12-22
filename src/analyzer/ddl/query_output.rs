@@ -53,13 +53,11 @@ impl Analyzer<'_> {
         let mut seen = NameSet::default();
         let mut check_duplicate = |name, span: Span| -> Result<()> {
             if !seen.insert(name) {
-                return Err(Error::duplicate_name(
-                    Some(span),
-                    format!(
-                        "CREATE {object_type} has columns with duplicate name {}",
-                        to_identifier_literal(name)
-                    ),
-                ));
+                reject!(
+                    span,
+                    "CREATE {object_type} has columns with duplicate name {}",
+                    to_identifier_literal(name)
+                );
             }
             Ok(())
         };
@@ -68,23 +66,22 @@ impl Analyzer<'_> {
         let output_column_list = match explicit {
             Some(list) => {
                 if list.len() != namelist.len() {
-                    return Err(Error::invalid_clause(
-                        Some(list.span),
-                        format!(
-                            "The number of view column names ({}) must be equal to the number of \
-                             columns from the view query ({})",
-                            list.len(),
-                            namelist.len(),
-                        ),
-                    ));
+                    reject!(
+                        list.span,
+                        "The number of view column names ({}) must be equal to the number of \
+                         columns from the view query ({})",
+                        list.len(),
+                        namelist.len()
+                    );
                 }
                 let mut out = Vec::with_capacity(list.len());
                 for (column, nc) in list.iter().zip(namelist.iter()) {
                     if is_internal_alias(&column.name.name) {
-                        return Err(Error::invalid_clause(
-                            Some(column.name.span),
-                            format!("Illegal column name: {}", column.name.name),
-                        ));
+                        reject!(
+                            column.name.span,
+                            "Illegal column name: {}",
+                            column.name.name
+                        );
                     }
                     check_duplicate(&column.name.name, column.name.span)?;
                     let option_list = self.resolve_options_list(
@@ -108,14 +105,12 @@ impl Analyzer<'_> {
                 if !is_value_table {
                     for (i, nc) in namelist.iter().enumerate() {
                         if is_internal_alias(&nc.name) {
-                            return Err(Error::invalid_clause(
-                                Some(query.span),
-                                format!(
-                                    "CREATE {object_type} columns must be named, but column {} \
-                                     has no name",
-                                    i + 1
-                                ),
-                            ));
+                            reject!(
+                                query.span,
+                                "CREATE {object_type} columns must be named, but column {} has no \
+                                 name",
+                                i + 1
+                            );
                         }
                         check_duplicate(&nc.name, query.span)?;
                     }
@@ -169,22 +164,20 @@ impl Analyzer<'_> {
             DeclaredColumns::LikeTable(path) => (path.span, "LIKE table"),
             DeclaredColumns::List { span, .. } => {
                 if namelist.is_value_table() {
-                    return Err(Error::invalid_clause(
-                        Some(span),
-                        "Column definition list cannot be specified when creating a value table",
-                    ));
+                    reject!(
+                        span,
+                        "Column definition list cannot be specified when creating a value table"
+                    );
                 }
                 (span, "column definition list")
             }
         };
         if namelist.len() != definitions.len() {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!(
-                    "The number of columns in the {columns} does not match the number of columns \
-                     produced by the query"
-                ),
-            ));
+            reject!(
+                span,
+                "The number of columns in the {columns} does not match the number of columns \
+                 produced by the query"
+            );
         }
         for (i, (nc, definition)) in namelist.iter().zip(definitions).enumerate() {
             let from = &nc.column.ty;
@@ -200,7 +193,7 @@ impl Analyzer<'_> {
                     }
                 };
                 return Err(Error::type_mismatch(
-                    Some(span),
+                    span,
                     format!(
                         "{column} '{}' has type {} which cannot be coerced from query output type \
                          {}",

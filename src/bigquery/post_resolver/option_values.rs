@@ -56,7 +56,7 @@ impl<'c> OptionValueChecker<'c> {
         match evaluation {
             DdlOptionEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
             DdlOptionEvaluation::EvaluationError(error) => match list.error_suffix(&option.name) {
-                Some(suffix) => reject(format!("{error}; {suffix}")),
+                Some(suffix) => Err(invalid!("{error}; {suffix}")),
                 None => Ok(None),
             },
             DdlOptionEvaluation::NotEvaluated => {
@@ -76,7 +76,10 @@ pub(super) fn rounding_mode_value(
         r::Value::Null => Ok(()),
         r::Value::String(written) => match crate::column_schema::RoundingMode::from_name(written) {
             Some(_) => Ok(()),
-            None => reject(invalid_option_value(written, option, &list.name)),
+            None => Err(invalid!(
+                "{}",
+                invalid_option_value(written, option, &list.name)
+            )),
         },
         _ => Err(incompatible_value()),
     }
@@ -86,14 +89,14 @@ fn positive_partition_expiration(days: &r::Value) -> Result<()> {
     match days {
         r::Value::Null => Ok(()),
         r::Value::Float64(days) if *days > 0.0 => Ok(()),
-        r::Value::Float64(_) => reject(PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE),
+        r::Value::Float64(_) => Err(invalid!("{PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE}")),
         _ => Err(incompatible_value()),
     }
 }
 
 pub(super) fn incompatible_value() -> Error {
-    Error::catalog_failure(
-        None,
+    Error::analysis(
+        AnalysisKind::CatalogFailure,
         "The DDL option evaluator returned a value with an incompatible type",
     )
 }
@@ -113,9 +116,9 @@ pub(super) fn table_option_values(
     if days != r::Value::Null
         && partition_by::partitions_by_integer_range(created.partition_by_list)
     {
-        return reject(
+        reject!(
             "partition_expiration_days in table OPTIONS is only supported for time partitioned \
-             tables.",
+             tables."
         );
     }
     positive_partition_expiration(&days)
@@ -162,9 +165,8 @@ pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<
         .value(option, &OptionTarget::Table.into())?
         .as_deref()
     {
-        Some(r::Value::String(name)) => {
-            validate_kms_key_name(name).map_err(|message| Error::invalid_value(None, message))
-        }
+        Some(r::Value::String(name)) => validate_kms_key_name(name)
+            .map_err(|message| Error::analysis(AnalysisKind::InvalidValue, message)),
         _ => Ok(()),
     }
 }
@@ -247,7 +249,7 @@ pub(super) fn export_data_option_values(
             _ => true,
         };
         if let (false, r::Value::String(written)) = (is_known, &*value) {
-            return reject(invalid_option_value(written, &name, &list.name));
+            reject!("{}", invalid_option_value(written, &name, &list.name));
         }
         given.push((name, text));
         Ok(())
@@ -258,7 +260,7 @@ pub(super) fn export_data_option_values(
     let given =
         |name: &str| (given.iter()).find_map(|(other, text)| (other == name).then_some(text));
     let Some(format) = given("format") else {
-        return reject("Option 'format' is missing or empty.");
+        reject!("Option 'format' is missing or empty.");
     };
     let (Some((_, codecs)), Some(path)) = (
         EXPORTED_FILES.iter().find(|(file, _)| file == format),
@@ -268,12 +270,10 @@ pub(super) fn export_data_option_values(
     };
     match path.split_once('*') {
         None => {
-            return reject(
-                "Invalid uri specification. Option 'uri' value must be a wild card URI.",
-            );
+            reject!("Invalid uri specification. Option 'uri' value must be a wild card URI.");
         }
         Some((_, rest)) if rest.contains(['*', '/']) => {
-            return reject("Invalid syntax. A valid absolute path name must be provided.");
+            reject!("Invalid syntax. A valid absolute path name must be provided.");
         }
         Some(_) => {}
     }
@@ -281,13 +281,13 @@ pub(super) fn export_data_option_values(
         && codec != "none"
         && !codecs.contains(&&**codec)
     {
-        return reject(format!(
+        reject!(
             "option 'compression' has unsupported value: '{codec}' for 'format' option: '{format}'"
-        ));
+        );
     }
     for (option, only_format, noun) in OPTIONS_OF_ONE_FORMAT {
         if format != only_format && given(option).is_some() {
-            return reject(format!("{noun} cannot be specified for format '{format}'."));
+            reject!("{noun} cannot be specified for format '{format}'.");
         }
     }
     Ok(())
@@ -303,9 +303,9 @@ fn replication_interval_seconds(view: &r::CreateMaterializedViewStmt) -> Result<
         return Ok(());
     };
     match (&view.replica_source, option.value.as_literal()) {
-        (None, Some(r::Value::Int64(_))) => reject(
-            "replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW",
-        ),
+        (None, Some(r::Value::Int64(_))) => Err(invalid!(
+            "replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW"
+        )),
         (Some(_), _) => Err(Error::unsupported(
             "replication_interval_seconds on CREATE MATERIALIZED VIEW AS REPLICA OF, which \
              BigQuery rejects with an internal error",
@@ -392,7 +392,7 @@ impl OptionsClause<'_> {
         if let Some(problem) = not_constant(&option.value, OptionEvaluator::Ddl)
             && let Some(suffix) = self.error_suffix(&option.name)
         {
-            return reject(format!("{problem}; {suffix}"));
+            reject!("{problem}; {suffix}");
         }
         Ok(())
     }
@@ -419,10 +419,10 @@ pub(super) fn check_options(
         }
         let name = crate::ascii::lower(&option.name);
         if list.is_unsupported(name.as_str()) {
-            return reject(unsupported_option(&option.name, &list.name));
+            reject!("{}", unsupported_option(&option.name, &list.name));
         }
         if !seen.insert(&option.name) && list.target != OptionTarget::UndropSchema {
-            return reject(specified_more_than_once(name.as_str(), &list.name));
+            reject!("{}", specified_more_than_once(name.as_str(), &list.name));
         }
         list.constant_value(option)?;
         check_value(option)?;
@@ -437,10 +437,10 @@ pub(super) fn unsupported_view_options(view: &r::CreateViewStmt) -> Result<()> {
     let mut seen = crate::ascii::NameSet::default();
     for option in &view.base.option_list {
         if !seen.insert(&option.name) {
-            return reject(specified_more_than_once(&option.name, list));
+            reject!("{}", specified_more_than_once(&option.name, list));
         }
         if option.name.eq_ignore_case("use_longest_match") {
-            return reject(unsupported_option(&option.name, list));
+            reject!("{}", unsupported_option(&option.name, list));
         }
     }
     Ok(())
@@ -461,7 +461,7 @@ pub(super) fn altered_option_values(
         if locations.peek().is_some() {
             let list = OptionsClause::from(OptionTarget::Schema);
             locations.try_for_each(|location| list.constant_value(location))?;
-            return reject("Unknown option: location");
+            reject!("Unknown option: location");
         }
     }
     let object = alter.object;
@@ -478,10 +478,10 @@ pub(super) fn altered_option_values(
                 };
                 table_options(option_list, &target.into(), values)?;
                 if has_option(option_list, "asynchronous") {
-                    return reject(
+                    reject!(
                         "ALTER COLUMN SET OPTIONS does not support the asynchronous option. The \
                          asynchronous option can only be set when the generated embedding column \
-                         is created.",
+                         is created."
                     );
                 }
             }
@@ -504,7 +504,7 @@ pub(super) fn altered_options(
         OptionTarget::Schema => {
             check_options(options, &target.into(), schema_options::option_value)?;
             if has_option(options, "replica_kms_key") {
-                return reject("Unknown option: replica_kms_key");
+                reject!("Unknown option: replica_kms_key");
             }
             schema_options::expirations_are_positive(options, values)
         }

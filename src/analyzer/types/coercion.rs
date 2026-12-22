@@ -1,7 +1,7 @@
 use super::conversion::{add_cast_or_convert_literal, coerce_null};
 use super::literal::{is_untyped_argument, is_untyped_empty_array};
 use super::supertype::{Arg, Fields, Operand, ValueSource, supertypes};
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{Type, TypeComparisons, TypePairs};
 
@@ -60,7 +60,7 @@ impl crate::analyzer::Analyzer<'_> {
         let expr = coerce_null(expr, &Type::Bool, self.fold_env());
         if *expr.ty() != Type::Bool {
             return Err(Error::type_mismatch(
-                Some(at),
+                at,
                 format!(
                     "{clause} should return type BOOL, but returns {}",
                     crate::analyzer::functions::argument_user_facing_name(&expr)
@@ -75,12 +75,10 @@ impl crate::analyzer::Analyzer<'_> {
         expr: r::Expr,
         target: &Type,
         at: Option<Span>,
-        kind: AnalysisKind,
         make_error: &dyn Fn(&str, &str) -> String,
     ) -> Result<r::Expr> {
         if !implicitly_coerces_to(&expr, target) {
-            return Err(Error::analysis_of(
-                kind,
+            return Err(Error::type_mismatch(
                 at,
                 make_error(
                     &target.short_type_name(),

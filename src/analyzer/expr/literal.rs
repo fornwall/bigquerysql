@@ -40,7 +40,7 @@ pub(in crate::analyzer) fn int_literal(
             "integer"
         };
         let sign = if negated { "-" } else { "" };
-        Error::invalid_literal(Some(span), format!("Invalid {kind} literal: {sign}{text}"))
+        invalid!(span, "Invalid {kind} literal: {sign}{text}")
     })
 }
 
@@ -68,7 +68,7 @@ pub(super) fn float_literal_text<'s>(
 }
 
 fn invalid_temporal_literal(spelling: &str, span: crate::Span) -> Error {
-    Error::invalid_literal(Some(span), format!("Invalid {spelling} literal"))
+    invalid!(span, "Invalid {spelling} literal")
 }
 
 impl crate::analyzer::Analyzer<'_> {
@@ -88,12 +88,12 @@ impl crate::analyzer::Analyzer<'_> {
 
         if *resolved_value.ty() == Type::Int64 {
             if let Some(to) = part_to {
-                return Err(Error::invalid_clause_argument(
-                    Some(to.span),
+                reject!(
+                    to.span,
                     "The INTERVAL keyword followed by an integer expression can only specify a \
                      single datetime field, not a field range. Consider using INTERVAL function \
-                     for specifying multiple datetime fields.",
-                ));
+                     for specifying multiple datetime fields."
+                );
             }
             let date_part = super::extract::date_part_literal(date_part);
             return self.resolve_operator(
@@ -110,11 +110,11 @@ impl crate::analyzer::Analyzer<'_> {
             ..
         } = &resolved_value
         else {
-            return Err(Error::invalid_clause_argument(
-                Some(value.span()),
+            reject!(
+                value.span(),
                 "Invalid interval literal. Expected INTERVAL keyword to be followed by an INT64 \
-                 expression or STRING literal",
-            ));
+                 expression or STRING literal"
+            );
         };
 
         if matches!(string_value, r::Value::Null) {
@@ -132,7 +132,7 @@ impl crate::analyzer::Analyzer<'_> {
                 r::Value::Interval(interval),
                 Type::Interval,
             )),
-            Err(message) => Err(Error::invalid_literal(Some(span), message)),
+            Err(message) => Err(invalid!(span, "{message}")),
         }
     }
 
@@ -150,10 +150,9 @@ impl crate::analyzer::Analyzer<'_> {
             .expect("resolving `RANGE<…>` rejects every element type outside the three");
         match value::parse_range(value.string_literal_text(), element, self.fold_env()) {
             Ok(value) => Ok(r::Expr::typed_literal(r::Value::Range(value), resolved_ty)),
-            Err(value::RangeFailure::Invalid(message)) => Err(Error::invalid_literal(
-                Some(span),
-                format!("Invalid RANGE literal value: {message}"),
-            )),
+            Err(value::RangeFailure::Invalid(message)) => {
+                Err(invalid!(span, "Invalid RANGE literal value: {message}"))
+            }
             Err(value::RangeFailure::NeedsZoneOffsets(zone)) => Err(value::needs_zone_offsets(
                 "`RANGE<TIMESTAMP> '…'` with an endpoint",
                 &zone,
@@ -199,12 +198,10 @@ impl crate::analyzer::Analyzer<'_> {
                 let spelling = prefixed_literal_type_name(self.src, span);
                 match decimal::from_string_strict(text, decimal) {
                     Some(image) => Ok(r::Expr::typed_literal(r::Value::Decimal(image), ty)),
-                    None => Err(Error::invalid_literal(
-                        Some(span),
-                        format!(
-                            "Invalid {spelling} literal: {}",
-                            crate::encoding::literal::to_string_literal(text)
-                        ),
+                    None => Err(invalid!(
+                        span,
+                        "Invalid {spelling} literal: {}",
+                        crate::encoding::literal::to_string_literal(text)
                     )),
                 }
             }
@@ -213,10 +210,7 @@ impl crate::analyzer::Analyzer<'_> {
                 crate::encoding::json::WideNumberMode::Round,
             ) {
                 Ok(image) => Ok(r::Expr::typed_literal(r::Value::Json(image), Type::Json)),
-                Err(message) => Err(Error::invalid_literal(
-                    Some(span),
-                    format!("Invalid JSON literal: {message}"),
-                )),
+                Err(message) => Err(invalid!(span, "Invalid JSON literal: {message}")),
             },
         }
     }
@@ -243,10 +237,7 @@ impl crate::analyzer::Analyzer<'_> {
                 let text = digits.text(self.src);
                 let value: f64 = text.parse().map_err(|_| {
                     let sign = if negated { "-" } else { "" };
-                    Error::invalid_literal(
-                        Some(span),
-                        format!("Invalid floating point literal: {sign}{text}"),
-                    )
+                    invalid!(span, "Invalid floating point literal: {sign}{text}")
                 })?;
                 Some(r::Expr::Literal {
                     value: r::Value::Float64(if negated { -value } else { value }),

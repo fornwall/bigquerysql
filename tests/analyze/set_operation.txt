@@ -71,9 +71,9 @@ WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME ON (a) SELECT a + 1 AS a FR
 
 # Except all and intersect all are rejected unpositioned
 SELECT 1 EXCEPT ALL SELECT 2
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 SELECT 1 INTERSECT ALL SELECT 2
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 UNION ALL SELECT 2
 
 # The all quantifier is rejected once the statement resolves where the query walk meets it
@@ -98,43 +98,43 @@ SELECT * FROM (SELECT SAFE.MD5('a') AS m), (SELECT 1 INTERSECT ALL SELECT 1)
 SELECT SAFE.MD5('a') AS m, (SELECT 1 INTERSECT ALL SELECT 1) AS n
   SAFE with function md5 is not supported.
 SELECT * FROM (SELECT 1 INTERSECT ALL SELECT 1), (SELECT SAFE.MD5('a') AS m)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 x INTERSECT ALL SELECT 1 FROM (SELECT SAFE.MD5('a') AS m)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 x |> WHERE SAFE.MD5('a') IS NOT NULL |> INTERSECT ALL (SELECT 1)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 x INTERSECT ALL SELECT 1 |> WHERE SAFE.MD5('a') IS NOT NULL
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 x EXCEPT ALL (SELECT 1 INTERSECT ALL SELECT 1)
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 SELECT 1 x |> INTERSECT ALL (SELECT 1) |> EXCEPT ALL (SELECT 1)
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 SELECT (SELECT 1 EXCEPT ALL SELECT 1) FROM (SELECT 1 INTERSECT ALL SELECT 1)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 WITH w AS (SELECT 1 EXCEPT ALL SELECT 1) SELECT 1 INTERSECT ALL SELECT 1
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 WITH w AS (SELECT 1 x INTERSECT ALL SELECT 1) SELECT 1
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL (SELECT n FROM t INTERSECT ALL SELECT 1)) SELECT * FROM t
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT AS VALUE 1 FROM (SELECT 1 x INTERSECT ALL SELECT 1)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT IS_FIRST(-1) OVER (ORDER BY x) FROM (SELECT 1 x INTERSECT ALL SELECT 1)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT ELEMENTWISE_SUM([x]) FROM (SELECT 1 x INTERSECT ALL SELECT 1)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) JOIN (SELECT 1 k) ON EXISTS (SELECT 1)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 CREATE TABLE sq_scratch.zz_ia_t AS SELECT 1 x INTERSECT ALL SELECT 1
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 CREATE TABLE sq_scratch.zz_ia_t3 CLUSTER BY a, a AS SELECT 1 a INTERSECT ALL SELECT 1
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 CREATE TABLE sq_scratch.zz_ia_t3 OPTIONS (description = 1) AS SELECT 1 a INTERSECT ALL SELECT 1
   Option description value has type INT64 which cannot be coerced to expected type STRING at [1:57]
 CREATE VIEW sq_scratch.zz_ia_v2 OPTIONS (description = 'a', description = 'b') AS SELECT 1 a INTERSECT ALL SELECT 1
   'description' is specified more than once in table OPTIONS
 EXPORT DATA OPTIONS (uri = 'gs://x/*.csv', format = 'CSV') AS SELECT 1 a INTERSECT ALL SELECT 1
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 # a stored body answers it when read or called
 CREATE VIEW sq_scratch.zz_ia_v AS SELECT 1 x INTERSECT ALL SELECT 1
 CREATE TABLE FUNCTION sq_scratch.zz_ia_tvf() AS SELECT 1 x INTERSECT ALL SELECT 1
@@ -144,19 +144,19 @@ CREATE FUNCTION sq_scratch.zz_ia_f() AS ((SELECT 1 x INTERSECT ALL SELECT 1))
 # dry runs against bigquerytest-503519, 2026-12-08, over the fixture graph sq_scratch.g2,
 # whose nodes have an id property like these
 GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 GRAPH graph_properties MATCH (a) RETURN a.id EXCEPT ALL MATCH (b) RETURN b.id
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 GRAPH graph_properties MATCH (a) RETURN a.id UNION ALL MATCH (b) RETURN b.id
 GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT DISTINCT MATCH (b) RETURN b.id
 GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id NEXT RETURN SAFE.MD5('a') AS m
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 GRAPH graph_properties MATCH (a) RETURN SAFE.MD5('a') AS id INTERSECT ALL MATCH (b) RETURN SAFE.MD5('b') AS id
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 GRAPH graph_properties MATCH (a) RETURN a.id, SAFE.MD5('a') AS m NEXT MATCH (b) RETURN b.id INTERSECT ALL MATCH (c) RETURN c.id
   SAFE with function md5 is not supported.
 SELECT SAFE.MD5('a') AS m FROM GRAPH_TABLE(graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT * FROM (SELECT SAFE.MD5('a') AS m), GRAPH_TABLE(graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id)
   SAFE with function md5 is not supported.
 # positioned there at [1:91] and [1:43]

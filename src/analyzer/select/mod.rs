@@ -324,16 +324,16 @@ fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
 
 fn reject_no_from_clauses(select: &ast::Select, order_by: Option<&ast::OrderBy>) -> Result<()> {
     if let Some(where_clause) = &select.where_clause {
-        return Err(Error::invalid_clause(
-            Some(where_clause.span),
-            "Query without FROM clause cannot have a WHERE clause",
-        ));
+        reject!(
+            where_clause.span,
+            "Query without FROM clause cannot have a WHERE clause"
+        );
     }
     if select.distinct {
-        return Err(Error::invalid_clause(
-            Some(select.span),
-            "Query without FROM clause cannot use SELECT DISTINCT",
-        ));
+        reject!(
+            select.span,
+            "Query without FROM clause cannot use SELECT DISTINCT"
+        );
     }
     for (span, what) in [
         (select.group_by.as_ref().map(|c| c.span), "a GROUP BY"),
@@ -343,10 +343,7 @@ fn reject_no_from_clauses(select: &ast::Select, order_by: Option<&ast::OrderBy>)
         (select.qualify.as_ref().map(|c| c.span), "a QUALIFY"),
     ] {
         if let Some(span) = span {
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!("Query without FROM clause cannot have {what} clause"),
-            ));
+            reject!(span, "Query without FROM clause cannot have {what} clause");
         }
     }
     Ok(())
@@ -370,10 +367,7 @@ pub(super) fn names_itself(expr: &ast::Expr) -> bool {
 }
 
 pub(super) fn unnamed_column(span: Span) -> Error {
-    Error::name_not_found(
-        Some(span),
-        "A name must be explicitly defined for this column",
-    )
+    Error::name_not_found(span, "A name must be explicitly defined for this column")
 }
 
 fn hinted_scan(scan: r::Scan, hints: Vec<r::ResolvedOption>) -> r::Scan {
@@ -858,7 +852,7 @@ impl Analyzer<'_> {
                 continue;
             }
             if let Some(message) = kind.missing_call(self.select_item_calls(item)) {
-                return Err(Error::invalid_clause(Some(item.span()), message));
+                reject!(item.span(), "{message}");
             }
         }
         Ok(())
@@ -1028,11 +1022,11 @@ impl Analyzer<'_> {
             a.resolve_order_by(order_by, scope, columns, kind.ordinals())
         })?;
         if !aggregating && self.aggregates() {
-            return Err(Error::invalid_clause(
-                Some(order_by.span),
+            reject!(
+                order_by.span,
                 "The ORDER BY clause only allows aggregation if GROUP BY or SELECT list \
-                 aggregation is present",
-            ));
+                 aggregation is present"
+            );
         }
         Ok((having, qualify, Some(plan)))
     }
@@ -1059,7 +1053,7 @@ impl Analyzer<'_> {
                     &*named.name
                 };
                 return Err(Error::type_mismatch(
-                    Some(at(index)),
+                    at(index),
                     format!("Column {name} of type {description} {problem}"),
                 ));
             }

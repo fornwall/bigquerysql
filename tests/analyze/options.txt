@@ -432,25 +432,25 @@ CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS()
 CREATE TABLE sq_scratch.opt_probe_zz (a NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
 ALTER TABLE sq_scratch.sweep SET OPTIONS(tags -= [('a','b')])
 CREATE TABLE sq_scratch.opt_probe_zz OPTIONS(zzz_not_an_option = 1) AS SELECT zzz_no_such_column
-  InvalidClauseArgument: Unknown option: zzz_not_an_option at [1:46]
+  Unknown option: zzz_not_an_option at [1:46]
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(nosuchoption = 1))
-  InvalidClauseArgument: Unknown option: nosuchoption at [1:55]
+  Unknown option: nosuchoption at [1:55]
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS(zzz_not_an_option = 1))
-  InvalidClauseArgument: Unknown option: zzz_not_an_option at [1:84]
+  Unknown option: zzz_not_an_option at [1:84]
 CREATE TABLE tt (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED OPTIONS(zzz_not_an_option = 1))
-  InvalidClauseArgument: Unknown option: zzz_not_an_option at [1:79]
+  Unknown option: zzz_not_an_option at [1:79]
 ALTER TABLE sq_scratch.sweep SET OPTIONS(zzz_not_an_option = 1)
-  InvalidClauseArgument: Unknown option: zzz_not_an_option at [1:42]
+  Unknown option: zzz_not_an_option at [1:42]
 CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(nosuchoption = 1) AS SELECT 1 AS a
-  InvalidClauseArgument: Unknown option: nosuchoption at [1:46]
+  Unknown option: nosuchoption at [1:46]
 CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(kms_key_name = 1) AS SELECT 1 AS a
-  InvalidClauseArgument: Unknown option: kms_key_name at [1:46]
+  Unknown option: kms_key_name at [1:46]
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(nosuchoption = 1)
-  InvalidClauseArgument: Unknown option: nosuchoption at [1:43]
+  Unknown option: nosuchoption at [1:43]
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(rounding_mode = 1)
-  InvalidClauseArgument: Unknown option: rounding_mode at [1:43]
+  Unknown option: rounding_mode at [1:43]
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(`no such option` = 1)
-  InvalidClauseArgument: Unknown option: `no such option` at [1:56]
+  Unknown option: `no such option` at [1:56]
 
 # ALTER TABLE with constraint changes does not support IF EXISTS
 ⏎ALTER TABLE IF EXISTS t DROP PRIMARY KEY
@@ -481,11 +481,11 @@ ALTER EXTERNAL SCHEMA IF EXISTS nope SET OPTIONS(tags -= [('a','b')])
 ALTER VIEW IF EXISTS sq_scratch.nope ALTER COLUMN a SET OPTIONS(tags += [('a','b')])
   Unsupported option 'tags' in ALTER COLUMN options
 ALTER VIEW IF EXISTS sq_scratch.nope SET OPTIONS(labels += [('a','b')])
-  InvalidClauseArgument: Operators '+=' and '-=' are not allowed for option labels at [1:50]
+  Operators '+=' and '-=' are not allowed for option labels at [1:50]
 ALTER TABLE KeyValue ADD COLUMN c INT64 OPTIONS(tags += [('a','b')])
-  InvalidClauseArgument: Operators '+=' and '-=' are not allowed for option tags at [1:49]
+  Operators '+=' and '-=' are not allowed for option tags at [1:49]
 CREATE VIEW sq_scratch.nope OPTIONS(tags += [('a','b')]) AS SELECT 1 AS a
-  InvalidClauseArgument: Operators '+=' and '-=' are not allowed for option tags at [1:37]
+  Operators '+=' and '-=' are not allowed for option tags at [1:37]
 
 # The form of the key of a table or a materialized view is checked after its labels and before its
 # clustering and keys

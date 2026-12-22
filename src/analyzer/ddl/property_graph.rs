@@ -90,14 +90,12 @@ impl Analyzer<'_> {
         ] {
             for (table, resolved) in tables.iter().zip(resolved) {
                 if !aliases.insert(&resolved.alias) {
-                    return Err(Error::duplicate_name(
-                        Some(table.span),
-                        format!(
-                            "The {} table '{}' is defined more than once; use a unique name",
-                            kind.name(),
-                            resolved.alias
-                        ),
-                    ));
+                    reject!(
+                        table.span,
+                        "The {} table '{}' is defined more than once; use a unique name",
+                        kind.name(),
+                        resolved.alias
+                    );
                 }
             }
         }
@@ -111,11 +109,11 @@ impl Analyzer<'_> {
                 .chain(edge_tables)
                 .any(|table| identifier_vector(&table.name) == name_path)
         {
-            return Err(Error::duplicate_name(
-                Some(stmt.name.span),
+            reject!(
+                stmt.name.span,
                 "The property graph's name is used by a table under the same name. Please use a \
-                 different name",
-            ));
+                 different name"
+            );
         }
 
         let definitions = || {
@@ -159,16 +157,10 @@ impl Analyzer<'_> {
             ));
         }
         if let Some(label) = &ast_table.dynamic_label {
-            return Err(Error::feature_not_enabled(
-                Some(label.span),
-                "Dynamic label is not supported",
-            ));
+            reject!(label.span, "Dynamic label is not supported");
         }
         if let Some(properties) = &ast_table.dynamic_properties {
-            return Err(Error::feature_not_enabled(
-                Some(properties.span),
-                "Dynamic properties are not supported",
-            ));
+            reject!(properties.span, "Dynamic properties are not supported");
         }
 
         let (input_scan, names) = self.scan_table(&ast_table.name, None)?;
@@ -186,15 +178,13 @@ impl Analyzer<'_> {
                 .map(|offset| r::Expr::local_column_ref(input_scan.column_list[*offset].clone()))
                 .collect(),
             (None, []) => {
-                return Err(Error::invalid_clause(
-                    Some(ast_table.span),
-                    format!(
-                        "The {} table '{}' does not have primary key defined; graph element \
-                         table keys must be explicitly defined",
-                        kind.name(),
-                        input_scan.path
-                    ),
-                ));
+                reject!(
+                    ast_table.span,
+                    "The {} table '{}' does not have primary key defined; graph element table \
+                     keys must be explicitly defined",
+                    kind.name(),
+                    input_scan.path
+                );
             }
         };
 
@@ -220,10 +210,7 @@ impl Analyzer<'_> {
         let dest_node_reference = node_reference(&ast_table.destination)?;
 
         if let Some(edge) = ast_table.inlined_edges.first() {
-            return Err(Error::feature_not_enabled(
-                Some(edge.span),
-                "Inlined edge definition is not supported",
-            ));
+            reject!(edge.span, "Inlined edge definition is not supported");
         }
         let has_source = ast_table.source.is_some();
         let has_destination = ast_table.destination.is_some();
@@ -240,7 +227,7 @@ impl Analyzer<'_> {
             }
         };
         if let Some(message) = message {
-            return Err(Error::invalid_clause(Some(ast_table.span), message));
+            reject!(ast_table.span, "{message}");
         }
 
         Ok(r::GraphElementTable {
@@ -266,10 +253,7 @@ impl Analyzer<'_> {
         let mut definitions: Vec<r::GraphPropertyDefinition> = Vec::new();
         for item in &ast_table.label_properties.items {
             if item.options.is_some() {
-                return Err(Error::feature_not_enabled(
-                    Some(item.span),
-                    "OPTIONS clause is not supported for labels",
-                ));
+                reject!(item.span, "OPTIONS clause is not supported for labels");
             }
             let name = match &item.label {
                 Some(label) => label.name.clone(),
@@ -287,13 +271,11 @@ impl Analyzer<'_> {
                     .iter()
                     .any(|earlier| earlier.eq_ignore_case(&declaration.name))
                 {
-                    return Err(Error::duplicate_name(
-                        Some(item.span),
-                        format!(
-                            "Duplicate property name '{}' in the same label '{name}'",
-                            declaration.name
-                        ),
-                    ));
+                    reject!(
+                        item.span,
+                        "Duplicate property name '{}' in the same label '{name}'",
+                        declaration.name
+                    );
                 }
                 property_names.push(declaration.name.clone());
                 declarations.properties.push(PropertyDeclaration {
@@ -314,10 +296,10 @@ impl Analyzer<'_> {
         }
         let mut seen = NameSet::default();
         if let Some(name) = label_names.iter().find(|name| !seen.insert(name)) {
-            return Err(Error::duplicate_name(
-                Some(ast_table.span),
-                format!("Duplicate label name '{name}' in the same element table '{alias}'"),
-            ));
+            reject!(
+                ast_table.span,
+                "Duplicate label name '{name}' in the same element table '{alias}'"
+            );
         }
         Ok((label_names, definitions))
     }
@@ -418,17 +400,15 @@ fn resolve_all_columns_properties(
     for ast::Identifier { name, span, .. } in except.into_iter().flat_map(|except| except.iter()) {
         if find_column(input_scan, name).is_none() {
             return Err(Error::name_not_found(
-                Some(*span),
+                *span,
                 format!("Column '{name}' in the EXCEPT list is not found in the input table"),
             ));
         }
         if !excluded.insert(name) {
-            return Err(Error::duplicate_name(
-                Some(*span),
-                format!(
-                    "Duplicate column '{name}' is used in the property definition EXCEPT list."
-                ),
-            ));
+            reject!(
+                *span,
+                "Duplicate column '{name}' is used in the property definition EXCEPT list."
+            );
         }
     }
     Ok(input_scan
@@ -457,7 +437,7 @@ fn resolve_node_table_reference(
         .find(|table| table.alias.eq_ignore_case(&reference.table.name))
         .ok_or_else(|| {
             Error::name_not_found(
-                Some(reference.table.span),
+                reference.table.span,
                 format!(
                     "The referenced node table '{}' is not defined in the property graph",
                     reference.table.name
@@ -469,16 +449,14 @@ fn resolve_node_table_reference(
         None => node_table.key_list.clone(),
     };
     if edge_columns.len() != node_columns.len() {
-        return Err(Error::invalid_clause_argument(
-            Some(reference.span),
-            format!(
-                "The number of referencing columns in the edge table does not match that of \
-                 referenced columns in the node table; the former has a size of {} but the \
-                 latter has a size of {}",
-                edge_columns.len(),
-                node_columns.len()
-            ),
-        ));
+        reject!(
+            reference.span,
+            "The number of referencing columns in the edge table does not match that of \
+             referenced columns in the node table; the former has a size of {} but the latter has \
+             a size of {}",
+            edge_columns.len(),
+            node_columns.len()
+        );
     }
     if checks_types
         && edge_columns
@@ -487,7 +465,7 @@ fn resolve_node_table_reference(
             .any(|(edge, node)| edge.ty() != node.ty())
     {
         return Err(Error::type_mismatch(
-            Some(reference.span),
+            reference.span,
             "Data types and/or annotations of the referencing columns in the edge table do not \
              match those of the referenced columns in the node table",
         ));
@@ -504,9 +482,10 @@ fn property_name(property: &ast::GraphDerivedProperty) -> Result<String> {
         Some(alias) => Ok(alias.name.name.clone()),
         None => match property.expr.unparenthesized() {
             ast::Expr::Path(path) if path.names.len() == 1 => Ok(path.names[0].name.clone()),
-            _ => Err(Error::invalid_clause_argument(
-                Some(property.expr.span()),
-                "Without `AS` alias, the property expression must be a simple reference to a column name",
+            _ => Err(invalid!(
+                property.expr.span(),
+                "Without `AS` alias, the property expression must be a simple reference to a \
+                 column name"
             )),
         },
     }
@@ -528,12 +507,11 @@ fn validate_measure_property_value(expr: &r::Expr, sql: &str, span: Span) -> Res
         match node.as_expr() {
             Some(r::Expr::AggregateFunctionCall(_)) => continue,
             Some(r::Expr::CatalogColumnRef { .. }) => {
-                return Err(Error::invalid_clause_argument(
-                    Some(span),
-                    format!(
-                        "Graph properties in a measure expression can only be referenced within an aggregate function call: {sql}"
-                    ),
-                ));
+                reject!(
+                    span,
+                    "Graph properties in a measure expression can only be referenced within an \
+                     aggregate function call: {sql}"
+                );
             }
             _ => node.children(&mut pending),
         }
@@ -559,13 +537,11 @@ fn find_column<'s>(scan: &'s r::TableScan, name: &str) -> Option<&'s r::Resolved
 fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::Expr>> {
     let mut seen = NameSet::default();
     if let Some(name) = columns.iter().find(|name| !seen.insert(&name.name)) {
-        return Err(Error::duplicate_name(
-            Some(name.span),
-            format!(
-                "Duplicate column '{}' in the referenced column list",
-                name.name
-            ),
-        ));
+        reject!(
+            name.span,
+            "Duplicate column '{}' in the referenced column list",
+            name.name
+        );
     }
     columns
         .iter()
@@ -574,7 +550,7 @@ fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<V
                 .map(|column| r::Expr::local_column_ref(column.clone()))
                 .ok_or_else(|| {
                     Error::name_not_found(
-                        Some(name.span),
+                        name.span,
                         format!("Column '{}' not found in table '{}'", name.name, scan.path),
                     )
                 })
@@ -599,13 +575,11 @@ fn merge_property_definition(
         {
             Ok(())
         }
-        Some(_) => Err(Error::invalid_clause_argument(
-            Some(span),
-            format!(
-                "Property '{}' has more than one definition in the element table; use the same \
-                 property definition or assign different property names",
-                definition.property_declaration_name
-            ),
+        Some(_) => Err(invalid!(
+            span,
+            "Property '{}' has more than one definition in the element table; use the same \
+             property definition or assign different property names",
+            definition.property_declaration_name
         )),
         None => {
             definitions.push(definition);
@@ -625,28 +599,27 @@ fn unique_property_declarations(
             .find(|earlier| earlier.resolved.name.eq_ignore_case(&current.name))
         {
             Some(earlier) if declaration.is_measure || earlier.is_measure => {
-                return Err(Error::invalid_clause_argument(
-                    Some(if declaration.is_measure {
+                reject!(
+                    if declaration.is_measure {
                         declaration.span
                     } else {
                         earlier.span
-                    }),
-                    format!(
-                        "Property '{}' is defined as MEASURE, but there are other declarations with the same name",
-                        current.name
-                    ),
-                ));
+                    },
+                    "Property '{}' is defined as MEASURE, but there are other declarations with \
+                     the same name",
+                    current.name
+                );
             }
             Some(earlier) if earlier.resolved.ty == current.ty => {}
             Some(earlier) => {
-                return Err(Error::invalid_clause_argument(
-                    Some(declaration.span),
-                    format!(
-                        "The property declaration of '{}' has type conflicts. There is an \
-                         existing declaration of type {}. There is a conflicting one of type {}",
-                        current.name, current.ty, earlier.resolved.ty
-                    ),
-                ));
+                reject!(
+                    declaration.span,
+                    "The property declaration of '{}' has type conflicts. There is an existing \
+                     declaration of type {}. There is a conflicting one of type {}",
+                    current.name,
+                    current.ty,
+                    earlier.resolved.ty
+                );
             }
             None => unique.push(declaration),
         }
@@ -673,10 +646,10 @@ fn unique_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::Gra
         );
         let message = if names.len() != others.len() {
             format!(
-                "The label '{}' is defined with different properties. One definition of the \
-                 label has {} property declarations: '[{}]'. Another definition has  {} \
-                 property declarations: '[{}]'. You need to use the same set of property \
-                 declarations under the same label",
+                "The label '{}' is defined with different properties. One definition of the label \
+                 has {} property declarations: '[{}]'. Another definition has  {} property \
+                 declarations: '[{}]'. You need to use the same set of property declarations \
+                 under the same label",
                 label.name,
                 names.len(),
                 names.join(", "),
@@ -686,9 +659,9 @@ fn unique_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::Gra
         } else if !same_names(others, names) {
             format!(
                 "The label '{}' is defined with different property declarations. There is one \
-                 instance of this label defined with properties of '[{}]'. Another instance \
-                 is defined with properties of '[{}]'. You need to use the same set of \
-                 property names under the same label",
+                 instance of this label defined with properties of '[{}]'. Another instance is \
+                 defined with properties of '[{}]'. You need to use the same set of property \
+                 names under the same label",
                 label.name,
                 names.join(", "),
                 others.join(", ")
@@ -696,7 +669,7 @@ fn unique_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::Gra
         } else {
             continue;
         };
-        return Err(Error::invalid_clause_argument(Some(span), message));
+        reject!(span, "{message}");
     }
     Ok(unique)
 }
@@ -718,7 +691,7 @@ fn validate_property_value_expr(expr: &r::Expr, span: Span) -> Result<()> {
         } else {
             continue;
         };
-        return Err(Error::invalid_clause_argument(Some(span), message));
+        reject!(span, "{message}");
     }
     Ok(())
 }

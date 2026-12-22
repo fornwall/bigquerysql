@@ -1,6 +1,6 @@
 use crate::ascii::EqIgnoreCase as _;
 
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
 use crate::resolved as r;
 use crate::types::Collation;
@@ -67,8 +67,8 @@ pub(crate) fn option_of_unpartitioned_table<'o>(
     table: &str,
 ) -> Option<Error> {
     let (_, name) = partition_options(options).next()?;
-    Some(Error::invalid_value(
-        None,
+    Some(Error::analysis(
+        AnalysisKind::InvalidValue,
         format!("Cannot set the {name} option for table {table}, which is not partitioned"),
     ))
 }
@@ -95,10 +95,7 @@ pub(crate) fn failed_to_set(option: &str) -> String {
 
 pub(crate) fn constant_value_set_before_analysis(option: &r::ResolvedOption) -> Result<()> {
     match not_constant(&option.value, OptionEvaluator::Request) {
-        Some(problem) => Err(Error::bigquery_restriction(
-            None,
-            format!("{problem}; {}", failed_to_set(&option.name)),
-        )),
+        Some(problem) => Err(invalid!("{problem}; {}", failed_to_set(&option.name))),
         None => Ok(()),
     }
 }

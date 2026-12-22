@@ -2,7 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 
 use crate::ast;
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
@@ -106,34 +106,27 @@ impl Analyzer<'_> {
             if is_graph_group_variable(&first.column.ty)
                 && is_graph_group_variable(&named.column.ty)
             {
-                return Err(Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "Variable name: {} is ambiguous group variable in the {ast_node_name}",
-                        named.name
-                    ),
-                ));
+                reject!(
+                    span,
+                    "Variable name: {} is ambiguous group variable in the {ast_node_name}",
+                    named.name
+                );
             }
             let (Type::GraphElement(first_type), Type::GraphElement(next_type)) =
                 (&first.column.ty, &named.column.ty)
             else {
-                return Err(Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "`{}` is not a graph element column and cannot be redeclared",
-                        named.name
-                    ),
-                ));
+                reject!(
+                    span,
+                    "`{}` is not a graph element column and cannot be redeclared",
+                    named.name
+                );
             };
             if first_type.kind != next_type.kind {
-                return Err(Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "Cannot multiply declare an element as both a node and an edge pattern: \
-                         `{}`",
-                        named.name
-                    ),
-                ));
+                reject!(
+                    span,
+                    "Cannot multiply declare an element as both a node and an edge pattern: `{}`",
+                    named.name
+                );
             }
             equalities.push(Some(self.resolve_operator(
                 BuiltinFunction::InternalEqual,

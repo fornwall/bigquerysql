@@ -3,7 +3,7 @@ use crate::analyzer::functions;
 use crate::analyzer::types::{coerce_null, is_untyped_null};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast::{self, BinaryOp, UnaryOp};
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
@@ -52,7 +52,7 @@ impl Analyzer<'_> {
                 return Ok(inner);
             }
             return Err(Error::type_mismatch(
-                Some(operand.span()),
+                operand.span(),
                 format!(
                     "Operands of + must be numeric type but was {}",
                     inner.ty().short_type_name()
@@ -60,18 +60,13 @@ impl Analyzer<'_> {
             ));
         };
         let inner = if is_unknown {
-            let inner = self.coerce_expr_to_type(
-                inner,
-                &Type::Bool,
-                Some(operand.span()),
-                AnalysisKind::TypeMismatch,
-                &|_, found| {
+            let inner =
+                self.coerce_expr_to_type(inner, &Type::Bool, Some(operand.span()), &|_, found| {
                     format!(
                         "Operand of {} must be coercible to BOOL, but has type {found}",
                         op.symbol()
                     )
-                },
-            )?;
+                })?;
             match inner {
                 r::Expr::Literal { value, ty, .. } => r::Expr::typed_literal(value, ty),
                 other => other,
@@ -192,7 +187,7 @@ fn check_no_null_operand<'e>(
 ) -> Result<()> {
     match operands.into_iter().find(|(arg, _)| is_untyped_null(arg)) {
         Some((_, operand)) => Err(Error::type_mismatch(
-            Some(operand.span()),
+            operand.span(),
             format!("Operands of {op_sql} cannot be literal NULL"),
         )),
         None => Ok(()),

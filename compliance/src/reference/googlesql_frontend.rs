@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use bigquerysql::dialect;
-use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, ErrorKind, QueryParameters, Type};
+use bigquerysql::{AnalyzeOptions, Error, ErrorKind, QueryParameters, Type};
 use serde_json::{Value, json};
 
 use crate::corpus::format::Expected;
@@ -247,7 +247,6 @@ pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<St
 /// How our answer compares with GoogleSQL's, by the names that the `KNOWN` lines of
 /// `tests/upstream_analyze/cases.txt` have.
 pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str {
-    use AnalysisKind::{BigQueryRestriction, InvalidValue, ScriptStepRestriction};
     match (ours, theirs) {
         (Ok(ours), Expected::Tree(theirs)) => {
             let ours = ours.trim_end();
@@ -263,10 +262,6 @@ pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str 
         (Err(error), theirs) => match (error.kind(), theirs) {
             (ErrorKind::Unsupported, Expected::Tree(_)) => "UNSUPPORTED",
             (ErrorKind::Unsupported, Expected::Error(_)) => "UNSUPPORTED-REJECTED",
-            (
-                ErrorKind::Analysis(BigQueryRestriction | ScriptStepRestriction | InvalidValue),
-                Expected::Tree(_),
-            ) => "BIGQUERY-RESTRICTION",
             (_, Expected::Tree(_)) => "SPURIOUS-REJECT",
             (_, Expected::Error(theirs)) if upstream_error(error) == *theirs => "SAME-ERROR",
             (_, Expected::Error(_)) => "ERROR-DIFFERS",

@@ -60,7 +60,7 @@ impl Analyzer<'_> {
                     && !self.analyze_options.query_parameters().allows_undeclared()
                 {
                     return Err(Error::type_mismatch(
-                        Some(grantee.span()),
+                        grantee.span(),
                         "Query parameters in the GRANTEE list must be STRING type",
                     ));
                 }
@@ -78,13 +78,11 @@ fn resolve_privileges(privileges: &ast::Privileges, verb: DclVerb) -> Result<Vec
             let mut unit_list = Vec::new();
             for path in privilege.paths.iter().flatten() {
                 if path.names.len() > 1 {
-                    return Err(Error::invalid_clause(
-                        Some(path.span),
-                        format!(
-                            "Privileges on nested fields are not supported in {}",
-                            verb.sql()
-                        ),
-                    ));
+                    reject!(
+                        path.span,
+                        "Privileges on nested fields are not supported in {}",
+                        verb.sql()
+                    );
                 }
                 unit_list.push(r::ObjectUnit {
                     name_path: identifier_vector(path),
@@ -105,16 +103,10 @@ fn resolve_object_type(
 ) -> Result<Vec<String>> {
     let words: Vec<&str> = object_type.iter().map(ast::Identifier::as_str).collect();
     if words.is_empty() {
-        return Err(Error::bigquery_restriction(
-            Some(span),
-            "object_type is required, but missing",
-        ));
+        reject!(span, "object_type is required, but missing");
     }
     if dcl::dcl_object_kind(&words).is_none() {
-        return Err(Error::bigquery_restriction(
-            Some(span),
-            dcl::invalid_object_type(&words, verb),
-        ));
+        reject!(span, "{}", dcl::invalid_object_type(&words, verb));
     }
     Ok(words.into_iter().map(str::to_owned).collect())
 }

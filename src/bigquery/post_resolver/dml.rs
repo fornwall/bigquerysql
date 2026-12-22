@@ -1,5 +1,5 @@
 use crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 
 pub(super) fn column_writes(stmt: &r::Statement) -> Result<()> {
@@ -33,10 +33,7 @@ fn is_partition_date(scan: &r::TableScan, column: &r::ResolvedColumn) -> bool {
 fn insert_columns(scan: &r::TableScan, columns: &[r::ResolvedColumn], clause: &str) -> Result<()> {
     for column in columns {
         if is_partition_date(scan, column) {
-            return Err(Error::bigquery_restriction(
-                None,
-                format!("Unsupported column '_PARTITIONDATE' in INSERT {clause}."),
-            ));
+            reject!("Unsupported column '_PARTITIONDATE' in INSERT {clause}.");
         }
     }
     Ok(())
@@ -47,10 +44,7 @@ fn update_columns(scan: &r::TableScan, items: &[r::UpdateItem]) -> Result<()> {
         if let r::Expr::ColumnRef { column, .. } = &item.target
             && is_partition_date(scan, column)
         {
-            return Err(Error::bigquery_restriction(
-                None,
-                "Unsupported column in UPDATE statement.",
-            ));
+            reject!("Unsupported column in UPDATE statement.");
         }
     }
     Ok(())

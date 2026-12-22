@@ -13,7 +13,7 @@ pub(super) fn key_constraints<'a>(
 ) -> Result<()> {
     for (key, error) in keys.zip(deferred.key_constraints()) {
         if let Some(error) = error {
-            return reject(*error);
+            reject!("{}", *error);
         }
         if let Key::Foreign(key) = key {
             foreign_key_matches_the_primary_key(key)?;
@@ -56,18 +56,16 @@ fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
         name => format!("Foreign Key constraint {name}"),
     };
     if primary.is_empty() {
-        return reject(format!(
-            "Table {table} does not have Primary Key constraints"
-        ));
+        reject!("Table {table} does not have Primary Key constraints");
     }
     if referenced.len() != primary.len() {
-        return reject(format!(
+        reject!(
             "{name} references {} column{}, but the referenced table {table} has {} primary key{}",
             referenced.len(),
             plural(referenced.len()),
             primary.len(),
-            plural(primary.len()),
-        ));
+            plural(primary.len())
+        );
     }
     let other = referenced.iter().find(|offset| !primary.contains(offset));
     reject_if(other.map(|&offset| {
@@ -148,7 +146,7 @@ fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
                 };
                 if !table.primary_key.is_empty() {
                     let message = "Already Exists: Constraint primary key";
-                    return Err(Error::already_exists(None, message));
+                    return Err(Error::analysis(AnalysisKind::AlreadyExists, message));
                 }
             }
             r::Constraint::ForeignKey(key) if key.constraint_name.is_empty() => {}

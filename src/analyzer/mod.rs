@@ -303,13 +303,11 @@ impl ExprContext {
 
     fn ungrouped_table_alias(&self, name: &str, at: Span) -> Error {
         let name = crate::lexer::keyword::to_identifier_literal(name);
-        Error::not_grouped_or_aggregated(
-            Some(at),
-            format!(
-                "{} expression references table alias {name} which is {}",
-                self.clause,
-                self.ungrouped_reference_problem()
-            ),
+        invalid!(
+            at,
+            "{} expression references table alias {name} which is {}",
+            self.clause,
+            self.ungrouped_reference_problem()
         )
     }
 }
@@ -643,8 +641,8 @@ mod tests {
     #[test]
     fn ddl_collations_populate_defaults_and_nested_annotations() {
         let analysis = analyze_bigquery(
-            "CREATE TABLE t (a ARRAY<STRING COLLATE 'und:ci'>, \
-             b STRUCT<x STRING COLLATE '', y INT64>) DEFAULT COLLATE 'und:ci'",
+            "CREATE TABLE t (a ARRAY<STRING COLLATE 'und:ci'>, b STRUCT<x STRING COLLATE '', y \
+             INT64>) DEFAULT COLLATE 'und:ci'",
         );
         let r::Statement::CreateTable(table) = analysis.statement() else {
             panic!("expected CREATE TABLE");

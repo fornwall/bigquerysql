@@ -69,7 +69,7 @@ FROM t |> AGGREGATE WITH DIFFERENTIAL_PRIVACY COUNT(*) GROUP BY x
 # Pipe aggregate with anonymization is always rejected
 # No feature enables a modifier other than DIFFERENTIAL_PRIVACY.
 FROM t |> AGGREGATE WITH ANONYMIZATION COUNT(*)
-  FeatureNotEnabled: AGGREGATE WITH ANONYMIZATION is not supported at [1:21]
+  AGGREGATE WITH ANONYMIZATION is not supported at [1:21]
 
 # Pipe drop rename and set reject invalid names
 FROM t |> DROP nope
@@ -132,9 +132,9 @@ SELECT 1 AS a |> UNION ALL BY NAME (SELECT 2 AS b)
 FROM (SELECT 1 AS x) |> UNION ALL (SELECT 'a')
   Column 1 in UNION ALL has incompatible types: INT64, STRING at [1:36]
 FROM (SELECT 1 AS x, 2 AS y) |> EXCEPT ALL (SELECT 1, 2)
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 FROM (SELECT 1 AS x, 2 AS y) |> INTERSECT ALL (SELECT 1, 2)
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 FROM (SELECT 1 AS x) |> UNION ALL TABLE sq_scratch.sweep
   TABLE statements are not supported at [1:35]
 FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING (SELECT 1 AS x, 2 AS y)

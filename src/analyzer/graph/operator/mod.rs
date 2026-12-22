@@ -50,7 +50,7 @@ fn graph_dml_name(op: &ast::GqlOperator) -> Option<&'static str> {
 /// Each graph DML operator is an error in its turn, after the operators before it resolve.
 fn unsupported_graph_dml(op: &ast::GqlOperator) -> Error {
     let name = graph_dml_name(op).expect("a graph DML operator");
-    Error::feature_not_enabled(Some(op.span()), format!("Graph {name} is not supported"))
+    invalid!(op.span(), "Graph {name} is not supported")
 }
 
 /// Checks the order of a linear query's operators, which BigQuery does before resolving any of
@@ -77,7 +77,7 @@ fn reject_operator_after_update(ops: &[ast::GqlOperator]) -> Result<()> {
             }
             _ => format!("{name} cannot be followed by other operators in a linear query"),
         };
-        return Err(Error::invalid_clause(Some(next.span()), message));
+        reject!(next.span(), "{message}");
     }
     Ok(())
 }
@@ -105,9 +105,9 @@ fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
     ];
     let mut windows = ops[..ops.len() - 1].windows(3);
     match windows.find(|window| window.iter().map(clauses).eq(order_by_limit_offset)) {
-        Some(window) => Err(Error::invalid_clause(
-            Some(window[2].span()),
-            "ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT",
+        Some(window) => Err(invalid!(
+            window[2].span(),
+            "ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT"
         )),
         None => Ok(()),
     }
@@ -230,10 +230,10 @@ impl Analyzer<'_> {
                 SelectKind::GraphWith => "WITH",
                 _ => "RETURN",
             };
-            return Err(Error::invalid_clause(
-                Some(span),
-                format!("{operator} does not support ROLLUP, CUBE, or GROUPING SETS"),
-            ));
+            reject!(
+                span,
+                "{operator} does not support ROLLUP, CUBE, or GROUPING SETS"
+            );
         }
         if select.hint.is_some() {
             return Err(Error::unsupported(

@@ -35,7 +35,7 @@ impl Rewrites {
 
     pub(super) fn raise(self) -> Result<()> {
         if self.subquery {
-            return reject("Subquery in unsupported location: GroupRowsScan.");
+            reject!("Subquery in unsupported location: GroupRowsScan.");
         }
         let rewrite = if self.over_a_pattern_variable {
             self.rewrite_unnested
@@ -43,11 +43,11 @@ impl Rewrites {
             self.rewrite
         };
         if let Some(message) = rewrite {
-            return reject(message);
+            reject!("{message}");
         }
         if self.grouping_sets {
-            return reject(
-                "Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE.",
+            reject!(
+                "Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE."
             );
         }
         if self.over_a_pattern_variable {
@@ -72,8 +72,8 @@ pub(super) fn unsupported_form(call: &r::AggregateCall) -> Option<String> {
     }
     if grouping.having_expr.is_some() {
         return Some(format!(
-            "Function {name} has both having expression and group by list. This is not \
-             supported in multi-level aggregation."
+            "Function {name} has both having expression and group by list. This is not supported \
+             in multi-level aggregation."
         ));
     }
     grouping
@@ -133,9 +133,9 @@ fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) 
     }) {
         let name = call.function.called_name(call.alias);
         return Some(format!(
-            "The aggregate function '{name}' is using an invalid argument. In the outer \
-             aggregate function, arguments must be a grouping key, the result of a nested \
-             aggregation, or a constant."
+            "The aggregate function '{name}' is using an invalid argument. In the outer aggregate \
+             function, arguments must be a grouping key, the result of a nested aggregation, or a \
+             constant."
         ));
     }
     None
@@ -144,9 +144,9 @@ fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) 
 fn non_scalar_inner_input(call: &r::AggregateCall) -> String {
     let name = call.function.called_name(call.alias);
     format!(
-        "In multi-level aggregation, we only support at most two levels of aggregation \
-         and the input to the inner aggregate function call should only contain scalar \
-         expressions. Aggregate function {name} violates this requirement."
+        "In multi-level aggregation, we only support at most two levels of aggregation and the \
+         input to the inner aggregate function call should only contain scalar expressions. \
+         Aggregate function {name} violates this requirement."
     )
 }
 

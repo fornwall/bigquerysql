@@ -351,9 +351,9 @@ SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS p) PIVOT(MIN_BY(x, y) FOR p IN ('a'
 
 # Count star distinct is rejected in aggregate and analytic calls
 SELECT COUNT(DISTINCT *) FROM UNNEST([1])
-  InvalidClause: COUNT(*) cannot be used with DISTINCT at [1:8]
+  COUNT(*) cannot be used with DISTINCT at [1:8]
 SELECT COUNT(DISTINCT *) OVER () FROM UNNEST([1])
-  InvalidClause: COUNT(*) cannot be used with DISTINCT at [1:8]
+  COUNT(*) cannot be used with DISTINCT at [1:8]
 
 # Clamping rejects before argument resolution
 SELECT SUM(missing CLAMPED BETWEEN 0 AND 10) FROM UNNEST([1,2]) AS x

@@ -1,6 +1,6 @@
 use super::{Analyzer, Scope};
 use crate::ast;
-use crate::error::{AnalysisKind, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 use std::rc::Rc;
@@ -42,18 +42,14 @@ impl Analyzer<'_> {
             |analyzer| analyzer.resolve_expr_in(CLAUSE, expr, scope),
         )?;
         let expression = match column_type {
-            Some(ty) => self.coerce_expr_to_type(
-                resolved,
-                ty,
-                Some(written),
-                AnalysisKind::TypeMismatch,
-                &|target, actual| {
+            Some(ty) => {
+                self.coerce_expr_to_type(resolved, ty, Some(written), &|target, actual| {
                     format!(
                         "Column default expression has type {actual} which cannot be assigned to \
                          column type {target}"
                     )
-                },
-            )?,
+                })?
+            }
             None => resolved,
         };
         Ok(r::ColumnDefaultValue {

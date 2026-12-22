@@ -3,7 +3,7 @@ use crate::analyzer::join::UsingRight;
 use crate::analyzer::scope::{no_columns, shared_names};
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, RangeVariable, Scope};
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 use std::rc::Rc;
@@ -71,14 +71,15 @@ impl Analyzer<'_> {
         };
         hint_list.extend(self.resolve_hint(tp.hint.as_deref())?);
         if let Some(clause) = &tp.for_system_time {
-            return Err(Error::invalid_clause(
-                Some(clause.span),
+            reject!(
+                clause.span,
+                "{}",
                 if join.is_some() {
                     "FOR SYSTEM TIME is not allowed with array scan"
                 } else {
                     "FOR SYSTEM_TIME AS OF is not allowed with array scans"
-                },
-            ));
+                }
+            );
         }
         if let Some(clause) = tp.pivot.as_deref() {
             let name = match clause {
@@ -86,10 +87,7 @@ impl Analyzer<'_> {
                 ast::PivotOrUnpivot::Unpivot(_) => "UNPIVOT",
             };
             if join.is_none() {
-                return Err(Error::invalid_clause(
-                    Some(clause.span()),
-                    format!("{name} is not allowed with array scans"),
-                ));
+                reject!(clause.span(), "{name} is not allowed with array scans");
             }
             // BigQuery, like upstream without DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS,
             // drops the clause, alias included, from an array scan joined to earlier tables
@@ -102,13 +100,13 @@ impl Analyzer<'_> {
         }
         if let Some(op) = tp.postfix.first() {
             return match op {
-                ast::PostfixTableOperator::Sample(_) => Err(Error::invalid_clause(
-                    Some(op.span()),
-                    "TABLESAMPLE is not allowed with array scans",
+                ast::PostfixTableOperator::Sample(_) => Err(invalid!(
+                    op.span(),
+                    "TABLESAMPLE is not allowed with array scans"
                 )),
-                ast::PostfixTableOperator::MatchRecognize(_) => Err(Error::invalid_clause(
-                    Some(op.span()),
-                    "MATCH_RECOGNIZE is not allowed with array scans",
+                ast::PostfixTableOperator::MatchRecognize(_) => Err(invalid!(
+                    op.span(),
+                    "MATCH_RECOGNIZE is not allowed with array scans"
                 )),
             };
         }
@@ -142,7 +140,7 @@ impl Analyzer<'_> {
                     ),
                 ),
             };
-            return Err(Error::type_mismatch(Some(at), message));
+            return Err(Error::type_mismatch(at, message));
         };
         if matches!(*element_type, Type::Array(_)) {
             return Err(Error::unsupported(
@@ -232,23 +230,19 @@ impl Analyzer<'_> {
 
     fn validate_unnest_arity(&self, unnest: &ast::UnnestExpression) -> Result<()> {
         if let Some(second) = unnest.args.get(1) {
-            return Err(Error::invalid_clause_argument(
-                Some(second.span),
-                "The UNNEST operator supports exactly one argument",
-            ));
+            reject!(
+                second.span,
+                "The UNNEST operator supports exactly one argument"
+            );
         }
         if let Some(alias) = unnest.args[0].alias.as_ref() {
-            return Err(Error::invalid_clause_argument(
-                Some(alias.span),
-                "Argument alias is not supported in the UNNEST operator",
-            ));
+            reject!(
+                alias.span,
+                "Argument alias is not supported in the UNNEST operator"
+            );
         }
         if let Some(mode) = &unnest.array_zip_mode {
-            return Err(Error::analysis_of(
-                AnalysisKind::FeatureNotEnabled,
-                Some(mode.span()),
-                "Argument `mode` is not supported",
-            ));
+            reject!(mode.span(), "Argument `mode` is not supported");
         }
         Ok(())
     }
@@ -261,37 +255,30 @@ impl Analyzer<'_> {
 
 fn reject_array_path_with_invalid_head(path: &ast::PathExpression, scope: &Scope) -> Result<()> {
     let head = &path.names[0].name;
-    let (kind, message) = match scope.lookup(head) {
+    match scope.lookup(head) {
         Lookup::Variable(_)
         | Lookup::Alias(_)
         | Lookup::Range(_)
         | Lookup::AccessError(_)
-        | Lookup::NotFound => return Ok(()),
-        Lookup::Column(column) if column.is_explicit => return Ok(()),
-        Lookup::Column(_) => (
-            AnalysisKind::InvalidClause,
-            format!(
-                "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-                 refer to columns on those scans. {head} refers to a column and must be qualified \
-                 with a table name."
-            ),
+        | Lookup::NotFound => Ok(()),
+        Lookup::Column(column) if column.is_explicit => Ok(()),
+        Lookup::Column(_) => reject!(
+            path.span,
+            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
+             refer to columns on those scans. {head} refers to a column and must be qualified \
+             with a table name."
         ),
-        Lookup::FieldOf(_) => (
-            AnalysisKind::InvalidClause,
-            format!(
-                "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-                 refer to columns or fields on those scans. {head} refers to a field and must be \
-                 qualified with a table name."
-            ),
+        Lookup::FieldOf(_) => reject!(
+            path.span,
+            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
+             refer to columns or fields on those scans. {head} refers to a field and must be \
+             qualified with a table name."
         ),
-        Lookup::Ambiguous => (
-            AnalysisKind::NameAmbiguous,
-            format!(
-                "{head} ambiguously references multiple columns in previous FROM clause tables"
-            ),
+        Lookup::Ambiguous => reject!(
+            path.span,
+            "{head} ambiguously references multiple columns in previous FROM clause tables"
         ),
-    };
-    Err(Error::analysis_of(kind, Some(path.span), message))
+    }
 }
 
 const UNNEST_CLAUSE: &str = "UNNEST";
@@ -313,10 +300,7 @@ pub(super) fn add_value_table_column(
     at: Span,
 ) -> Result<()> {
     if scope.range_vars.first(name).is_some() {
-        return Err(Error::duplicate_name(
-            Some(at),
-            format!("Duplicate alias {name} found"),
-        ));
+        reject!(at, "Duplicate alias {name} found");
     }
     let named = NamedColumn::value_table_of(column.clone());
     Rc::make_mut(&mut scope.columns).push(named.clone());

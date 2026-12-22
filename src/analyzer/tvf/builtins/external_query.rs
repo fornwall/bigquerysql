@@ -5,7 +5,7 @@ use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
 };
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::types::Type;
 
 pub(super) fn signature() -> TableValuedFunctionSignature {
@@ -29,7 +29,7 @@ pub(super) fn check_connection(analyzer: &Analyzer<'_>, tvf: &ast::Tvf) -> Resul
         }
         _ => return Ok(()),
     };
-    Err(Error::invalid_value(None, message))
+    Err(Error::analysis(AnalysisKind::InvalidValue, message))
 }
 
 pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Arguments<'_>) -> Result<Vec<Column>> {

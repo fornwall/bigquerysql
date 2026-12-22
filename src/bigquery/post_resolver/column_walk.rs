@@ -66,7 +66,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     fn reject_hidden(&self, columns: &[r::ColumnDefinition]) -> Result<()> {
         let is_hidden = |column: &r::ColumnDefinition| self.deferred.is_hidden(column.column.id);
         if columns.iter().any(is_hidden) {
-            return reject("HIDDEN columns are not supported");
+            reject!("HIDDEN columns are not supported");
         }
         Ok(())
     }
@@ -116,10 +116,10 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             .as_ref()
             .is_some_and(|annotations| annotations.not_null)
         {
-            return reject(format!(
+            reject!(
                 "Cannot add required fields to an existing schema. (field: {})",
                 column.name
-            ));
+            );
         }
         reject_if(added_column_default(column))
     }
@@ -128,20 +128,20 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         let (path, annotations) = (&*field.path, field.annotations);
         let is_array = matches!(field.ty, Type::Array(_));
         if is_array && annotations.not_null {
-            return reject(format!(
+            reject!(
                 "NOT NULL cannot be applied to ARRAY field '{path}'. NULL arrays are always \
                  stored as an empty array."
-            ));
+            );
         }
         if annotations.type_parameters.is_max() {
-            return reject(format!("Field '{path}' has unsupported type parameter MAX"));
+            reject!("Field '{path}' has unsupported type parameter MAX");
         }
         let mut children = annotations.child_list.iter();
         if is_array && children.any(|element| !element.option_list.is_empty()) {
-            return reject(format!(
-                "OPTIONS cannot be applied to the ARRAY element in field '{path}'; please move \
-                 it to after ARRAY<>."
-            ));
+            reject!(
+                "OPTIONS cannot be applied to the ARRAY element in field '{path}'; please move it \
+                 to after ARRAY<>."
+            );
         }
         let asynchronous = self.field_options(path, &annotations.option_list)?;
         collation::supported(&annotations.collation_name)?;
@@ -174,9 +174,8 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                     None => Some(Error::unsupported(
                         "a column's `asynchronous` option whose value the catalog did not evaluate",
                     )),
-                    Some(r::Value::Bool(true)) => Some(Error::bigquery_restriction(
-                        None,
-                        "asynchronous option is only supported for generated columns.",
+                    Some(r::Value::Bool(true)) => Some(invalid!(
+                        "asynchronous option is only supported for generated columns."
                     )),
                     // `embedding_column` reads FALSE
                     _ => None,

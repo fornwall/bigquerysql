@@ -155,7 +155,7 @@ fn output_names<'a>(
     is_valid: fn(&str) -> bool,
 ) -> Result<()> {
     if let Some((name, _)) = names.clone().find(|(name, _)| !is_valid(name)) {
-        return reject(invalid_query_field_name(name));
+        reject!("{}", invalid_query_field_name(name));
     }
     let empty = names.enumerate().find_map(|(at, (name, ty))| {
         let path = path_to_empty_struct(ty, |fields, at| {

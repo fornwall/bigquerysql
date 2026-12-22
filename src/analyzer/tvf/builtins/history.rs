@@ -9,7 +9,7 @@ use crate::catalog::{
     TableValuedFunctionSignature,
 };
 use crate::encoding::{interval, temporal};
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::function::{BuiltinFunction as F, Function};
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
@@ -60,8 +60,8 @@ pub(super) fn resolve(
             }
             if is_table_clause {
                 if scan.table.kind == TableKind::Wildcard {
-                    return Err(Error::catalog_failure(
-                        None,
+                    return Err(Error::analysis(
+                        AnalysisKind::CatalogFailure,
                         format!(
                             "Reading change history is not supported for wildcard table '{}'.",
                             scan.path
@@ -95,8 +95,8 @@ fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<
     }
     let numbered = analyzer.catalog.numbered_table_name(&*scan.table);
     let table = numbered.unwrap_or_else(|| scan.path.to_string());
-    Err(Error::catalog_failure(
-        None,
+    Err(Error::analysis(
+        AnalysisKind::CatalogFailure,
         format!(
             "Change history is not enabled for table {table}. Please refer to \
              https://cloud.google.com/bigquery/docs/change-history#change_history_functions \

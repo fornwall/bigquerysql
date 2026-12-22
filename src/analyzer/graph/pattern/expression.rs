@@ -1,6 +1,6 @@
 use crate::analyzer::Analyzer;
 use crate::catalog::PropertyGraph;
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{GraphElementType, Type};
 use std::sync::Arc;
@@ -16,8 +16,9 @@ impl Analyzer<'_> {
         let names: Vec<&str> = graph_name.iter().map(String::as_str).collect();
         let found = self.catalog.find_property_graph(&names);
         let Some(graph) = crate::analyzer::catalog_hit(found, Some(span))? else {
-            return Err(Error::catalog_failure(
-                Some(span),
+            return Err(Error::analysis_of(
+                AnalysisKind::CatalogFailure,
+                span,
                 format!(
                     "Property graph type references missing graph: {}",
                     names.join(".")
@@ -36,18 +37,17 @@ pub(super) fn property_access(
 ) -> Result<r::Expr> {
     let element_type = element_type(&element);
     let Some(property_type) = element_type.find_property_type(name) else {
-        return Err(Error::invalid_clause(
-            Some(span),
-            format!(
-                "Property {name} is not exposed by element type {}",
-                element_type.debug_string()
-            ),
-        ));
+        reject!(
+            span,
+            "Property {name} is not exposed by element type {}",
+            element_type.debug_string()
+        );
     };
     let ty = property_type.ty.clone();
     let property = graph.property_declaration(name).ok_or_else(|| {
-        Error::catalog_failure(
-            Some(span),
+        Error::analysis_of(
+            AnalysisKind::CatalogFailure,
+            span,
             format!("No declaration found for property '{name}'."),
         )
     })?;

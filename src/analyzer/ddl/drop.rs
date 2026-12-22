@@ -2,7 +2,7 @@ use super::identifier_vector;
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::bigquery::statement_type::drop_statement_type;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -29,13 +29,11 @@ impl Analyzer<'_> {
         stmt: &ast::DropStatement,
     ) -> Result<r::Statement> {
         if drop_statement_type(stmt.object_kind).is_none() {
-            return Err(Error::bigquery_restriction(
-                Some(stmt.span),
-                format!(
-                    "Unsupported target type {} in DROP statement",
-                    stmt.object_kind.name()
-                ),
-            ));
+            reject!(
+                stmt.span,
+                "Unsupported target type {} in DROP statement",
+                stmt.object_kind.name()
+            );
         }
         if stmt.object_kind == ast::SchemaObjectKind::ExternalSchema {
             super::schema::check_dataset_name(&identifier_vector(&stmt.name))?;
@@ -72,8 +70,8 @@ impl Analyzer<'_> {
                 })
             }
             other => unreachable!(
-                "analyzer::resolve dispatches only MATERIALIZED VIEW and SNAPSHOT TABLE here, \
-                 not {}",
+                "analyzer::resolve dispatches only MATERIALIZED VIEW and SNAPSHOT TABLE here, not \
+                 {}",
                 other.name()
             ),
         })

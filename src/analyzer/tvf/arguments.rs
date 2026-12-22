@@ -20,10 +20,10 @@ impl Analyzer<'_> {
             return Ok(None);
         };
         let unexpected_type = || {
-            Err(Error::invalid_clause_argument(
-                Some(argument.span),
+            Err(invalid!(
+                argument.span,
                 "Unexpected TVF argument type found, expecting literal, query parameter, or \
-                 variable of type STRING",
+                 variable of type STRING"
             ))
         };
         let ast::TvfArgumentValue::Expr(expr) = &argument.value else {
@@ -31,10 +31,7 @@ impl Analyzer<'_> {
         };
         let expr = expr.unparenthesized();
         let unexpected = |found: std::fmt::Arguments<'_>| {
-            Err(Error::invalid_clause_argument(
-                Some(expr.span()),
-                format!("Unexpected TVF argument, {found}"),
-            ))
+            Err(invalid!(expr.span(), "Unexpected TVF argument, {found}"))
         };
         let parameter = |name: std::fmt::Arguments<'_>, declared: Option<&Type>| match declared {
             Some(Type::String) => Ok(None),
@@ -59,10 +56,7 @@ impl Analyzer<'_> {
             (
                 ast::Expr::PositionalParameter { span, .. },
                 QueryParameters::UndeclaredPositional,
-            ) => Err(Error::parameter_not_allowed(
-                Some(*span),
-                "Positional parameters are not supported",
-            )),
+            ) => Err(invalid!(*span, "Positional parameters are not supported")),
             // Resolving the parameter reports that the query takes none of its kind.
             (ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. }, _) => {
                 Ok(None)
@@ -97,10 +91,7 @@ impl Analyzer<'_> {
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<BoundArguments> {
         if let Some(span) = tvf.args.iter().find_map(input_table_argument) {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                "INPUT TABLE arguments are not supported",
-            ));
+            reject!(span, "INPUT TABLE arguments are not supported");
         }
         let names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
         let arity = names.len() + usize::from(implicit_relation.is_some());
@@ -277,10 +268,10 @@ fn finish_resolving_descriptors(
             .map(|table| &resolutions[table])
             .filter(|table| table.is_descriptor_name_scope)
         else {
-            return Err(Error::invalid_clause_argument(
-                Some(tvf.args[at].span),
-                format!("DESCRIPTOR specifies resolving names from non-table argument {offset}"),
-            ));
+            reject!(
+                tvf.args[at].span,
+                "DESCRIPTOR specifies resolving names from non-table argument {offset}"
+            );
         };
         let argument_scope = Scope {
             columns: Rc::clone(&table.relation_columns),
@@ -298,20 +289,18 @@ fn finish_resolving_descriptors(
             match found {
                 Lookup::FieldOf(column) => columns.push(column.clone()),
                 Lookup::Ambiguous => {
-                    return Err(Error::name_ambiguous(
-                        Some(span),
-                        format!(
-                            "DESCRIPTOR specifies {name}, which is ambiguous in the table \
-                             passed as argument {}",
-                            offset + 1
-                        ),
-                    ));
+                    reject!(
+                        span,
+                        "DESCRIPTOR specifies {name}, which is ambiguous in the table passed as \
+                         argument {}",
+                        offset + 1
+                    );
                 }
                 _ => match found.column() {
                     Some(named) => columns.push(named.column.clone()),
                     None => {
                         return Err(Error::name_not_found(
-                            Some(span),
+                            span,
                             format!(
                                 "DESCRIPTOR specifies {name}, which does not exist in the table \
                                  passed as argument {}",

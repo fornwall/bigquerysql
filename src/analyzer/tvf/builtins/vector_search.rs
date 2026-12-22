@@ -106,8 +106,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
             let mut embedded = table.table.embedded_columns.iter();
             Some(embedded.any(|name| name.eq_ignore_case(&column.name)))
         });
-    check_arguments(call, generated.flatten())
-        .map_err(|reason| Error::bigquery_restriction(None, reason))?;
+    check_arguments(call, generated.flatten()).map_err(|reason| invalid!("{reason}"))?;
     if let Some(r::Value::Array(values)) = call.literal(LEXICAL_COLUMNS)
         && values.contains(&r::Value::Null)
     {
@@ -428,11 +427,9 @@ fn check_base_query(mut scan: &r::Scan) -> std::result::Result<(), String> {
                             }
                         }
                         _ => {
-                            return Err(
-                                "Columns with functions or nested field expressions are not \
-                                 allowed in the 1st argument query for VECTOR_SEARCH."
-                                    .into(),
-                            );
+                            return Err("Columns with functions or nested field expressions are \
+                                        not allowed in the 1st argument query for VECTOR_SEARCH."
+                                .into());
                         }
                     }
                 }
@@ -474,12 +471,12 @@ fn check_options(options: &str) -> std::result::Result<(), String> {
         }
     }
     match fraction {
-        Some(_) if brute_force => Err(
-            "fraction_lists_to_search should not be specified when use_brute_force is set.".into(),
-        ),
+        Some(_) if brute_force => Err("fraction_lists_to_search should not be specified when \
+                                       use_brute_force is set."
+            .into()),
         Some(fraction) if fraction <= 0.0 || fraction > 1.0 => Err(format!(
-            "fraction_lists_to_search in options of VECTOR_SEARCH should be in the range of \
-             (0, 1]. Got {fraction}."
+            "fraction_lists_to_search in options of VECTOR_SEARCH should be in the range of (0, \
+             1]. Got {fraction}."
         )),
         _ => Ok(()),
     }

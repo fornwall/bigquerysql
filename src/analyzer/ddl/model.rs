@@ -35,10 +35,7 @@ impl Analyzer<'_> {
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {
                 self.property_graph_named(&graph.name_strs(), Some(graph.span))?;
             }
-            return Err(Error::bigquery_restriction(
-                None,
-                "training options cannot be empty",
-            ));
+            reject!("training options cannot be empty");
         }
         let create_mode = create_mode_of!(stmt, "CREATE MODEL")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE MODEL")?;
@@ -159,7 +156,7 @@ fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<
         ]
     };
     if let Some((span, message)) = refused.iter().find(|(span, _)| span.is_some()) {
-        return Err(Error::invalid_clause(*span, *message));
+        reject!(*span, "{}", *message);
     }
     let mut queries = stmt.queries.iter().flatten();
     if queries.any(|aliased| aliased.modifiers.is_some()) {
@@ -175,13 +172,11 @@ fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
     let mut aliases = NameSet::default();
     for aliased in stmt.queries.iter().flat_map(|list| list.iter()) {
         if !aliases.insert(&aliased.name.name) {
-            return Err(Error::duplicate_name(
-                Some(aliased.name.span),
-                format!(
-                    "Duplicate alias {} for aliased query list",
-                    aliased.name.name
-                ),
-            ));
+            reject!(
+                aliased.name.span,
+                "Duplicate alias {} for aliased query list",
+                aliased.name.name
+            );
         }
     }
     Ok(())
@@ -193,7 +188,7 @@ fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
 // `transform_input_column_list` is built from.
 fn transform_clause_error() -> Error {
     Error::unsupported(
-        "a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model \
-         query's output, which is not modelled)",
+        "a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's \
+         output, which is not modelled)",
     )
 }

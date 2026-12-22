@@ -9,7 +9,7 @@ pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
     if !call.distinct || DISTINCT_OVER_ALLOWED.contains(&call.function.name().as_ref()) {
         return Ok(());
     }
-    reject(format!(
+    Err(invalid!(
         "Analytic function {} does not support DISTINCT.",
         super::bare_called_name(&call.function, call.alias)
     ))
@@ -26,7 +26,7 @@ pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     {
         return Ok(());
     }
-    reject(format!(
+    Err(invalid!(
         "Analytic function {} does not support IGNORE NULLS or RESPECT NULLS.",
         super::bare_called_name(&call.function, call.alias)
     ))
@@ -38,7 +38,7 @@ pub(super) fn tf_idf_window(
     group: &r::AnalyticFunctionGroup,
 ) -> Result<()> {
     if call.function == Function::Builtin(BuiltinFunction::TfIdf) && group.partition_by.is_some() {
-        return reject("non-empty OVER() clause is disallowed for function 'tf_idf'");
+        reject!("non-empty OVER() clause is disallowed for function 'tf_idf'");
     }
     Ok(())
 }
@@ -58,7 +58,7 @@ pub(super) fn range_null_order(
             "RANGE clauses of analytic functions",
         )
     {
-        return reject(message);
+        reject!("{message}");
     }
     Ok(())
 }
@@ -101,9 +101,10 @@ pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOption
         .iter()
         .any(|(location, is_valid)| *is_valid == Some(false) && liveness.surely_reads(location))
     {
-        return reject("The argument to the function is_first() cannot be null or negative");
+        reject!("The argument to the function is_first() cannot be null or negative");
     }
     Err(Error::unsupported(
-        "the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read",
+        "the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a \
+         WITH query or computed column the statement may never read",
     ))
 }

@@ -24,17 +24,17 @@ pub(super) fn aggregation_limits(scan: &r::Scan) -> Result<()> {
         return Ok(());
     };
     if list.len() > MOST_GROUPING_SETS {
-        return reject(format!(
+        reject!(
             "Too many grouping sets in GROUPING SETS, ROLLUP or CUBE. Maximum supported is \
              {MOST_GROUPING_SETS}"
-        ));
+        );
     }
     let columns = distinct_grouping_columns(list);
     if columns > MOST_COLUMNS {
-        return reject(format!(
+        reject!(
             "Too many distinct columns in GROUPING SETS, ROLLUP or CUBE. Maximum supported is \
              {MOST_COLUMNS}. Query uses {columns}."
-        ));
+        );
     }
     Ok(())
 }
@@ -44,17 +44,17 @@ fn list_expansion_limits(list: &[r::GroupingSet]) -> Result<()> {
         if sets <= MOST_GROUPING_SETS {
             return Ok(());
         }
-        reject(format!(
+        Err(invalid!(
             "At most {MOST_GROUPING_SETS} grouping sets are allowed, but {sets} were provided"
         ))
     };
     grouping_set_limit(list.len())?;
     let columns = distinct_grouping_columns(list);
     if columns > MOST_COLUMNS_TO_EXPAND {
-        return reject(format!(
+        reject!(
             "At most {MOST_COLUMNS_TO_EXPAND} distinct columns are allowed in grouping sets, but \
              {columns} were provided"
-        ));
+        );
     }
     let mut sets = 0;
     for set in list {
@@ -62,9 +62,7 @@ fn list_expansion_limits(list: &[r::GroupingSet]) -> Result<()> {
             r::GroupingSet::Set(_) => 1,
             r::GroupingSet::Rollup(elements) => elements.len() + 1,
             r::GroupingSet::Cube(elements) if elements.len() > MOST_CUBE_ELEMENTS => {
-                return reject(format!(
-                    "Cube can not have more than {MOST_CUBE_ELEMENTS} elements"
-                ));
+                reject!("Cube can not have more than {MOST_CUBE_ELEMENTS} elements");
             }
             r::GroupingSet::Cube(elements) => 1 << elements.len(),
         };

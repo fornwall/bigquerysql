@@ -46,10 +46,10 @@ impl Analyzer<'_> {
         if calls.analytic
             && let AnalyticContext::InAnalyticArgument(at) = self.expr_context.analytic
         {
-            return Err(Error::invalid_clause(
-                Some(at),
-                "Analytic function cannot be an argument of another analytic function",
-            ));
+            reject!(
+                at,
+                "Analytic function cannot be an argument of another analytic function"
+            );
         }
         validate_aggregate_and_analytic_support(calls, false, name, &self.expr_context, at)
     }
@@ -78,12 +78,10 @@ impl Analyzer<'_> {
         }
         let SelectItemKind::Expr { ast, .. } = item.kind else {
             let not_grouped = |name: &str| {
-                Err(Error::not_grouped_or_aggregated(
-                    Some(item.span()),
-                    format!(
-                        "Star expansion expression references column {name} which is neither \
-                         grouped nor aggregated"
-                    ),
+                Err(invalid!(
+                    item.span(),
+                    "Star expansion expression references column {name} which is neither grouped \
+                     nor aggregated"
                 ))
             };
             let r::Expr::ColumnRef { column, .. } = &item.resolved else {
@@ -248,17 +246,17 @@ impl Analyzer<'_> {
 
         let predicate = self.coerce_to_bool(resolved?, "HAVING clause", having.expr.span())?;
         if !already_aggregating && self.aggregates() {
-            return Err(Error::invalid_clause(
-                Some(having.expr.span()),
+            reject!(
+                having.expr.span(),
                 "The HAVING clause only allows aggregation if GROUP BY or SELECT list aggregation \
-                 is present",
-            ));
+                 is present"
+            );
         }
         if !self.aggregates() {
-            return Err(Error::invalid_clause(
-                Some(having.expr.span()),
-                "The HAVING clause requires GROUP BY or aggregation to be present",
-            ));
+            reject!(
+                having.expr.span(),
+                "The HAVING clause requires GROUP BY or aggregation to be present"
+            );
         }
         Ok(predicate)
     }
@@ -303,16 +301,14 @@ impl Analyzer<'_> {
         match agg.grouped_path_prefix(column.id, rest) {
             Some((post, consumed)) => Ok((post.clone(), consumed)),
             None if self.discards_ungrouped_reference_error => {
-                Err(Error::not_grouped_or_aggregated(Some(span), String::new()))
+                Err(invalid!(span, "{}", String::new()))
             }
-            None => Err(Error::not_grouped_or_aggregated(
-                Some(span),
-                format!(
-                    "{} expression references {} which is {}",
-                    self.expr_context.clause,
-                    source_text(),
-                    self.expr_context.ungrouped_reference_problem()
-                ),
+            None => Err(invalid!(
+                span,
+                "{} expression references {} which is {}",
+                self.expr_context.clause,
+                source_text(),
+                self.expr_context.ungrouped_reference_problem()
             )),
         }
     }

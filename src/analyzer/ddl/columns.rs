@@ -26,10 +26,11 @@ impl Analyzer<'_> {
         }
         for (at, column) in columns.iter().enumerate() {
             if !names.insert(&column.name.name) {
-                return Err(Error::duplicate_name(
-                    Some(column.span),
-                    format!("Duplicate column name {} in {statement}", column.name.name),
-                ));
+                reject!(
+                    column.span,
+                    "Duplicate column name {} in {statement}",
+                    column.name.name
+                );
             }
             if column.schema.info.is_none() {
                 let scope = Scope::default();
@@ -142,10 +143,7 @@ impl Analyzer<'_> {
         option_target: OptionTarget,
     ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
         self.resolve_inferable_schema(schema, annotations_allowed, option_target, &mut |_| {
-            Err(Error::invalid_clause(
-                Some(schema.span),
-                "Column must have a type",
-            ))
+            Err(invalid!(schema.span, "Column must have a type"))
         })
     }
 
@@ -160,16 +158,10 @@ impl Analyzer<'_> {
     ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
         if !annotations_allowed {
             if let Some(attributes) = &schema.attributes {
-                return Err(Error::invalid_clause(
-                    Some(attributes.span),
-                    "Nested column attributes are unsupported",
-                ));
+                reject!(attributes.span, "Nested column attributes are unsupported");
             }
             if let Some(options) = &schema.options {
-                return Err(Error::invalid_clause(
-                    Some(options.span),
-                    "Nested column options are unsupported",
-                ));
+                reject!(options.span, "Nested column options are unsupported");
             }
         }
         reject_repeated_attributes(schema)?;
@@ -226,10 +218,7 @@ impl Analyzer<'_> {
             // Ahead of the key and value types: a column typed `MAP<STRING, MissingType>`
             // answers this, not that the type is missing.
             ast::ColumnSchemaKind::Map { .. } => {
-                return Err(Error::feature_not_enabled(
-                    Some(schema.span),
-                    "MAP type is not supported",
-                ));
+                reject!(schema.span, "MAP type is not supported");
             }
         };
         let type_parameters = schema
@@ -269,10 +258,10 @@ pub(in crate::analyzer) fn resolve_default_collation(
     collate: &ast::Collate,
 ) -> Result<CollationName> {
     let ast::Expr::StringLiteral { value, .. } = &collate.value else {
-        return Err(Error::invalid_clause_argument(
-            Some(collate.value.span()),
-            "COLLATE must be followed by a string literal",
-        ));
+        reject!(
+            collate.value.span(),
+            "COLLATE must be followed by a string literal"
+        );
     };
     Ok(CollationName::new(value))
 }
@@ -283,7 +272,7 @@ pub(in crate::analyzer) fn resolve_column_collation(
 ) -> Result<CollationName> {
     if ty != &Type::String {
         return Err(Error::type_mismatch(
-            Some(collate.span),
+            collate.span,
             format!(
                 "COLLATE can only be applied to columns or expressions of type STRING, but was \
                  applied to {ty}"
@@ -366,10 +355,7 @@ fn reject_repeated_attributes(schema: &ast::ColumnSchema) -> Result<()> {
             .take(index)
             .any(|earlier| discriminant(earlier) == discriminant(attribute));
         if is_repeated {
-            return Err(Error::invalid_clause(
-                Some(*span),
-                format!("The {name} attribute was specified multiple times"),
-            ));
+            reject!(*span, "The {name} attribute was specified multiple times");
         }
     }
     Ok(())

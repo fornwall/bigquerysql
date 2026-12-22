@@ -567,11 +567,11 @@ impl<'a> Definition<'a> {
         let key_lists: Vec<Vec<Column>> = aggregates.map(keys_of).collect();
         for keys in key_lists.iter().chain([&self.pivot_keys]) {
             if let Some(index) = keys.iter().position(|key| !reached.contains(key)) {
-                return reject(format!(
+                reject!(
                     "Grouping key {} of {} is not an output column.",
                     index + 1,
                     keys.len()
-                ));
+                );
             }
         }
         Ok(())
@@ -585,7 +585,7 @@ impl<'a> Definition<'a> {
             return Ok(());
         };
         let first = self.normalized.first_repeated_table(catalog);
-        reject(format!(
+        Err(invalid!(
             "Incremental materialized view queries may not reference the same table more than \
              once. Table {} was seen multiple times.",
             first.as_ref().unwrap_or(repeated)

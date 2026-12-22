@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use crate::error::Error;
+use crate::error::{AnalysisKind, Error};
 
 const RECURSION_BUDGET: usize = 7 * 256 * 1024;
 
@@ -49,16 +49,16 @@ impl StackRoom {
 
 #[cold]
 pub(crate) fn out_of_stack_space_parsing() -> Error {
-    Error::resource_exhausted(
-        None,
+    Error::analysis(
+        AnalysisKind::ResourceExhausted,
         "Out of stack space due to deeply nested query expression during query parsing",
     )
 }
 
 #[cold]
 pub(crate) fn out_of_stack_space_resolving() -> Error {
-    Error::resource_exhausted(
-        None,
+    Error::analysis(
+        AnalysisKind::ResourceExhausted,
         "Out of stack space due to deeply nested query expression during query resolution",
     )
 }
@@ -92,8 +92,8 @@ mod tests {
         let deep = deepest_level(1024 * 1024, 8 * 1024 * 1024);
         assert!(
             deep > shallow && shallow > 0,
-            "a sixteen-fold budget allowed {deep} levels against {shallow}, so \
-             `stack_address` is not observing the stack pointer",
+            "a sixteen-fold budget allowed {deep} levels against {shallow}, so `stack_address` is \
+             not observing the stack pointer",
         );
     }
 
