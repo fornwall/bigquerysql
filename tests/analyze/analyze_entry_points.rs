@@ -356,6 +356,26 @@ fn a_variable_type_refusal_inside_the_type_is_positioned_at_the_whole_type() {
 }
 
 #[test]
+fn a_declared_type_that_bigquery_lacks_is_not_found() {
+    for sql in [
+        "DECLARE x UUID; SELECT 1",
+        "DECLARE x ARRAY<UUID>; SELECT 1",
+        "DECLARE x STRUCT<a UUID>; SELECT 1",
+    ] {
+        let script = bigquerysql::parse_script(sql).expect("parses");
+        let bigquerysql::ast::StatementKind::VariableDeclaration(declaration) =
+            &script.statements[0].kind
+        else {
+            panic!("a DECLARE statement");
+        };
+        let ty = declaration.ty.as_ref().expect("a type");
+        let error = bigquerysql::service::script::analyze_variable_type(ty, sql, &catalog())
+            .expect_err("the type is not found");
+        assert_eq!(error.to_string(), "Type not found: UUID at [1:11]", "{sql}");
+    }
+}
+
+#[test]
 fn a_map_or_function_variable_type_is_unsupported() {
     // Measured 2026-12-09: dry runs of `DECLARE m MAP<STRING, INT64>; SELECT 1` and of the
     // same with `FUNCTION<INT64->INT64>` answer HTTP 500 internalError, so there is no

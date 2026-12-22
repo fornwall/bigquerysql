@@ -2,7 +2,8 @@
 # analyzer tests use, and the ones `sample_catalog` lacks. An indented line continues the one above.
 #
 # Types have their names in GoogleSQL, where FLOAT is FLOAT32 and DOUBLE is FLOAT64. MEASURE_INT64
-# stands for MEASURE<INT64>, and MEASURE_DOUBLE for MEASURE<DOUBLE>.
+# stands for MEASURE<INT64>, and MEASURE_DOUBLE for MEASURE<DOUBLE>. A UUID column is a STRING here,
+# since BigQuery has no UUID type.
 
 model OneDoubleModel()
 model OneDoubleOneStringModel()
@@ -82,7 +83,7 @@ table TableWithSingleInt64ArrayCol(array_col ARRAY<INT64>)
 table SimpleTypes(int32 INT32, int64 INT64, uint32 UINT32, uint64 UINT64, string STRING,
     bytes BYTES, bool BOOL, float FLOAT, double DOUBLE, date DATE, timestamp_seconds TIMESTAMP,
     timestamp_millis TIMESTAMP, timestamp_micros TIMESTAMP, timestamp_nanos TIMESTAMP,
-    timestamp TIMESTAMP, numeric NUMERIC, bignumeric BIGNUMERIC, json JSON, uuid UUID)
+    timestamp TIMESTAMP, numeric NUMERIC, bignumeric BIGNUMERIC, json JSON, uuid STRING)
 table SimpleTypesWithAnonymizationUid(int32 INT32, int64 INT64, uint32 UINT32, uint64 UINT64,
     string STRING, bytes BYTES, bool BOOL, float FLOAT, double DOUBLE, date DATE, uid INT64,
     numeric NUMERIC) uid(uid)
@@ -216,7 +217,7 @@ table-valued function tvf_append_columns(ANY TABLE) -> INPUT AND TABLE<append_co
     append_col_bytes BYTES, append_col_bool BOOL, append_col_float FLOAT, append_col_double DOUBLE,
     append_col_date DATE, append_col_timestamp TIMESTAMP, append_col_numeric NUMERIC,
     append_col_bignumeric BIGNUMERIC, append_col_json JSON, append_col_string STRING,
-    append_col_uuid UUID>
+    append_col_uuid STRING>
 table-valued function tvf_append_no_column(ANY TABLE) -> INPUT AND TABLE<>
 table-valued function tvf_append_columns_any_relation_arg(any_relation_arg ANY TABLE) -> INPUT
     AND TABLE<append_col_int32 INT32>

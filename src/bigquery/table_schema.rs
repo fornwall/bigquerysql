@@ -489,7 +489,6 @@ pub(crate) fn schema_type_name(ty: &Type) -> &'static str {
         Type::Struct(_) => "RECORD",
         Type::Array(_) => "ARRAY",
         Type::Range(_) => "RANGE",
-        Type::Uuid => "UUID",
         other => ScalarType::from_type(other).map_or("UNKNOWN", ScalarType::legacy_type_name),
     }
 }

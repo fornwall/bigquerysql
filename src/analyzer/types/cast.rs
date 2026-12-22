@@ -16,7 +16,6 @@ pub(in crate::analyzer) fn cast_allowed(from: &Type, to: &Type) -> bool {
                 | Datetime
                 | Interval
                 | Range(_)
-                | Uuid
                 | Int32
                 | Int64
                 | Uint32
@@ -37,8 +36,6 @@ pub(in crate::analyzer) fn cast_allowed(from: &Type, to: &Type) -> bool {
         (from, to),
         (Bool, Int32 | Int64 | Uint32 | Uint64)
             | (Int32 | Int64 | Uint32 | Uint64, Bool)
-            | (Bytes, Uuid)
-            | (Uuid, Bytes)
             | (Date, Datetime | Timestamp)
             | (Timestamp, Date | Datetime | Time)
             | (Datetime, Date | Time | Timestamp)

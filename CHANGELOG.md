@@ -132,6 +132,7 @@ experimental: any release may change its API.
   `EnumType::from_proto` and `opaque`, and `MakeProto`, `MakeProtoField` and
   `GetProtoField` in `resolved`. The syntax for it still parses, and is an error
   in analysis as in BigQuery.
+- `Type::Uuid`. BigQuery has no UUID type, and analysis never accepted its name.
 - `BuiltinFunction::InternalProtoMapAtKey` and `InternalSafeProtoMapAtKey`.
 - `service::message::OptionList`; pass the text of the option list.
 - `service::stored_body::analyze_property_graph`; use `analyze_with` with

@@ -167,7 +167,6 @@ fn analyze_type(sql: &str) -> Result<AnalyzedType, Error> {
             ("UINT64", Type::Uint64),
             ("FLOAT", Type::Float32),
             ("DOUBLE", Type::Float64),
-            ("UUID", Type::Uuid),
             ("MEASURE_INT64", measure(Type::Int64)),
             ("MEASURE_DOUBLE", measure(Type::Float64)),
         ]

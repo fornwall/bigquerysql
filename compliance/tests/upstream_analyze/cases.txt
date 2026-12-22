@@ -888,8 +888,7 @@ SELECT int64, string, bool, double, date, timestamp FROM SimpleTypes
 SELECT int32 + int64, uint32, uint64, numeric, bignumeric, json FROM SimpleTypes
 SELECT numeric + bignumeric FROM SimpleTypes
 SELECT float, double FROM SimpleTypes ORDER BY float
-SELECT uuid FROM SimpleTypes
-SELECT * FROM SimpleTypes WHERE bool AND double > 1.0
+SELECT * EXCEPT (uuid) FROM SimpleTypes WHERE bool AND double > 1.0
 SELECT int64 FROM SimpleTypes WHERE string IS NOT NULL AND date > DATE '2020-01-01'
 SELECT key, value FROM TwoIntegers WHERE value > key
 SELECT key1, value1, key2, value2 FROM FourIntegers ORDER BY key1
@@ -969,12 +968,11 @@ SELECT (SELECT COUNT(*) FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyVal
 # A forwarding TVF appends result columns after its input schema; an empty
 # appended list preserves that schema. Frontend TVF tests cover argument and
 # column-collision rejections.
-SELECT * FROM tvf_append_columns(TABLE KeyValue)
-SELECT * FROM tvf_append_columns((SELECT 12 AS key))
-SELECT append_col_uuid, append_col_float, key FROM tvf_append_columns(TABLE KeyValue)
+SELECT * FROM tvf_append_columns_any_relation_arg(TABLE KeyValue)
+SELECT append_col_int32, key FROM tvf_append_columns_any_relation_arg(TABLE KeyValue)
 SELECT * FROM tvf_append_no_column(TABLE KeyValue)
 SELECT * FROM tvf_append_columns_any_relation_arg((SELECT 1 AS key))
-SELECT * FROM tvf_append_columns(TABLE tvf_append_no_column(TABLE KeyValue))
+SELECT * FROM tvf_append_columns_any_relation_arg(TABLE tvf_append_no_column(TABLE KeyValue))
 # TVF scalar signatures distinguish resolved literals from other expressions.
 # InputArgumentType prints null <TYPE>, literal <TYPE> for simple literals, and
 # bare types otherwise; nonverbose parameter signatures also omit a prefix.

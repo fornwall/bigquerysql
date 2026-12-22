@@ -48,7 +48,6 @@ pub(super) fn kind_cost(ty: &Type) -> i32 {
         Type::Interval => 27,
         Type::Range(_) => 29,
         Type::GraphElement(_) => 30,
-        Type::Uuid => 32,
         Type::GraphPath(_) => 33,
         Type::Measure(_) => 34,
         Type::Bytes => 38,
@@ -234,7 +233,7 @@ pub(super) fn is_literal_only_coercion(from: &Type, to: &Type) -> bool {
     *from == Type::String
         && matches!(
             to,
-            Type::Date | Type::Timestamp | Type::Time | Type::Datetime | Type::Uuid | Type::Enum(_)
+            Type::Date | Type::Timestamp | Type::Time | Type::Datetime | Type::Enum(_)
         )
 }
 

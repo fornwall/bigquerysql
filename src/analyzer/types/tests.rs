@@ -135,7 +135,7 @@ fn untyped_dominant_fields_strip_shared_aliases_without_expanding_the_type() {
     assert_eq!(*ty, Type::Int64);
 }
 
-fn scalar_types() -> [Type; 20] {
+fn scalar_types() -> [Type; 19] {
     [
         Type::Int32,
         Type::Int64,
@@ -156,7 +156,6 @@ fn scalar_types() -> [Type; 20] {
         Type::BigNumeric,
         Type::Json,
         Type::Interval,
-        Type::Uuid,
     ]
 }
 
@@ -411,7 +410,6 @@ fn ordering_is_upstreams_predicate_and_not_a_two_arm_match() {
         Type::Numeric,
         Type::BigNumeric,
         Type::Interval,
-        Type::Uuid,
         range(Type::Date),
     ] {
         assert!(supports_ordering(&ty), "{ty}");
@@ -487,7 +485,6 @@ fn grouping_and_partitioning_differ_only_on_floating_point_types() {
         Type::BigNumeric,
         Type::Interval,
         range(Type::Date),
-        Type::Uuid,
         array(Type::Int64),
         struct_of(Type::Int64),
     ] {
@@ -775,7 +772,6 @@ fn the_isolated_kinds_unify_only_with_themselves() {
         Type::Interval,
         Type::Geography,
         Type::Json,
-        Type::Uuid,
     ] {
         assert_eq!(
             common_supertype(&ty, &ty),
@@ -855,9 +851,6 @@ fn the_cast_matrix_is_the_map_and_not_a_rule_of_thumb() {
         (Type::Numeric, Type::Json, false),
         (Type::BigNumeric, Type::Json, false),
         (Type::Int64, Type::Json, false),
-        (Type::Uuid, Type::Bytes, true),
-        (Type::Bytes, Type::Uuid, true),
-        (Type::Uuid, Type::Int64, false),
         (range(Type::Date), Type::String, true),
         (Type::String, range(Type::Date), true),
         (range(Type::Date), Type::Date, false),

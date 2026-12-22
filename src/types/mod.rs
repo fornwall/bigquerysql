@@ -535,8 +535,6 @@ pub enum Type {
     Range(Arc<Type>),
     /// A property graph node or edge.
     GraphElement(Arc<GraphElementType>),
-    /// `UUID`.
-    Uuid,
     /// A property graph path.
     GraphPath(Arc<GraphPathType>),
     /// A measure, whose values are only usable through aggregation.
@@ -792,7 +790,6 @@ impl Type {
             Type::Interval => (27, "INTERVAL"),
             Type::Range(_) => (29, "RANGE"),
             Type::GraphElement(_) => (30, "GRAPH_ELEMENT"),
-            Type::Uuid => (32, "UUID"),
             Type::GraphPath(_) => (33, "GRAPH_PATH"),
             Type::Measure(_) => (34, "MEASURE"),
         }
@@ -995,7 +992,7 @@ mod tests {
             (Type::Int32, true), (Type::Int64, true), (Type::Uint32, true), (Type::Uint64, true),
             (Type::Float32, true), (Type::Float64, true), (Type::Numeric, true), (Type::BigNumeric, true),
             (Type::Bool, false), (Type::Interval, false), (Type::Date, false), (Type::Timestamp, false),
-            (Type::Json, false), (Type::Uuid, false),
+            (Type::Json, false),
         ];
         for (ty, numeric) in cases {
             assert_eq!(ty.is_numeric(), numeric, "{ty}");
@@ -1132,7 +1129,7 @@ mod tests {
             Type::Int32, Type::Int64, Type::Uint32, Type::Uint64, Type::Bool, Type::Float32,
             Type::Float64, Type::String, Type::Bytes, Type::Date, Type::Timestamp, Type::Time,
             Type::Datetime, Type::Geography, Type::Numeric, Type::BigNumeric, Type::Json,
-            Type::Interval, Type::Uuid,
+            Type::Interval,
         ]
     }
 
@@ -1185,7 +1182,7 @@ mod tests {
         #[rustfmt::skip]
         let cases = [
             (Type::Int32, 1), (Type::Int64, 2), (Type::Uint32, 3), (Type::Uint64, 4), (Type::Bool, 5),
-            (Type::Float32, 6), (Type::Float64, 7), (Type::Date, 10), (Type::Timestamp, 19), (Type::Uuid, 32),
+            (Type::Float32, 6), (Type::Float64, 7), (Type::Date, 10), (Type::Timestamp, 19),
         ];
         for (ty, kind) in cases {
             assert_eq!(ty.kind(), kind, "{ty:?}");

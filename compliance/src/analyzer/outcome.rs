@@ -2,6 +2,7 @@ use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
 use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax_evidence};
 use crate::analyzer::{overrides, pacific_time};
 use crate::harness::outcome::{Evaluation, Kind, Reason};
+use crate::harness::word::uses_word;
 use crate::reference::catalog::{self, MissingObject, missing_object};
 use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_string};
 use bigquerysql as fe;
@@ -191,21 +192,23 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>
     } else if evaluation.reason.is_none() && bigquery_error.is_some() {
         evaluation.reason = Some(Reason::BigQuerySyntaxError);
     }
-    if matches!(evaluation.kind(), Some(Kind::Library | Kind::Harness)) && names_a_proto_type(case)
+    if matches!(evaluation.kind(), Some(Kind::Library | Kind::Harness))
+        && names_a_type_bigquery_lacks(case)
     {
-        evaluation.reason = Some(Reason::ProtoType);
+        evaluation.reason = Some(Reason::TypeBigQueryLacks);
         evaluation.actual.clear();
     }
     evaluation
 }
 
-/// Whether the statement or the recording has a type of a `.proto` file. The tests write the names
-/// of these with the package `googlesql_test`, and a tree writes a message as `PROTO<name>`.
-fn names_a_proto_type(case: &Case) -> bool {
+/// Whether the statement or the recording has a `UUID` or a type of a `.proto` file. The tests write
+/// the names of the latter with the package `googlesql_test`, and a tree writes a message as
+/// `PROTO<name>`.
+fn names_a_type_bigquery_lacks(case: &Case) -> bool {
     let recorded = case.expected.as_ref().map_or("", Expected::text);
-    [&case.sql, recorded]
-        .iter()
-        .any(|text| text.contains("googlesql_test.") || text.contains("PROTO<"))
+    [&case.sql, recorded].iter().any(|text| {
+        text.contains("googlesql_test.") || text.contains("PROTO<") || uses_word(text, "UUID")
+    })
 }
 
 /// The first table of `case` that BigQuery cannot have, where BigQuery looks the tables up before it
@@ -445,7 +448,6 @@ fn erase_column_ids(tree: &str) -> String {
 mod tests {
     use super::*;
     use crate::analyzer::testdata_dir;
-    use crate::harness::word::uses_word;
     use crate::reference::catalog::sample_catalog;
 
     fn case(sql: &str, recorded: &str) -> Case {
@@ -511,22 +513,32 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_case_with_a_proto_type_is_ignored() {
+    fn a_failing_case_with_a_type_bigquery_lacks_is_ignored() {
         for (sql, recorded, reason) in [
             (
                 "SELECT NEW googlesql_test.TestExtraPB {a: 1}",
                 "ERROR: Another [at 1:8]",
-                Some(Reason::ProtoType),
+                Some(Reason::TypeBigQueryLacks),
             ),
             (
                 "SELECT 1",
                 "| +-a#1 [PROTO<googlesql.AnonOutputWithReport>]",
-                Some(Reason::ProtoType),
+                Some(Reason::TypeBigQueryLacks),
+            ),
+            (
+                "SELECT CAST('x' AS uuid)",
+                "ERROR: Another [at 1:8]",
+                Some(Reason::TypeBigQueryLacks),
             ),
             (
                 "SELECT NEW googlesql_test.TestExtraPB {a: 1}",
                 "ERROR: Braced constructors are not supported [at 1:8]",
                 None,
+            ),
+            (
+                "SELECT GENERATE_UUID(1)",
+                "ERROR: Another [at 1:8]",
+                Some(Reason::WrongErrorMessage),
             ),
             (
                 "SELECT {a: 1}",

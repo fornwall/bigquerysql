@@ -1,0 +1,47 @@
+# BigQuery has no UUID type, wherever a type can stand (dry runs of 2026-12-22)
+ALTER TABLE sq_scratch.gt_person ADD COLUMN u UUID
+  Type not found: UUID at [1:47]
+ALTER TABLE sq_scratch.gt_person ALTER COLUMN name SET DATA TYPE UUID
+  Type not found: UUID at [1:66]
+CREATE FUNCTION sq_scratch.f(x UUID) AS (x)
+  Type not found: UUID at [1:32]
+CREATE FUNCTION sq_scratch.f(x STRUCT<a ARRAY<UUID>>) AS (x)
+  Type not found: UUID at [1:47]
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS UUID AS (x)
+  Type not found: UUID at [1:48]
+CREATE FUNCTION sq_scratch.f(x UUID) RETURNS STRING LANGUAGE js AS 'return x'
+  Type not found: UUID at [1:32]
+CREATE TABLE FUNCTION sq_scratch.f(x UUID) AS SELECT 1 AS a
+  Type not found: UUID at [1:38]
+CREATE TABLE FUNCTION sq_scratch.f(x TABLE<a UUID>) AS SELECT 1 AS a
+  Type not found: UUID at [1:46]
+CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<a UUID> AS SELECT 1 AS a
+  Type not found: UUID at [1:54]
+CREATE PROCEDURE sq_scratch.p(x UUID) BEGIN SELECT 1; END
+  Type not found: UUID at [1:33]
+CREATE TABLE sq_scratch.zz_t (u UUID)
+  Type not found: UUID at [1:33]
+CREATE TABLE sq_scratch.zz_t (u ARRAY<UUID>)
+  Type not found: UUID at [1:39]
+CREATE TABLE sq_scratch.zz_t (u STRUCT<a UUID>)
+  Type not found: UUID at [1:42]
+CREATE EXTERNAL TABLE sq_scratch.zz_t (u UUID) OPTIONS(format='CSV', uris=['gs://a/b'])
+  Type not found: UUID at [1:42]
+SELECT CAST('x' AS UUID)
+  Type not found: UUID at [1:20]
+SELECT SAFE_CAST('x' AS uuid)
+  Type not found: uuid at [1:25]
+SELECT CAST(NULL AS ARRAY<UUID>)
+  Type not found: UUID at [1:27]
+SELECT CAST(NULL AS STRUCT<a UUID>)
+  Type not found: UUID at [1:30]
+SELECT CAST(NULL AS RANGE<UUID>)
+  Type not found: UUID at [1:27]
+SELECT ARRAY<UUID>[]
+  Type not found: UUID at [1:14]
+SELECT STRUCT<UUID>('x')
+  Type not found: UUID at [1:15]
+SELECT NEW_UUID()
+  Function not found: NEW_UUID at [1:8]
+SELECT as UUID 'x'
+  Type not found: UUID at [1:11]

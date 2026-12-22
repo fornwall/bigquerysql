@@ -33,8 +33,7 @@ fn comparison(ty: &Type) -> Comparison {
         | Type::Numeric
         | Type::BigNumeric
         | Type::Interval
-        | Type::Range(_)
-        | Type::Uuid => Comparison::Ordering,
+        | Type::Range(_) => Comparison::Ordering,
         Type::GraphElement(_) => Comparison::Grouping,
         Type::GraphPath(_) => Comparison::Equality,
         Type::Array(_) | Type::Struct(_) | Type::Json | Type::Geography | Type::Measure(_) => {
