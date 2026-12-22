@@ -1,8 +1,8 @@
 use super::{assert_cases, assert_well_formed, catalog};
 use bigquerysql::ast::{Expr, StatementKind};
 use bigquerysql::service::script::{
-    analyze_expression, analyze_variable_type, declared_variable, expression_evaluation,
-    reject_repeated_assignment_targets, unsupported_dynamic_statement, validate, validate_session,
+    analyze_expression, analyze_variable_type, expression_evaluation,
+    unsupported_dynamic_statement, validate,
 };
 use bigquerysql::types::StructField;
 use bigquerysql::{AnalyzeOptions, Error, Type, parse_expression, parse_script};
@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 /// Checks the rules on a script as a whole.
 pub(crate) fn validated(sql: &str) -> Result<String, Error> {
-    validate(&parse_script(sql)?, sql)?;
+    validate(&parse_script(sql)?, sql, &[])?;
     Ok(String::new())
 }
 
@@ -55,11 +55,9 @@ pub(crate) fn variables(sql: &str) -> Result<String, Error> {
                 );
             }
             StatementKind::SingleAssignment(set) => {
-                let ty = declared_variable(&set.variable, sql, declared.get(&set.variable.name))?;
-                value(&mut found, &set.value, Some(ty))?;
+                value(&mut found, &set.value, Some(&declared[&set.variable.name]))?;
             }
             StatementKind::AssignmentFromStruct(set) => {
-                reject_repeated_assignment_targets(&set.variables, sql)?;
                 let fields = set
                     .variables
                     .iter()
@@ -80,7 +78,7 @@ pub(crate) fn variables(sql: &str) -> Result<String, Error> {
 fn a_session_name_can_be_replaced_only_by_a_new_top_level_declaration() {
     assert_cases(
         |sql| {
-            validate_session(&parse_script(sql)?, sql, &["v"])?;
+            validate(&parse_script(sql)?, sql, &["v"])?;
             Ok(String::new())
         },
         "

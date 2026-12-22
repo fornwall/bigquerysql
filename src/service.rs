@@ -15,7 +15,7 @@ use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, ast};
 
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::bigquery::statement_type::{StatementCategory, StatementType};
-pub use crate::script::{RequestKind, defines_procedure, request_kind};
+pub use crate::script::request_statement_type;
 
 /// Analyzes a parsed statement as BigQuery does when a request runs it: as
 /// [`analyze_parsed`](crate::analyze_parsed) does, after the lookups and evaluations BigQuery
@@ -233,10 +233,8 @@ pub mod script {
     pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::bigquery::statement_check::{StatementCheck, statement_check};
     pub use crate::script::{
-        SuppliedParameters, declared_variable, declares_temporary_function,
-        query_after_temporary_functions, reject_missing_parameters, reject_mixed_using,
-        reject_repeated_assignment_targets, reject_repeated_into_targets,
-        unsupported_dynamic_statement, validate, validate_session,
+        declares_temporary_function, query_after_temporary_functions,
+        unsupported_dynamic_statement, validate,
     };
 
     /// Analyzes an expression a script statement evaluates, such as the value a `SET`

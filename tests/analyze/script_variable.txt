@@ -1,13 +1,3 @@
-# A SET names a declared variable, and each only once
-SET nosuchvar = 1
-  Undeclared variable: nosuchvar at [1:5]
-DECLARE x INT64; SET nosuchvar = 1
-  Undeclared variable: nosuchvar at [1:22]
-DECLARE x INT64; DECLARE y INT64; SET (x, x) = (1, 2)
-  Assigning multiple values to variable: x at [1:43]
-DECLARE x INT64; SET (nosuchvar, nosuchvar) = (1, 2)
-  Assigning multiple values to variable: nosuchvar at [1:34]
-
 # A value is coerced to the type of its variable
 DECLARE x FLOAT64; SET x = 1
   tree: Fold QueryStmt

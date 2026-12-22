@@ -1,6 +1,7 @@
-use crate::ascii::{EqIgnoreCase as _, NameSet};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::visit::{Node, Visitable};
 use crate::ast::{self, StatementKind as S};
+use crate::bigquery::statement_type::StatementType;
 use crate::error::{Error, Result, Span};
 
 /// Checks the rules BigQuery applies to a script as a whole before running any of it:
@@ -8,19 +9,16 @@ use crate::error::{Error, Result, Span};
 /// redeclaration, `RAISE` without a message only inside an exception handler, no mix of
 /// named and positional parameters, matching labels, and no statement kind BigQuery
 /// does not support.
-pub fn validate(script: &ast::Script, sql: &str) -> Result<()> {
-    validate_session(script, sql, &[])
-}
-
-/// Like [`validate`], for a script run in a session whose earlier scripts declared the
-/// variables `existing_names`, which a plain `DECLARE` may not declare again.
-pub fn validate_session<'a>(
+///
+/// `session_variables` names the variables that earlier scripts of the same session declared;
+/// only a `DECLARE` at the start of the script may declare one of them again.
+pub fn validate<'a>(
     script: &'a ast::Script,
     sql: &str,
-    existing_names: &[&'a str],
+    session_variables: &[&'a str],
 ) -> Result<()> {
     let mut declared = DeclaredVariables {
-        session_variables: existing_names,
+        session_variables,
         ..DeclaredVariables::default()
     };
     check_nesting(&script.statements, 1)
@@ -32,48 +30,23 @@ pub fn validate_session<'a>(
         .map_err(|e| e.with_source(sql))
 }
 
-/// Whether BigQuery runs a query request as a script or as a single statement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RequestKind {
-    /// The request runs as a multi-statement script.
-    Script,
-    /// The request runs as one statement of this type; `None` if the request does not
-    /// parse or validate, or its statement has no reported type.
-    Statement(Option<crate::service::StatementType>),
-}
-
-/// Classifies a query request's SQL as BigQuery does when reporting its statement
-/// type: one statement that is not a script step, or temporary function declarations
-/// followed by such a statement, is a statement; anything else that validates is a
-/// script.
-pub fn request_kind(sql: &str) -> RequestKind {
-    let Ok(script) = crate::parse_script(sql) else {
-        return RequestKind::Statement(None);
-    };
-    if validate(&script, sql).is_err() {
-        return RequestKind::Statement(None);
-    }
+/// The type BigQuery reports for a query request that holds `sql`; `None` if the request does
+/// not parse or validate, or its statement has no reported type.
+///
+/// One statement that is not a script step, or temporary function declarations followed by such
+/// a statement, has that statement's type. Any other request is a script.
+pub fn request_statement_type(sql: &str) -> Option<StatementType> {
+    let script = crate::parse_script(sql).ok()?;
+    validate(&script, sql, &[]).ok()?;
     let statements: Vec<&ast::Statement> = script.statements.iter().collect();
-    match statements.as_slice() {
-        [statement] if !is_script_step(statement) => {
-            RequestKind::Statement(statement.kind.statement_type())
-        }
-        _ => match query_after_temporary_functions(&statements) {
-            Some(statement) => RequestKind::Statement(statement.kind.statement_type()),
-            None => RequestKind::Script,
-        },
+    let runs_alone = match statements[..] {
+        [statement] if !is_script_step(statement) => Some(statement),
+        _ => query_after_temporary_functions(&statements),
+    };
+    match runs_alone {
+        Some(statement) => statement.kind.statement_type(),
+        None => Some(StatementType::Script),
     }
-}
-
-/// Whether `sql` is one `CREATE PROCEDURE`, which reports as a script and runs
-/// none of its body.
-pub fn defines_procedure(sql: &str) -> bool {
-    crate::parse_script(sql).is_ok_and(|script| {
-        matches!(
-            &script.statements[..],
-            [statement] if matches!(statement.kind, S::CreateProcedure(_))
-        )
-    })
 }
 
 fn is_script_step(statement: &ast::Statement) -> bool {
@@ -182,143 +155,6 @@ pub(crate) fn validate_procedure_body<'a>(
     }
     check_re_raises(&body.statements, false)?;
     check_labels(&body.statements, &mut Labels::default())
-}
-
-/// Returns the declaration a script found for `variable`, or the `Undeclared variable`
-/// error at its position when `declared` is `None`.
-pub fn declared_variable<T>(
-    variable: &ast::Identifier,
-    sql: &str,
-    declared: Option<T>,
-) -> Result<T> {
-    declared.ok_or_else(|| {
-        Error::name_not_found(
-            Some(variable.span),
-            format!("Undeclared variable: {}", variable.name),
-        )
-        .with_source(sql)
-    })
-}
-
-/// Rejects a `SET (a, b, ...) = ...` that assigns to a variable more than once,
-/// comparing names case-insensitively; spans refer to `script_sql`.
-pub fn reject_repeated_assignment_targets(
-    targets: &[ast::Identifier],
-    script_sql: &str,
-) -> Result<()> {
-    reject_repeated_target(targets, script_sql, |target| {
-        format!("Assigning multiple values to variable: {}", target.name)
-    })
-}
-
-/// Rejects an `EXECUTE IMMEDIATE ... INTO` that names a variable more than once,
-/// comparing names case-insensitively; spans refer to `script_sql`.
-pub fn reject_repeated_into_targets(targets: &[ast::Identifier], script_sql: &str) -> Result<()> {
-    reject_repeated_target(targets, script_sql, |_| {
-        "EXECUTE IMMEDIATE with INTO clause cannot assign to the same variable multiple times"
-            .to_string()
-    })
-}
-
-fn reject_repeated_target(
-    targets: &[ast::Identifier],
-    script_sql: &str,
-    message: impl FnOnce(&ast::Identifier) -> String,
-) -> Result<()> {
-    let mut seen = NameSet::default();
-    match targets.iter().find(|target| !seen.insert(&target.name)) {
-        Some(target) => {
-            Err(Error::duplicate_name(Some(target.span), message(target)).with_source(script_sql))
-        }
-        None => Ok(()),
-    }
-}
-
-/// Rejects an `EXECUTE IMMEDIATE ... USING` list that mixes named and positional
-/// arguments or repeats a name; `statement` locates the error for the first, and spans
-/// refer to `script_sql`.
-pub fn reject_mixed_using(
-    arguments: &[ast::ExecuteUsingArgument],
-    statement: Span,
-    script_sql: &str,
-) -> Result<()> {
-    let named = arguments
-        .iter()
-        .filter(|argument| argument.alias.is_some())
-        .count();
-    if named != 0 && named != arguments.len() {
-        return Err(Error::invalid_clause(
-            Some(statement),
-            "EXECUTE IMMEDIATE USING parameters must be all positional or all named.",
-        )
-        .with_source(script_sql));
-    }
-    let mut seen = NameSet::default();
-    let repeated = arguments
-        .iter()
-        .filter_map(|argument| argument.alias.as_ref())
-        .find(|alias| !seen.insert(&alias.name.name));
-    if let Some(alias) = repeated {
-        return Err(Error::duplicate_name(
-            Some(alias.name.span),
-            format!(
-                "EXECUTE IMMEDIATE USING parameters must have unique names, found duplicate \
-                 name: {}",
-                alias.name.name
-            ),
-        )
-        .with_source(script_sql));
-    }
-    Ok(())
-}
-
-/// The query parameters a dynamic statement is run with.
-#[derive(Debug, Clone, Copy)]
-pub enum SuppliedParameters<'a> {
-    /// This many positional parameters.
-    Positional(usize),
-    /// Parameters with these names, matched case-insensitively.
-    Named(&'a [&'a str]),
-}
-
-/// Rejects a statement that uses a positional parameter beyond those supplied, or a
-/// named parameter that was not supplied.
-pub fn reject_missing_parameters(
-    statement: &ast::Statement,
-    sql: &str,
-    supplied: SuppliedParameters<'_>,
-) -> Result<()> {
-    let (supplied_count, supplied_names) = match supplied {
-        SuppliedParameters::Positional(count) => (count, &[][..]),
-        SuppliedParameters::Named(names) => (0, names),
-    };
-    let mut highest_position = 0u32;
-    let mut unknown_name = None;
-    for node in statement.descendants() {
-        match node {
-            Node::Expr(ast::Expr::PositionalParameter { position, .. }) => {
-                highest_position = highest_position.max(*position);
-            }
-            Node::Expr(ast::Expr::NamedParameter { name, .. })
-                if unknown_name.is_none()
-                    && !supplied_names.iter().any(|n| n.eq_ignore_case(&name.name)) =>
-            {
-                unknown_name = Some(&name.name);
-            }
-            _ => {}
-        }
-    }
-    let message = if highest_position as usize > supplied_count {
-        format!(
-            "Script has {highest_position} positional parameters but only {supplied_count} were \
-             supplied"
-        )
-    } else if let Some(name) = unknown_name {
-        format!("Unknown named query parameter: {name}")
-    } else {
-        return Ok(());
-    };
-    Err(Error::parameter_not_found(Some(statement.span), message).with_source(sql))
 }
 
 #[derive(Default)]

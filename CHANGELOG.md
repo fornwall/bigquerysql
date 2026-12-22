@@ -59,6 +59,10 @@ experimental: any release may change its API.
   `service::stored_body::analyze_property_graph`.
 - `service::alter_statement_error` replaces `alter_table_if_exists_error` and
   `alter_view_action_error`.
+- `service::request_statement_type` replaces `request_shape` and `RequestShape`; the
+  type of a script is `StatementType::Script`.
+- `service::script::validate` takes the names of the variables that the session
+  has declared, and replaces `validate_session`.
 - `service::system_variable` checks an assignment with
   `SystemVariable::check_writable()` and `assigned_text()`, which replace
   `SystemVariableSupport` and a function for each kind of value.
@@ -104,10 +108,8 @@ experimental: any release may change its API.
 | `encoding::decimal::image_to_bignumeric_coefficient` | `parse_bignumeric_coefficient` |
 | `encoding::decimal::bignumeric_image_to_numeric` | `bignumeric_to_numeric` |
 | `encoding::decimal::image_to_int64` | `to_int64` |
-| `service::RequestShape`, `request_shape` | `RequestKind`, `request_kind` |
 | `service::script::query_behind_temporary_functions` | `query_after_temporary_functions` |
 | `service::script::procedure_statement_analysis`, `ProcedureStatementAnalysis` | `statement_check`, `StatementCheck` |
-| `service::script::reject_unsupplied_placeholders` | `reject_missing_parameters` |
 | `service::script::statement_kind_rejected_by_dynamic_sql` | `unsupported_dynamic_statement` |
 | `service::session::session_reading` | `session_path`, an `Option<SessionPath>` |
 | `service::message::SESSION_IS_NOT_ALLOWED_HERE` | `SESSION_NOT_ALLOWED` |
@@ -140,6 +142,9 @@ experimental: any release may change its API.
   `is_unregistered_differential_privacy_function`, `encoding::range::UNBOUNDED`,
   `encoding::temporal::nanos_of_day` and `TIMESTAMP_PICOS`.
 - `service::resource::ConstraintOrigin` and `ForeignKeyTarget`.
+- What only a program that runs scripts needs: `service::defines_procedure` and, in
+  `service::script`, `declared_variable`, the `reject_*` functions for the variables
+  and parameters of a statement, and `SuppliedParameters`.
 
 ### Added
 

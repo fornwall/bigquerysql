@@ -141,7 +141,7 @@ fn main() {
     let mut validations = Vec::new();
     for w in &scripts {
         let script = parse_script(&w.sql).unwrap();
-        validations.push((w.name, allocations(|| validate(&script, &w.sql), true)));
+        validations.push((w.name, allocations(|| validate(&script, &w.sql, &[]), true)));
     }
 
     let catalog = analyze_workloads::fixtures();
