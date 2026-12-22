@@ -520,3 +520,37 @@ SELECT CAST(NULL AS `MEASURE`)
   Type not found: MEASURE at [1:21]
 CREATE TABLE t (x INT64, m MEASURE)
   Type not found: MEASURE at [1:28]
+
+# The casts between scalar types that are easily taken to be allowed, and those that are
+SELECT CAST(TRUE AS FLOAT64)
+  Invalid cast from BOOL to FLOAT64 at [1:13]
+SELECT CAST(TRUE AS NUMERIC)
+  Invalid cast from BOOL to NUMERIC at [1:13]
+SELECT CAST(CURRENT_DATE() AS TIME)
+  Invalid cast from DATE to TIME at [1:13]
+SELECT CAST(CURRENT_TIME() AS DATE)
+  Invalid cast from TIME to DATE at [1:13]
+SELECT CAST(MAKE_INTERVAL(1) AS INT64)
+  Invalid cast from INTERVAL to INT64 at [1:13]
+SELECT CAST('POINT(1 1)' AS GEOGRAPHY)
+  Invalid cast from STRING to GEOGRAPHY at [1:13]
+SELECT CAST(ST_GEOGPOINT(1, 1) AS STRING)
+  Invalid cast from GEOGRAPHY to STRING at [1:13]
+SELECT CAST(JSON '1' AS STRING)
+  Invalid cast from JSON to STRING at [1:13]
+SELECT CAST(NUMERIC '1' AS JSON)
+  Invalid cast from NUMERIC to JSON at [1:13]
+SELECT CAST(BIGNUMERIC '1' AS JSON)
+  Invalid cast from BIGNUMERIC to JSON at [1:13]
+SELECT CAST(RANGE(CURRENT_DATE(), NULL) AS DATE)
+  Invalid cast from RANGE<DATE> to DATE at [1:13]
+SELECT CAST(TRUE AS INT64), CAST(CURRENT_TIME() AS STRING), CAST(CURRENT_TIMESTAMP() AS TIME), CAST(CURRENT_DATETIME() AS TIME), CAST(MAKE_INTERVAL(1) AS STRING), CAST('1-0' AS INTERVAL), CAST(RANGE(CURRENT_DATE(), NULL) AS STRING), CAST('[2020-01-01, UNBOUNDED)' AS RANGE<DATE>)
+
+# A literal converts to a parameter's type only where BigQuery has a conversion of literals
+SELECT STARTS_WITH('a', 1)
+  No matching signature for function STARTS_WITH
+    Argument types: STRING, INT64
+    Signature: STARTS_WITH(STRING, STRING)
+      Argument 2: Unable to coerce type INT64 to expected type STRING
+    Signature: STARTS_WITH(BYTES, BYTES)
+      Argument 1: Unable to coerce type STRING to expected type BYTES at [1:8]

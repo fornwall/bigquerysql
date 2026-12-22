@@ -664,7 +664,18 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<WindowKey> {
         let resolved = self.resolve_expr_in(self.window_operand_context(clause), expr, scope)?;
-        if check_window_ordinal(&resolved, expr.span(), clause, allow_ordinals)? {
+        if let r::Expr::Literal {
+            value: r::Value::Int64(_),
+            has_explicit_type: false,
+            ..
+        } = resolved
+        {
+            if !allow_ordinals {
+                return Err(Error::invalid_clause(
+                    Some(expr.span()),
+                    format!("Ordinals are not allowed in {clause}"),
+                ));
+            }
             self.add_deprecation_warning(
                 expr.span(),
                 DeprecationKind::OrdinalsInOverClause,
@@ -959,32 +970,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-fn check_window_ordinal(
-    resolved: &r::Expr,
-    at: Span,
-    clause: &'static str,
-    allow_ordinals: bool,
-) -> Result<bool> {
-    if !matches!(
-        resolved,
-        r::Expr::Literal {
-            value: r::Value::Int64(_),
-            ty: Type::Int64,
-            has_explicit_type: false,
-            ..
-        }
-    ) {
-        return Ok(false);
-    }
-    if !allow_ordinals {
-        return Err(Error::invalid_clause(
-            Some(at),
-            format!("Ordinals are not allowed in {clause}"),
-        ));
-    }
-    Ok(true)
-}
-
 fn invalid_clause(at: Option<Span>, message: impl Into<String>) -> Result<()> {
     Err(Error::invalid_clause(at, message))
 }
@@ -1167,55 +1152,5 @@ impl Analyzer<'_> {
                 ),
             },
         )
-    }
-}
-
-#[cfg(test)]
-mod ordinal_tests {
-    use super::*;
-
-    fn literal(value: r::Value, ty: Type, has_explicit_type: bool) -> r::Expr {
-        r::Expr::Literal {
-            value,
-            ty,
-            has_explicit_type,
-            float_literal_id: r::FloatLiteralId::default(),
-        }
-    }
-
-    #[test]
-    fn match_recognize_window_ordinals_are_rejected_with_the_clause_name() {
-        let sql = "MATCH_RECOGNIZE(ORDER BY 1)";
-        let at = Span::new(25, 26);
-        let ordinal = literal(r::Value::Int64(1), Type::Int64, false);
-
-        for clause in [
-            "MATCH_RECOGNIZE PARTITION BY clause",
-            "MATCH_RECOGNIZE ORDER BY clause",
-        ] {
-            let error = check_window_ordinal(&ordinal, at, clause, false)
-                .unwrap_err()
-                .with_source(sql);
-            assert_eq!(error.analysis_kind(), Some(AnalysisKind::InvalidClause));
-            assert_eq!(
-                error.to_string(),
-                format!("Ordinals are not allowed in {clause} at [1:26]")
-            );
-        }
-    }
-
-    #[test]
-    fn only_an_implicit_non_null_int64_literal_is_an_ordinal() {
-        let at = Span::new(0, 1);
-        let implicit = literal(r::Value::Int64(0), Type::Int64, false);
-        assert!(check_window_ordinal(&implicit, at, "unused", true).unwrap());
-
-        for resolved in [
-            literal(r::Value::Int64(1), Type::Int64, true),
-            literal(r::Value::Null, Type::Int64, false),
-            literal(r::Value::Float64(1.0), Type::Float64, false),
-        ] {
-            assert!(!check_window_ordinal(&resolved, at, "unused", false).unwrap());
-        }
     }
 }

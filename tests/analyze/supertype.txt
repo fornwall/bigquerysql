@@ -1,0 +1,92 @@
+# Only DATE to DATETIME converts between the date and time types, and the numeric types widen
+# through the decimal ones to FLOAT64
+SELECT [LENGTH('a'), PARSE_NUMERIC('1')]
+  tree: ARRAY<NUMERIC>
+SELECT [PARSE_NUMERIC('1'), PARSE_BIGNUMERIC('1')]
+  tree: ARRAY<BIGNUMERIC>
+SELECT [PARSE_BIGNUMERIC('1'), RAND()]
+  tree: ARRAY<FLOAT64>
+SELECT [CURRENT_DATE(), CURRENT_DATETIME()]
+  tree: ARRAY<DATETIME>
+SELECT [CURRENT_DATE(), CURRENT_TIMESTAMP()]
+  Array elements of types {DATE, TIMESTAMP} do not have a common supertype at [1:8]
+SELECT [CURRENT_DATETIME(), CURRENT_TIMESTAMP()]
+  Array elements of types {TIMESTAMP, DATETIME} do not have a common supertype at [1:8]
+SELECT [CURRENT_DATE(), CURRENT_TIME()]
+  Array elements of types {DATE, TIME} do not have a common supertype at [1:8]
+SELECT [LENGTH('a'), CURRENT_DATE()]
+  Array elements of types {INT64, DATE} do not have a common supertype at [1:8]
+SELECT [TRUE, LENGTH('a')]
+  Array elements of types {INT64, BOOL} do not have a common supertype at [1:8]
+SELECT [GENERATE_UUID(), LENGTH('a')]
+  Array elements of types {INT64, STRING} do not have a common supertype at [1:8]
+SELECT [MAKE_INTERVAL(1), LENGTH('a')]
+  Array elements of types {INT64, INTERVAL} do not have a common supertype at [1:8]
+SELECT [JSON '1', LENGTH('a')]
+  Array elements of types {INT64, JSON} do not have a common supertype at [1:8]
+SELECT [ST_GEOGPOINT(1, 1), LENGTH('a')]
+  Array elements of types {INT64, GEOGRAPHY} do not have a common supertype at [1:8]
+SELECT [RANGE(CURRENT_DATE(), NULL), RANGE(CURRENT_DATETIME(), NULL)]
+  Array elements of types {RANGE<DATE>, RANGE<DATETIME>} do not have a common supertype at [1:8]
+
+# A literal without a type of its own takes the type of the others
+SELECT [PARSE_NUMERIC('1'), 1.5]
+  tree: ARRAY<NUMERIC>
+SELECT [PARSE_BIGNUMERIC('1'), 1.5]
+  tree: ARRAY<BIGNUMERIC>
+SELECT [PARSE_NUMERIC('1'), CAST(1.5 AS FLOAT64)]
+  tree: ARRAY<FLOAT64>
+SELECT [PARSE_NUMERIC('1'), RAND()]
+  tree: ARRAY<FLOAT64>
+SELECT [CURRENT_DATE(), '2020-01-01']
+  tree: ARRAY<DATE>
+SELECT [CURRENT_DATE(), GENERATE_UUID()]
+  Array elements of types {STRING, DATE} do not have a common supertype at [1:8]
+
+# STRUCTs unify field by field and take the names of the first, ARRAYs only when they are equal
+SELECT IFNULL(STRUCT(LENGTH('a') AS a), STRUCT(LENGTH('a') AS A))
+  tree: STRUCT<a INT64>
+SELECT IFNULL(STRUCT(LENGTH('a') AS a), STRUCT(GENERATE_UUID() AS a))
+  No matching signature for function IFNULL
+    Argument types: STRUCT<a INT64>, STRUCT<a STRING>
+    Signature: IFNULL(T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRUCT<a INT64>, STRUCT<a STRING>} at [1:8]
+SELECT IFNULL(STRUCT(LENGTH('a') AS a), STRUCT(RAND() AS b))
+  tree: STRUCT<a FLOAT64>
+SELECT IFNULL(STRUCT(RAND() AS b), STRUCT(LENGTH('a') AS a))
+  tree: STRUCT<b FLOAT64>
+SELECT IFNULL(STRUCT(LENGTH('a') AS a), STRUCT(LENGTH('a') AS a, 1 AS b))
+  No matching signature for function IFNULL
+    Argument types: STRUCT<a INT64>, STRUCT<a INT64, b INT64>
+    Signature: IFNULL(T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRUCT<a INT64, b INT64>, STRUCT<a INT64>} at [1:8]
+SELECT IFNULL(STRUCT(LENGTH('a') AS a), LENGTH('a'))
+  No matching signature for function IFNULL
+    Argument types: STRUCT<a INT64>, INT64
+    Signature: IFNULL(T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRUCT<a INT64>} at [1:8]
+SELECT IFNULL([LENGTH('a')], [GENERATE_UUID()])
+  No matching signature for function IFNULL
+    Argument types: ARRAY<INT64>, ARRAY<STRING>
+    Signature: IFNULL(T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {ARRAY<INT64>, ARRAY<STRING>} at [1:8]
+SELECT IFNULL([STRUCT(LENGTH('a') AS a)], [STRUCT(RAND() AS a)])
+  No matching signature for function IFNULL
+    Argument types: ARRAY<STRUCT<a INT64>>, ARRAY<STRUCT<a FLOAT64>>
+    Signature: IFNULL(T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {ARRAY<STRUCT<a DOUBLE>>, ARRAY<STRUCT<a INT64>>} at [1:8]
+SELECT IFNULL(STRUCT(STRUCT('2025-01-01' AS value, LENGTH('a') AS n) AS first, STRUCT(GENERATE_UUID() AS value, LENGTH('a') AS n) AS second), STRUCT(STRUCT(CURRENT_DATE() AS value, 1 AS n) AS first, STRUCT(CURRENT_DATE() AS value, 1 AS n) AS second))
+  No matching signature for function IFNULL
+    Argument types: STRUCT<first STRUCT<value STRING, n INT64>, second STRUCT<value STRING, n INT64>>, STRUCT<first STRUCT<value DATE, n INT64>, second STRUCT<value DATE, n INT64>>
+    Signature: IFNULL(T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRUCT<first STRUCT<value DATE, n INT64>, second STRUCT<value DATE, n INT64>>, STRUCT<first STRUCT<value STRING, n INT64>, second STRUCT<value STRING, n INT64>>} at [1:8]
+SELECT IFNULL(STRUCT(STRUCT('2025-01-01' AS value) AS first), STRUCT(STRUCT(CURRENT_DATE() AS value) AS first))
+  tree: name=$col1 column=$query.$col1#1 STRUCT<first STRUCT<value DATE>>
+SELECT IFNULL(STRUCT(NULL AS outer_), STRUCT(STRUCT(LENGTH('a') AS x) AS other))
+  tree: name=$col1 column=$query.$col1#1 STRUCT<outer_ STRUCT<INT64>>

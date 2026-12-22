@@ -1,0 +1,242 @@
+# A call takes the first overload that costs its arguments the least conversion
+SELECT SAFE_ADD(i, i) FROM t
+  tree: safe_add(INT64, INT64) -> INT64
+SELECT SAFE_ADD(f, i) FROM t
+  tree: safe_add(FLOAT64, FLOAT64) -> FLOAT64
+SELECT SAFE_ADD(n, i) FROM t
+  tree: safe_add(NUMERIC, NUMERIC) -> NUMERIC
+SELECT SAFE_ADD(CAST(n AS BIGNUMERIC), n) FROM t
+  tree: safe_add(BIGNUMERIC, BIGNUMERIC) -> BIGNUMERIC
+SELECT SAFE_ADD(n, f) FROM t
+  tree: safe_add(FLOAT64, FLOAT64) -> FLOAT64
+SELECT SAFE_DIVIDE(i, i) FROM t
+  tree: safe_divide(FLOAT64, FLOAT64) -> FLOAT64
+SELECT DIV(i, i) FROM t
+  tree: div(INT64, INT64) -> INT64
+SELECT ROUND(NULL)
+  tree: round(FLOAT64) -> FLOAT64
+SELECT DATE(NULL)
+  tree: date(TIMESTAMP) -> DATE
+SELECT DATETIME(NULL)
+  tree: datetime(TIMESTAMP) -> DATETIME
+SELECT IFNULL(i, f) FROM t
+  tree: ifnull(FLOAT64, FLOAT64) -> FLOAT64
+
+# A FLOAT64 literal converts to NUMERIC, and a FLOAT64 column does not
+SELECT MOD(1.5, n) FROM t
+  tree: mod(NUMERIC, NUMERIC) -> NUMERIC
+SELECT MOD(f, n) FROM t
+  No matching signature for function MOD
+    Argument types: FLOAT64, NUMERIC
+    Signature: MOD(INT64, INT64)
+      Argument 1: Unable to coerce type FLOAT64 to expected type INT64
+    Signature: MOD(NUMERIC, NUMERIC)
+      Argument 1: Unable to coerce type FLOAT64 to expected type NUMERIC
+    Signature: MOD(BIGNUMERIC, BIGNUMERIC)
+      Argument 1: Unable to coerce type FLOAT64 to expected type BIGNUMERIC at [1:8]
+SELECT MOD(1.0, 2.0)
+  No matching signature for function MOD
+    Argument types: FLOAT64, FLOAT64
+    Signature: MOD(INT64, INT64)
+      Argument 1: Unable to coerce type FLOAT64 to expected type INT64
+    Signature: MOD(NUMERIC, NUMERIC)
+      At least one argument must have NUMERIC type
+    Signature: MOD(BIGNUMERIC, BIGNUMERIC)
+      At least one argument must have BigNumeric type at [1:8]
+
+# A STRING literal converts to TIMESTAMP rather than take the STRING overload
+SELECT DATE('2020-01-01')
+  tree: date(TIMESTAMP) -> DATE
+SELECT DATE(s) FROM t
+  tree: date(STRING) -> DATE
+SELECT DATE(d) FROM temporal
+  tree: date(DATE) -> DATE
+SELECT DATE(1, 2, 3)
+  tree: date(INT64, INT64, INT64) -> DATE
+SELECT FORMAT_DATE('%Y', dt) FROM temporal
+  tree: format_date(STRING, DATETIME) -> STRING
+SELECT FORMAT_DATE('%Y', d) FROM temporal
+  tree: format_date(STRING, DATE) -> STRING
+SELECT FORMAT_DATE('%Y', ts) FROM temporal
+  tree: format_date(STRING, TIMESTAMP) -> STRING
+SELECT FORMAT_DATE('%Y', 3)
+  No matching signature for function FORMAT_DATE
+    Argument types: STRING, INT64
+    Signature: FORMAT_DATE(STRING, DATE)
+      Argument 2: Unable to coerce type INT64 to expected type DATE
+    Signature: FORMAT_DATE(STRING, DATETIME)
+      Argument 2: Unable to coerce type INT64 to expected type DATETIME
+    Signature: FORMAT_DATE(STRING, TIMESTAMP, [STRING])
+      Argument 2: Unable to coerce type INT64 to expected type TIMESTAMP at [1:8]
+SELECT CURRENT_DATE('UTC')
+  tree: current_date(STRING) -> DATE
+
+# CONCAT converts every other type but BYTES to STRING
+SELECT CONCAT(1, 2)
+  tree: concat(STRING, STRING) -> STRING
+SELECT CONCAT(s, flag, d) FROM t, temporal
+  tree: concat(STRING, STRING, STRING) -> STRING
+SELECT CONCAT('a', b'b')
+  No matching signature for function CONCAT
+    Argument types: STRING, BYTES
+    Signature: CONCAT(STRING, [STRING, ...])
+      Argument 2: Unable to coerce type BYTES to expected type STRING
+    Signature: CONCAT(BYTES, [BYTES, ...])
+      Argument 1: Unable to coerce type STRING to expected type BYTES at [1:8]
+SELECT CONCAT(j, 'a') FROM t
+  No matching signature for function CONCAT
+    Argument types: JSON, STRING
+    Signature: CONCAT(STRING, [STRING, ...])
+      Argument 1: Unable to coerce type JSON to expected type STRING
+    Signature: CONCAT(BYTES, [BYTES, ...])
+      Argument 1: Unable to coerce type JSON to expected type BYTES at [1:8]
+
+# An argument count that no signature takes
+SELECT SUBSTR(1, 2, 3, 4)
+  No matching signature for function SUBSTR
+    Argument types: INT64, INT64, INT64, INT64
+    Signature: SUBSTR(STRING, INT64, [INT64])
+      Signature accepts at most 3 arguments, found 4 arguments
+    Signature: SUBSTR(BYTES, INT64, [INT64])
+      Signature accepts at most 3 arguments, found 4 arguments at [1:8]
+SELECT CONCAT()
+  No matching signature for function CONCAT with no arguments
+    Signature: CONCAT(STRING, [STRING, ...])
+      Signature requires at least 1 argument, found 0 arguments
+    Signature: CONCAT(BYTES, [BYTES, ...])
+      Signature requires at least 1 argument, found 0 arguments at [1:8]
+SELECT CURRENT_TIMESTAMP('UTC')
+  No matching signature for function CURRENT_TIMESTAMP
+    Argument types: STRING
+    Signature: CURRENT_TIMESTAMP()
+      Signature accepts at most 0 arguments, found 1 argument at [1:8]
+SELECT TO_JSON_STRING(1, 2)
+  No matching signature for function TO_JSON_STRING
+    Argument types: INT64, INT64
+    Signature: TO_JSON_STRING(T1, [BOOL])
+      Argument 2: Unable to coerce type INT64 to expected type BOOL at [1:8]
+
+# Functions between STRING and BYTES take one of them
+SELECT TO_HEX(b) FROM t
+  tree: to_hex(BYTES) -> STRING
+SELECT TO_BASE32(b) FROM t
+  tree: to_base32(BYTES) -> STRING
+SELECT TO_BASE64(b) FROM t
+  tree: to_base64(BYTES) -> STRING
+SELECT FROM_HEX(s) FROM t
+  tree: from_hex(STRING) -> BYTES
+SELECT FROM_BASE32(s) FROM t
+  tree: from_base32(STRING) -> BYTES
+SELECT FROM_BASE64(s) FROM t
+  tree: from_base64(STRING) -> BYTES
+SELECT TO_HEX(s) FROM t
+  No matching signature for function TO_HEX
+    Argument types: STRING
+    Signature: TO_HEX(BYTES)
+      Argument 1: Unable to coerce type STRING to expected type BYTES at [1:8]
+
+# CONCAT writes a literal as text
+SELECT CONCAT(1, 'a')
+  tree: Literal(String("1"), STRING)
+SELECT CONCAT(1.5, 'a')
+  tree: Literal(String("1.5"), STRING)
+SELECT CONCAT(1e15, 'a')
+  tree: Literal(String("1e+15"), STRING)
+SELECT CONCAT(-0.0, 'a')
+  tree: Literal(String("0"), STRING)
+SELECT CONCAT(TRUE, 'a')
+  tree: Literal(String("true"), STRING)
+SELECT CONCAT(NUMERIC '1.5', 'a')
+  tree: String("1.5")
+SELECT CONCAT(DATE '2020-01-01', 'a')
+  tree: String("2020-01-01")
+SELECT CONCAT(TIME '12:34:56', 'a')
+  tree: String("12:34:56")
+SELECT CONCAT(DATETIME '2020-01-01 00:00:00', 'a')
+  tree: String("2020-01-01 00:00:00")
+SELECT CONCAT(TIMESTAMP '2020-01-01 00:00:00+00', 'a')
+  tree: String("2020-01-01 00:00:00+00")
+SELECT CONCAT(INTERVAL 1 DAY, 'a')
+  tree: Cast(FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL), STRING)
+SELECT CONCAT(i, 'a') FROM t
+  tree: Cast(ColumnRef(t.i
+
+# A signature decides whether its result has the collation of its arguments
+SELECT CONCAT(COLLATE('a', 'und:ci'), 'x') AS c
+  tree: column=$query.c#1 STRING collation=und:ci expr=
+SELECT CONCAT('x', COLLATE('a', 'und:ci')) AS c
+  tree: column=$query.c#1 STRING collation=und:ci expr=
+SELECT FORMAT(COLLATE('a', 'und:ci'), 'x') AS c
+  tree: column=$query.c#1 STRING collation=und:ci expr=
+SELECT FORMAT('%s', COLLATE('a', 'und:ci')) AS c
+  tree: column=$query.c#1 STRING expr=
+SELECT TYPEOF(COLLATE('a', 'und:ci')) AS c
+  tree: column=$query.c#1 STRING expr=
+SELECT TO_JSON_STRING(COLLATE('a', 'und:ci')) AS c
+  tree: column=$query.c#1 STRING expr=
+SELECT MIN(COLLATE(s, 'und:ci')) AS c FROM t
+  tree: collation=und:ci expr=
+SELECT ARRAY_AGG(DISTINCT COLLATE(s, 'und:ci')) AS c FROM t
+  tree: collation=[und:ci] expr=
+
+# A keyword argument is an INTERVAL, a date part or a normalization mode
+SELECT DATE_SUB(d, INTERVAL 1 DAY) FROM temporal
+  tree: date_sub(DATE, INT64, DATE_TIME_PART) -> DATE
+SELECT DATETIME_ADD(dt, INTERVAL 1 DAY) FROM temporal
+  tree: datetime_add(DATETIME, INT64, DATE_TIME_PART) -> DATETIME
+SELECT DATETIME_SUB(dt, INTERVAL 1 DAY) FROM temporal
+  tree: datetime_sub(DATETIME, INT64, DATE_TIME_PART) -> DATETIME
+SELECT TIME_SUB(tm, INTERVAL 1 HOUR) FROM temporal
+  tree: time_sub(TIME, INT64, DATE_TIME_PART) -> TIME
+SELECT TIMESTAMP_SUB(ts, INTERVAL 1 HOUR) FROM temporal
+  tree: timestamp_sub(TIMESTAMP, INT64, DATE_TIME_PART) -> TIMESTAMP
+SELECT TIME_DIFF(tm, tm, HOUR) FROM temporal
+  tree: time_diff(TIME, TIME, DATE_TIME_PART) -> INT64
+SELECT DATETIME_TRUNC(dt, HOUR) FROM temporal
+  tree: datetime_trunc(DATETIME, DATE_TIME_PART) -> DATETIME
+SELECT TIME_TRUNC(tm, HOUR) FROM temporal
+  tree: time_trunc(TIME, DATE_TIME_PART) -> TIME
+SELECT GENERATE_TIMESTAMP_ARRAY(ts, ts, INTERVAL 1 DAY) FROM temporal
+  tree: generate_timestamp_array(
+SELECT NORMALIZE_AND_CASEFOLD('a', NFC)
+  tree: normalize_and_casefold(STRING, NORMALIZE_MODE) -> STRING
+
+# Aggregate functions that do not take DISTINCT
+SELECT MAX_BY(DISTINCT i, i) FROM t
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support DISTINCT in arguments at [1:8]
+SELECT MIN_BY(DISTINCT i, i) FROM t
+  Aggregate function BIGQUERYGOOGLESQL:MIN_BY does not support DISTINCT in arguments at [1:8]
+SELECT GROUPING(DISTINCT i) FROM t GROUP BY ROLLUP(i)
+  Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]
+SELECT PERCENTILE_CONT(DISTINCT f, 0.5) OVER () FROM t
+  DISTINCT is not allowed for analytic function percentile_cont at [1:8]
+SELECT PERCENTILE_DISC(DISTINCT f, 0.5) OVER () FROM t
+  DISTINCT is not allowed for analytic function percentile_disc at [1:8]
+
+# GoogleSQL functions that BigQuery does not have
+SELECT ADDDATE(DATE '2020-01-01', 1)
+  Function not found: ADDDATE at [1:8]
+SELECT SUBDATE(DATE '2020-01-01', 1)
+  Function not found: SUBDATE at [1:8]
+SELECT ANON_SUM(1)
+  Function not found: ANON_SUM at [1:8]
+SELECT ANON_QUANTILES(1)
+  Function not found: ANON_QUANTILES at [1:8]
+
+# A named argument keeps its parameter, and a missing one is reported by name
+SELECT AI.IF(endpoint => 'e')
+  No matching signature for function BIGQUERYGOOGLESQL:AI.IF
+    Argument types: endpoint => STRING
+    Signature: AI.IF([prompt=>]T1, [connection_id => STRING], [endpoint => STRING], [model_params => JSON], [embeddings => ARRAY<T2>], [examples => ARRAY<T3>], [max_error_ratio => FLOAT64], [optimization_mode => STRING])
+      Required named argument `prompt` is not provided at [1:8]
+
+# A date part in a list of argument types
+SELECT DATE_TRUNC(1, DAY)
+  No matching signature for function DATE_TRUNC
+    Argument types: INT64, DATE_TIME_PART
+    Signature: DATE_TRUNC(DATE, DATE_TIME_PART)
+      Argument 1: Unable to coerce type INT64 to expected type DATE
+    Signature: DATE_TRUNC(DATETIME, DATE_TIME_PART)
+      Argument 1: Unable to coerce type INT64 to expected type DATETIME
+    Signature: DATE_TRUNC(TIMESTAMP, DATE_TIME_PART, [STRING])
+      Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP at [1:8]

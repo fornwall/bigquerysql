@@ -422,21 +422,3 @@ pub(in crate::analyzer) fn safe_error_mode_not_supported(name: &str, span: Span)
         ),
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::DateTimestampPart;
-
-    #[test]
-    fn descriptor_backed_enum_literal_has_no_simple_literal_prefix() {
-        let expr = r::Expr::Literal {
-            value: r::Value::DatePart(DateTimestampPart::Year),
-            ty: Type::DatePart,
-            has_explicit_type: false,
-            float_literal_id: r::FloatLiteralId::default(),
-        };
-
-        assert_eq!(argument_debug_string(&expr), Type::DatePart.debug_string());
-    }
-}

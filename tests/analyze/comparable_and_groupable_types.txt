@@ -259,3 +259,16 @@ SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<ARRAY<INT64>>))
   Arrays of arrays are not supported at [1:39]
 CREATE FUNCTION sq_scratch.zz_aid_f() AS (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>)))
 CREATE FUNCTION sq_scratch.zz_aid_f() AS (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<INTERVAL>)))
+
+# Equality and order by type
+SELECT ST_GEOGPOINT(1, 1) = ST_GEOGPOINT(1, 1)
+  Equality is not defined for arguments of type GEOGRAPHY at [1:8]
+SELECT JSON '1' = JSON '1'
+  Equality is not defined for arguments of type JSON at [1:8]
+SELECT STRUCT(JSON '1' AS a) = STRUCT(JSON '1' AS a)
+  Equality is not defined for arguments of type STRUCT<a JSON> at [1:8]
+SELECT STRUCT(1 AS a) = STRUCT(1 AS b)
+SELECT 1 FROM (SELECT 1) ORDER BY ST_GEOGPOINT(1, 1)
+  ORDER BY does not support expressions of type GEOGRAPHY at [1:35]
+SELECT 1 FROM (SELECT 1) ORDER BY RANGE(CURRENT_DATE(), NULL)
+SELECT 1 FROM (SELECT 1) ORDER BY MAKE_INTERVAL(1)

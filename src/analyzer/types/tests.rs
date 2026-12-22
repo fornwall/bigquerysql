@@ -1,4 +1,3 @@
-use super::cast::cast_allowed;
 use super::coercion::kind_cost;
 use super::properties::{KeyUse, no_key_type};
 use super::supertype::{Arg, ArgSet, Fields, Untyped, ValueSource, unify_set};
@@ -218,42 +217,6 @@ fn graph_element(graph: &str, table: &str, properties: &[(&str, Type)]) -> Type 
 }
 
 #[test]
-fn graph_element_supertypes_union_properties_and_table_provenance() {
-    let person = graph_element(
-        "g",
-        "Person",
-        &[("id", Type::Int64), ("name", Type::String)],
-    );
-    let account = graph_element(
-        "G",
-        "Account",
-        &[("ID", Type::Int64), ("balance", Type::Int64)],
-    );
-    let expected = Type::GraphElement(
-        crate::types::GraphElementType::new_with_element_tables(
-            ["g"],
-            crate::types::GraphElementKind::Node,
-            ["Person", "Account"],
-            vec![
-                crate::types::GraphPropertyType::new("id", Type::Int64),
-                crate::types::GraphPropertyType::new("name", Type::String),
-                crate::types::GraphPropertyType::new("balance", Type::Int64),
-            ],
-        )
-        .into(),
-    );
-    assert_eq!(common_supertype(&person, &account), Some(expected.clone()));
-    assert_eq!(
-        supertype(&[person.clone(), account.clone()]),
-        Some(expected.clone())
-    );
-    assert!(coerces_implicitly(&person, &expected));
-    assert!(coerces_implicitly(&account, &expected));
-    assert!(!coerces_implicitly(&expected, &person));
-    assert!(!coerces_implicitly(&person, &account));
-}
-
-#[test]
 fn graph_supertypes_preserve_provenance_for_semantically_equal_elements_and_containers() {
     let person = graph_element("g", "Person", &[("id", Type::Int64)]);
     let account = graph_element("g", "Account", &[("id", Type::Int64)]);
@@ -367,77 +330,6 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
 }
 
 #[test]
-fn graph_element_casts_keep_the_source_columns_table_provenance() {
-    let source = graph_element("g", "Person", &[("id", Type::Int64)]);
-    let other = graph_element("g", "Account", &[("balance", Type::Int64)]);
-    let target = common_supertype(&source, &other).unwrap();
-    let expr = r::Expr::ColumnRef {
-        column: r::ResolvedColumn::new(1, "t", "n", source.clone()),
-        is_correlated: true,
-    };
-    let utc = crate::TimeZone::utc();
-    let env = crate::analyzer::value::FoldEnv::new(&utc, None, None, None);
-    let cast = add_cast_or_convert_literal(expr.clone(), &target, env, None).unwrap();
-    let r::Expr::Cast {
-        expr: input, ty, ..
-    } = cast
-    else {
-        panic!()
-    };
-    assert_eq!(*input, expr);
-    assert_eq!(ty, target);
-    assert_eq!(input.ty(), &source);
-}
-
-#[test]
-fn ordering_is_upstreams_predicate_and_not_a_two_arm_match() {
-    for ty in [
-        Type::Int64,
-        Type::Float64,
-        Type::String,
-        Type::Bytes,
-        Type::Bool,
-        Type::Date,
-        Type::Timestamp,
-        Type::Time,
-        Type::Datetime,
-        Type::Numeric,
-        Type::BigNumeric,
-        Type::Interval,
-        range(Type::Date),
-    ] {
-        assert!(supports_ordering(&ty), "{ty}");
-    }
-    for ty in [
-        Type::Geography,
-        struct_of(Type::Int64),
-        Type::Json,
-        array(Type::Int64),
-    ] {
-        assert!(!supports_ordering(&ty), "{ty}");
-    }
-}
-
-#[test]
-fn equality_is_not_ordering_and_a_struct_is_where_they_part() {
-    assert!(supports_equality(&struct_of(Type::Int64)));
-    assert!(!supports_ordering(&struct_of(Type::Int64)));
-    for ty in [Type::Int64, Type::Bytes, Type::Date, Type::Interval] {
-        assert!(supports_equality(&ty), "{ty}");
-    }
-    for ty in [
-        Type::Geography,
-        Type::Json,
-        array(Type::Int64),
-        struct_of(array(Type::Int64)),
-        struct_of(Type::Geography),
-        struct_of(Type::Json),
-    ] {
-        assert!(!supports_equality(&ty), "{ty}");
-    }
-}
-
-#[test]
 fn struct_equality_folds_ascii_names_while_equivalence_ignores_them() {
     let named = structure(vec![(Some("Key"), Type::Int64), (None, Type::String)]);
     let folded = structure(vec![(Some("kEY"), Type::Int64), (Some(""), Type::String)]);
@@ -461,213 +353,6 @@ fn struct_equality_folds_ascii_names_while_equivalence_ignores_them() {
 }
 
 #[test]
-fn grouping_and_partitioning_differ_only_on_float64() {
-    for ty in [
-        Type::Int64,
-        Type::Bool,
-        Type::String,
-        Type::Bytes,
-        Type::Date,
-        Type::DatePart,
-        Type::Timestamp,
-        Type::Time,
-        Type::Datetime,
-        Type::Numeric,
-        Type::BigNumeric,
-        Type::Interval,
-        range(Type::Date),
-        array(Type::Int64),
-        struct_of(Type::Int64),
-    ] {
-        assert_eq!(ungroupable_description(&ty), None, "{ty}");
-        assert_eq!(unpartitionable_description(&ty), None, "{ty}");
-    }
-
-    for (ty, description) in [
-        (Type::Geography, "GEOGRAPHY"),
-        (Type::Json, "JSON"),
-        (struct_of(Type::Geography), "STRUCT containing GEOGRAPHY"),
-        (array(Type::Json), "ARRAY containing JSON"),
-    ] {
-        assert_eq!(
-            ungroupable_description(&ty),
-            Some(description.to_string()),
-            "{ty}"
-        );
-        assert_eq!(
-            unpartitionable_description(&ty),
-            ungroupable_description(&ty),
-            "{ty}"
-        );
-    }
-
-    for (ty, description) in [
-        (Type::Float64, "FLOAT64"),
-        (struct_of(Type::Float64), "STRUCT containing FLOAT64"),
-        (array(Type::Float64), "ARRAY containing FLOAT64"),
-    ] {
-        assert_eq!(ungroupable_description(&ty), None, "{ty}");
-        assert_eq!(
-            unpartitionable_description(&ty),
-            Some(description.to_string()),
-            "{ty}"
-        );
-    }
-}
-
-#[test]
-fn implicit_coercion_is_transitive_over_the_scalar_domain() {
-    let types = scalar_types();
-    for from in &types {
-        for via in &types {
-            if !coerces_implicitly(from, via) {
-                continue;
-            }
-            for to in &types {
-                if coerces_implicitly(via, to) {
-                    assert!(
-                        coerces_implicitly(from, to),
-                        "{from} coerces to {via} and {via} coerces to {to}, but {from} \
-                         does not coerce to {to}"
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn coercion_costs_are_injective_over_the_scalar_domain() {
-    let types = scalar_types();
-    for (index, left) in types.iter().enumerate() {
-        for right in &types[index + 1..] {
-            assert_ne!(
-                kind_cost(left),
-                kind_cost(right),
-                "{left} and {right} share coercion cost key {}",
-                kind_cost(left)
-            );
-        }
-    }
-}
-
-#[test]
-fn scalar_supertypes_are_reachable_from_every_operand() {
-    let types = scalar_types();
-    for left in &types {
-        for right in &types {
-            for left_literal in [false, true] {
-                for right_literal in [false, true] {
-                    let operands = [operand(left, left_literal), operand(right, right_literal)];
-                    let Some(target) = unify_types(&operands) else {
-                        continue;
-                    };
-                    assert!(
-                        types.contains(&target),
-                        "{left} and {right} produced non-scalar supertype {target}"
-                    );
-                    for source in operands {
-                        let reaches = coerces_implicitly(source.ty, &target)
-                            || coerces_by_value(source, &target);
-                        assert!(
-                            reaches,
-                            "{}{} cannot reach computed supertype {target}",
-                            source.ty,
-                            if source.is_literal() { " literal" } else { "" }
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn scalar_type_unification_is_order_independent() {
-    let types = scalar_types();
-    for left in &types {
-        for right in &types {
-            for left_literal in [false, true] {
-                for right_literal in [false, true] {
-                    let forward =
-                        unify_types(&[operand(left, left_literal), operand(right, right_literal)]);
-                    let reverse =
-                        unify_types(&[operand(right, right_literal), operand(left, left_literal)]);
-                    assert_eq!(
-                        forward,
-                        reverse,
-                        "unifying {}{} with {}{} depends on operand order: \
-                         {forward:?} versus {reverse:?}",
-                        left,
-                        if left_literal { " literal" } else { "" },
-                        right,
-                        if right_literal { " literal" } else { "" },
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn numeric_types_widen_to_float64_through_the_decimal_ones() {
-    #[rustfmt::skip]
-    let cases = [
-        (vec![Type::Int64, Type::Numeric], Some(Type::Numeric)),
-        (vec![Type::Numeric, Type::BigNumeric], Some(Type::BigNumeric)),
-        (vec![Type::BigNumeric, Type::Float64], Some(Type::Float64)),
-    ];
-    for (types, want) in cases {
-        assert_eq!(supertype(&types), want, "{types:?}");
-    }
-}
-
-#[test]
-fn the_only_temporal_coercion_is_date_to_datetime() {
-    for (types, want) in [
-        (vec![Type::Date, Type::Datetime], Some(Type::Datetime)),
-        (vec![Type::Date, Type::Timestamp], None),
-        (vec![Type::Datetime, Type::Timestamp], None),
-        (vec![Type::Date, Type::Time], None),
-        (vec![Type::Int64, Type::Date], None),
-    ] {
-        assert_eq!(supertype(&types), want, "{types:?}");
-    }
-}
-
-#[test]
-fn a_literal_is_held_out_of_the_candidate_set_and_tested_against_it() {
-    for (plain, literal, want) in [
-        (Type::Numeric, Type::Float64, Type::Numeric),
-        (Type::BigNumeric, Type::Float64, Type::BigNumeric),
-    ] {
-        assert_eq!(
-            unify_types(&[Operand::plain(&plain), operand(&literal, true)]),
-            Some(want),
-            "{plain} with a {literal} literal"
-        );
-    }
-    assert_eq!(
-        supertype(&[Type::Numeric, Type::Float64]),
-        Some(Type::Float64)
-    );
-    assert_eq!(
-        unify_types(&[
-            Operand::plain(&Type::Numeric),
-            Operand::of(&explicit_lit(r::Value::Float64(1.5), Type::Float64))
-        ]),
-        Some(Type::Float64)
-    );
-    assert_eq!(
-        unify_types(&[
-            Operand::plain(&Type::Numeric),
-            Operand::of(&lit(r::Value::Float64(1.5), Type::Float64))
-        ]),
-        Some(Type::Numeric)
-    );
-}
-
-#[test]
 fn a_parameter_is_a_literal_only_on_the_second_pass() {
     fn param(ty: &Type) -> Operand<'_> {
         Operand {
@@ -687,107 +372,6 @@ fn a_parameter_is_a_literal_only_on_the_second_pass() {
     assert_eq!(
         unify_types(&[Operand::plain(&Type::Numeric), param(&Type::Float64)]),
         Some(Type::Float64)
-    );
-}
-
-#[test]
-fn the_isolated_kinds_unify_only_with_themselves() {
-    for ty in [
-        Type::Bool,
-        Type::String,
-        Type::Bytes,
-        Type::Timestamp,
-        Type::Time,
-        Type::Interval,
-        Type::Geography,
-        Type::Json,
-    ] {
-        assert_eq!(
-            common_supertype(&ty, &ty),
-            Some(ty.clone()),
-            "{ty} with itself"
-        );
-        assert_eq!(common_supertype(&ty, &Type::Int64), None, "{ty} with INT64");
-    }
-    assert_eq!(
-        common_supertype(&range(Type::Date), &range(Type::Date)),
-        Some(range(Type::Date))
-    );
-    assert_eq!(
-        common_supertype(&range(Type::Date), &range(Type::Datetime)),
-        None
-    );
-}
-
-#[test]
-fn arrays_of_different_element_types_have_no_supertype() {
-    assert_eq!(
-        common_supertype(&array(Type::Int64), &array(Type::String)),
-        None,
-        "BigQuery does not enable FEATURE_CAST_DIFFERENT_ARRAY_TYPES, so unequal element \
-         types unify to nothing rather than element-wise"
-    );
-}
-
-#[test]
-fn struct_supertyping_is_field_wise_and_named_by_the_dominant_argument() {
-    let one = |name, ty| structure(vec![(Some(name), ty)]);
-
-    let int_lower = one("a", Type::Int64);
-    #[rustfmt::skip]
-    let cases = [
-        (int_lower.clone(), one("A", Type::Int64), Some(int_lower.clone())),
-        (int_lower.clone(), one("a", Type::String), None),
-        (int_lower.clone(), one("b", Type::Float64), Some(one("a", Type::Float64))),
-        (one("b", Type::Float64), int_lower.clone(), Some(one("b", Type::Float64))),
-        (int_lower.clone(), structure(vec![(Some("a"), Type::Int64), (Some("b"), Type::Int64)]), None),
-        (int_lower, Type::Int64, None),
-    ];
-    for (left, right, want) in cases {
-        assert_eq!(common_supertype(&left, &right), want, "{left} with {right}");
-    }
-}
-
-#[test]
-fn the_cast_matrix_is_the_map_and_not_a_rule_of_thumb() {
-    for (from, to, allowed) in [
-        (Type::Bool, Type::Int64, true),
-        (Type::Bool, Type::Float64, false),
-        (Type::Bool, Type::Numeric, false),
-        (Type::Float64, Type::Bool, false),
-        (Type::Time, Type::String, true),
-        (Type::Date, Type::Time, false),
-        (Type::Time, Type::Date, false),
-        (Type::Timestamp, Type::Time, true),
-        (Type::Datetime, Type::Time, true),
-        (Type::Interval, Type::String, true),
-        (Type::String, Type::Interval, true),
-        (Type::Interval, Type::Int64, false),
-        (Type::Geography, Type::String, false),
-        (Type::String, Type::Geography, false),
-        (Type::Json, Type::String, false),
-        (Type::Numeric, Type::Json, false),
-        (Type::BigNumeric, Type::Json, false),
-        (Type::Int64, Type::Json, false),
-        (range(Type::Date), Type::String, true),
-        (Type::String, range(Type::Date), true),
-        (range(Type::Date), Type::Date, false),
-    ] {
-        assert_eq!(cast_allowed(&from, &to), allowed, "{from} to {to}");
-    }
-}
-
-#[test]
-fn an_error_call_is_never_a_make_struct_so_the_retype_may_run_before_the_struct_arm() {
-    let make_struct = r::Expr::MakeStruct {
-        fields: vec![lit(r::Value::Int64(1), Type::Int64)],
-        ty: structure(vec![(None, Type::Int64)]),
-    };
-    assert!(
-        !is_error_call(&make_struct),
-        "add_cast_or_convert_literal retypes an ERROR() call before it reaches the STRUCT \
-         arm, which is only order-independent because is_error_call reads a FunctionCall and \
-         a MakeStruct is a different variant",
     );
 }
 
@@ -835,9 +419,41 @@ fn a_struct_coercion_of_unequal_arity_is_rejected_rather_than_truncated() {
 }
 
 #[test]
-fn implicit_literal_conversion_does_not_admit_an_explicit_only_cast() {
-    let integer = lit(r::Value::Int64(1), Type::Int64);
-    let utc = crate::TimeZone::utc();
-    let env = crate::analyzer::value::FoldEnv::new(&utc, None, None, None);
-    assert!(add_cast_or_convert_literal(integer, &Type::String, env, None).is_err());
+fn unification_is_symmetric_and_every_operand_reaches_the_supertype() {
+    let types = scalar_types();
+    for (left, right) in types
+        .iter()
+        .flat_map(|left| types.iter().map(move |right| (left, right)))
+    {
+        assert_eq!(
+            kind_cost(left) == kind_cost(right),
+            left == right,
+            "{left} and {right}"
+        );
+        for via in types.iter().filter(|via| coerces_implicitly(left, via)) {
+            assert!(
+                !coerces_implicitly(via, right) || coerces_implicitly(left, right),
+                "{left} to {via} to {right}"
+            );
+        }
+        for literals in [[false, false], [false, true], [true, false], [true, true]] {
+            let operands = [operand(left, literals[0]), operand(right, literals[1])];
+            let supertype = unify_types(&operands);
+            let case = format!("{left} and {right}, literals {literals:?}: {supertype:?}");
+            assert_eq!(
+                unify_types(&[operands[1], operands[0]]),
+                supertype,
+                "{case}"
+            );
+            for (operand, to) in operands
+                .iter()
+                .flat_map(|operand| supertype.iter().map(move |to| (*operand, to)))
+            {
+                assert!(
+                    coerces_implicitly(operand.ty, to) || coerces_by_value(operand, to),
+                    "{case}"
+                );
+            }
+        }
+    }
 }
