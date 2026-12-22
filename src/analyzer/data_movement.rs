@@ -22,27 +22,44 @@ fn sets_option(entries: &[ast::OptionsEntry], name: &str) -> bool {
         .any(|entry| entry.name.name.eq_ignore_case(name))
 }
 
+/// Checks the last `uri` that `EXPORT DATA` sets.
+fn check_export_uri(uri: &r::Value) -> Result<()> {
+    let uri = match uri {
+        r::Value::String(uri) => uri,
+        _ => "",
+    };
+    let is_storage = |prefix: &str| uri.starts_with(prefix);
+    let is_service = || uri.starts_with("https://") && uri.contains(".googleapis.com/");
+    let message = if uri.is_empty() {
+        "Option 'uri' is missing or empty."
+    } else if ["gs://", "s3://", "azure://"].into_iter().any(is_storage) || is_service() {
+        return Ok(());
+    } else {
+        "uri must start with a valid prefix."
+    };
+    Err(Error::bigquery_restriction(None, message))
+}
+
 impl Analyzer<'_> {
     pub(super) fn resolve_export_data(
         &mut self,
         stmt: &ast::ExportDataStatement,
     ) -> Result<r::Statement> {
         let entries = option_entries(stmt.options.as_ref());
+        let mut uri = Some(r::Value::Null);
         for entry in entries
             .iter()
             .filter(|entry| entry.name.name.eq_ignore_case("uri"))
         {
-            self.resolve_request_option(entry, OptionTarget::ExportData)?;
+            let option = self.resolve_request_option(entry, OptionTarget::ExportData)?;
+            uri = self.value_set("uri", &option.value)?;
         }
         reject_connection(
             stmt.with_connection.as_ref(),
             "EXPORT DATA doesn't support using a Connection for the current storage",
         )?;
-        if !sets_option(entries, "uri") {
-            return Err(Error::bigquery_restriction(
-                None,
-                "Option 'uri' is missing or empty.",
-            ));
+        if let Some(uri) = &uri {
+            check_export_uri(uri)?;
         }
 
         let query = stmt
@@ -186,18 +203,22 @@ impl Analyzer<'_> {
         let name = lookup(OptionTarget::LoadDataFromFiles, &option.name)
             .expect("a FROM FILES list with an undeclared option is rejected by its names")
             .name;
-        let value = match &option.value {
-            r::Expr::Literal { value, .. } => Some(value.clone()),
-            value => match crate::catalog::evaluated_ddl_option(self.catalog, value)? {
-                DdlOptionEvaluation::Evaluated(value) => Some(value),
-                DdlOptionEvaluation::EvaluationError(error) => {
-                    let message = format!("{error}; {}", failed_to_set(name));
-                    return Err(Error::bigquery_restriction(None, message));
-                }
-                DdlOptionEvaluation::NotEvaluated => None,
-            },
-        };
-        files.push(name, value, entry.name.span)
+        files.push(name, self.value_set(name, &option.value)?, entry.name.span)
+    }
+
+    /// The value that the option `name` is set to, or `None` if the catalog does not evaluate it.
+    fn value_set(&self, name: &str, value: &r::Expr) -> Result<Option<r::Value>> {
+        if let r::Expr::Literal { value, .. } = value {
+            return Ok(Some(value.clone()));
+        }
+        match crate::catalog::evaluated_ddl_option(self.catalog, value)? {
+            DdlOptionEvaluation::Evaluated(value) => Ok(Some(value)),
+            DdlOptionEvaluation::EvaluationError(error) => {
+                let message = format!("{error}; {}", failed_to_set(name));
+                Err(Error::bigquery_restriction(None, message))
+            }
+            DdlOptionEvaluation::NotEvaluated => Ok(None),
+        }
     }
 }
 

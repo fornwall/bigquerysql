@@ -252,7 +252,7 @@ fn rules_from_table_option_values(
         fields::reserved_field_name_then_column_default(stmt)?;
     }
     deferred.report(ErrorPriority::AlteredFieldName)?;
-    option_values::export_data_option_values(stmt)?;
+    option_values::export_data_option_values(stmt, values)?;
     value_table::value_table_of_a_non_struct(stmt)?;
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;

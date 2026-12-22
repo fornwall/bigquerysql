@@ -234,15 +234,33 @@ LOAD DATA INTO no_such_ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = 
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO no_such_ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 
-# Export data option values are not checked
-# Unimplemented: the accepted values are unmeasured beyond these spellings, so the rules are not
-# closed over their input domain.
-EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'NOT_A_FORMAT') AS SELECT 1 AS a
-  BigQuery: 'NOT_A_FORMAT' is not a valid value; failed to set 'format' in EXPORT DATA OPTIONS
-EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'CSV', compression = 'NOT_A_CODEC') AS SELECT 1 AS a
-  BigQuery: 'NOT_A_CODEC' is not a valid value; failed to set 'compression' in EXPORT DATA OPTIONS
-EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'CSV') AS SELECT 1 AS a
-  BigQuery: Invalid uri specification. Option 'uri' value must be a wild card URI.
+# Export data sets its last uri before it analyzes the query
+EXPORT DATA OPTIONS(uri = 'gs://b/*', uri = 'bad', format = 'CSV') AS SELECT nope
+  uri must start with a valid prefix.
+EXPORT DATA OPTIONS(uri = NULL, format = 'CSV') AS SELECT nope
+  Option 'uri' is missing or empty.
+
+# Export data checks its values in order, then what the uri and the format allow
+EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', compression = 'LZ4', format = 'ORC') AS SELECT 1 AS a
+  'LZ4' is not a valid value; failed to set 'compression' in EXPORT DATA OPTIONS
+EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'ORC') AS SELECT 1 AS a
+  'ORC' is not a valid value; failed to set 'format' in EXPORT DATA OPTIONS
+EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = NULL) AS SELECT 1 AS a
+  Option 'format' is missing or empty.
+EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'JSON', header = TRUE) AS SELECT 1 AS a
+  Invalid uri specification. Option 'uri' value must be a wild card URI.
+EXPORT DATA OPTIONS(uri = 'gs://b/*/x', format = 'JSON', header = TRUE) AS SELECT 1 AS a
+  Invalid syntax. A valid absolute path name must be provided.
+EXPORT DATA OPTIONS(uri = 'gs://b/*', format = 'JSON', header = TRUE, compression = 'ZSTD') AS SELECT 1 AS a
+  option 'compression' has unsupported value: 'zstd' for 'format' option: 'json'
+EXPORT DATA OPTIONS(uri = 'gs://b/*', format = 'JSON', use_avro_logical_types = TRUE, header = TRUE, field_delimiter = '') AS SELECT 1 AS a
+  Delimiter cannot be specified for format 'json'.
+EXPORT DATA OPTIONS(uri = 'gs://b/*', format = 'PARQUET', use_avro_logical_types = TRUE, header = FALSE) AS SELECT 1 AS a
+  Header flag cannot be specified for format 'parquet'.
+EXPORT DATA OPTIONS(uri = 'gs://b/*', format = 'CSV', use_avro_logical_types = TRUE) AS SELECT 1 AS a
+  use_avro_logical_types flag cannot be specified for format 'csv'.
+EXPORT DATA OPTIONS(uri = 'gs://b/*', format = 'parquet', compression = 'zstd', header = NULL) AS SELECT 1 AS a
+EXPORT DATA OPTIONS(uri = 'gs://b/*', format = 'AVRO', compression = 'DEFLATE', use_avro_logical_types = TRUE) AS SELECT 1 AS a
 
 # Load data rejects iceberg table options by name
 LOAD DATA INTO ds.t OPTIONS(file_format = 'PARQUET') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')

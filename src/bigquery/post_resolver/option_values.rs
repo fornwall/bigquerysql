@@ -233,26 +233,103 @@ pub(super) fn other_option_values(
     Ok(())
 }
 
-pub(super) fn export_data_option_values(stmt: &r::Statement) -> Result<()> {
+/// The codecs, besides `NONE`, of each file format that `EXPORT DATA` writes.
+const EXPORTED_FILES: [(&str, &[&str]); 4] = [
+    ("avro", &["deflate", "snappy"]),
+    ("csv", &["gzip"]),
+    ("json", &["gzip"]),
+    ("parquet", &["gzip", "snappy", "zstd"]),
+];
+
+/// The formats of `EXPORT DATA` for the services that store rows.
+const EXPORTED_ROWS: [&str; 4] = ["alloydb", "cloud_bigtable", "cloud_pubsub", "cloud_spanner"];
+
+/// The options of `EXPORT DATA` that only one format has, and what the error calls them.
+const OPTIONS_OF_ONE_FORMAT: [(&str, &str, &str); 3] = [
+    ("field_delimiter", "csv", "Delimiter"),
+    ("header", "csv", "Header flag"),
+    (
+        "use_avro_logical_types",
+        "avro",
+        "use_avro_logical_types flag",
+    ),
+];
+
+pub(super) fn export_data_option_values(
+    stmt: &r::Statement,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
     let r::Statement::ExportData(export) = stmt else {
         return Ok(());
     };
-    for (index, option) in export.option_list.iter().enumerate() {
-        if has_option(&export.option_list[..index], &option.name) {
-            return reject(specified_more_than_once(
-                &option.name,
-                OptionTarget::ExportData.list_name(),
-            ));
+    let list = OptionsClause::from(OptionTarget::ExportData);
+    let mut given = Vec::new();
+    check_options(&export.option_list, &list, |option| {
+        let Some(value) = values.value(option, &list)? else {
+            return Ok(());
+        };
+        let name = option.name.to_ascii_lowercase();
+        let text = match &*value {
+            r::Value::Null => return Ok(()),
+            r::Value::String(text) => text.to_ascii_lowercase(),
+            _ => String::new(),
+        };
+        let is_known = match name.as_str() {
+            "format" => {
+                EXPORTED_FILES.iter().any(|(format, _)| *format == text)
+                    || EXPORTED_ROWS.contains(&&*text)
+            }
+            "compression" => {
+                text == "none"
+                    || EXPORTED_FILES
+                        .iter()
+                        .any(|(_, codecs)| codecs.contains(&&*text))
+            }
+            _ => true,
+        };
+        if let (false, r::Value::String(written)) = (is_known, &*value) {
+            return reject(invalid_option_value(written, &name, &list.name));
         }
-        if let Some(part) = first_non_constant_part(&option.value, OptionEvaluator::Ddl) {
-            return reject(part.message(&failed_to_evaluate(
-                &option.name,
-                OptionTarget::ExportData.list_name(),
-            )));
-        }
+        given.push((name, text));
+        Ok(())
+    })?;
+    if values.skipped_a_value {
+        return Ok(());
     }
-    if !has_option(&export.option_list, "format") {
+    let given =
+        |name: &str| (given.iter()).find_map(|(other, text)| (other == name).then_some(text));
+    let Some(format) = given("format") else {
         return reject("Option 'format' is missing or empty.");
+    };
+    let (Some((_, codecs)), Some(path)) = (
+        EXPORTED_FILES.iter().find(|(file, _)| file == format),
+        given("uri").and_then(|uri| uri.strip_prefix("gs://")),
+    ) else {
+        return Ok(());
+    };
+    match path.split_once('*') {
+        None => {
+            return reject(
+                "Invalid uri specification. Option 'uri' value must be a wild card URI.",
+            );
+        }
+        Some((_, rest)) if rest.contains(['*', '/']) => {
+            return reject("Invalid syntax. A valid absolute path name must be provided.");
+        }
+        Some(_) => {}
+    }
+    if let Some(codec) = given("compression")
+        && codec != "none"
+        && !codecs.contains(&&**codec)
+    {
+        return reject(format!(
+            "option 'compression' has unsupported value: '{codec}' for 'format' option: '{format}'"
+        ));
+    }
+    for (option, only_format, noun) in OPTIONS_OF_ONE_FORMAT {
+        if format != only_format && given(option).is_some() {
+            return reject(format!("{noun} cannot be specified for format '{format}'."));
+        }
     }
     Ok(())
 }
@@ -352,7 +429,10 @@ impl OptionsClause<'_> {
             }
         }
         Some(match lookup(self.target, option) {
-            Some(declared) if declared.fails_to_set => failed_to_set(option),
+            // `EXPORT DATA` set its `uri` before analysis, and evaluates it again here.
+            Some(declared) if declared.fails_to_set && self.target != OptionTarget::ExportData => {
+                failed_to_set(option)
+            }
             _ => failed_to_evaluate(option, &self.name),
         })
     }
