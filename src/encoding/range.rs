@@ -1,4 +1,4 @@
-//! `RANGE` values: their endpoints, text and JSON forms, and parser.
+//! `RANGE` values: their endpoints, text and parser.
 
 use super::{temporal, trim_ascii_space};
 use crate::ascii::EqIgnoreCase as _;
@@ -23,26 +23,6 @@ impl RangeElement {
             RangeElement::Date => "DATE",
             RangeElement::Datetime => "DATETIME",
             RangeElement::Timestamp => "TIMESTAMP",
-        }
-    }
-
-    /// An endpoint's date, and time after `separator`, in UTC.
-    fn civil_text(self, value: i64, separator: char) -> String {
-        match self {
-            RangeElement::Date => temporal::render_date(
-                i32::try_from(value).expect("a DATE endpoint is inside the DATE domain"),
-            ),
-            RangeElement::Datetime | RangeElement::Timestamp => {
-                temporal::render_datetime(value, separator)
-            }
-        }
-    }
-
-    fn invalid_endpoint(self, text: &str) -> String {
-        match self {
-            RangeElement::Date => format!("Invalid date: '{text}'"),
-            RangeElement::Datetime => format!("Invalid datetime string \"{text}\""),
-            RangeElement::Timestamp => format!("Invalid timestamp: '{text}'"),
         }
     }
 }
@@ -82,54 +62,21 @@ impl RangeValue {
     /// `UNBOUNDED` for open endpoints and `TIMESTAMP` endpoints printed at the
     /// UTC offsets given in seconds.
     pub fn sql_text(&self, start_offset_seconds: i32, end_offset_seconds: i32) -> String {
-        let text = |endpoint, offset_seconds| match (self.element, endpoint) {
+        let text = |endpoint: Option<i64>, offset_seconds| match (self.element, endpoint) {
             (_, None) => UNBOUNDED.to_string(),
+            (RangeElement::Date, Some(days)) => temporal::render_date(
+                i32::try_from(days).expect("a DATE endpoint is inside the DATE domain"),
+            ),
+            (RangeElement::Datetime, Some(micros)) => temporal::render_datetime(micros, ' '),
             (RangeElement::Timestamp, Some(micros)) => {
                 temporal::render_timestamp(micros, offset_seconds)
             }
-            (element, Some(value)) => element.civil_text(value, ' '),
         };
         format!(
             "[{}, {})",
             text(self.start, start_offset_seconds),
             text(self.end, end_offset_seconds)
         )
-    }
-
-    /// The text `FORMAT('%T', range)` returns, such as
-    /// `RANGE<DATE> "[2024-01-01, UNBOUNDED)"`.
-    pub fn format_t(&self, start_offset_seconds: i32, end_offset_seconds: i32) -> String {
-        format!(
-            "RANGE<{}> \"{}\"",
-            self.element.name(),
-            self.sql_text(start_offset_seconds, end_offset_seconds)
-        )
-    }
-
-    /// The range as `TO_JSON_STRING` writes it: `{"start":...,"end":...}` with
-    /// ISO 8601 endpoint strings (UTC with `Z` for `TIMESTAMP`) and `null`
-    /// for unbounded ones.
-    pub fn json_object(&self) -> String {
-        let (start, end) = (self.json_endpoint(self.start), self.json_endpoint(self.end));
-        format!("{{\"start\":{start},\"end\":{end}}}")
-    }
-
-    /// [`json_object`](Self::json_object) with its members in key order, as a
-    /// stored `JSON` value keeps them.
-    pub fn json_object_sorted(&self) -> String {
-        let (start, end) = (self.json_endpoint(self.start), self.json_endpoint(self.end));
-        format!("{{\"end\":{end},\"start\":{start}}}")
-    }
-
-    fn json_endpoint(&self, endpoint: Option<i64>) -> String {
-        let zone = match self.element {
-            RangeElement::Timestamp => "Z",
-            RangeElement::Date | RangeElement::Datetime => "",
-        };
-        match endpoint {
-            Some(value) => format!("\"{}{zone}\"", self.element.civil_text(value, 'T')),
-            None => "null".to_string(),
-        }
     }
 }
 
@@ -150,68 +97,62 @@ impl Ord for RangeValue {
 
 impl fmt::Debug for RangeValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.format_t(0, 0))
+        write!(
+            f,
+            "RANGE<{}> \"{}\"",
+            self.element.name(),
+            self.sql_text(0, 0)
+        )
     }
-}
-
-/// What the caller's decoder made of a `TIMESTAMP` endpoint's text.
-#[derive(Debug)]
-pub enum Decoded {
-    /// Microseconds since the Unix epoch.
-    To(i64),
-    /// The text is not a timestamp.
-    Invalid,
-    /// The timestamp is outside `TIMESTAMP`'s range.
-    OutOfRange,
-    /// The text names this time zone, and the decoder cannot resolve it.
-    Undecidable(String),
-}
-
-/// Why [`parse`] produced no range.
-#[derive(Debug)]
-pub enum ParseFailure {
-    /// The text is invalid; the message is BigQuery's.
-    Invalid(String),
-    /// A `TIMESTAMP` endpoint names this time zone, which the decoder could
-    /// not resolve.
-    Undecidable(String),
 }
 
 /// Parses `body` as `CAST(body AS RANGE<element>)` does.
 ///
 /// `body` is `[START, END)` with exactly one space after the comma; each
 /// endpoint is `UNBOUNDED`, `NULL` or a value of the element type.
-/// `decode_timestamp` decodes `TIMESTAMP` endpoints, so the caller decides how
-/// to resolve time zone names; `DATE` and `DATETIME` endpoints are decoded
-/// here.
+/// `decode_timestamp` decodes `TIMESTAMP` endpoints to microseconds since the
+/// Unix epoch, so the caller decides how to resolve time zone names.
 ///
 /// # Errors
 ///
-/// [`ParseFailure::Invalid`] for malformed or unordered ranges, and
-/// [`ParseFailure::Undecidable`] when `decode_timestamp` cannot resolve a
-/// zone.
-pub fn parse(
+/// BigQuery's message for a malformed or unordered range, or the error of
+/// `decode_timestamp`.
+pub fn parse<E: From<String>>(
     body: &str,
     element: RangeElement,
-    decode_timestamp: &mut dyn FnMut(&str) -> Decoded,
-) -> Result<RangeValue, ParseFailure> {
+    mut decode_timestamp: impl FnMut(&str) -> Result<i64, E>,
+) -> Result<RangeValue, E> {
+    let mut endpoint = |text: &str| -> Result<Option<i64>, E> {
+        if text.eq_ignore_case(UNBOUNDED) || text.eq_ignore_case("NULL") {
+            return Ok(None);
+        }
+        let value = match element {
+            RangeElement::Date => temporal::parse_date(text)
+                .and_then(temporal::epoch_day)
+                .map(i64::from)
+                .ok_or_else(|| format!("Invalid date: '{text}'"))?,
+            RangeElement::Datetime => temporal::datetime_micros(text)
+                .ok_or_else(|| format!("Invalid datetime string \"{text}\""))?,
+            RangeElement::Timestamp => decode_timestamp(text)?,
+        };
+        Ok(Some(value))
+    };
     let (start, end) = split(body)?;
     let value = RangeValue {
         element,
-        start: parse_endpoint(start, element, decode_timestamp)?,
-        end: parse_endpoint(end, element, decode_timestamp)?,
+        start: endpoint(start)?,
+        end: endpoint(end)?,
     };
-    if !value.is_ordered() {
-        return Err(ParseFailure::Invalid(UNORDERED.to_string()));
+    if value.is_ordered() {
+        Ok(value)
+    } else {
+        Err(UNORDERED.to_string().into())
     }
-    Ok(value)
 }
 
-fn split(body: &str) -> Result<(&str, &str), ParseFailure> {
+fn split(body: &str) -> Result<(&str, &str), String> {
     let error = |detail: String| {
-        ParseFailure::Invalid(format!(
-            "Failed to parse range: range must be formatted exactly as [START, END) {detail}"
-        ))
+        format!("Failed to parse range: range must be formatted exactly as [START, END) {detail}")
     };
     let not_two_parts = || error("with two parts, START and END, divided with \", \"".to_string());
     let (start, after_comma) = body
@@ -232,73 +173,48 @@ fn split(body: &str) -> Result<(&str, &str), ParseFailure> {
     Ok((start, end))
 }
 
-fn parse_endpoint(
-    text: &str,
-    element: RangeElement,
-    decode_timestamp: &mut dyn FnMut(&str) -> Decoded,
-) -> Result<Option<i64>, ParseFailure> {
-    if text.eq_ignore_case(UNBOUNDED) || text.eq_ignore_case("NULL") {
-        return Ok(None);
-    }
-    let decoded = match element {
-        RangeElement::Date => temporal::parse_date(text)
-            .and_then(temporal::epoch_day)
-            .map_or(Decoded::Invalid, |days| Decoded::To(i64::from(days))),
-        RangeElement::Datetime => {
-            temporal::datetime_micros(text).map_or(Decoded::Invalid, Decoded::To)
-        }
-        RangeElement::Timestamp => decode_timestamp(text),
-    };
-    match decoded {
-        Decoded::To(value) => Ok(Some(value)),
-        Decoded::Invalid => Err(ParseFailure::Invalid(element.invalid_endpoint(text))),
-        Decoded::OutOfRange => Err(ParseFailure::Invalid(format!(
-            "Invalid timestamp string \"{text}\""
-        ))),
-        Decoded::Undecidable(zone) => Err(ParseFailure::Undecidable(zone)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Decoded, ParseFailure, RangeElement, RangeValue, parse};
+    use super::{RangeElement, RangeValue, parse};
 
     #[test]
-    fn a_range_renders_as_sql_and_as_json() {
+    fn a_range_renders_whatever_the_order_of_its_endpoints() {
         use RangeElement::{Date, Datetime, Timestamp};
-        for (element, start, end, sql, start_json, end_json) in [
+        for (element, start, end, offset, sql) in [
             (
                 Date,
                 Some(-719_162),
                 Some(2_932_896),
+                0,
                 "[0001-01-01, 9999-12-31)",
-                r#""0001-01-01""#,
-                r#""9999-12-31""#,
             ),
-            // A stored range is a value whatever the order of its endpoints.
             (
                 Date,
                 Some(18_293),
                 Some(18_262),
+                0,
                 "[2020-02-01, 2020-01-01)",
-                r#""2020-02-01""#,
-                r#""2020-01-01""#,
             ),
             (
                 Datetime,
                 Some(-1),
                 None,
+                0,
                 "[1969-12-31 23:59:59.999999, UNBOUNDED)",
-                r#""1969-12-31T23:59:59.999999""#,
-                "null",
             ),
             (
                 Timestamp,
                 None,
                 Some(1),
+                0,
                 "[UNBOUNDED, 1970-01-01 00:00:00.000001+00)",
-                "null",
-                r#""1970-01-01T00:00:00.000001Z""#,
+            ),
+            (
+                Timestamp,
+                None,
+                Some(1),
+                -18_000,
+                "[UNBOUNDED, 1969-12-31 19:00:00.000001-05)",
             ),
         ] {
             let range = RangeValue {
@@ -306,50 +222,22 @@ mod tests {
                 start,
                 end,
             };
-            assert_eq!(range.sql_text(0, 0), sql);
-            assert_eq!(
-                range.format_t(0, 0),
-                format!("RANGE<{}> \"{sql}\"", element.name())
-            );
-            assert_eq!(
-                range.json_object(),
-                format!(r#"{{"start":{start_json},"end":{end_json}}}"#)
-            );
-            assert_eq!(
-                range.json_object_sorted(),
-                format!(r#"{{"end":{end_json},"start":{start_json}}}"#)
-            );
+            assert_eq!(range.sql_text(0, offset), sql);
         }
     }
 
     #[test]
-    fn a_timestamp_endpoint_is_decoded_by_the_caller_and_rendered_with_its_offset() {
-        let midnight_2020 = 1_577_836_800 * 1_000_000;
-        let mut decode = |text: &str| match text {
-            "2020-01-01 00:00:00+00" => Decoded::To(midnight_2020),
-            "elsewhere" => Decoded::Undecidable("America/New_York".to_string()),
-            _ => Decoded::Invalid,
+    fn a_timestamp_endpoint_is_decoded_by_the_caller() {
+        let parse = |text| {
+            parse(text, RangeElement::Timestamp, |endpoint| match endpoint {
+                "2020" => Ok(7),
+                _ => Err(format!("no {endpoint}")),
+            })
         };
-        let value = parse(
-            "[2020-01-01 00:00:00+00, UNBOUNDED)",
-            RangeElement::Timestamp,
-            &mut decode,
-        )
-        .unwrap();
-        assert_eq!(value.sql_text(0, 0), "[2020-01-01 00:00:00+00, UNBOUNDED)");
-        assert_eq!(
-            value.sql_text(-5 * 3600, 0),
-            "[2019-12-31 19:00:00-05, UNBOUNDED)"
-        );
-
-        assert!(matches!(
-            parse("[elsewhere, UNBOUNDED)", RangeElement::Timestamp, &mut decode),
-            Err(ParseFailure::Undecidable(zone)) if zone == "America/New_York"
-        ));
-        assert!(matches!(
-            parse("[bogus, UNBOUNDED)", RangeElement::Timestamp, &mut decode),
-            Err(ParseFailure::Invalid(message)) if message == "Invalid timestamp: 'bogus'"
-        ));
+        assert_eq!(parse("[2020, UNBOUNDED)").unwrap().start, Some(7));
+        assert_eq!(parse("[null, 2020)").unwrap().end, Some(7));
+        assert_eq!(parse("[2020, 2020)").unwrap_err(), super::UNORDERED);
+        assert_eq!(parse("[2020, 2021)").unwrap_err(), "no 2021");
     }
 
     #[test]

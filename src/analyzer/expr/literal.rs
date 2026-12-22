@@ -3,7 +3,7 @@ use crate::analyzer::value;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::encoding::decimal::{self, DecimalKind};
-use crate::encoding::{interval, range, temporal};
+use crate::encoding::{interval, temporal};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
@@ -150,11 +150,11 @@ impl crate::analyzer::Analyzer<'_> {
             .expect("resolving `RANGE<…>` rejects every element type outside the three");
         match value::parse_range(value.string_literal_text(), element, self.fold_env()) {
             Ok(value) => Ok(r::Expr::typed_literal(r::Value::Range(value), resolved_ty)),
-            Err(range::ParseFailure::Invalid(message)) => Err(Error::invalid_literal(
+            Err(value::RangeFailure::Invalid(message)) => Err(Error::invalid_literal(
                 Some(span),
                 format!("Invalid RANGE literal value: {message}"),
             )),
-            Err(range::ParseFailure::Undecidable(zone)) => Err(value::needs_zone_offsets(
+            Err(value::RangeFailure::NeedsZoneOffsets(zone)) => Err(value::needs_zone_offsets(
                 "`RANGE<TIMESTAMP> '…'` with an endpoint",
                 &zone,
             )),
@@ -174,16 +174,14 @@ impl crate::analyzer::Analyzer<'_> {
                 .ok_or_else(|| invalid_temporal_literal("DATE", span)),
             ast::TypedLiteralKind::Timestamp => {
                 match value::parse_timestamp(text, self.fold_env()) {
-                    range::Decoded::To(micros) => Ok(r::Expr::typed_literal(
+                    Ok(Some(micros)) => Ok(r::Expr::typed_literal(
                         r::Value::Timestamp(micros),
                         Type::Timestamp,
                     )),
-                    range::Decoded::Invalid | range::Decoded::OutOfRange => {
-                        Err(invalid_temporal_literal("TIMESTAMP", span))
-                    }
-                    range::Decoded::Undecidable(zone) => {
+                    Err(value::CastFailure::NeedsZoneOffsets(zone)) => {
                         Err(value::needs_zone_offsets("`TIMESTAMP '…'`", &zone))
                     }
+                    _ => Err(invalid_temporal_literal("TIMESTAMP", span)),
                 }
             }
             ast::TypedLiteralKind::Time => temporal::time_micros(text)

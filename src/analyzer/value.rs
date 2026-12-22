@@ -365,18 +365,14 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
         Type::Date => parse_date(text).map(V::Date),
         Type::Time => temporal::time_micros(text).map(V::Time),
         Type::Datetime => temporal::datetime_micros(text).map(V::Datetime),
-        Type::Timestamp => match parse_timestamp(text, env) {
-            range::Decoded::To(micros) => Some(V::Timestamp(micros)),
-            range::Decoded::Invalid | range::Decoded::OutOfRange => None,
-            range::Decoded::Undecidable(zone) => return Err(CastFailure::NeedsZoneOffsets(zone)),
-        },
+        Type::Timestamp => parse_timestamp(text, env)?.map(V::Timestamp),
         Type::Interval => interval::parse(text).ok().map(V::Interval),
         Type::Range(element) => {
             let element = super::types::range_element(element).ok_or(CastFailure::Unfoldable)?;
             match parse_range(text, element, env) {
                 Ok(value) => Some(V::Range(value)),
-                Err(range::ParseFailure::Invalid(_)) => None,
-                Err(range::ParseFailure::Undecidable(zone)) => {
+                Err(RangeFailure::Invalid(_)) => None,
+                Err(RangeFailure::NeedsZoneOffsets(zone)) => {
                     return Err(CastFailure::NeedsZoneOffsets(zone));
                 }
             }
@@ -462,32 +458,34 @@ pub(super) fn parse_date(text: &str) -> Option<i32> {
     temporal::epoch_day(temporal::parse_date(text)?)
 }
 
-pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> range::Decoded {
-    let Some(parts) = temporal::parse_timestamp(text) else {
-        return range::Decoded::Invalid;
-    };
+/// `CAST(text AS TIMESTAMP)`, `None` when the type's range does not include the instant.
+pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<Option<i64>, CastFailure> {
+    let parts = temporal::parse_timestamp(text).ok_or(CastFailure::Invalid)?;
     let parsed;
     let zone = match parts.zone {
         Some(text) => {
-            parsed = crate::TimeZone::parse(text);
-            let Some(zone) = &parsed else {
-                return range::Decoded::Invalid;
-            };
-            zone
+            parsed = crate::TimeZone::parse(text).ok_or(CastFailure::Invalid)?;
+            &parsed
         }
         None => env.default_time_zone,
     };
     let civil = civil_seconds(parts.date, parts.time);
-    let offset = match env.offset(zone, Moment::Civil(civil)) {
-        Ok(offset) => offset,
-        Err(CastFailure::NeedsZoneOffsets(zone)) => return range::Decoded::Undecidable(zone),
-        Err(_) => return range::Decoded::Invalid,
-    };
+    let offset = env.offset(zone, Moment::Civil(civil))?;
     let micros = (civil - i64::from(offset)) * MICROS_PER_SECOND + parts.time.subsecond_micros;
-    if MICROS.contains(&micros) {
-        range::Decoded::To(micros)
-    } else {
-        range::Decoded::OutOfRange
+    Ok(MICROS.contains(&micros).then_some(micros))
+}
+
+/// Why a text is not a `RANGE` value.
+pub(super) enum RangeFailure {
+    /// BigQuery refuses it with this message.
+    Invalid(String),
+    /// An endpoint needs this named time zone's offsets, which the caller did not supply.
+    NeedsZoneOffsets(String),
+}
+
+impl From<String> for RangeFailure {
+    fn from(message: String) -> Self {
+        RangeFailure::Invalid(message)
     }
 }
 
@@ -495,9 +493,14 @@ pub(super) fn parse_range(
     text: &str,
     element: range::RangeElement,
     env: FoldEnv<'_>,
-) -> Result<range::RangeValue, range::ParseFailure> {
-    range::parse(text, element, &mut |endpoint| {
-        parse_timestamp(endpoint, env)
+) -> Result<range::RangeValue, RangeFailure> {
+    range::parse(text, element, |endpoint| {
+        match parse_timestamp(endpoint, env) {
+            Ok(Some(micros)) => Ok(micros),
+            Ok(None) => Err(format!("Invalid timestamp string \"{endpoint}\"").into()),
+            Err(CastFailure::NeedsZoneOffsets(zone)) => Err(RangeFailure::NeedsZoneOffsets(zone)),
+            Err(_) => Err(format!("Invalid timestamp: '{endpoint}'").into()),
+        }
     })
 }
 
