@@ -130,20 +130,20 @@ impl Analyzer<'_> {
                     mode.sentence_label(),
                 )
             };
-            let value = self.in_context(mode.option_clause(), |analyzer| match ty {
-                Some(ty) => analyzer.resolve_option_as(&entry.value, &ty, &coercion_message),
-                None => {
-                    let value = entry.value.unparenthesized();
-                    if !matches!(value, ast::Expr::Path(_)) {
-                        reject!(
-                            value.span(),
-                            "{} option must be a path expression",
-                            mode.sentence_label()
-                        );
-                    }
-                    analyzer.resolve_expr(value, from_scope)
+            let value = if let Some(ty) = ty {
+                let value = self.resolve_option_value(&entry.value, mode.option_clause(), true)?;
+                self.coerce_expr_to_type(value, &ty, Some(entry.value.span()), &coercion_message)?
+            } else {
+                let value = entry.value.unparenthesized();
+                if !matches!(value, ast::Expr::Path(_)) {
+                    reject!(
+                        value.span(),
+                        "{} option must be a path expression",
+                        mode.sentence_label()
+                    );
                 }
-            })?;
+                self.resolve_expr_in(mode.option_clause(), value, from_scope)?
+            };
             resolved.push(r::ResolvedOption {
                 qualifier: None,
                 name: entry.name.name.clone(),
@@ -212,22 +212,6 @@ impl Analyzer<'_> {
                 }),
             },
         );
-    }
-
-    /// Resolves an option value as a `ty`, which may be the name of an enum value.
-    fn resolve_option_as(
-        &mut self,
-        expr: &ast::Expr,
-        ty: &Type,
-        make_error: &dyn Fn(&str, &str) -> String,
-    ) -> Result<r::Expr> {
-        let resolved = match expr {
-            ast::Expr::Path(path) if matches!(ty, Type::Enum(_)) && path.names.len() == 1 => {
-                r::Expr::literal(r::Value::String(path.names[0].name.clone()), Type::String)
-            }
-            _ => self.resolve_expr(expr, &Scope::default())?,
-        };
-        self.coerce_expr_to_type(resolved, ty, Some(expr.span()), make_error)
     }
 }
 

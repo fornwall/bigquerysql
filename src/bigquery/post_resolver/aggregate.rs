@@ -43,6 +43,16 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         ..
     } = call;
     bitwise_mode(function, args)?;
+    let is_percentile =
+        Function::Builtin(BuiltinFunction::InternalDifferentialPrivacyPercentileCont);
+    if *function == is_percentile
+        && (args.get(2)).is_none_or(|bounds| bounds.as_literal() == Some(&r::Value::Null))
+    {
+        reject!(
+            "Percentile parameter and contribution_bounds_per_row are expected for differential \
+             privacy PERCENTILE_CONT."
+        );
+    }
     if let Some((name, ty)) = unsupported_sketch_argument(function, *alias, args) {
         reject!(
             "Unsupported type {} for aggregate function {name}",
