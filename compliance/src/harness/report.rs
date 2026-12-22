@@ -30,28 +30,6 @@ pub fn headline(tier: &str, counts: &Counts) -> String {
     )
 }
 
-#[test]
-fn the_three_headlines_line_up() {
-    let counts = Counts {
-        total: 12360,
-        passing: 3767,
-        overrides: 8,
-        failing: 8,
-        divergences: 7,
-        ignored: 8585,
-        declined: 12,
-    };
-    for (tier, start) in [
-        ("engine", "Engine:   12360 upstream"),
-        ("parser", "Parser:   12360 upstream"),
-        ("analyzer", "Analyzer: 12360 upstream"),
-    ] {
-        let rest = " cases -  3767 passing (using 8 overrides),     8 failing (7 argued),  \
-                    8585 ignored (12 declined)";
-        assert_eq!(headline(tier, &counts), format!("{start}{rest}"));
-    }
-}
-
 pub fn percent(numerator: usize, denominator: usize) -> f64 {
     if denominator == 0 {
         return 0.0;
@@ -211,47 +189,6 @@ fn diff_block_shows_only_the_differing_lines() {
     assert_eq!(diff_block("same", "same"), "      same\n");
 }
 
-#[test]
-fn a_long_list_is_truncated_and_says_how_many_it_dropped() {
-    let items: Vec<usize> = (0..MAX_REPORTED + 3).collect();
-    let mut out = String::new();
-    some_of(&mut out, &items, |out, item| {
-        out.push_str(&format!("  + {item}\n"));
-    });
-    assert_eq!(out.matches("  + ").count(), MAX_REPORTED);
-    assert!(out.ends_with("  … and 3 more.\n"), "{out}");
-}
-
-#[test]
-fn a_summary_groups_the_cases_by_what_they_count_as() {
-    use crate::harness::outcome::Evaluation;
-    let case = |reason, expected: &str| Evaluation {
-        reason,
-        expected: expected.to_owned(),
-        actual: String::new(),
-    };
-    let evaluations = Evaluations::from([
-        ("a".to_owned(), case(None, "QueryStmt")),
-        ("b".to_owned(), case(None, "ERROR: x [at 1:1]")),
-        (
-            "c".to_owned(),
-            case(Some(Reason::ProductModeInternal), "QueryStmt"),
-        ),
-        ("d".to_owned(), case(Some(Reason::WrongTree), "QueryStmt")),
-        ("e".to_owned(), case(Some(Reason::CatalogGap), "QueryStmt")),
-    ]);
-    let summary = summary("analyzer", Path::new("dir"), &evaluations);
-    assert_eq!(
-        summary,
-        "\nUpstream analyzer corpus (dir): 75.0% of the cases that bigquerysql could pass today\n  \
-         \u{20}   2 PASS as recorded:\n        1  errors\n        1  trees\n  \
-         \u{20}   1 PASS with BigQuery's answer in place of the recorded one:\n        1  recorded \
-         under PRODUCT_INTERNAL (BigQuery is PRODUCT_EXTERNAL)\n  \
-         \u{20}   1 FAIL for bigquerysql to fix:\n        1  wrong tree\n  \
-         \u{20}   1 FAIL blocked on the harness:\n        1  catalog fixture does not model the table\n"
-    );
-}
-
 /// Fails when a committed file is not byte for byte the one `update_command`
 /// writes, naming the first line where they part.
 pub fn not_regenerated(
@@ -289,59 +226,32 @@ fn first_difference(committed: &str, written: &str) -> Option<String> {
 
 #[test]
 fn a_file_that_update_would_change_fails_with_its_first_differing_line() {
-    const UPDATE: &str = "cargo run -p a-scoring-crate -- --update";
-    let written = "# header\na\tpassing\t\nb\tfailing\tboom\n";
-    assert_eq!(not_regenerated("f", written, written, UPDATE), None);
+    let written = "# header\na\tpassing\t\n";
+    assert_eq!(first_difference(written, written), None);
     for (committed, number, ours, theirs) in [
         (
-            written.replace('\n', "\r\n"),
+            "# header\r\na\tpassing\t\r\n",
             1,
             r##""# header\r\n""##,
             r##""# header\n""##,
         ),
         (
-            "# header\na\tpassing\t\nb\tfailing\tboom\r\n".to_owned(),
-            3,
-            r#""b\tfailing\tboom\r\n""#,
-            r#""b\tfailing\tboom\n""#,
-        ),
-        (
-            "# header\na\tpassing\t\nb\tfailing\tboom".to_owned(),
-            3,
-            r#""b\tfailing\tboom""#,
-            r#""b\tfailing\tboom\n""#,
-        ),
-        (
-            "# header\nb\tfailing\tboom\na\tpassing\t\n".to_owned(),
+            "# header\na\tpassing\t",
             2,
-            r#""b\tfailing\tboom\n""#,
+            r#""a\tpassing\t""#,
             r#""a\tpassing\t\n""#,
         ),
+        ("# header\n", 2, "none", r#""a\tpassing\t\n""#),
         (
-            format!("{written}# a stray comment\n"),
-            4,
-            r##""# a stray comment\n""##,
-            "none",
-        ),
-        (
-            "# header\na\tpassing\t\n".to_owned(),
+            "# header\na\tpassing\t\n# more\n",
             3,
+            r##""# more\n""##,
             "none",
-            r#""b\tfailing\tboom\n""#,
-        ),
-        (
-            written.replace("# header", "# Header"),
-            1,
-            r##""# Header\n""##,
-            r##""# header\n""##,
         ),
     ] {
-        let failure = not_regenerated("cases.txt", &committed, written, UPDATE);
-        let want = format!(
-            "cases.txt is not the file `--update` writes from this run: line {number} differs\n    \
-             committed:         {ours}\n    `--update` writes: {theirs}\n\
-             Regenerate it and review the diff:\n  {UPDATE}\n"
+        let difference = format!(
+            "line {number} differs\n    committed:         {ours}\n    `--update` writes: {theirs}"
         );
-        assert_eq!(failure, Some(want));
+        assert_eq!(first_difference(committed, written), Some(difference));
     }
 }

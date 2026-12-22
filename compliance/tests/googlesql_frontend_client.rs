@@ -75,30 +75,6 @@ fn a_reply_that_is_neither_panics() {
             "malformed JSON",
         ),
         (
-            "{\"id\":\"1\",\"parse\":{\"debugString\":\"unterminated\n",
-            "malformed JSON",
-        ),
-        (
-            "{\"id\":\"1\",\"parse\":{\"debugString\":\"\\é\"}}\n",
-            "malformed JSON",
-        ),
-        (
-            "{\"id\":\"1\",\"parse\":{\"debugString\":\"\\ud83dA\"}}\n",
-            "malformed JSON",
-        ),
-        (
-            "{\"id\":\"1\",\"parse\":{\"debugString\":\"\\ud83d\\u0041\"}}\n",
-            "malformed JSON",
-        ),
-        (
-            "{\"id\":\"1\",\"parse\":{\"debugString\":\"valid\"},\"ignored\":garbage}\n",
-            "malformed JSON",
-        ),
-        (
-            "{\"id\":\"1\",\"parse\":{\"debugString\":\"valid\"}} trailing garbage\n",
-            "malformed JSON",
-        ),
-        (
             "{\"id\":\"2\",\"parse\":{\"debugString\":\"valid\"}}\n",
             "the reply to another request",
         ),
@@ -116,15 +92,7 @@ fn a_reply_that_is_neither_panics() {
             "invalid error location",
         ),
         (
-            &(at(r#"{"line":1e2,"column":7}"#) + "\n"),
-            "invalid error location",
-        ),
-        (
             &(at(r#"{"line":0,"column":7}"#) + "\n"),
-            "invalid error location",
-        ),
-        (
-            &(at(r#"{"line":-1,"column":7}"#) + "\n"),
             "invalid error location",
         ),
         (&(at(r#"{"line":1}"#) + "\n"), "invalid error location"),

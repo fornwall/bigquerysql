@@ -105,15 +105,19 @@ pub fn write_verify_sql(run: &Run, path: &str) {
 
 #[test]
 fn a_verdict_replaces_only_a_different_syntax_error_of_a_statement() {
+    use crate::analyzer::corpus::Config;
+    use crate::corpus::format::read_cases;
+
     const RECORDED: &str = "ERROR: Syntax error: Expected \")\" but got keyword AS [at 2:17]";
     const OTHER: &str = "ERROR: Syntax error: Unexpected keyword AS [at 2:17]";
-    let replaced = |recorded: &Expected, mode, answer| {
-        let mut case = Case::synthetic(
-            "a.test",
-            "select (5).cast(as int64)",
-            Some(recorded.clone()),
-        );
+    let case = |recorded: &Expected, mode| {
+        let mut case = read_cases::<Config>("a.test", "select 1").remove(0);
+        case.expected = Some(recorded.clone());
         case.config.mode = mode;
+        case
+    };
+    let replaced = |recorded: &Expected, mode, answer| {
+        let case = case(recorded, mode);
         let verified = BTreeMap::from([(case.key(), answer)]);
         !replacing_errors(&[case], verified).is_empty()
     };
@@ -161,8 +165,7 @@ fn a_verdict_replaces_only_a_different_syntax_error_of_a_statement() {
         ),
     ] {
         assert!(!replaced(&recorded, mode, rejects(verdict)), "{why}");
-        let mut case = Case::synthetic("a.test", "select 1", Some(recorded));
-        case.config.mode = mode;
+        let case = case(&recorded, mode);
         let error = comparable_recording(&case, verdict).expect_err(why);
         assert!(error.contains(why), "{error}");
     }

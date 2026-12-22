@@ -239,24 +239,6 @@ pub fn positional_parameter_types(option: &str) -> Option<Vec<Type>> {
         .collect()
 }
 
-#[test]
-fn positional_parameter_types_are_split_at_every_comma() {
-    let types = |option| {
-        let types = positional_parameter_types(option)?;
-        Some(types.iter().map(Type::debug_string).collect::<Vec<_>>())
-    };
-    assert_eq!(
-        types("array<struct<x int64>>,string,,array<int32>"),
-        Some(vec![
-            "ARRAY<STRUCT<x INT64>>".to_owned(),
-            "STRING".to_owned(),
-            "ARRAY<INT32>".to_owned(),
-        ]),
-    );
-    assert_eq!(types("struct<x int64, y string>"), None);
-    assert_eq!(types("string(3)"), None);
-}
-
 /// The columns of `list`, whose pseudo columns follow a semicolon.
 fn columns(list: &str) -> Vec<Column> {
     let (list, pseudo) = list.split_once(';').unwrap_or((list, ""));

@@ -68,8 +68,6 @@ reasons! {
     PropertyGraphGap: Harness, "catalog fixture does not model the property graph";
     TableValuedFunctionGap: Harness, "catalog fixture does not model the table-valued function";
     FunctionGap: Harness, "catalog fixture does not model the sample catalog's function";
-    ModelGap: Harness, "catalog fixture does not model the sample catalog's model";
-    ConnectionGap: Harness, "catalog fixture does not model the sample catalog's connection";
     UnverifiedExpectation: Harness, "unverified against real BigQuery";
     GooglesqlFrontendUnasked: Harness, "googlesql-frontend not asked, and its answer is free";
 

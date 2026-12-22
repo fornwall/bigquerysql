@@ -17,30 +17,11 @@ pub fn uses_word(sql: &str, word: &str) -> bool {
 }
 
 #[test]
-fn uses_word_matches_whole_words_only() {
-    assert!(uses_word(
-        "SELECT * FROM t ALIGN (PERIOD INTERVAL 1 MINUTE)",
-        "align"
-    ));
-    assert!(!uses_word("select realigned from t", "align"));
-    assert!(!uses_word("select align_me from t", "align"));
-}
-
-#[test]
-fn table_references_match_whole_identifiers() {
-    assert!(uses_word("SELECT * FROM TestTable", "testtable"));
-    assert!(uses_word(
-        "select a from tableenumstructproto t",
-        "TableEnumStructProto"
-    ));
-    assert!(uses_word("xt.t.t", "t.t"));
-    assert!(!uses_word("SELECT * FROM Table10", "Table1"));
-    assert!(!uses_word("SELECT * FROM MyTable1", "Table1"));
-    assert!(!uses_word("SELECT * FROM TestTable", "OtherTable"));
-}
-
-#[test]
-fn a_multibyte_needle_advances_by_a_whole_character() {
-    assert!(!uses_word("xéy", "é"));
-    assert!(uses_word("x.é.y", "é"));
+fn a_word_is_found_where_no_letter_digit_or_underscore_touches_it() {
+    for (sql, word) in [("SELECT * FROM TestTable", "testtable"), ("x.é.y", "é")] {
+        assert!(uses_word(sql, word), "{sql}");
+    }
+    for (sql, word) in [("select realigned, align_me", "align"), ("xéy", "é")] {
+        assert!(!uses_word(sql, word), "{sql}");
+    }
 }

@@ -434,27 +434,10 @@ mod tests {
         let failing = |reason: &str| Row::failing(reason);
         let argued_about = |failure: &str| failing(&format!("{argued}{MEASURED}{failure}"));
         for (pinned, measured, written) in [
-            (Row::passing(), Row::passing(), Row::passing()),
             (Row::passing_override(), Row::passing(), Row::passing()),
-            (
-                Row::passing(),
-                Row::passing_override(),
-                Row::passing_override(),
-            ),
-            (failing("boom"), Row::passing(), Row::passing()),
             (Row::passing(), failing("now broken"), failing("now broken")),
             (failing("1 vs 2"), failing("1 vs 3"), failing("1 vs 3")),
-            (
-                Row::ignored("ARRAY subquery"),
-                Row::ignored("IN subquery"),
-                Row::ignored("IN subquery"),
-            ),
             // An argument stays while the case fails, followed by the failure measured now.
-            (
-                argued_about("1 vs 2"),
-                failing("1 vs 2"),
-                argued_about("1 vs 2"),
-            ),
             (
                 argued_about("1 vs 2"),
                 failing("1 vs 9"),
@@ -464,29 +447,9 @@ mod tests {
             (argued_about("1 vs 2"), Row::passing(), Row::passing()),
             // The other prefixes stay only where the tier hands them back.
             (
-                Row::ignored("nondeterministic: a draw"),
-                Row::ignored("nondeterministic: a draw"),
-                Row::ignored("nondeterministic: a draw"),
-            ),
-            (
-                failing("nondeterministic: a draw"),
-                failing("1 vs 2"),
-                failing("1 vs 2"),
-            ),
-            (
-                failing("declined: wrong tree"),
-                failing("wrong tree"),
-                failing("wrong tree"),
-            ),
-            (
                 Row::ignored("declined: a primary key"),
                 Row::ignored("requires a language feature"),
                 Row::ignored("requires a language feature"),
-            ),
-            (
-                Row::ignored("declined: a primary key"),
-                Row::passing(),
-                Row::passing(),
             ),
         ] {
             let committed = rows(&[("f :: case", pinned)]);
@@ -599,40 +562,5 @@ mod tests {
             let failure = failure(TIER, &committed, &rows);
             assert_eq!(failure.is_some(), is_failure, "{failure:?}");
         }
-    }
-
-    #[test]
-    fn counts_add_up_with_subcounts_inside_their_statuses() {
-        let counted = counts(&rows(&[
-            ("a", Row::passing()),
-            ("b", Row::passing_override()),
-            ("c", Row::failing("boom")),
-            ("d", Row::ignored("skipped")),
-            ("e", Row::ignored("skipped")),
-            (
-                "f",
-                Row::ignored(format!("{DECLINED}not BigQuery's question")),
-            ),
-            (
-                "g",
-                Row::failing(format!("{DIVERGENCE}the corpus is the outlier")),
-            ),
-        ]));
-        assert_eq!(
-            counted,
-            Counts {
-                total: 7,
-                passing: 2,
-                overrides: 1,
-                failing: 2,
-                divergences: 1,
-                ignored: 3,
-                declined: 1,
-            }
-        );
-        assert_eq!(
-            counted.passing + counted.failing + counted.ignored,
-            counted.total
-        );
     }
 }

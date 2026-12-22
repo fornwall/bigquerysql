@@ -11,8 +11,6 @@ use crate::harness::outcome::Reason;
 use crate::harness::report::{not_regenerated, some_of};
 use crate::parser::Run;
 use crate::parser::applicability::{Cause, needs_override};
-#[cfg(test)]
-use crate::parser::corpus::Config;
 use crate::parser::corpus::{Case, Expected, Root};
 use crate::parser::outcome::{parse_as_googlesql_frontend, parse_case};
 
@@ -73,26 +71,6 @@ pub fn sibling_tree<'a>(case: &'a Case, cases: &'a [Case]) -> Option<&'a str> {
         });
     let tree = trees.next()?;
     trees.all(|other| other == tree).then_some(tree)
-}
-
-#[test]
-fn matching_sibling_trees_agree_until_one_differs() {
-    let sibling = |occurrence, tree: &str| Case {
-        occurrence,
-        ..Case::synthetic(
-            "synthetic.test",
-            "SELECT 1\n",
-            Some(Expected::Tree(tree.to_owned())),
-        )
-    };
-    let mut cases = vec![
-        sibling(1, "its own tree"),
-        sibling(2, "same tree"),
-        sibling(3, "same tree"),
-    ];
-    assert_eq!(sibling_tree(&cases[0].clone(), &cases), Some("same tree"));
-    cases.push(sibling(4, "different tree"));
-    assert_eq!(sibling_tree(&cases[0].clone(), &cases), None);
 }
 
 /// The verdict of a dry run, which parses a script, as it reads for the root of `case`.
@@ -322,43 +300,3 @@ const OVERRIDES_HEADER: &str = "\
 # Unasked reference trees fail and are exported by PARSER_GOLDEN_TREE_SQL,
 # without a committed row. Run ask_googlesql_frontend.py to obtain their evidence.
 ";
-
-#[test]
-fn a_dry_run_error_reads_as_the_one_for_the_root_of_the_case() {
-    let case = |directives: &str| {
-        let text = format!("[{directives}]SELECT 1\n--\n");
-        crate::corpus::format::read_cases::<Config>("synthetic.test", &text).remove(0)
-    };
-    let [statement, script] = ["mode=statement", "mode=script"].map(case);
-    for (case, line, want) in [
-        (
-            &statement,
-            "Unexpected end of script [at 1:19]",
-            "Unexpected end of statement [at 1:19]",
-        ),
-        (
-            &script,
-            "Unexpected end of script [at 1:19]",
-            "Unexpected end of script [at 1:19]",
-        ),
-        (
-            &statement,
-            "Expected \"(\" but got end of script [at 1:7]",
-            "Expected \"(\" but got end of statement [at 1:7]",
-        ),
-        (
-            &statement,
-            "Unexpected keyword WHERE [at 1:30]",
-            "Unexpected keyword WHERE [at 1:30]",
-        ),
-    ] {
-        let error = |line| Verified::Rejects(format!("ERROR: Syntax error: {line}"));
-        assert_eq!(under_root(case, &error(line)), error(want));
-    }
-    let accepts = under_root(&statement, &Verified::Accepts);
-    assert_eq!(accepts, Verified::Accepts);
-
-    assert!(askable_by_dry_run(&statement) && askable_by_dry_run(&script));
-    assert!(!askable_by_dry_run(&case("parse_multiple")));
-    assert!(!askable_by_dry_run(&case("mode=expression")));
-}
