@@ -254,26 +254,26 @@ impl Analyzer<'_> {
         let scope = self.graph_scope(&input.names);
         let mut names = input.names;
         let mut column_list = input.scan.column_list().to_vec();
-        let mut exprs = Vec::with_capacity(let_op.defs.len());
-
-        for definition in &let_op.defs {
-            let resolved =
-                self.resolve_graph_operator_expr(&definition.value, &scope, "GQL LET")?;
-            self.reject_graph_capture_redeclaration(&definition.name.name, definition.name.span)?;
-            let name: Arc<str> = definition.name.name.as_str().into();
-            let column =
-                self.new_column_for_expr(GRAPH_TABLE_PRODUCER, Arc::clone(&name), &resolved);
-            column_list.push(column.clone());
-            exprs.push(r::ComputedColumn {
-                column: column.clone(),
-                expr: resolved,
-            });
-            Rc::make_mut(&mut names).push(NamedColumn::explicit(name, column));
-        }
+        let context = operator_context("LET");
+        let (scan, exprs) = self.resolve_over_graph_rows(input.scan, context, |analyzer| {
+            let mut exprs = Vec::with_capacity(let_op.defs.len());
+            for definition in &let_op.defs {
+                let expr = analyzer.resolve_expr(&definition.value, &scope)?;
+                let ast::Identifier { name, span } = &definition.name;
+                analyzer.reject_graph_capture_redeclaration(name, *span)?;
+                let name: Arc<str> = name.as_str().into();
+                let column =
+                    analyzer.new_column_for_expr(GRAPH_TABLE_PRODUCER, Arc::clone(&name), &expr);
+                column_list.push(column.clone());
+                Rc::make_mut(&mut names).push(NamedColumn::explicit(name, column.clone()));
+                exprs.push(r::ComputedColumn { column, expr });
+            }
+            Ok(exprs)
+        })?;
         check_unambiguous(&names, let_op.defs.span)?;
 
         Ok(WorkingTable {
-            scan: project_scan(input.scan, exprs, column_list),
+            scan: project_scan(scan, exprs, column_list),
             names,
             names_span: let_op.span,
         })
@@ -285,12 +285,14 @@ impl Analyzer<'_> {
         input: WorkingTable,
     ) -> Result<WorkingTable> {
         let scope = self.graph_scope(&input.names);
-        let predicate =
-            self.resolve_graph_operator_expr(&filter.where_clause.expr, &scope, "GQL FILTER")?;
-        let predicate =
-            self.coerce_to_bool(predicate, "WHERE clause", filter.where_clause.expr.span())?;
+        let condition = &filter.where_clause.expr;
+        let context = operator_context("WHERE clause");
+        let (scan, predicate) = self.resolve_over_graph_rows(input.scan, context, |analyzer| {
+            let predicate = analyzer.resolve_expr(condition, &scope)?;
+            analyzer.coerce_to_bool(predicate, "WHERE clause", condition.span())
+        })?;
         Ok(WorkingTable {
-            scan: wrap_in_filter(input.scan, predicate),
+            scan: wrap_in_filter(scan, predicate),
             ..input
         })
     }
@@ -316,33 +318,28 @@ impl Analyzer<'_> {
         scope
     }
 
-    fn resolve_graph_operator_expr(
+    /// Resolves the expressions of an operator over the rows of `input`, with which it also
+    /// computes the analytic functions in them.
+    pub(super) fn resolve_over_graph_rows<T>(
         &mut self,
-        expr: &ast::Expr,
-        scope: &Scope,
-        clause: &'static str,
-    ) -> Result<r::Expr> {
-        let context = ExprContext {
-            horizontal_aggregation: HorizontalAggregationContext::Allowed,
-            analytic: AnalyticContext::Allowed,
-            ..ExprContext::from(clause)
-        };
-        self.in_graph_context(context, |analyzer| analyzer.resolve_expr(expr, scope))
-    }
-
-    pub(crate) fn in_graph_context<T>(
-        &mut self,
+        input: r::Scan,
         context: ExprContext,
         resolve: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<T> {
-        let position = context.clause;
-        let resolved = self.in_context(context, resolve)?;
-        if self.has_analytic() {
-            return Err(Error::unsupported(format!(
-                "analytic expression resolution in {position}"
-            )));
-        }
-        Ok(resolved)
+    ) -> Result<(r::Scan, T)> {
+        let outer = std::mem::take(&mut self.block.analytic);
+        let resolved = self
+            .in_context(context, resolve)
+            .and_then(|resolved| Ok((self.finish_analytic(input)?, resolved)));
+        self.block.analytic = outer;
+        resolved
+    }
+}
+
+fn operator_context(clause: &'static str) -> ExprContext {
+    ExprContext {
+        horizontal_aggregation: HorizontalAggregationContext::Allowed,
+        analytic: AnalyticContext::Allowed,
+        ..ExprContext::from(clause)
     }
 }
 

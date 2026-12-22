@@ -1,18 +1,72 @@
-# Valid graph scalar analytics remain unimplemented after semantic validation
-# BigQuery dry runs over sq_scratch.ggraph_20261021_audit on 2026-10-21 accept window calls in
-# LET and reject analytic calls without OVER, and dry runs over sq_scratch.zz_w2ev_g on
-# 2026-10-29 accept one in a standalone ORDER BY; the unimplemented graph analytic scan must
-# preserve argument and modifier validation
-GRAPH g LET x = ROW_NUMBER() OVER () RETURN x
-  unsupported: analytic expression resolution in GQL LET
+# The analytic functions of an operator are computed over its input
+GRAPH g LET x = 1 LET y = x, z = SUM(x) OVER (PARTITION BY x) RETURN y, z
+  tree: QueryStmt
+    output_columns: name=y column=$graph_table.y#5 INT64
+    output_columns: name=z column=$graph_table.z#6 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.y#5, $graph_table.z#6]
+      input_scan: GraphLinearScan column_list=[$graph_table.y#5, $graph_table.z#6]
+        scan_list: GraphLinearScan column_list=[$graph_table.y#5, $graph_table.z#6]
+          scan_list: ProjectScan column_list=[$graph_table.x#1]
+            exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.y#2, $graph_table.z#4]
+            exprs: column=$graph_table.y#2 INT64 expr=ColumnRef($graph_table.x#1 INT64)
+            exprs: column=$graph_table.z#4 INT64 expr=ColumnRef($analytic.$analytic1#3 INT64)
+            input: AnalyticScan column_list=[$graph_table.x#1, $analytic.$analytic1#3]
+              function_group_list: partition_by=(partition_by_list=[($graph_table.x#1 INT64)])
+                analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($graph_table.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+              input: GraphRefScan column_list=[$graph_table.x#1]
+          scan_list: ProjectScan column_list=[$graph_table.y#5, $graph_table.z#6]
+            exprs: column=$graph_table.y#5 INT64 expr=ColumnRef($graph_table.y#2 INT64)
+            exprs: column=$graph_table.z#6 INT64 expr=ColumnRef($graph_table.z#4 INT64)
+            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.y#2, $graph_table.z#4]
+GRAPH g LET x = 1 FILTER ROW_NUMBER() OVER (ORDER BY x) = 1 RETURN x
+  tree: QueryStmt
+    output_columns: name=x column=$graph_table.x#3 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.x#3]
+      input_scan: GraphLinearScan column_list=[$graph_table.x#3]
+        scan_list: GraphLinearScan column_list=[$graph_table.x#3]
+          scan_list: ProjectScan column_list=[$graph_table.x#1]
+            exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+          scan_list: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($analytic.$analytic1#2 INT64), Literal(Int64(1), INT64)], BOOL) column_list=[$graph_table.x#1, $analytic.$analytic1#2]
+            input: AnalyticScan column_list=[$graph_table.x#1, $analytic.$analytic1#2]
+              function_group_list: order_by=(order_by_item_list=[($graph_table.x#1 INT64)])
+                analytic_function_list: column=$analytic.$analytic1#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+              input: GraphRefScan column_list=[$graph_table.x#1]
+          scan_list: ProjectScan column_list=[$graph_table.x#3]
+            exprs: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#1 INT64)
+            input: GraphRefScan column_list=[$graph_table.x#1]
+GRAPH g LET k = 1 ORDER BY SUM(k) OVER () RETURN k
+  tree: QueryStmt
+    output_columns: name=k column=$graph_table.k#3 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.k#3]
+      input_scan: GraphLinearScan column_list=[$graph_table.k#3]
+        scan_list: GraphLinearScan column_list=[$graph_table.k#3]
+          scan_list: ProjectScan column_list=[$graph_table.k#1]
+            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+          scan_list: OrderByScan column_list=[$graph_table.k#1, $analytic.$analytic1#2]
+            items: column=$analytic.$analytic1#2 INT64
+            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.$analytic1#2]
+              function_group_list:
+                analytic_function_list: column=$analytic.$analytic1#2 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+              input: GraphRefScan column_list=[$graph_table.k#1]
+          scan_list: ProjectScan column_list=[$graph_table.k#3]
+            exprs: column=$graph_table.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
+            input: GraphRefScan column_list=[$graph_table.k#1]
+GRAPH g LET x = 1 LET y = SUM(x) OVER w RETURN y
+  Unrecognized window alias w at [1:39]
 GRAPH g LET x = ROW_NUMBER() RETURN x
   Analytic function ROW_NUMBER cannot be called without an OVER clause at [1:17]
-GRAPH g LET k = 1 ORDER BY SUM(k) OVER () RETURN k
-  unsupported: analytic expression resolution in GQL standalone ORDER BY
 GRAPH g LET k = 1 ORDER BY SUM(k) OVER w RETURN k
   Cannot reference a named window in GQL standalone ORDER BY at [1:40]
-GRAPH g LET k = 1 FILTER SUM(k) OVER w > 0 RETURN k
-  Unrecognized window alias w at [1:38]
+GRAPH g FOR x IN [ROW_NUMBER() OVER ()] RETURN x
+  Analytic function not allowed in FOR at [1:19]
+GRAPH g MATCH (n) WHERE ROW_NUMBER() OVER () = 1 RETURN 1 AS x
+  Analytic function not allowed in WHERE clause at [1:25]
+SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS (ROW_NUMBER() OVER () AS x))
+  Analytic functions are not supported in GRAPH_TABLE COLUMNS clause at [1:48]
 
 # Graph elements without a common supertype are listed by debug string
 GRAPH g MATCH (a)-[e]->(b) RETURN [a, e] AS x
