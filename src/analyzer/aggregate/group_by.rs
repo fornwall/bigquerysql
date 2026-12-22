@@ -214,53 +214,39 @@ impl Analyzer<'_> {
                 .aggregation()
                 .precomputed_definition(&item.resolved)
                 .unwrap_or(&item.resolved);
-            let mut referenced = Vec::new();
-            collect_field_paths(expr, &mut referenced);
-            referenced.retain(|(column, _)| !self.is_correlated_column(column));
-            if referenced.is_empty() {
-                continue;
+            let mut paths = Vec::new();
+            collect_field_paths(expr, &mut paths);
+            paths.retain(|(column, _)| !self.is_correlated_column(column));
+            if !paths.is_empty() {
+                candidates.push((index, field_path(expr).is_some(), paths));
             }
-            let path = field_path(expr)
-                .filter(|(column, _)| !self.is_correlated_column(column))
-                .map(|(column, names)| (column.id, names));
-            candidates.push((index, referenced, path));
         }
 
-        let mut paths: Vec<(usize, usize, Vec<String>)> = candidates
-            .iter()
-            .filter_map(|(index, _, path)| {
-                path.as_ref()
-                    .map(|(column, names)| (*index, *column, names.clone()))
-            })
-            .collect();
-        stable_sort::sort_by_key(&mut paths, |(index, _, names)| (names.len(), *index));
+        // An item adds a key unless the keys before it hold all that it reads. The items that are
+        // paths come first, the shorter before the longer.
+        stable_sort::sort_by_key(&mut candidates, |(index, is_path, paths)| {
+            (
+                !is_path,
+                if *is_path { paths[0].1.len() } else { 0 },
+                *index,
+            )
+        });
         let mut selected = Vec::new();
-        let mut selected_paths: Vec<(usize, Vec<String>)> = Vec::new();
-        for (index, column, names) in paths {
-            if selected_paths
-                .iter()
-                .any(|(base, prefix)| *base == column && starts_with_names(&names, prefix))
-            {
+        let mut selected_paths: Vec<(r::ResolvedColumn, Vec<String>)> = Vec::new();
+        for (index, is_path, paths) in candidates {
+            let is_selected = |(column, names): &(r::ResolvedColumn, Vec<String>)| {
+                (selected_paths.iter())
+                    .any(|(base, prefix)| base.id == column.id && starts_with_names(names, prefix))
+            };
+            if paths.iter().all(is_selected) {
                 continue;
             }
             selected.push(index);
-            selected_paths.push((column, names));
-        }
-
-        for (index, referenced, path) in &candidates {
-            if path.is_some() {
-                continue;
-            }
-            if referenced.iter().any(|(column, names)| {
-                !selected_paths
-                    .iter()
-                    .any(|(base, prefix)| *base == column.id && starts_with_names(names, prefix))
-            }) {
-                selected.push(*index);
+            if is_path {
+                selected_paths.extend(paths);
             }
         }
         selected.sort_unstable();
-        selected.dedup();
 
         for index in selected {
             let item = &select_columns[index];
