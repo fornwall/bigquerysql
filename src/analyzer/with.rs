@@ -1,10 +1,10 @@
-use crate::analyzer::query::QueryRole;
 use crate::analyzer::{Analyzer, Scope, SharedNames, shared_names, wrap_in_with};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
+use crate::bigquery::with_recursive::top_level_query;
 use crate::error::Result;
 use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
@@ -77,16 +77,64 @@ impl Analyzer<'_> {
     pub(super) fn resolve_with_clause(
         &mut self,
         with: Option<&ast::WithClause>,
-        outermost: bool,
     ) -> Result<Vec<r::WithEntry>> {
         let Some(with) = with else {
             return Ok(Vec::new());
         };
-        let queries = with_clause_queries(with, outermost)?;
+        let queries = self.with_clause_queries(with)?;
         let correlation = self.correlation.take();
         let entries = self.resolve_with_entry_bodies(with, &queries);
         self.correlation = correlation;
         entries
+    }
+
+    fn with_clause_queries<'w>(
+        &self,
+        with: &'w ast::WithClause,
+    ) -> Result<Vec<&'w ast::AliasedQuery>> {
+        let mut aliases = ascii::NameSet::default();
+        let mut queries = Vec::with_capacity(with.entries.len());
+        let mut group_rows = None;
+        for entry in &with.entries {
+            match entry {
+                ast::WithClauseEntry::Query(query) => {
+                    if !aliases.insert(&query.name.name) {
+                        reject!(
+                            query.name.span,
+                            "Duplicate alias {} for WITH subquery",
+                            query.name.name
+                        );
+                    }
+                    queries.push(query);
+                }
+                ast::WithClauseEntry::GroupRows(entry) => {
+                    let message = if self.is_outermost(with) {
+                        "GROUP ROWS are not allowed in the outer-most query"
+                    } else if group_rows.is_some() {
+                        "Cannot have more than one GROUP ROWS alias in a with clause"
+                    } else if !queries.is_empty() {
+                        "GROUP ROWS must be the first entry in a WITH clause"
+                    } else {
+                        group_rows = Some(entry.span);
+                        continue;
+                    };
+                    reject!(entry.span, "{message}");
+                }
+            }
+        }
+        if let Some(at) = group_rows {
+            reject!(at, "GROUP ROWS is not supported");
+        }
+        Ok(queries)
+    }
+
+    /// Whether `with` starts the query whose rows the statement returns or stores.
+    fn is_outermost(&self, with: &ast::WithClause) -> bool {
+        let Some(Node::Statement(statement)) = self.prefetch.root else {
+            return false;
+        };
+        let top = top_level_query(statement).and_then(|query| query.with_clause.as_deref());
+        top.is_some_and(|top| std::ptr::eq(top, with))
     }
 
     fn resolve_with_entry_bodies(
@@ -111,7 +159,7 @@ impl Analyzer<'_> {
             let (scan, namelist) = if self_recursive {
                 let inner = entry.query.with_clause.as_deref();
                 let outer_count = self.with_clauses.subqueries.len();
-                let inner_entries = self.resolve_with_clause(inner, false)?;
+                let inner_entries = self.resolve_with_clause(inner)?;
                 let (scan, namelist) = self.resolve_recursive_query(
                     SubqueryName::single(&entry.name.name),
                     &entry.query,
@@ -120,8 +168,7 @@ impl Analyzer<'_> {
                 self.with_clauses.subqueries.truncate(outer_count);
                 (wrap_in_with(scan, inner, inner_entries), namelist)
             } else {
-                let (scan, scope) =
-                    self.resolve_query(&entry.query, &entry.name.name, QueryRole::Nested)?;
+                let (scan, scope) = self.resolve_query(&entry.query, &entry.name.name)?;
                 (scan, scope.columns)
             };
             let column_list = scan.column_list().to_vec();
@@ -230,43 +277,6 @@ impl Analyzer<'_> {
         };
         Ok((scan, self.operand_scope(Some(range_var), namelist)))
     }
-}
-
-fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&ast::AliasedQuery>> {
-    let mut aliases = ascii::NameSet::default();
-    let mut queries = Vec::with_capacity(with.entries.len());
-    let mut group_rows = None;
-    for (index, entry) in with.entries.iter().enumerate() {
-        match entry {
-            ast::WithClauseEntry::Query(query) => {
-                if !aliases.insert(&query.name.name) {
-                    reject!(
-                        query.name.span,
-                        "Duplicate alias {} for WITH subquery",
-                        query.name.name
-                    );
-                }
-                queries.push(query);
-            }
-            ast::WithClauseEntry::GroupRows(entry) => {
-                let message = if outermost {
-                    "GROUP ROWS are not allowed in the outer-most query"
-                } else if group_rows.is_some() {
-                    "Cannot have more than one GROUP ROWS alias in a with clause"
-                } else if index != 0 {
-                    "GROUP ROWS must be the first entry in a WITH clause"
-                } else {
-                    group_rows = Some(entry.span);
-                    continue;
-                };
-                reject!(entry.span, "{message}");
-            }
-        }
-    }
-    if let Some(at) = group_rows {
-        reject!(at, "GROUP ROWS is not supported");
-    }
-    Ok(queries)
 }
 
 pub(super) fn reject_pipe_with_group_rows(with: &ast::WithClause) -> Result<()> {
@@ -484,8 +494,7 @@ mod tests {
                 state: SubqueryState::Resolved,
             });
 
-            let Err(error) = analyzer.resolve_query(&statement.query, "$query", QueryRole::Nested)
-            else {
+            let Err(error) = analyzer.resolve_query(&statement.query, "$query") else {
                 panic!("the malformed query resolved: {sql}")
             };
 

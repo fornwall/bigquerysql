@@ -209,17 +209,19 @@ SELECT * FROM LATERAL (SELECT 1 AS x) CROSS JOIN KeyValue
 
 # Group rows is rejected
 SELECT * FROM GROUP ROWS
-  GROUP ROWS is not supported in this (sub)query. at [1:15]
-SELECT ARRAY(SELECT Key FROM (SELECT * FROM GROUP ROWS)) FROM KeyValue
-  GROUP ROWS is not supported in this (sub)query. at [1:45]
+  GROUP ROWS is not supported at [1:15]
 SELECT ARRAY(SELECT Key FROM KeyValue t, GROUP ROWS) FROM KeyValue
-  GROUP ROWS must be the left-most thing in the FROM clause. at [1:42]
-SELECT ARRAY(SELECT 1 FROM GROUP ROWS)
-  GROUP ROWS is not supported at [1:28]
-SELECT ARRAY(SELECT Key FROM GROUP ROWS JOIN KeyValue ON TRUE) FROM KeyValue
-  GROUP ROWS is not supported at [1:30]
-SELECT ARRAY(SELECT Key FROM (GROUP ROWS JOIN KeyValue ON TRUE)) FROM KeyValue
-  GROUP ROWS is not supported at [1:31]
+  GROUP ROWS is not supported at [1:42]
+(WITH g() AS GROUP ROWS SELECT 1 AS x)
+  GROUP ROWS are not allowed in the outer-most query at [1:7]
+SELECT * FROM (WITH g() AS GROUP ROWS SELECT 1)
+  GROUP ROWS is not supported at [1:21]
+SELECT (WITH g() AS GROUP ROWS, h() AS GROUP ROWS SELECT 1)
+  Cannot have more than one GROUP ROWS alias in a with clause at [1:33]
+SELECT (WITH q AS (SELECT 1), g() AS GROUP ROWS SELECT 1)
+  GROUP ROWS must be the first entry in a WITH clause at [1:31]
+SELECT 1 |> WITH g() AS GROUP ROWS
+  GROUP ROWS not supported in Pipe WITH operator at [1:18]
 
 # Graph argument syntax does not preempt function lookup
 SELECT * FROM no_such_tvf_xyz(GRAPH g)

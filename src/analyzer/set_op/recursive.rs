@@ -3,7 +3,6 @@ use super::{
     Branch, CombinedBranches, Inputs, SetOperationSyntax, computed_exprs, mismatched_column_count,
     operation_type, pipe_input_span, set_operation_scan, validate_operators, value_of,
 };
-use crate::analyzer::query::QueryRole;
 use crate::analyzer::types::implicitly_coerces_to;
 use crate::analyzer::with::{NamedSubquery, SubqueryName, SubqueryState, WithClauses};
 use crate::analyzer::{Analyzer, NameList, SharedNames, functions, no_columns};
@@ -36,7 +35,6 @@ impl Analyzer<'_> {
             let (scan, scope) = self.resolve_query_with_operators(
                 query,
                 &format!("{}1", op_type.producer()),
-                QueryRole::Nested,
                 &query.pipe_operators[..query.pipe_operators.len() - 1],
             )?;
             if let Some(extra) = arguments.get(1) {

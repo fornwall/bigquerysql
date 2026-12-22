@@ -109,9 +109,6 @@ struct EnclosingConstruct {
     request_option: bool,
     /// An option that an `ALTER` statement sets, where `tags` takes `+=` and `-=`.
     altered_option: bool,
-    /// Whether the innermost query is an expression subquery, the only one whose FROM clause
-    /// may read GROUP ROWS.
-    expression_subquery: bool,
     /// The innermost query that [ends in a projection](ast::Query::ends_in_projection), where
     /// BigQuery positions some errors of a differential privacy query.
     projecting_query: Option<Span>,

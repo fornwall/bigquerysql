@@ -23,7 +23,8 @@ pub(crate) fn check_placement(
         return Ok(());
     }
     let is_temporary = |scope| scope == ast::CreateScope::Temporary;
-    let (checks_queries, top_level) = match &stmt.unhinted().kind {
+    let mut top_level = top_level_query(stmt).map_or_else(Vec::new, parenthesized_chain);
+    let checks_queries = match &stmt.unhinted().kind {
         K::CreateTable(create)
             if is_temporary(create.scope)
                 && temporary_tables == crate::TemporaryTableHolder::None =>
@@ -33,17 +34,13 @@ pub(crate) fn check_placement(
         K::CreateFunction(create) if is_temporary(create.scope) => return Ok(()),
         K::CreateTableFunction(create) if is_temporary(create.scope) => return Ok(()),
         K::CreateView(view) if view.kind == ast::ViewKind::Approx => return Ok(()),
-        K::Query(query) => (true, Some(&query.query)),
-        K::CreateTable(create) => (create.query.is_some(), create.query.as_ref()),
-        K::ExportData(export) => (export.query.is_some(), export.query.as_ref()),
-        K::CreateView(view) if view.kind == ast::ViewKind::View => {
-            (view.query.is_some(), view.query.as_ref())
+        K::CreateView(view) if view.kind == ast::ViewKind::Materialized => {
+            top_level.clear();
+            true
         }
-        K::Insert(insert) => match &insert.source {
-            Some(ast::InsertSource::Query(query)) => (true, Some(&**query)),
-            _ => (true, None),
-        },
-        K::CreateView(_)
+        K::CreateTable(_) | K::ExportData(_) | K::CreateView(_) => !top_level.is_empty(),
+        K::Query(_)
+        | K::Insert(_)
         | K::CreateFunction(_)
         | K::CreateTableFunction(_)
         | K::CreateProcedure(_)
@@ -51,10 +48,9 @@ pub(crate) fn check_placement(
         | K::Update(_)
         | K::Merge(_)
         | K::Assert(_)
-        | K::Call(_) => (true, None),
-        _ => (false, None),
+        | K::Call(_) => true,
+        _ => false,
     };
-    let top_level = top_level.map_or_else(Vec::new, parenthesized_chain);
     let message = Node::Statement(stmt)
         .descendants()
         .find_map(|node| match node {
@@ -77,6 +73,23 @@ pub(crate) fn check_placement(
     match message {
         Some(message) => Err(invalid!("{message}")),
         None => Ok(()),
+    }
+}
+
+/// The query whose rows `statement` returns or stores.
+pub(crate) fn top_level_query(statement: &ast::Statement) -> Option<&ast::Query> {
+    use ast::StatementKind as K;
+    match &statement.unhinted().kind {
+        K::Query(query) => Some(&query.query),
+        K::CreateTable(create) => create.query.as_ref(),
+        K::ExportData(export) => export.query.as_ref(),
+        K::CreateView(view) => view.query.as_ref(),
+        K::CreateModel(model) => model.query.as_ref(),
+        K::Insert(insert) => match &insert.source {
+            Some(ast::InsertSource::Query(query)) => Some(&**query),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

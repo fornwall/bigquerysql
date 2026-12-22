@@ -1,5 +1,4 @@
 use super::{create_mode_of, identifier_vector, is_temp};
-use crate::analyzer::query::QueryRole;
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
 };
@@ -432,7 +431,7 @@ impl Analyzer<'_> {
         declared_schema: Option<Vec<Column>>,
     ) -> Result<(r::Scan, Vec<r::OutputColumn>, Vec<Column>)> {
         let (scan, scope) = self.with_function_arguments(arguments, |analyzer| {
-            analyzer.resolve_query(query, QUERY_PRODUCER, QueryRole::Nested)
+            analyzer.resolve_query(query, QUERY_PRODUCER)
         })?;
         let body_is_value_table = scope.columns.is_value_table();
         let returns_value_table = body_is_value_table

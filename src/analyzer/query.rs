@@ -8,21 +8,13 @@ use crate::error::Result;
 use crate::resolved as r;
 use std::rc::Rc;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum QueryRole {
-    Statement,
-    ExpressionSubquery,
-    Nested,
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_query(
         &mut self,
         query: &ast::Query,
         alias: &str,
-        role: QueryRole,
     ) -> Result<(r::Scan, Scope)> {
-        self.resolve_query_with_operators(query, alias, role, &query.pipe_operators)
+        self.resolve_query_with_operators(query, alias, &query.pipe_operators)
     }
 
     /// Resolves `query` followed by `operators`, the query's own pipe operators or a leading
@@ -31,19 +23,17 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::Query,
         alias: &str,
-        role: QueryRole,
         operators: &[ast::PipeOperator],
     ) -> Result<(r::Scan, Scope)> {
         self.enclosed(
             |enclosing| {
-                enclosing.expression_subquery = role == QueryRole::ExpressionSubquery;
                 if query.ends_in_projection() {
                     enclosing.projecting_query = Some(query.span);
                 }
             },
             |analyzer| {
                 let outer_count = analyzer.with_clauses.subqueries.len();
-                let resolved = analyzer.resolve_query_body(query, alias, role, operators);
+                let resolved = analyzer.resolve_query_body(query, alias, operators);
                 analyzer.with_clauses.subqueries.truncate(outer_count);
                 resolved
             },
@@ -54,11 +44,10 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::Query,
         alias: &str,
-        role: QueryRole,
         operators: &[ast::PipeOperator],
     ) -> Result<(r::Scan, Scope)> {
         let with = query.with_clause.as_deref();
-        let entries = self.resolve_with_clause(with, role == QueryRole::Statement)?;
+        let entries = self.resolve_with_clause(with)?;
         let (scan, scope) = self.resolve_query_expr(query, alias)?;
         let (scan, scope) = self.resolve_pipe_operators(scan, scope, operators)?;
         Ok((wrap_in_with(scan, with, entries), scope))
@@ -69,7 +58,7 @@ impl Analyzer<'_> {
         aliased: &ast::AliasedQueryExpression,
     ) -> Result<(r::Scan, Scope)> {
         let alias = &aliased.alias.name.name;
-        let (scan, mut scope) = self.resolve_query(&aliased.query, alias, QueryRole::Nested)?;
+        let (scan, mut scope) = self.resolve_query(&aliased.query, alias)?;
         let value_table = scope.columns.is_value_table();
         if !value_table {
             scope.columns = shared_names(scope.columns.iter().map(|column| NamedColumn {
@@ -156,7 +145,7 @@ impl Analyzer<'_> {
             ast::QueryBody::Primary(ast::QueryPrimary::Table { table, .. })
             | ast::QueryBody::Table(table) => return Err(set_op::table_statement_error(table)),
             ast::QueryBody::Primary(ast::QueryPrimary::Parenthesized(inner)) => {
-                self.resolve_query(&inner.query, alias, QueryRole::Nested)?
+                self.resolve_query(&inner.query, alias)?
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Aliased(aliased)) => {
                 self.resolve_aliased_query_expression(aliased)?

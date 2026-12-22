@@ -1,6 +1,5 @@
 use crate::analyzer::aggregate::{Aggregation, EnclosingQuery};
 use crate::analyzer::ddl::AssignedColumn;
-use crate::analyzer::query::QueryRole;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
@@ -229,7 +228,7 @@ impl Analyzer<'_> {
         let mut outer_analytic = std::mem::take(&mut self.analytic);
         let mut outer_horizontal_input = self.horizontal_aggregate_input.take();
         let resolved = self.in_context(ExprContext::default(), |analyzer| {
-            analyzer.resolve_query(query, EXPR_SUBQUERY_PRODUCER, QueryRole::ExpressionSubquery)
+            analyzer.resolve_query(query, EXPR_SUBQUERY_PRODUCER)
         });
         let resolved = resolved.map(|(scan, scope)| (scan, scope.columns));
         self.restore_subquery_aggregation();

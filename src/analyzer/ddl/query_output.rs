@@ -1,7 +1,7 @@
 use super::columns::column_annotations_collation;
 use crate::analyzer::with::SubqueryName;
 use crate::analyzer::{
-    Analyzer, NamedColumn, columns_of, is_internal_alias, output_columns, query::QueryRole, types,
+    Analyzer, NamedColumn, columns_of, is_internal_alias, output_columns, types,
 };
 use crate::ascii::NameSet;
 use crate::ast;
@@ -40,7 +40,7 @@ impl Analyzer<'_> {
         let (scan, namelist) = match producer {
             QueryProducer::RecursiveView(name) => self.resolve_recursive_view_query(name, query)?,
             QueryProducer::Named(producer) => {
-                let (scan, scope) = self.resolve_query(query, producer, QueryRole::Statement)?;
+                let (scan, scope) = self.resolve_query(query, producer)?;
                 (scan, scope.columns)
             }
         };
@@ -154,7 +154,7 @@ impl Analyzer<'_> {
         definitions: &[r::ColumnDefinition],
         declared: DeclaredColumns<'_>,
     ) -> Result<QueryOutput> {
-        let (scan, scope) = self.resolve_query(query, CREATE_AS_PRODUCER, QueryRole::Statement)?;
+        let (scan, scope) = self.resolve_query(query, CREATE_AS_PRODUCER)?;
         let namelist = scope.columns;
         let (span, columns) = match declared {
             DeclaredColumns::LikeTable(path) => (path.span, "LIKE table"),

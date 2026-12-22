@@ -2,7 +2,6 @@ use crate::ascii::EqIgnoreCase as _;
 mod by_name;
 mod recursive;
 
-use crate::analyzer::query::QueryRole;
 use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::types::{
     add_cast_or_convert_literal, is_untyped_null, set_operation_column_supertype,
@@ -187,18 +186,14 @@ impl Analyzer<'_> {
                 ast::QueryPrimary::Select(select) => {
                     self.resolve_select(select, None, None, &alias, false)
                 }
-                ast::QueryPrimary::Parenthesized(p) => {
-                    self.resolve_query(&p.query, &alias, QueryRole::Nested)
-                }
+                ast::QueryPrimary::Parenthesized(p) => self.resolve_query(&p.query, &alias),
                 ast::QueryPrimary::Table { table, .. } => Err(table_statement_error(table)),
                 ast::QueryPrimary::Aliased(aliased) => {
                     self.resolve_aliased_query_expression(aliased)
                 }
             },
             Inputs::Pipe(arguments) => match &arguments[index] {
-                ast::PipeSetInput::Query(query) => {
-                    self.resolve_query(query, &alias, QueryRole::Nested)
-                }
+                ast::PipeSetInput::Query(query) => self.resolve_query(query, &alias),
                 ast::PipeSetInput::Table(table) => Err(table_statement_error(table)),
             },
         }?;

@@ -1,6 +1,5 @@
 use crate::analyzer::array::ArraySource;
 use crate::analyzer::index::Names;
-use crate::analyzer::query::QueryRole;
 use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
 use crate::analyzer::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
@@ -57,25 +56,17 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn resolve_table_expr(&mut self, te: &ast::TableExpr) -> Result<(r::Scan, Scope)> {
-        self.resolve_table_expr_in(te, true)
-    }
-
-    fn resolve_table_expr_in(
-        &mut self,
-        te: &ast::TableExpr,
-        is_leftmost: bool,
-    ) -> Result<(r::Scan, Scope)> {
         if is_lateral(te) {
             reject!(te.span(), "LATERAL join is not supported");
         }
         match te {
             ast::TableExpr::Path(tp) => self.resolve_table_path(tp),
-            ast::TableExpr::Join(join) => self.resolve_join(join, is_leftmost),
+            ast::TableExpr::Join(join) => self.resolve_join(join),
             ast::TableExpr::ParenthesizedJoin(pj) => self.resolve_parenthesized_join(pj),
             ast::TableExpr::Subquery(ts) => self.resolve_table_subquery(ts),
             ast::TableExpr::Tvf(tvf) => self.resolve_tvf_operand(tvf),
             ast::TableExpr::GraphTable(graph) => self.resolve_graph_table_operand(graph),
-            ast::TableExpr::GroupRows(gr) => self.reject_group_rows(gr, is_leftmost),
+            ast::TableExpr::GroupRows(gr) => reject!(gr.span, "GROUP ROWS is not supported"),
             ast::TableExpr::PipeJoinLhsPlaceholder { .. } => {
                 unreachable!("a pipe join's left is the pipe input, not a table expression")
             }
@@ -123,31 +114,13 @@ impl Analyzer<'_> {
         Ok((scan, self.operand_scope(alias, scope.columns)))
     }
 
-    fn reject_group_rows(
-        &self,
-        gr: &ast::GroupRows,
-        is_leftmost: bool,
-    ) -> Result<(r::Scan, Scope)> {
-        let at = Some(gr.span);
-        if !self.enclosing.expression_subquery {
-            reject!(at, "GROUP ROWS is not supported in this (sub)query.");
-        }
-        if !is_leftmost {
-            reject!(
-                at,
-                "GROUP ROWS must be the left-most thing in the FROM clause."
-            );
-        }
-        Err(invalid!(at, "GROUP ROWS is not supported"))
-    }
-
     fn resolve_table_subquery(&mut self, ts: &ast::TableSubquery) -> Result<(r::Scan, Scope)> {
         self.check_postfix_table_operators(ts.pivot.is_some(), &ts.postfix)?;
         let alias = ts.alias.as_ref().map(|a| a.name.name.clone());
         let query_alias = alias
             .clone()
             .unwrap_or_else(|| self.new_subquery_producer());
-        let (scan, scope) = self.resolve_query(&ts.query, &query_alias, QueryRole::Nested)?;
+        let (scan, scope) = self.resolve_query(&ts.query, &query_alias)?;
         self.finish_table_subquery(ts, alias, scan, scope.columns)
     }
 
@@ -167,7 +140,7 @@ impl Analyzer<'_> {
         self.resolve_postfix_table_operators(&ts.postfix, scan, scope)
     }
 
-    fn resolve_join(&mut self, join: &ast::Join, is_leftmost: bool) -> Result<(r::Scan, Scope)> {
+    fn resolve_join(&mut self, join: &ast::Join) -> Result<(r::Scan, Scope)> {
         let mut chain = vec![join];
         let leftmost = loop {
             let deepest: &ast::Join = chain[chain.len() - 1];
@@ -176,7 +149,7 @@ impl Analyzer<'_> {
                 leaf => break leaf,
             }
         };
-        let (mut scan, mut scope) = self.resolve_table_expr_in(leftmost, is_leftmost)?;
+        let (mut scan, mut scope) = self.resolve_table_expr(leftmost)?;
         for join in chain.iter().rev() {
             (scan, scope) = self.add_join(join, scan, scope)?;
         }
@@ -192,7 +165,7 @@ impl Analyzer<'_> {
         if let Some(source) = ArraySource::of_operand(&join.right, &left_scope) {
             return self.add_array_scan(join, source, left_scan, left_scope);
         }
-        let (mut right_scan, right_scope) = self.resolve_table_expr_in(&join.right, false)?;
+        let (mut right_scan, right_scope) = self.resolve_table_expr(&join.right)?;
         let kind = JoinKind::of(join.join_type);
         reject_unusable_join_condition(join, &kind)?;
 

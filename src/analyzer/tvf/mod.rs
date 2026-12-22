@@ -23,7 +23,6 @@ use super::functions::named::{
     tvf_argument_slots,
 };
 use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
-use super::query::QueryRole;
 use super::{
     Analyzer, Lookup, NamedColumn, Scope, SharedNames, columns_of, no_columns, shared_names, types,
 };
@@ -331,8 +330,7 @@ impl Analyzer<'_> {
                             ..
                         } => {
                             let alias = self.new_subquery_producer();
-                            let (scan, scope) =
-                                self.resolve_query(query, &alias, QueryRole::Nested)?;
+                            let (scan, scope) = self.resolve_query(query, &alias)?;
                             return Ok(relation_argument(scan, scope.columns, true, span));
                         }
                         ast::Expr::Path(path) => {

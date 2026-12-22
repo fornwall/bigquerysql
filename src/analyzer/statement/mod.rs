@@ -1,4 +1,4 @@
-use super::{Analyzer, QUERY_PRODUCER, Scope, output_columns, query::QueryRole, table_prefetch};
+use super::{Analyzer, QUERY_PRODUCER, Scope, output_columns, table_prefetch};
 use crate::analysis::Analysis;
 use crate::ast;
 use crate::ast::visit::Node;
@@ -83,7 +83,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         }
         ast::StatementKind::Query(qs) => {
             let (query, Scope { columns, .. }) =
-                analyzer.resolve_query(&qs.query, QUERY_PRODUCER, QueryRole::Statement)?;
+                analyzer.resolve_query(&qs.query, QUERY_PRODUCER)?;
             let query = r::QueryStmt {
                 hint_list: Vec::new(),
                 output_columns: output_columns(&columns),
