@@ -1,9 +1,9 @@
 # A literal without an offset is in the default time zone
 +02:00: SELECT TIMESTAMP '2020-01-01', CAST('2020-01-01' AS TIMESTAMP)
-  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577829600000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577829600000000000000), TIMESTAMP, has_explicit_type)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577829600000000), TIMESTAMP, has_explicit_type)
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577829600000000), TIMESTAMP, has_explicit_type)
 America/Los_Angeles: SELECT TIMESTAMP '2020-01-01 00:00:00Z'
-  tree: Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)
+  tree: Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type)
 
 # Without offsets from the caller a named zone is unsupported where a constant needs it
 America/Los_Angeles: SELECT TIMESTAMP '2020-01-01'
@@ -27,8 +27,8 @@ America/Los_Angeles: SELECT TIMESTAMP('2008-12-25 15:30:00')
 # With them it folds
 # BigQuery's documented example: 15:30 in Los Angeles is 23:30 UTC.
 America/Los_Angeles with offsets: SELECT TIMESTAMP '2008-12-25 15:30:00', CAST('2008-12-25 15:30:00' AS TIMESTAMP)
-  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1230247800000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1230247800000000000000), TIMESTAMP, has_explicit_type)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1230247800000000), TIMESTAMP, has_explicit_type)
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1230247800000000), TIMESTAMP, has_explicit_type)
 # A TIMESTAMP renders in the offset in force at that instant.
 America/Los_Angeles with offsets: SELECT CAST(TIMESTAMP '2024-07-01 12:00:00-07' AS STRING)
   tree: Literal(String("2024-07-01 12:00:00-07"), STRING, has_explicit_type)

@@ -27,16 +27,14 @@ impl RangeElement {
     }
 
     /// An endpoint's date, and time after `separator`, in UTC.
-    fn civil_text(self, value: i128, separator: char) -> String {
+    fn civil_text(self, value: i64, separator: char) -> String {
         match self {
             RangeElement::Date => temporal::render_date(
                 i32::try_from(value).expect("a DATE endpoint is inside the DATE domain"),
             ),
-            RangeElement::Datetime => {
-                let (days, nanos) = temporal::civil_nanos_parts(value);
-                temporal::render_datetime(days, nanos, separator)
+            RangeElement::Datetime | RangeElement::Timestamp => {
+                temporal::render_datetime(value, separator)
             }
-            RangeElement::Timestamp => temporal::render_civil_picos(value, separator),
         }
     }
 
@@ -51,17 +49,17 @@ impl RangeElement {
 
 /// A `RANGE` value, the half-open interval `[start, end)`.
 ///
-/// Endpoints count days since 1970-01-01 for `DATE`, nanoseconds since
-/// 1970-01-01T00:00:00 for `DATETIME`, and picoseconds since the Unix epoch
+/// Endpoints count days since 1970-01-01 for `DATE`, microseconds since
+/// 1970-01-01T00:00:00 for `DATETIME`, and microseconds since the Unix epoch
 /// for `TIMESTAMP`. `None` is an unbounded endpoint.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RangeValue {
     /// The element type, which sets the endpoints' unit.
     pub element: RangeElement,
     /// The inclusive start, or `None` when unbounded.
-    pub start: Option<i128>,
+    pub start: Option<i64>,
     /// The exclusive end, or `None` when unbounded.
-    pub end: Option<i128>,
+    pub end: Option<i64>,
 }
 
 /// How range text spells an unbounded endpoint.
@@ -86,8 +84,8 @@ impl RangeValue {
     pub fn sql_text(&self, start_offset_seconds: i32, end_offset_seconds: i32) -> String {
         let text = |endpoint, offset_seconds| match (self.element, endpoint) {
             (_, None) => UNBOUNDED.to_string(),
-            (RangeElement::Timestamp, Some(picos)) => {
-                temporal::render_timestamp(picos, offset_seconds)
+            (RangeElement::Timestamp, Some(micros)) => {
+                temporal::render_timestamp(micros, offset_seconds)
             }
             (element, Some(value)) => element.civil_text(value, ' '),
         };
@@ -123,7 +121,7 @@ impl RangeValue {
         format!("{{\"end\":{end},\"start\":{start}}}")
     }
 
-    fn json_endpoint(&self, endpoint: Option<i128>) -> String {
+    fn json_endpoint(&self, endpoint: Option<i64>) -> String {
         let zone = match self.element {
             RangeElement::Timestamp => "Z",
             RangeElement::Date | RangeElement::Datetime => "",
@@ -132,44 +130,6 @@ impl RangeValue {
             Some(value) => format!("\"{}{zone}\"", self.element.civil_text(value, 'T')),
             None => "null".to_string(),
         }
-    }
-}
-
-fn stored_unit(element: RangeElement) -> i128 {
-    match element {
-        RangeElement::Date => 1,
-        RangeElement::Datetime => 1_000,
-        RangeElement::Timestamp => 1_000_000,
-    }
-}
-
-/// The endpoints in microseconds for `DATETIME` and `TIMESTAMP` (days for
-/// `DATE`), the precision BigQuery stores.
-///
-/// `None` when an endpoint has a finer fraction or does not fit an `i64`.
-pub fn stored_endpoints(value: &RangeValue) -> Option<(Option<i64>, Option<i64>)> {
-    let unit = stored_unit(value.element);
-    let narrow = |endpoint: Option<i128>| match endpoint {
-        None => Some(None),
-        Some(v) if v % unit != 0 => None,
-        Some(v) => i64::try_from(v / unit).ok().map(Some),
-    };
-    Some((narrow(value.start)?, narrow(value.end)?))
-}
-
-/// The range whose endpoints [`stored_endpoints`] returns as `start` and
-/// `end`.
-pub fn from_stored_endpoints(
-    element: RangeElement,
-    start: Option<i64>,
-    end: Option<i64>,
-) -> RangeValue {
-    let unit = stored_unit(element);
-    let widen = |v: Option<i64>| v.map(|v| i128::from(v) * unit);
-    RangeValue {
-        element,
-        start: widen(start),
-        end: widen(end),
     }
 }
 
@@ -197,8 +157,8 @@ impl fmt::Debug for RangeValue {
 /// What the caller's decoder made of a `TIMESTAMP` endpoint's text.
 #[derive(Debug)]
 pub enum Decoded {
-    /// Picoseconds since the Unix epoch.
-    To(i128),
+    /// Microseconds since the Unix epoch.
+    To(i64),
     /// The text is not a timestamp.
     Invalid,
     /// The timestamp is outside `TIMESTAMP`'s range.
@@ -276,16 +236,16 @@ fn parse_endpoint(
     text: &str,
     element: RangeElement,
     decode_timestamp: &mut dyn FnMut(&str) -> Decoded,
-) -> Result<Option<i128>, ParseFailure> {
+) -> Result<Option<i64>, ParseFailure> {
     if text.eq_ignore_case(UNBOUNDED) || text.eq_ignore_case("NULL") {
         return Ok(None);
     }
     let decoded = match element {
         RangeElement::Date => temporal::parse_date(text)
             .and_then(temporal::epoch_day)
-            .map_or(Decoded::Invalid, |days| Decoded::To(i128::from(days))),
+            .map_or(Decoded::Invalid, |days| Decoded::To(i64::from(days))),
         RangeElement::Datetime => {
-            temporal::datetime_civil_nanos(text).map_or(Decoded::Invalid, Decoded::To)
+            temporal::datetime_micros(text).map_or(Decoded::Invalid, Decoded::To)
         }
         RangeElement::Timestamp => decode_timestamp(text),
     };
@@ -301,10 +261,7 @@ fn parse_endpoint(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Decoded, ParseFailure, RangeElement, RangeValue, from_stored_endpoints, parse,
-        stored_endpoints,
-    };
+    use super::{Decoded, ParseFailure, RangeElement, RangeValue, parse};
 
     #[test]
     fn a_range_renders_as_sql_and_as_json() {
@@ -329,7 +286,7 @@ mod tests {
             ),
             (
                 Datetime,
-                Some(-1000),
+                Some(-1),
                 None,
                 "[1969-12-31 23:59:59.999999, UNBOUNDED)",
                 r#""1969-12-31T23:59:59.999999""#,
@@ -339,9 +296,9 @@ mod tests {
                 Timestamp,
                 None,
                 Some(1),
-                "[UNBOUNDED, 1970-01-01 00:00:00.000000000001+00)",
+                "[UNBOUNDED, 1970-01-01 00:00:00.000001+00)",
                 "null",
-                r#""1970-01-01T00:00:00.000000000001Z""#,
+                r#""1970-01-01T00:00:00.000001Z""#,
             ),
         ] {
             let range = RangeValue {
@@ -367,7 +324,7 @@ mod tests {
 
     #[test]
     fn a_timestamp_endpoint_is_decoded_by_the_caller_and_rendered_with_its_offset() {
-        let midnight_2020 = 1_577_836_800_i128 * 1_000_000_000_000;
+        let midnight_2020 = 1_577_836_800 * 1_000_000;
         let mut decode = |text: &str| match text {
             "2020-01-01 00:00:00+00" => Decoded::To(midnight_2020),
             "elsewhere" => Decoded::Undecidable("America/New_York".to_string()),
@@ -418,39 +375,7 @@ mod tests {
                 of(Some(2), None),
             ]
         );
-        assert!(of(None, None) < of(Some(i128::MIN + 1), None));
-        assert!(of(Some(1), None) > of(Some(1), Some(i128::MAX)));
-    }
-
-    #[test]
-    fn a_range_is_stored_in_days_or_whole_microseconds() {
-        for (element, endpoint, stored) in [
-            (RangeElement::Date, 18_262, Some(18_262)),
-            (
-                RangeElement::Datetime,
-                1_577_836_800_000_789_000,
-                Some(1_577_836_800_000_789),
-            ),
-            (RangeElement::Datetime, 999, None),
-            (
-                RangeElement::Timestamp,
-                1_577_836_800_000_789_000_000,
-                Some(1_577_836_800_000_789),
-            ),
-            (RangeElement::Timestamp, 999_999, None),
-        ] {
-            let range = RangeValue {
-                element,
-                start: Some(endpoint),
-                end: None,
-            };
-            assert_eq!(
-                stored_endpoints(&range),
-                stored.map(|start| (Some(start), None))
-            );
-            if stored.is_some() {
-                assert_eq!(from_stored_endpoints(element, stored, None), range);
-            }
-        }
+        assert!(of(None, None) < of(Some(i64::MIN + 1), None));
+        assert!(of(Some(1), None) > of(Some(1), Some(i64::MAX)));
     }
 }

@@ -142,12 +142,12 @@ fn check_timestamps(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) {
         let end = if end.is_null_literal() {
             KnownTimestamp {
                 is_relative: true,
-                picos: 0,
+                micros: 0,
             }
         } else {
             timestamp(end, analyzer)?
         };
-        (start.is_relative == end.is_relative).then_some(start.picos < end.picos)
+        (start.is_relative == end.is_relative).then_some(start.micros < end.micros)
     });
     if ordered == Some(false) {
         analyzer.deferred_errors.defer(
@@ -205,9 +205,9 @@ fn source_argument<'a>(call: &BuiltinCall<'a>, slot: usize) -> &'a ast::Expr {
 /// A timestamp whose value, or whose distance from the statement's start, is known before
 /// execution.
 struct KnownTimestamp {
-    /// Whether `picos` counts from the statement's start instead of from the epoch.
+    /// Whether `micros` counts from the statement's start instead of from the epoch.
     is_relative: bool,
-    picos: i128,
+    micros: i64,
 }
 
 fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<KnownTimestamp> {
@@ -275,30 +275,30 @@ fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<KnownTimesta
             }
             _ => return None,
         };
-        let width = interval_picos(width)?;
+        let width = interval_micros(width)?;
         shifts.push(if subtracts { -width } else { width });
         expr = source;
     };
     let range = match literal {
-        Some(_) => temporal::TIMESTAMP_PICOS,
-        None => *temporal::TIMESTAMP_PICOS.start()..=0,
+        Some(_) => temporal::MICROS,
+        None => *temporal::MICROS.start()..=0,
     };
-    let picos = shifts
-        .into_iter()
-        .rev()
-        .try_fold(literal.unwrap_or(0), |picos: i128, shift| {
-            picos
-                .checked_add(shift)
-                .filter(|picos| range.contains(picos))
-        })?;
+    let micros =
+        shifts
+            .into_iter()
+            .rev()
+            .try_fold(literal.unwrap_or(0), |micros: i64, shift| {
+                micros
+                    .checked_add(shift)
+                    .filter(|micros| range.contains(micros))
+            })?;
     Some(KnownTimestamp {
         is_relative: literal.is_none(),
-        picos,
+        micros,
     })
 }
 
-fn interval_picos(width: interval::Interval) -> Option<i128> {
-    (width.months() == 0 && width.nanos() % 1000 == 0).then(|| {
-        i128::from(width.days()) * 86_400 * temporal::PICOS_PER_SECOND + width.nanos() * 1000
-    })
+fn interval_micros(width: interval::Interval) -> Option<i64> {
+    (width.months() == 0 && width.nanos() % 1000 == 0)
+        .then(|| width.days() * temporal::MICROS_PER_DAY + (width.nanos() / 1000) as i64)
 }

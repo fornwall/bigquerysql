@@ -157,7 +157,7 @@ SELECT RANK() OVER (ORDER BY a) FROM (SELECT [1,2] AS a)
 SELECT NUMERIC 'abc'
   Invalid NUMERIC literal: "abc" at [1:8]
 
-# A date, time, datetime or timestamp literal is a count of days, nanoseconds or picoseconds
+# A date, time, datetime or timestamp literal is a count of days or microseconds
 SELECT DATE '2014-01-01', DATE '0001-01-01', DATE '9999-12-31', DATE '2020-1-1'
   tree: $col1#1 DATE expr=Literal(Date(16071), DATE, has_explicit_type)
   tree: $col2#2 DATE expr=Literal(Date(-719162), DATE, has_explicit_type)
@@ -167,38 +167,38 @@ SELECT DATE '2020-02-29', DATE '1970-01-01'
   tree: $col1#1 DATE expr=Literal(Date(18321), DATE, has_explicit_type)
   tree: $col2#2 DATE expr=Literal(Date(0), DATE, has_explicit_type)
 SELECT TIME '12:34:56.123456', TIME '1:2:3', TIME '00:00:60', TIME '23:59:60.5'
-  tree: $col1#1 TIME expr=Literal(Time(45296123456000), TIME, has_explicit_type)
-  tree: $col2#2 TIME expr=Literal(Time(3723000000000), TIME, has_explicit_type)
-  tree: $col3#3 TIME expr=Literal(Time(60000000000), TIME, has_explicit_type)
+  tree: $col1#1 TIME expr=Literal(Time(45296123456), TIME, has_explicit_type)
+  tree: $col2#2 TIME expr=Literal(Time(3723000000), TIME, has_explicit_type)
+  tree: $col3#3 TIME expr=Literal(Time(60000000), TIME, has_explicit_type)
   tree: $col4#4 TIME expr=Literal(Time(0), TIME, has_explicit_type)
 SELECT DATETIME '2016-01-02 03:04:05.123456', DATETIME '2020-01-01', DATETIME '2020-01-01t00:00:00', DATETIME '2020-01-01 23:59:60'
-  tree: $col1#1 DATETIME expr=Literal(Datetime { days: 16802, nanos: 11045123456000 }, DATETIME, has_explicit_type)
-  tree: $col2#2 DATETIME expr=Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)
-  tree: $col3#3 DATETIME expr=Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)
-  tree: $col4#4 DATETIME expr=Literal(Datetime { days: 18263, nanos: 0 }, DATETIME, has_explicit_type)
+  tree: $col1#1 DATETIME expr=Literal(Datetime(1451703845123456), DATETIME, has_explicit_type)
+  tree: $col2#2 DATETIME expr=Literal(Datetime(1577836800000000), DATETIME, has_explicit_type)
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577836800000000), DATETIME, has_explicit_type)
+  tree: $col4#4 DATETIME expr=Literal(Datetime(1577923200000000), DATETIME, has_explicit_type)
 SELECT DATETIME '2020-01-01T00:00:60', DATETIME '0001-01-01 00:00:00', DATETIME '9999-12-31 23:59:59.999999'
-  tree: $col1#1 DATETIME expr=Literal(Datetime { days: 18262, nanos: 60000000000 }, DATETIME, has_explicit_type)
-  tree: $col2#2 DATETIME expr=Literal(Datetime { days: -719162, nanos: 0 }, DATETIME, has_explicit_type)
-  tree: $col3#3 DATETIME expr=Literal(Datetime { days: 2932896, nanos: 86399999999000 }, DATETIME, has_explicit_type)
+  tree: $col1#1 DATETIME expr=Literal(Datetime(1577836860000000), DATETIME, has_explicit_type)
+  tree: $col2#2 DATETIME expr=Literal(Datetime(-62135596800000000), DATETIME, has_explicit_type)
+  tree: $col3#3 DATETIME expr=Literal(Datetime(253402300799999999), DATETIME, has_explicit_type)
 SELECT TIMESTAMP '2020-01-01', TIMESTAMP '2020-01-01T00:00:00Z', TIMESTAMP '2020-01-01 00:00:00z', TIMESTAMP '2020-01-01 00:00:00 UTC'
-  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type)
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type)
+  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type)
+  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type)
 SELECT TIMESTAMP '02020-01-01 00:00:00Z', TIMESTAMP '2020-01-01 00:00:00.1', TIMESTAMP '2020-01-01 00:00:00.123456', TIMESTAMP '2020-01-01 00:00:60Z'
-  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577836800100000000000), TIMESTAMP, has_explicit_type)
-  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1577836800123456000000), TIMESTAMP, has_explicit_type)
-  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(1577836860000000000000), TIMESTAMP, has_explicit_type)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type)
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577836800100000), TIMESTAMP, has_explicit_type)
+  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1577836800123456), TIMESTAMP, has_explicit_type)
+  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(1577836860000000), TIMESTAMP, has_explicit_type)
 SELECT TIMESTAMP '2020-01-01 00:00:00+0530', TIMESTAMP '2020-01-01 00:00:00 UTC+05', TIMESTAMP '2020-01-01 +05:30', TIMESTAMP '2020-01-01 00:00:00-08:00'
-  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577817000000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577818800000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1577817000000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(1577865600000000000000), TIMESTAMP, has_explicit_type)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577817000000000), TIMESTAMP, has_explicit_type)
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577818800000000), TIMESTAMP, has_explicit_type)
+  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1577817000000000), TIMESTAMP, has_explicit_type)
+  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(1577865600000000), TIMESTAMP, has_explicit_type)
 SELECT TIMESTAMP '2020-01-01 00:00:00+14:00', TIMESTAMP '0001-01-01 00:00:00Z', TIMESTAMP '9999-12-31 23:59:59.999999Z'
-  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577786400000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(-62135596800000000000000), TIMESTAMP, has_explicit_type)
-  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(253402300799999999000000), TIMESTAMP, has_explicit_type)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577786400000000), TIMESTAMP, has_explicit_type)
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(-62135596800000000), TIMESTAMP, has_explicit_type)
+  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(253402300799999999), TIMESTAMP, has_explicit_type)
 
 # A decimal literal is written in its shortest form
 SELECT NUMERIC '.1', NUMERIC '1.', NUMERIC '1.1e12', NUMERIC '  123  '
@@ -228,9 +228,9 @@ SELECT BIGDECIMAL '2.50', DECIMAL '1.10'
 
 # A constant cast folds at microsecond precision only
 SELECT CAST('2020-01-01 00:00:00.123456+00' AS TIMESTAMP), CAST('2020-01-01 00:00:00.123456' AS DATETIME), CAST('00:00:00.123456' AS TIME), CAST('2014-01-01' AS DATE)
-  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(
-  tree: $col2#2 DATETIME expr=Literal(Datetime {
-  tree: $col3#3 TIME expr=Literal(Time(
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577836800123456), TIMESTAMP, has_explicit_type)
+  tree: $col2#2 DATETIME expr=Literal(Datetime(1577836800123456), DATETIME, has_explicit_type)
+  tree: $col3#3 TIME expr=Literal(Time(123456), TIME, has_explicit_type)
   tree: $col4#4 DATE expr=Literal(Date(16071), DATE, has_explicit_type)
 SELECT CAST('2020-01-01 00:00:00.1234567890+00' AS TIMESTAMP), CAST('2020-01-01 00:00:00.1234567' AS DATETIME), CAST('00:00:00.1234567' AS TIME)
   tree: $col1#1 TIMESTAMP expr=Cast(Literal(String(

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 pub(crate) fn catalog() -> SimpleCatalog {
-    let time = r::Value::Timestamp(1_789_430_400_000_000_000_000);
+    let time = r::Value::Timestamp(1_789_430_400_000_000);
     super::catalog()
         .with_table(table("lcc_plain", "x INT64"))
         .with_table(table("p.arr", "x INT64"))

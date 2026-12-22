@@ -4,7 +4,7 @@ use crate::analyzer::value;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::encoding::decimal::{self, DecimalKind};
-use crate::encoding::{interval, range};
+use crate::encoding::{interval, range, temporal};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
@@ -189,8 +189,8 @@ impl crate::analyzer::Analyzer<'_> {
                 .ok_or_else(|| invalid_temporal_literal("DATE", span)),
             ast::TypedLiteralKind::Timestamp => {
                 match value::parse_timestamp(text, self.fold_env()) {
-                    range::Decoded::To(picos) => {
-                        Ok(explicit_lit(r::Value::Timestamp(picos), Type::Timestamp))
+                    range::Decoded::To(micros) => {
+                        Ok(explicit_lit(r::Value::Timestamp(micros), Type::Timestamp))
                     }
                     range::Decoded::Invalid | range::Decoded::OutOfRange => {
                         Err(invalid_temporal_literal("TIMESTAMP", span))
@@ -202,13 +202,11 @@ impl crate::analyzer::Analyzer<'_> {
                     ))),
                 }
             }
-            ast::TypedLiteralKind::Time => value::parse_time(text)
-                .map(|nanos| explicit_lit(r::Value::Time(nanos), Type::Time))
+            ast::TypedLiteralKind::Time => temporal::time_micros(text)
+                .map(|micros| explicit_lit(r::Value::Time(micros), Type::Time))
                 .ok_or_else(|| invalid_temporal_literal("TIME", span)),
-            ast::TypedLiteralKind::Datetime => value::parse_datetime(text)
-                .map(|(days, nanos)| {
-                    explicit_lit(r::Value::Datetime { days, nanos }, Type::Datetime)
-                })
+            ast::TypedLiteralKind::Datetime => temporal::datetime_micros(text)
+                .map(|micros| explicit_lit(r::Value::Datetime(micros), Type::Datetime))
                 .ok_or_else(|| invalid_temporal_literal("DATETIME", span)),
             ast::TypedLiteralKind::Numeric | ast::TypedLiteralKind::BigNumeric => {
                 let (decimal, ty) = if kind == ast::TypedLiteralKind::Numeric {

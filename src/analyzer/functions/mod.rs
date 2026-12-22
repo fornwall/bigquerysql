@@ -699,12 +699,9 @@ mod tests {
         };
         let interval =
             r::Value::Interval(crate::encoding::interval::Interval::new(0, 1, 0).unwrap());
-        let midnight = r::Value::Datetime {
-            days: 18262,
-            nanos: 0,
-        };
-        let new_year = r::Value::Timestamp(1_577_836_800 * 1_000_000_000_000);
-        let time = r::Value::Time((12 * 3600 + 34 * 60 + 56) * 1_000_000_000);
+        let midnight = r::Value::Datetime(1_577_836_800_000_000);
+        let new_year = r::Value::Timestamp(1_577_836_800_000_000);
+        let time = r::Value::Time((12 * 3600 + 34 * 60 + 56) * 1_000_000);
         for (value, ty, text) in [
             (r::Value::Int64(1), Int64, "1"),
             (r::Value::Float64(1.5), Float64, "1.5"),

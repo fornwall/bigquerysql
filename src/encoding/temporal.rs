@@ -1,10 +1,10 @@
 //! `DATE`, `TIME`, `DATETIME` and `TIMESTAMP` text: parsing into fields,
 //! conversion to day and sub-day counts, and BigQuery's canonical forms.
 //!
-//! Epoch days count days since 1970-01-01. Civil counts measure a `DATETIME`
-//! from 1970-01-01T00:00:00 without a time zone; `TIMESTAMP` counts measure
-//! an instant from the Unix epoch. Fractions in rendered text have 3, 6, 9 or
-//! 12 digits, as many as their nonzero digits need.
+//! Epoch days count days since 1970-01-01. A `TIME` is a count of microseconds
+//! since midnight, a `DATETIME` one since 1970-01-01 00:00:00 without a time
+//! zone, and a `TIMESTAMP` one since the Unix epoch. Fractions in rendered text
+//! have 3 or 6 digits, as many as their nonzero digits need.
 
 use super::civil::{civil_from_days, days_from_civil, days_in_month};
 use super::take_char;
@@ -245,18 +245,17 @@ fn time_fields_in_range(time: TimeParts) -> bool {
         && (0..=60).contains(&time.second)
 }
 
-/// Nanoseconds in a day.
-pub(crate) const NANOS_PER_DAY: i128 = 86_400 * 1_000_000_000;
+/// Seconds in a day.
+pub(crate) const SECONDS_PER_DAY: i64 = 86_400;
+/// Microseconds in a second.
+pub(crate) const MICROS_PER_SECOND: i64 = 1_000_000;
+/// Microseconds in a day.
+pub(crate) const MICROS_PER_DAY: i64 = SECONDS_PER_DAY * MICROS_PER_SECOND;
 
-/// Picoseconds in a second.
-pub(crate) const PICOS_PER_SECOND: i128 = 1_000_000_000_000;
-
-const PICOS_PER_DAY: i128 = 86_400 * PICOS_PER_SECOND;
-
-/// The `TIMESTAMP` domain in picoseconds since the Unix epoch, from
-/// 0001-01-01 00:00:00 to 9999-12-31 23:59:59.999999999999 UTC.
-pub(crate) const TIMESTAMP_PICOS: std::ops::RangeInclusive<i128> =
-    MIN_EPOCH_DAY as i128 * PICOS_PER_DAY..=(MAX_EPOCH_DAY as i128 + 1) * PICOS_PER_DAY - 1;
+/// The `DATETIME` and `TIMESTAMP` domains in microseconds since 1970-01-01 00:00:00, from
+/// 0001-01-01 00:00:00 to 9999-12-31 23:59:59.999999.
+pub const MICROS: std::ops::RangeInclusive<i64> =
+    MIN_EPOCH_DAY as i64 * MICROS_PER_DAY..=(MAX_EPOCH_DAY as i64 + 1) * MICROS_PER_DAY - 1;
 
 /// Whole seconds since midnight; a leap second counts as the next minute's
 /// first.
@@ -266,56 +265,32 @@ pub fn seconds_of_day(time: TimeParts) -> i64 {
 
 /// Whole seconds from 1970-01-01T00:00:00 to the civil date and time.
 pub fn civil_seconds(date: DateParts, time: TimeParts) -> i64 {
-    i64::from(days_from_civil(date.year, date.month, date.day)) * 86_400 + seconds_of_day(time)
+    i64::from(days_from_civil(date.year, date.month, date.day)) * SECONDS_PER_DAY
+        + seconds_of_day(time)
 }
 
-/// The fraction of a second in nanoseconds; zero for a leap second, whose
-/// fraction BigQuery drops.
-pub(crate) fn subsecond_nanos(time: TimeParts) -> i64 {
-    if time.second == 60 {
+/// The microseconds since midnight of `TIME` text that [`parse_time`] accepts. A leap second
+/// is the next minute's first, and BigQuery drops its fraction.
+pub fn time_micros(text: &str) -> Option<i64> {
+    let time = parse_time(text)?;
+    Some(micros(seconds_of_day(time), time).rem_euclid(MICROS_PER_DAY))
+}
+
+/// The microseconds from 1970-01-01 00:00:00 of `DATETIME` text that [`parse_datetime`]
+/// accepts; `None` when it does not parse or falls outside years 1 to 9999.
+pub fn datetime_micros(text: &str) -> Option<i64> {
+    let (date, time) = parse_datetime(text)?;
+    Some(micros(civil_seconds(date, time), time)).filter(|micros| MICROS.contains(micros))
+}
+
+/// `seconds` and the fraction of `time`, without that of a leap second.
+fn micros(seconds: i64, time: TimeParts) -> i64 {
+    let fraction = if time.second == 60 {
         0
     } else {
-        time.subsecond_micros * 1_000
-    }
-}
-
-/// The civil nanoseconds of `DATETIME` text that [`parse_datetime`] accepts;
-/// `None` when it does not parse or falls outside years 1 to 9999.
-pub fn datetime_civil_nanos(text: &str) -> Option<i128> {
-    let (date, time) = parse_datetime(text)?;
-    let seconds = civil_seconds(date, time);
-    let day = seconds.div_euclid(SECONDS_PER_DAY);
-    (i64::from(MIN_EPOCH_DAY)..=i64::from(MAX_EPOCH_DAY))
-        .contains(&day)
-        .then(|| i128::from(seconds) * 1_000_000_000 + i128::from(subsecond_nanos(time)))
-}
-
-/// The epoch day a civil nanosecond count falls on; `None` outside years 1 to
-/// 9999.
-pub(crate) fn civil_nanos_epoch_day(nanos: i128) -> Option<i32> {
-    i32::try_from(nanos.div_euclid(NANOS_PER_DAY))
-        .ok()
-        .filter(|days| (MIN_EPOCH_DAY..=MAX_EPOCH_DAY).contains(days))
-}
-
-/// A civil nanosecond count split into its epoch day and its nanoseconds
-/// since midnight.
-///
-/// # Panics
-///
-/// When the day does not fit an `i32`.
-pub(crate) fn civil_nanos_parts(nanos: i128) -> (i32, u64) {
-    let days = nanos.div_euclid(NANOS_PER_DAY);
-    (
-        i32::try_from(days).expect("a DATETIME value's day number is inside the DATE domain"),
-        nanos_of_day(nanos),
-    )
-}
-
-/// Nanoseconds since midnight of a civil nanosecond count.
-pub(crate) fn nanos_of_day(nanos: i128) -> u64 {
-    u64::try_from(nanos.rem_euclid(NANOS_PER_DAY))
-        .expect("a remainder modulo one day is non-negative and below 2^47")
+        time.subsecond_micros
+    };
+    seconds * MICROS_PER_SECOND + fraction
 }
 
 /// Writes a `fraction` of `width` digits, without its trailing groups of three zeros.
@@ -329,29 +304,12 @@ pub(super) fn push_fraction(out: &mut String, mut fraction: u64, mut width: usiz
     }
 }
 
-fn push_date(out: &mut String, days: i64) {
-    let (y, m, d) = civil_from_days(days);
-    let _ = write!(out, "{y:04}-{m:02}-{d:02}");
-}
-
-fn push_time(out: &mut String, seconds: i64, fraction: u64, width: usize) {
+/// Writes the time of day `micros` after midnight.
+fn push_time(out: &mut String, micros: i64) {
+    let seconds = micros / MICROS_PER_SECOND;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     let _ = write!(out, "{hours:02}:{minutes:02}:{seconds:02}");
-    push_fraction(out, fraction, width);
-}
-
-/// Renders `seconds` since 1970-01-01T00:00:00 and a `fraction` of `width` digits.
-fn render_civil(seconds: i64, fraction: u64, width: usize, separator: char) -> String {
-    let mut out = String::with_capacity(32);
-    push_date(&mut out, seconds.div_euclid(SECONDS_PER_DAY));
-    out.push(separator);
-    push_time(
-        &mut out,
-        seconds.rem_euclid(SECONDS_PER_DAY),
-        fraction,
-        width,
-    );
-    out
+    push_fraction(out, (micros % MICROS_PER_SECOND) as u64, 6);
 }
 
 /// The `YYYY-MM-DD` text of an epoch day.
@@ -361,23 +319,26 @@ pub fn render_date(days: i32) -> String {
     out
 }
 
-/// The `HH:MM:SS[.F]` text of a time of day; the fraction keeps at most
-/// microseconds, truncating finer digits.
-pub fn render_time(nanos_of_day: u64) -> String {
-    render_micros_of_day((nanos_of_day / 1_000) as i64)
+fn push_date(out: &mut String, days: i64) {
+    let (year, month, day) = civil_from_days(days);
+    let _ = write!(out, "{year:04}-{month:02}-{day:02}");
 }
 
-fn render_micros_of_day(micros: i64) -> String {
+/// The `HH:MM:SS[.F]` text of microseconds since midnight, taken modulo a day.
+pub fn render_time(micros: i64) -> String {
     let mut out = String::with_capacity(15);
-    let fraction = (micros % MICROS_PER_SECOND) as u64;
-    push_time(&mut out, micros / MICROS_PER_SECOND, fraction, 6);
+    push_time(&mut out, micros.rem_euclid(MICROS_PER_DAY));
     out
 }
 
-/// [`render_date`] and [`render_time`] joined by `separator`, ` ` or `T`.
-pub(crate) fn render_datetime(days: i32, nanos_of_day: u64, separator: char) -> String {
-    let micros = i64::from(days) * MICROS_PER_DAY + (nanos_of_day / 1_000) as i64;
-    render_datetime_micros(micros, separator)
+/// The `YYYY-MM-DD` date, `separator`, then the [`render_time`] text of microseconds since
+/// 1970-01-01 00:00:00.
+pub fn render_datetime(micros: i64, separator: char) -> String {
+    let mut out = String::with_capacity(32);
+    push_date(&mut out, micros.div_euclid(MICROS_PER_DAY));
+    out.push(separator);
+    push_time(&mut out, micros.rem_euclid(MICROS_PER_DAY));
+    out
 }
 
 /// The offset with its seconds dropped, as BigQuery applies an offset to a
@@ -386,7 +347,7 @@ pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
     offset_seconds - offset_seconds % 60
 }
 
-/// The text `CAST(ts AS STRING)` returns for `picos` since the Unix epoch at
+/// The text `CAST(ts AS STRING)` returns for `micros` since the Unix epoch at
 /// a UTC offset: `YYYY-MM-DD HH:MM:SS[.F]±HH[:MM]`, the minutes omitted when
 /// zero. An offset's seconds are dropped, as BigQuery drops them when it
 /// applies an offset to a timestamp.
@@ -394,67 +355,31 @@ pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
 /// ```
 /// use bigquerysql::encoding::temporal::render_timestamp;
 ///
-/// let noon = 43_200 * 1_000_000_000_000;
+/// let noon = 43_200 * 1_000_000;
 /// assert_eq!(render_timestamp(noon, 0), "1970-01-01 12:00:00+00");
 /// assert_eq!(render_timestamp(noon, 19_800), "1970-01-01 17:30:00+05:30");
 /// assert_eq!(render_timestamp(noon, 19_859), "1970-01-01 17:30:00+05:30");
 /// ```
-pub fn render_timestamp(picos: i128, offset_seconds: i32) -> String {
+pub fn render_timestamp(micros: i64, offset_seconds: i32) -> String {
     // GoogleSQL normalizes the zone to a whole minute before reading the civil fields
     // (GetNormalizedTimeZone, date_time_util.cc); shifting the instant by the exact offset
     // while rendering the truncated one would put the civil seconds off.
-    let offset_seconds = normalized_zone_offset(offset_seconds);
-    let mut out = render_civil_picos(picos + i128::from(offset_seconds) * PICOS_PER_SECOND, ' ');
-    let magnitude = offset_seconds.unsigned_abs();
-    let _ = write!(
-        out,
-        "{}{:02}:{:02}",
-        if offset_seconds < 0 { '-' } else { '+' },
-        magnitude / 3600,
-        (magnitude / 60) % 60
-    );
-    if out.ends_with(":00") {
-        out.truncate(out.len() - 3);
+    let offset = i64::from(normalized_zone_offset(offset_seconds));
+    let mut out = render_datetime(micros + offset * MICROS_PER_SECOND, ' ');
+    let sign = if offset < 0 { '-' } else { '+' };
+    let (hours, minutes) = (offset.abs() / 3600, offset.abs() / 60 % 60);
+    let _ = write!(out, "{sign}{hours:02}");
+    if minutes != 0 {
+        let _ = write!(out, ":{minutes:02}");
     }
     out
-}
-
-/// `YYYY-MM-DD`, `separator`, then `HH:MM:SS[.F]` for picoseconds since
-/// 1970-01-01T00:00:00, with up to twelve fractional digits and no zone.
-pub(crate) fn render_civil_picos(civil_picos: i128, separator: char) -> String {
-    let seconds = i64::try_from(civil_picos.div_euclid(PICOS_PER_SECOND))
-        .expect("a TIMESTAMP's seconds fit an `i64`");
-    let picos = civil_picos.rem_euclid(PICOS_PER_SECOND) as u64;
-    render_civil(seconds, picos, 12, separator)
-}
-
-const SECONDS_PER_DAY: i64 = 86_400;
-const MICROS_PER_SECOND: i64 = 1_000_000;
-const MICROS_PER_DAY: i64 = SECONDS_PER_DAY * MICROS_PER_SECOND;
-
-/// [`render_time`] for microseconds since midnight, taken modulo a day.
-pub fn render_time_micros(micros: i64) -> String {
-    render_micros_of_day(micros.rem_euclid(MICROS_PER_DAY))
-}
-
-/// [`render_date`] and [`render_time`] joined by `separator`, ` ` or `T`, for
-/// civil microseconds since 1970-01-01T00:00:00.
-pub fn render_datetime_micros(micros: i64, separator: char) -> String {
-    let fraction = micros.rem_euclid(MICROS_PER_SECOND) as u64;
-    render_civil(micros.div_euclid(MICROS_PER_SECOND), fraction, 6, separator)
-}
-
-/// [`render_timestamp`] for microseconds since the Unix epoch.
-pub fn render_timestamp_micros(micros: i64, offset_seconds: i32) -> String {
-    render_timestamp(i128::from(micros) * 1_000_000, offset_seconds)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        DateParts, PICOS_PER_SECOND, ZoneOffsetForm, epoch_day, parse_timestamp, parse_zone_offset,
-        render_datetime_micros, render_time_micros, render_timestamp, render_timestamp_micros,
-        scan_timestamp,
+        DateParts, ZoneOffsetForm, epoch_day, parse_timestamp, parse_zone_offset, render_datetime,
+        render_time, render_timestamp, scan_timestamp,
     };
 
     #[test]
@@ -544,24 +469,16 @@ mod tests {
 
     #[test]
     fn a_fraction_renders_in_whole_groups_of_three_digits() {
-        for (picos, rendered) in [
-            (1, "1970-01-01 00:00:00.000000000001+00"),
-            (10, "1970-01-01 00:00:00.000000000010+00"),
-            (1_000, "1970-01-01 00:00:00.000000001+00"),
-            (120_000_000_000, "1970-01-01 00:00:00.120+00"),
-            (PICOS_PER_SECOND, "1970-01-01 00:00:01+00"),
-            (-1, "1969-12-31 23:59:59.999999999999+00"),
+        for (micros, rendered) in [
+            (1, "1970-01-01T00:00:00.000001"),
+            (120_000, "1970-01-01T00:00:00.120"),
+            (1_000_000, "1970-01-01T00:00:01"),
+            (-1, "1969-12-31T23:59:59.999999"),
+            (253_402_300_799_999_999, "9999-12-31T23:59:59.999999"),
         ] {
-            assert_eq!(render_timestamp(picos, 0), rendered);
+            assert_eq!(render_datetime(micros, 'T'), rendered);
         }
-        assert_eq!(
-            render_timestamp_micros(-500_000, 0),
-            "1969-12-31 23:59:59.500+00"
-        );
-        assert_eq!(
-            render_datetime_micros(253_402_300_799_999_999, 'T'),
-            "9999-12-31T23:59:59.999999"
-        );
-        assert_eq!(render_time_micros(45_296_000_001), "12:34:56.000001");
+        assert_eq!(render_time(45_296_000_001), "12:34:56.000001");
+        assert_eq!(render_timestamp(-500_000, 0), "1969-12-31 23:59:59.500+00");
     }
 }

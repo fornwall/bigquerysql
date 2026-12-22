@@ -619,15 +619,12 @@ pub enum Value {
     Struct(Vec<Value>),
     /// Days since 1970-01-01.
     Date(i32),
-    /// Picoseconds since 1970-01-01 00:00:00 UTC.
-    Timestamp(i128),
-    /// Nanoseconds since midnight.
-    Time(u64),
-    /// Days since 1970-01-01 and nanoseconds since midnight.
-    Datetime {
-        days: i32,
-        nanos: u64,
-    },
+    /// Microseconds since 1970-01-01 00:00:00 UTC.
+    Timestamp(i64),
+    /// Microseconds since midnight.
+    Time(i64),
+    /// Microseconds since 1970-01-01 00:00:00.
+    Datetime(i64),
     /// JSON text.
     Json(String),
     Geography(crate::encoding::geography::Geography),
@@ -658,7 +655,7 @@ impl Value {
                 Value::Date(_) => *ty == Type::Date,
                 Value::Timestamp(_) => *ty == Type::Timestamp,
                 Value::Time(_) => *ty == Type::Time,
-                Value::Datetime { .. } => *ty == Type::Datetime,
+                Value::Datetime(_) => *ty == Type::Datetime,
                 Value::Json(_) => *ty == Type::Json,
                 Value::Geography(_) => *ty == Type::Geography,
                 Value::Interval(_) => *ty == Type::Interval,

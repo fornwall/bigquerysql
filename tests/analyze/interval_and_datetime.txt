@@ -40,7 +40,7 @@ SELECT 1 + DATE '2020-01-01'
 SELECT DATE '2020-01-01' - 1
   tree: FunctionCall($subtract, args=[Literal(Date(18262), DATE, has_explicit_type), Literal(Int64(1), INT64)], DATE)
 SELECT TIMESTAMP '2020-01-01 00:00:00+00' - TIMESTAMP '2020-01-02 00:00:00+00'
-  tree: FunctionCall($subtract, args=[Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type), Literal(Timestamp(1577923200000000000000), TIMESTAMP, has_explicit_type)], INTERVAL)
+  tree: FunctionCall($subtract, args=[Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type), Literal(Timestamp(1577923200000000), TIMESTAMP, has_explicit_type)], INTERVAL)
 SELECT d + 1 FROM dated
   tree: FunctionCall($add, args=[ColumnRef(dated.d#1 DATE), Literal(Int64(1), INT64)], DATE)
 SELECT d - 1 FROM dated
@@ -48,16 +48,16 @@ SELECT d - 1 FROM dated
 SELECT d - d FROM dated
   tree: FunctionCall($subtract, args=[ColumnRef(dated.d#1 DATE), ColumnRef(dated.d#1 DATE)], INTERVAL)
 SELECT d - DATETIME '2020-01-01 00:00:00' FROM dated
-  tree: FunctionCall($subtract, args=[Cast(ColumnRef(dated.d#1 DATE), DATETIME), Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)], INTERVAL)
+  tree: FunctionCall($subtract, args=[Cast(ColumnRef(dated.d#1 DATE), DATETIME), Literal(Datetime(1577836800000000), DATETIME, has_explicit_type)], INTERVAL)
 
 # A date literal widened to datetime keeps its value
 # Upstream widens to the epoch instead (https://github.com/google/GoogleSQL/issues/170).
 SELECT DATE '2020-01-01' = DATETIME '2020-01-01 00:00:00'
-  tree: FunctionCall($equal, args=[Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type), Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)], BOOL)
+  tree: FunctionCall($equal, args=[Literal(Datetime(1577836800000000), DATETIME, has_explicit_type), Literal(Datetime(1577836800000000), DATETIME, has_explicit_type)], BOOL)
 SELECT COALESCE(DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')
-  tree: Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)
+  tree: Literal(Datetime(1577836800000000), DATETIME, has_explicit_type)
 SELECT IF(true, DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')
-  tree: Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)
+  tree: Literal(Datetime(1577836800000000), DATETIME, has_explicit_type)
 
 # Interval literals over strings and integers resolve
 select interval concat("1", "2") month

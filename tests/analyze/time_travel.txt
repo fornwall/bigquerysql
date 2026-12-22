@@ -140,14 +140,14 @@ SELECT x FROM t AS historical FOR SYSTEM TIME AS OF TIMESTAMP '2026-09-15 00:00:
   tree: QueryStmt
     output_columns: name=x column=t.x#1 INT64
     query: ProjectScan column_list=[t.x#1]
-      input: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1789430400000000000000), TIMESTAMP, has_explicit_type) alias=historical column_list=[t.x#1] column_index_list=[0]
+      input: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1789430400000000), TIMESTAMP, has_explicit_type) alias=historical column_list=[t.x#1] column_index_list=[0]
 
 # String snapshot coercion preserves literal explicitness
 SELECT x FROM t FOR SYSTEM_TIME AS OF '2026-09-15 00:00:00+00'
   tree: QueryStmt
     output_columns: name=x column=t.x#1 INT64
     query: ProjectScan column_list=[t.x#1]
-      input: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1789430400000000000000), TIMESTAMP) column_list=[t.x#1] column_index_list=[0]
+      input: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1789430400000000), TIMESTAMP) column_list=[t.x#1] column_index_list=[0]
 
 # Sampling retains the snapshot
 SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYSTEM (10 PERCENT)

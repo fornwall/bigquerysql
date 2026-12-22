@@ -101,11 +101,11 @@ SELECT 1 + '2020-01-01'
 SELECT '2020-01-02' - '2020-01-01'
   tree: FunctionCall($subtract, args=[Literal(Date(18263), DATE), Literal(Date(18262), DATE)], INTERVAL)
 SELECT '2020-01-01 00:00:00+00' = TIMESTAMP '2020-01-01 00:00:00+00'
-  tree: FunctionCall($equal, args=[Literal(Timestamp(1577836800000000000000), TIMESTAMP), Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)], BOOL)
+  tree: FunctionCall($equal, args=[Literal(Timestamp(1577836800000000), TIMESTAMP), Literal(Timestamp(1577836800000000), TIMESTAMP, has_explicit_type)], BOOL)
 SELECT '2020-01-01 10:00:00' = DATETIME '2020-01-01 10:00:00'
-  tree: FunctionCall($equal, args=[Literal(Datetime { days: 18262, nanos: 36000000000000 }, DATETIME), Literal(Datetime { days: 18262, nanos: 36000000000000 }, DATETIME, has_explicit_type)], BOOL)
+  tree: FunctionCall($equal, args=[Literal(Datetime(1577872800000000), DATETIME), Literal(Datetime(1577872800000000), DATETIME, has_explicit_type)], BOOL)
 SELECT '10:00:00' = TIME '10:00:00'
-  tree: FunctionCall($equal, args=[Literal(Time(36000000000000), TIME), Literal(Time(36000000000000), TIME, has_explicit_type)], BOOL)
+  tree: FunctionCall($equal, args=[Literal(Time(36000000000), TIME), Literal(Time(36000000000), TIME, has_explicit_type)], BOOL)
 SELECT ARRAY<DATE>['2020-01-01']
   tree: Literal(Array([Date(18262)]), ARRAY<DATE>, has_explicit_type)
 SELECT STRUCT<DATE>('2020-01-01')

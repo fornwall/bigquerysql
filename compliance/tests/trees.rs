@@ -135,10 +135,8 @@ fn graph_types_print_every_property_type() {
 
 #[test]
 fn values_print_as_googlesql_prints_them() {
-    const SECOND: i128 = 1_000_000_000_000;
-    let time =
-        |hour: u64, minute: u64, second: u64| (hour * 3600 + minute * 60 + second) * 1_000_000_000;
-    let noon = 1_577_910_896 * SECOND;
+    const NEW_YEAR_2020: i64 = 1_577_836_800_000_000;
+    let hour = 3_600_000_000_000;
     let interval = |months, days, nanos| {
         Value::Interval(Interval::new(months, days, nanos).expect("the parts are in range"))
     };
@@ -147,31 +145,27 @@ fn values_print_as_googlesql_prints_them() {
         (Value::Date(-719_162), Type::Date, "0001-01-01"),
         (Value::Date(2_932_896), Type::Date, "9999-12-31"),
         (Value::Date(0), Type::Date, "1970-01-01"),
-        (Value::Time(time(12, 34, 56)), Type::Time, "12:34:56"),
+        (Value::Time(45_296_123_456), Type::Time, "12:34:56.123456"),
         (
-            Value::Time(time(12, 34, 56) + 123_456_000),
-            Type::Time,
-            "12:34:56.123456",
-        ),
-        (Value::Time(0), Type::Time, "00:00:00"),
-        (
-            Value::Datetime {
-                days: 16_802,
-                nanos: time(3, 4, 5) + 123_456_000,
-            },
+            Value::Datetime(NEW_YEAR_2020 + 1),
             Type::Datetime,
-            "2016-01-02 03:04:05.123456",
+            "2020-01-01 00:00:00.000001",
+        ),
+        (
+            Value::Timestamp(NEW_YEAR_2020 + 100_000),
+            Type::Timestamp,
+            "2020-01-01 00:00:00.100+00",
         ),
         (interval(14, 0, 0), Type::Interval, "1-2 0 0:0:0"),
         (
-            interval(-14, -3, -i128::from(time(4, 0, 0))),
+            interval(-14, -3, -4 * hour),
             Type::Interval,
             "-1-2 -3 -4:0:0",
         ),
         (
-            interval(0, 1, i128::from(time(2, 3, 4)) + 5_000_006),
+            interval(0, 1, 2 * hour + 5_000_006),
             Type::Interval,
-            "0-0 1 2:3:4.005000006",
+            "0-0 1 2:0:0.005000006",
         ),
         (
             Value::Json(r#"{"a":2,"b":1,"c":{"y":2,"z":1}}"#.to_owned()),
@@ -180,21 +174,6 @@ fn values_print_as_googlesql_prints_them() {
         ),
     ] {
         assert_eq!(value_string(&value, &ty), text);
-    }
-    for (picos, text) in [
-        (noon, "2020-01-01 20:34:56+00"),
-        (noon + 100_000_000_000, "2020-01-01 20:34:56.100+00"),
-        (noon + 123_456_000_000, "2020-01-01 20:34:56.123456+00"),
-        (noon + 123_456_789_000, "2020-01-01 20:34:56.123456789+00"),
-        (-1_000_000, "1969-12-31 23:59:59.999999+00"),
-        (-1_000, "1969-12-31 23:59:59.999999999+00"),
-        (-2_208_988_800 * SECOND, "1900-01-01 00:00:00+00"),
-        (-1, "1969-12-31 23:59:59.999999999999+00"),
-    ] {
-        assert_eq!(
-            value_string(&Value::Timestamp(picos), &Type::Timestamp),
-            text
-        );
     }
     for (double, text) in [
         (0.1, "0.1"),

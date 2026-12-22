@@ -401,7 +401,7 @@ CREATE EXTERNAL SCHEMA IF NOT EXISTS es WITH CONNECTION sq_scratch.conn OPTIONS(
 UNDROP SCHEMA ds
   tree: UndropStmt schema_object_kind=SCHEMA name_path=[ds]
 UNDROP SCHEMA IF NOT EXISTS `bigquerytest-503519.ds` FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01' OPTIONS(location = 'US')
-  tree: UndropStmt schema_object_kind=SCHEMA name_path=[bigquerytest-503519.ds] is_if_not_exists for_system_time_expr=Literal(Timestamp(1767225600000000000000), TIMESTAMP, has_explicit_type)
+  tree: UndropStmt schema_object_kind=SCHEMA name_path=[bigquerytest-503519.ds] is_if_not_exists for_system_time_expr=Literal(Timestamp(1767225600000000), TIMESTAMP, has_explicit_type)
     option_list: name=location value=Literal(String("US"), STRING)
 
 # The two or replace refusals of this family differ in position and in rank

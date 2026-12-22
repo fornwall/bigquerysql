@@ -1712,24 +1712,6 @@ fn qualified_function_name(function: &Function) -> String {
     }
 }
 
-fn time_string(nanos_of_day: u64) -> String {
-    let (secs, nanos) = (nanos_of_day / 1_000_000_000, nanos_of_day % 1_000_000_000);
-    let mut out = format!(
-        "{:02}:{:02}:{:02}.{:09}",
-        secs / 3600,
-        (secs / 60) % 60,
-        secs % 60,
-        nanos
-    );
-    while out.ends_with("000") {
-        out.truncate(out.len() - 3);
-    }
-    match out.strip_suffix('.') {
-        Some(trimmed) => trimmed.to_string(),
-        None => out,
-    }
-}
-
 pub fn value_string(value: &r::Value, ty: &Type) -> String {
     match value {
         r::Value::Int64(n) => n.to_string(),
@@ -1740,11 +1722,9 @@ pub fn value_string(value: &r::Value, ty: &Type) -> String {
         r::Value::Bytes(b) => to_bytes_literal(b),
         r::Value::Null => "NULL".to_string(),
         r::Value::Date(days) => temporal::render_date(*days),
-        r::Value::Timestamp(picos) => temporal::render_timestamp(*picos, 0),
-        r::Value::Time(nanos) => time_string(*nanos),
-        r::Value::Datetime { days, nanos } => {
-            format!("{} {}", temporal::render_date(*days), time_string(*nanos))
-        }
+        r::Value::Timestamp(micros) => temporal::render_timestamp(*micros, 0),
+        r::Value::Time(micros) => temporal::render_time(*micros),
+        r::Value::Datetime(micros) => temporal::render_datetime(*micros, ' '),
         r::Value::Json(image) => image.clone(),
         r::Value::Interval(interval) => interval.to_string(),
         r::Value::Range(range) => range.sql_text(0, 0),

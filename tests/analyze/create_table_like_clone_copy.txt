@@ -265,13 +265,13 @@ CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(require_partition_filter=true)
 # For system time as of resolves onto the clone sources scan
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'
   tree: CreateTableStmt name_path=[d, t2]
-    clone_from: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1767225600000000000000), TIMESTAMP, has_explicit_type)
+    clone_from: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1767225600000000), TIMESTAMP, has_explicit_type)
 
 # A snapshot clones a table scan and keeps its own options
 CREATE SNAPSHOT TABLE IF NOT EXISTS ds.snap CLONE KeyValue FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() OPTIONS(description = 'd', expiration_timestamp = '2030-01-01', labels = [('a', 'b')])
   tree: CreateSnapshotTableStmt name_path=[ds, snap] create_mode=CreateIfNotExists
     option_list: name=description value=Literal(String("d"), STRING)
-    option_list: name=expiration_timestamp value=Literal(Timestamp(1893456000000000000000), TIMESTAMP)
+    option_list: name=expiration_timestamp value=Literal(Timestamp(1893456000000000), TIMESTAMP)
     option_list: name=labels value=Literal(Array([Struct([String("a"), String("b")])]), ARRAY<STRUCT<STRING, STRING>>)
     clone_from: TableScan table=KeyValue path=KeyValue for_system_time_expr=FunctionCall(current_timestamp, TIMESTAMP)
 

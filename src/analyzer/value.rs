@@ -1,8 +1,7 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::encoding::temporal::{
-    self, NANOS_PER_DAY, PICOS_PER_SECOND, TIMESTAMP_PICOS, civil_nanos_epoch_day, civil_seconds,
-    nanos_of_day, normalized_zone_offset, render_civil_picos, render_date, render_datetime,
-    render_time, render_timestamp, subsecond_nanos,
+    self, MICROS, MICROS_PER_DAY, MICROS_PER_SECOND, civil_seconds, normalized_zone_offset,
+    render_date, render_datetime, render_time, render_timestamp,
 };
 use crate::encoding::{decimal, double, int64, interval, range};
 use crate::error::Error;
@@ -47,9 +46,8 @@ pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
             format!("{{{}}}", values.join(", "))
         }
         V::Date(days) => render_date(*days),
-        V::Timestamp(picos) => render_civil_picos(*picos, ' '),
-        V::Time(nanos) => render_time(*nanos),
-        V::Datetime { days, nanos } => render_datetime(*days, *nanos, ' '),
+        V::Timestamp(micros) | V::Datetime(micros) => render_datetime(*micros, ' '),
+        V::Time(micros) => render_time(*micros),
         V::Interval(interval) => interval.to_string(),
         V::Range(range) => range.sql_text(0, 0),
         V::Geography(value) => value.clone().to_text(),
@@ -182,9 +180,8 @@ impl<'a> FoldEnv<'a> {
     }
 
     /// The default time zone's offset at a `TIMESTAMP`.
-    fn default_offset(self, picos: i128) -> Result<i32, CastFailure> {
-        let seconds = i64::try_from(picos.div_euclid(PICOS_PER_SECOND))
-            .expect("a TIMESTAMP is inside the years 1 to 9999");
+    fn default_offset(self, micros: i64) -> Result<i32, CastFailure> {
+        let seconds = micros.div_euclid(MICROS_PER_SECOND);
         self.offset(self.default_time_zone, Moment::Instant(seconds))
     }
 }
@@ -271,26 +268,20 @@ fn fold_value(
             }
             V::Int64(rounded as i64)
         }
-        (V::Date(days), Type::Datetime) => V::Datetime {
-            days: *days,
-            nanos: 0,
-        },
-        (V::Date(days), Type::Timestamp) => civil_to_timestamp(*days, 0, env)?,
-        (V::Datetime { days, nanos }, Type::Timestamp) => civil_to_timestamp(*days, *nanos, env)?,
-        (V::Datetime { days, .. }, Type::Date) => V::Date(*days),
-        (V::Datetime { nanos, .. }, Type::Time) => V::Time(*nanos),
-        (V::Timestamp(picos), Type::Date | Type::Datetime | Type::Time) => {
-            let local =
-                picos.div_euclid(1_000) + i128::from(env.default_offset(*picos)?) * 1_000_000_000;
-            let nanos = nanos_of_day(local);
-            if *to == Type::Time {
-                return Ok(V::Time(nanos));
-            }
-            let days = civil_nanos_epoch_day(local).ok_or(Invalid)?;
-            if *to == Type::Date {
-                V::Date(days)
-            } else {
-                V::Datetime { days, nanos }
+        (V::Date(days), Type::Datetime) => V::Datetime(i64::from(*days) * MICROS_PER_DAY),
+        (V::Date(days), Type::Timestamp) => {
+            civil_to_timestamp(i64::from(*days) * MICROS_PER_DAY, env)?
+        }
+        (V::Datetime(micros), Type::Timestamp) => civil_to_timestamp(*micros, env)?,
+        (V::Datetime(micros), Type::Date) => V::Date(micros.div_euclid(MICROS_PER_DAY) as i32),
+        (V::Datetime(micros), Type::Time) => V::Time(micros.rem_euclid(MICROS_PER_DAY)),
+        (V::Timestamp(micros), Type::Date | Type::Datetime | Type::Time) => {
+            let local = micros + i64::from(env.default_offset(*micros)?) * MICROS_PER_SECOND;
+            match to {
+                Type::Time => V::Time(local.rem_euclid(MICROS_PER_DAY)),
+                _ if !MICROS.contains(&local) => return Err(Invalid),
+                Type::Date => V::Date(local.div_euclid(MICROS_PER_DAY) as i32),
+                _ => V::Datetime(local),
             }
         }
         _ => return Err(Unfoldable),
@@ -341,13 +332,13 @@ fn to_text(value: &r::Value, env: FoldEnv<'_>) -> Result<String, CastFailure> {
         V::Bytes(v) => String::from_utf8(v.clone()).map_err(|_| CastFailure::Invalid)?,
         V::Interval(interval) => interval.to_string(),
         V::Date(days) => render_date(*days),
-        V::Time(nanos) => render_time(*nanos),
-        V::Datetime { days, nanos } => render_datetime(*days, *nanos, ' '),
-        V::Timestamp(picos) => render_timestamp(*picos, env.default_offset(*picos)?),
+        V::Time(micros) => render_time(*micros),
+        V::Datetime(micros) => render_datetime(*micros, ' '),
+        V::Timestamp(micros) => render_timestamp(*micros, env.default_offset(*micros)?),
         V::Range(value) => {
-            let offset = |endpoint: Option<i128>| match endpoint {
-                Some(picos) if value.element == range::RangeElement::Timestamp => {
-                    env.default_offset(picos).map(normalized_zone_offset)
+            let offset = |endpoint: Option<i64>| match endpoint {
+                Some(micros) if value.element == range::RangeElement::Timestamp => {
+                    env.default_offset(micros).map(normalized_zone_offset)
                 }
                 _ => Ok(0),
             };
@@ -368,10 +359,10 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
         Type::Numeric | Type::BigNumeric => decimal_value(text, to),
         Type::Bytes => Some(V::Bytes(text.as_bytes().to_vec())),
         Type::Date => parse_date(text).map(V::Date),
-        Type::Time => parse_time(text).map(V::Time),
-        Type::Datetime => parse_datetime(text).map(|(days, nanos)| V::Datetime { days, nanos }),
+        Type::Time => temporal::time_micros(text).map(V::Time),
+        Type::Datetime => temporal::datetime_micros(text).map(V::Datetime),
         Type::Timestamp => match parse_timestamp(text, env) {
-            range::Decoded::To(picos) => Some(V::Timestamp(picos)),
+            range::Decoded::To(micros) => Some(V::Timestamp(micros)),
             range::Decoded::Invalid | range::Decoded::OutOfRange => None,
             range::Decoded::Undecidable(zone) => return Err(CastFailure::NeedsZoneOffsets(zone)),
         },
@@ -391,15 +382,16 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
     value.ok_or(CastFailure::Invalid)
 }
 
-fn civil_to_timestamp(days: i32, nanos: u64, env: FoldEnv<'_>) -> Result<r::Value, CastFailure> {
-    let civil = i128::from(days) * NANOS_PER_DAY + i128::from(nanos);
-    let seconds = i64::from(days) * 86_400 + (nanos / 1_000_000_000) as i64;
+/// The instant of the date and time `civil` microseconds after 1970-01-01 00:00:00 in the
+/// default time zone.
+fn civil_to_timestamp(civil: i64, env: FoldEnv<'_>) -> Result<r::Value, CastFailure> {
+    let seconds = civil.div_euclid(MICROS_PER_SECOND);
     let offset = env.offset(env.default_time_zone, Moment::Civil(seconds))?;
-    let picos = (civil - i128::from(offset) * 1_000_000_000) * 1_000;
-    if !TIMESTAMP_PICOS.contains(&picos) {
+    let micros = civil - i64::from(offset) * MICROS_PER_SECOND;
+    if !MICROS.contains(&micros) {
         return Err(CastFailure::Invalid);
     }
-    Ok(V::Timestamp(picos))
+    Ok(V::Timestamp(micros))
 }
 
 fn decimal_kind(ty: &Type) -> decimal::DecimalKind {
@@ -466,16 +458,6 @@ pub(super) fn parse_date(text: &str) -> Option<i32> {
     temporal::epoch_day(temporal::parse_date(text)?)
 }
 
-pub(super) fn parse_time(text: &str) -> Option<u64> {
-    let time = temporal::parse_time(text)?;
-    let seconds = temporal::seconds_of_day(time).rem_euclid(86_400);
-    u64::try_from(seconds * 1_000_000_000 + subsecond_nanos(time)).ok()
-}
-
-pub(super) fn parse_datetime(text: &str) -> Option<(i32, u64)> {
-    temporal::datetime_civil_nanos(text).map(temporal::civil_nanos_parts)
-}
-
 pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> range::Decoded {
     let Some(parts) = temporal::parse_timestamp(text) else {
         return range::Decoded::Invalid;
@@ -497,10 +479,9 @@ pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> range::Decoded {
         Err(CastFailure::NeedsZoneOffsets(zone)) => return range::Decoded::Undecidable(zone),
         Err(_) => return range::Decoded::Invalid,
     };
-    let picos = i128::from(civil - i64::from(offset)) * PICOS_PER_SECOND
-        + i128::from(parts.time.subsecond_micros) * 1_000_000;
-    if TIMESTAMP_PICOS.contains(&picos) {
-        range::Decoded::To(picos)
+    let micros = (civil - i64::from(offset)) * MICROS_PER_SECOND + parts.time.subsecond_micros;
+    if MICROS.contains(&micros) {
+        range::Decoded::To(micros)
     } else {
         range::Decoded::OutOfRange
     }
@@ -521,9 +502,7 @@ mod tests {
     use super::*;
     use crate::{TimeZone, TimeZoneOffsets, ZoneOffset};
 
-    const NANOS: u64 = 1_000_000_000;
-    const PICOS: i128 = 1_000_000_000_000;
-    const NEW_YEAR_2020: i128 = 1_577_836_800 * PICOS;
+    const NEW_YEAR_2020: i64 = 1_577_836_800 * MICROS_PER_SECOND;
 
     fn zone(text: &str) -> TimeZone {
         TimeZone::parse(text).expect("a legal time zone setting")
@@ -539,7 +518,7 @@ mod tests {
             V::Bytes(_) => Type::Bytes,
             V::Date(_) => Type::Date,
             V::Time(_) => Type::Time,
-            V::Datetime { .. } => Type::Datetime,
+            V::Datetime(_) => Type::Datetime,
             V::Timestamp(_) => Type::Timestamp,
             V::Interval(_) => Type::Interval,
             other => panic!("no test converts {other:?}"),
@@ -647,17 +626,13 @@ mod tests {
             V::Timestamp(NEW_YEAR_2020)
         );
         assert_eq!(date("2020-01-01"), V::Date(18_262));
-        let nanos = (12 * 3600 + 34 * 60 + 56) * NANOS;
+        let time = (12 * 3600 + 34 * 60 + 56) * MICROS_PER_SECOND;
         assert_eq!(
             datetime("2020-01-01 12:34:56"),
-            V::Datetime {
-                days: 18_262,
-                nanos
-            }
+            V::Datetime(NEW_YEAR_2020 + time)
         );
-        assert_eq!(typed("12:34:56", &Type::Time), V::Time(nanos));
-        assert_eq!(parse_time("00:00:00.1"), Some(100_000_000));
-        assert_eq!(parse_time("00:00:00.123456"), Some(123_456_000));
+        assert_eq!(typed("12:34:56", &Type::Time), V::Time(time));
+        assert_eq!(typed("00:00:00.1", &Type::Time), V::Time(100_000));
         // BigQuery has microseconds only: neither TIMESTAMP_NANOS nor TIMESTAMP_PICOS.
         check_in(
             "UTC",
@@ -698,74 +673,44 @@ mod tests {
 
     #[test]
     fn each_temporal_type_renders_as_text() {
-        let noon = (12 * 3600 + 34 * 60 + 56) * NANOS;
-        let datetime = |days, nanos| V::Datetime { days, nanos };
+        let noon = (12 * 3600 + 34 * 60 + 56) * MICROS_PER_SECOND;
         let cases = [
             (V::Date(18_262), "2020-01-01"),
             (V::Date(-719_162), "0001-01-01"),
             (V::Date(2_932_896), "9999-12-31"),
             (V::Time(noon), "12:34:56"),
-            (V::Time(noon + 123_000_000), "12:34:56.123"),
-            (V::Time(noon + 123_456_000), "12:34:56.123456"),
+            (V::Time(noon + 123_000), "12:34:56.123"),
+            (V::Time(noon + 123_456), "12:34:56.123456"),
             (V::Time(0), "00:00:00"),
-            // Microseconds are the only scale BigQuery has.
-            (V::Time(86_400 * NANOS - 1), "23:59:59.999999"),
-            (V::Time(1), "00:00:00"),
-            (datetime(13_150, noon), "2006-01-02 12:34:56"),
-            (datetime(18_262, noon), "2020-01-01 12:34:56"),
+            (V::Time(MICROS_PER_DAY - 1), "23:59:59.999999"),
+            (V::Datetime(NEW_YEAR_2020 + noon), "2020-01-01 12:34:56"),
             (
-                datetime(18_262, noon + 123_000_000),
+                V::Datetime(NEW_YEAR_2020 + noon + 123_000),
                 "2020-01-01 12:34:56.123",
             ),
-            (datetime(18_262, 0), "2020-01-01 00:00:00"),
-            (datetime(-719_162, 1), "0001-01-01 00:00:00"),
+            (V::Datetime(NEW_YEAR_2020), "2020-01-01 00:00:00"),
+            (V::Datetime(*MICROS.start()), "0001-01-01 00:00:00"),
             (V::Timestamp(NEW_YEAR_2020), "2020-01-01 00:00:00+00"),
             (
-                V::Timestamp(NEW_YEAR_2020 + 123_000_000_000),
+                V::Timestamp(NEW_YEAR_2020 + 123_000),
                 "2020-01-01 00:00:00.123+00",
             ),
             (
-                V::Timestamp(NEW_YEAR_2020 + 123_456_000_000),
+                V::Timestamp(NEW_YEAR_2020 + 123_456),
                 "2020-01-01 00:00:00.123456+00",
             ),
-            (
-                V::Timestamp(NEW_YEAR_2020 + 123_456_789_000),
-                "2020-01-01 00:00:00.123456789+00",
-            ),
-            (
-                V::Timestamp(NEW_YEAR_2020 + 123_456_789_012),
-                "2020-01-01 00:00:00.123456789012+00",
-            ),
-            (V::Timestamp(-1), "1969-12-31 23:59:59.999999999999+00"),
-            (
-                V::Timestamp(-2_208_988_800 * PICOS),
-                "1900-01-01 00:00:00+00",
-            ),
-            (
-                V::Timestamp(-62_135_596_800 * PICOS),
-                "0001-01-01 00:00:00+00",
-            ),
-            (
-                V::Timestamp(253_402_300_800 * PICOS - 1),
-                "9999-12-31 23:59:59.999999999999+00",
-            ),
+            (V::Timestamp(-1), "1969-12-31 23:59:59.999999+00"),
+            (V::Timestamp(*MICROS.start()), "0001-01-01 00:00:00+00"),
+            (V::Timestamp(*MICROS.end()), "9999-12-31 23:59:59.999999+00"),
         ];
         check_in(
             "UTC",
             cases.map(|(value, want)| (value, Type::String, want)),
         );
-        for (default_zone, picos, want) in [
+        for (default_zone, micros, want) in [
             ("-08:00", NEW_YEAR_2020, "2019-12-31 16:00:00-08"),
-            (
-                "-07:52",
-                -62_135_596_800 * PICOS,
-                "0000-12-31 16:08:00-07:52",
-            ),
-            (
-                "+14:00",
-                253_402_300_800 * PICOS - 1,
-                "10000-01-01 13:59:59.999999999999+14",
-            ),
+            ("-07:52", *MICROS.start(), "0000-12-31 16:08:00-07:52"),
+            ("+14:00", *MICROS.end(), "10000-01-01 13:59:59.999999+14"),
             ("+05:30", NEW_YEAR_2020, "2020-01-01 05:30:00+05:30"),
             (
                 "America/Los_Angeles",
@@ -773,7 +718,7 @@ mod tests {
                 "needs offsets of America/Los_Angeles",
             ),
         ] {
-            check_in(default_zone, [(V::Timestamp(picos), Type::String, want)]);
+            check_in(default_zone, [(V::Timestamp(micros), Type::String, want)]);
         }
     }
 
@@ -939,49 +884,24 @@ mod tests {
 
     #[test]
     fn an_instant_before_the_epoch_is_on_the_earlier_day() {
-        let end_of_day = |nanos| V::Datetime { days: -1, nanos };
         for (default_zone, value, to, want) in [
-            ("+00", V::Timestamp(-1_000_000), Type::Date, V::Date(-1)),
+            ("+00", V::Timestamp(-1), Type::Date, V::Date(-1)),
+            ("+00", V::Timestamp(-1), Type::Datetime, V::Datetime(-1)),
             (
                 "+00",
-                V::Timestamp(-1_000_000),
-                Type::Datetime,
-                end_of_day(86_399_999_999_000),
-            ),
-            (
-                "+00",
-                V::Timestamp(-1_000_000),
+                V::Timestamp(-1),
                 Type::Time,
-                V::Time(86_399_999_999_000),
+                V::Time(MICROS_PER_DAY - 1),
             ),
-            ("+05:30", V::Timestamp(-1_000_000), Type::Date, V::Date(0)),
+            ("+05:30", V::Timestamp(-1), Type::Date, V::Date(0)),
             (
                 "+05:30",
-                V::Timestamp(-1_000_000),
-                Type::Datetime,
-                V::Datetime {
-                    days: 0,
-                    nanos: 19_799_999_999_000,
-                },
-            ),
-            (
-                "+00",
-                end_of_day(86_399_999_999_000),
-                Type::Timestamp,
-                V::Timestamp(-1_000_000),
-            ),
-            (
-                "+00",
-                V::Timestamp(-1),
-                Type::Time,
-                V::Time(86_399_999_999_999),
-            ),
-            (
-                "+00",
                 V::Timestamp(-1),
                 Type::Datetime,
-                end_of_day(86_399_999_999_999),
+                V::Datetime(19_799_999_999),
             ),
+            ("+00", V::Datetime(-1), Type::Timestamp, V::Timestamp(-1)),
+            ("+00", V::Datetime(-1), Type::Date, V::Date(-1)),
         ] {
             let default_zone = zone(default_zone);
             let env = FoldEnv::new(&default_zone, None, None, None);
@@ -1036,22 +956,10 @@ mod tests {
         ] {
             check_in(default_zone, [(value, to, want)]);
         }
-        let utc = TimeZone::utc();
-        for nanos in [86_399_999_999_000, 86_399_999_999_001, 86_399_999_999_999] {
-            let last_day = V::Datetime {
-                days: 2_932_896,
-                nanos,
-            };
-            let picos = 253_402_214_400 * PICOS + i128::from(nanos) * 1_000;
-            assert_eq!(
-                convert(
-                    &last_day,
-                    &Type::Timestamp,
-                    FoldEnv::new(&utc, None, None, None)
-                ),
-                Ok(V::Timestamp(picos))
-            );
-        }
+        check_in(
+            "+00",
+            [(max_dt(), Type::Timestamp, "9999-12-31 23:59:59.999999")],
+        );
     }
 
     const PACIFIC_STANDARD: i32 = -8 * 3600;
