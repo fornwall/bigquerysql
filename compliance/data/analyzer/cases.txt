@@ -7223,8 +7223,8 @@ create_model.test :: CREATE MODEL m\nAS\nFROM KeyValue\n	passing(override)
 create_model.test :: CREATE MODEL m\nAS\nFROM KeyValue\n|> SELECT key\n	passing(override)	
 create_model.test :: CREATE MODEL m\nTRANSFORM(CAST(e AS INT64) k)\nOPTIONS(model_type='logistic_reg')\nAS SELECT COLLATE('5', 'und:ci') e;\n	failing	Unsupported (not implemented yet): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (want CreateModelStmt ⏎ +-na…
 create_model.test :: create model Z\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
-create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n	passing	
-create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n :: #2	passing	
+create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n	passing(override)	
+create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n :: #2	passing(override)	
 create_model.test :: create model Z\ntransform (*, *)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (SUM(c) AS t)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (…
 create_model.test :: create model Z\ntransform (SUM(c) OVER (ORDER BY b) AS t)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (…
@@ -7241,7 +7241,7 @@ create_model.test :: create model Z\ntransform (c, 1 AS d)\noptions ()\nas selec
 create_model.test :: create model Z\ntransform (row_number() over() as A, max(c+B) over() as d, sum(b) over() + max(c) over() + 1 as e, *)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported (not implemented yet): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (want CreateModelStmt ⏎ +-na…
 create_model.test :: create model Z\ntransform (select c as d)\noptions ()\nas select 1 c, 2 b;\n	passing	
 create_model.test :: create model a.b.`c.d`.`e f g`.kk\nas select 1 c\n	failing	tree expected, we errored: got ERROR: training options cannot be empty (want CreateModelStmt ⏎ +-name_path=a.b.`c.d`.`e f g`.kk ⏎ +-output_column_list= ⏎ | +-$create_as.c#1 AS c [INT64] ⏎ +-query= ⏎  …
-create_model.test :: create model if not exists x.y options (x=y) as (select 1 a, 2 b)\n	passing	
+create_model.test :: create model if not exists x.y options (x=y) as (select 1 a, 2 b)\n	passing(override)	
 create_model.test :: create model m AS\ngraph aml\nreturn 1 as x\n	failing	tree expected, we errored: got ERROR: training options cannot be empty (want CreateModelStmt ⏎ +-name_path=m ⏎ +-output_column_list= ⏎ | +-$graph_table.x#1 AS x [INT64] ⏎ +-query= ⏎   +-GraphTableScan…
 create_model.test :: create model m\nas\n(\n  a1 as (select * from t1)\n)\n	failing	Table not found, for a name the sample catalog has no table of: got ERROR: Table not found: t1 [at 4:24] (want ERROR: Aliased query list is not supported yet [at 4:3])
 create_model.test :: create model m\nas\n(\n  training_data as (select 1 a),\n  custom_holiday as (select * from training_data)\n)\n	passing	
@@ -7252,9 +7252,9 @@ create_model.test :: create model t1 input (i1 INT64, i2 FLOAT64) output (o1 BOO
 create_model.test :: create model t1 input (i1 INT64, i2 FLOAT64) output (o1 BOOL)\n :: {{}}	passing(override)	
 create_model.test :: create model t1 input (i1 INT64, i2 FLOAT64) output (o1 BOOL)\ntransform (a + b as t)\n :: {{+REMOTE_MODEL,}}	passing(override)	
 create_model.test :: create model t1 input (i1 INT64, i2 FLOAT64) output (o1 BOOL)\ntransform (a + b as t)\n :: {{}}	passing(override)	
-create_model.test :: create model t1 options (abc = def)\n :: {{+REMOTE_MODEL,}}	passing	
+create_model.test :: create model t1 options (abc = def)\n :: {{+REMOTE_MODEL,}}	passing(override)	
 create_model.test :: create model t1 options (abc = def)\n :: {{}}	passing(override)	
-create_model.test :: create model t1 options (abc = def, abc = 2)\n	failing	needs analyzer context we cannot set: got (resolved successfully) ⏎  ⏎ (recorded under [disallow_duplicate_options], a setting this crate has no counterpart for) (want ERROR: Duplicate option specifie…
+create_model.test :: create model t1 options (abc = def, abc = 2)\n	failing	needs analyzer context we cannot set: got ERROR: unsupported option abc ⏎  ⏎ (recorded under [disallow_duplicate_options], a setting this crate has no counterpart for) (want ERROR: Duplicate option sp…
 create_model.test :: create model t1 remote with connection (key1="connection1", key2="connection1")\n	passing	
 create_model.test :: create model t1 remote with connection (key1="connection1", key2=connection2)\n	failing	tree expected, we errored: got ERROR: Multiple connections in CONNECTION clause is not supported [at 1:29] (want CreateModelStmt ⏎ +-name_path=t1 ⏎ +-is_remote=TRUE ⏎ +-connection_list= ⏎   +-Connecti…
 create_model.test :: create model t1 remote with connection connection1\n :: {{+REMOTE_MODEL,}}	passing	
@@ -7265,8 +7265,8 @@ create_model.test :: create model t1 transform (a + b as t)\n :: {{+REMOTE_MODEL
 create_model.test :: create model t1 transform (a + b as t)\n :: {{}}	passing(override)	
 create_model.test :: create model t1 with connection connection1 as select 1 a\n :: {{+REMOTE_MODEL,}}	passing(override)	
 create_model.test :: create model t1 with connection connection1 as select 1 a\n :: {{}}	passing(override)	
-create_model.test :: create model t1\ninput (i1 INT64, i2 FLOAT64)\noutput (o1 BOOL)\nremote with connection connection1\noptions (abc = def)\n	passing	
-create_model.test :: create model t1\ninput (i1 INT64, i2 FLOAT64)\noutput (o1 BOOL)\ntransform(a, 2 as b)\nremote with connection connection1\noptions (abc = def)\nas select * from t2;\n	passing	
+create_model.test :: create model t1\ninput (i1 INT64, i2 FLOAT64)\noutput (o1 BOOL)\nremote with connection connection1\noptions (abc = def)\n	passing(override)	
+create_model.test :: create model t1\ninput (i1 INT64, i2 FLOAT64)\noutput (o1 BOOL)\ntransform(a, 2 as b)\nremote with connection connection1\noptions (abc = def)\nas select * from t2;\n	passing(override)	
 create_model.test :: create model t1\nremote with connection ``\n	passing	
 create_model.test :: create model t1\nremote with connection default\n	passing	
 create_model.test :: create model t1\nremote with connection default\n :: #2	ignored	recorded against another catalog (use_database): use_database=SpecialCatalog
@@ -7284,7 +7284,7 @@ create_model.test :: create model tt\nas\n(\n  training_data as\n  (\n    with t
 create_model.test :: create model tt\ninput (a INT64) output (b BOOL)\nas (training_data as (select 1 a, TRUE b))\n	passing(override)	
 create_model.test :: create model tt\ninput (a INT64) output (b BOOL)\nas select 1 a, TRUE b\n	passing(override)	
 create_model.test :: create model tt\ninput (a INT64) output (b BOOL)\nremote\nas select 1 a, TRUE b\n	passing(override)	
-create_model.test :: create model tt\noptions (abc=def)\nas select 1 aaA, 2 Aaa\n	passing	
+create_model.test :: create model tt\noptions (abc=def)\nas select 1 aaA, 2 Aaa\n	passing(override)	
 create_model.test :: create model tt\nremote\nas (training_data as (select 1 a))\n	passing(override)	
 create_model.test :: create model tt\nremote\nas select 1 a\n	passing(override)	
 create_model.test :: create model tt\ntransform (a + b as t)\nremote\n	passing(override)	
@@ -7301,10 +7301,10 @@ create_model.test :: create temp model T as\nWITH t1 as (select 1 key),\n     t2
 create_model.test :: create temp model T as\nWITH t1 as (select 1 key)\nselect * from xxx\n	passing	
 create_model.test :: create temp model T as\nWITH t1 as (select 1 label, '2' as value),\n     t2 as (select key label, value from KeyValue),\n     t3 as (select * from t1 union all select * from t2)\nselect * from t3 where label=5\n	failing	tree expected, we errored: got ERROR: training options cannot be empty (want CreateModelStmt ⏎ +-name_path=T ⏎ +-create_scope=CREATE_TEMP ⏎ +-output_column_list= ⏎ | +-t3.label#11 AS label [INT64] ⏎ |…
 create_model.test :: create temp model T\n	failing	tree expected, we errored: got ERROR: training options cannot be empty (want CreateModelStmt(name_path=T, create_scope=CREATE_TEMP))
-create_model.test :: create temporary model X\noptions( subq=(select 1) )\nas\nselect key, value from keYvalue limit 5\n	passing	
-create_model.test :: create temporary model X\noptions(k=a.b)\nas\nselect key from keYvalue\n	passing	
-create_model.test :: create temporary model X\noptions(k=key)\nas\nselect key, value from keYvalue\n	passing	
-create_model.test :: create temporary model X\noptions(x=5, y='abc', z=@test_param_array, z=abc,\n        sum=1+2, func=concat('abc', @test_param_string))\nas\nselect key, key k1, key k2, key+1 k3 from keYvalue limit 5\n	passing	
+create_model.test :: create temporary model X\noptions( subq=(select 1) )\nas\nselect key, value from keYvalue limit 5\n	passing(override)	
+create_model.test :: create temporary model X\noptions(k=a.b)\nas\nselect key from keYvalue\n	passing(override)	
+create_model.test :: create temporary model X\noptions(k=key)\nas\nselect key, value from keYvalue\n	passing(override)	
+create_model.test :: create temporary model X\noptions(x=5, y='abc', z=@test_param_array, z=abc,\n        sum=1+2, func=concat('abc', @test_param_string))\nas\nselect key, key k1, key k2, key+1 k3 from keYvalue limit 5\n	passing(override)	
 create_new_column_for_each_projected_output.test :: SELECT * FROM KeyValue;\n :: {{no_}}	failing	needs analyzer context we cannot set: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Key#1 AS Key [INT64] ⏎ | +-KeyValue.Value#2 AS Value [STRING] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_lis…
 create_new_column_for_each_projected_output.test :: SELECT * FROM KeyValue;\n :: {{}}	failing	needs analyzer context we cannot set: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Key#1 AS Key [INT64] ⏎ | +-KeyValue.Value#2 AS Value [STRING] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_lis…
 create_new_column_for_each_projected_output.test :: SELECT a + 1 AS b FROM (SELECT 1 AS a);\n :: {{no_}}	failing	needs analyzer context we cannot set: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.b#2 AS b [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[$query.b#2] ⏎     +-expr_list= ⏎     | +-b#2…

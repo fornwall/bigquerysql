@@ -28,6 +28,65 @@ CREATE MODEL m TRANSFORM (c) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS x
   tree: CreateModelStmt
 
+# The options are set, in order, before the statement is analyzed
+CREATE MODEL `..` OPTIONS(l1_reg='x', nope=1)
+  unsupported option nope
+CREATE TEMP MODEL sq_scratch.m OPTIONS(l1_reg='x') AS SELECT nope
+  Temporary models may not be qualified at [1:19]
+CREATE OR REPLACE MODEL IF NOT EXISTS m OPTIONS(L1_REG='x', model_type='nope') AS SELECT nope
+  Expected type FLOAT64; found STRING; failed to set 'l1_reg' in OPTIONS() at [1:56]
+CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='nope', l1_reg='x')
+  'nope' is not a valid value; failed to set 'model_type' in OPTIONS() at [1:38]
+CREATE MODEL m OPTIONS(model_type=linear_reg) AS SELECT 1 AS label
+  Unrecognized name: linear_reg; failed to set 'model_type' in OPTIONS() at [1:35]
+CREATE MODEL m OPTIONS(model_type='linear_reg', l1_reg=RAND()) AS SELECT nope
+  Found unsupported function call 'RAND'; failed to set 'l1_reg' in OPTIONS()
+CREATE MODEL m OPTIONS(model_type='linear_reg', class_weights=[('a', 1)]) AS SELECT nope
+  Expected type ARRAY<STRUCT<key STRING, value FLOAT64>>; found ARRAY<STRUCT<STRING, INT64>>; failed to set 'class_weights' in OPTIONS() at [1:63]
+CREATE MODEL m OPTIONS(l1_reg=1) AS SELECT * FROM NoSuchTable
+  Table not found: NoSuchTable at [1:51]
+CREATE MODEL m TRANSFORM (a) OPTIONS(l1_reg=1, model_type=NULL) AS SELECT nope
+  Option MODEL_TYPE must be specified in the model training.
+CREATE MODEL m REMOTE OPTIONS(ENDPOINT='text-embedding-005')
+  tree: CreateModelStmt
+  BigQuery: REMOTE WITH CONNECTION clause is required for vertex models.
+CREATE MODEL m OPTIONS(model_type='Arima_Plus', time_series_id_col=['a'], holiday_region='US', non_seasonal_order=(1, 2, 3), endpoint_idle_ttl=INTERVAL 1 DAY, hidden_units=[1], l1_reg=1, L1_REG=NULL)
+  tree: CreateModelStmt name_path=[m]
+    option_list: name=model_type value=Literal(String("Arima_Plus"), STRING)
+    option_list: name=time_series_id_col value=Literal(Array([String("a")]), ARRAY<STRING>)
+    option_list: name=holiday_region value=Literal(String("US"), STRING)
+    option_list: name=non_seasonal_order value=Literal(Struct([Int64(1), Int64(2), Int64(3)]), STRUCT<p INT64, d INT64, q INT64>)
+    option_list: name=endpoint_idle_ttl value=FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
+    option_list: name=hidden_units value=Literal(Array([Int64(1)]), ARRAY<INT64>)
+    option_list: name=l1_reg value=Literal(Float64(1.0), FLOAT64)
+    option_list: name=L1_REG value=Literal(Null, FLOAT64)
+
+# Hyperparameter tuning searches a range or candidates
+CREATE MODEL m OPTIONS(model_type='linear_reg', num_trials=5, l1_reg=(hparam_range(0, 1.5)), l2_reg=HPARAM_CANDIDATES([0, 1]))
+  tree: CreateModelStmt name_path=[m]
+    option_list: name=model_type value=Literal(String("linear_reg"), STRING)
+    option_list: name=num_trials value=Literal(Int64(5), INT64)
+    option_list: name=l1_reg value=MakeStruct(fields=[Literal(Int64(0), INT64), Literal(Float64(1.5), FLOAT64)], STRUCT<INT64, FLOAT64>)
+    option_list: name=l2_reg value=Literal(Array([Int64(0), Int64(1)]), ARRAY<INT64>)
+CREATE MODEL m OPTIONS(fit_intercept=HPARAM_RANGE(1, 2), l1_reg='x') AS SELECT nope
+  Function HPARAM_RANGE is not supported for the option at [1:24]
+CREATE MODEL m OPTIONS(l1_reg=HPARAM_RANGE(1)) AS SELECT nope
+  No matching signature for function HPARAM_RANGE. Supported signatures: HPARAM_RANGE(INT64, INT64); HPARAM_RANGE(FLOAT, FLOAT) at [1:31]
+CREATE MODEL m OPTIONS(l1_reg=HPARAM_CANDIDATES()) AS SELECT nope
+  No matching signature for function HPARAM_CANDIDATES. Supported signatures: HPARAM_CANDIDATES(ARRAY<INT64>); HPARAM_CANDIDATES(ARRAY<FLOAT>); HPARAM_CANDIDATES(ARRAY<STRING>)) at [1:31]
+CREATE MODEL m OPTIONS(l1_reg=HPARAM_RANGE(1, 'a')) AS SELECT nope
+  No matching signature for function HPARAM_RANGE for type: STRING. Supported input type: INT64; FLOAT64 at [1:47]
+CREATE MODEL m OPTIONS(num_clusters=HPARAM_RANGE(0.5, 1.5)) AS SELECT nope
+  No matching signature for function HPARAM_RANGE for type: FLOAT64. Supported input type: INT64 at [1:50]
+CREATE MODEL m OPTIONS(l1_reg=HPARAM_CANDIDATES(1)) AS SELECT nope
+  No matching signature for function HPARAM_CANDIDATES for type: INT64. Supported input ARRAY type: ARRAY<INT64>; ARRAY<FLOAT> at [1:49]
+CREATE MODEL m OPTIONS(hidden_units=HPARAM_CANDIDATES([1])) AS SELECT nope
+  No matching signature for function HPARAM_CANDIDATES for type: ARRAY<INT64>. Supported input ARRAY type: ARRAY<STRUCT<ARRAY>> at [1:55]
+CREATE MODEL m OPTIONS(tree_method=HPARAM_CANDIDATES([1])) AS SELECT nope
+  No matching signature for function HPARAM_CANDIDATES for type: ARRAY<INT64>. Supported input ARRAY type: ARRAY<STRING> at [1:54]
+SELECT HPARAM_RANGE(1, 2)
+  Function not found: HPARAM_RANGE at [1:8]
+
 # A model without training options is rejected after its lookups
 CREATE MODEL m OPTIONS()
   training options cannot be empty

@@ -200,6 +200,13 @@ sql: create procedure *
 + Parameters are not supported [at *]
 
 [configuration]
+BigQuery has its own model options, and looks for a name it lacks before the rest of the statement
+(dry runs of 2,800 names and of each later error, 2026-12-22).
+file: create_model.test
+despite: disallow_duplicate_options
++ unsupported option *
+
+[configuration]
 BigQuery has no braced constructors, which it reports at the constructor's start (dry runs of
 untyped, STRUCT, typed STRUCT, NEW and UPDATE constructors, 2026-10-24).
 + Braced constructors are not supported [at *]

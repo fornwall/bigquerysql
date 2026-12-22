@@ -190,7 +190,7 @@ impl Analyzer<'_> {
     }
 
     /// The value that the option `name` is set to, or `None` if the catalog does not evaluate it.
-    fn value_set(&self, name: &str, value: &r::Expr) -> Result<Option<r::Value>> {
+    pub(super) fn value_set(&self, name: &str, value: &r::Expr) -> Result<Option<r::Value>> {
         if let r::Expr::Literal { value, .. } = value {
             return Ok(Some(value.clone()));
         }

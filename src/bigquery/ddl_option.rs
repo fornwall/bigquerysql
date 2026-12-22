@@ -18,6 +18,7 @@ pub(crate) enum OptionTarget {
     MaterializedView,
     AlterMaterializedView,
     AlterModel,
+    CreateModel,
     Schema,
     Function,
     TableFunction,
@@ -94,6 +95,7 @@ impl OptionTarget {
                 &[MODEL],
                 "expiration_timestamp kms_key_name",
             ),
+            O::CreateModel => ("OPTIONS()", &[CREATE_MODEL], ""),
             O::Schema => (
                 "schema OPTIONS",
                 &[RESOURCE, SCHEMA],
@@ -132,7 +134,10 @@ impl OptionTarget {
     pub(crate) const fn is_set_before_analysis(self) -> bool {
         matches!(
             self,
-            OptionTarget::VectorIndex | OptionTarget::ExportModel | OptionTarget::LoadDataFromFiles
+            OptionTarget::CreateModel
+                | OptionTarget::VectorIndex
+                | OptionTarget::ExportModel
+                | OptionTarget::LoadDataFromFiles
         )
     }
 }
@@ -148,6 +153,14 @@ pub(crate) enum OptionType {
     StringArray,
     StringOrStringArray,
     StringPairArray,
+    Int64Array,
+    /// `ARRAY<STRUCT<key STRING, value FLOAT64>>`.
+    ClassWeights,
+    /// `STRUCT<p INT64, d INT64, q INT64>`.
+    ArimaOrder,
+    /// One of several types. SHORTCUT: a value of any other type is accepted; BigQuery answers
+    /// `Unsupported polymorphic type`, which needs the types of each such option.
+    Polymorphic,
 }
 
 impl OptionType {
@@ -160,7 +173,17 @@ impl OptionType {
             OptionType::Interval => Type::Interval,
             OptionType::String => Type::String,
             OptionType::StringArray => Type::Array(Arc::new(Type::String)),
-            OptionType::StringOrStringArray => return None,
+            OptionType::StringOrStringArray | OptionType::Polymorphic => return None,
+            OptionType::Int64Array => Type::Array(Arc::new(Type::Int64)),
+            OptionType::ClassWeights => Type::Array(Arc::new(Type::Struct(Arc::new(vec![
+                StructField::named("key", Type::String),
+                StructField::named("value", Type::Float64),
+            ])))),
+            OptionType::ArimaOrder => Type::Struct(Arc::new(
+                ["p", "d", "q"]
+                    .map(|name| StructField::named(name, Type::Int64))
+                    .into(),
+            )),
             OptionType::StringPairArray => Type::Array(Arc::new(Type::Struct(Arc::new(vec![
                 StructField::unnamed(Type::String),
                 StructField::unnamed(Type::String),
@@ -236,6 +259,62 @@ const MODEL: Options = &[
         "description friendly_name kms_key_name vertex_ai_model_id",
     ),
     (T::StringPairArray, "labels"),
+];
+
+/// What `CREATE MODEL` takes, whatever the type of the model.
+const CREATE_MODEL: Options = &[
+    (
+        T::Bool,
+        "adjust_step_changes approx_global_feature_contrib auto_arima auto_class_weights \
+         calculate_p_values clean_spikes_and_dips decompose_time_series deploy_model \
+         early_stop enable_global_explain fit_intercept include_drift scale_features \
+         standardize_features warm_start",
+    ),
+    (
+        T::Int64,
+        "auto_arima_max_order auto_arima_min_order batch_size horizon max_batching_rows \
+         max_iteration max_iterations max_parallel_trials \
+         max_replica_count max_time_series_length max_tree_depth min_replica_count \
+         min_time_series_length min_tree_child_weight num_clusters num_factors \
+         num_parallel_tree num_principal_components num_trials \
+         top_k_insights_by_apriori_support trend_smoothing_window_size",
+    ),
+    (
+        T::Float64,
+        "budget_hours colsample_bylevel colsample_bynode colsample_bytree \
+         data_split_eval_fraction data_split_test_fraction dropout forecast_limit_lower_bound \
+         forecast_limit_upper_bound l1_reg l1_reg_activation l2_reg learning_rate_multiplier \
+         ls_init_learn_rate min_apriori_support min_rel_progress min_split_loss \
+         pca_explained_variance_ratio subsample time_series_length_fraction \
+         tweedie_variance_power wals_alpha",
+    ),
+    (T::Interval, "endpoint_idle_ttl"),
+    (
+        T::String,
+        "accelerator_type activation_fn booster_type category_encoding_method \
+         contribution_metric dart_normalize_type data_frequency data_split_col \
+         data_split_method distance_type document_processor endpoint evaluation_task \
+         feedback_type hparam_tuning_algorithm hugging_face_model_id hugging_face_token \
+         instance_weight_col is_test_col item_col kmeans_init_col kmeans_init_method \
+         kms_key_name learn_rate_strategy machine_type metric_col model_garden_model_name \
+         model_path model_registry model_type objective optimize_strategy pca_solver \
+         prompt_col pruning_method rating_col remote_service_type reservation_affinity_key \
+         reservation_affinity_type speech_recognizer tf_version time_series_data_col \
+         time_series_timestamp_col tree_method user_col vertex_ai_model_id xgboost_version",
+    ),
+    (T::Int64Array, "hidden_units"),
+    (
+        T::StringArray,
+        "dimension_id_cols hierarchical_time_series_cols hparam_tuning_objectives \
+         input_label_cols labels reservation_affinity_values seasonalities \
+         vertex_ai_model_version_aliases",
+    ),
+    (T::ClassWeights, "class_weights"),
+    (T::ArimaOrder, "non_seasonal_order"),
+    (
+        T::Polymorphic,
+        "holiday_region learn_rate optimization_objective optimizer time_series_id_col",
+    ),
 ];
 
 const MATERIALIZED_VIEW: Options = &[
