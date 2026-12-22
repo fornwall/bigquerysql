@@ -12,7 +12,6 @@ pub mod outcome;
 pub mod overrides;
 mod pacific_time;
 pub mod report;
-mod tables_looked_up_first;
 
 use corpus::Case;
 

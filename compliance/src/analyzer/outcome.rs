@@ -1,10 +1,9 @@
 use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
 use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax_evidence};
-use crate::analyzer::{overrides, pacific_time, tables_looked_up_first};
+use crate::analyzer::{overrides, pacific_time};
 use crate::harness::outcome::{Evaluation, Kind, Reason};
-use crate::reference::catalog::Blocker;
+use crate::reference::catalog::{self, MissingObject, missing_object};
 use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_string};
-use crate::reference::parameters;
 use bigquerysql as fe;
 use bigquerysql::{
     AnalyzeOptions, Catalog, Error, ErrorKind, QueryParameters, TemporaryTableHolder, Type,
@@ -13,26 +12,33 @@ use bigquerysql::{
 use fe::dialect::{DeprecationWarningExt as _, ErrorExt as _};
 
 fn options_for(case: &Case) -> AnalyzeOptions {
+    let config = &case.config;
+    let is_supported = |ty: &Type| match ty {
+        Type::Numeric => config.features.contains("NUMERIC_TYPE"),
+        Type::BigNumeric => config.features.contains("BIGNUMERIC_TYPE"),
+        Type::Json => config.features.contains("JSON_TYPE"),
+        Type::Float32 => !config.features.contains("DISABLE_FLOAT32"),
+        _ => true,
+    };
+    let named = || {
+        catalog::parameters().filter(|(_, ty)| match ty {
+            Type::Array(element) => is_supported(element),
+            ty => is_supported(ty),
+        })
+    };
+    let positional = || config.positional_parameter_types.iter().cloned();
+    let parameters = match (config.parameter_mode, config.allow_undeclared_parameters) {
+        (ParameterMode::Named, false) => QueryParameters::named(named()),
+        (ParameterMode::Named, true) => QueryParameters::undeclared_named(named()),
+        (ParameterMode::Positional, false) => QueryParameters::positional(positional()),
+        (ParameterMode::Positional, true) => QueryParameters::UndeclaredPositional,
+        (ParameterMode::None, _) => QueryParameters::None,
+    };
     AnalyzeOptions::default()
         .with_default_time_zone(pacific_time::default_time_zone())
         .with_time_zone_offsets(std::sync::Arc::new(pacific_time::PacificTime))
         .with_temporary_table_holder(TemporaryTableHolder::ScriptOrSession)
-        .with_query_parameters(
-            match (
-                case.config.parameter_mode,
-                case.config.allow_undeclared_parameters,
-            ) {
-                (ParameterMode::Named, false) => parameters::standard_named(&case.config.features),
-                (ParameterMode::Named, true) => {
-                    parameters::standard_named_allowing_undeclared(&case.config.features)
-                }
-                (ParameterMode::Positional, false) => QueryParameters::positional(
-                    case.config.positional_parameter_types.iter().cloned(),
-                ),
-                (ParameterMode::Positional, true) => QueryParameters::UndeclaredPositional,
-                (ParameterMode::None, _) => QueryParameters::None,
-            },
-        )
+        .with_query_parameters(parameters)
 }
 
 pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
@@ -252,21 +258,25 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>
         return evaluation;
     }
     let is_comparison = evaluation.reason.is_some_and(Reason::is_comparison);
-    let found =
-        tables_looked_up_first::bigquery_cannot_pose(case, catalog, bigquery_error.is_some())
-            .or_else(|| {
-                let options = options_explaining(case, &evaluation);
-                let Evaluation {
-                    actual, expected, ..
-                } = &evaluation;
-                let rule = || overrides::find(case, actual, expected, &options);
-                is_comparison.then(rule)?.or_else(|| {
-                    let option = options.first()?;
-                    let why = "a setting this crate has no counterpart for";
-                    let actual = format!("{actual}\n\n(recorded under [{option}], {why})");
-                    Some((Reason::UnmodelledContext, actual))
-                })
-            });
+    let missing_table = || {
+        bigquery_error
+            .is_none()
+            .then(|| missing_table(case))
+            .flatten()
+    };
+    let found = missing_table().or_else(|| {
+        let options = options_explaining(case, &evaluation);
+        let Evaluation {
+            actual, expected, ..
+        } = &evaluation;
+        let rule = || overrides::find(case, actual, expected, &options);
+        is_comparison.then(rule)?.or_else(|| {
+            let option = options.first()?;
+            let why = "a setting this crate has no counterpart for";
+            let actual = format!("{actual}\n\n(recorded under [{option}], {why})");
+            Some((Reason::UnmodelledContext, actual))
+        })
+    });
     if let Some((reason, actual)) = found {
         evaluation.reason = Some(reason);
         evaluation.actual = actual;
@@ -274,6 +284,28 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>
         evaluation.reason = Some(Reason::BigQuerySyntaxError);
     }
     evaluation
+}
+
+/// The first table of `case` that BigQuery cannot have, where BigQuery looks the tables up before it
+/// analyzes the statement: it answers `Not found: Table ...` then, whatever the recording is. On
+/// bigquerytest-503519 (2026-11-08) a missing table comes before the SELECT WITH mode error, which
+/// comes before a missing table-valued function; smallquery's spectest
+/// query/missing-tables-before-analysis.yml pins both. A missing table in a TABLE argument (also of
+/// HOP, TUMBLE or a missing function), a TABLE statement, a hint, a SELECT WITH OPTIONS subquery, a
+/// FOR SYSTEM_TIME read, a LIKE ANY subquery or a braced constructor comes first too.
+fn missing_table(case: &Case) -> Option<(Reason, String)> {
+    if case.config.mode != Mode::Statement || case.config.parse_multiple {
+        return None;
+    }
+    let statement = fe::parse(&case.sql).ok()?;
+    let tables = fe::service::prefetch::tables_looked_up_before_analysis(&statement);
+    tables.into_iter().find_map(|path| {
+        let [name] = &path.names[..] else {
+            return None;
+        };
+        let missing = missing_object("table", name.as_str())?;
+        Some((missing.reason?, format!("table {}", missing.name)))
+    })
 }
 
 const TREE_DIFFERENCES: &[Reason] = &[Reason::WrongTree, Reason::SharedColumnIdSequence];
@@ -363,11 +395,11 @@ pub(super) fn evaluate_against_recording(
     {
         evaluation.reason = Some(Reason::SharedColumnIdSequence);
     } else if evaluation.reason.is_some()
-        && let Some(missing) = missing_catalog_object(ours)
+        && let Some(missing) = name_not_found(ours)
     {
-        if missing.is_the_fixtures() && missing.upstream_resolved(expected, &case.sql) {
+        if missing.is_listed() && missing.is_found_in(expected, &case.sql) {
             evaluation.reason = Some(missing.reason);
-            evaluation.actual = missing.worklist_key();
+            evaluation.actual = missing.label();
         } else if missing.reason == Reason::CatalogGap {
             evaluation.reason = Some(Reason::NotATableName);
         }
@@ -375,147 +407,92 @@ pub(super) fn evaluate_against_recording(
     evaluation
 }
 
+/// A name that an error reports as not found.
 #[derive(Debug)]
-pub struct MissingObject<'a> {
+pub struct NameNotFound<'a> {
     pub reason: Reason,
-    pub written: &'a str,
-    noun: &'static str,
-    declared: Option<&'static str>,
-    shared_with_columns: bool,
+    kind: &'static str,
+    name: &'a str,
+    listed: Option<&'static MissingObject>,
 }
 
-impl MissingObject<'_> {
-    pub fn is_the_fixtures(&self) -> bool {
-        self.declared.is_some()
+impl NameNotFound<'_> {
+    pub fn is_listed(&self) -> bool {
+        self.listed.is_some()
     }
 
-    /// Whether `recorded` shows upstream resolving the declined name. Only a name the sentence
-    /// shares with columns and range variables needs showing. A tree must hold the constant.
-    /// An error shows no resolution, so the statement must write the name once, unqualified,
-    /// and upstream must not report that same name missing.
-    fn upstream_resolved(&self, recorded: &Expected, sql: &str) -> bool {
-        let Some(name) = self.declared.filter(|_| self.shared_with_columns) else {
+    /// Whether `recorded` shows that GoogleSQL found the object. Only an unrecognized name needs
+    /// that, which can also be a column. A tree must have the constant. For an error, the
+    /// statement must have the name once, unqualified, and the error must not report it.
+    fn is_found_in(&self, recorded: &Expected, sql: &str) -> bool {
+        let Some(MissingObject { name, .. }) = self.listed.filter(|_| self.kind == "name") else {
             return true;
         };
         match recorded {
-            Expected::Tree(tree) => {
-                tree.match_indices(&format!("Constant({name}"))
-                    .any(|(at, constant)| {
-                        matches!(tree[at + constant.len()..].chars().next(), Some(',' | '.'))
-                    })
-            }
+            Expected::Tree(tree) => [',', '.']
+                .iter()
+                .any(|end| tree.contains(&format!("Constant({name}{end}"))),
             Expected::Error(line) => {
                 unqualified_uses(sql, name) == 1
-                    && missing_catalog_object(line)
-                        .is_none_or(|theirs| theirs.declared != Some(name))
+                    && name_not_found(line).is_none_or(|theirs| {
+                        theirs.listed.is_none_or(|listed| listed.name != *name)
+                    })
             }
         }
     }
 
-    pub fn worklist_key(&self) -> String {
-        format!("{} {}", self.noun, self.declared.unwrap_or(self.written))
+    /// The kind and name of the object.
+    pub fn label(&self) -> String {
+        let name = self.listed.map_or(self.name, |listed| listed.name);
+        format!("{} {name}", self.kind)
     }
 }
 
-#[derive(Debug)]
-pub struct NotFound {
-    pub prefix: &'static str,
-    /// `None` where the sentence also reports names that are no catalog object, such as a
-    /// column: a name is then one only where an out-of-reach blocker declines it and the
-    /// recording shows upstream resolving it.
-    pub reason: Option<Reason>,
-    pub noun: &'static str,
-    pub omissions: &'static [crate::reference::catalog::Omission],
-}
-
-pub const NOT_FOUND: [NotFound; 8] = [
-    NotFound {
-        prefix: "ERROR: Table not found: ",
-        reason: Some(Reason::CatalogGap),
-        noun: "table",
-        omissions: crate::reference::catalog::UNMODELLED_TABLES,
-    },
-    NotFound {
-        prefix: "ERROR: Not found: Property graph ",
-        reason: Some(Reason::PropertyGraphGap),
-        noun: "property graph",
-        omissions: crate::reference::catalog::UNMODELLED_PROPERTY_GRAPHS,
-    },
-    NotFound {
-        prefix: "ERROR: Table-valued function not found: ",
-        reason: Some(Reason::TableValuedFunctionGap),
-        noun: "table-valued function",
-        omissions: crate::reference::catalog::UNMODELLED_TABLE_VALUED_FUNCTIONS,
-    },
-    NotFound {
-        prefix: "ERROR: Function not found: ",
-        reason: Some(Reason::FunctionGap),
-        noun: "function",
-        omissions: crate::reference::catalog::UNMODELLED_FUNCTIONS,
-    },
-    NotFound {
-        prefix: "ERROR: Type not found: ",
-        reason: Some(Reason::TypeGap),
-        noun: "type",
-        omissions: crate::reference::catalog::UNMODELLED_TYPES,
-    },
-    NotFound {
-        prefix: "ERROR: Model not found: ",
-        reason: Some(Reason::ModelGap),
-        noun: "model",
-        omissions: &[],
-    },
-    NotFound {
-        prefix: "ERROR: Connection not found: ",
-        reason: Some(Reason::ConnectionGap),
-        noun: "connection",
-        omissions: &[],
-    },
-    NotFound {
-        prefix: "ERROR: Unrecognized name: ",
-        reason: None,
-        noun: "name",
-        omissions: crate::reference::catalog::UNMODELLED_CONSTANTS,
-    },
+/// How each error about a missing object starts, with the kind of the object and the reason of
+/// the cases that fail with it. An unrecognized name can also be a column, so it has a reason only
+/// if BigQuery cannot have a constant of that name.
+const NOT_FOUND: [(&str, &str, Option<Reason>); 8] = [
+    ("Table not found: ", "table", Some(Reason::CatalogGap)),
+    (
+        "Not found: Property graph ",
+        "property graph",
+        Some(Reason::PropertyGraphGap),
+    ),
+    (
+        "Table-valued function not found: ",
+        "table-valued function",
+        Some(Reason::TableValuedFunctionGap),
+    ),
+    (
+        "Function not found: ",
+        "function",
+        Some(Reason::FunctionGap),
+    ),
+    ("Type not found: ", "type", Some(Reason::TypeGap)),
+    ("Model not found: ", "model", Some(Reason::ModelGap)),
+    (
+        "Connection not found: ",
+        "connection",
+        Some(Reason::ConnectionGap),
+    ),
+    ("Unrecognized name: ", "name", None),
 ];
 
-fn same_catalog_name(declared: &str, written: &str) -> bool {
-    let mut declared = declared.bytes().filter(|b| *b != b'`');
-    let mut written = written.bytes().filter(|b| *b != b'`');
-    loop {
-        match (declared.next(), written.next()) {
-            (None, None) => break true,
-            (Some(a), Some(b)) if a.eq_ignore_ascii_case(&b) => {}
-            _ => break false,
-        }
-    }
-}
-
-pub fn missing_catalog_object(error: &str) -> Option<MissingObject<'_>> {
-    NOT_FOUND.iter().find_map(|kind| {
-        let rest = error.strip_prefix(kind.prefix)?;
-        let written = rest.split_once(" [at ").map_or(rest, |(name, _)| name);
-        let written = written
-            .split_once("; Did you mean ")
-            .map_or(written, |(name, _)| name);
-        let omission = kind
-            .omissions
-            .iter()
-            .find(|omission| same_catalog_name(omission.name, written));
-        let reason = match omission.map(|omission| omission.blocker) {
-            Some(Blocker::BigQueryLacksTheType) => Reason::CatalogObjectTypeBigQueryLacks,
-            Some(Blocker::BigQueryLacksTheCapability) => {
-                Reason::CatalogObjectCapabilityBigQueryLacks
-            }
-            _ => kind.reason?,
-        };
-        (!written.is_empty()).then(|| MissingObject {
-            reason,
-            written,
-            noun: kind.noun,
-            declared: omission.map(|omission| omission.name),
-            shared_with_columns: kind.reason.is_none(),
-        })
+pub fn name_not_found(error: &str) -> Option<NameNotFound<'_>> {
+    let error = error.strip_prefix("ERROR: ")?;
+    let (rest, kind, reason) = NOT_FOUND
+        .iter()
+        .find_map(|&(start, kind, reason)| Some((error.strip_prefix(start)?, kind, reason)))?;
+    let before = |text: &'_ str, end| text.find(end).unwrap_or(text.len());
+    let name = &rest[..before(rest, " [at ")];
+    let name = &name[..before(name, "; Did you mean ")];
+    let listed = missing_object(kind, &name.replace('`', ""));
+    let reason = listed.and_then(|object| object.reason).or(reason)?;
+    (!name.is_empty()).then_some(NameNotFound {
+        reason,
+        kind,
+        name,
+        listed,
     })
 }
 
@@ -779,12 +756,12 @@ mod tests {
             ),
         ] {
             let error = format!("ERROR: {error}");
-            let missing = missing_catalog_object(&error).expect("a name is missing");
+            let missing = name_not_found(&error).expect("a name is missing");
             assert_eq!(
                 (
                     missing.reason,
-                    missing.is_the_fixtures(),
-                    missing.worklist_key().as_str()
+                    missing.is_listed(),
+                    missing.label().as_str()
                 ),
                 (reason, listed, key),
                 "{error}",
@@ -793,7 +770,7 @@ mod tests {
         // Columns are unrecognized names too, and BigQuery has INT64 constants.
         for name in ["TestConstantInt64", "Key"] {
             let error = format!("ERROR: Unrecognized name: {name} [at 1:8]");
-            assert!(missing_catalog_object(&error).is_none(), "{name}");
+            assert!(name_not_found(&error).is_none(), "{name}");
         }
     }
 
@@ -857,20 +834,70 @@ mod tests {
                 true,
             ),
         ] {
-            let missing = missing_catalog_object(ours).expect("a name is missing");
+            let missing = name_not_found(ours).expect("a name is missing");
             let recorded = case(sql, recorded).expected.expect("a recording");
-            assert_eq!(missing.upstream_resolved(&recorded, sql), resolved, "{sql}");
+            assert_eq!(missing.is_found_in(&recorded, sql), resolved, "{sql}");
         }
     }
 
     #[test]
-    fn every_name_the_fixture_lists_as_missing_is_in_the_corpus() {
+    fn a_table_bigquery_cannot_have_is_missing_where_tables_are_looked_up_first() {
+        let recorded = |sql| case(sql, "QueryStmt");
+        for (sql, table) in [
+            (
+                "select with anonymization anon_count(*) from ProtoAnonymizationUid",
+                "table ProtoAnonymizationUid",
+            ),
+            (
+                "SELECT 1 FROM KeyValue, (SELECT 1 FROM testwithprotouidvaluetable)",
+                "table TestWithProtoUidValueTable",
+            ),
+            (
+                "CREATE TABLE t AS SELECT * FROM KeyValueLazy",
+                "table KeyValueLazy",
+            ),
+            (
+                "CREATE VIEW v AS SELECT 1 FROM KeyValue JOIN ProtoAnonymizationUid ON TRUE",
+                "table ProtoAnonymizationUid",
+            ),
+            (
+                "SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE EnumTable)",
+                "table EnumTable",
+            ),
+            ("SELECT @{ key1=1 } 1 FROM TestTable", "table TestTable"),
+        ] {
+            let reason = if table == "table KeyValueLazy" {
+                Reason::CatalogObjectCapabilityBigQueryLacks
+            } else {
+                Reason::CatalogObjectTypeBigQueryLacks
+            };
+            assert_eq!(
+                missing_table(&recorded(sql)),
+                Some((reason, table.to_owned()))
+            );
+        }
+        for sql in [
+            "select with anonymization anon_count(*) from KeyValue",
+            "select 1 from TestStructWithUidValueTable",
+            "WITH ProtoAnonymizationUid AS (SELECT 1 AS x) SELECT x FROM ProtoAnonymizationUid",
+            "select 1 from no_such_catalog_table",
+            "select 1 from nested_catalog.ProtoAnonymizationUid",
+            "INSERT INTO KeyValue SELECT * FROM ProtoAnonymizationUid",
+        ] {
+            assert_eq!(missing_table(&recorded(sql)), None, "{sql}");
+        }
+        let mut expression = recorded("select 1 from ProtoAnonymizationUid");
+        expression.config.mode = Mode::Expression;
+        assert_eq!(missing_table(&expression), None);
+    }
+
+    #[test]
+    fn every_missing_object_is_in_the_corpus() {
         let cases = corpus::read(&testdata_dir());
         let sql: Vec<_> = cases.iter().map(|case| case.sql.replace('`', "")).collect();
-        let unused: Vec<_> = NOT_FOUND
+        let unused: Vec<_> = crate::reference::catalog::MISSING
             .iter()
-            .flat_map(|kind| kind.omissions)
-            .map(|omission| omission.name)
+            .map(|object| object.name)
             .filter(|name| !sql.iter().any(|sql| uses_word(sql, name)))
             .collect();
         assert_eq!(unused, [""; 0]);

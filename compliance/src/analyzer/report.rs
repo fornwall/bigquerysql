@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::analyzer::Run;
-use crate::analyzer::outcome::missing_catalog_object;
+use crate::analyzer::outcome::name_not_found;
 use crate::harness::outcome::{Kind, Reason};
 use crate::harness::report::{count_rows, ranked_counts};
 
@@ -10,7 +10,7 @@ const RANKED_ROWS: usize = 15;
 /// What stands in the way of the failing cases, each with how many it blocks.
 pub fn worklists(run: &Run) -> String {
     const HEADINGS: [&str; 5] = [
-        "Missing fixture objects (compliance/src/reference/catalog.rs)",
+        "Missing fixture objects (compliance/src/reference/sample_catalog.txt)",
         "Names not found that are no fixture gap: missing builtins or wrong errors",
         "`Table not found` for a name the sample catalog has no table of: an alias, a column path, \
          a TVF or a nested catalog",
@@ -35,11 +35,11 @@ pub fn worklists(run: &Run) -> String {
         } else if reason == Reason::Unsupported {
             add(4, case.file.clone());
         } else if reason.kind() == Kind::Library
-            && let Some(missing) = missing_catalog_object(&evaluation.actual)
-            && !missing.is_the_fixtures()
+            && let Some(missing) = name_not_found(&evaluation.actual)
+            && !missing.is_listed()
         {
             let is_table = missing.reason == Reason::CatalogGap;
-            add(if is_table { 2 } else { 1 }, missing.worklist_key());
+            add(if is_table { 2 } else { 1 }, missing.label());
         }
     }
     let mut out = String::new();

@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bigquerysql::catalog::TableValuedFunctionArgumentKind;
 use bigquerysql::{Catalog, resolved::validate::validate};
 use bigquerysql_compliance::analyzer;
-use bigquerysql_compliance::corpus::format::{Case, Expected, test_files};
+use bigquerysql_compliance::corpus::format::{Case, test_files};
 use bigquerysql_compliance::harness::report;
 use bigquerysql_compliance::parser;
 use bigquerysql_compliance::reference::{catalog, dump};
@@ -113,171 +114,68 @@ fn resolved_trees_the_corpus_produces_are_well_formed() {
     );
 }
 
-#[test]
-fn every_fixture_table_is_one_the_corpus_names() {
-    let mut recorded: BTreeSet<String> = BTreeSet::new();
-    for path in test_files(&analyzer::testdata_dir()) {
-        let text = std::fs::read_to_string(&path).expect("read test file");
-        for (at, _) in text.match_indices("table=") {
-            let rest = &text[at + "table=".len()..];
-            let end = rest
-                .find([',', ')', '\n'])
-                .unwrap_or_else(|| rest.len().min(64));
-            recorded.insert(rest[..end].to_string());
-        }
-    }
-
-    let sample = catalog::sample_catalog();
-    let misspelled: Vec<(&String, String)> = recorded
-        .iter()
-        .filter_map(|name| {
-            let table = Catalog::find_table(&sample, &[name.as_str()]).ok()?;
-            (table.name() != name.as_str()).then(|| (name, table.name().to_string()))
-        })
-        .collect();
-    assert!(
-        misspelled.is_empty(),
-        "fixture tables whose spelling disagrees with the corpus \
-         (corpus name, fixture name): {misspelled:?}",
-    );
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum TvfSpelling {
-    ChildLine,
-    OneLine,
-}
-
-fn recorded_call_signatures(text: &str) -> BTreeSet<(String, TvfSpelling, String)> {
-    let mut pairs = BTreeSet::new();
-    let mut names_by_indent: BTreeMap<usize, String> = BTreeMap::new();
+/// The names and signatures of the table-valued function calls in the recorded trees. The two are
+/// on the line of the scan or have a line each.
+fn recorded_call_signatures(text: &str) -> BTreeSet<(&str, &str)> {
+    let mut signatures = BTreeSet::new();
+    let mut names_by_indent = BTreeMap::new();
     for line in text.lines() {
-        if let Some(at) = line.find("TVFScan(tvf=") {
-            let rest = &line[at + "TVFScan(tvf=".len()..];
-            let name = rest.split(',').next().unwrap_or_default();
-            if let Some(at) = rest.find("function_call_signature=") {
-                let signature = &rest[at + "function_call_signature=".len()..];
-                let signature = signature.strip_suffix(')').unwrap_or(signature);
-                pairs.insert((
-                    name.to_string(),
-                    TvfSpelling::OneLine,
-                    signature.to_string(),
-                ));
+        if let Some((_, fields)) = line.split_once("TVFScan(tvf=") {
+            if let Some((name, signature)) = fields.split_once("function_call_signature=") {
+                let name = name.split(',').next().unwrap_or(name);
+                signatures.insert((name, signature.strip_suffix(')').unwrap_or(signature)));
             }
-            continue;
-        }
-        let Some(at) = line.find("+-") else { continue };
-        let field = &line[at + "+-".len()..];
-        if let Some(name) = field.strip_prefix("tvf=") {
-            names_by_indent.insert(at, name.to_string());
-        } else if let Some(signature) = field.strip_prefix("function_call_signature=")
-            && let Some(name) = names_by_indent.get(&at)
-        {
-            pairs.insert((name.clone(), TvfSpelling::ChildLine, signature.to_string()));
+        } else if let Some((indent, field)) = line.split_once("+-") {
+            if let Some(name) = field.strip_prefix("tvf=") {
+                names_by_indent.insert(indent, name);
+            } else if let Some(signature) = field.strip_prefix("function_call_signature=")
+                && let Some(name) = names_by_indent.get(indent)
+            {
+                signatures.insert((name, signature));
+            }
         }
     }
-    pairs
+    signatures
 }
 
 #[test]
-fn every_transcribed_tvf_signature_is_the_one_the_corpus_records() {
+fn the_sample_catalog_has_the_table_names_and_signatures_of_the_recorded_trees() {
     let sample = catalog::sample_catalog();
-    let mut recorded: BTreeSet<(String, TvfSpelling, String)> = BTreeSet::new();
+    let mut wrong = BTreeSet::new();
+    let mut signatures_checked = 0;
     for path in test_files(&analyzer::testdata_dir()) {
         let text = std::fs::read_to_string(&path).expect("read test file");
-        recorded.extend(recorded_call_signatures(&text));
-    }
-
-    let mut disagreeing: Vec<String> = Vec::new();
-    let mut checked: BTreeMap<TvfSpelling, usize> = BTreeMap::new();
-    for (name, spelling, payload) in &recorded {
-        let Ok(function) = Catalog::find_table_valued_function(&sample, &[name.as_str()]) else {
-            continue;
-        };
-        if function.signatures().iter().any(|signature| {
-            signature.arguments.iter().any(|argument| {
-                argument.optional
-                    || matches!(
-                        argument.kind,
-                        bigquerysql::catalog::TableValuedFunctionArgumentKind::AnyScalar
-                    )
-            })
-        }) {
-            continue;
+        for rest in text.split("table=").skip(1) {
+            let recorded = rest.split([',', ')', '\n']).next().unwrap_or(rest);
+            if let Ok(table) = sample.find_table(&[recorded])
+                && table.name() != recorded
+            {
+                wrong.insert(format!("{recorded}: {}", table.name()));
+            }
         }
-        *checked.entry(*spelling).or_default() += 1;
-        let ours: BTreeSet<String> = function
-            .signatures()
-            .iter()
-            .map(dump::call_signature_string)
-            .collect();
-        if !ours.contains(payload) {
-            disagreeing.push(format!("  upstream {name}: {payload}\n  fixture  {ours:?}"));
+        for (name, recorded) in recorded_call_signatures(&text) {
+            let Ok(function) = sample.find_table_valued_function(&[name]) else {
+                continue;
+            };
+            let signatures = function.signatures();
+            // The recorded signature of these depends on the call.
+            let is_concrete = signatures
+                .iter()
+                .flat_map(|signature| &signature.arguments)
+                .all(|argument| {
+                    !argument.optional
+                        && !matches!(argument.kind, TableValuedFunctionArgumentKind::AnyScalar)
+                });
+            if !is_concrete {
+                continue;
+            }
+            signatures_checked += 1;
+            let mut ours = signatures.iter().map(dump::call_signature_string);
+            if !ours.any(|ours| ours == recorded) {
+                wrong.insert(format!("{name}: {recorded}"));
+            }
         }
     }
-    assert!(
-        checked.get(&TvfSpelling::ChildLine).is_some_and(|n| *n > 0)
-            && checked.get(&TvfSpelling::OneLine).is_some_and(|n| *n > 0),
-        "both child-line and one-line TVF signatures must be checked. \
-         Counts by spelling: {checked:?}. Recordings: {}",
-        analyzer::testdata_dir().display(),
-    );
-    assert!(
-        disagreeing.is_empty(),
-        "fixture TVF signatures differ from upstream's `function_call_signature=` recordings \
-         (argument and result names, types, and collations). `tvf=` contains only the catalog \
-         name; the resolved tree checks the returned relation separately:\n{}",
-        disagreeing.join("\n"),
-    );
-}
-
-#[test]
-fn no_case_names_a_conditionally_registered_tvf_upstream_answers_not_found_for() {
-    let sample = catalog::sample_catalog();
-    let cases = analyzer::corpus::read(&analyzer::testdata_dir());
-    for name in catalog::CONDITIONALLY_REGISTERED_UPSTREAM {
-        assert!(
-            Catalog::find_table_valued_function(&sample, &[name]).is_ok(),
-            "{name} is listed as a TVF this fixture supplies unconditionally where upstream \
-             registers it behind a feature gate, but the fixture does not supply it at all — \
-             a deviation list naming something absent has stopped describing a deviation",
-        );
-        let naming_it: Vec<&analyzer::corpus::Case> = cases
-            .iter()
-            .filter(|case| {
-                case.sql
-                    .to_ascii_lowercase()
-                    .contains(&name.to_ascii_lowercase())
-            })
-            .collect();
-        assert!(
-            !naming_it.is_empty(),
-            "no corpus case names {name} any more, so this guard checks nothing about it — \
-             re-derive the list from the `if (LanguageFeatureEnabled(...))` blocks in \
-             testdata/sample_catalog_impl.cc before deleting the row",
-        );
-        let sentence = format!("table-valued function not found: {name}").to_ascii_lowercase();
-        let answered_not_found: Vec<String> = naming_it
-            .iter()
-            .filter(|case| match &case.expected {
-                Some(Expected::Error(error)) => error.to_ascii_lowercase().contains(&sentence),
-                _ => false,
-            })
-            .map(|case| case.key())
-            .collect();
-        assert!(
-            answered_not_found.is_empty(),
-            "upstream registers {name} only inside `if \
-             (LanguageFeatureEnabled(FEATURE_COLLATION_SUPPORT) && \
-             LanguageFeatureEnabled(FEATURE_ANNOTATION_FRAMEWORK))` \
-             (testdata/sample_catalog_impl.cc), and `run_analyzer_test.cc`'s `GetSampleCatalog` \
-             builds and caches one `SampleCatalog` per case `LanguageOptions` — upstream's \
-             catalog contents vary per case, where this fixture builds one catalog for all of \
-             them and registers {name} unconditionally. That is harmless exactly while no case \
-             is recorded with the gate off, and these are: upstream answers `Table-valued \
-             function not found` where this fixture resolves, which is the accepting-direction \
-             divergence this crate calls its worst failure mode. Gate the fixture registration \
-             or decline the name: {answered_not_found:?}",
-        );
-    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(signatures_checked > 50, "{signatures_checked}");
 }

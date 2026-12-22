@@ -162,7 +162,7 @@ impl CaseConfig for Config {
             ("parameter_mode", "none") => self.parameter_mode = ParameterMode::None,
             ("allow_undeclared_parameters", _) => self.allow_undeclared_parameters = true,
             ("positional_parameter_types", _) => {
-                match crate::reference::parameters::positional_types(value) {
+                match crate::reference::catalog::positional_parameter_types(value) {
                     Some(types) => self.positional_parameter_types = types,
                     None => _ = self.other_context.insert("positional query parameters"),
                 }

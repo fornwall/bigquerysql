@@ -5,11 +5,11 @@ use bigquerysql::{
     AnalysisKind, AnalyzeOptions, ErrorKind, QueryParameters, Type, types::StructField,
 };
 use bigquerysql_compliance::harness::report::diff_block;
+use bigquerysql_compliance::reference::catalog;
 use bigquerysql_compliance::reference::dump::upstream_debug_string;
 use bigquerysql_compliance::reference::googlesql_frontend::{
     self, Client, QueryParameter, feature_enum_names,
 };
-use bigquerysql_compliance::reference::{catalog, parameters};
 use fe::dialect::ErrorExt as _;
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -32,8 +32,7 @@ const PARAMETERS_THE_REQUESTED_LANGUAGE_REFUSES: &[(&str, &str)] = &[
 ];
 
 fn declared_environment() -> Vec<(&'static str, Type)> {
-    parameters::declared()
-        .into_iter()
+    catalog::parameters()
         .filter(|(name, _)| {
             !PARAMETERS_THE_REQUESTED_LANGUAGE_REFUSES
                 .iter()
@@ -100,7 +99,7 @@ fn type_proto(ty: &Type) -> String {
 
 #[test]
 fn the_parameter_environment_is_every_standard_parameter_the_requested_language_admits() {
-    let declared = parameters::declared();
+    let declared: Vec<_> = catalog::parameters().collect();
     let sent = query_parameters();
     assert_eq!(
         sent.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),

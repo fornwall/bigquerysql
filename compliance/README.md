@@ -42,7 +42,7 @@ per-tier sections that follow break the result down:
 - `FAIL for bigquerysql to fix`: the parser or analyzer produced a different tree or
   error, or reported `Unsupported`.
 - `FAIL blocked on the harness`: the case needs something this crate does not provide
-  yet, such as a catalog object in `src/reference/catalog.rs`, an analyzer setting, or
+  yet, such as a catalog object in `src/reference/sample_catalog.txt`, an analyzer setting, or
   BigQuery evidence for its expected output.
 - `IGNORED`: the recording cannot be compared, for example because it was made with a
   catalog object or setting BigQuery does not have.

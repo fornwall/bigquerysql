@@ -1,0 +1,755 @@
+# The objects of GoogleSQL's sample catalog (googlesql/testdata/sample_catalog_impl.cc) that its
+# analyzer tests use, and the ones `sample_catalog` lacks. An indented line continues the one above.
+#
+# Types have their names in GoogleSQL, where FLOAT is FLOAT32 and DOUBLE is FLOAT64. MEASURE_INT64
+# stands for MEASURE<INT64>, and MEASURE_DOUBLE for MEASURE<DOUBLE>.
+
+model OneDoubleModel()
+model OneDoubleOneStringModel()
+model OneDoubleTwoOutputModel()
+connection connection1()
+connection connection2()
+connection NestedConnection()
+connection $connection_default()
+connection nested_catalog.connection1()
+connection nested_catalog.connection2()
+connection nested_catalog.NestedConnection()
+
+type INT64AliasType(INT64)
+type NameConflictType(STRUCT<Key INT64, Value STRING>)
+type TestStruct(STRUCT<Key INT64, Value STRING>)
+
+# The query parameters of `googlesql/analyzer/analyzer_test_options.cc`. It has these too, whose
+# types BigQuery lacks: test_param_proto, test_param_approx_distance_function_options_proto,
+# test_param_enum, test_param_array_enum, test_param_vector, test_param_array_vector,
+# test_param_struct_vector and proto.
+parameter test_param_bool(BOOL)
+parameter test_param_int32(INT32)
+parameter test_param_int64(INT64)
+parameter test_param_uint32(UINT32)
+parameter test_param_uint64(UINT64)
+parameter test_param_float(FLOAT)
+parameter test_param_double(DOUBLE)
+parameter test_param_numeric(NUMERIC)
+parameter test_param_bignumeric(BIGNUMERIC)
+parameter test_param_bytes(BYTES)
+parameter test_param_string(STRING)
+parameter test_param_timestamp(TIMESTAMP)
+parameter test_param_MixEdCaSe(STRING)
+parameter test_param_struct(STRUCT<a INT32, b STRING>)
+parameter test_param_empty_struct(STRUCT<>)
+parameter test_param_struct_two_int64(STRUCT<INT64, INT64>)
+parameter test_param_json(JSON)
+parameter test_param_array(ARRAY<INT32>)
+parameter test_param_array_int64(ARRAY<INT64>)
+parameter test_param_array_float(ARRAY<FLOAT>)
+parameter test_param_array_double(ARRAY<DOUBLE>)
+parameter test_param_array_string(ARRAY<STRING>)
+parameter test_param_array_struct_int64(ARRAY<STRUCT<INT64>>)
+parameter select(BOOL)
+parameter _p3_StrinG(STRING)
+parameter _P4_string(STRING)
+
+# Pseudo columns follow a semicolon. `key` lists the columns of the primary key; `uid` names the
+# privacy unit column.
+table Value(Value INT64, Value_1 INT64)
+table KeyValue(Key INT64, Value STRING)
+table MultipleColumns(int_a INT64, string_a STRING, int_b INT64, string_b STRING, int_c INT64,
+    int_d INT64)
+table TableWithTimestampColumn(ts_col TIMESTAMP)
+table TableWithMixedCaseColumn(ts_col TIMESTAMP, MiXeD_cAsE STRING)
+table UpdateToDefaultTable(writable INT64, readonly INT64, readonly_settable_to_default INT64)
+table abTable(a INT64, b STRING)
+table bcTable(b INT64, c STRING)
+table KeyValueReadTimeIgnored(Key INT64, Value STRING)
+table AnotherKeyValue(Key INT64, value STRING)
+table KeyValue2(Key INT64, Value2 STRING)
+table ` Value`(` Key` INT64, ` Value` STRING)
+table TableWithDefaultColumn(id INT64, a INT64, default_col INT64)
+table CollatedTable(string_ci STRING COLLATE 'und:ci', string_binary STRING COLLATE 'binary',
+    struct_with_string_ci STRUCT<a INT32, b STRING COLLATE 'und:ci'>,
+    array_with_string_ci ARRAY<STRING COLLATE 'und:ci'>)
+table ComplexCollatedTable(string_no_collation STRING, array_of_struct_ci ARRAY<STRUCT<a BOOL,
+    b STRING COLLATE 'und:ci'>>, struct_with_array_of_struct_ci STRUCT<a INT32,
+    b ARRAY<STRUCT<a BOOL, b STRING COLLATE 'und:ci'>>>, struct_of_struct_ci STRUCT<c INT32,
+    d STRUCT<a INT32, b STRING COLLATE 'und:ci'>>,
+    struct_with_string_ci_binary STRUCT<a STRING COLLATE 'und:ci', b STRING COLLATE 'binary'>,
+    struct_of_double_and_string_ci_and_array_ci STRUCT<a DOUBLE, b STRING COLLATE 'und:ci',
+    c ARRAY<STRING COLLATE 'und:ci'>>)
+table GeoStructTable1(geo STRUCT<a GEOGRAPHY>)
+table GeoStructTable2(geo STRUCT<b GEOGRAPHY>)
+table TableWithSingleInt64ArrayCol(array_col ARRAY<INT64>)
+table SimpleTypes(int32 INT32, int64 INT64, uint32 UINT32, uint64 UINT64, string STRING,
+    bytes BYTES, bool BOOL, float FLOAT, double DOUBLE, date DATE, timestamp_seconds TIMESTAMP,
+    timestamp_millis TIMESTAMP, timestamp_micros TIMESTAMP, timestamp_nanos TIMESTAMP,
+    timestamp TIMESTAMP, numeric NUMERIC, bignumeric BIGNUMERIC, json JSON, uuid UUID)
+table SimpleTypesWithAnonymizationUid(int32 INT32, int64 INT64, uint32 UINT32, uint64 UINT64,
+    string STRING, bytes BYTES, bool BOOL, float FLOAT, double DOUBLE, date DATE, uid INT64,
+    numeric NUMERIC) uid(uid)
+table ArrayWithAnonymizationUid(int64_array ARRAY<INT64>, double_array ARRAY<DOUBLE>, uid INT64)
+    uid(uid)
+table T1StringAnonymizationUid(uid STRING, c2 STRING) uid(uid)
+table T2StringAnonymizationUid(c1 STRING, uid STRING) uid(uid)
+table GeographyTable(key INT64, text STRING, geo1 GEOGRAPHY, geo2 GEOGRAPHY)
+table JSONTable(json_col JSON)
+table NumericTypeTable(numeric_col NUMERIC)
+table BigNumericTypeTable(bignumeric_col BIGNUMERIC)
+table TwoIntegers(key INT64, value INT64)
+table FourIntegers(key1 INT64, value1 INT64, key2 INT64, value2 INT64)
+table NoColumns()
+table user_custom_holiday(region STRING, holiday_name STRING, primary_date DATE)
+table NameConflictTable(key INT32)
+table name_conflict_table(a STRING, name_conflict_field STRING)
+table user_training_data(data INT32)
+table ArrayTableOrCatalog(Int32Array ARRAY<INT32>)
+table unicode_column_table(`å学` INT64, `ô` STRING, a STRUCT<`1𐌰:aô` STRING>)
+table base_table(id INT64, embedding ARRAY<DOUBLE>, string_col STRING)
+table base_table_wrong_type(id INT64, embedding ARRAY<STRING>)
+table query_table(id INT64, query_embedding ARRAY<DOUBLE>, embedding ARRAY<DOUBLE>,
+    float_embedding ARRAY<FLOAT>, string_query_col STRING)
+table TimeseriesTable(borg_job STRING, borg_task_num INT64, ts_col TIMESTAMP, gcu DOUBLE,
+    requests INT64)
+table TimeseriesTableWithTimestampColumn(borg_job STRING, borg_task_num INT64, timestamp TIMESTAMP,
+    gcu DOUBLE, requests INT64)
+table TimeseriesTableWithTimestampPseudoColumn(; timestamp TIMESTAMP)
+table PassthroughTableWithPseudoColumn(b INT64; _PSEUDO INT64)
+table AnonymousPseudoColumn(key INT32; STRING)
+table AllPseudoColumns(; Key INT32, Value STRING)
+table AllPseudoColumnsWithRepeated(; Key INT32, Value STRING, RepeatedValue ARRAY<STRING>)
+table DuplicateColumns(DuplicateColumn INT32, DuplicateColumn STRING)
+table KeywordTable(`current_date` DATE, `current_timestamp` TIMESTAMP,
+    current_timestamp_seconds TIMESTAMP, current_timestamp_millis TIMESTAMP,
+    current_timestamp_micros TIMESTAMP)
+table MoreComplexTypes(key INT32, ArrayOfStruct ARRAY<STRUCT<a INT32, b STRING>>,
+    StructOfArrayOfStruct STRUCT<x INT64, y STRUCT<a INT32, b STRING>, z ARRAY<STRUCT<a INT32,
+    b STRING>>>)
+table DoublyNestedStructTable(key INT32, doubly_nested_struct STRUCT<e INT32, f STRUCT<c INT32,
+    d STRUCT<a INT32, b STRING>>>)
+table Person(id INT64, name STRING, gender STRING, birthday DATE, email STRING, age UINT32,
+    data BYTES) key(id)
+table Account(id INT64, name STRING, balance UINT64) key(id)
+table PersonOwnAccount(personId INT64, accountId INT64, startDate TIMESTAMP) key(personId,
+    accountId)
+table Transfer(txnId INT64, fromAccountId INT64, toAccountId INT64, time TIMESTAMP, amount UINT64)
+    key(txnId)
+table Syndicate(syndicateId INT64, syndicateName STRING, syndicateData ARRAY<INT64>)
+    key(syndicateId)
+table TestTableWithSameColumnName(id INT64, TestTableWithSameColumnName STRING) key(id)
+table TestValueTableWithSameColumnName(id INT64, TestValueTableWithSameColumnName STRING) key(id)
+table Group(id INT64, `group` INT64) key(id)
+table DynamicMultiLabelGraphNode(id INT64, nodeLabelCol ARRAY<STRING>, code INT64,
+    nodeJsonProp JSON) key(id)
+table DynamicSingleLabelGraphEdge(id INT64, dst_id INT64, edgeLabelCol STRING, category STRING,
+    edgeJsonProp JSON) key(id, dst_id)
+table DynamicGraphNode(id INT64, nodeLabelCol STRING, code INT64, nodeJsonProp JSON) key(id)
+table DynamicGraphEdge(id INT64, dst_id INT64, edgeLabelCol STRING, category STRING,
+    edgeJsonProp JSON) key(id, dst_id)
+value table TestStructValueTable(value STRUCT<a INT32, b STRING>)
+value table TestNestedStructValueTable(value STRUCT<e INT32, f STRUCT<c INT32, d STRUCT<a INT32,
+    b STRING>>>)
+value table TestWithDoublyNestedStructNoUidValueTable(value STRUCT<e INT32, f STRUCT<c INT32,
+    d STRUCT<a INT32, b STRING>>>)
+value table StructWithOneFieldValueTable(value STRUCT<x INT64>)
+value table Int32ValueTable(value INT32)
+value table Int32ArrayValueTable(value ARRAY<INT32>)
+value table Int64ValueTable(IntValue INT64) key(IntValue)
+
+# The compared trees depend on the type of a measure and not on its definition. BigQuery accepts the
+# queries over measures of the same types in a property graph (dry runs 2026-11-07 and 2026-11-08).
+table MeasureTable_SingleKey(key INT64, country STRING, quantity INT64, price INT64,
+    measure_count_star MEASURE_INT64, measure_count_star_per_key MEASURE_INT64,
+    measure_count_distinct_key MEASURE_INT64, measure_count_key_per_key MEASURE_INT64,
+    measure_sum_quantity MEASURE_INT64, measure_sum_price MEASURE_INT64,
+    measure_sum_price_times_quantity MEASURE_INT64, measure_ratio_price_to_quantity MEASURE_DOUBLE,
+    measure_ratio_price_to_quantity_per_key MEASURE_DOUBLE,
+    measure_complex_ratio_metric MEASURE_DOUBLE)
+table MeasureTable_TwoKeys(KEY1 INT64, key2 INT64, Country STRING, Quantity INT64, Price INT64,
+    measure_count_star MEASURE_INT64, measure_count_star_per_key MEASURE_INT64,
+    measure_count_key_per_key MEASURE_INT64, measure_sum_quantity MEASURE_INT64,
+    measure_sum_price MEASURE_INT64, measure_sum_price_times_quantity MEASURE_INT64,
+    measure_ratio_price_to_quantity MEASURE_DOUBLE,
+    measure_ratio_price_to_quantity_per_key MEASURE_DOUBLE)
+table MeasureTable_DifferentNames(key_different_name INT64, country_different_name STRING,
+    quantity_different_name INT64, price_different_name INT64,
+    measure_count_star_different_name MEASURE_INT64)
+
+view TwoIntsView(a INT64, b INT64)
+view UnprojectedColumnView(a INT64, b INT64)
+view ColumnListView(a INT64, b INT64)
+view CteView(a INT64, b INT64)
+view OneStructView(ab STRUCT<a INT64, b INT64>)
+view OneScalarView(ab STRING)
+view ScanTableView(a INT64, b INT64)
+view ScanViewView(a INT64, b STRING)
+view UnspecifiedRightsView(a INT64)
+view DefinerRightsView(a INT64, b STRING, c BOOL)
+
+# Arguments can be `optional`, `named` (by name only) or `positional` (by position only). `...` in a
+# TABLE allows other columns, and DESCRIPTOR(n) resolves its names in argument n. A function returns
+# TABLE<column_bool BOOL, column_bytes BYTES> unless its line says something else: INPUT is the
+# schema of its first argument, and `returning` gives the columns of a call where the signature
+# declares others. The deprecation warnings some functions have in GoogleSQL are not here: BigQuery
+# reports none (measured 2026-08-10).
+table-valued function tvf_one_relation_arg_with_fixed_output(ANY TABLE)
+table-valued function tvf_one_relation_one_model_arg_with_fixed_output(table_arg TABLE<key INT64,
+    value STRING>, model_arg ANY MODEL) -> TABLE<double DOUBLE, string STRING>
+table-valued function tvf_one_connection_arg_with_fixed_output(ANY CONNECTION)
+    -> TABLE<string STRING>
+table-valued function tvf_one_relation_arg_one_descriptor(TABLE<int64a INT64, ...>, DESCRIPTOR)
+table-valued function tvf_one_relation_arg_one_descriptor_resolved_names(TABLE<int64a INT64, ...>,
+    DESCRIPTOR(0))
+table-valued function tvf_one_descriptor_resolved_names_one_relation_arg(DESCRIPTOR(1),
+    TABLE<int64a INT64, int64b INT64, ...>)
+table-valued function tvf_one_relation_arg_output_schema_is_input_schema(ANY TABLE) -> INPUT
+table-valued function tvf_one_relation_arg_output_schema_is_input_schema_plus_int64_arg(ANY TABLE,
+    INT64) -> INPUT
+table-valued function tvf_two_relation_args_output_schema_is_input_schema(ANY TABLE, ANY TABLE)
+    -> INPUT
+table-valued function tvf_two_relation_args_second_optional_output_schema_is_input_schema(ANY TABLE,
+    optional ANY TABLE) -> INPUT
+table-valued function tvf_optional_unnamed_named(ANY TABLE, BOOL, optional STRING,
+    optional o1 STRING) -> INPUT
+table-valued function tvf_one_relation_arg_output_schema_is_input_schema_deprecation(ANY TABLE)
+    -> INPUT
+table-valued function tvf_append_columns(ANY TABLE) -> INPUT AND TABLE<append_col_int64 INT64,
+    append_col_int32 INT32, append_col_uint32 UINT32, append_col_uint64 UINT64,
+    append_col_bytes BYTES, append_col_bool BOOL, append_col_float FLOAT, append_col_double DOUBLE,
+    append_col_date DATE, append_col_timestamp TIMESTAMP, append_col_numeric NUMERIC,
+    append_col_bignumeric BIGNUMERIC, append_col_json JSON, append_col_string STRING,
+    append_col_uuid UUID>
+table-valued function tvf_append_no_column(ANY TABLE) -> INPUT AND TABLE<>
+table-valued function tvf_append_columns_any_relation_arg(any_relation_arg ANY TABLE) -> INPUT
+    AND TABLE<append_col_int32 INT32>
+table-valued function tvf_overload_positional_or_named_args(positional arg_a INT64,
+    positional arg_b INT64) -> TABLE<key INT64, value STRING>
+table-valued function tvf_overload_positional_or_named_args(named arg_c INT64, named arg_d INT64)
+    -> TABLE<key INT64, value STRING>
+table-valued function tvf_exactly_one_arg_type_arbitrary(ANY TYPE)
+table-valued function tvf_no_args()
+table-valued function tvf_empty_output_schema() -> TABLE<>
+table-valued function tvf_no_args_return_all_pod_types() -> TABLE<column_bool BOOL,
+    column_bytes BYTES, column_date DATE, column_double DOUBLE, column_float FLOAT,
+    column_int32 INT32, column_int64 INT64, column_string STRING, column_time TIME,
+    column_uint32 UINT32, column_uint64 UINT64>
+table-valued function tvf_deprecation_warning() -> TABLE<> returning TABLE<column_bool BOOL,
+    column_bytes BYTES>
+table-valued function tvf_two_deprecation_warnings() -> TABLE<> returning TABLE<column_bool BOOL,
+    column_bytes BYTES>
+table-valued function tvf_two_deprecation_warnings_same_kind() -> TABLE<>
+    returning TABLE<column_bool BOOL, column_bytes BYTES>
+table-valued function tvf_exactly_1_bool_arg(BOOL)
+table-valued function tvf_exactly_1_bytes_arg(BYTES)
+table-valued function tvf_exactly_1_double_arg(DOUBLE)
+table-valued function tvf_exactly_1_float_arg(FLOAT)
+table-valued function tvf_exactly_1_int32_arg(INT32)
+table-valued function tvf_exactly_1_int64_arg(INT64)
+table-valued function tvf_exactly_1_string_arg(STRING)
+table-valued function tvf_exactly_1_uint32_arg(UINT32)
+table-valued function tvf_exactly_1_uint64_arg(UINT64)
+table-valued function tvf_exactly_1_interval_arg(INTERVAL)
+table-valued function tvf_exactly_2_int64_args(INT64, INT64)
+table-valued function tvf_exactly_3_int64_args(INT64, INT64, INT64)
+table-valued function tvf_exactly_4_int64_args(INT64, INT64, INT64, INT64)
+table-valued function tvf_exactly_5_int64_args(INT64, INT64, INT64, INT64, INT64)
+table-valued function tvf_no_arg_returning_fixed_output_with_pseudo_columns()
+    -> TABLE<column_bool BOOL, column_bytes BYTES; RowId INT64, PartitionName STRING>
+table-valued function tvf_two_models_with_fixed_output(model_1 ANY MODEL, model_2 ANY MODEL)
+    -> TABLE<label DOUBLE>
+table-valued function tvf_one_connection_one_string_arg_with_fixed_output(ANY CONNECTION, STRING)
+    -> TABLE<int64 INT64, string STRING>
+table-valued function tvf_two_connections_with_fixed_output(ANY CONNECTION, ANY CONNECTION)
+    -> TABLE<double DOUBLE, string STRING>
+table-valued function tvf_two_relation_args(ANY TABLE, ANY TABLE)
+table-valued function tvf_one_int64_arg_one_relation_arg(INT64, ANY TABLE)
+table-valued function tvf_one_relation_arg_one_int64_arg(ANY TABLE, INT64)
+table-valued function tvf_one_relation_arg_int64_string_input_columns(TABLE<int64 INT64,
+    string STRING, ...>)
+table-valued function tvf_one_relation_arg_only_int64_string_input_columns(TABLE<int64 INT64,
+    string STRING>)
+table-valued function tvf_one_relation_arg_only_int64_struct_int64_input_columns(TABLE<int64 INT64,
+    struct_int64 STRUCT<x INT64>>)
+table-valued function tvf_two_relation_args_uint64_string_and_date_string_input_columns(TABLE<uint64 UINT64,
+    string STRING, ...>, TABLE<date DATE, string STRING, ...>)
+table-valued function tvf_one_relation_arg_required_input_schema_many_types(TABLE<bool BOOL,
+    bytes BYTES, date DATE, double DOUBLE, float FLOAT, int32 INT32, int64 INT64, string STRING,
+    time TIMESTAMP, uint32 UINT32, uint64 UINT64, ...>)
+table-valued function tvf_one_relation_arg_one_date_input_column(TABLE<mydate DATE, ...>)
+table-valued function tvf_one_relation_arg_three_int64_input_columns(TABLE<int64a INT64,
+    int64b INT64, int64c INT64, ...>)
+table-valued function tvf_key_input_column_extra_input_columns_allowed(TABLE<key INT64, ...>)
+table-valued function tvf_key_input_column_extra_input_columns_banned(TABLE<key INT64>)
+table-valued function tvf_filename_input_column_extra_input_columns_allowed(TABLE<Filename STRING,
+    ...>)
+table-valued function tvf_uint64_input_column_named_uint32(TABLE<uint32 UINT64, ...>)
+table-valued function tvf_key_filename_input_columns(TABLE<Key INT64, Filename STRING, ...>)
+table-valued function tvf_named_required_scalar_args(format_string STRING, date_string STRING)
+table-valued function tvf_named_required_any_relation_arg(any_relation_arg ANY TABLE)
+table-valued function tvf_named_required_schema_relation_arg(schema_relation_arg TABLE<column_bool BOOL,
+    column_bytes BYTES>)
+table-valued function tvf_named_scalar_and_relation_args(format_string STRING,
+    schema_relation_arg TABLE<column_bool BOOL, column_bytes BYTES>)
+table-valued function tvf_two_relations_arg_two_descriptors_resolved_names(TABLE<int64a INT64, ...>,
+    TABLE<int64b INT64, ...>, DESCRIPTOR(0), DESCRIPTOR(1))
+table-valued function tvf_one_descriptor_resolved_names_one_relation_arg_ambiguous_naming(DESCRIPTOR(1),
+    TABLE<int64a INT64, int64b INT64, ...>)
+table-valued function tvf_one_descriptor_resolved_names_one_relation_arg_one_descriptor_arg(DESCRIPTOR(1),
+    TABLE<int64a INT64, ...>, DESCRIPTOR)
+table-valued function nested_catalog.nested_tvf_one(TABLE<key INT64, ...>) -> TABLE<key INT64>
+table-valued function nested_catalog.nested_nested_catalog.nested_tvf_two(TABLE<key INT64, ...>)
+    -> TABLE<key INT64>
+table-valued function tvf_named_optional_scalar_args(optional format_string STRING,
+    optional date_string STRING)
+table-valued function tvf_named_optional_any_relation_arg(optional any_relation_arg ANY TABLE)
+table-valued function tvf_named_optional_any_relation_arg_optional_scalar_arg(optional any_relation_arg ANY TABLE,
+    optional format_string STRING)
+table-valued function tvf_model_optional_scalar_named_table(ANY MODEL, optional ANY TYPE,
+    optional foobar ANY TABLE)
+table-valued function tvf_optional_scalars_named_table(optional ANY TYPE, optional ANY TYPE,
+    optional foobar ANY TABLE)
+table-valued function tvf_table_optional_scalar_named_table(ANY TABLE, optional ANY TYPE,
+    optional foobar ANY TABLE)
+table-valued function tvf_optional_table_optional_scalar_named_table(optional ANY TABLE,
+    optional ANY TYPE, optional foobar ANY TABLE)
+table-valued function tvf_scalar_optional_model_named_table(ANY TYPE, optional ANY MODEL,
+    optional foobar ANY TABLE)
+table-valued function tvf_optional_scalar_optional_model_named_table(optional ANY TYPE,
+    optional ANY MODEL, optional foobar ANY TABLE)
+table-valued function tvf_optional_scalar_named_tables(optional ANY TYPE, optional foobar ANY TABLE,
+    optional barfoo ANY TABLE)
+table-valued function tvf_optional_scalar_named_model_named_table(optional ANY TYPE,
+    optional foobar ANY MODEL, optional barfoo ANY TABLE)
+table-valued function tvf_required_named_optional_required_tables(ANY TABLE, table2 ANY TABLE,
+    optional table3 ANY TABLE, optional named table4 ANY TABLE)
+table-valued function tvf_model_optional_string_optional_table(ANY MODEL, optional STRING,
+    optional ANY TABLE)
+table-valued function tvf_model_optional_table_named_string_default(ANY MODEL, optional ANY TABLE,
+    optional foobar STRING DEFAULT 'default')
+table-valued function tvf_optional_table_default_mandatory_string(optional ANY TABLE,
+    optional named foobar STRING DEFAULT 'default')
+table-valued function tvf_two_named_only_tables(optional named table1 ANY TABLE,
+    optional named table2 ANY TABLE)
+table-valued function NullarySelectWithUserId() -> TABLE<a INT64, b INT64>
+table-valued function NullarySelect() -> TABLE<a INT64, b INT64>
+table-valued function NullarySelectUnion() -> TABLE<a INT64, b INT64>
+table-valued function NullarySelectCTE() -> TABLE<a INT64, b INT64>
+table-valued function NullarySelectFromTvf() -> TABLE<a INT64, b INT64>
+table-valued function NullarySelectCallingScalarUDF() -> TABLE<pi DOUBLE>
+table-valued function NullarySelectCallingLambdaArgFunction() -> TABLE<arr ARRAY<INT64>>
+table-valued function UnaryScalarArg(arg0 INT64) -> TABLE<arg0 INT64>
+table-valued function UnaryScalarArgMultipleReferences(arg0 INT64) -> TABLE<ret0 INT64, ret1 INT64>
+table-valued function BinaryScalarArg(arg0 INT64, arg1 INT64) -> TABLE<arg0 INT64, arg1 INT64,
+    ret2 INT64>
+table-valued function UnaryScalarArgSubqueryReference(arg0 INT64) -> TABLE<ret0 INT64>
+table-valued function UnaryScalarArgSubqueryWithReference(arg0 INT64) -> TABLE<ret0 INT64>
+table-valued function ScalarParamUsedAsTVFArgument(arg0 INT64) -> TABLE<arg0 INT64>
+table-valued function TvfMultiAggNullary() -> TABLE<result INT64>
+table-valued function no_arg_tvf_containing_filter_returns_one() -> TABLE<result INT64>
+table-valued function DefinerRightsTvf(a INT64) -> TABLE<Key INT64, Value STRING>
+table-valued function ScalarArgsOfCollatableTypes(arg0 STRING, arg1 ARRAY<STRING>,
+    arg2 STRUCT<STRING, INT64>) -> TABLE<arg0 STRING, arg1 ARRAY<STRING>, arg2 STRUCT<STRING,
+    INT64>>
+table-valued function ScalarArgWithCollatedOutputCols(arg0 STRING)
+    -> TABLE<col_ci STRING COLLATE 'und:ci', col_array_ci ARRAY<STRING COLLATE 'und:ci'>,
+    col_struct_ci STRUCT<ARRAY<STRING COLLATE 'und:ci'>, INT64>>
+table-valued function UnaryTableArg(arg0 TABLE<a INT64, ...>) -> TABLE<a INT64>
+table-valued function UnaryTableArgColumnsUnused(arg0 TABLE<key INT64, value INT64, ...>)
+    -> TABLE<result INT64>
+table-valued function UnaryAbTableArg(arg0 TABLE<a INT64, b STRING, ...>) -> TABLE<a INT64,
+    b STRING>
+table-valued function UnaryAbTableArgSelfJoin(arg0 TABLE<a INT64, b STRING, ...>) -> TABLE<a INT64,
+    b STRING, a INT64, b STRING>
+table-valued function UnaryAbTableArgScannedInCTE(arg0 TABLE<a INT64, b STRING, ...>)
+    -> TABLE<a INT64, b STRING>
+table-valued function BinaryTableArg(arg0 TABLE<a INT64, b STRING, ...>, arg1 TABLE<c INT64,
+    d STRING, ...>) -> TABLE<a INT64, b STRING, c INT64, d STRING>
+table-valued function BinaryAbTableArg(arg0 TABLE<a INT64, b STRING, ...>, arg1 TABLE<a INT64,
+    b STRING, ...>) -> TABLE<a INT64, b STRING, a INT64, b STRING>
+table-valued function UnaryAbTableArgWithScalarArgs(x INT64, arg0 TABLE<a INT64, b STRING, ...>,
+    y STRING) -> TABLE<a INT64, b STRING>
+table-valued function TableArgWithCollatedOutputCols(arg0 TABLE<a STRING, ...>)
+    -> TABLE<col_ci STRING COLLATE 'und:ci', col_array_ci ARRAY<STRING COLLATE 'und:ci'>,
+    col_struct_ci STRUCT<ARRAY<STRING COLLATE 'und:ci'>, INT64>>
+table-valued function JoinsTableArgToScannedTable(arg_table TABLE<key INT64, value INT64, ...>,
+    arg_scalar STRING) -> TABLE<c STRING, key INT64, value INT64>
+table-valued function TvfMultiAggReferencesScannedTable(arg_table TABLE<key INT64, value INT64,
+    ...>, arg_scalar INT64) -> TABLE<result DOUBLE>
+table-valued function TvfMultiAggScalarArgGroupingConst(arg_table TABLE<key INT64, value INT64,
+    ...>, arg_scalar INT64) -> TABLE<result INT64>
+table-valued function tvf_named_struct_args(struct_arg1 STRUCT<field1 ARRAY<STRING>,
+    field2 ARRAY<STRING>>, struct_arg2 STRUCT<field1 ARRAY<STRING>, field2 ARRAY<STRING>,
+    field3 ARRAY<STRING>>)
+table-valued function UnaryTableArgAggregatedWithOrderBy(arg0 TABLE<a INT64, ...>)
+    -> TABLE<arr ARRAY<INT64>>
+
+# Lines with the same name are overloads.
+function fn_on_bool(BOOL) -> BOOL
+function fn_on_int32(INT32) -> BOOL
+function fn_on_int64(INT64) -> BOOL
+function fn_on_uint32(UINT32) -> BOOL
+function fn_on_uint64(UINT64) -> BOOL
+function fn_on_float(FLOAT) -> BOOL
+function fn_on_double(DOUBLE) -> BOOL
+function fn_on_date(DATE) -> BOOL
+function fn_on_timestamp(TIMESTAMP) -> BOOL
+function fn_on_string(STRING) -> BOOL
+function fn_on_bytes(BYTES) -> BOOL
+function fn_overloaded_bytes_and_string(STRING) -> STRING
+function fn_overloaded_bytes_and_string(BYTES) -> BYTES
+function fn_overloaded_bytes_and_date(BYTES) -> BOOL
+function fn_overloaded_bytes_and_date(DATE) -> BOOL
+function fn_overloaded_bytes_and_timestamp(BYTES) -> BOOL
+function fn_overloaded_bytes_and_timestamp(TIMESTAMP) -> BOOL
+function fn_overloaded_bytes_and_time(BYTES) -> BOOL
+function fn_overloaded_bytes_and_time(TIME) -> BOOL
+function fn_overloaded_bytes_and_datetime(BYTES) -> BOOL
+function fn_overloaded_bytes_and_datetime(DATETIME) -> BOOL
+function fn_on_int32_array_returns_int32(ARRAY<INT32>) -> INT32
+function fn_on_int64_array_returns_int64(ARRAY<INT64>) -> INT64
+function fn_on_struct_int32_string(STRUCT<a INT32, b STRING>) -> BOOL
+function fn_on_struct_int32_date(STRUCT<a INT32, b DATE>) -> BOOL
+function fn_on_struct_int64_string(STRUCT<a INT64, b STRING>) -> BOOL
+function fn_named_args(format_string STRING, date_string STRING) -> BOOL
+function fn_named_args_two_signatures(format_string STRING, date_string STRING) -> BOOL
+function fn_named_args_two_signatures(date_string STRING, format_string STRING) -> BOOL
+function fn_three_named_args_two_signatures(STRING, STRING, format_string STRING) -> BOOL
+function fn_three_named_args_two_signatures(STRING, STRING, date_string STRING) -> BOOL
+function fn_named_struct_args(struct_arg1 STRUCT<field1 ARRAY<STRING>, field2 ARRAY<STRING>>,
+    struct_arg2 STRUCT<field1 ARRAY<STRING>, field2 ARRAY<STRING>, field3 ARRAY<STRING>>)
+    -> ARRAY<STRING>
+function safe_supported_function() -> INT64
+function safe_unsupported_function() -> INT64
+aggregate function sort_count() -> INT64
+aggregate function fn_agg_string_string_collation(STRING, STRING) -> INT64
+analytic function afn_order() -> INT64
+analytic function afn_order(ANY TYPE) -> INT64
+analytic function afn_order(INT64, weight STRING) -> INT64
+analytic function afn_no_order_no_frame() -> INT64
+analytic function afn_no_order_no_frame(ANY TYPE) -> INT64
+analytic function afn_no_order_no_frame(INT64, weight STRING) -> INT64
+aggregate function afn_agg() -> INT64
+aggregate function afn_agg(ANY TYPE) -> INT64
+aggregate function afn_agg(INT64, weight STRING) -> INT64
+aggregate function afn_null_handling() -> INT64
+aggregate function afn_null_handling(ANY TYPE) -> INT64
+aggregate function afn_null_handling(INT64, weight STRING) -> INT64
+volatile function volatile_function(INT64) -> INT64
+
+# Functions with a SQL body.
+sql function NullaryPi() -> DOUBLE
+sql function NullaryWithSubquery() -> BOOL
+sql function NullaryWithCommonTableExpression() -> BOOL
+sql function NullaryWithLambda() -> BOOL
+sql function NullaryWithSqlFunctionCallPreInlined() -> DOUBLE
+sql function NullaryWithSqlFunctionCallNotPreInlined() -> DOUBLE
+sql function UnaryIncrement(a INT64) -> INT64
+sql function GroupingConstantFromUnnest(arr ARRAY<INT64>, int64_arg INT64) -> INT64
+sql function GroupingConstantFromArg(arr ARRAY<INT64>, int64_arg INT64) -> INT64
+sql function NullaryWithMultilevelAgg() -> INT64
+sql function NestedNullaryWithMultilevelAgg() -> INT64
+sql function NullaryUdfContainingFilterReturnsZero() -> INT64
+sql function UnaryIncrementRefArg(INT64) -> INT64
+sql function FloorDiv(n INT64, d INT64) -> INT64
+sql function IgnoresArg(a INT64) -> INT64
+sql function ReferencesArgsInsideSubquery(a INT64, b INT64) -> INT64
+sql function ReferencesArgInsideCte(a INT64) -> INT64
+sql function ReferencesArgOutsideCte(a INT64) -> INT64
+sql function ReferencesArgInsideLambda(a INT64) -> ARRAY<BOOL>
+sql function ReferencesArgsInsideLateralJoin(a INT64, b INT64) -> INT64
+sql function scalar_function_definer_rights() -> INT64
+sql aggregate function SumOfAggregateArgs(agg_arg INT64) -> INT64
+sql aggregate function UdaWithHavingMax(agg_arg STRING, another_agg_arg INT64) -> ARRAY<STRING>
+sql aggregate function UdaWithMultilevelAggMultiArg(arg1 INT64, arg2 INT64, arg3 STRING, arg4 BYTES)
+    -> DOUBLE
+sql aggregate function UdaWithWhereFilterModifier(arg1 INT64, arg2 INT64) -> INT64
+
+# Property graphs. A node or edge table lists its key columns. `label` lines list the labels of the
+# graph with their properties, and `has` the properties of an element table with their columns. `of`
+# names the table of an element with a name of its own.
+table Entity(id INT64, namespace INT64, version INT64, value STRING) key(id, namespace, version)
+table Relation(source_entity_id INT64, dest_entity_id INT64, namespace INT64, type INT64,
+    value STRING) key(source_entity_id, dest_entity_id, namespace, type)
+table CompositeKeyEntity(key_int INT64, key_string STRING, value STRING) key(key_int, key_string)
+table CompositeKeyRelation(source_entity_key_int INT64, dest_entity_key_int INT64,
+    entity_key_string STRING, value STRING) key(source_entity_key_int, dest_entity_key_int,
+    entity_key_string)
+
+graph aml(id INT64, personId INT64, accountId INT64, targetAccountId INT64, amount UINT64, name STRING,
+    birthday DATE, balance UINT64, age UINT32, data BYTES, syndicateId INT64, syndicateName STRING,
+    syndicateData ARRAY<INT64>)
+label Person(name, birthday, age, data)
+label Account(id)
+label PersonOwnAccount(personId, accountId)
+label Transfer(accountId, targetAccountId, amount)
+label HasId(id)
+label Syndicate(syndicateId, syndicateName, syndicateData)
+node Person(id) labels(Person, HasId) has(name, birthday, id, age, data)
+node Account(id) labels(Account, HasId) has(id, balance)
+node Syndicate(syndicateId) labels(Syndicate) has(syndicateId, syndicateName, syndicateData)
+edge PersonOwnAccount(personId, accountId) labels(PersonOwnAccount) has(personId, accountId)
+    from Person(personId = id) to Account(accountId = id)
+edge Transfer(txnId, fromAccountId, toAccountId) labels(Transfer)
+    has(accountId = fromAccountId, targetAccountId = toAccountId, amount)
+    from Account(fromAccountId = id) to Account(toAccountId = id)
+
+graph aml_multi(value STRING)
+label Entity(value)
+label RelatesTo(value)
+node Entity(id, version) labels(Entity) has(value)
+edge Relation(source_entity_id, dest_entity_id, type) labels(RelatesTo) has(value)
+    from Entity(source_entity_id = id, namespace = namespace)
+    to Entity(dest_entity_id = id, namespace = namespace)
+
+graph aml_composite_key(value STRING)
+label Entity(value)
+label RelatesTo(value)
+label RelatesByValue()
+node CompositeKeyEntity(key_int, key_string) labels(Entity) has(value)
+edge CompositeKeyRelation(source_entity_key_int, dest_entity_key_int, entity_key_string)
+    labels(RelatesTo) has(value)
+    from CompositeKeyEntity(entity_key_string = key_string, source_entity_key_int = key_int)
+    to CompositeKeyEntity(dest_entity_key_int = key_int, entity_key_string = key_string)
+edge RelatesByValue(source_entity_key_int, dest_entity_key_int, entity_key_string)
+    of CompositeKeyRelation() labels(RelatesByValue)
+    from CompositeKeyEntity(entity_key_string = key_string, source_entity_key_int = key_int)
+    to CompositeKeyEntity(dest_entity_key_int = key_int, entity_key_string = key_string,
+    value = value)
+
+# The objects that tests name and `sample_catalog` lacks. A test that needs one is not scored where
+# BigQuery lacks a type or a feature of the object. `to do` marks the objects that BigQuery could
+# have.
+
+# Value tables of a PROTO, an ENUM or another type BigQuery lacks. (BigQuery stores no value table,
+# `CREATE TABLE ... AS SELECT AS STRUCT` is an error, but a query reads one like a WITH query: dry
+# runs 2026-11-07.)
+missing table (BigQuery lacks the type): AmbiguousFieldValueTable EmptyMessageValueTable
+    KitchenSinkValueTable KitchenSinkValueTable_WithMeasures
+    KitchenSinkValueTableWithTimestampPseudoColumn KitchenSinkWithUidValueTable TestExtraValueTable
+    TestWithProtoUidValueTable TestWithWrongTypeProtoUidValueTable
+    TimeSeriesValueTableWithTimestampPseudoColumn
+    ValueTableWithStructContainingTestHopAndTumbleProto
+
+# Tables with columns of type PROTO, ENUM, MAP or VARIANT.
+missing table (BigQuery lacks the type): AllNonKeysNonWritable AnnotatedTable ArrayTypes
+    CivilTimeTestTable CollatedTableWithProto ComplexTypes EnumTable MapFieldTable
+    Proto3InvalidMapTable Proto3Table ProtoAnonymizationUid RecursivePBTable SimpleTypesWithStruct
+    StructWithKitchenSinkTable TableWithTestHopAndTumbleProto TestBcPBValueProtoTable TestTable
+    VariantTable
+
+# Tables that do not list their columns, whose range variables have type ROW. BigQuery has no such
+# table and no type ROW: `SELECT CAST(NULL AS ROW)` answers "Type not found: `ROW`", and a range
+# variable is a STRUCT there.
+missing table (BigQuery lacks the feature): KeyValueFindOnly KeyValueLazy
+
+# Views of value tables. BigQuery answers "CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported"
+# (2026-10-24).
+missing table (BigQuery lacks the feature): AsScalarView AsStructView
+
+# Tables with generated columns, a privacy unit column inside a STRUCT, or measures over other
+# expressions than the ones above. BigQuery has measures, in property graphs.
+missing table (to do): Int64ValueTable_WithMeasures MeasureTable_ColumnEmptyRowIdentities
+    MeasureTable_ColumnInvalidRowIdentityIndex MeasureTable_ColumnNonGroupableRowIdentity
+    MeasureTable_ComplexExprs MeasureTable_NonGroupableRowIdentity MeasureTable_NoRowIdentity
+    MeasureTable_NoTableKey MeasureTable_SalesFacts MeasureTable_WithPseudoColumns
+    MeasureTable_WithRewritableExprs MeasureTable_WithSubqueryMeasureExprs
+    MeasureTable_WithTemplatedUdfs MeasureTable_WithUdas MeasureTable_WithUdfs
+    StructValueTable_WithMeasures TableWithGeneratedColumn TestStructWithUidValueTable
+    TestWithDoublyNestedStructUidValueTable
+
+# Graphs with a DYNAMIC LABEL or DYNAMIC PROPERTIES. BigQuery answers "Dynamic label is not
+# supported" and "Dynamic properties are not supported" (dry runs 2026-11-07).
+missing property graph (BigQuery lacks the feature): aml_dynamic aml_dynamic_multi
+    aml_dynamic_read_only
+
+# Has properties that are expressions, a measure and generated columns. Only INSERT in a graph query
+# uses it, which BigQuery does not have.
+missing property graph (to do): aml_dml
+
+missing table-valued function (BigQuery lacks the type): tvf_exactly_one_arg_enum_any
+    tvf_exactly_one_arg_proto_any tvf_named_proto_named_table
+    tvf_named_required_value_table_relation_arg tvf_no_arg_returning_value_table_with_pseudo_columns
+    tvf_no_args_value_table_with_anonymization_uid
+    tvf_no_args_value_table_with_invalid_nested_anonymization_uid
+    tvf_no_args_value_table_with_nested_anonymization_uid tvf_no_args_with_nested_anonymization_uid
+    tvf_one_relation_arg_input_proto_value_table tvf_one_relation_arg_one_enum_input_column
+    tvf_one_relation_arg_return_proto_value_table tvf_two_relation_args_return_proto_value_table
+
+# Has a lambda argument. BigQuery answers "Function-typed arguments in UDFs are not supported" (dry
+# run 2026-11-07).
+missing table-valued function (BigQuery lacks the feature): tvf_relation_arg_scalar_arg_named_lambda
+
+# Templated functions, functions with repeated arguments, functions over value tables, and functions
+# whose signature nobody has copied yet.
+missing table-valued function (to do): bad_tvf_graph_not_first_argument
+    CallsUnaryAbTableArgWithScalarArgsTempl definer_rights_templated_tvf
+    ScalarArgWithCollatedOutputValueTableCol select_all_from_pseudo_columns_value_table
+    select_dot_pseudo_columns_from_value_table select_pseudo_columns_from_table
+    select_pseudo_columns_from_value_table select_star_from_pseudo_columns_table
+    templated_tvf_containing_filter_returns_one tvf_call_tvf_templated_select_one
+    tvf_call_tvf_templated_select_one_twice tvf_calls_self_indirectly_1 tvf_calls_udf_calls_same_tvf
+    tvf_exactly_one_arg_array_type_any_1 tvf_exactly_one_arg_array_type_any_2
+    tvf_exactly_one_arg_struct_any tvf_exactly_one_arg_type_any_1 tvf_exactly_one_arg_type_any_2
+    tvf_graph tvf_graph_with_named_arg tvf_lookup_table tvf_model_evaluation_args
+    tvf_model_optional_table_named_struct tvf_named_scalar_args_with_constraints
+    tvf_named_struct_named_table tvf_no_args_with_anonymization_uid
+    tvf_one_optional_relation_arg_return_int64_value_table
+    tvf_one_relation_arg_int64_input_value_table
+    tvf_one_relation_arg_int64_input_value_table_forward_schema
+    tvf_one_relation_arg_repeating_any_one_type_args tvf_one_relation_arg_repeating_int64_args
+    tvf_one_relation_arg_with_anonymization_uid tvf_one_templated_arg_with_anonymization_uid
+    tvf_optional_relation_named_scalar tvf_optional_relation_optional_scalar
+    tvf_optional_relations_named_scalar tvf_positional_scalar_args_with_constraints tvf_recursive
+    tvf_repeating_any_one_type_args tvf_repeating_arbitrary_type_args tvf_repeating_int64_args
+    tvf_returning_multiple_row_type tvf_returning_row_type tvf_returning_row_type_value_table
+    tvf_returning_row_type_value_table_with_pseudo tvf_templated_analysis_error
+    tvf_templated_any_scalar_and_relation_args tvf_templated_call_uda_with_multi_agg
+    tvf_templated_call_udf_with_multi_agg tvf_templated_calls_tvf_deprecation_warning
+    tvf_templated_duplicate_output_column_with_required_output_schema
+    tvf_templated_function_body_empty tvf_templated_function_body_not_query
+    tvf_templated_function_body_refer_to_parameter
+    tvf_templated_missing_output_column_with_required_output_schema
+    tvf_templated_multi_agg_invalid_grouping_constants
+    tvf_templated_multi_agg_valid_grouping_constants
+    tvf_templated_multi_agg_valid_grouping_constants_with_struct tvf_templated_parse_error
+    tvf_templated_return_swapped_cols_plus_extra_required_output_schema
+    tvf_templated_return_swapped_cols_required_output_schema tvf_templated_scalar_arg_concat_string
+    tvf_templated_scalar_arg_plus_integer
+    tvf_templated_scalar_arg_plus_integer_accept_dollars_col_name
+    tvf_templated_scalar_arg_plus_integer_return_dollars_col_name
+    tvf_templated_scalar_arg_proto_field_access tvf_templated_scalar_date_and_relation_args
+    tvf_templated_select_a tvf_templated_select_any_scalar_arg
+    tvf_templated_select_array_max_function
+    tvf_templated_select_as_value_x_with_required_value_table_output_schema
+    tvf_templated_select_collated_output_column_as_value_table
+    tvf_templated_select_collated_output_column_returns_int64_string_col
+    tvf_templated_select_collated_output_column_returns_value_table_string_col
+    tvf_templated_select_collated_output_columns_with_collate_function
+    tvf_templated_select_collated_output_columns_with_collated_column_ref
+    tvf_templated_select_collated_output_columns_with_relation_arg tvf_templated_select_int64_arg
+    tvf_templated_select_int64_arg_with_name_ambiguity tvf_templated_select_nested_typeof_function
+    tvf_templated_select_null_str_with_required_value_table_output_schema
+    tvf_templated_select_null_with_required_value_table_output_schema tvf_templated_select_one
+    tvf_templated_select_one_missing_col_name tvf_templated_select_relation_arg_and_catalog_table
+    tvf_templated_select_relation_arg_columns_unused
+    tvf_templated_select_relation_arg_using_column_names
+    tvf_templated_select_relation_arg_using_select_one
+    tvf_templated_select_relation_arg_using_select_star
+    tvf_templated_select_scalar_and_relation_args
+    tvf_templated_select_scalar_and_relation_args_no_schema tvf_templated_select_two_relation_args
+    tvf_templated_select_typeof_function
+    tvf_templated_select_typeof_function_with_anonymization_info
+    tvf_templated_select_x_with_required_output_schema
+    tvf_templated_select_x_with_required_value_table_output_schema tvf_templated_with_struct_param
+    tvf_two_relation_args_return_int64_value_table TvfMultiAggGroupingConstantsWithStruct
+    UnaryAbTableArgWithScalarArgsTempl ValueTableArgWithCollatedOutputCols
+
+missing function (BigQuery lacks the type): fn_map_type_any_1_2_lambda_any_1_any_2_return_bool
+    fn_on_any_enum fn_on_any_proto fn_on_bytes_map_returns_bytes fn_on_int32_map_returns_int32
+    fn_on_int64_map_returns_int64 fn_on_KitchenSinkPB fn_on_TestEnum fn_overloaded_bytes_and_enum
+    fn_overloaded_bytes_and_proto
+
+# Functions with an argument that takes an alias, as in `f(x AS a)`. BigQuery answers "Unexpected
+# function call argument alias found at f" for its own functions and for UDFs in SQL and JavaScript
+# (dry runs 2026-11-07).
+missing function (BigQuery lacks the feature): aggregate_fn_for_argument_alias
+    analytic_fn_for_argument_alias fn_for_argument_alias fn_to_struct_with_optional_aliases
+    nested_catalog.fn_for_argument_alias
+
+# Functions with a lambda argument, which `UserDefinedArgumentType` cannot declare. BigQuery has
+# them: the error for `ARRAY_TRANSFORM([1, 2], NULL)` shows the signature
+# `ARRAY_TRANSFORM(ARRAY<T1>, FUNCTION<T1->T2>)`. Lambda expressions are an error there (dry runs
+# 2026-11-07).
+missing function (to do): fn_array_filter fn_array_transform fn_fp_array_reduce fn_fp_array_sort
+    fn_fp_ArrayT_T_LAMBDA fn_fp_lambda_then_named fn_fp_lambda_then_repeated fn_fp_named_then_lambda
+    fn_fp_repeated_arg_then_lambda fn_fp_repeated_arg_then_lambda_string fn_fp_T_LAMBDA_RET_T
+    fn_fp_T_T_LAMBDA
+
+# Functions with callbacks that check for NULL and negative arguments. No BigQuery routine can have
+# these or optional arguments (dry runs 2026-11-07), but some of the tests are about optional and
+# named arguments only.
+missing function (to do): fn_named_opt_args_nonnull_nonnegative_constraints
+    fn_unnamed_opt_args_nonnull_nonnegative_constraints
+
+# Propagates the collations of its arguments. BigQuery does not allow collated arguments for a SQL
+# UDF (dry runs 2026-10-24).
+missing function (to do): fn_named_arguments_returns_string
+
+# Templated SQL functions, whose body is analyzed again for every call.
+missing function (to do): nested_udf_templated_typeof_function templated_scalar_definer_rights
+    uda_any_and_double_args_return_any uda_any_and_double_array_args_return_any
+    uda_any_and_string_args_return_string
+    uda_invalid_templated_return_int64_aggregate_and_not_aggregate_arg
+    uda_invalid_templated_return_sum_int64_arg_nested_order_by
+    uda_templated_aggregate_with_min_collate_function uda_templated_two_not_aggregate_args
+    uda_valid_templated_return_int64_aggregate_and_not_aggregate_arg
+    uda_valid_templated_return_int64_not_aggregate_arg uda_valid_templated_return_sum_int64_arg
+    udf_any_and_double_args_return_any udf_any_and_double_array_args_return_any
+    udf_any_and_string_args_return_string_arg
+    udf_call_udf_call_udf_call_udf_templated_analysis_error
+    udf_call_udf_call_udf_templated_analysis_error udf_call_udf_templated_analysis_error
+    udf_call_udf_templated_return_one udf_call_udf_templated_return_one_twice
+    udf_calls_deprecation_warning udf_calls_self_indirectly_1 udf_calls_tvf_calls_same_udf
+    udf_one_templated_arg_return_date udf_one_templated_arg_return_int32
+    udf_one_templated_arg_return_int64 udf_one_templated_arg_return_struct_int64_string
+    udf_recursive udf_templated_analysis_error udf_templated_arg_concat_two_strings
+    udf_templated_arg_plus_integer udf_templated_arg_plus_integer_accept_dollars_col_name
+    udf_templated_arg_proto_field_access udf_templated_collate_function
+    udf_templated_collate_function_in_array udf_templated_collate_function_in_struct
+    udf_templated_collate_function_return_string udf_templated_duplicate_arg_names
+    udf_templated_function_body_empty udf_templated_function_body_refer_to_parameter
+    udf_templated_like_any udf_templated_parse_error udf_templated_return_42_return_type_int32
+    udf_templated_return_42_return_type_string
+    udf_templated_return_999999999999999_return_type_int32 udf_templated_return_any_scalar_arg
+    udf_templated_return_bool_arg udf_templated_return_int64_arg udf_templated_return_one
+    udf_templated_typeof_function WrappedAggWithHavingModifier WrappedAggWithWhereModifier
+
+# More functions with a SQL body and an argument of type ANY TYPE.
+missing function (to do): b290673529 REVERSE_ARRAY SUM_DOUBLE_ARRAY template_with_typed_arg
+    TemplatedUdaCallsRewritableUda TemplatedUdaCountIfTypeOfIsString
+    TemplatedUdfContainingFilterReturnsCount TemplatedUdfExplicitReturnType TimesTwo
+    UdaTemplateWithHavingMax
+
+# Functions with templated types other than ANY TYPE, optional or repeated arguments, or a computed
+# result type.
+missing function (to do): builtin_rewrites_to_lateral_join builtin_rewrites_to_lateral_join_with_tvf
+    fn_const_named_arg fn_fp_ArrayT_T fn_named_args_error_if_positional
+    fn_named_args_error_if_positional_second_arg fn_named_args_optional
+    fn_named_optional_args_error_if_positional fn_on_any_array_returns_element fn_on_any_struct
+    fn_on_arbitrary_type_argument fn_optional_any fn_optional_any_arg_returns_any
+    fn_optional_any_arg_returns_any_array fn_optional_named_optional_args
+    fn_optional_named_optional_not_null_args fn_optional_t1_ret_t1 fn_regular_and_named_signatures
+    fn_reject_collation fn_rep_opt fn_repeated_arbitrary_with_optional_named_only
+    fn_repeated_arbitrary_with_optional_named_or_positional
+    fn_repeated_arbitrary_with_required_named fn_repeated_diff_args_optional_named_only
+    fn_repeated_diff_args_optional_named_or_positional fn_repeated_diff_args_required_named
+    fn_repeated_t1_ret_t1 fn_repeated_t1_t2_with_optional_named_t1
+    fn_repeated_with_optional_named_only fn_repeated_with_optional_named_or_positional
+    fn_repeated_with_required_named fn_req_any_array_optional_any_arg_returns_any_arg
+    fn_req_any_array_returns_any_arg fn_req_opt_unnamed_named fn_result_type_from_arg
+
+# Messages and enums of googlesql/testdata/*.proto. `alt_descriptor_pool` has other types with the
+# same names. `googlesql.functions.RoundingMode` is the name of ROUNDING_MODE in a descriptor pool;
+# the short name is a builtin. BigQuery answers "Type not found" for the distance options message
+# (dry run 2026-11-04).
+missing type (BigQuery lacks the type): alt_descriptor_pool.googlesql_test.TestEnum
+    alt_descriptor_pool.googlesql_test.TestExtraPB googlesql.functions.RoundingMode
+    googlesql_test.AnotherTestEnum googlesql_test.EmptyMessage googlesql_test.KeyValueStruct
+    googlesql_test.KitchenSinkPB googlesql_test.KitchenSinkPB.Nested googlesql_test.NullableInt
+    googlesql_test.Proto3KitchenSink googlesql_test.Proto3KitchenSink.TestMapEntry
+    googlesql_test.RecursivePB googlesql_test.SimpleProto3Message
+    googlesql_test.TestApproxDistanceFunctionOptionsProto googlesql_test.TestBcPB
+    googlesql_test.TestEnum googlesql_test.TestExtraPB googlesql_test.TestInvalidTypeAnnotations
+    googlesql_test.TestOptionalFields.Nested nested_catalog.googlesql_test.KitchenSinkPB
+    nested_catalog.googlesql_test.TestEnum
+
+# Mock types (`MakeDeclarativeType`), which have no counterpart in `Type`.
+missing type (to do): DeclArray DeclDelegatedButUnsupportedEquality DeclExplicitCoercion DeclInt
+    DeclStruct DeclTypeAllPropertiesDisallowed
+
+# Constants, and the first names of paths to constants. "Unrecognized name" reports columns too, so
+# a test needs one of these only if the recorded tree has the constant.
+missing name (BigQuery lacks the type): JSON_ENUM PROTO_ENUM TestConstantProto
+
+# Catalogs with constants. A BigQuery expression has no path to a constant. `name_conflict_table` is
+# also a table.
+missing name (BigQuery lacks the feature): name_conflict_table nested_catalog
+    nested_catalog_with_constant
