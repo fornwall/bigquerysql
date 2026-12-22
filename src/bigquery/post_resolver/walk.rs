@@ -14,7 +14,6 @@ pub(super) struct Contents {
     pub(super) sample: bool,
     pub(super) pivot: bool,
     pub(super) grouping_sets: bool,
-    pub(super) privacy_aggregate: bool,
     pub(super) join_condition: bool,
     pub(super) subquery: bool,
     pub(super) user_defined_call: bool,
@@ -35,15 +34,11 @@ impl Contents {
                     r::Scan::Sample(_) => contents.sample = true,
                     r::Scan::Pivot(_) => contents.pivot = true,
                     r::Scan::Join(join) => contents.join_condition |= join.join_expr.is_some(),
-                    r::Scan::Aggregate(aggregate) => {
-                        contents.grouping_sets |= !aggregate.base.grouping_set_list.is_empty();
+                    scan => {
+                        contents.grouping_sets |= scan
+                            .aggregate_base()
+                            .is_some_and(|base| !base.grouping_set_list.is_empty());
                     }
-                    r::Scan::DifferentialPrivacyAggregate(_)
-                    | r::Scan::AggregationThresholdAggregate(_) => {
-                        contents.privacy_aggregate = true;
-                        contents.grouping_sets = true;
-                    }
-                    _ => {}
                 },
                 Node::MergeStmt(_) => contents.join_condition = true,
                 Node::Expr(r::Expr::SubqueryExpr(_)) => contents.subquery = true,
@@ -76,11 +71,10 @@ pub(super) fn nodes_except_options(root: Node<'_>) -> impl Iterator<Item = Node<
     })
 }
 
-/// The nodes of `stmt` and, if `follows_calls`, of the user-defined function bodies it calls,
-/// each with whether it belongs to a called body.
+/// The nodes of `stmt` and of the user-defined function bodies it calls, each with whether it
+/// belongs to a called body.
 pub(super) fn nodes_through_called_bodies(
     stmt: &r::Statement,
-    follows_calls: bool,
 ) -> impl Iterator<Item = (Node<'_>, bool)> {
     let mut stack = vec![(Node::Statement(stmt), false)];
     let mut children = Vec::new();
@@ -94,8 +88,7 @@ pub(super) fn nodes_through_called_bodies(
                 .rev()
                 .map(|child| (child, in_a_called_body)),
         );
-        if follows_calls
-            && let Some(expr) = node.as_expr()
+        if let Some(expr) = node.as_expr()
             && let Some(body) = called_body(expr, &mut functions)
         {
             stack.extend(body.rev().map(|node| (node, true)));

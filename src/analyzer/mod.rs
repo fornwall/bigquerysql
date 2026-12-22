@@ -102,6 +102,9 @@ struct EnclosingConstruct {
     /// Whether the innermost query is an expression subquery, the only one whose FROM clause
     /// may read GROUP ROWS.
     expression_subquery: bool,
+    /// The innermost query that is nothing but a SELECT, where BigQuery positions some errors of
+    /// a differential privacy query.
+    select_query: Option<Span>,
 }
 
 fn name_parts(path: &ast::PathExpression) -> impl ExactSizeIterator<Item = &str> {

@@ -282,8 +282,9 @@ impl Analyzer<'_> {
         if aggregate.privacy_mode == Some(PrivacyMode::DifferentialPrivacy)
             && !aggregate.is_differential_privacy_variant
         {
-            self.deferred_errors.defer_error(
-                ErrorPriority::DifferentialPrivacyFunction,
+            self.deferred_errors.defer_error_at(
+                ErrorPriority::DifferentialPrivacy,
+                span.start,
                 unsupported_in_differential_privacy(aggregate.name, context.modifiers, span),
             );
         }

@@ -4,8 +4,8 @@ use crate::error::{Error, Result};
 /// deferred, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ErrorPriority {
-    PrivacyPolicyOption,
-    DifferentialPrivacyOptionValue,
+    PrivacyPolicy,
+    DifferentialPrivacy,
     MaterializedViewExplicitColumns,
     DdlValueTable,
     DmlFeature,
@@ -15,7 +15,6 @@ pub(crate) enum ErrorPriority {
     CloneOrCopyFromPartition,
     BuiltinTvf,
     AggregateWhereInlining,
-    DifferentialPrivacyFunction,
     AlteredFieldName,
 }
 

@@ -30,6 +30,21 @@ impl Query {
             span,
         }
     }
+
+    /// The query's SELECT if it has no other clause, operator or operand.
+    pub(crate) fn as_select(&self) -> Option<&Select> {
+        match self {
+            Query {
+                with_clause: None,
+                body: QueryBody::Primary(QueryPrimary::Select(select)),
+                order_by: None,
+                limit_offset: None,
+                pipe_operators,
+                ..
+            } if pipe_operators.is_empty() => Some(select),
+            _ => None,
+        }
+    }
 }
 
 node! {

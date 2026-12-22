@@ -2,12 +2,59 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
+use crate::bigquery::post_resolver::has_option;
 use crate::error::{Error, Span};
 use crate::resolved::{self as r, visit::Node};
 use crate::types::Type;
 
 pub(crate) fn unsupported_option(clause: &str, name: &str) -> String {
     format!("Unsupported option for SELECT WITH {clause}: {name}")
+}
+
+/// The first error BigQuery reports for a SELECT WITH AGGREGATION_THRESHOLD.
+pub(crate) fn aggregation_threshold_error(
+    options: &[r::ResolvedOption],
+    reads_a_policy: bool,
+) -> Option<Error> {
+    let error = |message: &str| Some(Error::product_restriction(None, message));
+    for option in options {
+        match (lower(&option.name).as_str(), &option.value) {
+            (name @ ("max_groups_contributed" | "max_rows_contributed"), _) => {
+                return error(&unsupported_option("AGGREGATION_THRESHOLD", name));
+            }
+            ("threshold", r::Expr::Literal { value, .. }) => {
+                if !matches!(value, r::Value::Int64(1..)) {
+                    return error("Aggregation threshold option must be non-null and > 0.");
+                }
+            }
+            ("threshold", _) => {
+                return error("Aggregation threshold option must be an INT64 literal.");
+            }
+            _ => {}
+        }
+    }
+    if reads_a_policy
+        || has_option(options, "threshold") && has_option(options, "privacy_unit_column")
+    {
+        return None;
+    }
+    error(
+        "SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or \
+         specify threshold and privacy_unit_column options.",
+    )
+}
+
+pub(crate) fn missing_privacy_unit_column(
+    options: &[r::ResolvedOption],
+    select_query: Option<Span>,
+) -> Option<Error> {
+    (!has_option(options, "privacy_unit_column")).then(|| {
+        Error::product_restriction(
+            select_query,
+            "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy \
+             unit column",
+        )
+    })
 }
 
 pub(crate) fn differential_privacy_option_error(option: &r::ResolvedOption) -> Option<Error> {
@@ -92,6 +139,7 @@ pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option
 pub(crate) fn option_value_not_enabled(
     list: &ast::OptionsList,
     resolved: &[r::ResolvedOption],
+    select_query: Option<Span>,
 ) -> Option<Error> {
     let named = |name: &str| {
         list.iter()
@@ -127,7 +175,7 @@ pub(crate) fn option_value_not_enabled(
     }
     named("group_selection_epsilon").map(|(entry, _)| {
         Error::product_restriction(
-            Some(Span::new(0, 0)),
+            select_query,
             format!("Option {} is not supported", entry.name.name),
         )
     })

@@ -184,30 +184,45 @@ impl Analyzer<'_> {
             options.list_error = options
                 .list_error
                 .or_else(|| privacy_option::unsupported_contribution_option(entries));
-            options.value_error =
-                privacy_option::option_value_not_enabled(entries, &options.resolved);
+            options.value_error = privacy_option::option_value_not_enabled(
+                entries,
+                &options.resolved,
+                self.enclosing.select_query,
+            );
         }
         Ok(options)
     }
 
-    /// Defers the error for an option value that BigQuery reports only after the query resolves.
-    pub(super) fn defer_privacy_option_error(
+    /// Defers the error in a privacy clause that BigQuery reports only after the query resolves.
+    pub(super) fn defer_privacy_clause_error(
         &mut self,
         mode: PrivacyMode,
         select: &ast::Select,
         input: &r::Scan,
         options: &mut PrivacyOptions,
     ) {
-        if mode != PrivacyMode::DifferentialPrivacy {
-            return;
-        }
-        let (priority, error) = if self.privacy_policy.read_by(input) {
-            let mut resolved = options.resolved.iter();
-            let error = resolved.find_map(privacy_option::differential_privacy_option_error);
-            (ErrorPriority::PrivacyPolicyOption, error)
-        } else {
-            let error = options.value_error.take();
-            (ErrorPriority::DifferentialPrivacyOptionValue, error)
+        let reads_a_policy = self.privacy_policy.read_by(input);
+        let resolved = &options.resolved;
+        let (priority, error) = match mode {
+            PrivacyMode::AggregationThreshold => (
+                ErrorPriority::PrivacyPolicy,
+                privacy_option::aggregation_threshold_error(resolved, reads_a_policy),
+            ),
+            PrivacyMode::DifferentialPrivacy if reads_a_policy => (
+                ErrorPriority::PrivacyPolicy,
+                resolved
+                    .iter()
+                    .find_map(privacy_option::differential_privacy_option_error),
+            ),
+            PrivacyMode::DifferentialPrivacy => (
+                ErrorPriority::DifferentialPrivacy,
+                options.value_error.take().or_else(|| {
+                    privacy_option::missing_privacy_unit_column(
+                        resolved,
+                        self.enclosing.select_query,
+                    )
+                }),
+            ),
         };
         if let Some(error) = error {
             self.deferred_errors

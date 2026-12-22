@@ -1,6 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
 mod aggregate;
-mod aggregation_threshold;
 mod alter;
 mod analytic;
 mod body_variable;
@@ -12,6 +11,7 @@ mod composite_grouping;
 mod connection_and_schema;
 mod constant_argument;
 mod constraints;
+mod differential_privacy;
 mod dml;
 mod dml_subquery;
 mod encryption;
@@ -120,11 +120,11 @@ pub(crate) fn validate(
     if contents.sample {
         tablesample::reservoir_method(stmt)?;
     }
-    deferred.report(ErrorPriority::PrivacyPolicyOption)?;
+    deferred.report(ErrorPriority::PrivacyPolicy)?;
+    deferred.report(ErrorPriority::DifferentialPrivacy)?;
     if contents.grouping_sets {
         grouping_sets::expansion_limits(stmt)?;
     }
-    deferred.report(ErrorPriority::DifferentialPrivacyOptionValue)?;
     routine_options::temporary_function_option(stmt)?;
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unsupported_language(stmt)?;
@@ -220,11 +220,6 @@ fn rules_from_table_option_values(
     }
     aggregate::templated_aggregate_argument(stmt)?;
     deferred.report(ErrorPriority::AggregateWhereInlining)?;
-    if contents.privacy_aggregate || contents.user_defined_call {
-        aggregation_threshold::privacy_restrictions(stmt, checking, deferred)?;
-    } else {
-        deferred.report(ErrorPriority::DifferentialPrivacyFunction)?;
-    }
     option_values::unsupported_view_options(stmt)?;
     let later = query_rules::first_query_violation(stmt, checking, context)?;
     if contents.option_or_hint
@@ -474,7 +469,7 @@ fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {
     }
 }
 
-fn has_option(options: &[r::ResolvedOption], name: &str) -> bool {
+pub(super) fn has_option(options: &[r::ResolvedOption], name: &str) -> bool {
     named_option(options, name).is_some()
 }
 

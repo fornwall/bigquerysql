@@ -409,7 +409,7 @@ impl Analyzer<'_> {
                         mode,
                         &scope,
                     )?;
-                    analyzer.defer_privacy_option_error(mode, select, &scan, &mut options);
+                    analyzer.defer_privacy_clause_error(mode, select, &scan, &mut options);
                     privacy_list_error = options.list_error;
                     Some((mode, options.resolved))
                 }
