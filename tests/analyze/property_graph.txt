@@ -81,6 +81,16 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (n
 CREATE OR REPLACE PROPERTY GRAPH IF NOT EXISTS sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
   CREATE PROPERTY GRAPH cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
 
+# A graph needs no tables
+CREATE PROPERTY GRAPH g
+  tree: CreatePropertyGraphStmt name_path=[g]
+CREATE PROPERTY GRAPH g EDGE TABLES (gt_person KEY (id) SOURCE KEY (id) REFERENCES gt_person (id) DESTINATION KEY (id) REFERENCES gt_person (id))
+  The referenced node table 'gt_person' is not defined in the property graph at [1:84]
+CREATE PROPERTY GRAPH g NODE TABLES (gt_person KEY (nosuch)) WITH CONNECTION nosuch.conn
+  Connection not found: nosuch.conn at [1:78]
+CREATE PROPERTY GRAPH g NODE TABLES (nosuch) WITH CONNECTION nosuch.conn
+  Table not found: nosuch at [1:38]
+
 # Edge node references are checked
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES gt_person DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES nope DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))

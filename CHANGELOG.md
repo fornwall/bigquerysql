@@ -33,6 +33,9 @@ experimental: any release may change its API.
   `AtVersionClause` and `ForVersionClause::version_type`, and what may stand in the parentheses
   of `TABLE (...)`. `TableClause::where_clause` is gone, and `PipeOperatorKind::Call` has named
   fields.
+- `CREATE PROPERTY GRAPH` needs no `NODE TABLES` and takes `WITH CONNECTION`, as in BigQuery:
+  `CreatePropertyGraphStatement::node_tables` is optional, and `CreatePropertyGraphStmt` has a
+  `connection`.
 - `AlterAction::AddStoredColumn` and `DropStoredColumn` of `ast`, for a vector index.
 - A resolved node has one field where it always has one value: `ArrayScan::array_expr` and
   `element_column`, and `MatchRecognizeScan::analytic_function_group`. `Expr::Constant` and

@@ -105,13 +105,23 @@ CREATE PROPERTY GRAPH TYPE g NODE TYPES (p) OPTIONS (a = 1) EDGE TYPES (e)
 CREATE PROPERTY GRAPH TYPE sq-scratch.g NODE TYPES ()
   Syntax error: Expected "." or keyword NODE but got "-" at [1:30]
 
-# Create property graph names its graph and then wants node tables
+# Every clause after the name of a property graph is optional
+CREATE PROPERTY GRAPH g WITH CONNECTION DEFAULT OPTIONS ()
+  tree: CreatePropertyGraphStatement [0-58] [CREATE PROPERTY...OPTIONS ()]
+    PathExpression [22-23] [g]
+      Identifier(g) [22-23] [g]
+    WithConnectionClause [24-47] [WITH CONNECTION DEFAULT]
+      ConnectionClause [29-47] [CONNECTION DEFAULT]
+        DefaultLiteral [40-47] [DEFAULT]
+    OptionsList [56-58] [()]
 CREATE PROPERTY GRAPH
   Syntax error: Unexpected end of statement at [1:22]
-CREATE PROPERTY GRAPH g
-  Syntax error: Expected "." or keyword NODE but got end of statement at [1:24]
-CREATE PROPERTY GRAPH IF NOT EXISTS g
-  Syntax error: Expected "." or keyword NODE but got end of statement at [1:38]
+CREATE PROPERTY GRAPH g x
+  Syntax error: Expected end of input but got identifier "x" at [1:25]
+CREATE PROPERTY GRAPH g OPTIONS () NODE TABLES (t)
+  Syntax error: Expected end of input but got keyword NODE at [1:36]
+CREATE PROPERTY GRAPH g WITH x
+  Syntax error: Expected keyword CONNECTION but got identifier "x" at [1:30]
 CREATE PROPERTY GRAPH g NODE
   Syntax error: Expected keyword TABLES but got end of statement at [1:29]
 CREATE PROPERTY GRAPH g NODE TABLES

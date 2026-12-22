@@ -492,6 +492,7 @@ impl Tree for r::Statement {
                 edge_table_list,
                 label_list,
                 property_declaration_list,
+                connection_list = &s.connection,
             ),
             r::Statement::CreateTableFunction(s) => fields!(
                 create_header(node, &s.name_path, false, s.create_mode), s;

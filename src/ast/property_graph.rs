@@ -1,12 +1,16 @@
 use super::node::node;
-use super::{Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression};
+use super::{
+    Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression,
+    WithConnectionClause,
+};
 use crate::labelled_enum::labelled_enum;
 
 node! {
-    /// `CREATE PROPERTY GRAPH name NODE TABLES (...) [EDGE TABLES (...)]`.
+    /// `CREATE PROPERTY GRAPH name [NODE TABLES (...)] [EDGE TABLES (...)] [WITH CONNECTION ...]`.
     CreatePropertyGraphStatement {
-        name: PathExpression, node_tables: GraphElementTableList,
-        edge_tables: Option<GraphElementTableList>, options: Option<OptionsList>,
+        name: PathExpression, node_tables: Option<GraphElementTableList>,
+        edge_tables: Option<GraphElementTableList>,
+        with_connection: Option<WithConnectionClause>, options: Option<OptionsList>,
         +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
     },
     /// The node or edge tables of a property graph definition.

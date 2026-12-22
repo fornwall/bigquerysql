@@ -57,11 +57,12 @@ impl Analyzer<'_> {
         let create_mode = create_mode_of!(stmt, "CREATE PROPERTY GRAPH")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
 
-        let node_tables = &stmt.node_tables[..];
-        let edge_tables = stmt.edge_tables.as_ref().map_or(&[][..], |list| list);
+        let [node_tables, edge_tables] = [&stmt.node_tables, &stmt.edge_tables]
+            .map(|tables| tables.as_ref().map_or(&[][..], |list| list));
         for table in node_tables.iter().chain(edge_tables) {
             self.find_table(&table.name)?;
         }
+        let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
 
         let mut declarations = GraphDeclarations::default();
         let mut node_table_list = Vec::with_capacity(node_tables.len());
@@ -140,6 +141,7 @@ impl Analyzer<'_> {
                 edge_table_list,
                 label_list,
                 property_declaration_list,
+                connection,
             },
         ))
     }

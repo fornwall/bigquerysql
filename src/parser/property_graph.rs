@@ -12,18 +12,16 @@ impl Parser<'_> {
             self.bump();
             return self.parse_create_property_graph_type(head);
         }
+        let tables = |p: &mut Self| {
+            p.expect(kw::TABLES)?;
+            p.parse_graph_element_table_list()
+        };
         Ok(CreatePropertyGraphStatement {
             is_if_not_exists: self.parse_if_not_exists()?,
             name: self.parse_path_expression()?,
-            node_tables: {
-                self.expect_after_path(kw::NODE)?;
-                self.expect(kw::TABLES)?;
-                self.parse_graph_element_table_list()?
-            },
-            edge_tables: self.parse_after(kw::EDGE, |p| {
-                p.expect(kw::TABLES)?;
-                p.parse_graph_element_table_list()
-            })?,
+            node_tables: self.parse_after(kw::NODE, tables)?,
+            edge_tables: self.parse_after(kw::EDGE, tables)?,
+            with_connection: self.parse_optional_with_connection_clause()?,
             options: self.parse_optional_options_list()?,
             scope: head.scope,
             is_or_replace: head.is_or_replace,
