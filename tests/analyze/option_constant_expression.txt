@@ -182,7 +182,7 @@ CREATE FUNCTION sq_scratch.opt_review_unknown() RETURNS STRING OPTIONS(foo = GEN
 CREATE TABLE FUNCTION sq_scratch.opt_review_unknown_tvf() OPTIONS(foo = GENERATE_UUID()) AS (SELECT 1 AS a)
   Unknown option: foo at [1:67]
 CREATE TABLE FUNCTION opt_routine() OPTIONS(library = GENERATE_UUID()) AS (SELECT 1 AS a)
-  Unknown option: library at [1:45]
+  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'library' in table valued function OPTIONS
 CREATE FUNCTION opt_routine() RETURNS STRING OPTIONS(library = GENERATE_UUID()) AS ('x')
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'library' in function OPTIONS
 CREATE FUNCTION opt_routine() RETURNS STRING LANGUAGE js OPTIONS(library = GENERATE_UUID()) AS ''
@@ -191,7 +191,7 @@ CREATE FUNCTION opt_routine() RETURNS STRING OPTIONS(library = ['gs://bucket/lib
   Invalid library option for language SQL
 CREATE FUNCTION opt_routine() RETURNS STRING OPTIONS(library = 1) AS ('x')
   Expected STRING or ARRAY<STRING>; got INT64; failed to set 'library' in function OPTIONS
-CREATE FUNCTION opt_routine() RETURNS STRING LANGUAGE js OPTIONS(library = 'gs://bucket/lib.js') AS ''
+CREATE FUNCTION opt_routine() RETURNS STRING LANGUAGE js OPTIONS(library = 'gs://bucket/lib.js') AS 'x'
 
 # A namespace option value is read for constness
 CREATE CONNECTION zz_bare_conn OPTIONS(connection_type = (SELECT 'X'))

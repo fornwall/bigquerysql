@@ -611,11 +611,7 @@ CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<x INT64, y STRING> LANGUAGE R
 CREATE AGGREGATE FUNCTION sq_scratch.agg(x STRING) RETURNS BYTES LANGUAGE java AS """test program"""
   CREATE AGGREGATE FUNCTION with language java is not supported
 
-# A python or remote function is unsupported
-CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python AS 'return 1'
-  unsupported: a python function (its entry_point and runtime_version options are not modelled)
-CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'return 1'
-  unsupported: a python function (its entry_point and runtime_version options are not modelled)
+# A remote function is unsupported
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE remote AS 'return 1'
   unsupported: LANGUAGE remote on CREATE FUNCTION (BigQuery reads it as a REMOTE function)
 
@@ -639,9 +635,9 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL, library = 
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(description = 'a', description = 'a') AS ('x')
   'description' is specified more than once in function OPTIONS
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = IF(true, NULL, 'x')) AS ('x')
-  unsupported: a library option computed by an expression on a SQL function (BigQuery rejects it unless the expression evaluates to NULL or to an empty array)
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = CONCAT('a', 'b')) AS ('x')
-  unsupported: a library option computed by an expression on a SQL function (BigQuery rejects it unless the expression evaluates to NULL or to an empty array)
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 
 # A js or python library is typed while the options resolve
 # A mistyped library is rejected at its name before any other option is coerced or counted.
@@ -661,7 +657,7 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = 'x',
   Expected STRING or ARRAY<STRING>; got INT64; failed to set 'library' in OPTIONS() at [1:82]
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js
   Empty definition body
-CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS ''
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS ' '
 
 # Table function declaration options come in any order once each
 CREATE TABLE FUNCTION f() WITH CONNECTION c OPTIONS (a = 1) AS SELECT 1 x
@@ -676,8 +672,8 @@ CREATE FUNCTION json_path(j STRING, p STRING) AS (JSON_VALUE(j, p))
   tree: CreateFunctionStmt name_path=[json_path] arguments=[(name=j, ty=STRING), (name=p, ty=STRING)] result=STRING language=SQL code="JSON_VALUE(j, p)" function_expression=FunctionCall(json_value, args=[ArgumentRef(name=j, STRING), ArgumentRef(name=p, STRING)], STRING)
 
 # A non sql function carries its language and code and resolves no body
-CREATE FUNCTION myfunc() RETURNS STRING LANGUAGE js AS ''
-  tree: CreateFunctionStmt name_path=[myfunc] has_explicit_return_type result=STRING language=js
+CREATE FUNCTION myfunc() RETURNS STRING LANGUAGE js AS 'x'
+  tree: CreateFunctionStmt name_path=[myfunc] has_explicit_return_type result=STRING language=js code=x
 CREATE AGGREGATE FUNCTION agg(x STRING, y INT64 NOT AGGREGATE) RETURNS BYTES LANGUAGE js AS "test program"
   tree: CreateFunctionStmt name_path=[agg] has_explicit_return_type arguments=[(name=x, ty=STRING), (name=y, ty=INT64, is_not_aggregate)] result=BYTES is_aggregate language=js code="test program"
 
@@ -898,3 +894,102 @@ CREATE TEMP TABLE FUNCTION f(x NOPE) AS SELECT 1 AS a
   CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.
 CREATE TEMP TABLE FUNCTION tfopt4() OPTIONS(bogus_option='x') AS (SELECT 1 AS c)
   CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.
+
+# A function in Python needs an entry point and a runtime
+CREATE FUNCTION sq_scratch.f(x NUMERIC, y ARRAY<STRUCT<a TIMESTAMP>>) RETURNS STRING LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11', packages = ['numpy'], container_memory = '1Gi', container_cpu = 1, container_request_concurrency = 1, max_batching_rows = 1, library = NULL, engine = NULL) AS 'x'
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = UPPER('x'), runtime_version = CONCAT('python-', '3.11')) AS 'x'
+CREATE FUNCTION `sq_scratch.a$b`() RETURNS INT64 DETERMINISTIC LANGUAGE python OPTIONS(library = 'x', entry_point = '') AS ''
+  Non empty "entry_point" function OPTIONS is required for python functions
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = NULL, runtime_version = 'python-3.11') AS 'x'
+  Non empty "entry_point" function OPTIONS is required for python functions
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = NULL, library = 'x') AS 'x'
+  "runtime_version" function OPTIONS is required for python functions
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.9', library = 'x') AS 'x'
+  "runtime_version" function OPTIONS has unsupported value "python-3.9" for python functions. Supported values are: "python-3.11"
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 DETERMINISTIC LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11', library = ['gs://bucket/x.py', 'zz']) AS 'x'
+  Invalid library: "zz". Expected format is 'gs://<bucket_name>/<optional_path>/<library>.py'
+CREATE FUNCTION `sq_scratch.a$b`() RETURNS INT64 DETERMINISTIC LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
+  determinism specifier is not enabled for python UDFs
+CREATE FUNCTION `sq_scratch.a$b`() RETURNS GEOGRAPHY LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
+  InvalidValue: Invalid routine name "a$b". Routine names must contain only letters, numbers, and underscores, and be at most 256 characters long.
+CREATE FUNCTION sq_scratch.f(y GEOGRAPHY, x ANY TYPE) RETURNS INT64 LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
+  PYTHON function contains unsupported argument type: TYPE_GEOGRAPHY
+CREATE FUNCTION sq_scratch.f(x STRUCT<a INT64, b GEOGRAPHY>) RETURNS JSON LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS ''
+  PYTHON function contains unsupported argument type: TYPE_GEOGRAPHY
+CREATE FUNCTION sq_scratch.f(x ARRAY<JSON>) RETURNS INT64 LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
+  PYTHON function contains unsupported argument type: TYPE_ARRAY
+CREATE FUNCTION sq_scratch.f() RETURNS INTERVAL LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
+  PYTHON function contains unsupported return type: TYPE_INTERVAL
+CREATE FUNCTION sq_scratch.f() RETURNS RANGE<DATE> LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
+  PYTHON function contains unsupported return type: TYPE_RANGE
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11')
+  Empty definition body
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11', engine = 'SPARK') AS 'x'
+  'SPARK' is not a valid value; failed to set 'engine' in function OPTIONS
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11', main_class = 'x') AS 'x'
+  Unknown option: main_class at [1:123]
+
+# Only such a function takes its options
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(entry_point = NULL, packages = [], max_batching_rows = NULL, container_image = 'x') AS (1)
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(max_batching_rows = 1, container_request_concurrency = 1, container_cpu = 1, container_memory = '1Gi', packages = ['x'], runtime_version = 'x', entry_point = 'x') AS (1)
+  Invalid entry_point option for language SQL
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(max_batching_rows = 1, container_request_concurrency = 1, container_cpu = 1, container_memory = '1Gi', packages = ['x'], runtime_version = 'x') AS (1)
+  Invalid runtime_version option for language SQL
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(max_batching_rows = 1, container_request_concurrency = 1, container_cpu = 1, container_memory = '1Gi', packages = ['x']) AS (1)
+  Invalid packages option for language SQL
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(max_batching_rows = 1, container_request_concurrency = 1, container_cpu = 1, container_memory = '1Gi') AS (1)
+  Invalid container_memory option for language SQL
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(max_batching_rows = 1, container_request_concurrency = 1, container_cpu = 1) AS (1)
+  Invalid container_cpu option for language SQL
+CREATE AGGREGATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 LANGUAGE js OPTIONS(max_batching_rows = 1, container_request_concurrency = 1) AS 'x'
+  Invalid container_request_concurrency option for language js
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 IMMUTABLE LANGUAGE js OPTIONS(max_batching_rows = 1) AS 'x'
+  "max_batching_rows" function OPTIONS is allowed only for remote or python functions
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(entry_point = 'x', library = 'gs://b/x.js') AS (1)
+  Invalid library option for language SQL
+CREATE TABLE FUNCTION `sq_scratch.a$b`() OPTIONS(container_cpu = 1, entry_point = 'x') AS SELECT 1 x
+  Invalid entry_point option for language SQL
+CREATE TABLE FUNCTION sq_scratch.f(a TABLE<x INT64, x INT64>) OPTIONS(library = 'x', packages = ['x']) AS SELECT 1 x
+  Invalid library option for language SQL
+CREATE TABLE FUNCTION sq_scratch.f() OPTIONS(max_batching_rows = 1) AS SELECT 1 x
+  Unknown option: max_batching_rows at [1:46]
+CREATE FUNCTION sq_scratch.f(x GEOGRAPHY) RETURNS INT64 IMMUTABLE LANGUAGE js AS ''
+  Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.
+CREATE FUNCTION `sq_scratch.a$b`() RETURNS INT64 LANGUAGE js AS ''
+  InvalidValue: Invalid routine name "a$b". …
+CREATE FUNCTION sq_scratch.f(x GEOGRAPHY) RETURNS INT64 LANGUAGE js AS ''
+  Empty definition body
+
+# A custom masking routine maps one value to another of its type
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(data_governance_type = 'data_masking') AS (CASE WHEN CURRENT_DATE() > '2020-01-01' THEN 1 END)
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (CONCAT(LOWER(TRIM(SAFE.SUBSTR(x, 1, 2))), '@', TO_HEX(SHA256(x)), REGEXP_REPLACE(x, 'a', 'b'), CAST(LENGTH(x) AS STRING)))
+CREATE FUNCTION sq_scratch.f(x BOOL) RETURNS BOOL OPTIONS(data_governance_type = 'DATA_MASKING') AS (NOT (x IS NULL OR x IN (TRUE, FALSE) AND x IS NOT TRUE))
+CREATE AGGREGATE FUNCTION sq_scratch.f(x STRING, y STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (ANY_VALUE(x))
+  Aggregate function is unsupported for function with DATA_MASKING data governance type
+CREATE FUNCTION `sq_scratch.a$b`(x STRING, y STRING) RETURNS INT64 IMMUTABLE LANGUAGE js OPTIONS(data_governance_type = 'DATA_MASKING') AS 'x'
+  Language must be SQL for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x ANY TYPE, y INT64) OPTIONS(data_governance_type = 'DATA_MASKING') AS (1)
+  At most 1 argument is allowed for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x STRUCT<a INT64>) OPTIONS(data_governance_type = 'DATA_MASKING') AS (1)
+  Return type must be explicitly set for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x ANY TYPE) RETURNS INT64 OPTIONS(data_governance_type = 'DATA_MASKING') AS (1)
+  Templated arguments (ANY TYPE, ANY STRUCT, ANY ARRAY, etc) is not allowed for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x STRUCT<a INT64>) RETURNS INT64 OPTIONS(data_governance_type = 'DATA_MASKING') AS (1)
+  STRUCT type input is unsupported for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS INT64 OPTIONS(data_governance_type = 'DATA_MASKING') AS (LENGTH((SELECT x)))
+  Input and output argument type must be the same for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (CONCAT((SELECT x), REVERSE(x)))
+  Subquery is unsupported for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (CONCAT(SAFE.REVERSE(x), (SELECT x)))
+  Function call 'REVERSE' is unsupported for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (WITH(a AS x, a))
+  Subquery is unsupported for function with DATA_MASKING data governance type
+CREATE FUNCTION `sq_scratch.a$b`(x INT64) RETURNS INT64 IMMUTABLE OPTIONS(data_governance_type = 'DATA_MASKING') AS (x + 1)
+  Function call '+' is unsupported for function with DATA_MASKING data governance type
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING', entry_point = 'x') AS (REVERSE(x))
+  Invalid entry_point option for language SQL
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = CONCAT('NOT_', 'MASKING')) AS (x)
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
+  BigQuery: 'NOT_MASKING' is not a valid value; failed to set 'data_governance_type' in function OPTIONS
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(entry_point = 'x', data_governance_type = 'x') AS (REVERSE(x))
+  'x' is not a valid value; failed to set 'data_governance_type' in function OPTIONS

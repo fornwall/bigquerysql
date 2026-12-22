@@ -7,6 +7,7 @@ use crate::bigquery::option_setting::{
     invalid_option_value, not_constant, null_elements, options_for_field, specified_more_than_once,
 };
 use crate::bigquery::resource::validate_kms_key_name;
+use crate::bigquery::routine_language::library_type_error;
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::error::{AnalysisKind, ErrorKind};
 
@@ -32,10 +33,7 @@ impl<'c> OptionValueChecker<'c> {
                     && error.kind() != ErrorKind::Unsupported
                     && error.analysis_kind() != Some(AnalysisKind::CatalogFailure) =>
             {
-                Err(Error::unsupported(
-                    "a rejection that depends on an option value computed by an expression the \
-                     catalog did not evaluate",
-                ))
+                Err(unevaluated())
             }
             outcome => outcome,
         }
@@ -69,6 +67,14 @@ impl<'c> OptionValueChecker<'c> {
             }
         }
     }
+}
+
+/// The answer where only the value of an option that the catalog left alone can tell the outcome.
+pub(super) fn unevaluated() -> Error {
+    Error::unsupported(
+        "a rejection that depends on an option value computed by an expression the catalog did not \
+         evaluate",
+    )
 }
 
 pub(super) fn rounding_mode_value(
@@ -202,14 +208,38 @@ pub(super) fn property_graph_option_values(
     Ok(())
 }
 
-pub(super) fn function_option_values(function: &r::CreateFunctionStmt) -> Result<()> {
+/// Checks the options of a function or table function in `language` one by one, and returns those
+/// that are neither `NULL` nor an empty array.
+pub(super) fn routine_options<'o>(
+    language: &str,
+    options: &'o [r::ResolvedOption],
+    target: OptionTarget,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<routine::GivenOptions<'o>> {
     let list = OptionsClause {
-        language: &function.language,
-        ..OptionTarget::Function.into()
+        language,
+        ..target.into()
     };
-    check_options(&function.option_list, &list, |option| {
-        routine::scalar_option_value(&function.language, option)
-    })
+    let mut given = Vec::new();
+    check_options(options, &list, |option| {
+        if option.name.eq_ignore_case("library")
+            && let Some(error) = library_type_error(&option.value)?
+        {
+            reject!("{error}; failed to set 'library' in {}", list.name);
+        }
+        let value = values.value(option, &list)?;
+        let is_empty = match value.as_deref() {
+            Some(r::Value::Null) => true,
+            Some(r::Value::Array(elements)) => elements.is_empty(),
+            _ => false,
+        };
+        if !is_empty {
+            routine::option_value(language, option, value.as_deref(), &list.name)?;
+            given.push((&*option.name, value));
+        }
+        Ok(())
+    })?;
+    Ok(routine::GivenOptions(given))
 }
 
 /// The codecs, besides `NONE`, of each file format that `EXPORT DATA` writes.
@@ -426,10 +456,10 @@ pub(super) fn constant_options(options: &[r::ResolvedOption], target: OptionTarg
 }
 
 /// Checks each option's name and that its value is constant, then the value with `check_value`.
-pub(super) fn check_options(
-    options: &[r::ResolvedOption],
+pub(super) fn check_options<'o>(
+    options: &'o [r::ResolvedOption],
     list: &OptionsClause<'_>,
-    mut check_value: impl FnMut(&r::ResolvedOption) -> Result<()>,
+    mut check_value: impl FnMut(&'o r::ResolvedOption) -> Result<()>,
 ) -> Result<()> {
     let mut seen = crate::ascii::NameSet::default();
     for option in options {

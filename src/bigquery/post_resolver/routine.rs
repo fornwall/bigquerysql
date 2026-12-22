@@ -1,10 +1,13 @@
 //! The rules of `CREATE FUNCTION` and `CREATE TABLE FUNCTION`.
 
+use std::borrow::Cow;
+
+use super::option_values::unevaluated;
 use super::*;
 use crate::ascii::NameSet;
+use crate::bigquery::option_setting::invalid_option_value;
 use crate::bigquery::routine_language::{
-    JAVASCRIPT, PYTHON, REMOTE, SQL, library_type_error, unsupported_aggregate_language,
-    unsupported_language,
+    JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language, unsupported_language,
 };
 use crate::catalog::{Column, TableValuedFunctionArgumentKind, TableValuedFunctionResult};
 
@@ -16,11 +19,6 @@ pub(super) fn unsupported_function(function: &r::CreateFunctionStmt) -> Result<(
     if function.is_aggregate {
         return Ok(());
     }
-    if function.language == PYTHON {
-        return Err(Error::unsupported(
-            "a python function (its entry_point and runtime_version options are not modelled)",
-        ));
-    }
     if function.language.eq_ignore_case(REMOTE) {
         return Err(Error::unsupported(
             "LANGUAGE remote on CREATE FUNCTION (BigQuery reads it as a REMOTE function)",
@@ -30,12 +28,16 @@ pub(super) fn unsupported_function(function: &r::CreateFunctionStmt) -> Result<(
 }
 
 fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
-    if has_option(&function.option_list, "data_governance_type") {
-        reject!(
-            "Unknown option: data_governance_type; failed to parse CREATE [TEMP] FUNCTION \
-             statement"
-        );
+    let options = &function.option_list;
+    if let Some(name) = first_option(
+        options,
+        &["container_image", "data_governance_type", "engine"],
+    ) {
+        reject!("Unknown option: {name}; failed to parse CREATE [TEMP] FUNCTION statement");
     }
+    reject_if(
+        first_option(options, &LANGUAGE_OPTIONS).map(|name| format!("Unknown option: {name}")),
+    )?;
     let name = function.name_path.join(".");
     let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     if name.starts_with(|first: char| first.is_ascii_digit()) || !name.bytes().all(is_word) {
@@ -92,6 +94,9 @@ pub(super) fn stored_function_determinism(function: &r::CreateFunctionStmt) -> R
         _ if function.language == SQL => Err(invalid!(
             "determinism specifier is not available for SQL UDFs"
         )),
+        _ if function.language == PYTHON => Err(invalid!(
+            "determinism specifier is not enabled for python UDFs"
+        )),
         D::Immutable | D::Stable | D::Volatile if function.language == JAVASCRIPT => Err(invalid!(
             "Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers."
         )),
@@ -114,43 +119,256 @@ pub(super) fn templated_aggregate_argument(function: &r::CreateFunctionStmt) -> 
     ))
 }
 
-pub(super) fn scalar_option_value(language: &str, option: &r::ResolvedOption) -> Result<()> {
-    if option.name.eq_ignore_case("data_governance_type") {
-        return data_governance_type(&option.value);
+/// The options of a function that are neither `NULL` nor an empty array, each with its value, or
+/// `None` if that is an expression which the catalog did not evaluate.
+pub(super) struct GivenOptions<'o>(pub(super) Vec<(&'o str, Option<Cow<'o, r::Value>>)>);
+
+impl GivenOptions<'_> {
+    fn value(&self, name: &str) -> Option<Option<&r::Value>> {
+        let mut options = self.0.iter();
+        let (_, value) = options.find(|(given, _)| given.eq_ignore_case(name))?;
+        Some(value.as_deref())
     }
-    if option.name.eq_ignore_case("library") {
-        return library(language, &option.value);
+
+    /// Rejects the option `name` with `message` if it is given.
+    fn refuse(&self, name: &str, message: impl FnOnce() -> String) -> Result<()> {
+        match self.value(name) {
+            None => Ok(()),
+            Some(Some(_)) => Err(invalid!("{}", message())),
+            Some(None) => Err(unevaluated()),
+        }
+    }
+}
+
+/// Checks `value` of `option` in `list`, which is not `NULL`.
+pub(super) fn option_value(
+    language: &str,
+    option: &r::ResolvedOption,
+    value: Option<&r::Value>,
+    list: &str,
+) -> Result<()> {
+    match (crate::ascii::lower(&option.name).as_str(), value) {
+        ("library", _) if language != SQL => Ok(()),
+        ("library", Some(_)) => Err(invalid!("Invalid library option for language SQL")),
+        ("library" | "data_governance_type" | "engine", None) => Err(unevaluated()),
+        (name @ ("data_governance_type" | "engine"), Some(r::Value::String(value)))
+            if name == "engine" || !value.eq_ignore_case("DATA_MASKING") =>
+        {
+            Err(invalid!(
+                "{}",
+                invalid_option_value(value, &option.name, list)
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The options that only a function in a language other than SQL and JavaScript takes, in the
+/// order in which BigQuery reads them.
+const LANGUAGE_OPTIONS: [&str; 6] = [
+    "entry_point",
+    "runtime_version",
+    "packages",
+    "container_memory",
+    "container_cpu",
+    "container_request_concurrency",
+];
+
+/// The first of `names` that `options` hold.
+fn first_option<'n>(options: &[r::ResolvedOption], names: &[&'n str]) -> Option<&'n str> {
+    names.iter().copied().find(|name| has_option(options, name))
+}
+
+/// The options that a stored function needs or may not have because of its language, which
+/// BigQuery checks after the value of each option.
+pub(super) fn language_options(language: &str, options: &GivenOptions<'_>) -> Result<()> {
+    if language == PYTHON {
+        return python_options(options);
+    }
+    for name in LANGUAGE_OPTIONS {
+        options.refuse(name, || {
+            format!("Invalid {name} option for language {language}")
+        })?;
+    }
+    options.refuse("max_batching_rows", || {
+        "\"max_batching_rows\" function OPTIONS is allowed only for remote or python functions"
+            .to_string()
+    })
+}
+
+fn python_options(options: &GivenOptions<'_>) -> Result<()> {
+    let is_empty =
+        |value: Option<&r::Value>| matches!(value, Some(r::Value::String(text)) if text.is_empty());
+    if options.value("entry_point").is_none_or(is_empty) {
+        reject!("Non empty \"entry_point\" function OPTIONS is required for python functions");
+    }
+    match options.value("runtime_version") {
+        None => reject!("\"runtime_version\" function OPTIONS is required for python functions"),
+        Some(Some(r::Value::String(version))) if version != "python-3.11" => reject!(
+            "\"runtime_version\" function OPTIONS has unsupported value \"{version}\" for python \
+             functions. Supported values are: \"python-3.11\""
+        ),
+        Some(_) => {}
+    }
+    let libraries = match options.value("library").flatten() {
+        Some(r::Value::Array(libraries)) => libraries.as_slice(),
+        Some(library) => std::slice::from_ref(library),
+        None => &[],
+    };
+    let mut paths = libraries.iter().filter_map(|library| match library {
+        r::Value::String(path) => Some(path),
+        _ => None,
+    });
+    reject_if(paths.find(|path| !path.ends_with(".py")).map(|path| {
+        format!(
+            "Invalid library: \"{path}\". Expected format is \
+             'gs://<bucket_name>/<optional_path>/<library>.py'"
+        )
+    }))
+}
+
+/// What BigQuery asks of a function that its options declare a custom masking routine.
+pub(super) fn data_masking(
+    function: &r::CreateFunctionStmt,
+    options: &GivenOptions<'_>,
+) -> Result<()> {
+    if options.value("data_governance_type").is_none() {
+        return Ok(());
+    }
+    let arguments = &function.signature.arguments;
+    let result = &function.signature.result;
+    let problem = match arguments.first().map(|argument| &argument.ty) {
+        _ if function.is_aggregate => "Aggregate function is unsupported",
+        _ if function.language != SQL => "Language must be SQL",
+        _ if arguments.len() > 1 => "At most 1 argument is allowed",
+        _ if !function.has_explicit_return_type => "Return type must be explicitly set",
+        Some(None) => "Templated arguments (ANY TYPE, ANY STRUCT, ANY ARRAY, etc) is not allowed",
+        Some(Some(Type::Struct(_))) => "STRUCT type input is unsupported",
+        Some(input) if input != result => "Input and output argument type must be the same",
+        _ => {
+            let body = function.function_expression.as_ref();
+            let mut nodes = body
+                .into_iter()
+                .flat_map(|body| r::visit::Node::Expr(body).descendants());
+            match nodes.find_map(|node| unsupported_when_masking(node.as_expr()?)) {
+                Some(problem) => return masking_error(&problem),
+                None => return Ok(()),
+            }
+        }
+    };
+    masking_error(problem)
+}
+
+fn masking_error(problem: &str) -> Result<()> {
+    Err(invalid!(
+        "{problem} for function with DATA_MASKING data governance type"
+    ))
+}
+
+fn unsupported_when_masking(expr: &r::Expr) -> Option<String> {
+    use r::BuiltinFunction as B;
+    let function = match expr {
+        r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_) => {
+            return Some("Subquery is unsupported".to_string());
+        }
+        r::Expr::FunctionCall { function, .. } => function,
+        _ => return None,
+    };
+    let name = match function {
+        Function::Builtin(
+            B::Concat
+            | B::CurrentDate
+            | B::CurrentDatetime
+            | B::CurrentTime
+            | B::CurrentTimestamp
+            | B::FarmFingerprint
+            | B::FromBase32
+            | B::FromBase64
+            | B::FromHex
+            | B::GenerateUuid
+            | B::InternalAnd
+            | B::InternalCaseNoValue
+            | B::InternalCaseWithValue
+            | B::InternalConcatOp
+            | B::InternalEqual
+            | B::InternalGreater
+            | B::InternalGreaterOrEqual
+            | B::InternalIn
+            | B::InternalIsFalse
+            | B::InternalIsNull
+            | B::InternalIsTrue
+            | B::InternalLess
+            | B::InternalLessOrEqual
+            | B::InternalNot
+            | B::InternalNotEqual
+            | B::InternalOr
+            | B::Length
+            | B::Lower
+            | B::Lpad
+            | B::Ltrim
+            | B::Md5
+            | B::RegexpExtract
+            | B::RegexpReplace
+            | B::Replace
+            | B::Rpad
+            | B::Rtrim
+            | B::Sha1
+            | B::Sha256
+            | B::Sha512
+            | B::StartsWith
+            | B::Substr
+            | B::ToBase32
+            | B::ToBase64
+            | B::ToHex
+            | B::Trim
+            | B::Upper,
+        ) => return None,
+        Function::Builtin(builtin) => builtin.sql_name(),
+        Function::UserDefined(_) => function.name().into_owned(),
+    };
+    Some(format!("Function call '{name}' is unsupported"))
+}
+
+/// An argument or result of a function in Python that has no counterpart there.
+pub(super) fn python_types(function: &r::CreateFunctionStmt) -> Result<()> {
+    if function.language != PYTHON || function.is_aggregate {
+        return Ok(());
+    }
+    for argument in &function.signature.arguments {
+        let Some(ty) = &argument.ty else {
+            reject!("PYTHON function has unsupported ANY TYPE argument");
+        };
+        if let Some(ty) = unsupported_in_python(ty) {
+            reject!("PYTHON function contains unsupported argument type: TYPE_{ty}");
+        }
+    }
+    let result = function.signature.result.as_ref();
+    let unsupported = result.and_then(unsupported_in_python);
+    reject_if(
+        unsupported
+            .map(|ty| format!("PYTHON function contains unsupported return type: TYPE_{ty}")),
+    )
+}
+
+fn unsupported_in_python(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Geography => Some("GEOGRAPHY"),
+        Type::Interval => Some("INTERVAL"),
+        Type::Json => Some("JSON"),
+        Type::Range(_) => Some("RANGE"),
+        Type::Array(element) => unsupported_in_python(element).map(|_| "ARRAY"),
+        Type::Struct(fields) => fields
+            .iter()
+            .find_map(|field| unsupported_in_python(&field.ty)),
+        _ => None,
+    }
+}
+
+pub(super) fn empty_body(function: &r::CreateFunctionStmt) -> Result<()> {
+    if function.language != SQL && !function.is_aggregate && function.code.is_empty() {
+        reject!("Empty definition body");
     }
     Ok(())
-}
-
-fn library(language: &str, value: &r::Expr) -> Result<()> {
-    if let Some(error) = library_type_error(value)? {
-        reject!("{error}; failed to set 'library' in function OPTIONS");
-    }
-    match value.as_literal() {
-        _ if language != SQL => Ok(()),
-        Some(r::Value::Null) => Ok(()),
-        Some(r::Value::Array(libraries)) if libraries.is_empty() => Ok(()),
-        Some(_) => Err(invalid!("Invalid library option for language SQL")),
-        None => Err(Error::unsupported(
-            "a library option computed by an expression on a SQL function (BigQuery rejects it \
-             unless the expression evaluates to NULL or to an empty array)",
-        )),
-    }
-}
-
-fn data_governance_type(value: &r::Expr) -> Result<()> {
-    match value.as_literal() {
-        Some(r::Value::Null) => Ok(()),
-        Some(r::Value::String(value)) if !value.eq_ignore_case("DATA_MASKING") => Err(invalid!(
-            "'{value}' is not a valid value; failed to set 'data_governance_type' in function \
-             OPTIONS"
-        )),
-        _ => Err(Error::unsupported(
-            "DATA_MASKING functions (their signature and body require a separate closed validator)",
-        )),
-    }
 }
 
 /// The language of a stored table function, then a column that its query returns twice.

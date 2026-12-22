@@ -219,16 +219,21 @@ fn rules(
     {
         materialized_view::non_incremental_definition_without_max_staleness(view)?;
     }
-    let (name_path, error): (_, fn(&[&str]) -> _) = match stmt {
+    let name = |path: &[String], error: fn(&[&str]) -> Option<String>| {
+        reject_value_if(error(&path.iter().map(String::as_str).collect::<Vec<_>>()))
+    };
+    match stmt {
         S::CreateFunction(function) if !function.is_temp => {
-            (&function.name_path, object_name::created_routine_error)
+            name(&function.name_path, object_name::created_routine_error)?;
+            routine::python_types(function)?;
+            routine::empty_body(function)
         }
         S::CreateTableFunction(function) => {
-            (&function.name_path, object_name::created_routine_error)
+            name(&function.name_path, object_name::created_routine_error)
         }
-        S::CreateSchema(schema) => (&schema.name_path, object_name::changed_dataset_error),
+        S::CreateSchema(schema) => name(&schema.name_path, object_name::changed_dataset_error),
         S::Drop(drop) if ["SCHEMA", "EXTERNAL SCHEMA"].contains(&&*drop.object_type) => {
-            (&drop.name_path, object_name::changed_dataset_error)
+            name(&drop.name_path, object_name::changed_dataset_error)
         }
         S::AlterObject(alter)
             if matches!(
@@ -236,13 +241,10 @@ fn rules(
                 ast::AlterObject::Schema | ast::AlterObject::ExternalSchema
             ) =>
         {
-            (&alter.name_path, object_name::changed_dataset_error)
+            name(&alter.name_path, object_name::changed_dataset_error)
         }
-        _ => return Ok(()),
-    };
-    reject_value_if(error(
-        &name_path.iter().map(String::as_str).collect::<Vec<_>>(),
-    ))
+        _ => Ok(()),
+    }
 }
 
 /// The rules on what each kind of statement declares, which precede most of those on its query.
@@ -276,14 +278,24 @@ fn declaration(
         S::CreateFunction(function) => {
             deferred.report(Before::Declaration)?;
             routine::temporary_or_aggregate_language(function)?;
-            option_values::function_option_values(function)?;
+            let (language, options) = (&function.language, &function.option_list);
+            let given =
+                option_values::routine_options(language, options, OptionTarget::Function, values)?;
             routine::stored_scalar_language(function)?;
+            if function.is_temp {
+                return Ok(());
+            }
+            routine::language_options(language, &given)?;
+            routine::data_masking(function, &given)?;
             routine::stored_function_determinism(function)
         }
         S::CreateTableFunction(function) => {
             deferred.report(Before::Declaration)?;
             routine::table_function_query(function)?;
-            option_values::constant_options(&function.option_list, OptionTarget::TableFunction)?;
+            let (language, options) = (&function.language, &function.option_list);
+            let target = OptionTarget::TableFunction;
+            let given = option_values::routine_options(language, options, target, values)?;
+            routine::language_options(language, &given)?;
             routine::declared_table_columns(function)
         }
         S::CreateExternalTable(create) => {

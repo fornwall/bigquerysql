@@ -113,8 +113,8 @@ impl OptionTarget {
             O::ExternalSchema => ("schema OPTIONS", &[RESOURCE, EXTERNAL_SCHEMA], "location"),
             O::AlterExternalSchema => ("external schema OPTIONS", &[RESOURCE], ""),
             O::UndropSchema => ("UNDROP OPTIONS", &[UNDROP_SCHEMA], "location"),
-            O::Function => ("function OPTIONS", &[FUNCTION], ""),
-            O::TableFunction => ("table valued function OPTIONS", &[TABLE_FUNCTION], ""),
+            O::Function => ("function OPTIONS", &[ROUTINE, FUNCTION], ""),
+            O::TableFunction => ("table valued function OPTIONS", &[ROUTINE], ""),
             O::Procedure => ("procedure OPTIONS", &[PROCEDURE], "strict_mode"),
             O::MatchRecognize => ("table OPTIONS", &[MATCH_RECOGNIZE], ""),
             O::SearchIndex => ("SEARCH INDEX OPTIONS", &[SEARCH_INDEX], ""),
@@ -360,12 +360,21 @@ const EXTERNAL_SCHEMA: Options = &[(T::String, "external_source location")];
 
 const UNDROP_SCHEMA: Options = &[(T::Bool, "use_longest_match"), (T::String, "location")];
 
-const FUNCTION: Options = &[
-    (T::String, "data_governance_type description"),
+/// What a function and a table function take, most of it for a function in Python.
+const ROUTINE: Options = &[
+    (T::Float64, "container_cpu"),
+    (
+        T::String,
+        "container_memory description entry_point runtime_version",
+    ),
+    (T::StringArray, "packages"),
     (T::StringOrStringArray, "library"),
 ];
 
-const TABLE_FUNCTION: Options = &[(T::String, "description")];
+const FUNCTION: Options = &[
+    (T::Int64, "container_request_concurrency max_batching_rows"),
+    (T::String, "container_image data_governance_type engine"),
+];
 
 const PROCEDURE: Options = &[
     (T::Bool, "strict_mode"),
