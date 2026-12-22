@@ -1,4 +1,4 @@
-use super::liveness::{Location, Reads};
+use super::liveness::{Liveness, Location};
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
@@ -74,7 +74,7 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
 /// `first` is the error of the first in `stmt` or in a function body it calls.
 pub(super) fn unsupported_aggregate(stmt: &r::Statement, first: &str) -> Result<()> {
     let mut errors = Vec::new();
-    let reads = Reads::walk(stmt, |node, ancestors| {
+    let liveness = Liveness::of(stmt, |node, ancestors| {
         if let Node::Expr(r::Expr::AggregateFunctionCall(call)) = node
             && let Some(error) = unsupported_aggregate_form(call)
         {
@@ -84,7 +84,6 @@ pub(super) fn unsupported_aggregate(stmt: &r::Statement, first: &str) -> Result<
     if errors.is_empty() {
         return reject(first);
     }
-    let liveness = reads.liveness(stmt);
     let read = (errors.into_iter()).find(|(location, _)| liveness.surely_reads(location));
     reject_if(read.map(|(_, error)| error))
 }

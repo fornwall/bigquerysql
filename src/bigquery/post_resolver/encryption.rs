@@ -1,4 +1,4 @@
-use super::liveness::{Location, Reads};
+use super::liveness::{Liveness, Location};
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
@@ -41,7 +41,7 @@ pub(super) fn validate(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> 
 
 fn check_destination_kms_names(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
     let mut calls = Vec::new();
-    let reads = Reads::walk(stmt, |node, ancestors| {
+    let liveness = Liveness::of(stmt, |node, ancestors| {
         if let Some(r::Expr::FunctionCall {
             function: Function::Builtin(builtin),
             args,
@@ -52,7 +52,6 @@ fn check_destination_kms_names(stmt: &r::Statement, options: &crate::AnalyzeOpti
             calls.push((*builtin, args, Location::of(ancestors)));
         }
     });
-    let liveness = reads.liveness(stmt);
     let mut malformed = Vec::new();
     for (builtin, args, location) in calls {
         if !liveness.surely_ignores(&location)

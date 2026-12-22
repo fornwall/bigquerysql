@@ -691,6 +691,25 @@ SELECT LAG(x, 1, x) OVER (ORDER BY x) AS a, IS_FIRST(-1) OVER (ORDER BY x) AS b 
 SELECT LAG(x, 1, x) OVER (ORDER BY 1 + 1) AS a, ELEMENTWISE_SUM([x]) AS b FROM UNNEST([1, 2]) x GROUP BY x
   Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 
+# BigQuery checks the count of a call whose result it reads (dry runs of 2026-12-22)
+SELECT 1 FROM (SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1,2]))
+WITH t AS (SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1,2])), u AS (SELECT f FROM t) SELECT 1
+WITH t AS (SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1,2])), u AS (SELECT f FROM t) SELECT f FROM u
+  The argument to the function is_first() cannot be null or negative
+SELECT f FROM (SELECT TRUE AS f UNION ALL SELECT IS_FIRST(-1) OVER () FROM UNNEST([1,2]))
+  The argument to the function is_first() cannot be null or negative
+SELECT 1 FROM (SELECT TRUE AS f UNION ALL SELECT IS_FIRST(-1) OVER () FROM UNNEST([1,2]))
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+  BigQuery: accepted
+SELECT 1 FROM (SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1,2])) CROSS JOIN UNNEST([1])
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+  BigQuery: accepted
+SELECT ARRAY(SELECT IS_FIRST(-1) OVER () FROM UNNEST([1,2]))
+  The argument to the function is_first() cannot be null or negative
+WITH t AS (SELECT (SELECT IS_FIRST(-1) OVER () FROM UNNEST([1])) AS k, 1 AS n) SELECT n FROM t
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+  BigQuery: The argument to the function is_first() cannot be null or negative
+
 # Percentile cont preserves the last decimal digit in its bound
 SELECT PERCENTILE_CONT(BIGNUMERIC "1", BIGNUMERIC "1.00000000000000000000000000000000000001") OVER () FROM UNNEST([1])
   Argument 2 to PERCENTILE_CONT must be between 0 and 1 at [1:40]

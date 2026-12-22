@@ -1,4 +1,4 @@
-use super::liveness::{Location, Reads};
+use super::liveness::{Liveness, Location};
 use super::null_order::unsupported_null_order;
 use super::*;
 use crate::function::{BuiltinFunction, Function};
@@ -86,7 +86,7 @@ pub(super) fn is_first_count_is_valid(
 
 pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
     let mut calls = Vec::new();
-    let reads = Reads::walk(stmt, |node, ancestors| {
+    let liveness = Liveness::of(stmt, |node, ancestors| {
         if let Some(call) = node.as_expr().and_then(r::Expr::as_analytic_call) {
             let is_valid = is_first_count_is_valid(call, options);
             if is_valid != Some(true) {
@@ -94,7 +94,6 @@ pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOption
             }
         }
     });
-    let liveness = reads.liveness(stmt);
     calls.retain(|(location, _)| !liveness.surely_ignores(location));
     if calls.is_empty() {
         return Ok(());

@@ -706,6 +706,18 @@ SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x'), b FROM (SELECT KEYS.REWRAP_KEYSET('x'
 SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS c FROM UNNEST([1]) AS a JOIN UNNEST([1]) AS b ON a = b AND EXISTS(SELECT 1)
   KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
 
+# A destination is checked unless nothing surely reads it (dry runs of 2026-12-22)
+SELECT WITH(a AS KEYS.REWRAP_KEYSET('x', 'y', b'x'), 1)
+SELECT (WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k) SELECT k FROM t)
+  unsupported: the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or computed column the statement may never read
+  BigQuery: KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+SELECT b FROM (SELECT b'a' AS b UNION ALL CORRESPONDING SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS b)
+  unsupported: the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or computed column the statement may never read
+  BigQuery: KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+WITH RECURSIVE r AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k UNION ALL SELECT k FROM r WHERE k IS NULL) SELECT k FROM r
+  unsupported: the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or computed column the statement may never read
+  BigQuery: KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
+
 # A table-valued function of the catalog is not a scalar function
 # When the scalar lookup misses, the table-valued lookup keeps the SAFE prefix in its path.
 SELECT ML.PREDICT(MODEL sq_scratch.m)

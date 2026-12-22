@@ -9,7 +9,7 @@
 //! the join, because nothing reads the result or because the query surely returns no rows. A query
 //! passes unless this module can tell that BigQuery refuses it.
 
-use super::liveness::{Location, Reads};
+use super::liveness::{Liveness, Location};
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
 use crate::catalog::TableKind;
@@ -35,7 +35,7 @@ pub(super) fn validate(stmt: &r::Statement) -> Result<()> {
     let mut query = Simplifier::default();
     let mut arguments = Vec::new();
     let mut joins = Vec::new();
-    let reads = Reads::walk(stmt, |node, ancestors| {
+    let liveness = Liveness::of(stmt, |node, ancestors| {
         query.read(node, ancestors);
         match node {
             Node::Expr(r::Expr::AnalyticFunctionCall(call)) => {
@@ -67,7 +67,6 @@ pub(super) fn validate(stmt: &r::Statement) -> Result<()> {
     }
     // A reader may filter a WITH entry's rows.
     joins.retain(|(location, _)| !(query.narrows && location.is_in_a_with_entry()));
-    let liveness = reads.liveness(stmt);
     let error = arguments
         .into_iter()
         .chain(joins)
