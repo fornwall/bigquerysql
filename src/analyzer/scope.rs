@@ -268,6 +268,14 @@ impl From<SharedNames> for TableNames {
     }
 }
 
+/// What the first name of a path stands for.
+pub(super) enum PathHead<'a> {
+    RangeVariable(&'a RangeVariable),
+    /// A select-list alias of the innermost scope.
+    Alias(&'a NamedColumn),
+    Other(Lookup<'a>),
+}
+
 /// What a name stands for.
 pub(super) enum Lookup<'a> {
     Column(&'a NamedColumn),
@@ -429,7 +437,7 @@ impl Scope {
         self.expression_bindings.get(&name.to_lower())
     }
 
-    pub(super) fn select_alias(&self, name: &str) -> Lookup<'_> {
+    fn select_alias(&self, name: &str) -> Lookup<'_> {
         if self.expression_binding(name).is_some() {
             Lookup::NotFound
         } else {
@@ -437,7 +445,7 @@ impl Scope {
         }
     }
 
-    pub(super) fn alias_error(&self, name: &str) -> Option<&str> {
+    fn alias_error(&self, name: &str) -> Option<&str> {
         self.alias_errors
             .iter()
             .find(|(alias, _)| alias.eq_ignore_case(name))
@@ -451,27 +459,39 @@ impl Scope {
         self.range_vars.first(name)
     }
 
-    fn claimed_locally_by_non_range_variable(&self, name: &str) -> bool {
-        self.alias_error(name).is_some()
-            || !matches!(self.select_alias(name), Lookup::NotFound)
-            || !matches!(self.lookup_from_column(name), Lookup::NotFound)
+    /// What `name` stands for at the head of a path. At the innermost scope a select-list alias
+    /// hides a range variable; at each outer scope a range variable hides an alias.
+    pub(super) fn path_head(&self, name: &str) -> PathHead<'_> {
+        match self.lookup_alias(name) {
+            Lookup::NotFound => self.range_var_or_other(name),
+            Lookup::Column(column) => PathHead::Alias(column),
+            other => PathHead::Other(other),
+        }
     }
 
-    pub(super) fn range_var(&self, name: &str) -> Option<&RangeVariable> {
+    fn range_var_or_other(&self, name: &str) -> PathHead<'_> {
         let mut scope = self;
         loop {
             if let Some(local) = scope.local_range_var(name) {
-                return Some(local);
+                return PathHead::RangeVariable(local);
             }
-            if scope.claimed_locally_by_non_range_variable(name) {
-                return None;
+            let found = scope.lookup_locally(name);
+            match scope.correlated.as_deref() {
+                Some(outer) if matches!(found, Lookup::NotFound) => scope = outer,
+                _ => return PathHead::Other(found),
             }
-            scope = scope.correlated.as_deref()?;
+        }
+    }
+
+    pub(super) fn range_var(&self, name: &str) -> Option<&RangeVariable> {
+        match self.range_var_or_other(name) {
+            PathHead::RangeVariable(range_var) => Some(range_var),
+            _ => None,
         }
     }
 
     pub(super) fn has_name(&self, name: &str) -> bool {
-        self.range_var(name).is_some() || !matches!(self.lookup_unqualified(name), Lookup::NotFound)
+        !matches!(self.path_head(name), PathHead::Other(Lookup::NotFound))
     }
 
     pub(super) fn lookup_from_column(&self, name: &str) -> Lookup<'_> {
@@ -489,24 +509,29 @@ impl Scope {
             .fold(found, |found, column| found.or(column.lookup_field(name)))
     }
 
+    fn lookup_alias(&self, name: &str) -> Lookup<'_> {
+        match self.alias_error(name) {
+            Some(message) => Lookup::AccessError(message),
+            None => self.select_alias(name),
+        }
+    }
+
+    /// What `name` stands for in this scope alone, other than a range variable.
+    fn lookup_locally(&self, name: &str) -> Lookup<'_> {
+        match self.lookup_alias(name) {
+            Lookup::NotFound => self.lookup_from_column(name),
+            found => found,
+        }
+    }
+
     pub(super) fn lookup_unqualified(&self, name: &str) -> Lookup<'_> {
         let mut scope = self;
         loop {
-            if let Some(message) = scope.alias_error(name) {
-                return Lookup::AccessError(message);
+            let found = scope.lookup_locally(name);
+            match scope.correlated.as_deref() {
+                Some(outer) if matches!(found, Lookup::NotFound) => scope = outer,
+                _ => return found,
             }
-            let by_alias = scope.select_alias(name);
-            if !matches!(by_alias, Lookup::NotFound) {
-                return by_alias;
-            }
-            let by_column = scope.lookup_from_column(name);
-            if !matches!(by_column, Lookup::NotFound) {
-                return by_column;
-            }
-            let Some(outer) = scope.correlated.as_deref() else {
-                return Lookup::NotFound;
-            };
-            scope = outer;
         }
     }
 

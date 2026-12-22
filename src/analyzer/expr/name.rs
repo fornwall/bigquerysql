@@ -1,4 +1,5 @@
 use crate::analyzer::expr::suggestion::closest_name;
+use crate::analyzer::scope::PathHead;
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -32,102 +33,101 @@ impl Analyzer<'_> {
         let first = &first.name;
         self.reject_with_expression_variable_here(first, path.names[0].span)?;
         let path_string = || path.to_sql();
-        let by_alias = scope.select_alias(first);
-        let alias_hit = matches!(by_alias, Lookup::Column(_));
-        let range_var = match by_alias {
-            Lookup::NotFound if scope.alias_error(first).is_none() => scope.range_var(first),
-            _ => None,
-        };
-        if let Some(range_var) = range_var {
+        let head = scope.path_head(first);
+        if let PathHead::RangeVariable(range_var) = head {
             self.reject_enclosing_range_variable(range_var, path.names[0].span)?;
         }
-        let (mut expr, consumed) = if let Some(range_var) = range_var
-            && range_var.value_table
-        {
-            let value_table = &range_var.columns[0];
-            if let Some(field) = path.names.get(1)
-                && self.grouping_rewrite_of(&value_table.column).is_none()
-                && matches!(value_table.lookup_field(&field.name), Lookup::Ambiguous)
-            {
-                return Err(Error::name_ambiguous(
-                    Some(field.span),
-                    format!("Name {} is ambiguous inside {first}", field.name),
-                ));
-            }
-            let column = value_table.column.clone();
-            let (column, extra) = self.post_grouping(
-                &column,
-                &path.names[1..],
-                || grouping_path_or_table_alias(path),
-                path.span,
-            )?;
-            (self.column_ref(&column), 1 + extra)
-        } else if let Some(range_var) = range_var {
-            if range_var.pattern_variable && !self.pattern_variable_columns_are_reachable() {
-                return Err(self.unreachable_pattern_variable(path.names[0].span));
-            }
-            let Some(field) = path.names.get(1) else {
-                if range_var.pattern_variable {
-                    return Err(Error::invalid_clause(
-                        Some(path.names[0].span),
-                        format!(
-                            "Pattern variable {} cannot be used as a value table",
-                            to_identifier_literal(first)
-                        ),
-                    ));
-                }
-                if self.is_grouped_table_alias(range_var) {
-                    return Err(self
-                        .expr_context
-                        .ungrouped_table_alias(first, path.names[0].span));
-                }
-                let (make_struct, _burned_column) =
-                    self.make_struct_from_namelist(&range_var.columns);
-                return Ok(make_struct);
-            };
-            match range_var.lookup(&field.name) {
-                Lookup::Column(NamedColumn { column: col, .. }) => {
-                    self.note_measures_column_access(
-                        range_var.pattern_variable.then_some(first),
-                        col,
-                        path.names[0].span,
-                    )?;
-                    let (col, extra) =
-                        self.post_grouping(col, &path.names[2..], path_string, path.names[0].span)?;
-                    (self.column_ref(&col), 2 + extra)
-                }
-                Lookup::AccessError(_) | Lookup::FieldOf(_) => unreachable!(
-                    "a range variable's namelist holds neither an alias error nor a value table"
-                ),
-                Lookup::Ambiguous => {
+        let (mut expr, consumed) = match head {
+            PathHead::RangeVariable(range_var) if range_var.value_table => {
+                let value_table = &range_var.columns[0];
+                if let Some(field) = path.names.get(1)
+                    && self.grouping_rewrite_of(&value_table.column).is_none()
+                    && matches!(value_table.lookup_field(&field.name), Lookup::Ambiguous)
+                {
                     return Err(Error::name_ambiguous(
                         Some(field.span),
                         format!("Name {} is ambiguous inside {first}", field.name),
                     ));
                 }
-                Lookup::NotFound => {
-                    return Err(Error::name_not_found(
-                        Some(field.span),
-                        format!("Name {} not found inside {first}", field.name),
-                    ));
-                }
+                let column = value_table.column.clone();
+                let (column, extra) = self.post_grouping(
+                    &column,
+                    &path.names[1..],
+                    || grouping_path_or_table_alias(path),
+                    path.span,
+                )?;
+                (self.column_ref(&column), 1 + extra)
             }
-        } else {
-            match scope.lookup_unqualified(first) {
-                Lookup::Column(NamedColumn { column: col, .. }) if alias_hit => {
-                    self.validate_column_for_aggregate_or_analytic_support(
-                        col,
-                        first,
-                        path.names[0].span,
-                    )?;
-                    if self.multi_level_argument_grouping().is_some() {
-                        let (column, extra) =
-                            self.post_grouping(col, &path.names[1..], path_string, path.span)?;
-                        (self.column_ref(&column), 1 + extra)
-                    } else {
-                        (self.column_ref(col), 1)
+            PathHead::RangeVariable(range_var) => {
+                if range_var.pattern_variable && !self.pattern_variable_columns_are_reachable() {
+                    return Err(self.unreachable_pattern_variable(path.names[0].span));
+                }
+                let Some(field) = path.names.get(1) else {
+                    if range_var.pattern_variable {
+                        return Err(Error::invalid_clause(
+                            Some(path.names[0].span),
+                            format!(
+                                "Pattern variable {} cannot be used as a value table",
+                                to_identifier_literal(first)
+                            ),
+                        ));
+                    }
+                    if self.is_grouped_table_alias(range_var) {
+                        return Err(self
+                            .expr_context
+                            .ungrouped_table_alias(first, path.names[0].span));
+                    }
+                    let (make_struct, _burned_column) =
+                        self.make_struct_from_namelist(&range_var.columns);
+                    return Ok(make_struct);
+                };
+                match range_var.lookup(&field.name) {
+                    Lookup::Column(NamedColumn { column: col, .. }) => {
+                        self.note_measures_column_access(
+                            range_var.pattern_variable.then_some(first),
+                            col,
+                            path.names[0].span,
+                        )?;
+                        let (col, extra) = self.post_grouping(
+                            col,
+                            &path.names[2..],
+                            path_string,
+                            path.names[0].span,
+                        )?;
+                        (self.column_ref(&col), 2 + extra)
+                    }
+                    Lookup::AccessError(_) | Lookup::FieldOf(_) => unreachable!(
+                        "a range variable's namelist holds neither an alias error nor a value table"
+                    ),
+                    Lookup::Ambiguous => {
+                        return Err(Error::name_ambiguous(
+                            Some(field.span),
+                            format!("Name {} is ambiguous inside {first}", field.name),
+                        ));
+                    }
+                    Lookup::NotFound => {
+                        return Err(Error::name_not_found(
+                            Some(field.span),
+                            format!("Name {} not found inside {first}", field.name),
+                        ));
                     }
                 }
+            }
+            PathHead::Alias(NamedColumn { column: col, .. }) => {
+                self.validate_column_for_aggregate_or_analytic_support(
+                    col,
+                    first,
+                    path.names[0].span,
+                )?;
+                if self.multi_level_argument_grouping().is_some() {
+                    let (column, extra) =
+                        self.post_grouping(col, &path.names[1..], path_string, path.span)?;
+                    (self.column_ref(&column), 1 + extra)
+                } else {
+                    (self.column_ref(col), 1)
+                }
+            }
+            PathHead::Other(found) => match found {
                 Lookup::Column(NamedColumn { column: col, .. }) => {
                     self.note_measures_column_access(None, col, path.span)?;
                     let (col, extra) = self.post_grouping(
@@ -169,7 +169,7 @@ impl Analyzer<'_> {
                         },
                     }
                 }
-            }
+            },
         };
         expr = self.horizontal_aggregate_column(expr, path.span)?;
         let tail = &path.names[consumed..];
