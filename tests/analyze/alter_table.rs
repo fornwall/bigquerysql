@@ -241,39 +241,29 @@ fn each_alter_object_resolves_into_its_own_node() {
 
 #[test]
 fn the_service_returns_the_alter_errors_analysis_reports_before_names() {
-    for (sql, if_exists, view_action) in [
+    for (sql, expected) in [
         (
             "ALTER TABLE IF EXISTS nope DROP COLUMN c",
             Some("ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]"),
-            None,
         ),
         (
             "ALTER VIEW nope ADD COLUMN c INT64",
-            None,
             Some("ADD COLUMN not supported in ALTER VIEW at [1:17]"),
         ),
         (
             "ALTER TABLE IF EXISTS nope SET OPTIONS(description = 'd')",
             None,
-            None,
         ),
-        ("SELECT 1", None, None),
+        ("SELECT 1", None),
     ] {
         let statement = bigquerysql::parse(sql).expect("parses");
-        let render = |error: Option<bigquerysql::Error>| error.map(|error| error.to_string());
-        let if_exists_error = bigquerysql::service::alter_table_if_exists_error(&statement, sql);
-        let view_action_error = bigquerysql::service::alter_view_action_error(&statement, sql);
+        let error = bigquerysql::service::alter_statement_error(&statement, sql);
         assert_eq!(
-            render(if_exists_error),
-            if_exists.map(str::to_owned),
+            error.map(|error| error.to_string()).as_deref(),
+            expected,
             "for `{sql}`"
         );
-        assert_eq!(
-            render(view_action_error),
-            view_action.map(str::to_owned),
-            "for `{sql}`"
-        );
-        if let Some(expected) = if_exists.or(view_action) {
+        if let Some(expected) = expected {
             assert_eq!(
                 tree(&catalog(), sql).unwrap_err().to_string(),
                 expected,
@@ -312,7 +302,7 @@ fn a_view_mixing_two_action_classes_is_refused() {
 }
 
 #[test]
-fn the_if_exists_refusal_skips_an_unresolved_alter_kind() {
+fn an_alter_kind_bigquery_does_not_have_has_no_earlier_error() {
     for sql in [
         "ALTER DATABASE d SET OPTIONS(description = 'x')",
         "ALTER DATABASE IF EXISTS d DROP COLUMN c",
@@ -321,7 +311,7 @@ fn the_if_exists_refusal_skips_an_unresolved_alter_kind() {
     ] {
         let statement = bigquerysql::parse(sql).expect("parses");
         assert!(
-            bigquerysql::service::alter_table_if_exists_error(&statement, sql).is_none(),
+            bigquerysql::service::alter_statement_error(&statement, sql).is_none(),
             "for `{sql}`"
         );
         assert_eq!(

@@ -89,7 +89,8 @@ ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 OPTIONS(description='d
 ALTER TABLE KeyValue ALTER COLUMN nope DROP GENERATED
   Column not found: nope at [1:35]
 ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
-  ALTER TABLE does not support ALTER COLUMN SET GENERATED at [1:22]
+  unsupported: generated columns
+  BigQuery: accepted
 
 # A computed rounding mode leaves later refusals unsupported
 ALTER TABLE KeyValue ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN')), ADD COLUMN zq_s STRUCT<x INT64, X INT64>
@@ -170,60 +171,63 @@ ALTER VIEW KeyValue DROP PRIMARY KEY, ADD COLUMN b INT64
 ALTER VIEW KeyValue SET OPTIONS(nosuch = 1), ADD COLUMN b INT64
   ADD COLUMN not supported in ALTER VIEW at [1:46]
 
-# Alter actions with unknown bigquery wording are unsupported
+# An action the object does not support is the first error of the statement
 ALTER VIEW v REBUILD
-  unsupported: `ALTER VIEW ... REBUILD` (GoogleSQL rejects it as `ALTER VIEW does not support REBUILD`, while BigQuery rejects it with a different message)
+  REBUILD not supported in ALTER VIEW at [1:14]
 ALTER SCHEMA s ADD COLUMN c INT64
-  unsupported: `ALTER SCHEMA ... ADD COLUMN` (GoogleSQL rejects it as `ALTER SCHEMA does not support ADD COLUMN`, while BigQuery rejects it with a different message)
+  ADD COLUMN not supported in ALTER SCHEMA at [1:16]
 ALTER SCHEMA s RENAME TO s2
-  unsupported: `ALTER SCHEMA ... RENAME TO` (GoogleSQL rejects it as `ALTER SCHEMA does not support RENAME TO`, while BigQuery rejects it with a different message)
+  RENAME TO not supported in ALTER SCHEMA at [1:16]
 ALTER SCHEMA s SET AS JSON '{}'
-  unsupported: `ALTER SCHEMA ... SET AS` (GoogleSQL rejects it as `ALTER SCHEMA does not support SET AS`, while BigQuery rejects it with a different message)
+  ALTER SCHEMA SET AS is not supported at [1:16]
 ALTER EXTERNAL SCHEMA es SET DEFAULT COLLATE 'unicode:ci'
-  unsupported: `ALTER EXTERNAL SCHEMA ... SET DEFAULT COLLATE` (GoogleSQL rejects it as `ALTER EXTERNAL SCHEMA does not support SET DEFAULT COLLATE`, while BigQuery rejects it with a different message)
+  SET DEFAULT COLLATE not supported in ALTER EXTERNAL SCHEMA at [1:26]
 ALTER EXTERNAL SCHEMA es RENAME TO es2
-  unsupported: `ALTER EXTERNAL SCHEMA ... RENAME TO` (GoogleSQL rejects it as `ALTER EXTERNAL SCHEMA does not support RENAME TO`, while BigQuery rejects it with a different message)
+  RENAME TO not supported in ALTER EXTERNAL SCHEMA at [1:26]
 ALTER CONNECTION c ALTER COLUMN x SET OPTIONS(description = 'd')
-  unsupported: `ALTER CONNECTION ... ALTER COLUMN SET OPTIONS` (GoogleSQL rejects it as `ALTER CONNECTION does not support ALTER COLUMN SET OPTIONS`, while BigQuery rejects it with a different message)
+  ALTER COLUMN SET OPTIONS not supported in ALTER CONNECTION at [1:20]
 ALTER MODEL m ADD COLUMN c INT64
-  unsupported: `ALTER MODEL ... ADD COLUMN` (GoogleSQL rejects it as `ALTER MODEL does not support ADD COLUMN`, while BigQuery rejects it with a different message)
+  ADD COLUMN not supported in ALTER MODEL at [1:15]
 ALTER MODEL m RENAME TO m2
-  unsupported: `ALTER MODEL ... RENAME TO` (GoogleSQL rejects it as `ALTER MODEL does not support RENAME TO`, while BigQuery rejects it with a different message)
+  RENAME TO not supported in ALTER MODEL at [1:15]
 ALTER MODEL m SET DEFAULT COLLATE 'unicode:ci'
-  unsupported: `ALTER MODEL ... SET DEFAULT COLLATE` (GoogleSQL rejects it as `ALTER MODEL does not support SET DEFAULT COLLATE`, while BigQuery rejects it with a different message)
+  SET DEFAULT COLLATE not supported in ALTER MODEL at [1:15]
 ALTER VIEW v ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()
-  unsupported: `ALTER VIEW ... ALTER COLUMN SET GENERATED` (GoogleSQL rejects it as `ALTER VIEW does not support ALTER COLUMN SET GENERATED`, while BigQuery rejects it with a different message)
+  ALTER COLUMN SET GENERATED not supported in ALTER VIEW at [1:14]
 ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key DROP GENERATED
-  unsupported: `ALTER MATERIALIZED VIEW ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER MATERIALIZED VIEW does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+  ALTER COLUMN DROP GENERATED not supported in ALTER MATERIALIZED VIEW at [1:34]
 ALTER SCHEMA s ALTER COLUMN c DROP GENERATED
-  unsupported: `ALTER SCHEMA ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER SCHEMA does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+  ALTER COLUMN DROP GENERATED not supported in ALTER SCHEMA at [1:16]
 ALTER EXTERNAL SCHEMA es ALTER COLUMN c DROP GENERATED
-  unsupported: `ALTER EXTERNAL SCHEMA ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER EXTERNAL SCHEMA does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+  ALTER COLUMN DROP GENERATED not supported in ALTER EXTERNAL SCHEMA at [1:26]
 ALTER MODEL m ALTER COLUMN c DROP GENERATED
-  unsupported: `ALTER MODEL ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER MODEL does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+  ALTER COLUMN DROP GENERATED not supported in ALTER MODEL at [1:15]
 ALTER MODEL m SET OPTIONS(description = 'a'), RENAME COLUMN c TO d
-  unsupported: `ALTER MODEL ... RENAME COLUMN` (GoogleSQL rejects it as `ALTER MODEL does not support RENAME COLUMN`, while BigQuery rejects it with a different message)
+  ALTER COLUMN RENAME COLUMN not supported in ALTER MODEL at [1:47]
 ALTER SCHEMA s SET OPTIONS(description = 'a'), RENAME COLUMN c TO d
-  unsupported: `ALTER SCHEMA ... RENAME COLUMN` (GoogleSQL rejects it as `ALTER SCHEMA does not support RENAME COLUMN`, while BigQuery rejects it with a different message)
-# BigQuery's positions are for the statements asked with qualified names.
+  ALTER COLUMN RENAME COLUMN not supported in ALTER SCHEMA at [1:48]
 ALTER VIEW v SET AS JSON '{}'
-  unsupported: `ALTER VIEW ... SET AS` (GoogleSQL rejects it as `ALTER VIEW does not support SET AS`, while BigQuery rejects it with a different message)
-  BigQuery: ALTER VIEW SET AS is not supported at [1:36]
+  ALTER VIEW SET AS is not supported at [1:14]
 ALTER SCHEMA s ALTER COLUMN c SET OPTIONS(description = 'd')
-  unsupported: `ALTER SCHEMA ... ALTER COLUMN SET OPTIONS` (GoogleSQL rejects it as `ALTER SCHEMA does not support ALTER COLUMN SET OPTIONS`, while BigQuery rejects it with a different message)
-  BigQuery: ALTER COLUMN SET OPTIONS not supported in ALTER SCHEMA at [1:25]
+  ALTER COLUMN SET OPTIONS not supported in ALTER SCHEMA at [1:16]
 ALTER MODEL m REBUILD
-  unsupported: `ALTER MODEL ... REBUILD` (GoogleSQL rejects it as `ALTER MODEL does not support REBUILD`, while BigQuery rejects it with a different message)
-  BigQuery: REBUILD not supported in ALTER MODEL at [1:48]
+  REBUILD not supported in ALTER MODEL at [1:15]
 ALTER TABLE t REBUILD
-  unsupported: `ALTER TABLE ... REBUILD` (GoogleSQL rejects it as `ALTER TABLE does not support REBUILD`, while BigQuery rejects it with a different message)
-  BigQuery: REBUILD not supported in ALTER TABLE at [1:48]
+  REBUILD not supported in ALTER TABLE at [1:15]
 ALTER TABLE t SET AS JSON '{}'
-  unsupported: `ALTER TABLE ... SET AS` (GoogleSQL rejects it as `ALTER TABLE does not support SET AS`, while BigQuery rejects it with a different message)
-  BigQuery: ALTER TABLE SET AS is not supported at [1:48]
+  ALTER TABLE SET AS is not supported at [1:15]
 ALTER MODEL m ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()
-  unsupported: `ALTER MODEL ... ALTER COLUMN SET GENERATED` (GoogleSQL rejects it as `ALTER MODEL does not support ALTER COLUMN SET GENERATED`, while BigQuery rejects it with a different message)
-  BigQuery: ALTER COLUMN SET GENERATED not supported in ALTER MODEL at [1:48]
+  ALTER COLUMN SET GENERATED not supported in ALTER MODEL at [1:15]
+ALTER TABLE t SET OPTIONS(nosuch = 1), ADD COLUMN c nosuch, REBUILD
+  REBUILD not supported in ALTER TABLE at [1:61]
+ALTER MODEL m DROP PRIMARY KEY, REBUILD
+  REBUILD not supported in ALTER MODEL at [1:33]
+ALTER TABLE IF EXISTS t ADD COLUMN c INT64, REBUILD
+  REBUILD not supported in ALTER TABLE at [1:45]
+ALTER EXTERNAL SCHEMA a.b.c REBUILD
+  REBUILD not supported in ALTER EXTERNAL SCHEMA at [1:29]
+ALTER SCHEMA s DROP COLUMN b, ALTER CONSTRAINT c NOT ENFORCED
+  DROP COLUMN not supported in ALTER SCHEMA at [1:16]
 
 # A set options before another action is refused
 ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
@@ -373,19 +377,14 @@ ALTER TABLE KeyValue RENAME COLUMN Key TO a, DROP REPLICA r
   ALTER TABLE does not support combining DROP REPLICA with RENAME COLUMN at [1:46]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER REPLICA r SET OPTIONS(a=1)
   ALTER TABLE does not support combining ALTER REPLICA with RENAME COLUMN at [1:46]
-# Upstream raises the combining gate first; BigQuery answers the action's own refusal.
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER CONSTRAINT c SET OPTIONS(a=1)
-  ALTER TABLE does not support combining ALTER CONSTRAINT SET OPTIONS with RENAME COLUMN at [1:46]
-  BigQuery: ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:60]
+  ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:46]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER CONSTRAINT c NOT ENFORCED
-  ALTER TABLE does not support combining ALTER CONSTRAINT [NOT] ENFORCED with RENAME COLUMN at [1:46]
-  BigQuery: ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:60]
+  ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:46]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, REBUILD
-  ALTER TABLE does not support combining REBUILD with RENAME COLUMN at [1:46]
-  BigQuery: REBUILD not supported in ALTER TABLE at [1:60]
+  REBUILD not supported in ALTER TABLE at [1:46]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, SET AS JSON '{}'
-  ALTER TABLE does not support combining SET AS with RENAME COLUMN at [1:46]
-  BigQuery: ALTER TABLE SET AS is not supported at [1:60]
+  ALTER TABLE SET AS is not supported at [1:46]
 
 # An added or renamed column name is checked after other rules
 # An ADD COLUMN IF NOT EXISTS naming a column the table held before the statement is exempt

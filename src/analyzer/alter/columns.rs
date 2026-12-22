@@ -123,8 +123,14 @@ impl Analyzer<'_> {
         action: &ast::AlterColumnAction,
         alter: &Alter<'_>,
     ) -> Result<r::AlterAction> {
-        alter.check_column_action(action)?;
         let name = column_action_name(&action.kind);
+        if alter.object == r::AlterObject::MaterializedView {
+            alter.table_or_none()?;
+            return Err(Error::feature_not_enabled(
+                Some(action.span),
+                format!("ALTER MATERIALIZED VIEW does not support {name}"),
+            ));
+        }
         let (missing_span, restriction) = match &action.kind {
             ast::AlterColumnKind::SetDataType(_) => (
                 action.span,
@@ -191,9 +197,7 @@ impl Analyzer<'_> {
                     },
                 )))
             }
-            ast::AlterColumnKind::SetGenerated(_) => {
-                unreachable!("`check_column_action` rejects it for every object")
-            }
+            ast::AlterColumnKind::SetGenerated(_) => Err(Error::unsupported("generated columns")),
         }
     }
 

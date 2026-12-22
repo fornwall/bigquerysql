@@ -86,25 +86,15 @@ pub fn read_expression_snapshot_times(
     analyzer::request::read_expression_snapshot_times(expression, sql, catalog, options)
 }
 
-/// The error BigQuery reports for `ALTER TABLE IF EXISTS` with a schema or constraint change,
-/// which do not support `IF EXISTS`; `None` for any other statement.
-///
-/// BigQuery reports it before it checks any name in the statement, so a program that checks
+/// The error BigQuery reports for an `ALTER` statement before it checks any name in it: an action
+/// that it does not support for the kind of object, such as `ALTER VIEW ... ADD COLUMN`, or
+/// `ALTER TABLE IF EXISTS` with a change of the schema or of a constraint. A program that checks
 /// names before analysis checks this first.
-pub fn alter_table_if_exists_error(statement: &ast::Statement, sql: &str) -> Option<Error> {
+pub fn alter_statement_error(statement: &ast::Statement, sql: &str) -> Option<Error> {
     let ast::StatementKind::Alter(alter) = &statement.kind else {
         return None;
     };
-    analyzer::alter::if_exists_error(alter).map(|error| error.with_source(sql))
-}
-
-/// The error BigQuery reports for an `ALTER VIEW` action that views do not support, such as
-/// `ADD COLUMN`; `None` for any other statement.
-pub fn alter_view_action_error(statement: &ast::Statement, sql: &str) -> Option<Error> {
-    let ast::StatementKind::Alter(alter) = &statement.kind else {
-        return None;
-    };
-    analyzer::alter::view_action_error(alter).map(|error| error.with_source(sql))
+    analyzer::alter::statement_error(alter).map(|error| error.with_source(sql))
 }
 
 /// Checks the options of a `CREATE PROCEDURE` statement, `statement` as parsed from `sql` and

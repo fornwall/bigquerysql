@@ -22,7 +22,16 @@ fn column_named<'t>(table: &'t CatalogTable, name: &str) -> Option<&'t crate::ca
         .find(|column| column.name.eq_ignore_case(name))
 }
 
-pub(crate) fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
+/// The error BigQuery reports before it checks any name in `stmt`.
+pub(crate) fn statement_error(stmt: &ast::AlterStatement) -> Option<Error> {
+    let object = resolved_object(stmt.kind)?;
+    let mut actions = stmt.actions.actions.iter();
+    actions
+        .find_map(|action| unsupported_action(object, action))
+        .or_else(|| if_exists_error(stmt))
+}
+
+fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
     if stmt.kind != ast::AlterKind::Table || !stmt.is_if_exists {
         return None;
     }
@@ -49,42 +58,47 @@ pub(crate) fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
     ))
 }
 
-pub(crate) fn view_action_error(stmt: &ast::AlterStatement) -> Option<Error> {
-    if stmt.kind != ast::AlterKind::View {
-        return None;
-    }
-    stmt.actions.actions.iter().find_map(unknown_to_views)
-}
-
-/// The error for an action that BigQuery names as one views do not support.
-fn unknown_to_views(action: &ast::AlterAction) -> Option<Error> {
+/// The error for an action that BigQuery does not support for the altered kind of object.
+fn unsupported_action(object: r::AlterObject, action: &ast::AlterAction) -> Option<Error> {
+    use r::AlterObject as O;
     let name = match action {
-        ast::AlterAction::AlterColumn(column)
-            if matches!(
-                column.kind,
-                ast::AlterColumnKind::SetGenerated(_) | ast::AlterColumnKind::SetOptions(_)
-            ) =>
-        {
-            return None;
-        }
         ast::AlterAction::RenameColumn { .. } => "ALTER COLUMN RENAME COLUMN".into(),
+        _ => action_name(action),
+    };
+    let is_supported = match action {
+        ast::AlterAction::SetAs { .. } | ast::AlterAction::AlterConstraint { .. } => {
+            return Some(Error::feature_not_enabled(
+                Some(action.span()),
+                format!("ALTER {} {name} is not supported", object.written()),
+            ));
+        }
+        ast::AlterAction::Rebuild { .. } => false,
         ast::AlterAction::AddColumn(_)
         | ast::AlterAction::DropColumn { .. }
-        | ast::AlterAction::RenameTo { .. }
-        | ast::AlterAction::SetCollate { .. }
-        | ast::AlterAction::AlterColumn(_) => action_name(action),
-        _ => return None,
+        | ast::AlterAction::RenameColumn { .. }
+        | ast::AlterAction::RenameTo { .. } => object == O::Table,
+        ast::AlterAction::SetCollate { .. } => matches!(object, O::Table | O::Schema),
+        ast::AlterAction::AlterColumn(column) => match column.kind {
+            ast::AlterColumnKind::SetOptions(_) => {
+                matches!(object, O::Table | O::View | O::MaterializedView)
+            }
+            _ => object == O::Table,
+        },
+        _ => true,
     };
-    Some(Error::feature_not_enabled(
-        Some(action.span()),
-        format!("{name} not supported in ALTER VIEW"),
-    ))
+    (!is_supported).then(|| {
+        Error::feature_not_enabled(
+            Some(action.span()),
+            format!("{name} not supported in ALTER {}", object.written()),
+        )
+    })
 }
 
 impl Analyzer<'_> {
     pub(super) fn resolve_alter(&mut self, stmt: &ast::AlterStatement) -> Result<r::Statement> {
-        let object = resolved_object(stmt.kind);
-        if let Some(error) = if_exists_error(stmt) {
+        let object = resolved_object(stmt.kind)
+            .expect("BigQuery has no ALTER statement for the other kinds of object");
+        if let Some(error) = statement_error(stmt) {
             return Err(error);
         }
         let name_path = identifier_vector(&stmt.name);
@@ -101,15 +115,11 @@ impl Analyzer<'_> {
             renamed_columns: NameSet::default(),
             new_column_names: Vec::new(),
         };
-        if object == r::AlterObject::View {
-            for action in actions {
-                alter.check_view_action(action)?;
-            }
-            if let Ok(view) = &alter.table
-                && alter.alters_a_column()
-            {
-                self.read_view_body(&stmt.name, &**view)?;
-            }
+        if object == r::AlterObject::View
+            && let Ok(view) = &alter.table
+            && alter.alters_a_column()
+        {
+            self.read_view_body(&stmt.name, &**view)?;
         }
         let mut alter_action_list = Vec::with_capacity(actions.len());
         for (index, action) in actions.iter().enumerate() {
@@ -152,22 +162,6 @@ impl Analyzer<'_> {
         alter: &mut Alter<'a>,
     ) -> Result<r::AlterAction> {
         match action {
-            ast::AlterAction::Rebuild { .. }
-            | ast::AlterAction::SetAs { .. }
-            | ast::AlterAction::SetCondition { .. } => Err(alter.unsupported(action)),
-            ast::AlterAction::AddColumn(_)
-            | ast::AlterAction::DropColumn { .. }
-            | ast::AlterAction::RenameColumn { .. }
-            | ast::AlterAction::RenameTo { .. }
-                if alter.object != r::AlterObject::Table =>
-            {
-                Err(alter.unsupported(action))
-            }
-            ast::AlterAction::SetCollate { .. }
-                if !matches!(alter.object, r::AlterObject::Table | r::AlterObject::Schema) =>
-            {
-                Err(alter.unsupported(action))
-            }
             ast::AlterAction::AddConstraint { .. }
             | ast::AlterAction::DropConstraint { .. }
             | ast::AlterAction::DropPrimaryKey { .. }
@@ -244,7 +238,6 @@ impl Analyzer<'_> {
                     table,
                 }))
             }
-            ast::AlterAction::AlterConstraint { .. } => Err(alter.alter_constraint_error(action)),
             ast::AlterAction::AddColumn(add) => self.resolve_add_column(add, alter),
             ast::AlterAction::DropColumn {
                 is_if_exists, name, ..
@@ -286,7 +279,13 @@ impl Analyzer<'_> {
                  which types it supports is not known)",
                 alter.object.written(),
             ))),
-            ast::AlterAction::GrantTo(_)
+            ast::AlterAction::Rebuild { .. }
+            | ast::AlterAction::SetAs { .. }
+            | ast::AlterAction::AlterConstraint { .. } => {
+                unreachable!("`unsupported_action` has an error for it")
+            }
+            ast::AlterAction::SetCondition { .. }
+            | ast::AlterAction::GrantTo(_)
             | ast::AlterAction::FilterUsing(_)
             | ast::AlterAction::RevokeFrom(_)
             | ast::AlterAction::RestrictTo(_)
@@ -395,51 +394,6 @@ impl Alter<'_> {
         Ok(())
     }
 
-    fn check_view_action(&self, action: &ast::AlterAction) -> Result<()> {
-        if let Some(error) = unknown_to_views(action) {
-            return Err(error);
-        }
-        match action {
-            ast::AlterAction::AlterConstraint { .. } => Err(self.alter_constraint_error(action)),
-            ast::AlterAction::AlterColumn(column) => self.check_column_action(column),
-            ast::AlterAction::Rebuild { .. } | ast::AlterAction::SetAs { .. } => {
-                Err(self.unsupported(action))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    fn check_column_action(&self, action: &ast::AlterColumnAction) -> Result<()> {
-        let message = match (self.object, &action.kind) {
-            (r::AlterObject::Table, ast::AlterColumnKind::SetGenerated(_)) => {
-                "ALTER TABLE does not support ALTER COLUMN SET GENERATED"
-            }
-            (r::AlterObject::MaterializedView, ast::AlterColumnKind::SetOptions(_)) => {
-                "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS"
-            }
-            (r::AlterObject::Table, _)
-            | (r::AlterObject::View, ast::AlterColumnKind::SetOptions(_)) => return Ok(()),
-            (object, kind) => return Err(unsupported_action(object, column_action_name(kind))),
-        };
-        Err(Error::feature_not_enabled(Some(action.span), message))
-    }
-
-    /// BigQuery rejects every `ALTER CONSTRAINT` action, naming the statement and the action.
-    fn alter_constraint_error(&self, action: &ast::AlterAction) -> Error {
-        Error::feature_not_enabled(
-            Some(action.span()),
-            format!(
-                "ALTER {} {} is not supported",
-                self.object.written(),
-                action_name(action)
-            ),
-        )
-    }
-
-    fn unsupported(&self, action: &ast::AlterAction) -> Error {
-        unsupported_action(self.object, &action_name(action))
-    }
-
     fn reject_rename_column_beside_other_action(&self, action: &ast::AlterAction) -> Result<()> {
         let renames = |action| matches!(action, &ast::AlterAction::RenameColumn { .. });
         let Some(first) = self.earlier_actions.first() else {
@@ -473,14 +427,6 @@ fn constraint_table_not_found(name: &ast::PathExpression) -> Error {
         format!("Table not found: {}", name.to_sql()),
     )
     .with_object_path(super::name_strs(name))
-}
-
-fn unsupported_action(object: r::AlterObject, action: &str) -> Error {
-    let object = object.written();
-    Error::unsupported(format!(
-        "`ALTER {object} ... {action}` (GoogleSQL rejects it as `ALTER {object} does not support \
-         {action}`, while BigQuery rejects it with a different message)"
-    ))
 }
 
 fn column_action_name(kind: &ast::AlterColumnKind) -> &'static str {
@@ -532,8 +478,9 @@ pub(super) fn action_name(action: &ast::AlterAction) -> Cow<'static, str> {
     name.into()
 }
 
-fn resolved_object(kind: ast::AlterKind) -> r::AlterObject {
-    match kind {
+/// The kind of object an `ALTER` statement changes, or `None` if BigQuery has no such statement.
+fn resolved_object(kind: ast::AlterKind) -> Option<r::AlterObject> {
+    Some(match kind {
         ast::AlterKind::Table => r::AlterObject::Table,
         ast::AlterKind::View => r::AlterObject::View,
         ast::AlterKind::MaterializedView => r::AlterObject::MaterializedView,
@@ -542,10 +489,7 @@ fn resolved_object(kind: ast::AlterKind) -> r::AlterObject {
         ast::AlterKind::Connection => r::AlterObject::Connection,
         ast::AlterKind::Model => r::AlterObject::Model,
         ast::AlterKind::ApproxView | ast::AlterKind::Database | ast::AlterKind::Sequence => {
-            unreachable!(
-                "`resolve` rejects `{}` before it reaches the resolver",
-                kind.node_name(),
-            )
+            return None;
         }
-    }
+    })
 }
