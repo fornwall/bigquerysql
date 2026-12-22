@@ -8,22 +8,8 @@
 use super::option_values::OptionValueChecker;
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::file_options::file_format;
 use crate::bigquery::option_setting::invalid_option_value;
-
-/// The `format` values BigQuery accepts, matched without case.
-const FORMATS: [&str; 11] = [
-    "AVRO",
-    "CLOUD_BIGTABLE",
-    "CSV",
-    "DATASTORE_BACKUP",
-    "DELTA_LAKE",
-    "GOOGLE_SHEETS",
-    "ICEBERG",
-    "JSON",
-    "NEWLINE_DELIMITED_JSON",
-    "ORC",
-    "PARQUET",
-];
 
 /// The formats whose files carry their own schema, so a table in them declares no columns.
 const SELF_DESCRIBING_FORMATS: [&str; 3] = ["DATASTORE_BACKUP", "DELTA_LAKE", "ICEBERG"];
@@ -52,7 +38,7 @@ pub(super) fn is_checked_option(option: &str) -> bool {
 pub(super) fn option_value(written_name: &str, value: &r::Value) -> Result<()> {
     if written_name.eq_ignore_case("format")
         && let r::Value::String(written) = value
-        && canonical_format(written).is_none()
+        && file_format(written).is_none()
     {
         return reject(invalid_option_value(
             written,
@@ -71,12 +57,6 @@ pub(super) fn option_value(written_name: &str, value: &r::Value) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-fn canonical_format(written: &str) -> Option<&'static str> {
-    FORMATS
-        .into_iter()
-        .find(|format| format.eq_ignore_case(written))
 }
 
 /// `uris`, then `format`, unset after every option value checked: missing, `NULL` or, for
@@ -127,7 +107,7 @@ pub(super) fn declared_schema(
         && let Some(option) = named_option(&create.base.option_list, "format")
         && let Some(value) = values.value(option, &OptionTarget::ExternalTable.into())?
         && let r::Value::String(written) = &*value
-        && let Some(format) = canonical_format(written)
+        && let Some(format) = file_format(written)
         && SELF_DESCRIBING_FORMATS.contains(&format)
     {
         return reject(format!(

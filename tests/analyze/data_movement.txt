@@ -148,12 +148,75 @@ LOAD DATA OVERWRITE ds.t (a STRING) PARTITION BY DATE(_PARTITIONTIME) FROM FILES
 LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 
 # Load data partitions and partition columns are unsupported
-LOAD DATA INTO ds.t PARTITIONS(x = 1) FROM FILES(uris = ['gs://b/x.csv'])
+LOAD DATA INTO ds.t PARTITIONS(x = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   unsupported: the PARTITIONS clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only the destination's columns, as in GoogleSQL, is not known)
-LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris = ['gs://b/x.csv'])
+LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   unsupported: the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only the destination's columns, as in GoogleSQL, is not known)
-LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv']) WITH PARTITION COLUMNS (p INT64)
+LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV') WITH PARTITION COLUMNS (p INT64)
   unsupported: the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)
+LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', hive_partition_uri_prefix = 'gs://b/') WITH PARTITION COLUMNS (p INT64)
+  unsupported: the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)
+
+# Load data rejects a value its option does not have, or a NULL element, at the name
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'APACHE_ICEBERG')
+  'APACHE_ICEBERG' is not a valid value; failed to set 'format' in OPTIONS() at [1:123]
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'Csv')
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', compression = 'NONE')
+  'NONE' is not a valid value; failed to set 'compression' in OPTIONS() at [1:139]
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', encoding = 'UTF-16')
+  'UTF-16' is not a valid value; failed to set 'encoding' in OPTIONS() at [1:139]
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', column_name_character_map = 'V3')
+  'V3' is not a valid value; failed to set 'column_name_character_map' in OPTIONS() at [1:139]
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', source_column_match = 'NONE')
+  'NONE' is not a valid value; failed to set 'source_column_match' in OPTIONS() at [1:139]
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', decimal_target_types = ['BIGDECIMAL'])
+  'BIGDECIMAL' is not a valid value; failed to set 'decimal_target_types' in OPTIONS() at [1:139]
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', Projection_Fields = ['a', NULL])
+  NULL elements are not allowed; failed to set 'projection_fields' in OPTIONS() at [1:139]
+
+# Load data checks its options against each other in a fixed order
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', date_format = 'YYYY-MM-DD', hive_partition_uri_prefix = 'gs://cloud-samples-data/bigquery/')
+  hive_partition_uri_prefix needs to be used with WITH PARTITION COLUMNS.
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  required option format missing
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = NULL)
+  required option format missing
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (format = 'CSV', enable_list_inference = true)
+  required option uris missing
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', max_bad_records = -1, time_zone = 'UTC')
+  max_bad_records may not be negative.
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'PARQUET', field_delimiter = 'abc')
+  Field delimiter must be a single character, found:"abc".
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'PARQUET', field_delimiter = '')
+  Field delimiter must be a single character, found:"".
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'PARQUET', skip_leading_rows = -1)
+  skip_leading_rows may not be negative.
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', time_zone = 'UTC', null_marker = 'x', null_markers = ['x'])
+  null_marker and null_markers are mutually exclusive and should not be set together.
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', source_column_match = 'POSITION', time_zone = 'UTC')
+  source_column_match cannot be set to POSITION when using autodetect.
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', date_format = 'YYYY-MM-DD', time_zone = 'UTC')
+  option 'time_zone' is not supported for format AVRO
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', time_format = 'HH24:MI:SS')
+  Option 'date_format' not supported for format AVRO
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', enable_list_inference = true, enum_as_string = true)
+  enum_as_string option not valid for format CSV.
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', enable_list_inference = NULL)
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'google_sheets')
+  Unknown storage format: GOOGLE_SHEETS
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', time_zone = 'UTC')
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', date_format = 'YYYY-MM-DD')
+
+# Load data date and time options are not read
+# Unimplemented: the elements of a format, and the names of time zones unless the caller supplies
+# them.
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', date_format = 'x')
+  BigQuery: Invalid format for option 'date_format': Cannot find matched format element at 0
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', date_format = 'x')
+  Option 'date_format' not supported for format AVRO
+  BigQuery: Invalid format for option 'date_format': Cannot find matched format element at 0
+LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', time_zone = 'Not/AZone')
+  BigQuery: time_zone Not/AZone is not valid.
 
 # Load data destination is checked after the front end
 # The service reads the destination right after the FROM FILES list; here the engine reads it
@@ -174,19 +237,13 @@ LOAD DATA INTO no_such_ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = 
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO no_such_ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 
-# Option value domains are not checked
+# Export data option values are not checked
 # Unimplemented: the accepted values are unmeasured beyond these spellings, so the rules are not
 # closed over their input domain.
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'NOT_A_FORMAT') AS SELECT 1 AS a
   BigQuery: 'NOT_A_FORMAT' is not a valid value; failed to set 'format' in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'CSV', compression = 'NOT_A_CODEC') AS SELECT 1 AS a
   BigQuery: 'NOT_A_CODEC' is not a valid value; failed to set 'compression' in EXPORT DATA OPTIONS
-LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', enable_list_inference = true)
-  BigQuery: enable_list_inference option not valid for format CSV.
-LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', enum_as_string = false)
-  BigQuery: enum_as_string option not valid for format CSV.
-LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'PARQUET', field_delimiter = ',')
-  BigQuery: field_delimiter option not valid for format PARQUET.
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'CSV') AS SELECT 1 AS a
   BigQuery: Invalid uri specification. Option 'uri' value must be a wild card URI.
 

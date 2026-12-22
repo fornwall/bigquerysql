@@ -4,7 +4,10 @@ use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::ddl_option::{OptionTarget, lookup};
+use crate::bigquery::file_options::FileOptions;
+use crate::bigquery::option_setting::failed_to_set;
+use crate::catalog::DdlOptionEvaluation;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -102,10 +105,13 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let from_files = &stmt.from_files.options;
         reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
-        let from_files_option_list = from_files
-            .iter()
-            .map(|entry| self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles))
-            .collect::<Result<Vec<_>>>()?;
+        let mut files = FileOptions::default();
+        let mut from_files_option_list = Vec::with_capacity(from_files.len());
+        for entry in from_files {
+            let option = self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles)?;
+            self.push_file_option(&mut files, entry, &option)?;
+            from_files_option_list.push(option);
+        }
         let options = option_entries(stmt.options.as_ref());
         if ICEBERG_TABLE_OPTIONS
             .iter()
@@ -127,12 +133,11 @@ impl Analyzer<'_> {
                 }
             });
         }
-        if !sets_option(from_files, "uris") {
-            return Err(Error::bigquery_restriction(
-                None,
-                "required option uris missing",
-            ));
-        }
+        files.check(
+            stmt.elements.is_some(),
+            stmt.with_partition_columns.is_some(),
+            self.analyze_options.time_zone_offsets.as_deref(),
+        )?;
         reject_unsupported_load_data_clause(stmt)?;
 
         let CreateTableParts {
@@ -168,6 +173,29 @@ impl Analyzer<'_> {
             cluster_by_list,
             from_files_option_list,
         }))
+    }
+
+    fn push_file_option(
+        &self,
+        files: &mut FileOptions,
+        entry: &ast::OptionsEntry,
+        option: &r::ResolvedOption,
+    ) -> Result<()> {
+        let name = lookup(OptionTarget::LoadDataFromFiles, &option.name)
+            .expect("a FROM FILES list with an undeclared option is rejected by its names")
+            .name;
+        let value = match &option.value {
+            r::Expr::Literal { value, .. } => Some(value.clone()),
+            value => match crate::catalog::evaluated_ddl_option(self.catalog, value)? {
+                DdlOptionEvaluation::Evaluated(value) => Some(value),
+                DdlOptionEvaluation::EvaluationError(error) => {
+                    let message = format!("{error}; {}", failed_to_set(name));
+                    return Err(Error::bigquery_restriction(None, message));
+                }
+                DdlOptionEvaluation::NotEvaluated => None,
+            },
+        };
+        files.push(name, value, entry.name.span)
     }
 }
 
@@ -210,7 +238,7 @@ mod tests {
     fn load_data_declares_the_iceberg_table_options_it_rejects() {
         for name in ICEBERG_TABLE_OPTIONS {
             assert!(
-                crate::bigquery::ddl_option::lookup(OptionTarget::LoadDataTable, name).is_some(),
+                lookup(OptionTarget::LoadDataTable, name).is_some(),
                 "{name} keeps its own type-mismatch message"
             );
         }

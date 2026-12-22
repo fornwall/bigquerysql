@@ -154,7 +154,7 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
 }
 
 #[derive(Debug)]
-struct LosAngelesOnly;
+pub(super) struct LosAngelesOnly;
 
 const PACIFIC_STANDARD: i32 = -8 * 3600;
 const PACIFIC_DAYLIGHT: i32 = -7 * 3600;

@@ -19,6 +19,9 @@ experimental: any release may change its API.
 - `types::TypeParameters` has `validate()`, which says why parameters do not fit
   a type, and `to_sql()`; `types::TypeParameterTree` has `child()` and
   `is_unparameterized()`.
+- `LOAD DATA` rejects the `FROM FILES` options that BigQuery does: a value an
+  option does not have, options that exclude each other or that the file format
+  does not take, and a missing `format`.
 
 ### Changed
 
