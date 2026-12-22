@@ -57,11 +57,9 @@ pub(super) fn first_query_violation(
         deferred: Vec::new(),
         groups: Vec::new(),
         in_a_column_default: 0,
-        encryption: false,
         rewrites: multilevel::Rewrites::default(),
         is_first_count: false,
-        constant_argument: false,
-        unsupported_aggregate: None,
+        later: LaterChecks::default(),
     };
     walk.stack.extend([
         Step::Release(0),
@@ -75,11 +73,7 @@ pub(super) fn first_query_violation(
     if walk.is_first_count {
         analytic::is_first_count(stmt, context.options)?;
     }
-    Ok(LaterChecks {
-        constant_argument: walk.constant_argument,
-        encryption: walk.encryption,
-        unsupported_aggregate: walk.unsupported_aggregate,
-    })
+    Ok(walk.later)
 }
 
 #[derive(Clone, Copy)]
@@ -128,11 +122,9 @@ struct Walk<'a, 'o> {
     deferred: Vec<(Visit<'a>, &'a r::AggregateCall, &'a r::AggregateGrouping)>,
     groups: Vec<&'a r::AnalyticFunctionGroup>,
     in_a_column_default: usize,
-    encryption: bool,
     rewrites: multilevel::Rewrites,
     is_first_count: bool,
-    constant_argument: bool,
-    unsupported_aggregate: Option<String>,
+    later: LaterChecks,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -288,7 +280,7 @@ impl<'a> Walk<'a, '_> {
             } => {
                 if !self.folded_script {
                     // the encryption checks read only the statement's own calls
-                    self.encryption |=
+                    self.later.encryption |=
                         in_the_statement && encryption::has_checked_arguments(*builtin, args);
                     if self.in_a_column_default == 0 {
                         unsupported_calls::unsupported_call(expr)?;
@@ -302,8 +294,8 @@ impl<'a> Walk<'a, '_> {
             r::Expr::AggregateFunctionCall(call) => {
                 aggregate::aggregate_call(call)?;
                 self.rewrites.observe_call(call);
-                if !self.folded_script && self.unsupported_aggregate.is_none() {
-                    self.unsupported_aggregate =
+                if !self.folded_script && self.later.unsupported_aggregate.is_none() {
+                    self.later.unsupported_aggregate =
                         unsupported_calls::unsupported_aggregate_form(call);
                 }
                 if let Some(where_expr) = &call.where_expr {
@@ -332,7 +324,8 @@ impl<'a> Walk<'a, '_> {
                 self.is_first_count |= in_the_statement
                     && analytic::is_first_count_is_valid(call, self.options) != Some(true);
                 if !self.folded_script && in_the_statement {
-                    self.constant_argument |= simplified::constant_arguments(call).next().is_some();
+                    self.later.constant_argument |=
+                        simplified::constant_arguments(call).next().is_some();
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack

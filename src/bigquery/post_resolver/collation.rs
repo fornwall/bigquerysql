@@ -34,21 +34,18 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
             "Collation '{spec}' in collate function is not supported."
         ));
     }
-    let (builtin, collation_list) = match expr {
+    let (function, collation_list) = match expr {
         r::Expr::FunctionCall {
-            function: Function::Builtin(builtin),
+            function,
             collation_list,
             ..
-        } => (*builtin, collation_list),
-        r::Expr::AggregateFunctionCall(call) => match call.function {
-            Function::Builtin(builtin) => (builtin, &call.collation_list),
-            Function::UserDefined(_) => return Ok(()),
-        },
-        r::Expr::AnalyticFunctionCall(call) => match call.function {
-            Function::Builtin(builtin) => (builtin, &call.collation_list),
-            Function::UserDefined(_) => return Ok(()),
-        },
+        } => (function, collation_list),
+        r::Expr::AggregateFunctionCall(call) => (&call.function, &call.collation_list),
+        r::Expr::AnalyticFunctionCall(call) => (&call.function, &call.collation_list),
         _ => return Ok(()),
+    };
+    let Function::Builtin(builtin) = *function else {
+        return Ok(());
     };
     if folded_script
         && matches!(
@@ -58,19 +55,16 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     {
         return Ok(());
     }
-    let Some(reported) = name_without_collation_support(builtin) else {
-        return Ok(());
-    };
-    match collation_list
-        .operation()
-        .filter(|collation| collation.is_specified())
+    if let Some(reported) = name_without_collation_support(builtin)
+        && let Some(collation) = collation_list.operation()
+        && collation.is_specified()
     {
-        Some(spec) => reject(format!(
+        return reject(format!(
             "Function '{reported}' with collation '{}' is not supported.",
-            collation_description(spec)
-        )),
-        None => Ok(()),
+            collation_description(collation)
+        ));
     }
+    Ok(())
 }
 
 /// ARRAY_IS_DISTINCT of collated strings, which BigQuery rejects once it has read the argument.

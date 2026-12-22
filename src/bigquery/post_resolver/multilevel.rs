@@ -16,10 +16,10 @@ pub(super) struct Rewrites {
 
 impl Rewrites {
     pub(super) fn observe_call(&mut self, call: &r::AggregateCall) {
-        if call.multi_level.is_none() {
+        let Some(grouping) = &call.multi_level else {
             return;
-        }
-        self.subquery |= has_input_subquery(call);
+        };
+        self.subquery |= (grouping.group_by_list.iter()).any(|column| has_subquery(&column.expr));
         if self.rewrite.is_none() {
             self.rewrite = rewrite_restriction(call, false);
         }
@@ -81,16 +81,6 @@ pub(super) fn unsupported_form(call: &r::AggregateCall) -> Option<String> {
         .iter()
         .any(|key| key.column.collation.is_specified())
         .then(|| "Multi-level aggregation does not support grouping key with collation.".into())
-}
-
-fn has_input_subquery(call: &r::AggregateCall) -> bool {
-    let Some(grouping) = &call.multi_level else {
-        return false;
-    };
-    grouping
-        .group_by_list
-        .iter()
-        .any(|column| has_subquery(&column.expr))
 }
 
 fn has_subquery(expr: &r::Expr) -> bool {
@@ -165,17 +155,16 @@ fn modifier_restriction(call: &r::AggregateCall) -> Option<String> {
     Some(format!("Multi-level aggregation not supported in {call}"))
 }
 
+fn is_multi_level(column: &r::ComputedColumn) -> bool {
+    let call = column.expr.as_aggregate_call();
+    call.is_some_and(|call| call.multi_level.is_some())
+}
+
 fn has_grouping_sets(scan: &r::Scan) -> bool {
     let r::Scan::Aggregate(scan) = scan else {
         return false;
     };
-    !scan.base.grouping_set_list.is_empty()
-        && scan.base.aggregate_list.iter().any(|column| {
-            column
-                .expr
-                .as_aggregate_call()
-                .is_some_and(|call| call.multi_level.is_some())
-        })
+    !scan.base.grouping_set_list.is_empty() && scan.base.aggregate_list.iter().any(is_multi_level)
 }
 
 fn ranges_over_a_pattern_variable(scan: &r::Scan) -> bool {
@@ -186,10 +175,5 @@ fn ranges_over_a_pattern_variable(scan: &r::Scan) -> bool {
         .iter()
         .filter(|group| group.pattern_variable_ref.is_some())
         .flat_map(|group| &group.aggregate_list)
-        .any(|column| {
-            column
-                .expr
-                .as_aggregate_call()
-                .is_some_and(|call| call.multi_level.is_some())
-        })
+        .any(is_multi_level)
 }
