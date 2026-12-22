@@ -3501,7 +3501,7 @@ dml_insert.test :: INSERT  UPDATE OR UPDATE\n :: {{UPDATE,OR,UPDATE}}	passing
 dml_insert.test :: INSERT  mytable  mytable\n :: {{}}	passing	
 dml_insert.test :: INSERT  mytable INTO mytable\n :: {{INTO}}	passing	
 dml_insert.test :: INSERT (c1, c2) INTO mytable\n	passing	
-dml_insert.test :: INSERT INTO T (k, v USING x -> x DEFAULT some_column)\nVALUES (1, 2)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:21] (want InsertStatement [0-67] [INSERT INTO...VALUES (1, 2)] ⏎   PathExpression [12-13] [T] ⏎     Identif…
+dml_insert.test :: INSERT INTO T (k, v USING x -> x DEFAULT some_column)\nVALUES (1, 2)\n	passing	
 dml_insert.test :: INSERT INTO mytable   IGNORE\n :: {{IGNORE}}	passing	
 dml_insert.test :: INSERT INTO mytable   REPLACE\n :: {{REPLACE}}	passing	
 dml_insert.test :: INSERT INTO mytable   UPDATE\n :: {{UPDATE}}	passing	
@@ -3545,19 +3545,19 @@ dml_insert.test :: INSERT OR REPLACE OR UPDATE\n :: {{OR,REPLACE,OR,UPDATE}}	pas
 dml_insert.test :: INSERT OR UPDATE  IGNORE\n :: {{OR,UPDATE,,IGNORE}}	passing	
 dml_insert.test :: INSERT OR UPDATE  REPLACE\n :: {{OR,UPDATE,,REPLACE}}	passing	
 dml_insert.test :: INSERT OR UPDATE  UPDATE\n :: {{OR,UPDATE,,UPDATE}}	passing	
-dml_insert.test :: INSERT OR UPDATE INTO T (\n  v1 USING (a, b) -> a + b,\n  v2 USING (a, b) -> a + b DEFAULT 1 + 2,\n  v3 USING x -> x DEFAULT 'abc'\n)\nVALUES (30, 40, 'def')\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 2:6] (want InsertStatement(insert_mode=UPDATE) [0-152] [INSERT OR...40, 'def')] ⏎   PathExpression [22-23] [T…
-dml_insert.test :: INSERT OR UPDATE INTO T (\n  v1 USING FUNCTION `fn`,\n  v2 USING FUNCTION `LEFT` DEFAULT 0\n)\nVALUES (1, 'a')\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 2:6] (want InsertStatement(insert_mode=UPDATE) [0-106] [INSERT OR...VALUES (1, 'a')] ⏎   PathExpression [22-2…
-dml_insert.test :: INSERT OR UPDATE INTO T (\n  v1 USING FUNCTION fn1,\n  v2 USING FUNCTION pkg.fn2 DEFAULT 0\n)\nVALUES (10, 20)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 2:6] (want InsertStatement(insert_mode=UPDATE) [0-106] [INSERT OR...VALUES (10, 20)] ⏎   PathExpression [22-2…
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING DEFAULT 0) VALUES (1, 2)\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want ERROR: Syntax error: Unexpected keyword DEFAULT [at 1:37])
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION LEFT) VALUES (1, 2)\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want ERROR: Syntax error: Expected -> but got keyword LEFT [at 1:46])
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION fn DEFAULT 0)\n(SELECT 1, 2)\n :: {{(SELECT 1, 2)}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want InsertStatement(insert_mode=UPDATE) [0-72] [INSERT OR...SELECT 1, 2)] ⏎   PathExpression [22-23] …
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION fn DEFAULT 0)\nSELECT 1, 2\n :: {{SELECT 1, 2}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want InsertStatement(insert_mode=UPDATE) [0-70] [INSERT OR...SELECT 1, 2] ⏎   PathExpression [22-23] […
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION fn)\nTABLE src\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want InsertStatement(insert_mode=UPDATE) [0-58] [INSERT OR...TABLE src] ⏎   PathExpression [22-23] [T]…
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION) VALUES (1, 2)\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want ERROR: Syntax error: Expected -> but got ")" [at 1:45])
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING a + b -> a) VALUES (1, 2)\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want ERROR: Syntax error: Expecting lambda argument list [at 1:37])
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING function -> x ) VALUES (1, 2)\n :: {{}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want InsertStatement(insert_mode=UPDATE) [0-65] [INSERT OR...VALUES (1, 2)] ⏎   PathExpression [22-23]…
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING function -> x DEFAULT 0) VALUES (1, 2)\n :: {{DEFAULT 0}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want InsertStatement(insert_mode=UPDATE) [0-74] [INSERT OR...VALUES (1, 2)] ⏎   PathExpression [22-23]…
-dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING) VALUES (1, 2)\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected ")" but got keyword USING [at 1:31] (want ERROR: Syntax error: Unexpected ")" [at 1:36])
+dml_insert.test :: INSERT OR UPDATE INTO T (\n  v1 USING (a, b) -> a + b,\n  v2 USING (a, b) -> a + b DEFAULT 1 + 2,\n  v3 USING x -> x DEFAULT 'abc'\n)\nVALUES (30, 40, 'def')\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (\n  v1 USING FUNCTION `fn`,\n  v2 USING FUNCTION `LEFT` DEFAULT 0\n)\nVALUES (1, 'a')\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (\n  v1 USING FUNCTION fn1,\n  v2 USING FUNCTION pkg.fn2 DEFAULT 0\n)\nVALUES (10, 20)\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING DEFAULT 0) VALUES (1, 2)\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION LEFT) VALUES (1, 2)\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION fn DEFAULT 0)\n(SELECT 1, 2)\n :: {{(SELECT 1, 2)}}	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION fn DEFAULT 0)\nSELECT 1, 2\n :: {{SELECT 1, 2}}	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION fn)\nTABLE src\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING FUNCTION) VALUES (1, 2)\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING a + b -> a) VALUES (1, 2)\n	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING function -> x ) VALUES (1, 2)\n :: {{}}	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING function -> x DEFAULT 0) VALUES (1, 2)\n :: {{DEFAULT 0}}	passing	
+dml_insert.test :: INSERT OR UPDATE INTO T (k, v USING) VALUES (1, 2)\n	passing	
 dml_insert.test :: INSERT OR UPDATE OR IGNORE\n :: {{OR,UPDATE,OR,IGNORE}}	passing	
 dml_insert.test :: INSERT OR UPDATE OR REPLACE\n :: {{OR,UPDATE,OR,REPLACE}}	passing	
 dml_insert.test :: INSERT OR UPDATE OR UPDATE\n :: {{OR,UPDATE,OR,UPDATE}}	passing	
@@ -7206,7 +7206,7 @@ pipe_if.test :: from t\n|> if true then ()\n   else (from t2)\n	passing
 pipe_if.test :: from t\n|> if true then ()\n   elseif true then ((from t2))\n	passing	
 pipe_if.test :: from t\n|> if true then (select 1)\n	passing	
 pipe_insert.test :: # The parser doens't know INSERT is terminal and can't be\n# followed by more operators.\nfrom t1\n|> insert t2\n|> insert into t3.t4 (c1, c2)\n|> where true\n	passing	
-pipe_insert.test :: FROM t1\n|> INSERT OR UPDATE INTO t2 (\n  k,\n  v1 USING FUNCTION fn1,\n  v2 USING FUNCTION pkg.fn2 DEFAULT 0,\n  v3 USING (a, b) -> a + b,\n  v4 USING (a, b) -> a + b DEFAULT 1 + 2\n)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got keyword USING [at 4:6] (want QueryStatement [0-177] [FROM t1 |>...DEFAULT 1 + 2 )] ⏎   Query [0-177] [FROM t1 |>...DEFAULT 1 + …
+pipe_insert.test :: FROM t1\n|> INSERT OR UPDATE INTO t2 (\n  k,\n  v1 USING FUNCTION fn1,\n  v2 USING FUNCTION pkg.fn2 DEFAULT 0,\n  v3 USING (a, b) -> a + b,\n  v4 USING (a, b) -> a + b DEFAULT 1 + 2\n)\n	passing	
 pipe_insert.test :: INSERT INTO t1\nFROM t2\n|> INSERT INTO t3\n   ASSERT_ROWS_MODIFIED 100\n	passing	
 pipe_insert.test :: INSERT INTO t1\nFROM t2\n|> INSERT INTO t3\n   ASSERT_ROWS_MODIFIED 100\nASSERT_ROWS_MODIFIED 200\n	passing	
 pipe_insert.test :: INSERT INTO t1\nFROM t2\n|> INSERT INTO t3\n   THEN RETURN *\n	passing	

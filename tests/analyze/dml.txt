@@ -273,3 +273,51 @@ UPDATE deep SET (UPDATE missing[0].(pkg.field) SET x = 1 WHERE TRUE) WHERE TRUE
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
 MERGE deep T USING (SELECT 1 AS x) S ON TRUE WHEN MATCHED THEN UPDATE SET missing.(pkg.field) = unknown_rhs
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:84]
+
+# USING in an INSERT column list is parsed, and an error once the columns are found
+INSERT INTO sq_scratch.gt_person (id, name USING FUNCTION CONCAT) VALUES (1, 'a')
+  USING clause in INSERT column list is not supported at [1:44]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION nosuch, name USING (x, y) -> x || y DEFAULT 'z') VALUES (1, 'a')
+  USING clause in INSERT column list is not supported at [1:38]
+INSERT INTO sq_scratch.gt_person (id USING x -> x DEFAULT 1 + 2) VALUES (nosuch)
+  USING clause in INSERT column list is not supported at [1:38]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION SAFE.ABS) SELECT nosuch
+  USING clause in INSERT column list is not supported at [1:38]
+INSERT OR UPDATE INTO sq_scratch.gt_person (id, name USING FUNCTION CONCAT) VALUES (1, 'a')
+  USING clause in INSERT column list is not supported at [1:54]
+INSERT INTO sq_scratch.gt_person (nosuch USING FUNCTION CONCAT) VALUES (1)
+  Column nosuch is not present in table sq_scratch.gt_person at [1:35]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION ABS, nosuch) VALUES (1, 2)
+  Column nosuch is not present in table sq_scratch.gt_person at [1:58]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION ABS, id) VALUES (1, 2)
+  INSERT has columns with duplicate name: id at [1:58]
+INSERT INTO sq_scratch.gt_person (id USING ABS) VALUES (1)
+  Syntax error: Expected -> but got ")" at [1:47]
+INSERT INTO sq_scratch.gt_person (id USING) VALUES (1)
+  Syntax error: Unexpected ")" at [1:43]
+INSERT INTO sq_scratch.gt_person (id USING DEFAULT 0) VALUES (1)
+  Syntax error: Unexpected keyword DEFAULT at [1:44]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION) VALUES (1)
+  Syntax error: Expected -> but got ")" at [1:52]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION LEFT) VALUES (1)
+  Syntax error: Expected -> but got keyword LEFT at [1:53]
+INSERT INTO sq_scratch.gt_person (id USING a + b -> a) VALUES (1)
+  Syntax error: Expecting lambda argument list at [1:44]
+INSERT INTO sq_scratch.gt_person (id USING MODEL m) VALUES (1)
+  Syntax error: Expected -> but got identifier "m" at [1:50]
+INSERT INTO sq_scratch.gt_person (id USING TABLE t) VALUES (1)
+  Syntax error: Expected -> but got identifier "t" at [1:50]
+INSERT INTO sq_scratch.gt_person (id USING function -> 1) VALUES (1)
+  USING clause in INSERT column list is not supported at [1:38]
+INSERT INTO sq_scratch.gt_person (id USING () -> 1) VALUES (1)
+  USING clause in INSERT column list is not supported at [1:38]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION ABS()) VALUES (1)
+  Syntax error: Expected ")" but got "(" at [1:56]
+INSERT INTO sq_scratch.gt_person (id USING FUNCTION ABS DEFAULT) VALUES (1)
+  Syntax error: Unexpected ")" at [1:64]
+INSERT INTO sq_scratch.gt_person (id FOO) VALUES (1)
+  Syntax error: Expected ")" but got identifier "FOO" at [1:38]
+INSERT INTO sq_scratch.gt_person (id AS x) VALUES (1)
+  Syntax error: Expected ")" but got keyword AS at [1:38]
+MERGE sq_scratch.gt_person t USING (SELECT 1 AS id) s ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id USING FUNCTION ABS) VALUES (1)
+  Syntax error: Expected ")" but got keyword USING at [1:103]

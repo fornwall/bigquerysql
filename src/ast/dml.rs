@@ -40,7 +40,10 @@ node! {
     /// The `(column, ...)` list of an `INSERT`.
     list InsertColumnList { InsertColumnItem },
     /// One column of an `INSERT` column list.
-    InsertColumnItem { identifier: Identifier },
+    InsertColumnItem { identifier: Identifier, using: Option<Box<InsertColumnUsingClause>> },
+    /// `USING {FUNCTION function | lambda} [DEFAULT expression]` of a column, which BigQuery
+    /// parses but does not support.
+    InsertColumnUsingClause { function: Expr, default: Option<Expr> },
     /// `VALUES (...), ...`.
     list InsertValuesRowList { InsertValuesRow },
     /// One `(value, ...)` row of `VALUES`.

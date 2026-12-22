@@ -747,13 +747,20 @@ fn insert_columns(
         }
         return writable_columns(table_scan, &names.columns, stmt.span);
     };
-    listed_columns(
+    let columns = listed_columns(
         list.items.iter().map(|item| &item.identifier),
         Some(path),
         table_scan,
         &names.columns,
         &names.pseudo_columns,
-    )
+    )?;
+    if let Some(using) = list.iter().find_map(|item| item.using.as_ref()) {
+        return Err(Error::feature_not_enabled(
+            Some(using.span),
+            "USING clause in INSERT column list is not supported",
+        ));
+    }
+    Ok(columns)
 }
 
 fn columns_named<'a>(

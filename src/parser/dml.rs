@@ -137,18 +137,38 @@ impl Parser<'_> {
     }
 
     fn parse_insert_column_list(&mut self) -> Result<InsertColumnList> {
-        let list = self.parse_column_list()?;
-        let items = list
-            .items
-            .into_iter()
-            .map(|identifier| InsertColumnItem {
-                span: identifier.span,
-                identifier,
-            })
-            .collect();
-        Ok(InsertColumnList {
-            items,
-            span: list.span,
+        let (items, span) =
+            self.parenthesized(|p| p.comma_separated(Self::parse_insert_column_item))?;
+        self.override_lookback_behind_cursor();
+        Ok(InsertColumnList { items, span })
+    }
+
+    fn parse_insert_column_item(&mut self) -> Result<InsertColumnItem> {
+        let identifier = self.parse_identifier()?;
+        let using = self.parse_at(kw::USING, Self::parse_insert_column_using_clause)?;
+        Ok(InsertColumnItem {
+            span: identifier.span.to(self.prev_span()),
+            identifier,
+            using: using.map(Box::new),
+        })
+    }
+
+    fn parse_insert_column_using_clause(&mut self) -> Result<InsertColumnUsingClause> {
+        let start = self.bump();
+        let is_named = self.at_keyword_path_arg(kw::FUNCTION);
+        let named = self.parse_if(is_named, Self::parse_keyword_path_argument)?;
+        let function = match named.flatten() {
+            Some(function) => function,
+            None => self.parse_argument_value()?,
+        };
+        if !matches!(function, Expr::FunctionRefArg { .. } | Expr::Lambda { .. }) {
+            return Err(self.expected(TokenKind::Arrow));
+        }
+        let default = self.parse_after(kw::DEFAULT, |p| p.parse_expr(0))?;
+        Ok(InsertColumnUsingClause {
+            function,
+            default,
+            span: start.to(self.prev_span()),
         })
     }
 

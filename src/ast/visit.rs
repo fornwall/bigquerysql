@@ -140,7 +140,7 @@ nodes! {
     IdentityColumnIncrementBy, IdentityColumnInfo, IdentityColumnMaxValue, IdentityColumnMinValue,
     IdentityColumnStartWith, IfStatement, ImportStatement, InList, IndexAllColumns,
     IndexAutoColumns, IndexItem, IndexItemList, IndexStoringExpressionList,
-    IndexUnnestExpressionList, InputOutputClause, InsertColumnItem, InsertColumnList,
+    IndexUnnestExpressionList, InputOutputClause, InsertColumnItem, InsertColumnList, InsertColumnUsingClause,
     InsertSource, InsertStatement, InsertValuesRow, InsertValuesRowList, IntOrUnbounded,
     IntoAlias, Join, JoinCondition, Label, Limit, LimitAll, LimitOffset, LiteralComponent,
     Location, MatchRecognizeClause, MergeAction, MergeStatement, MergeWhenClause,

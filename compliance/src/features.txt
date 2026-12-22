@@ -487,6 +487,10 @@ INSERT_ON_CONFLICT_CLAUSE off maximum
 `INSERT INTO t VALUES (1, 2) ON CONFLICT DO NOTHING` answers `ON CONFLICT is not supported at [1:61]`, as DO UPDATE does (resolver_dml.cc:837).
 off: ON CONFLICT is not supported
 
+INSERT_OR_UPDATE_USING off
+`INSERT INTO t (a, b USING FUNCTION CONCAT) VALUES (1, 'a')` answers `USING clause in INSERT column list is not supported at [1:19]`, once the listed columns are found (2026-12-22; resolver_dml.cc:1070-1073).
+off: USING clause in INSERT column list is not supported
+
 INLINE_LAMBDA_ARGUMENT off maximum
 `SELECT CONCAT('a', e -> e)` answers `Lambda is not supported at [1:20]`, as does ARRAY_TRANSFORM, whose signature takes one. ARRAY_FILTER and APPLY, whose every signature takes one, are functions not found (2026-11-07; resolver_expr.cc:11085-11087, builtin_function_array.cc:914-977).
 off: Lambda is not supported
