@@ -178,9 +178,7 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
     let mut stack = vec![Node::Scan(scan)];
     while let Some(node) = stack.pop() {
         match node {
-            Node::Scan(r::Scan::Table(scan))
-                if (scan.table.anonymization_user_id_column_name_path()).is_some() =>
-            {
+            Node::Scan(r::Scan::Table(scan)) if scan.table.has_privacy_unit_column => {
                 return true;
             }
             Node::Scan(r::Scan::WithRef(reference))

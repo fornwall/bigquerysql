@@ -2,8 +2,8 @@ use super::Arguments;
 use crate::analyzer::types;
 use crate::ascii::EqIgnoreCase as _;
 use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
+    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
@@ -13,7 +13,7 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
         EnumType::new("RANGE_SESSIONIZE_MODE", &[("OVERLAPS", 1), ("MEETS", 2)]);
     TableValuedFunctionSignature {
         arguments: vec![
-            Argument::any_relation(),
+            Argument::new(Kind::AnyRelation),
             Argument::positional(Type::String),
             Argument::positional(Type::Array(Type::String.into())),
             Argument::positional(Type::Enum(&MODE)).optional(Some(r::Value::Enum(2))),

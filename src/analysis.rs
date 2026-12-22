@@ -144,7 +144,7 @@ impl Analysis {
     /// let analysis = analyze("SELECT SUM(total) FROM shop.orders WHERE id > 10", &catalog)?;
     /// let scans: Vec<_> = analysis.table_scans().collect();
     /// assert_eq!(scans.len(), 1);
-    /// assert_eq!(scans[0].table.name(), "orders");
+    /// assert_eq!(scans[0].table.name, "orders");
     /// assert_eq!(&*scans[0].path, "shop.orders");
     /// let read: Vec<&str> = scans[0].column_list.iter().map(|c| &*c.name).collect();
     /// assert_eq!(read, ["id", "total"]);

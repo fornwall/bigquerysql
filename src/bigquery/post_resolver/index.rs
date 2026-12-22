@@ -82,7 +82,7 @@ fn vector_index_partitioning(
         Some(_) if !is_partition_expression(&partition_by[0], |_, _| true) => {
             reject("Invalid Partition By expression")
         }
-        Some(_) if !create.table_scan.table.is_partitioned() => {
+        Some(_) if !create.table_scan.table.is_partitioned => {
             reject("The base table and vector index must have the same partitioning configuration.")
         }
         _ => Err(Error::unsupported(
@@ -213,7 +213,7 @@ fn search_index_columns(
             ),
         });
     }
-    let mut columns = create.table_scan.table.columns().iter();
+    let mut columns = create.table_scan.table.columns.iter();
     if let Some(types) = types
         && create.index_all_columns
         && create.index_item_list.is_empty()

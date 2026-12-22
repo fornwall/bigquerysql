@@ -2,19 +2,19 @@ use super::resolved;
 use crate::schema::columns;
 use bigquerysql::SimpleCatalog;
 use bigquerysql::catalog::{
-    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 
 pub(crate) fn catalog() -> SimpleCatalog {
-    let predicted = || columns("predicted FLOAT64");
     super::catalog().with_table_valued_function(SimpleTableValuedFunction::new(
         ["ML", "PREDICT"],
         TableValuedFunctionSignature {
-            arguments: vec![TableValuedFunctionArgument::any_relation()],
-            result: TableValuedFunctionResult::RelationWithSchema(predicted()),
+            arguments: vec![TableValuedFunctionArgument::new(
+                TableValuedFunctionArgumentKind::AnyRelation,
+            )],
+            result: TableValuedFunctionResult::RelationWithSchema(columns("predicted FLOAT64")),
         },
-        TableValuedFunctionOutput::Fixed(predicted()),
     ))
 }
 

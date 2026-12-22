@@ -104,7 +104,7 @@ tree_types! {
         pub alias: Option<String>,
         pub column_list: Vec<ResolvedColumn>,
         /// For each entry of `column_list`, the index of its column in
-        /// [`Table::columns`].
+        /// [`SimpleTable::columns`](crate::SimpleTable::columns).
         pub column_index_list: Vec<usize>,
         pub node_source: Option<NodeSource>,
     }
@@ -445,7 +445,7 @@ tree_types! {
 impl TableScan {
     /// The catalog column behind the `i`th entry of `column_list`.
     pub fn catalog_column(&self, i: usize) -> Option<&Column> {
-        self.table.columns().get(*self.column_index_list.get(i)?)
+        self.table.columns.get(*self.column_index_list.get(i)?)
     }
 }
 

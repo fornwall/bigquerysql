@@ -636,7 +636,7 @@ fn create_table_base(node: Node, base: &r::CreateTableBase) -> Node {
         pseudo_column_list?,
         primary_key,
         foreign_key_list,
-        like_table = base.like_table.as_ref().map(|like| text(like.table.name())),
+        like_table = base.like_table.as_ref().map(|like| text(&like.table.name)),
         collation_name,
         connection_list = &base.connection,
     )
@@ -678,7 +678,7 @@ trees! {
     ForeignKey("ForeignKey") |key| {
         constraint_name,
         referencing_column_offset_list,
-        referenced_table = text(key.referenced_table.name()),
+        referenced_table = text(&key.referenced_table.name),
         referenced_column_offset_list,
         match_mode = &ast::ForeignKeyMatch::Simple,
         update_action = &ast::ForeignKeyAction::NoAction,
@@ -761,7 +761,7 @@ impl Tree for r::AlterAction {
                     r::Constraint::PrimaryKey(key) => key.node(),
                     r::Constraint::ForeignKey(key) => key.node(),
                 };
-                let table = a.table.as_ref().map(|table| text(table.name()));
+                let table = a.table.as_ref().map(|table| text(&table.name));
                 node!("AddConstraintAction", a; is_if_not_exists, constraint = constraint, table = table)
             }
             A::DropConstraint { is_if_exists, name } => {
@@ -899,7 +899,7 @@ impl Tree for r::TableScan {
             column_list?,
             hint_list,
             node_source,
-            table = text(self.table.name()),
+            table = text(&self.table.name),
             for_system_time_expr,
             column_index_list?,
             alias,
@@ -929,7 +929,7 @@ impl Tree for r::Scan {
                     r::TableValuedFunctionIdentity::Builtin(builtin) => builtin.name().to_owned(),
                     r::TableValuedFunctionIdentity::GraphExpand(_) => "GRAPH_EXPAND".to_owned(),
                     r::TableValuedFunctionIdentity::Catalog(function) => {
-                        function.name_path().join(".")
+                        function.name_path.join(".")
                     }
                 };
                 let argument = |(index, argument): (usize, &r::TvfArgument)| match argument {

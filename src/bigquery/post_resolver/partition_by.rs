@@ -146,7 +146,7 @@ pub(super) fn partition_only_table_options(
         || table
             .like_table
             .as_ref()
-            .is_some_and(|like| like.table.is_partitioned());
+            .is_some_and(|like| like.table.is_partitioned);
     if is_partitioned || is_a_clone_or_copy {
         return Ok(());
     }
@@ -164,9 +164,9 @@ pub(super) fn clone_or_copy_partition_options(create: &r::CreateTableStmt) -> Re
     let Some(source) = clone_or_copy_source(create) else {
         return Ok(());
     };
-    if source.table.is_partitioned() {
+    if source.table.is_partitioned {
         return Ok(());
     }
-    let error = option_of_unpartitioned_table(&create.base.option_list, source.table.name());
+    let error = option_of_unpartitioned_table(&create.base.option_list, &source.table.name);
     error.map_or(Ok(()), Err)
 }

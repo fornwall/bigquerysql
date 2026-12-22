@@ -65,7 +65,7 @@ let columns: Vec<String> = analysis
 assert_eq!(columns, ["customer STRING", "total NUMERIC"]);
 
 // The tables the query reads.
-let tables: Vec<&str> = analysis.table_scans().map(|scan| scan.table.name()).collect();
+let tables: Vec<&str> = analysis.table_scans().map(|scan| scan.table.name.as_str()).collect();
 assert_eq!(tables, ["orders"]);
 
 // Errors carry BigQuery's message and position.

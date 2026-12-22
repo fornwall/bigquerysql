@@ -2,8 +2,8 @@ use crate::schema::{columns, table};
 use bigquerysql::catalog::{
     Constant, GraphElementLabel, GraphElementTable, GraphPropertyDeclaration,
     GraphPropertyDefinition, GraphPropertyValue, PropertyGraph, SimpleTableValuedFunction,
-    TableKind, TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    TableKind, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
+    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use bigquerysql::resolved::Value;
 use bigquerysql::types::StructField;
@@ -27,13 +27,14 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["pipe_relation"],
             TableValuedFunctionSignature {
-                arguments: vec![TableValuedFunctionArgument::relation_with_schema(
-                    columns("x INT64, label STRING"),
-                    false,
+                arguments: vec![TableValuedFunctionArgument::new(
+                    TableValuedFunctionArgumentKind::RelationWithSchema {
+                        columns: columns("x INT64, label STRING"),
+                        extra_input_columns_allowed: false,
+                    },
                 )],
                 result: TableValuedFunctionResult::RelationWithSchema(columns("found BOOL")),
             },
-            TableValuedFunctionOutput::Fixed(columns("found BOOL")),
         ));
     let fields = vec![
         StructField::named("a", Type::Int64),
@@ -52,9 +53,16 @@ pub(crate) fn catalog() -> SimpleCatalog {
             value: Some(value),
         });
     }
+    let keyed = |name, schema, key: &[usize]| SimpleTable {
+        primary_key: key.to_vec(),
+        ..table(name, schema)
+    };
     for table in [
         table("t", "x INT64, label STRING"),
-        table("PartitionedTable", "d DATE").partitioned(),
+        SimpleTable {
+            is_partitioned: true,
+            ..table("PartitionedTable", "d DATE")
+        },
         table("nested", "arr ARRAY<INT64>, st STRUCT<a INT64, b STRING>"),
         table(
             "deep",
@@ -75,16 +83,26 @@ pub(crate) fn catalog() -> SimpleCatalog {
         ),
         table("JSONTable", "json_col JSON"),
         table("RangeArrayTable", "range_arr ARRAY<RANGE<DATE>>"),
-        table("sq_scratch.pk_t", "id INT64, sub STRING, other INT64").with_primary_key(vec![0, 1]),
-        table("sq_scratch.pk_one", "k INT64, x INT64, y INT64").with_primary_key(vec![0]),
-        table("sq_scratch.pk_two", "a INT64, b INT64, c INT64, d INT64")
-            .with_primary_key(vec![0, 1]),
+        keyed(
+            "sq_scratch.pk_t",
+            "id INT64, sub STRING, other INT64",
+            &[0, 1],
+        ),
+        keyed("sq_scratch.pk_one", "k INT64, x INT64, y INT64", &[0]),
+        keyed(
+            "sq_scratch.pk_two",
+            "a INT64, b INT64, c INT64, d INT64",
+            &[0, 1],
+        ),
         table(
             "sweep",
             "c_string STRING, c_int64 INT64, c_json JSON, c_struct STRUCT<x INT64>, \
              c_arr_float64 ARRAY<FLOAT64>",
         ),
-        table("a_view", "x INT64").with_kind(TableKind::View),
+        SimpleTable {
+            kind: TableKind::View,
+            ..table("a_view", "x INT64")
+        },
         table("gt_person", "id INT64, name STRING"),
         table("NoColumns", ""),
         SimpleTable::new(

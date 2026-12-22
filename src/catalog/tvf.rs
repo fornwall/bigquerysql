@@ -65,7 +65,8 @@ pub struct TableValuedFunctionArgument {
 }
 
 impl TableValuedFunctionArgument {
-    pub(crate) const fn of(kind: TableValuedFunctionArgumentKind) -> Self {
+    /// A required unnamed argument that a call may pass by position.
+    pub fn new(kind: TableValuedFunctionArgumentKind) -> Self {
         Self {
             name: None,
             kind,
@@ -78,56 +79,12 @@ impl TableValuedFunctionArgument {
 
     /// A required named scalar argument of the given type.
     pub fn scalar(name: impl Into<String>, ty: Type) -> Self {
-        Self::of(TableValuedFunctionArgumentKind::Scalar(ty)).with_name(name)
+        Self::positional(ty).with_name(name)
     }
 
     /// A required unnamed scalar argument of the given type.
     pub fn positional(ty: Type) -> Self {
-        Self::of(TableValuedFunctionArgumentKind::Scalar(ty))
-    }
-
-    /// A required table argument with any schema.
-    pub fn any_relation() -> Self {
-        Self::of(TableValuedFunctionArgumentKind::AnyRelation)
-    }
-
-    /// A required table argument providing `columns`, and possibly more when
-    /// `extra_input_columns_allowed` is set.
-    pub fn relation_with_schema(columns: Vec<Column>, extra_input_columns_allowed: bool) -> Self {
-        Self::of(TableValuedFunctionArgumentKind::RelationWithSchema {
-            columns,
-            extra_input_columns_allowed,
-        })
-    }
-
-    /// A required scalar argument of any type.
-    pub fn any_scalar() -> Self {
-        Self::of(TableValuedFunctionArgumentKind::AnyScalar)
-    }
-
-    /// A required `MODEL` argument.
-    pub fn any_model() -> Self {
-        Self::of(TableValuedFunctionArgumentKind::AnyModel)
-    }
-
-    /// A required `CONNECTION` argument.
-    pub fn any_connection() -> Self {
-        Self::of(TableValuedFunctionArgumentKind::AnyConnection)
-    }
-
-    /// A required `DESCRIPTOR` argument whose names are not resolved.
-    pub fn any_descriptor() -> Self {
-        Self::of(TableValuedFunctionArgumentKind::AnyDescriptor {
-            resolution_table_offset: None,
-        })
-    }
-
-    /// A required `DESCRIPTOR` argument whose names must be columns of the table argument at
-    /// position `argument_offset`.
-    pub fn descriptor_resolving_names_from(argument_offset: usize) -> Self {
-        Self::of(TableValuedFunctionArgumentKind::AnyDescriptor {
-            resolution_table_offset: Some(argument_offset),
-        })
+        Self::new(TableValuedFunctionArgumentKind::Scalar(ty))
     }
 
     /// Names the argument.
@@ -168,8 +125,7 @@ impl TableValuedFunctionArgument {
 /// The declared result of a [`TableValuedFunctionSignature`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum TableValuedFunctionResult {
-    /// A table whose schema only the call determines, through
-    /// [`TableValuedFunction::resolve`].
+    /// A table whose schema only the call determines.
     AnyRelation,
     /// A table with these columns.
     RelationWithSchema(Vec<Column>),
@@ -192,138 +148,81 @@ impl TableValuedFunctionSignature {
     }
 }
 
-/// A table-valued function that a `FROM` clause can call, such as one created with
-/// `CREATE TABLE FUNCTION`.
+/// A table-valued function of a [`Catalog`](super::Catalog), which a `FROM` clause can call, such
+/// as one created with `CREATE TABLE FUNCTION`. Analysis reads its
+/// [`definition`](Self::definition), whose fields a `dyn TableValuedFunction` dereferences to;
+/// anything else that the implementing type holds is the catalog's own.
 pub trait TableValuedFunction: std::any::Any + fmt::Debug + Send + Sync {
-    /// The resolved query of a SQL table function, which materialized view checks and
-    /// stored-body nesting limits look through; `None` when there is none to inspect.
-    fn resolved_body(&self) -> Option<&crate::resolved::Scan> {
-        None
-    }
-
-    /// The function's full identifier path.
-    fn name_path(&self) -> &[String];
-    /// The signature that calls are matched against.
-    fn signature(&self) -> &TableValuedFunctionSignature;
-
-    /// Why calls cannot be analyzed, which analysis reports as unsupported; `None`, the
-    /// default, when they can.
-    fn unsupported_call_reason(&self) -> Option<String> {
-        None
-    }
-
-    /// Computes the output columns of a call with `arguments`; `None` when they admit no
-    /// output, which analysis reports as an invalid call.
-    fn resolve(&self, arguments: &[ConcreteTvfArgument]) -> Option<Vec<Column>>;
+    /// What analysis reads of the function.
+    fn definition(&self) -> &SimpleTableValuedFunction;
 }
 
-/// How a [`SimpleTableValuedFunction`] computes its output columns.
-#[derive(Debug, Clone, PartialEq)]
-pub enum TableValuedFunctionOutput {
-    /// Every call returns these columns.
-    Fixed(Vec<Column>),
-    /// A call returns the columns of its first argument, a table.
-    ForwardInput,
-    /// A call returns the columns of its first argument, a table, followed by these.
-    ForwardInputWithAppendedColumns(Vec<Column>),
+impl std::ops::Deref for dyn TableValuedFunction {
+    type Target = SimpleTableValuedFunction;
+
+    fn deref(&self) -> &SimpleTableValuedFunction {
+        self.definition()
+    }
 }
 
-/// An in-memory [`TableValuedFunction`] whose output follows a [`TableValuedFunctionOutput`].
+/// The name, the signature and the output of a table-valued function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimpleTableValuedFunction {
-    name_path: Vec<String>,
-    signature: TableValuedFunctionSignature,
-    output: TableValuedFunctionOutput,
+    /// The function's full identifier path.
+    pub name_path: Vec<String>,
+    /// The signature that calls are matched against.
+    pub signature: TableValuedFunctionSignature,
+    /// The columns of a call. If the signature returns
+    /// [`AnyRelation`](TableValuedFunctionResult::AnyRelation), they follow those of the call's
+    /// first argument, a table.
+    pub output_columns: Vec<Column>,
+    /// The resolved query of a SQL table function, which materialized view checks and
+    /// stored-body nesting limits look through; `None` when there is none to inspect.
+    pub resolved_body: Option<crate::resolved::Scan>,
+    /// Why calls cannot be analyzed, which analysis reports as unsupported; `None` when they
+    /// can.
+    pub unsupported_call_reason: Option<String>,
 }
 
 impl SimpleTableValuedFunction {
-    /// Creates a table-valued function from its name path, signature and output rule.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the name path is empty, or if the signature does not fit the output rule: a
-    /// [`Fixed`](TableValuedFunctionOutput::Fixed) output needs a signature that returns a
-    /// fixed schema; a forwarded output needs one that takes a table first and returns
-    /// [`AnyRelation`](TableValuedFunctionResult::AnyRelation); and appended columns need a
-    /// first argument that is [`any_relation`](TableValuedFunctionArgument::any_relation),
-    /// and distinct, nonempty column names.
+    /// A function whose calls return the columns that its signature declares, if any.
     pub fn new(
         name_path: impl IntoIterator<Item = impl Into<String>>,
         signature: TableValuedFunctionSignature,
-        output: TableValuedFunctionOutput,
     ) -> Self {
-        let name_path = super::name_path(name_path, "a TVF");
-        let check = |holds: bool, rule: &str| assert!(holds, "{}: {rule}", name_path.join("."));
-        let returns_any_table = signature.result == TableValuedFunctionResult::AnyRelation;
-        let first = signature.arguments.first().map(|argument| &argument.kind);
-        match &output {
-            TableValuedFunctionOutput::Fixed(_) => check(
-                !returns_any_table,
-                "a fixed output needs a signature that returns a fixed schema, not ANY TABLE",
-            ),
-            TableValuedFunctionOutput::ForwardInput => check(
-                first.is_some_and(TableValuedFunctionArgumentKind::is_relation)
-                    && returns_any_table,
-                "a forwarded output needs a signature that takes a table first and returns \
-                 ANY TABLE",
-            ),
-            TableValuedFunctionOutput::ForwardInputWithAppendedColumns(columns) => {
-                check(
-                    first == Some(&TableValuedFunctionArgumentKind::AnyRelation)
-                        && returns_any_table,
-                    "appended columns need a signature that takes a table of any schema first \
-                     and returns ANY TABLE",
-                );
-                for (index, column) in columns.iter().enumerate() {
-                    let name = column.name();
-                    check(!name.is_empty(), "an appended column needs a name");
-                    check(
-                        columns[..index]
-                            .iter()
-                            .all(|earlier| earlier.name() != name),
-                        &format!("appends the column {name} twice"),
-                    );
-                }
-            }
-        }
         Self {
-            name_path,
+            name_path: name_path.into_iter().map(Into::into).collect(),
+            output_columns: match &signature.result {
+                TableValuedFunctionResult::RelationWithSchema(columns) => columns.clone(),
+                TableValuedFunctionResult::AnyRelation => Vec::new(),
+            },
             signature,
-            output,
+            resolved_body: None,
+            unsupported_call_reason: None,
         }
     }
 
-    /// The rule computing the output columns.
-    pub fn output(&self) -> &TableValuedFunctionOutput {
-        &self.output
+    /// The columns of a call with `arguments`; `None` when an output column repeats the name of
+    /// one of the table that the call passes.
+    pub(crate) fn resolve(&self, arguments: &[ConcreteTvfArgument]) -> Option<Vec<Column>> {
+        let input = match (&self.signature.result, arguments.first()) {
+            (
+                TableValuedFunctionResult::AnyRelation,
+                Some(ConcreteTvfArgument::Relation(input)),
+            ) => &input[..],
+            _ => &[],
+        };
+        let mut repeats = self.output_columns.iter().map(|output| {
+            let mut names = input.iter().map(Column::name);
+            names.any(|name| name == output.name())
+        });
+        let is_ambiguous = repeats.any(|repeats| repeats);
+        (!is_ambiguous).then(|| [input, &self.output_columns].concat())
     }
 }
 
 impl TableValuedFunction for SimpleTableValuedFunction {
-    fn name_path(&self) -> &[String] {
-        &self.name_path
-    }
-
-    fn signature(&self) -> &TableValuedFunctionSignature {
-        &self.signature
-    }
-
-    fn resolve(&self, arguments: &[ConcreteTvfArgument]) -> Option<Vec<Column>> {
-        let appended_columns = match &self.output {
-            TableValuedFunctionOutput::Fixed(output_schema) => return Some(output_schema.clone()),
-            TableValuedFunctionOutput::ForwardInput => &[][..],
-            TableValuedFunctionOutput::ForwardInputWithAppendedColumns(columns) => columns,
-        };
-        let Some(ConcreteTvfArgument::Relation(input)) = arguments.first() else {
-            unreachable!("a TVF that forwards its input takes a table first")
-        };
-        let mut schema = input.clone();
-        for appended in appended_columns {
-            if input.iter().any(|column| column.name() == appended.name()) {
-                return None;
-            }
-            schema.push(appended.clone());
-        }
-        Some(schema)
+    fn definition(&self) -> &SimpleTableValuedFunction {
+        self
     }
 }

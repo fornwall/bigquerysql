@@ -264,7 +264,7 @@ impl Analyzer<'_> {
             key.referencing_column_list.push(referencing.0.to_string());
 
             let mut matches = table
-                .columns()
+                .columns
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.name.eq_ignore_case(&to.name));
@@ -289,7 +289,7 @@ impl Analyzer<'_> {
             key.referenced_column_offset_list.push(referenced_offset);
 
             let referencing_type = referencing.1;
-            let referenced_type = &table.columns()[referenced_offset].ty;
+            let referenced_type = &table.columns[referenced_offset].ty;
             if !supports_equality(referencing_type, referenced_type) {
                 if !types::supports_equality(referencing_type) {
                     return Err(Error::type_mismatch(
@@ -332,7 +332,7 @@ impl<'a> ColumnIndex<'a> {
     pub(in crate::analyzer) fn of_table(table: &'a dyn crate::catalog::Table) -> ColumnIndex<'a> {
         ColumnIndex {
             entries: table
-                .columns()
+                .columns
                 .iter()
                 .map(|c| (c.name.as_ref(), &c.ty))
                 .collect(),

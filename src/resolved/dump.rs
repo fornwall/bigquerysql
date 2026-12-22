@@ -252,7 +252,7 @@ leaves! {
     });
     ParameterDeclaration, unless Self::Declared => |declaration| ("{declaration:?}");
     GraphPathCost => |cost| ("{}", cost.cost_supertype);
-    Arc<dyn catalog::Table> => |table| ("{}", Quoted(table.name()));
+    Arc<dyn catalog::Table> => |table| ("{}", Quoted(&table.name));
     Arc<catalog::Constant> => |constant| ("{}", constant.name);
     Arc<catalog::PropertyGraph> => |graph| ("{}", graph.full_name());
     Arc<catalog::GraphElementTable> => |table| ("{}", table.full_name());
@@ -260,7 +260,7 @@ leaves! {
     Arc<catalog::GraphElementLabel> => |label| ("{}", label.name);
     Arc<catalog::GraphPropertyDeclaration> => |property| ("{}", property.name);
     BuiltinTableValuedFunction => |function| ("{}", function.name());
-    Arc<dyn catalog::TableValuedFunction> => |function| ("{}", function.name_path().join("."));
+    Arc<dyn catalog::TableValuedFunction> => |function| ("{}", function.name_path.join("."));
     TableValuedFunctionSignature => |signature| (
         "{} -> {}",
         signature_text("", signature, true),

@@ -400,10 +400,6 @@ SELECT * FROM forward_input((SELECT 1 AS a, 'x' AS b, 2.5 AS c))
   tree: TvfScan tvf=Catalog forward_input function_call_signature=(TABLE) -> ANY TABLE column_index_list=[0, 1, 2] column_list=[forward_input.a#4, forward_input.b#5, forward_input.c#6]
 SELECT * FROM tvf_append_columns((SELECT 1 AS append_col_int64_but_longer))
   tree: TvfScan tvf=Catalog tvf_append_columns function_call_signature=(TABLE) -> ANY TABLE column_index_list=[0, 1, 2] column_list=[tvf_append_columns.append_col_int64_but_longer#2, tvf_append_columns.append_col_int64#3, tvf_append_columns.append_col_string#4]
-SELECT * FROM appends_an_offset(TABLE KeyValue)
-  tree: TvfScan tvf=Catalog appends_an_offset function_call_signature=(TABLE) -> ANY TABLE column_index_list=[0, 1, 2] column_list=[appends_an_offset.Key#3, appends_an_offset.Value#4, appends_an_offset.offset#5]
-SELECT * FROM refuses_without_a_reason(TABLE KeyValue)
-  Invalid table-valued function refuses_without_a_reason at [1:15]
 
 # The written arguments of a pipe CALL cannot name the columns of its input
 FROM KeyValue |> CALL relation_and_optional_scalar(Key)

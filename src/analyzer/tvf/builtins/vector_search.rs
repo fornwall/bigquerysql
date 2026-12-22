@@ -1,8 +1,8 @@
 use super::Arguments;
 use crate::ascii::EqIgnoreCase as _;
 use crate::catalog::{
-    CatalogError, Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
-    TableValuedFunctionSignature, VectorSearchEmbedding,
+    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
+    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -21,11 +21,11 @@ const OPTIONS: usize = 9;
 pub(super) fn signature() -> TableValuedFunctionSignature {
     TableValuedFunctionSignature {
         arguments: vec![
-            Argument::any_relation(),
+            Argument::new(Kind::AnyRelation),
             Argument::scalar("column_to_search", Type::String).positional_only(),
-            Argument::any_relation().optional(None),
+            Argument::new(Kind::AnyRelation).optional(None),
             Argument::scalar("query_column_to_search", Type::String).optional(Some(r::Value::Null)),
-            Argument::any_scalar()
+            Argument::new(Kind::AnyScalar)
                 .with_name("query_value")
                 .optional(None)
                 .named_only(),
@@ -97,19 +97,16 @@ pub(super) fn resolve(
 
 pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     let (relation, base) = call.input();
-    let generation = call
+    let generated = call
         .string(COLUMN_TO_SEARCH)
         .and_then(|name| column_named(base, name))
         .filter(|column| is_generated_embedding(column.ty()))
-        .map(|column| match source_table(&relation.scan) {
-            Some(table) => generation_metadata(table, column.name()),
-            None => Err(CatalogError::NotFound),
+        .map(|column| {
+            let table = source_table(&relation.scan)?;
+            let mut embedded = table.table.embedded_columns.iter();
+            Some(embedded.any(|name| name.eq_ignore_case(column.name())))
         });
-    let is_generated = match &generation {
-        Some(Ok(metadata)) => Some(metadata.is_some()),
-        _ => None,
-    };
-    check_arguments(call, is_generated)
+    check_arguments(call, generated.flatten())
         .map_err(|reason| Error::bigquery_restriction(None, reason))?;
     if let Some(r::Value::Array(values)) = call.literal(LEXICAL_COLUMNS)
         && values.contains(&r::Value::Null)
@@ -118,39 +115,17 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
             "VECTOR_SEARCH with a NULL lexical column name (BigQuery's error for it is not known)",
         ));
     }
-    if is_generated == Some(true) && !has_generated_query_input(call) {
+    if generated == Some(Some(true)) && !has_generated_query_input(call) {
         return Err(Error::unsupported(
             "VECTOR_SEARCH generated embedding input rejection diagnostics have not been measured",
         ));
     }
-    match generation {
-        Some(Err(CatalogError::Failed(message))) => Err(Error::from_catalog_failure(None, message)),
-        Some(Err(CatalogError::NotFound)) => Err(Error::unsupported(
-            "VECTOR_SEARCH generation metadata is unavailable from the catalog",
-        )),
-        Some(Ok(_)) | None => Ok(()),
-    }
-}
-
-fn generation_metadata(
-    table: &r::TableScan,
-    column: &str,
-) -> std::result::Result<Option<VectorSearchEmbedding>, CatalogError> {
-    let metadata = table.table.vector_search_embedding(column)?;
-    if let Some(metadata) = &metadata
-        && !column_named(table.table.columns(), &metadata.embedding_column)
-            .is_some_and(|column| is_embedding_result(column.ty()))
-    {
-        return Err(CatalogError::Failed(
-            format!(
-                "VECTOR_SEARCH catalog generation metadata names an absent or invalid embedding \
-             column: {}",
-                metadata.embedding_column
-            )
-            .into(),
+    if generated == Some(None) {
+        return Err(Error::unsupported(
+            "VECTOR_SEARCH of a column of a query, which may hold generated embeddings",
         ));
     }
-    Ok(metadata)
+    Ok(())
 }
 
 fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {
@@ -207,14 +182,6 @@ fn has_generated_query_input(call: Arguments<'_>) -> bool {
                     .is_none_or(|value| is_query_input(value.ty(), true))
         }
     }
-}
-
-fn is_embedding_result(ty: &Type) -> bool {
-    matches!(ty, Type::Struct(fields) if fields.len() == 2
-        && fields[0].name.as_deref().is_some_and(|name| name.eq_ignore_case("result"))
-        && is_vector(&fields[0].ty)
-        && fields[1].name.as_deref().is_some_and(|name| name.eq_ignore_case("status"))
-        && fields[1].ty == Type::String)
 }
 
 fn is_generated_embedding(ty: &Type) -> bool {

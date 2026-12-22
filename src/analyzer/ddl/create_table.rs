@@ -372,7 +372,7 @@ impl Analyzer<'_> {
     ) -> Vec<r::ColumnDefinition> {
         let producer: Arc<str> = table_name.into();
         table
-            .columns()
+            .columns
             .iter()
             .map(|column| {
                 let resolved = self.new_column_with_collation(

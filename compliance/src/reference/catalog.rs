@@ -6,8 +6,8 @@ use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
     CatalogFunctionOptions, GraphEdgeTable, GraphElementLabel, GraphElementTable,
     GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue,
-    PropertyGraph, SimpleTableValuedFunction, Table, TableKind, TableValuedFunctionArgument,
-    TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
+    PropertyGraph, SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
+    TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
     UserDefinedFunction, WindowOrdering, WindowSupport,
 };
 use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument, Value};
@@ -330,31 +330,27 @@ fn columns(list: &str) -> Vec<Column> {
 }
 
 /// The indexes of the columns in `list`.
-fn column_indexes<'a>(table: &dyn Table, list: impl Iterator<Item = &'a str>) -> Vec<usize> {
+fn column_indexes<'a>(table: &SimpleTable, list: impl Iterator<Item = &'a str>) -> Vec<usize> {
     let index = |name| {
-        let mut columns = table.columns().iter();
+        let mut columns = table.columns.iter();
         columns
             .position(|column| column.name() == name)
-            .unwrap_or_else(|| panic!("{} has no column {name}", table.name()))
+            .unwrap_or_else(|| panic!("{} has no column {name}", table.name))
     };
     list.map(index).collect()
 }
 
 fn table(entry: &Entry) -> SimpleTable {
     let mut table = SimpleTable::new(entry.name, columns(entry.list()));
-    table = match entry.kind {
-        "view" => table.with_kind(TableKind::View),
-        "value table" => table.value_table(),
-        _ => table,
-    };
+    if entry.kind == "view" {
+        table.kind = TableKind::View;
+    }
+    table.is_value_table = entry.kind == "value table";
+    table.has_privacy_unit_column = entry.clause("uid").is_some();
     if let Some((_, key)) = entry.clause("key") {
-        let key = column_indexes(&table, split_list(key));
-        table = table.with_primary_key(key);
+        table.primary_key = column_indexes(&table, split_list(key));
     }
-    match entry.clause("uid") {
-        Some((_, column)) => table.with_anonymization_user_id_column([column]),
-        None => table,
-    }
+    table
 }
 
 /// The columns of `TABLE<...>`.
@@ -366,36 +362,37 @@ fn schema(text: &str) -> Vec<Column> {
 }
 
 fn table_valued_function(entry: &Entry) -> SimpleTableValuedFunction {
-    let mut output = TableValuedFunctionOutput::ForwardInput;
     let (arguments, result) = entry.rest.split_once(") -> ").unwrap_or_else(|| {
         let arguments = entry.rest.strip_suffix(')').expect(entry.line);
         (arguments, "TABLE<column_bool BOOL, column_bytes BYTES>")
     });
-    let result = match result.strip_prefix("INPUT") {
-        Some(appended) => {
-            if let Some(appended) = appended.strip_prefix(" AND ") {
-                let appended = schema(appended);
-                output = TableValuedFunctionOutput::ForwardInputWithAppendedColumns(appended);
-            }
-            TableValuedFunctionResult::AnyRelation
-        }
+    let (result, output) = match result.strip_prefix("INPUT") {
+        Some(appended) => (
+            TableValuedFunctionResult::AnyRelation,
+            appended.strip_prefix(" AND ").map_or_default(schema),
+        ),
         None => {
             let (declared, returned) = result.split_once(" returning ").unwrap_or((result, result));
-            output = TableValuedFunctionOutput::Fixed(schema(returned));
-            TableValuedFunctionResult::RelationWithSchema(schema(declared))
+            (
+                TableValuedFunctionResult::RelationWithSchema(schema(declared)),
+                schema(returned),
+            )
         }
     };
+    let arguments = split_list(arguments).map(table_valued_function_argument);
     let signature = TableValuedFunctionSignature {
-        arguments: split_list(arguments)
-            .map(table_valued_function_argument)
-            .collect(),
+        arguments: arguments.collect(),
         result,
     };
-    SimpleTableValuedFunction::new(entry.name.split('.'), signature, output)
+    SimpleTableValuedFunction {
+        output_columns: output,
+        ..SimpleTableValuedFunction::new(entry.name.split('.'), signature)
+    }
 }
 
 fn table_valued_function_argument(text: &str) -> TableValuedFunctionArgument {
     use TableValuedFunctionArgument as Argument;
+    use TableValuedFunctionArgumentKind as Kind;
     let mut text = text;
     let mut has_modifier = |modifier| {
         let rest = text.strip_prefix(modifier);
@@ -421,19 +418,26 @@ fn table_valued_function_argument(text: &str) -> TableValuedFunctionArgument {
         Some(at) => {
             let kind;
             (name, kind) = text.split_at(at);
-            match kind {
-                "ANY TYPE" => Argument::any_scalar(),
-                "ANY TABLE" => Argument::any_relation(),
-                "ANY MODEL" => Argument::any_model(),
-                "ANY CONNECTION" => Argument::any_connection(),
-                "DESCRIPTOR" => Argument::any_descriptor(),
-                "DESCRIPTOR(0)" => Argument::descriptor_resolving_names_from(0),
-                "DESCRIPTOR(1)" => Argument::descriptor_resolving_names_from(1),
-                _ => match kind.strip_suffix(", ...>") {
-                    Some(open) => Argument::relation_with_schema(schema(&format!("{open}>")), true),
-                    None => Argument::relation_with_schema(schema(kind), false),
-                },
-            }
+            Argument::new(match kind {
+                "ANY TYPE" => Kind::AnyScalar,
+                "ANY TABLE" => Kind::AnyRelation,
+                "ANY MODEL" => Kind::AnyModel,
+                "ANY CONNECTION" => Kind::AnyConnection,
+                "DESCRIPTOR" | "DESCRIPTOR(0)" | "DESCRIPTOR(1)" => {
+                    let offset = kind[10..].trim_matches(['(', ')']).parse().ok();
+                    Kind::AnyDescriptor {
+                        resolution_table_offset: offset,
+                    }
+                }
+                _ => {
+                    let open = kind.strip_suffix(", ...>");
+                    Kind::RelationWithSchema {
+                        columns: open
+                            .map_or_else(|| schema(kind), |open| schema(&format!("{open}>"))),
+                        extra_input_columns_allowed: open.is_some(),
+                    }
+                }
+            })
         }
     };
     if !name.is_empty() {
@@ -567,7 +571,7 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> PropertyGraph {
         let table = catalog.find_table(&[table]).expect(entry.line);
         let definition = |text: &str| {
             let (name, column) = text.split_once(" = ").unwrap_or((text, text));
-            let column = column_indexes(&*table, std::iter::once(column))[0];
+            let column = column_indexes(&table, std::iter::once(column))[0];
             GraphPropertyDefinition {
                 declaration: property(name),
                 value: GraphPropertyValue::InputColumn(column),
@@ -577,7 +581,7 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> PropertyGraph {
             name: entry.name.to_owned(),
             property_graph_name_path: graph.name_path.clone(),
             input_table: Arc::clone(&table),
-            key_columns: column_indexes(&*table, split_list(entry.list())),
+            key_columns: column_indexes(&table, split_list(entry.list())),
             labels: list("labels")
                 .map(|name| named(&graph.labels, name, |label| &label.name))
                 .collect(),
@@ -590,7 +594,7 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> PropertyGraph {
         let endpoint = |word| {
             let (name, list) = entry.clause(word).expect(entry.line);
             let mut nodes = graph.node_tables.iter();
-            let node = nodes.find(|node| [&node.name, node.input_table.name()].contains(&name));
+            let node = nodes.find(|node| [&*node.name, &*node.input_table.name].contains(&name));
             let node = node.expect(entry.line);
             let columns = |side: fn((&'static str, &'static str)) -> &'static str, table| {
                 let columns = split_list(list).filter_map(|pair| pair.split_once(" = "));

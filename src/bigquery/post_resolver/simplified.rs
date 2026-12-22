@@ -173,7 +173,7 @@ impl<'a> Simplifier<'a> {
             Node::Scan(r::Scan::LimitOffset(scan)) => {
                 !matches!(scan.limit.as_literal(), Some(r::Value::Int64(1..)))
             }
-            Node::Scan(r::Scan::Table(scan)) => scan.table.kind() == Some(TableKind::View),
+            Node::Scan(r::Scan::Table(scan)) => scan.table.kind == TableKind::View,
             Node::Scan(r::Scan::Tvf(scan)) => {
                 matches!(scan.tvf, r::TableValuedFunctionIdentity::Catalog(_))
             }

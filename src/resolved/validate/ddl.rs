@@ -95,7 +95,7 @@ impl Validator<'_> {
                 "foreign_key.referenced_column_offset_list": referenced
             }
             self.check_column_offsets("FOREIGN KEY", referencing, columns);
-            let columns = key.referenced_table.columns().len();
+            let columns = key.referenced_table.columns.len();
             self.check_column_offsets("FOREIGN KEY reference", referenced, columns);
         }
         IdSet::of(&base.pseudo_column_list).with(defined_columns(&base.column_definition_list))

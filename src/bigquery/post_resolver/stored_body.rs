@@ -13,7 +13,7 @@ pub(super) fn read_stored_bodies(
     }
     for node in stmt.descendants() {
         match node {
-            Node::Scan(r::Scan::Table(scan)) if scan.table.kind() == Some(TableKind::View) => {
+            Node::Scan(r::Scan::Table(scan)) if scan.table.kind == TableKind::View => {
                 catalog.read_stored_body(StoredBodyRead::View(&*scan.table))?;
             }
             Node::Expr(r::Expr::FunctionCall {

@@ -62,7 +62,7 @@ impl Analyzer<'_> {
         let mut views = Vec::new();
         for table in tables {
             match self.find_table(table.path) {
-                Ok(found) if found.kind() == Some(TableKind::View) => {
+                Ok(found) if found.kind == TableKind::View => {
                     views.push((table.path, found));
                 }
                 Ok(_) => self.catalog.read_stored_body(StoredBodyRead::Table)?,
@@ -147,7 +147,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         table: &dyn Table,
     ) -> Result<()> {
-        if table.kind() != Some(TableKind::View) {
+        if table.kind != TableKind::View {
             return Ok(());
         }
         self.catalog.read_stored_body(StoredBodyRead::NamedView {

@@ -5,8 +5,8 @@
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
-        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
-        TableValuedFunctionResult, TableValuedFunctionSignature,
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionResult,
+        TableValuedFunctionSignature,
     },
     encoding::interval::Interval,
     resolved::{Expr, Value, validate::validate},
@@ -39,16 +39,16 @@ fn catalog() -> SimpleCatalog {
                 Column::new("label", Type::String),
             ],
         ))
-        .with_table(
-            SimpleTable::new(
+        .with_table(SimpleTable {
+            primary_key: vec![0, 1],
+            ..SimpleTable::new(
                 "keyed",
                 vec![
                     Column::new("k", Type::Int64),
                     Column::new("v", Type::String),
                 ],
             )
-            .with_primary_key(vec![0, 1]),
-        )
+        })
         .with_table(SimpleTable::new(
             "ParameterizedValue",
             vec![
@@ -71,7 +71,6 @@ fn catalog() -> SimpleCatalog {
                 arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
                 result: TableValuedFunctionResult::RelationWithSchema(out()),
             },
-            TableValuedFunctionOutput::Fixed(out()),
         ))
 }
 

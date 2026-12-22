@@ -26,7 +26,7 @@ pub(super) fn column_writes(stmt: &r::Statement) -> Result<()> {
 fn is_partition_date(scan: &r::TableScan, column: &r::ResolvedColumn) -> bool {
     let mut columns = scan.column_list.iter().zip(&scan.column_index_list);
     columns.any(|(scanned, index)| {
-        scanned.id == column.id && is_unwritable_partition_date(&scan.table.columns()[*index])
+        scanned.id == column.id && is_unwritable_partition_date(&scan.table.columns[*index])
     })
 }
 

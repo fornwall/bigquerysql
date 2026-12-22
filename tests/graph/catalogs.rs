@@ -6,7 +6,7 @@ use bigquerysql::Type::{self, Date, Float64, Int64, String as Text};
 use bigquerysql::catalog::{
     Constant, GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
     GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
-    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use bigquerysql::types::{MeasureType, StructField};
@@ -159,12 +159,11 @@ fn function(
     arguments: Vec<TableValuedFunctionArgument>,
     output: &[(&str, Type)],
 ) -> SimpleTableValuedFunction {
-    let output = columns(output);
     let signature = TableValuedFunctionSignature {
         arguments,
-        result: TableValuedFunctionResult::RelationWithSchema(output.clone()),
+        result: TableValuedFunctionResult::RelationWithSchema(columns(output)),
     };
-    SimpleTableValuedFunction::new([name], signature, TableValuedFunctionOutput::Fixed(output))
+    SimpleTableValuedFunction::new([name], signature)
 }
 
 /// The graph `ds.g` of one node table, table functions, and a graph for each shape
@@ -173,7 +172,7 @@ pub(crate) fn functions() -> SimpleCatalog {
     let scalar = || vec![TableValuedFunctionArgument::scalar("input", Int64)];
     let whole_table = || {
         vec![
-            TableValuedFunctionArgument::any_relation(),
+            TableValuedFunctionArgument::new(TableValuedFunctionArgumentKind::AnyRelation),
             TableValuedFunctionArgument::scalar("delta", Int64),
         ]
     };

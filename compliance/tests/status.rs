@@ -147,16 +147,16 @@ fn the_sample_catalog_has_the_table_names_and_signatures_of_the_recorded_trees()
         for rest in text.split("table=").skip(1) {
             let recorded = rest.split([',', ')', '\n']).next().unwrap_or(rest);
             if let Ok(table) = sample.find_table(&[recorded])
-                && table.name() != recorded
+                && table.name != *recorded
             {
-                wrong.insert(format!("{recorded}: {}", table.name()));
+                wrong.insert(format!("{recorded}: {}", table.name));
             }
         }
         for (name, recorded) in recorded_call_signatures(&text) {
             let Ok(function) = sample.find_table_valued_function(&[name]) else {
                 continue;
             };
-            let signature = function.signature();
+            let signature = &function.signature;
             // The recorded signature of these depends on the call.
             let is_concrete = signature.arguments.iter().all(|argument| {
                 !argument.optional

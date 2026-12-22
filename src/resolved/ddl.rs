@@ -59,7 +59,7 @@ tree_types! {
         pub referenced_table: Arc<dyn Table>,
         /// The referenced table's path in the statement, unquoted.
         pub referenced_path: Box<str>,
-        /// The referenced columns, as indexes into [`Table::columns`].
+        /// The referenced columns, as indexes into [`SimpleTable::columns`](crate::SimpleTable::columns).
         pub referenced_column_offset_list: Vec<usize>,
         pub referencing_column_list: Vec<String>,
     }

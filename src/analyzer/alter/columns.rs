@@ -89,7 +89,7 @@ impl Analyzer<'_> {
             Some(ast::ColumnInfo::Default(_)) => column_default::scope_rejecting_every_column(
                 table
                     .into_iter()
-                    .flat_map(|table| table.columns())
+                    .flat_map(|table| &table.columns)
                     .map(|column| column.name.as_ref())
                     .chain(alter.added_columns.iter().map(|added| &*added.name))
                     .chain([name.as_str()])
@@ -220,7 +220,7 @@ impl Analyzer<'_> {
                 let scope = column_default::scope_rejecting_every_column(
                     table
                         .into_iter()
-                        .flat_map(|table| table.columns())
+                        .flat_map(|table| &table.columns)
                         .map(|column| column.name.as_ref()),
                 );
                 Ok(r::AlterAction::AlterColumnSetDefault(Box::new(

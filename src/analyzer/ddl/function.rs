@@ -417,7 +417,9 @@ impl Analyzer<'_> {
                 signature: TableValuedFunctionSignature {
                     arguments: arguments
                         .iter()
-                        .map(|a| TableValuedFunctionArgument::of(a.kind.clone()).with_name(&a.name))
+                        .map(|a| {
+                            TableValuedFunctionArgument::new(a.kind.clone()).with_name(&a.name)
+                        })
                         .collect(),
                     result: match return_schema {
                         Some(columns) => TableValuedFunctionResult::RelationWithSchema(columns),

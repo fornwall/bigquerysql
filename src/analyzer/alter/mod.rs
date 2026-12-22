@@ -19,7 +19,7 @@ type CatalogTable = Arc<dyn crate::catalog::Table>;
 /// The column of `table` named `name`, compared without case.
 fn column_named<'t>(table: &'t CatalogTable, name: &str) -> Option<&'t crate::catalog::Column> {
     table
-        .columns()
+        .columns
         .iter()
         .find(|column| column.name.eq_ignore_case(name))
 }
@@ -130,16 +130,16 @@ impl Analyzer<'_> {
         if object == r::AlterObject::Table
             && let [r::AlterAction::SetOptions { option_list }] = alter_action_list.as_mut_slice()
         {
-            if alter.table.as_ref().is_ok_and(|table| table.is_temporary()) {
+            if alter.table.as_ref().is_ok_and(|table| table.is_temporary) {
                 return Err(Error::bigquery_restriction(
                     None,
                     "ALTER TABLE on temporary tables is not supported",
                 ));
             }
             if let Ok(table) = &alter.table
-                && !table.is_partitioned()
+                && !table.is_partitioned
                 && let Some(error) =
-                    option_of_unpartitioned_table(option_list.iter().rev(), table.name())
+                    option_of_unpartitioned_table(option_list.iter().rev(), &table.name)
             {
                 self.deferred_errors
                     .defer_error(ErrorPriority::AlteredPartitionOption, error);

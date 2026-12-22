@@ -161,12 +161,12 @@ impl Validator<'_> {
             self.check_snapshot(expr);
         }
         check_len! { self, "column_list": t.column_list, "column_index_list": t.column_index_list }
-        let catalog = t.table.columns();
+        let catalog = &t.table.columns;
         for (c, &at) in t.column_list.iter().zip(&t.column_index_list) {
             let Some(declared) = catalog.get(at) else {
                 report! { self,
                     "{} has catalog ordinal {at}, past the end of {}'s {} column(s)",
-                        ColumnName(c), t.table.name(), catalog.len();
+                        ColumnName(c), t.table.name, catalog.len();
                 }
                 continue;
             };
@@ -199,7 +199,7 @@ impl Validator<'_> {
         let mut width = 0;
         for (element, values) in parts {
             width += values.len();
-            let columns = element.input_table.columns().len();
+            let columns = element.input_table.columns.len();
             for value in values {
                 report! { self,
                     if matches!(value, GraphPropertyValue::InputColumn(index) if *index >= columns) =>

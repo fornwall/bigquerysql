@@ -4,7 +4,7 @@ use crate::schema::table;
 use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Error, SimpleCatalog, StoredBodies,
+    AnalysisKind, AnalyzeOptions, Error, SimpleCatalog, SimpleTable, StoredBodies,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
 };
 use std::cell::Cell;
@@ -22,7 +22,10 @@ struct FailingView {
 impl Catalog for FailingView {
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         match path {
-            ["v"] => Ok(Arc::new(table("v", "a INT64").with_kind(TableKind::View))),
+            ["v"] => Ok(Arc::new(SimpleTable {
+                kind: TableKind::View,
+                ..table("v", "a INT64")
+            })),
             _ => Err(CatalogError::NotFound),
         }
     }
@@ -33,7 +36,7 @@ impl Catalog for FailingView {
             StoredBodyRead::NamedView { .. } => return Ok(()),
             _ => panic!("only a view is read here, not {body:?}"),
         };
-        assert_eq!(view.name(), "v");
+        assert_eq!(view.name, "v");
         self.reads.set(self.reads.get() + 1);
         Err(Error::analysis(
             AnalysisKind::BigQueryRestriction,

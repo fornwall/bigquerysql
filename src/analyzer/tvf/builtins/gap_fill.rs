@@ -4,8 +4,8 @@ use crate::analyzer::types;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
+    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::encoding::interval;
 use crate::function::{BuiltinFunction, Function};
@@ -27,13 +27,13 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     let methods = Type::Array(Type::Struct(vec![field.clone(), field].into()).into());
     TableValuedFunctionSignature {
         arguments: vec![
-            Argument::any_relation().with_name("table"),
+            Argument::new(Kind::AnyRelation).with_name("table"),
             Argument::scalar("ts_column", Type::String),
             Argument::scalar("bucket_width", Type::Interval),
             Argument::scalar("partitioning_columns", Type::Array(Type::String.into()))
                 .optional(Some(r::Value::Array(Vec::new()))),
             Argument::scalar("value_columns", methods).optional(Some(r::Value::Array(Vec::new()))),
-            Argument::any_scalar()
+            Argument::new(Kind::AnyScalar)
                 .with_name("origin")
                 .optional(Some(r::Value::Null)),
             Argument::scalar("ignore_null_values", Type::Bool).optional(Some(r::Value::Bool(true))),

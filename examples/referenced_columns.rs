@@ -63,7 +63,7 @@ fn report(sql: &str) -> Result<(), String> {
             .iter()
             .map(|column| format!("{} {}", column.name, column.ty))
             .collect();
-        println!("reads {}: {}", scan.table.name(), columns.join(", "));
+        println!("reads {}: {}", scan.table.name, columns.join(", "));
     }
     for output in analysis.output_columns().unwrap_or_default() {
         println!("returns {} {}", output.name, output.column.ty);

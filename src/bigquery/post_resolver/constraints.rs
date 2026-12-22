@@ -48,8 +48,8 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = &r::Add
 }
 
 fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
-    let (columns, table) = (key.referenced_table.columns(), &key.referenced_path);
-    let primary = key.referenced_table.primary_key();
+    let (columns, table) = (&key.referenced_table.columns, &key.referenced_path);
+    let primary = &key.referenced_table.primary_key;
     let referenced = &key.referenced_column_offset_list;
     let name = match &*key.constraint_name {
         "" => "Foreign Key constraint".to_owned(),
@@ -85,7 +85,7 @@ pub(super) fn columns_of_keys(stmt: &r::Statement) -> Result<()> {
     let (keys, columns): (Vec<_>, _) = match (stmt, created_table(stmt)) {
         (S::AlterObject(alter), _) => {
             let table = added_constraints(alter).find_map(|add| add.table.as_ref());
-            let columns = table.map_or(&[][..], |table| table.columns());
+            let columns = table.map_or(&[][..], |table| &table.columns);
             (added_keys(alter).collect(), columns)
         }
         (_, Some(table)) => {
@@ -105,7 +105,7 @@ pub(super) fn columns_of_keys(stmt: &r::Statement) -> Result<()> {
                 let referenced = key.referenced_column_offset_list.iter();
                 let offsets = key.referencing_column_offset_list.iter().zip(referenced);
                 foreign.extend(offsets.map(|(&from, &to)| {
-                    let referenced = &key.referenced_table.columns()[to];
+                    let referenced = &key.referenced_table.columns[to];
                     (&*key.referenced_path, &columns[from], referenced)
                 }));
             }
@@ -146,7 +146,7 @@ fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
                 let Some(table) = &add.table else {
                     return Ok(false);
                 };
-                if !table.primary_key().is_empty() {
+                if !table.primary_key.is_empty() {
                     let message = "Already Exists: Constraint primary key";
                     return Err(Error::already_exists(None, message));
                 }

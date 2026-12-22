@@ -75,9 +75,9 @@ impl Analyzer<'_> {
 
         let (table_scan, scope) =
             self.scan_table_operand(&stmt.target, stmt.table_alias.as_ref())?;
-        let unindexed = match table_scan.table.kind() {
-            Some(TableKind::Snapshot) => Some("SNAPSHOT"),
-            Some(TableKind::View) => Some("VIEW"),
+        let unindexed = match table_scan.table.kind {
+            TableKind::Snapshot => Some("SNAPSHOT"),
+            TableKind::View => Some("VIEW"),
             _ => None,
         };
         if let Some(table) = unindexed {

@@ -10,7 +10,7 @@ pub(super) fn stored_body_temporary_table(stmt: &r::Statement) -> Result<()> {
     };
     let mut nodes = r::visit::Node::Statement(stmt).descendants();
     reject_if(nodes.find_map(|node| match node.as_scan() {
-        Some(r::Scan::Table(scan)) if scan.table.is_temporary() => Some(format!(
+        Some(r::Scan::Table(scan)) if scan.table.is_temporary => Some(format!(
             "Standard SQL {object} cannot reference temporary tables/views: \"{}\"",
             scan.path
         )),

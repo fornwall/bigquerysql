@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bigquerysql::{
     AnalyzeOptions, Column, SimpleCatalog, SimpleTable, Type, analyze_parsed, ast,
     catalog::{
-        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
         TableValuedFunctionResult, TableValuedFunctionSignature,
     },
     parse, resolved,
@@ -79,12 +79,14 @@ fn table_valued_function() -> SimpleTableValuedFunction {
     let scalars = (0..TVF_SCALARS)
         .map(|slot| TableValuedFunctionArgument::scalar(format!("a{slot}"), Type::Int64));
     let signature = TableValuedFunctionSignature {
-        arguments: std::iter::once(TableValuedFunctionArgument::any_relation())
-            .chain(scalars)
-            .collect(),
-        result: TableValuedFunctionResult::RelationWithSchema(output.clone()),
+        arguments: std::iter::once(TableValuedFunctionArgument::new(
+            TableValuedFunctionArgumentKind::AnyRelation,
+        ))
+        .chain(scalars)
+        .collect(),
+        result: TableValuedFunctionResult::RelationWithSchema(output),
     };
-    SimpleTableValuedFunction::new(["tvf"], signature, TableValuedFunctionOutput::Fixed(output))
+    SimpleTableValuedFunction::new(["tvf"], signature)
 }
 
 /// `item` for each number of `range`, separated by commas.

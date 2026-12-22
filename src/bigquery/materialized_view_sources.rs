@@ -47,7 +47,7 @@ pub(crate) fn read_resolved(query: &r::Scan, catalog: &dyn Catalog) -> Result<()
 /// The name that identifies `table` among the sources of a materialized view.
 pub(crate) fn source_name(catalog: &dyn Catalog, table: &dyn Table) -> String {
     let canonical = catalog.canonical_table_name(table);
-    canonical.unwrap_or_else(|| table.name().to_owned())
+    canonical.unwrap_or_else(|| table.name.clone())
 }
 
 /// The stored bodies a query reads through, each with the deepest level that reached it.
@@ -65,7 +65,7 @@ impl<'c> Sources<'c> {
     }
 
     fn read_view(&mut self, table: &dyn Table, written: &str, depth: usize) -> Result<()> {
-        if table.kind() != Some(TableKind::View)
+        if table.kind != TableKind::View
             || !self.reaches(source_name(self.catalog, table), depth)?
         {
             return Ok(());
@@ -105,7 +105,7 @@ impl<'c> Sources<'c> {
         function: &Arc<dyn TableValuedFunction>,
         depth: usize,
     ) -> Result<()> {
-        if let Some(body) = function.resolved_body()
+        if let Some(body) = &function.resolved_body
             && self.reaches(format!("tvf:{:p}", Arc::as_ptr(function)), depth)?
         {
             self.read_node(Node::Scan(body), depth + 1)?;

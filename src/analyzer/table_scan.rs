@@ -210,12 +210,12 @@ impl Analyzer<'_> {
         alias: Option<String>,
     ) -> Result<(r::TableScan, TableNames)> {
         let table = self.find_table(path)?;
-        self.uses.stored_body |= table.kind() == Some(crate::catalog::TableKind::View);
-        self.privacy_policy.any_table |= table.anonymization_user_id_column_name_path().is_some();
+        self.uses.stored_body |= table.kind == crate::catalog::TableKind::View;
+        self.privacy_policy.any_table |= table.has_privacy_unit_column;
 
-        let table_name: Arc<str> = table.name().into();
+        let table_name: Arc<str> = table.name.as_str().into();
         let columns: Vec<r::ResolvedColumn> = table
-            .columns()
+            .columns
             .iter()
             .map(|c| {
                 r::ResolvedColumn::new_with_collation(
@@ -230,8 +230,8 @@ impl Analyzer<'_> {
         let column_index_list: Vec<usize> = (0..columns.len()).collect();
 
         let (mut names, mut pseudo_columns) = (Vec::with_capacity(columns.len()), Vec::new());
-        for (index, (catalog_column, column)) in table.columns().iter().zip(&columns).enumerate() {
-            let named = if index == 0 && table.is_value_table() {
+        for (index, (catalog_column, column)) in table.columns.iter().zip(&columns).enumerate() {
+            let named = if index == 0 && table.is_value_table {
                 NamedColumn::value_table_of(column.clone())
             } else {
                 NamedColumn::implicit_of(column.clone())

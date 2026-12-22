@@ -2,7 +2,7 @@ use super::visit::{Node, NodeMut, Visitable, VisitableMut};
 use super::*;
 use crate::catalog::{
     self, Column, Constant, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
-    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionResult,
     TableValuedFunctionSignature,
 };
 use crate::types::StructField;
@@ -88,17 +88,14 @@ fn catalog() -> crate::SimpleCatalog {
     };
     let table_function = |name: &str, arguments, column: &str| {
         let columns = vec![Column::new(column, Type::Int64)];
-        let result = TableValuedFunctionResult::RelationWithSchema(columns.clone());
-        SimpleTableValuedFunction::new(
-            [name],
-            TableValuedFunctionSignature { arguments, result },
-            TableValuedFunctionOutput::Fixed(columns),
-        )
+        let result = TableValuedFunctionResult::RelationWithSchema(columns);
+        SimpleTableValuedFunction::new([name], TableValuedFunctionSignature { arguments, result })
     };
     crate::SimpleCatalog::new()
-        .with_table(
-            table("t", vec![("x", Type::Int64), ("label", Type::String)]).with_primary_key(vec![0]),
-        )
+        .with_table(crate::SimpleTable {
+            primary_key: vec![0],
+            ..table("t", vec![("x", Type::Int64), ("label", Type::String)])
+        })
         .with_table(table("u", vec![("k", Type::Int64)]))
         .with_table(table(
             "structured",
@@ -121,7 +118,9 @@ fn catalog() -> crate::SimpleCatalog {
         ))
         .with_table_valued_function(table_function(
             "pass",
-            vec![TableValuedFunctionArgument::any_relation()],
+            vec![TableValuedFunctionArgument::new(
+                TableValuedFunctionArgumentKind::AnyRelation,
+            )],
             "x",
         ))
         .with_property_graph(property_graph("g", true))

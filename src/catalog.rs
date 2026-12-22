@@ -10,7 +10,7 @@
 use crate::Error;
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::resolved::{Expr, ProcedureSignature, ResolvedOption, Value};
-use crate::types::{Collation, CollationNameTree, StructField, Type, TypeParameterTree};
+use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
@@ -18,17 +18,6 @@ use std::sync::Arc;
 
 mod failure;
 pub use failure::CatalogFailure;
-
-/// The segments of the name path of an `object`, such as "a model".
-///
-/// # Panics
-///
-/// Panics if the path is empty.
-fn name_path(path: impl IntoIterator<Item = impl Into<String>>, object: &str) -> Vec<String> {
-    let path: Vec<String> = path.into_iter().map(Into::into).collect();
-    assert!(!path.is_empty(), "{object} name path is never empty");
-    path
-}
 
 macro_rules! downcast_catalog_objects {
     ($($object:ident),*) => {$(
@@ -60,8 +49,7 @@ pub use graph::{
 };
 pub use tvf::{
     SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 
 pub use crate::bigquery::temporary_table::path_segments;
@@ -94,31 +82,18 @@ pub use crate::function::{
 /// use std::sync::Arc;
 ///
 /// use bigquerysql::catalog::{CatalogError, CatalogFailure, Table};
-/// use bigquerysql::{AnalysisKind, Catalog, Column, ErrorKind, Type, analyze};
+/// use bigquerysql::{AnalysisKind, Catalog, Column, ErrorKind, SimpleTable, Type, analyze};
 ///
 /// /// A table as your metadata store describes it.
 /// #[derive(Debug)]
 /// struct StoredTable {
-///     name: String,
-///     columns: Vec<Column>,
+///     schema: SimpleTable,
 ///     owner: String,
 /// }
 ///
 /// impl Table for StoredTable {
-///     fn name(&self) -> &str {
-///         &self.name
-///     }
-///     fn columns(&self) -> &[Column] {
-///         &self.columns
-///     }
-///     fn primary_key(&self) -> &[usize] {
-///         &[]
-///     }
-///     fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {
-///         None
-///     }
-///     fn is_partitioned(&self) -> bool {
-///         false
+///     fn schema(&self) -> &SimpleTable {
+///         &self.schema
 ///     }
 /// }
 ///
@@ -141,9 +116,9 @@ pub use crate::function::{
 ///     }
 /// }
 ///
+/// let columns = vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)];
 /// let orders = StoredTable {
-///     name: "orders".into(),
-///     columns: vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
+///     schema: SimpleTable::new("orders", columns),
 ///     owner: "sales".into(),
 /// };
 /// let catalog = Metadata {
@@ -285,7 +260,7 @@ pub trait Catalog {
     }
 
     /// The fully qualified name that identifies a table, so materialized view checks recognize
-    /// two references to it as the same source; `None` uses its [name](Table::name).
+    /// two references to it as the same source; `None` uses its [name](SimpleTable::name).
     fn canonical_table_name(&self, _table: &dyn Table) -> Option<String> {
         None
     }
@@ -448,66 +423,19 @@ impl std::error::Error for CatalogError {
     }
 }
 
-/// A table, view or other relation a statement can read: its schema and the properties
-/// analysis checks, without its rows.
-///
-/// Where a method returns `None` for "unknown", analysis rejects the SQL that depends on the
-/// answer as unsupported instead of guessing.
+/// A table, view or other relation of a [`Catalog`]. Analysis reads its [`schema`](Self::schema),
+/// whose fields a `dyn Table` dereferences to; anything else that the implementing type holds
+/// is the catalog's own.
 pub trait Table: Any + fmt::Debug + Send + Sync {
-    /// The table's name, as the resolved tree and error messages show it.
-    fn name(&self) -> &str;
+    /// What analysis reads of the table.
+    fn schema(&self) -> &SimpleTable;
+}
 
-    /// The columns in schema order; column indexes elsewhere refer to this slice.
-    fn columns(&self) -> &[Column];
+impl std::ops::Deref for dyn Table {
+    type Target = SimpleTable;
 
-    /// The indexes of the primary key's columns, empty when the table has none.
-    fn primary_key(&self) -> &[usize];
-
-    /// The path to the privacy unit (user-id) column, starting with a top-level column and
-    /// continuing through `STRUCT` fields, for differential privacy and aggregation threshold
-    /// queries; `None` when the table has no privacy policy.
-    fn anonymization_user_id_column_name_path(&self) -> Option<&[String]>;
-
-    /// Whether the table is partitioned, which decides whether an `ALTER TABLE` of it, and a
-    /// `CREATE TABLE` that is `LIKE`, clones or copies it, may set partitioning options.
-    fn is_partitioned(&self) -> bool;
-
-    /// Whether this is an object table over Cloud Storage objects, as
-    /// `EXTERNAL_OBJECT_TRANSFORM` requires; `None` for unknown.
-    fn is_external_object_table(&self) -> Option<bool> {
-        None
-    }
-
-    /// The column holding generated embeddings for `source_column`, as `VECTOR_SEARCH`
-    /// uses it; `Ok(None)` when the column has none. The default returns `NotFound`, which
-    /// analysis reports as unsupported.
-    fn vector_search_embedding(
-        &self,
-        _source_column: &str,
-    ) -> Result<Option<VectorSearchEmbedding>, CatalogError> {
-        Err(CatalogError::NotFound)
-    }
-
-    /// Whether the `enable_change_history` option is set, as the `CHANGES` table function
-    /// requires; `None` for unknown.
-    fn change_history_enabled(&self) -> Option<bool> {
-        None
-    }
-
-    /// The kind of object behind the name, such as a view or a wildcard table; `None` for
-    /// unknown.
-    fn kind(&self) -> Option<TableKind> {
-        None
-    }
-
-    /// Whether this is a temporary table of a script or session.
-    fn is_temporary(&self) -> bool {
-        false
-    }
-
-    /// Whether rows are values of the first column's type, which a range variable binds directly.
-    fn is_value_table(&self) -> bool {
-        false
+    fn deref(&self) -> &SimpleTable {
+        self.schema()
     }
 }
 
@@ -526,14 +454,6 @@ pub enum TableKind {
     Wildcard,
     /// An `INFORMATION_SCHEMA` view.
     InformationSchemaView,
-}
-
-/// The column holding generated embeddings for a source column, as
-/// [`Table::vector_search_embedding`] reports it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VectorSearchEmbedding {
-    /// The name of the column whose values are the generated embeddings.
-    pub embedding_column: String,
 }
 
 /// A script variable, which a statement reads as a constant.
@@ -710,7 +630,7 @@ impl Column {
 ///     vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
 /// ));
 /// let orders = catalog.find_table(&["shop", "Orders"]).unwrap();
-/// assert_eq!(orders.columns()[1].name(), "total");
+/// assert_eq!(orders.columns[1].name(), "total");
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct SimpleCatalog {
@@ -837,7 +757,7 @@ impl Catalog for SimpleCatalog {
         &self,
         path: &[&str],
     ) -> Result<Arc<dyn TableValuedFunction>, CatalogError> {
-        find_by_name_path(&self.table_valued_functions, path, |f| f.name_path())
+        find_by_name_path(&self.table_valued_functions, path, |f| &f.name_path)
     }
 
     fn find_model(&self, path: &[&str]) -> Result<String, CatalogError> {
@@ -899,232 +819,72 @@ fn path_matches(registered: &[String], written: &[&str]) -> bool {
     )
 }
 
-/// An owned table schema with builder methods for analysis metadata.
+/// The schema of a table and the properties that analysis checks, without its rows.
+///
+/// [`new`](Self::new) describes a standard table; set the fields in which another differs:
+///
+/// ```
+/// use bigquerysql::{Column, SimpleTable, Type, catalog::TableKind};
+///
+/// let view = SimpleTable {
+///     kind: TableKind::View,
+///     ..SimpleTable::new("recent_orders", vec![Column::new("id", Type::Int64)])
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimpleTable {
-    name: String,
-    columns: Vec<Column>,
-    kind: TableKind,
-    primary_key: Vec<usize>,
-    anonymization_user_id_column_name_path: Option<Vec<String>>,
-    is_partitioned: bool,
-    is_external_object_table: bool,
-    is_value_table: bool,
-    vector_search_embeddings: Vec<(usize, usize)>,
+    /// The table's name, as the resolved tree and error messages show it.
+    pub name: String,
+    /// The columns in schema order, which column indexes elsewhere refer to.
+    pub columns: Vec<Column>,
+    /// The kind of object behind the name.
+    pub kind: TableKind,
+    /// The indexes of the primary key's columns; empty when the table has none.
+    pub primary_key: Vec<usize>,
+    /// Whether the table has a privacy unit column, as queries with differential privacy or an
+    /// aggregation threshold require.
+    pub has_privacy_unit_column: bool,
+    /// Whether the table is partitioned, which decides whether an `ALTER TABLE` of it, and a
+    /// `CREATE TABLE` that is `LIKE`, clones or copies it, may set partitioning options.
+    pub is_partitioned: bool,
+    /// Whether this is an object table over Cloud Storage objects, as
+    /// `EXTERNAL_OBJECT_TRANSFORM` requires.
+    pub is_external_object_table: bool,
+    /// The names of the columns for which another column holds generated embeddings, which
+    /// `VECTOR_SEARCH` uses.
+    pub embedded_columns: Vec<String>,
+    /// Whether the `enable_change_history` option is set, as the `CHANGES` table function
+    /// requires.
+    pub change_history_enabled: bool,
+    /// Whether this is a temporary table of a script or session.
+    pub is_temporary: bool,
+    /// Whether rows are values of the first column's type, which a range variable binds
+    /// directly. Every later column is a pseudo-column.
+    pub is_value_table: bool,
 }
 
 impl SimpleTable {
-    /// Creates an unpartitioned base table with the given columns and no primary key.
+    /// A standard table that is not partitioned and has no primary key.
     pub fn new(name: impl Into<String>, columns: Vec<Column>) -> Self {
         SimpleTable {
             name: name.into(),
             columns,
             kind: TableKind::BaseTable,
             primary_key: Vec::new(),
-            anonymization_user_id_column_name_path: None,
+            has_privacy_unit_column: false,
             is_partitioned: false,
             is_external_object_table: false,
+            embedded_columns: Vec::new(),
+            change_history_enabled: false,
+            is_temporary: false,
             is_value_table: false,
-            vector_search_embeddings: Vec::new(),
         }
-    }
-
-    fn column_index(&self, name: &str) -> Option<usize> {
-        self.columns
-            .iter()
-            .position(|column| column.name().eq_ignore_case(name))
-    }
-
-    /// Makes the first column the table's value; every later column must be a pseudo-column.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the first column is missing or a pseudo-column, or a later one is not.
-    #[must_use]
-    pub fn value_table(mut self) -> Self {
-        let Some((value, rest)) = self.columns.split_first() else {
-            panic!("value table `{}` has no value column", self.name);
-        };
-        assert!(
-            !value.is_pseudo_column() && rest.iter().all(Column::is_pseudo_column),
-            "value table `{}` has exactly one non-pseudo column, and it comes first",
-            self.name
-        );
-        self.is_value_table = true;
-        self
-    }
-
-    /// Sets the kind of object the table stands for; the default is [`TableKind::BaseTable`].
-    #[must_use]
-    pub fn with_kind(mut self, kind: TableKind) -> Self {
-        self.kind = kind;
-        self
-    }
-
-    /// Marks the table as partitioned.
-    #[must_use]
-    pub fn partitioned(mut self) -> Self {
-        self.is_partitioned = true;
-        self
-    }
-
-    /// Marks the table as an object table over Cloud Storage objects.
-    #[must_use]
-    pub fn external_object_table(mut self) -> Self {
-        self.is_external_object_table = true;
-        self
-    }
-
-    /// Declares that column `embedding` holds the generated embeddings of column `source`,
-    /// replacing any earlier declaration for `source`. Names match ignoring ASCII case.
-    ///
-    /// # Panics
-    ///
-    /// Panics if either column is missing or `embedding` does not have the `AI.EMBED` result
-    /// type, `STRUCT<result ARRAY<FLOAT64>, status STRING>`.
-    #[must_use]
-    pub fn with_vector_search_embedding(mut self, source: &str, embedding: &str) -> Self {
-        let source = self
-            .column_index(source)
-            .expect("the embedding source belongs to the table schema");
-        let embedding = self
-            .column_index(embedding)
-            .expect("the generated embedding belongs to the table schema");
-        let ai_embed_result = Type::Struct(Arc::new(vec![
-            StructField::named("result", Type::Array(Arc::new(Type::Float64))),
-            StructField::named("status", Type::String),
-        ]));
-        assert_eq!(
-            self.columns[embedding].ty(),
-            &ai_embed_result,
-            "a generated embedding has the AI.EMBED result schema"
-        );
-        self.vector_search_embeddings
-            .retain(|(existing, _)| *existing != source);
-        self.vector_search_embeddings.push((source, embedding));
-        self
-    }
-
-    /// Declares primary-key columns by their zero-based schema indexes.
-    ///
-    /// # Panics
-    ///
-    /// Panics for duplicate indexes or indexes outside the schema.
-    #[must_use]
-    pub fn with_primary_key(mut self, offsets: Vec<usize>) -> Self {
-        assert!(
-            offsets.iter().all(|&i| i < self.columns.len()),
-            "primary key offset out of range for `{}`",
-            self.name
-        );
-        assert!(
-            offsets
-                .iter()
-                .enumerate()
-                .all(|(i, at)| !offsets[..i].contains(at)),
-            "primary key names a column twice for `{}`",
-            self.name
-        );
-        self.primary_key = offsets;
-        self
-    }
-
-    /// Sets the privacy unit column: a top-level column followed by `STRUCT` field names.
-    /// Names match ignoring ASCII case.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the path is empty or does not name a column or a nested field.
-    #[must_use]
-    pub fn with_anonymization_user_id_column(
-        mut self,
-        path: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        let path = name_path(path, "an anonymization user-id column's");
-        let first = &path[0];
-        let column = self.column_index(first).unwrap_or_else(|| {
-            panic!(
-                "anonymization user-id column `{first}` does not exist in `{}`",
-                self.name
-            )
-        });
-        let mut ty = self.columns[column].ty();
-        for field_name in &path[1..] {
-            let Type::Struct(fields) = ty else {
-                panic!(
-                    "anonymization user-id path component `{field_name}` follows non-STRUCT type \
-                     {} in `{}`",
-                    ty, self.name,
-                );
-            };
-            let field = fields
-                .iter()
-                .find(|field| {
-                    let name = field.name.as_deref();
-                    name.is_some_and(|name| name.eq_ignore_case(field_name))
-                })
-                .unwrap_or_else(|| {
-                    panic!(
-                        "anonymization user-id field `{field_name}` does not exist in `{}`",
-                        self.name
-                    )
-                });
-            ty = &field.ty;
-        }
-        self.anonymization_user_id_column_name_path = Some(path);
-        self
     }
 }
 
 impl Table for SimpleTable {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn columns(&self) -> &[Column] {
-        &self.columns
-    }
-
-    fn primary_key(&self) -> &[usize] {
-        &self.primary_key
-    }
-
-    fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {
-        self.anonymization_user_id_column_name_path.as_deref()
-    }
-
-    fn is_partitioned(&self) -> bool {
-        self.is_partitioned
-    }
-
-    fn is_external_object_table(&self) -> Option<bool> {
-        Some(self.is_external_object_table)
-    }
-
-    fn is_value_table(&self) -> bool {
-        self.is_value_table
-    }
-
-    fn vector_search_embedding(
-        &self,
-        name: &str,
-    ) -> Result<Option<VectorSearchEmbedding>, CatalogError> {
-        let source = self.column_index(name);
-        Ok(self
-            .vector_search_embeddings
-            .iter()
-            .find(|(index, _)| Some(*index) == source)
-            .map(|(_, embedding)| VectorSearchEmbedding {
-                embedding_column: self.columns[*embedding].name().to_owned(),
-            }))
-    }
-
-    fn change_history_enabled(&self) -> Option<bool> {
-        Some(false)
-    }
-
-    fn kind(&self) -> Option<TableKind> {
-        Some(self.kind)
+    fn schema(&self) -> &SimpleTable {
+        self
     }
 }
 
@@ -1145,33 +905,8 @@ mod tests {
             (["dataset", "Other"], "only"),
         ] {
             let found = catalog.find_table(&path).unwrap();
-            assert_eq!(found.columns()[0].name(), column);
+            assert_eq!(found.columns[0].name(), column);
         }
         assert_eq!(catalog.tables().count(), 3);
-    }
-
-    #[test]
-    fn anonymization_user_id_metadata_retains_a_validated_name_path() {
-        let plain = table("plain", "uid");
-        assert_eq!(plain.anonymization_user_id_column_name_path(), None);
-
-        let nested = SimpleTable::new(
-            "private",
-            vec![Column::new(
-                "person",
-                Type::Struct(vec![StructField::named("identifier", Type::String)].into()),
-            )],
-        )
-        .with_anonymization_user_id_column(["PERSON", "IDENTIFIER"]);
-        assert_eq!(
-            nested.anonymization_user_id_column_name_path(),
-            Some(["PERSON".to_string(), "IDENTIFIER".to_string()].as_slice()),
-        );
-
-        let top = table("private", "uid").with_anonymization_user_id_column(["UID"]);
-        assert_eq!(
-            top.anonymization_user_id_column_name_path(),
-            Some(["UID".to_string()].as_slice()),
-        );
     }
 }

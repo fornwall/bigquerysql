@@ -1,7 +1,7 @@
 use super::Arguments;
 use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
+    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -10,7 +10,7 @@ use crate::types::Type;
 pub(super) fn signature() -> TableValuedFunctionSignature {
     TableValuedFunctionSignature {
         arguments: vec![
-            Argument::any_relation(),
+            Argument::new(Kind::AnyRelation),
             Argument::positional(Type::Array(Type::String.into())),
         ],
         result: TableValuedFunctionResult::AnyRelation,
@@ -29,19 +29,10 @@ pub(super) fn resolve(call: Arguments<'_>) -> std::result::Result<Vec<Column>, S
 pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     let (relation, _) = call.input();
     let reason = match &*relation.scan {
-        r::Scan::Table(table) => match table.table.is_external_object_table() {
-            Some(true) => return Ok(()),
-            Some(false) => {
-                "EXTERNAL_OBJECT_TRANSFORM only supports external object tables as the first \
-                 argument."
-            }
-            None => {
-                return Err(Error::unsupported(
-                    "EXTERNAL_OBJECT_TRANSFORM requires catalog metadata identifying external \
-                     object tables",
-                ));
-            }
-        },
+        r::Scan::Table(table) if table.table.is_external_object_table => return Ok(()),
+        r::Scan::Table(_) => {
+            "EXTERNAL_OBJECT_TRANSFORM only supports external object tables as the first argument."
+        }
         _ => {
             "EXTERNAL_OBJECT_TRANSFORM requires an external object table reference as the first \
              argument. For example: EXTERNAL_OBJECT_TABLE_TRANSFORM(TABLE \

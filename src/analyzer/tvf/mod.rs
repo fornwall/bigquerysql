@@ -136,7 +136,7 @@ impl Analyzer<'_> {
                 ),
             ));
         };
-        let signature = function.signature();
+        let signature = &function.signature;
         let name = path.join(".");
         let bound =
             self.resolve_tvf_arguments(tvf, scope, signature, &name, true, implicit_relation)?;
@@ -144,7 +144,7 @@ impl Analyzer<'_> {
             .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
                 &*function,
             ))?;
-        if let Some(reason) = function.unsupported_call_reason() {
+        if let Some(reason) = &function.unsupported_call_reason {
             return Err(Error::unsupported(reason));
         }
         let result_schema = function

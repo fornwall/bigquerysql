@@ -38,6 +38,13 @@ experimental: any release may change its API.
   `TemplatedFunctionBody::signature`, which repeated it, are gone, as is the
   `argument_name_list` of `CreateTableFunctionStmt` and `CreateProcedureStmt`: the
   signature's arguments have the names.
+- `Table` and `TableValuedFunction` have one method, which returns what analysis reads
+  as a `SimpleTable` or `SimpleTableValuedFunction` with public fields. A handle
+  dereferences to it: `table.name`, `table.columns`. Models, connections, procedures,
+  property graphs and variables are such structs themselves instead of traits.
+- `types::GraphElementType` and its neighbours have public fields in place of accessors.
+- `TIME`, `DATETIME`, `TIMESTAMP` and `RANGE` values count microseconds, the only
+  precision BigQuery has; the functions and variants for nanoseconds are gone.
 - A resolved call has `alias: Option<u8>`, an index into
   `BuiltinFunction::aliases()`, in place of `written_alias`.
 - `BuiltinFunction::lookup(&[name])` replaces `lookup_by_name_or_alias(name)` and

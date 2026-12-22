@@ -1,7 +1,7 @@
-use crate::schema::{columns, table};
+use crate::schema::table;
 use bigquerysql::catalog::{
-    SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument as Argument,
-    TableValuedFunctionOutput as Output, TableValuedFunctionResult as TableResult,
+    SimpleTableValuedFunction, TableValuedFunctionArgument as Argument,
+    TableValuedFunctionArgumentKind as Kind, TableValuedFunctionResult as TableResult,
     TableValuedFunctionSignature as Signature,
 };
 use bigquerysql::resolved as r;
@@ -9,11 +9,21 @@ use bigquerysql::types::StructField;
 use bigquerysql::{Column, ErrorKind, SimpleCatalog, SimpleTable, Type, parse};
 
 pub(crate) fn catalog() -> SimpleCatalog {
-    let any_table = Argument::any_relation;
+    let any_table = || Argument::new(Kind::AnyRelation);
     let int64 = || Argument::positional(Type::Int64);
     let named = |name: &str| Argument::scalar(name, Type::Int64);
-    let shaped = |columns: &[(&str, Type)]| Argument::relation_with_schema(schema(columns), false);
-    let resolving = Argument::descriptor_resolving_names_from;
+    let relation = |columns: &[(&str, Type)], extra_input_columns_allowed| {
+        Argument::new(Kind::RelationWithSchema {
+            columns: schema(columns),
+            extra_input_columns_allowed,
+        })
+    };
+    let shaped = |columns| relation(columns, false);
+    let resolving = |table| {
+        Argument::new(Kind::AnyDescriptor {
+            resolution_table_offset: Some(table),
+        })
+    };
     let string = |value: &str| Some(r::Value::String(value.into()));
     let two = || Some(r::Value::Int64(2));
     let key_value = [("Key", Type::Int64), ("Value", Type::String)];
@@ -25,25 +35,22 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table(SimpleTable::new("KeyValue", schema(&key_value)))
         .with_model("nested_catalog.OneDoubleModel")
         .with_connection("nested_catalog.NestedConnection")
-        .with_table(
-            SimpleTable::new(
+        .with_table(SimpleTable {
+            embedded_columns: vec!["text".to_owned()],
+            ..table(
                 "documents",
-                columns("text STRING, embedding STRUCT<result ARRAY<FLOAT64>, status STRING>"),
+                "text STRING, embedding STRUCT<result ARRAY<FLOAT64>, status STRING>",
             )
-            .with_vector_search_embedding("text", "embedding"),
-        )
-        .with_table(table("objects", "uri STRING, size INT64").external_object_table())
+        })
+        .with_table(SimpleTable {
+            is_external_object_table: true,
+            ..table("objects", "uri STRING, size INT64")
+        })
         .with_table_valued_function(fixed("AsWritten", vec![any_table().with_name("t")], &out))
-        .with_table_valued_function(SimpleTableValuedFunction::new(
-            ["declares_no_columns"],
-            Signature {
-                arguments: Vec::new(),
-                result: TableResult::RelationWithSchema(Vec::new()),
-            },
-            Output::Fixed(schema(&bool_and_bytes)),
-        ))
-        .with_table_valued_function(HostFunction::new("appends_an_offset"))
-        .with_table_valued_function(HostFunction::new("refuses_without_a_reason"));
+        .with_table_valued_function(SimpleTableValuedFunction {
+            output_columns: schema(&bool_and_bytes),
+            ..fixed("declares_no_columns", Vec::new(), &[])
+        });
     for (name, arguments, output) in [
         (
             "tvf_one_relation_arg_with_fixed_output",
@@ -67,7 +74,9 @@ pub(crate) fn catalog() -> SimpleCatalog {
             "tvf_one_relation_arg_one_descriptor",
             vec![
                 shaped(&[("int64a", Type::Int64)]),
-                Argument::any_descriptor(),
+                Argument::new(Kind::AnyDescriptor {
+                    resolution_table_offset: None,
+                }),
             ],
             &bool_and_bytes,
         ),
@@ -87,7 +96,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         ("key_value_shaped", vec![shaped(&key_value)], &out),
         (
             "key_value_shaped_taking_extras",
-            vec![Argument::relation_with_schema(schema(&key_value), true)],
+            vec![relation(&key_value, true)],
             &out,
         ),
         (
@@ -100,11 +109,15 @@ pub(crate) fn catalog() -> SimpleCatalog {
             "takes_a_model",
             vec![
                 any_table().with_name("table_arg"),
-                Argument::any_model().with_name("model_arg"),
+                Argument::new(Kind::AnyModel).with_name("model_arg"),
             ],
             &out,
         ),
-        ("takes_a_connection", vec![Argument::any_connection()], &out),
+        (
+            "takes_a_connection",
+            vec![Argument::new(Kind::AnyConnection)],
+            &out,
+        ),
         (
             "descriptor_over_a_scalar_slot",
             vec![int64(), resolving(0)],
@@ -128,7 +141,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         (
             "optional_relation_and_mode",
             vec![
-                Argument::any_scalar().optional(None),
+                Argument::new(Kind::AnyScalar).optional(None),
                 any_table().with_name("input").optional(None),
                 Argument::scalar("mode", Type::String)
                     .named_only()
@@ -141,7 +154,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
             vec![
                 Argument::positional(Type::String).optional(None),
                 any_table().optional(None),
-                Argument::any_model().optional(None),
+                Argument::new(Kind::AnyModel).optional(None),
             ],
             &out,
         ),
@@ -157,7 +170,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         ),
         (
             "untyped_string_default",
-            vec![Argument::any_scalar().optional(string("text"))],
+            vec![Argument::new(Kind::AnyScalar).optional(string("text"))],
             &out,
         ),
         (
@@ -168,7 +181,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         (
             "optional_model_and_mode",
             vec![
-                Argument::any_model().optional(None),
+                Argument::new(Kind::AnyModel).optional(None),
                 Argument::scalar("mode", Type::String).optional(None),
             ],
             &out,
@@ -186,21 +199,24 @@ pub(crate) fn catalog() -> SimpleCatalog {
     ] {
         catalog = catalog.with_table_valued_function(fixed(name, arguments, output));
     }
-    for (name, output) in [
-        ("forward_input", Output::ForwardInput),
+    for (name, appended) in [
+        ("forward_input", &[][..]),
         (
             "tvf_append_columns",
-            Output::ForwardInputWithAppendedColumns(schema(&[
+            &[
                 ("append_col_int64", Type::Int64),
                 ("append_col_string", Type::String),
-            ])),
+            ],
         ),
     ] {
-        catalog = catalog.with_table_valued_function(SimpleTableValuedFunction::new(
-            [name],
-            any_relation_to_any_relation(),
-            output,
-        ));
+        let signature = Signature {
+            arguments: vec![any_table()],
+            result: TableResult::AnyRelation,
+        };
+        catalog = catalog.with_table_valued_function(SimpleTableValuedFunction {
+            output_columns: schema(appended),
+            ..SimpleTableValuedFunction::new([name], signature)
+        });
     }
     catalog
 }
@@ -231,56 +247,7 @@ fn fixed(
         arguments,
         result: TableResult::RelationWithSchema(schema(output)),
     };
-    SimpleTableValuedFunction::new([name], signature, Output::Fixed(schema(output)))
-}
-
-fn any_relation_to_any_relation() -> Signature {
-    Signature {
-        arguments: vec![Argument::any_relation()],
-        result: TableResult::AnyRelation,
-    }
-}
-
-/// A function whose own code gives the output: its input and an `offset` column, or none for the
-/// name `refuses_without_a_reason`.
-#[derive(Debug)]
-struct HostFunction {
-    name_path: Vec<String>,
-    signature: Signature,
-}
-
-impl HostFunction {
-    fn new(name: &str) -> Self {
-        Self {
-            name_path: vec![name.to_owned()],
-            signature: any_relation_to_any_relation(),
-        }
-    }
-}
-
-impl TableValuedFunction for HostFunction {
-    fn name_path(&self) -> &[String] {
-        &self.name_path
-    }
-
-    fn signature(&self) -> &Signature {
-        &self.signature
-    }
-
-    fn unsupported_call_reason(&self) -> Option<String> {
-        None
-    }
-
-    fn resolve(&self, actual_arguments: &[r::ConcreteTvfArgument]) -> Option<Vec<Column>> {
-        match actual_arguments {
-            [r::ConcreteTvfArgument::Relation(input)]
-                if self.name_path[0] == "appends_an_offset" =>
-            {
-                Some([&input[..], &[Column::new("offset", Type::Int64)]].concat())
-            }
-            _ => None,
-        }
-    }
+    SimpleTableValuedFunction::new([name], signature)
 }
 
 #[test]

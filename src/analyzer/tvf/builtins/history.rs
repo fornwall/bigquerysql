@@ -4,7 +4,8 @@ use crate::AnalyzeOptions;
 use crate::analyzer::value::{FoldEnv, fold_cast};
 use crate::analyzer::{Analyzer, folded_constant};
 use crate::catalog::{
-    Column, TableKind, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
+    Column, TableKind, TableValuedFunctionArgument as Argument,
+    TableValuedFunctionArgumentKind as Kind, TableValuedFunctionResult,
     TableValuedFunctionSignature,
 };
 use crate::encoding::{interval, temporal};
@@ -18,7 +19,7 @@ use crate::types::Type;
 pub(super) fn signature() -> TableValuedFunctionSignature {
     TableValuedFunctionSignature {
         arguments: vec![
-            Argument::any_relation(),
+            Argument::new(Kind::AnyRelation),
             Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
             Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
         ],
@@ -35,8 +36,8 @@ pub(super) fn resolve(
     let is_table_clause = relation.scan.node_source() == Some(r::NodeSource::TableClause);
     let mut columns = match base_table(&relation.scan) {
         Some(scan) => {
-            match scan.table.kind() {
-                Some(TableKind::View) => {
+            match scan.table.kind {
+                TableKind::View => {
                     return Err(Error::unsupported(if is_table_clause {
                         "a history TVF whose TABLE argument names a view, which BigQuery rejects, \
                          in a stored body too, as `Change history are not supported on \
@@ -46,15 +47,10 @@ pub(super) fn resolve(
                          internal error"
                     }));
                 }
-                Some(TableKind::External) => {
+                TableKind::External => {
                     return Err(Error::unsupported("change history of external tables"));
                 }
-                None => {
-                    return Err(Error::unsupported(
-                        "history TVF input table kind is unavailable from the catalog",
-                    ));
-                }
-                Some(_) => {}
+                _ => {}
             }
             if scan.for_system_time_expr.is_some() {
                 return Err(Error::unsupported(
@@ -63,7 +59,7 @@ pub(super) fn resolve(
                 ));
             }
             if is_table_clause {
-                if scan.table.kind() == Some(TableKind::Wildcard) {
+                if scan.table.kind == TableKind::Wildcard {
                     return Err(Error::catalog_failure(
                         None,
                         format!(
@@ -76,7 +72,7 @@ pub(super) fn resolve(
                     check_change_history(analyzer, scan)?;
                 }
             }
-            let columns = scan.table.columns().iter();
+            let columns = scan.table.columns.iter();
             columns.filter(|c| !c.is_pseudo_column()).cloned().collect()
         }
         None => input.to_vec(),
@@ -88,34 +84,25 @@ pub(super) fn resolve(
 
 fn base_table(scan: &r::Scan) -> Option<&r::TableScan> {
     match scan {
-        r::Scan::Table(scan) if scan.table.kind() != Some(TableKind::InformationSchemaView) => {
-            Some(scan)
-        }
+        r::Scan::Table(scan) if scan.table.kind != TableKind::InformationSchemaView => Some(scan),
         _ => None,
     }
 }
 
 fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<()> {
-    match scan.table.change_history_enabled() {
-        Some(true) => Ok(()),
-        Some(false) => {
-            let table = analyzer
-                .catalog
-                .numbered_table_name(&*scan.table)
-                .unwrap_or_else(|| scan.path.to_string());
-            Err(Error::catalog_failure(
-                None,
-                format!(
-                    "Change history is not enabled for table {table}. Please refer to \
-                     https://cloud.google.com/bigquery/docs/change-history#change_history_functions \
-                     for more details."
-                ),
-            ))
-        }
-        None => Err(Error::unsupported(
-            "CHANGES requires the catalog's change-history setting",
-        )),
+    if scan.table.change_history_enabled {
+        return Ok(());
     }
+    let numbered = analyzer.catalog.numbered_table_name(&*scan.table);
+    let table = numbered.unwrap_or_else(|| scan.path.to_string());
+    Err(Error::catalog_failure(
+        None,
+        format!(
+            "Change history is not enabled for table {table}. Please refer to \
+             https://cloud.google.com/bigquery/docs/change-history#change_history_functions \
+             for more details."
+        ),
+    ))
 }
 
 pub(super) fn check(

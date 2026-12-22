@@ -133,9 +133,9 @@ impl StoredBodies {
         for node in node.descendants() {
             match node {
                 Node::Scan(r::Scan::Table(table)) => {
-                    let kind = table.table.kind();
-                    self.reads_a_snapshot |= kind == Some(TableKind::Snapshot);
-                    if kind == Some(TableKind::View)
+                    let kind = table.table.kind;
+                    self.reads_a_snapshot |= kind == TableKind::Snapshot;
+                    if kind == TableKind::View
                         && let Entry::Vacant(view) =
                             self.views.entry(source_name(catalog, &*table.table))
                         && let Some(body) = catalog.resolved_view_body(&*table.table)?
@@ -152,7 +152,7 @@ impl StoredBodies {
                         r::TableValuedFunctionIdentity::Catalog(function) => {
                             let canonical = catalog.canonical_table_function_name(&**function);
                             let canonical = canonical.filter(|_| stored);
-                            canonical.unwrap_or_else(|| function.name_path().join("."))
+                            canonical.unwrap_or_else(|| function.name_path.join("."))
                         }
                         r::TableValuedFunctionIdentity::GraphExpand(_) => {
                             return Err(Error::unsupported(
@@ -162,7 +162,7 @@ impl StoredBodies {
                     };
                     self.table_function.get_or_insert(name);
                     if let r::TableValuedFunctionIdentity::Catalog(function) = &tvf.tvf
-                        && let Some(body) = function.resolved_body()
+                        && let Some(body) = &function.resolved_body
                         && self.routines.insert(std::ptr::from_ref(body).cast())
                     {
                         self.read(Node::Scan(body), true, catalog)?;
@@ -429,7 +429,7 @@ impl<'a> Definition<'a> {
                 }
                 r::Scan::Tvf(tvf) => {
                     if let r::TableValuedFunctionIdentity::Catalog(function) = &tvf.tvf
-                        && let Some(body) = function.resolved_body()
+                        && let Some(body) = &function.resolved_body
                     {
                         let next = bindings.len() + 1;
                         let call = std::ptr::from_ref(&**tvf);

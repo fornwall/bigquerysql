@@ -991,7 +991,7 @@ fn catalog_column<'a>(
         .column_list
         .iter()
         .position(|scanned| scanned.id == column.id)?;
-    Some(&table_scan.table.columns()[table_scan.column_index_list[position]])
+    Some(&table_scan.table.columns[table_scan.column_index_list[position]])
 }
 
 fn ambiguous_column(name: &str, span: Span) -> Error {

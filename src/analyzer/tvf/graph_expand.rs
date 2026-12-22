@@ -359,7 +359,7 @@ impl ResultColumns<'_> {
                 &definition.declaration.ty,
             )?;
         }
-        let columns = element.input_table.columns();
+        let columns = &element.input_table.columns;
         for key in &element.key_columns {
             let column = columns
                 .get(*key)
@@ -415,7 +415,7 @@ fn same_columns(left: &[usize], right: &[usize]) -> bool {
 }
 
 fn edge_has_result_columns(edge: &GraphEdgeTable) -> bool {
-    let columns = edge.element.input_table.columns();
+    let columns = &edge.element.input_table.columns;
     let is_an_endpoint_column = |definition: &GraphPropertyDefinition| {
         let GraphPropertyValue::InputColumn(input_column) = &definition.value else {
             return false;
@@ -471,7 +471,7 @@ struct JoinSide {
 fn read_by_name(element: &GraphElementTable, column: usize) -> Result<JoinSide> {
     let input = element
         .input_table
-        .columns()
+        .columns
         .get(column)
         .ok_or_else(|| graph_expand_static_schema_gap("a join names no input column"))?;
     let defined = element
