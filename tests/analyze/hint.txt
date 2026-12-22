@@ -141,3 +141,19 @@ SELECT LENGTH(label) @{h=@bad_param} FROM t
 # A bare name as a hint value is a string
 SELECT LENGTH(label) @{h=someword} FROM t
   tree: hint_list=[(name=h, Literal(String
+
+# The keys of ORDER BY resolve before its hint
+SELECT x FROM t ORDER @{h=nofn()} BY nope
+  Unrecognized name: nope at [1:38]
+SELECT x FROM t ORDER @{h=nofn()} BY [x]
+  ORDER BY does not support expressions of type ARRAY<INT64> at [1:38]
+SELECT x FROM t ORDER @{h=nofn()} BY x
+  Function not found: nofn at [1:27]
+SELECT x FROM t UNION ALL SELECT 2 ORDER @{h=nofn()} BY nope
+  Unrecognized name: nope at [1:57]
+SELECT x FROM t UNION ALL SELECT 2 ORDER @{h=nofn()} BY [x]
+  ORDER BY does not support expressions of type ARRAY<INT64> at [1:57]
+FROM t |> ORDER @{h=nofn()} BY nope
+  Unrecognized name: nope at [1:32]
+FROM t |> ORDER @{h=nofn()} BY [x]
+  ORDER BY does not support expressions of type ARRAY<INT64> at [1:32]

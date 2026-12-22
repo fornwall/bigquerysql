@@ -106,9 +106,8 @@ impl Analyzer<'_> {
         select_columns: &SharedNames,
         ordinals: OrderByOrdinals,
     ) -> Result<OrderByPlan> {
-        let hints = self.resolve_hint(order_by.hint.as_ref())?;
         let keys = self.resolve_order_by_keys(order_by, scope, select_columns, ordinals)?;
-        self.finish_order_by(order_by, select_columns, keys, hints)
+        self.finish_order_by(order_by, select_columns, keys)
     }
 
     pub(super) fn resolve_order_by_keys(
@@ -127,15 +126,15 @@ impl Analyzer<'_> {
         Ok(keys)
     }
 
+    /// Computes the resolved `keys`, then resolves the hint, whose errors BigQuery reports last.
     pub(super) fn finish_order_by(
         &mut self,
         order_by: &ast::OrderBy,
         select_columns: &SharedNames,
         keys: Vec<SortKey>,
-        hints: Vec<r::ResolvedOption>,
     ) -> Result<OrderByPlan> {
         let mut plan = OrderByPlan {
-            hints,
+            hints: Vec::new(),
             items: Vec::with_capacity(order_by.items.len()),
             computed: Vec::new(),
         };
@@ -180,6 +179,7 @@ impl Analyzer<'_> {
                 item.null_order.as_ref(),
             ));
         }
+        plan.hints = self.resolve_hint(order_by.hint.as_ref())?;
         Ok(plan)
     }
 }
