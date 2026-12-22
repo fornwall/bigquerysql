@@ -1,6 +1,6 @@
 use super::{ColumnName, IdSet, Scope, Validator};
 use crate::analyzer::tvf::declared_arguments;
-use crate::bigquery::time_travel::unsupported_snapshot_expression;
+use crate::bigquery::time_travel::check_snapshot_expression;
 use crate::catalog::GraphPropertyValue;
 use crate::resolved::*;
 use crate::types::{GraphElementKind, Type};
@@ -152,7 +152,7 @@ impl Validator<'_> {
     pub(super) fn check_snapshot(&mut self, expr: &Expr) {
         self.check_expr_type("for_system_time_expr", expr, &Type::Timestamp);
         report! { self,
-            if unsupported_snapshot_expression(expr).is_some() =>
+            if check_snapshot_expression(expr, str::to_owned).is_err() =>
                 "a FOR SYSTEM_TIME AS OF expression BigQuery cannot evaluate";
         }
     }

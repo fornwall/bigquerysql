@@ -1,6 +1,7 @@
 use super::{Analyzer, Scope, types, value};
 use crate::ast;
 use crate::ast::visit::Visitable;
+use crate::bigquery::time_travel;
 use crate::catalog::{CatalogError, SnapshotChecks, TableSnapshot};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -67,7 +68,9 @@ impl Analyzer<'_> {
         checks: SnapshotChecks,
     ) -> Result<()> {
         let table_name = source.to_string();
-        crate::bigquery::time_travel::validate_snapshot_expression(&table_name, expression)?;
+        time_travel::check_snapshot_expression(expression, |reason| {
+            time_travel::table_snapshot_failed_to_evaluate(reason, &table_name)
+        })?;
         let as_timestamp = snapshot_cast_to_timestamp(expression);
         let table_path = source.name_strs();
         let checked = self.catalog.read_table_snapshot(&TableSnapshot {
@@ -80,13 +83,13 @@ impl Analyzer<'_> {
             return Err(Error::from_catalog_failure(None, failure));
         }
         if expression.is_null_literal() {
-            return Err(crate::bigquery::time_travel::null_snapshot(&table_name));
+            reject!("{}", time_travel::table_snapshot_is_null(&table_name));
         }
         if as_timestamp.is_none() {
-            return Err(crate::bigquery::time_travel::invalid_snapshot_cast(
-                &table_name,
-                expression.ty(),
-            ));
+            let from = expression.ty().short_type_name();
+            let failure = format!("Unsupported cast from {from} to TIMESTAMP");
+            let error = time_travel::table_snapshot_invalid_timestamp(&failure, &table_name);
+            reject!("{error}");
         }
         Ok(())
     }

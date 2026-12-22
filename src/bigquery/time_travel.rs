@@ -1,11 +1,11 @@
 use crate::ascii::AsciiCase as _;
+use crate::bigquery::option_setting::{NOT_A_CONSTANT_EXPRESSION, unsupported_function_call};
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved::{
     self as r,
     visit::{Node, Visitable},
 };
-use crate::types::Type;
 
 /// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` that evaluates
 /// to `NULL`.
@@ -28,69 +28,42 @@ pub fn table_snapshot_invalid_timestamp(failure: &str, path: &str) -> String {
     )
 }
 
-pub(crate) fn invalid_snapshot_cast(path: &str, from: &Type) -> Error {
-    invalid!(
-        "{}",
-        table_snapshot_invalid_timestamp(
-            &format!(
-                "Unsupported cast from {} to TIMESTAMP",
-                from.short_type_name()
-            ),
-            path,
-        )
-    )
-}
-
-pub(crate) fn null_snapshot(path: &str) -> Error {
-    invalid!("{}", table_snapshot_is_null(path))
-}
-
-pub(crate) enum UnsupportedSnapshotExpression {
-    Rejected(String),
-    UnknownFunction(String),
-}
-
-pub(crate) fn unsupported_snapshot_expression(
+/// Checks that BigQuery evaluates `expression` as a constant. `refusal` gives the error its text,
+/// from the reason.
+pub(crate) fn check_snapshot_expression(
     expression: &r::Expr,
-) -> Option<UnsupportedSnapshotExpression> {
+    refusal: impl Fn(&str) -> String,
+) -> Result<()> {
     let mut unknown = None;
     for node in expression.descendants() {
-        let function = match node {
-            Node::Expr(r::Expr::SubqueryExpr(_)) => {
-                return Some(UnsupportedSnapshotExpression::Rejected(
-                    crate::bigquery::option_setting::NOT_A_CONSTANT_EXPRESSION.to_string(),
-                ));
-            }
+        let reason = match node {
+            Node::Expr(r::Expr::SubqueryExpr(_)) => NOT_A_CONSTANT_EXPRESSION.to_owned(),
             Node::Expr(r::Expr::FunctionCall {
                 function: Function::Builtin(function),
                 ..
-            }) => *function,
+            }) => match is_evaluated_in_a_snapshot(*function) {
+                Some(true) => continue,
+                Some(false) => unsupported_function_call(&function.name().to_upper()),
+                None => {
+                    unknown.get_or_insert(*function);
+                    continue;
+                }
+            },
             _ => continue,
         };
-        match snapshot_evaluation(function) {
-            SnapshotEvaluation::Evaluated => {}
-            SnapshotEvaluation::Rejected => {
-                return Some(UnsupportedSnapshotExpression::Rejected(
-                    crate::bigquery::option_setting::unsupported_function_call(
-                        &function.name().to_upper(),
-                    ),
-                ));
-            }
-            SnapshotEvaluation::Unknown => {
-                unknown.get_or_insert_with(|| function.sql_name().to_upper());
-            }
-        }
+        return Err(invalid!("{}", refusal(&reason)));
     }
-    unknown.map(UnsupportedSnapshotExpression::UnknownFunction)
+    unknown.map_or(Ok(()), |function| {
+        Err(Error::unsupported(format!(
+            "{} in a FOR SYSTEM_TIME AS OF expression, which BigQuery may not evaluate as a \
+             constant",
+            function.sql_name().to_upper()
+        )))
+    })
 }
 
-enum SnapshotEvaluation {
-    Evaluated,
-    Rejected,
-    Unknown,
-}
-
-fn snapshot_evaluation(function: BuiltinFunction) -> SnapshotEvaluation {
+/// Whether BigQuery evaluates a call of `function` as a constant; `None` if that is not known.
+fn is_evaluated_in_a_snapshot(function: BuiltinFunction) -> Option<bool> {
     use BuiltinFunction as F;
     match function {
         F::CurrentTimestamp
@@ -123,33 +96,13 @@ fn snapshot_evaluation(function: BuiltinFunction) -> SnapshotEvaluation {
         | F::InternalAnd
         | F::InternalArrayAtOffset
         | F::InternalCaseNoValue
-        | F::InternalInterval => SnapshotEvaluation::Evaluated,
+        | F::InternalInterval => Some(true),
         F::Rand
         | F::GenerateUuid
         | F::Error
         | F::SessionUser
         | F::StGeogpoint
-        | F::StGeogfromtext => SnapshotEvaluation::Rejected,
-        _ => SnapshotEvaluation::Unknown,
-    }
-}
-
-pub(crate) fn unsupported_snapshot_function(name: &str) -> Error {
-    Error::unsupported(format!(
-        "{name} in a FOR SYSTEM_TIME AS OF expression, which BigQuery may not evaluate as a \
-         constant"
-    ))
-}
-
-pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> Result<()> {
-    match unsupported_snapshot_expression(expression) {
-        Some(UnsupportedSnapshotExpression::Rejected(message)) => Err(invalid!(
-            "{}",
-            table_snapshot_failed_to_evaluate(&message, path)
-        )),
-        Some(UnsupportedSnapshotExpression::UnknownFunction(name)) => {
-            Err(unsupported_snapshot_function(&name))
-        }
-        None => Ok(()),
+        | F::StGeogfromtext => Some(false),
+        _ => None,
     }
 }

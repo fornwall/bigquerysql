@@ -4,9 +4,7 @@ use super::option_values::constant_options;
 use super::*;
 use crate::bigquery::dataset_name::connection_name_error;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::time_travel::{
-    UnsupportedSnapshotExpression, unsupported_snapshot_expression, unsupported_snapshot_function,
-};
+use crate::bigquery::time_travel::check_snapshot_expression;
 
 pub(super) fn created_connection(create: &r::CreateConnectionStmt) -> Result<()> {
     if create.create_mode == r::CreateMode::CreateOrReplace {
@@ -38,11 +36,7 @@ pub(super) fn created_external_schema(create: &r::CreateExternalSchemaStmt) -> R
 pub(super) fn undropped_schema(undrop: &r::UndropStmt) -> Result<()> {
     constant_options(&undrop.option_list, OptionTarget::UndropSchema)?;
     let expression = undrop.for_system_time_expr.as_ref();
-    match expression.and_then(unsupported_snapshot_expression) {
-        Some(UnsupportedSnapshotExpression::Rejected(message)) => Err(invalid!("{message}")),
-        Some(UnsupportedSnapshotExpression::UnknownFunction(name)) => {
-            Err(unsupported_snapshot_function(&name))
-        }
-        None => Ok(()),
-    }
+    expression.map_or(Ok(()), |expression| {
+        check_snapshot_expression(expression, str::to_owned)
+    })
 }
