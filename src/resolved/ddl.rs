@@ -138,7 +138,9 @@ tree_types! {
         pub create_mode: CreateMode,
         pub option_list: Vec<ResolvedOption>,
         pub output_column_list: Vec<OutputColumn>,
-        /// The training query of `AS (query)`.
+        /// The training query of `AS (query)`, with what a `TRANSFORM` clause computes from it.
+        // SHORTCUT: predictions need the clause apart from the query, as GoogleSQL's
+        // `transform_list` over `transform_input_column_list` holds it.
         pub query: Option<Scan>,
         /// The named queries of `AS (alias AS (query), ...)`.
         pub aliased_query_list: Vec<CreateModelAliasedQuery>,

@@ -5,7 +5,9 @@ use super::{
 use crate::analyzer::hint_or_option::{
     OPTION_CLAUSE, option_entries, reject_unpositioned_option_names,
 };
-use crate::analyzer::{Analyzer, Scope};
+use crate::analyzer::scope::{NamedColumn, shared_names};
+use crate::analyzer::select::{SelectInput, SelectKind};
+use crate::analyzer::{Analyzer, Scope, output_columns};
 use crate::ascii::{EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -31,11 +33,11 @@ impl Analyzer<'_> {
         let option_list = (options.iter())
             .map(|entry| self.resolve_model_option(entry))
             .collect::<Result<Vec<_>>>()?;
+        if let Some(transform) = &stmt.transform {
+            model::check_transform(transform)?;
+        }
         reject_repeated_alias(stmt)?;
-        if let Some(missing) = model::missing_training_option(stmt, &option_list) {
-            if model::has_invalid_transform(stmt) {
-                return Err(transform_clause_error());
-            }
+        if let Some(error) = model::training_error(stmt, &option_list) {
             for query in model::queries_of(stmt) {
                 self.look_up_tables(&TableLookup {
                     view_kind: None,
@@ -46,7 +48,7 @@ impl Analyzer<'_> {
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {
                 self.property_graph_named(&graph.name_strs(), Some(graph.span))?;
             }
-            reject!("{missing}");
+            reject!("{error}");
         }
         let create_mode = create_mode_of!(stmt, "CREATE MODEL")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE MODEL")?;
@@ -67,12 +69,12 @@ impl Analyzer<'_> {
         let mut query = None;
         let mut output_column_list = Vec::new();
         if let Some(body) = &stmt.query {
-            let output = self.resolve_model_query(body, CREATE_AS_PRODUCER)?;
+            let mut output = self.resolve_model_query(body, CREATE_AS_PRODUCER)?;
+            if let Some(transform) = &stmt.transform {
+                output = self.resolve_transform(transform, output)?;
+            }
             output_column_list = output.output_column_list;
             query = Some(output.scan);
-            if stmt.transform.is_some() {
-                return Err(transform_clause_error());
-            }
         }
 
         let mut aliased_query_list = Vec::new();
@@ -205,6 +207,32 @@ impl Analyzer<'_> {
             .map(|(output, _)| output)
     }
 
+    /// Computes the columns of a TRANSFORM clause from the output of the training query.
+    fn resolve_transform(
+        &mut self,
+        transform: &ast::TransformClause,
+        query: QueryOutput,
+    ) -> Result<QueryOutput> {
+        let columns = query.output_column_list.into_iter();
+        let columns = columns.map(|output| NamedColumn::explicit(output.name, output.column));
+        let scope = self.scope_of(shared_names(columns));
+        let select = ast::Select::over_list(transform.select_list.clone(), transform.span);
+        let input = SelectInput {
+            kind: SelectKind::ModelTransform,
+            scan: query.scan,
+            scope: &scope,
+            query_alias: "$model",
+            force_output_columns: false,
+            privacy: None,
+        };
+        let (scan, names) = self.resolve_select_over(&select, None, input)?;
+        Ok(QueryOutput {
+            scan,
+            output_column_list: output_columns(&names),
+            is_value_table: false,
+        })
+    }
+
     fn resolve_model_columns(
         &mut self,
         list: &ast::TableElementList,
@@ -250,10 +278,6 @@ fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<
                 "WITH CONNECTION clause can be specified only for remote models",
             ),
             (
-                transform.filter(|_| queries.is_some()),
-                "The TRANSFORM clause cannot be used with aliased query list",
-            ),
-            (
                 transform.filter(|_| query.is_none()),
                 "The TRANSFORM clause cannot be used without AS SELECT clause",
             ),
@@ -289,15 +313,4 @@ fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
         }
     }
     Ok(())
-}
-
-// SHORTCUT: resolve TRANSFORM as GoogleSQL's `ResolveModelTransformSelectList` does. That
-// needs the select-list resolution to run over a bare list rather than over a `SELECT`,
-// keeping only the empty-OVER() analytic groups, and the query's column definitions, which
-// `transform_input_column_list` is built from.
-fn transform_clause_error() -> Error {
-    Error::unsupported(
-        "a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's \
-         output, which is not modelled)",
-    )
 }

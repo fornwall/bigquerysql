@@ -10,7 +10,7 @@ CREATE MODEL m WITH CONNECTION sq_scratch.conn OPTIONS(model_type='linear_reg') 
 CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg')
   The TRANSFORM clause cannot be used without AS SELECT clause at [1:16]
 CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))
-  The TRANSFORM clause cannot be used with aliased query list at [1:16]
+  TRANSFORM clause cannot be used with aliased query list.
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
   Duplicate alias d for aliased query list at [1:72]
 CREATE OR REPLACE MODEL IF NOT EXISTS m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
@@ -21,10 +21,6 @@ CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c, 2 AS c
   CREATE MODEL has columns with duplicate name c at [1:52]
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1
   CREATE MODEL columns must be named, but column 1 has no name at [1:52]
-CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
-CREATE MODEL m TRANSFORM (c) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS x
   tree: CreateModelStmt
 
@@ -129,18 +125,43 @@ CREATE MODEL m AS GRAPH nosuch MATCH (a) RETURN 1 AS x
 CREATE MODEL m AS SELECT * FROM GRAPH_TABLE(nosuch MATCH (a) COLUMNS (1 AS x))
   PropertyGraphNotFound: Not found: Property graph nosuch
 
-# A transform with a call or a repeated name is unsupported
-CREATE MODEL m TRANSFORM (SUM(c) OVER (ORDER BY c) AS t) AS SELECT 1 AS c
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
-CREATE MODEL m TRANSFORM (SUM(c) AS t) AS SELECT * FROM NoSuchTable
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
-CREATE MODEL m TRANSFORM (c a, 2 A) AS SELECT 1 AS c
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
-CREATE OR REPLACE MODEL IF NOT EXISTS m TRANSFORM (SUM(c) AS t) AS SELECT 1 AS c
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
-CREATE MODEL sq_scratch.m TRANSFORM(CONCAT(a, 'x') AS t) AS SELECT 'a' AS a
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
-  BigQuery: training options cannot be empty
+# A transform computes from the columns of the query
+CREATE MODEL m TRANSFORM (* EXCEPT (a), ML.STANDARD_SCALER(a) OVER () AS scaled, SAFE.LN(a) AS log) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
+  tree: CreateModelStmt name_path=[m]
+    option_list: name=model_type value=Literal(String("linear_reg"), STRING)
+    output_column_list: name=label column=$create_as.label#2 INT64
+    output_column_list: name=scaled column=$analytic.scaled#4 FLOAT64
+    output_column_list: name=log column=$model.log#5 FLOAT64
+    query: ProjectScan column_list=[$create_as.label#2, $analytic.scaled#4, $model.log#5]
+      input: AnalyticScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#5, $analytic.scaled#4]
+        function_group_list:
+          analytic_function_list: column=$analytic.scaled#4 FLOAT64 expr=AnalyticFunctionCall(ml.standard_scaler, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64)
+        input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#5]
+          exprs: column=$model.log#5 FLOAT64 expr=FunctionCall(ln, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64, error_mode=SafeErrorMode)
+          input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2]
+            exprs: column=$create_as.a#1 INT64 expr=Literal(Int64(1), INT64)
+            exprs: column=$create_as.label#2 INT64 expr=Literal(Int64(2), INT64)
+            input: SingleRowScan
+CREATE MODEL m TRANSFORM (a + 1, nope) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
+  Unrecognized name: nope at [1:34]
+CREATE MODEL m TRANSFORM (a + 1, *, a) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
+  Anonymous columns are disallowed in TRANSFORM clause. Please provide a column name at [1:27]
+CREATE MODEL m TRANSFORM (*, a AS label, a + 1) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
+  Duplicate column aliases are disallowed in TRANSFORM clause at [1:30]
+CREATE MODEL m TRANSFORM (ML.STANDARD_SCALER(a) OVER () AS s, ML.STANDARD_SCALER(a) OVER (PARTITION BY a) AS t, a + 1) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
+  Analytic functions with a non-empty OVER() clause are disallowed in the TRANSFORM clause at [1:27]
+
+# The text of a transform is checked before the query and the training options
+CREATE OR REPLACE MODEL IF NOT EXISTS m TRANSFORM (MAX(SUM(a)) + sum(a) + SUM(a) OVER () AS s, ds.f(a) AS t, ds.`a b`(a) AS u) AS SELECT * FROM NoSuchTable
+  Functions 'SUM, MAX, sum, ds.f, ds.`a b' are not supported in TRANSFORM clause
+CREATE MODEL m TRANSFORM (MAX((SELECT MIN(1))) AS s, a, a) AS SELECT 1 AS a
+  Subquery is not supported in TRANSFORM clause. Functions 'MAX' are not supported in TRANSFORM clause
+CREATE MODEL m TRANSFORM (a, 2 AS b, (A)) AS SELECT * FROM NoSuchTable
+  Duplicate column names in the TRANSFORM clause are not supported. Found duplicate: A at [1:38]
+CREATE MODEL m TRANSFORM (a, a) AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
+  Duplicate column names in the TRANSFORM clause are not supported. Found duplicate: a at [1:30]
+CREATE MODEL m TRANSFORM (a) AS (d AS (SELECT nope))
+  training options cannot be empty
 
 # A duplicate aliased query is rejected before any query resolves
 # googlesql-frontend answers `Unrecognized name: nosuchcol` instead.

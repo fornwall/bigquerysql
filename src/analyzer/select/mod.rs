@@ -14,6 +14,7 @@ use super::{
     SharedNames, columns_of, is_internal_alias, no_columns, project_scan, shared_names, types,
     wrap_in_filter, wrap_in_order_by, wrap_in_project,
 };
+use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
@@ -80,6 +81,7 @@ pub(super) enum SelectKind {
     PipeAggregate,
     GraphReturn,
     GraphWith,
+    ModelTransform,
 }
 
 impl SelectKind {
@@ -93,6 +95,7 @@ impl SelectKind {
             Self::PipeAggregate => "pipe AGGREGATE",
             Self::GraphReturn => "Graph RETURN operator",
             Self::GraphWith => "Graph WITH operator",
+            Self::ModelTransform => "TRANSFORM clause",
         }
     }
 
@@ -471,6 +474,9 @@ impl Analyzer<'_> {
             self.set_window_clause(window_clause)?;
         }
         let items = self.resolve_select_list(select, order_by, &input)?;
+        if input.kind == SelectKind::ModelTransform {
+            self.check_model_columns(select, &items)?;
+        }
         input.scan = wrap_in_project(
             input.scan,
             std::mem::take(&mut self.block.projects.before_aggregation),
@@ -481,6 +487,36 @@ impl Analyzer<'_> {
         let selected = self.finish_select(select, order_by, input, items)?;
         self.block = QueryBlock::default();
         Ok(selected)
+    }
+
+    fn check_model_columns(&self, select: &ast::Select, columns: &[SelectOutput]) -> Result<()> {
+        let has_partitions = Node::Select(select).descendants().any(
+            |node| matches!(node, Node::WindowSpecification(window) if window.partition_by.is_some()),
+        );
+        let mut names = NameSet::default();
+        for column in columns {
+            let at = column.source_span;
+            if is_internal_alias(&column.named.name) {
+                reject!(
+                    at,
+                    "Anonymous columns are disallowed in TRANSFORM clause. Please provide a column name"
+                );
+            }
+            if !names.insert(&column.named.name) {
+                reject!(
+                    at,
+                    "Duplicate column aliases are disallowed in TRANSFORM clause"
+                );
+            }
+            if has_partitions && self.column_calls(&column.named.column).analytic {
+                reject!(
+                    at,
+                    "Analytic functions with a non-empty OVER() clause are disallowed in the \
+                     TRANSFORM clause"
+                );
+            }
+        }
+        Ok(())
     }
 
     fn finalize_select_item(

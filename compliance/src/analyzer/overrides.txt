@@ -207,6 +207,13 @@ despite: disallow_duplicate_options
 + unsupported option *
 
 [configuration]
+BigQuery reads the text of a TRANSFORM clause before it resolves anything: the functions it does
+not take there, then the repeated names (dry runs of every function of the registry, 2026-12-22).
+file: create_model.test
++ Functions '*' are not supported in TRANSFORM clause
++ Duplicate column names in the TRANSFORM clause are not supported. *
+
+[configuration]
 BigQuery has no braced constructors, which it reports at the constructor's start (dry runs of
 untyped, STRUCT, typed STRUCT, NEW and UPDATE constructors, 2026-10-24).
 + Braced constructors are not supported [at *]

@@ -1,6 +1,8 @@
 use crate::ascii::{EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::ast::visit::Node;
+use crate::error::Result;
+use crate::function::{BuiltinFunction, FunctionKind};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -75,8 +77,8 @@ impl Hyperparameter {
     }
 }
 
-/// The error of a model that lacks what training it needs.
-pub(crate) fn missing_training_option(
+/// The error of a model that cannot be trained, which BigQuery gives once the tables are found.
+pub(crate) fn training_error(
     stmt: &ast::CreateModelStatement,
     options: &[r::ResolvedOption],
 ) -> Option<&'static str> {
@@ -87,12 +89,16 @@ pub(crate) fn missing_training_option(
             .any(|name| name.eq_ignore_case(&option.name))
             && !option.value.is_null_literal()
     };
-    if checks_its_connection_first || options.iter().any(sets_its_type) {
+    if checks_its_connection_first {
         None
     } else if options.is_empty() {
         Some("training options cannot be empty")
-    } else {
+    } else if stmt.transform.is_some() && stmt.queries.is_some() {
+        Some("TRANSFORM clause cannot be used with aliased query list.")
+    } else if !options.iter().any(sets_its_type) {
         Some("Option MODEL_TYPE must be specified in the model training.")
+    } else {
+        None
     }
 }
 
@@ -115,34 +121,108 @@ pub(crate) fn graphs_read_by(query: &ast::Query) -> impl Iterator<Item = &ast::P
         })
 }
 
-/// Whether the TRANSFORM clause calls a function or repeats an output name, which BigQuery
-/// reports ahead of missing training options.
-pub(crate) fn has_invalid_transform(stmt: &ast::CreateModelStatement) -> bool {
-    let Some(transform) = &stmt.transform else {
-        return false;
-    };
-    let calls_a_function = Node::TransformClause(transform).descendants().any(|node| {
-        matches!(
-            node,
-            Node::Expr(ast::Expr::FunctionCall { .. } | ast::Expr::AnalyticFunctionCall { .. })
-        )
-    });
-    let mut names = NameSet::default();
-    let repeats_a_name = transform
-        .select_list
-        .iter()
-        .filter_map(transform_output_name)
-        .any(|name| !names.insert(name));
-    calls_a_function || repeats_a_name
+/// Rejects what BigQuery finds in the text of a TRANSFORM clause, before it reads the query.
+pub(crate) fn check_transform(transform: &ast::TransformClause) -> Result<()> {
+    let mut has_subquery = false;
+    let mut unsupported = Vec::new();
+    let mut pending = vec![Node::TransformClause(transform)];
+    while let Some(node) = pending.pop() {
+        match node {
+            Node::Query(_) => {
+                has_subquery = true;
+                continue;
+            }
+            Node::Expr(ast::Expr::FunctionCall { name, span, .. }) if !is_transform(name) => {
+                unsupported.push((span.end, name.to_sql().trim_matches('`').to_owned()));
+            }
+            _ => {}
+        }
+        node.children(&mut pending);
+    }
+    let mut refused = Vec::new();
+    if has_subquery {
+        refused.push("Subquery is not supported in TRANSFORM clause".to_owned());
+    }
+    if !unsupported.is_empty() {
+        unsupported.sort_unstable();
+        let mut names: Vec<&str> = Vec::new();
+        for (_, name) in &unsupported {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        let names = names.join(", ");
+        refused.push(format!(
+            "Functions '{names}' are not supported in TRANSFORM clause"
+        ));
+    }
+    if !refused.is_empty() {
+        reject!("{}", refused.join(". "));
+    }
+    let mut seen = NameSet::default();
+    for column in &*transform.select_list {
+        if let Some(name) = column_name(column)
+            && !seen.insert(name)
+        {
+            reject!(
+                column.span(),
+                "Duplicate column names in the TRANSFORM clause are not supported. Found \
+                 duplicate: {name}"
+            );
+        }
+    }
+    Ok(())
 }
 
-fn transform_output_name(column: &ast::SelectColumn) -> Option<&str> {
+fn column_name(column: &ast::SelectColumn) -> Option<&str> {
     let ast::SelectColumn::Expr { expr, alias, .. } = column else {
         return None;
     };
-    match (alias, expr) {
+    match (alias, expr.unparenthesized()) {
         (Some(alias), _) => Some(alias.name.as_str()),
         (None, ast::Expr::Path(path)) => path.names.last().map(ast::Identifier::as_str),
         (None, _) => None,
+    }
+}
+
+/// Whether a TRANSFORM clause may call the function: one that computes from a single row, or a
+/// preprocessing function of `ML`. Each function of the registry was measured.
+fn is_transform(path: &ast::PathExpression) -> bool {
+    let names = path.name_strs();
+    let names = match &names[..] {
+        [safe, function @ ..] if !function.is_empty() && safe.eq_ignore_case("SAFE") => function,
+        names => names,
+    };
+    let Some(function) = BuiltinFunction::lookup(names) else {
+        return false;
+    };
+    let name = names.join(".").to_ascii_lowercase();
+    match name.split_once('.') {
+        Some(("ml", name)) => !matches!(
+            name,
+            "convert_color_space"
+                | "convert_image_type"
+                | "decode_image"
+                | "distance"
+                | "lp_norm"
+                | "normalizer"
+                | "resize_image"
+                | "tfdv_validate"
+        ),
+        Some(("ai", name)) => name == "if",
+        Some(("obj", _)) => false,
+        _ => {
+            function.kind() == FunctionKind::Scalar
+                && !matches!(
+                    name.as_str(),
+                    "bag_of_words"
+                        | "contains_substr"
+                        | "dlp_deterministic_decrypt"
+                        | "dlp_deterministic_encrypt"
+                        | "dlp_key_chain"
+                        | "search"
+                        | "st_regionstats"
+                )
+        }
     }
 }

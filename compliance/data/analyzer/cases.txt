@@ -7221,24 +7221,24 @@ create_model.test :: # Bare statement\ncreate model t1\n :: {{+REMOTE_MODEL,}}	p
 create_model.test :: # Bare statement\ncreate model t1\n :: {{}}	passing(override)	
 create_model.test :: CREATE MODEL m\nAS\nFROM KeyValue\n	passing(override)	
 create_model.test :: CREATE MODEL m\nAS\nFROM KeyValue\n|> SELECT key\n	passing(override)	
-create_model.test :: CREATE MODEL m\nTRANSFORM(CAST(e AS INT64) k)\nOPTIONS(model_type='logistic_reg')\nAS SELECT COLLATE('5', 'und:ci') e;\n	failing	Unsupported (not implemented yet): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (want CreateModelStmt ⏎ +-na…
+create_model.test :: CREATE MODEL m\nTRANSFORM(CAST(e AS INT64) k)\nOPTIONS(model_type='logistic_reg')\nAS SELECT COLLATE('5', 'und:ci') e;\n	failing	wrong tree: got CreateModelStmt ⏎ +-name_path=m ⏎ +-option_list= ⏎ | +-model_type := Literal(type=STRING, value="logistic_reg") ⏎ +-output_column_list= ⏎ | +-$model.k#2 AS k [INT64] ⏎ +-query= ⏎   +-P…
 create_model.test :: create model Z\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n	passing(override)	
 create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n :: #2	passing(override)	
 create_model.test :: create model Z\ntransform (*, *)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
-create_model.test :: create model Z\ntransform (SUM(c) AS t)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (…
-create_model.test :: create model Z\ntransform (SUM(c) OVER (ORDER BY b) AS t)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (…
-create_model.test :: create model Z\ntransform (SUM(c) OVER (PARTITION BY b) AS t)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (…
-create_model.test :: create model Z\ntransform (SUM(key) OVER w AS t)\noptions ()\nas select key, value from keYvalue window w1 as (partition by key);\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (…
+create_model.test :: create model Z\ntransform (SUM(c) AS t)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
+create_model.test :: create model Z\ntransform (SUM(c) OVER (ORDER BY b) AS t)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
+create_model.test :: create model Z\ntransform (SUM(c) OVER (PARTITION BY b) AS t)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
+create_model.test :: create model Z\ntransform (SUM(key) OVER w AS t)\noptions ()\nas select key, value from keYvalue window w1 as (partition by key);\n	passing(override)	
 create_model.test :: create model Z\ntransform (a)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (a+1 as a, b+1 as b)\noptions ()\nas select 1 a, 2 b;\n	passing(override)	
-create_model.test :: create model Z\ntransform (c a, 2 A)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (…
+create_model.test :: create model Z\ntransform (c a, 2 A)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (c as A, c+B as d, *)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (c as A, c+B as d, *)\nremote\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (c+1)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (c, *)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (c, 1 AS d)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
-create_model.test :: create model Z\ntransform (row_number() over() as A, max(c+B) over() as d, sum(b) over() + max(c) over() + 1 as e, *)\noptions ()\nas select 1 c, 2 b;\n	failing	Unsupported (not implemented yet): got Unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled) (want CreateModelStmt ⏎ +-na…
+create_model.test :: create model Z\ntransform (row_number() over() as A, max(c+B) over() as d, sum(b) over() + max(c) over() + 1 as e, *)\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\ntransform (select c as d)\noptions ()\nas select 1 c, 2 b;\n	passing	
 create_model.test :: create model a.b.`c.d`.`e f g`.kk\nas select 1 c\n	failing	tree expected, we errored: got ERROR: training options cannot be empty (want CreateModelStmt ⏎ +-name_path=a.b.`c.d`.`e f g`.kk ⏎ +-output_column_list= ⏎ | +-$create_as.c#1 AS c [INT64] ⏎ +-query= ⏎  …
 create_model.test :: create model if not exists x.y options (x=y) as (select 1 a, 2 b)\n	passing(override)	
