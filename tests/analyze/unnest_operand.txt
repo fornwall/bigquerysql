@@ -33,6 +33,10 @@ SELECT 1 IN UNNEST([1].x)
   Cannot access field x on a value with type INT64 at [1:24]
 SELECT 1 IN UNNEST([STRUCT(1 AS x)].y)
   Field name y does not exist in STRUCT<x INT64> at [1:37]
+SELECT 1 IN UNNEST([STRUCT(1 AS x)].x['a'])
+  Array position in [] must be coercible to INT64 type, but has type STRING at [1:39]
+SELECT 1 IN UNNEST([STRUCT(1 AS x)].x[Safe_Ordinal(1)])
+  No matching signature for operator ARRAY[SAFE_ORDINAL()]⏎  Argument types: INT64, INT64⏎  Signature: ARRAY<T1>[SAFE_ORDINAL(INT64)]⏎    Argument 1: expected array type but found INT64 at [1:20]
 SELECT 1 IN UNNEST([STRUCT(1 AS x)].x[0])
   No matching signature for operator ARRAY[OFFSET()]
     Argument types: INT64, INT64

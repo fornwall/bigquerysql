@@ -4,7 +4,7 @@
 use crate::analyzer::expr::subquery::mark_parameter_references_correlated;
 use crate::analyzer::{Analyzer, Scope, project_scan};
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 use std::sync::Arc;
@@ -50,23 +50,12 @@ impl Analyzer<'_> {
                 span,
             } => self.one_level_deeper(|analyzer| {
                 let base = analyzer.resolve_through_arrays(array, scope, arrays)?;
-                if !arrays.is_empty() && !matches!(base.ty(), Type::Array(_)) {
-                    let found = base.ty().short_type_name();
-                    return Err(Error::type_mismatch(
-                        *span,
-                        format!(
-                            "No matching signature for operator ARRAY[OFFSET()]\n  Argument types: {found}, INT64\n  \
-                             Signature: ARRAY<T1>[OFFSET(INT64)]\n    Argument 1: expected array type but found {found}"
-                        ),
-                    ));
+                let position = position.unparenthesized();
+                if arrays.is_empty() {
+                    analyzer.resolve_subscript(base, position, bracket_loc.span, *span, scope)
+                } else {
+                    analyzer.resolve_array_element(base, position, *span, scope)
                 }
-                analyzer.resolve_array_element(
-                    base,
-                    position.unparenthesized(),
-                    bracket_loc.span,
-                    *span,
-                    scope,
-                )
             }),
             _ => self.resolve_expr(expr, scope),
         }

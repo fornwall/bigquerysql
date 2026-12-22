@@ -4,7 +4,7 @@ use crate::analyzer::types::{
     resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
 };
 use crate::analyzer::{Analyzer, Scope, functions};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
@@ -22,7 +22,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let base = self.resolve_expr(array, scope)?;
-        self.resolve_array_element(base, position.unparenthesized(), bracket_loc, span, scope)
+        self.resolve_subscript(base, position.unparenthesized(), bracket_loc, span, scope)
     }
 
     pub(super) fn resolve_field_access_expr(
@@ -267,7 +267,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn resolve_array_element(
+    pub(super) fn resolve_subscript(
         &mut self,
         base: r::Expr,
         position: &ast::Expr,
@@ -281,13 +281,23 @@ impl Analyzer<'_> {
         {
             super::CallArguments::new(None, args).reject_alias(name)?;
         }
-        if let Type::Struct(fields) = base.ty() {
-            let fields = Arc::clone(fields);
-            return self.resolve_struct_subscript(base, &fields, position, scope);
+        match base.ty() {
+            Type::Struct(fields) => {
+                let fields = Arc::clone(fields);
+                self.resolve_struct_subscript(base, &fields, position, scope)
+            }
+            Type::Array(_) => self.resolve_array_element(base, position, span, scope),
+            _ => self.resolve_non_array_subscript(base, position, bracket_loc, span, scope),
         }
-        let Type::Array(element_ty) = base.ty().clone() else {
-            return self.resolve_non_array_subscript(base, position, bracket_loc, span, scope);
-        };
+    }
+
+    pub(super) fn resolve_array_element(
+        &mut self,
+        base: r::Expr,
+        position: &ast::Expr,
+        span: Span,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
         if let Some((name, [key])) = subscript_call(position)
             && is_map_accessor(name)
         {
@@ -302,15 +312,25 @@ impl Analyzer<'_> {
             ));
         }
         let named_position = subscript_call(position).and_then(|(name, args)| match args {
-            [arg] => Some((element_function(name)?, arg)),
+            [arg] => Some((name, element_function(name)?, arg)),
             _ => None,
         });
-        let (function, arg) =
-            named_position.unwrap_or((BuiltinFunction::InternalArrayAtOffset, position));
+        let offset = BuiltinFunction::InternalArrayAtOffset;
+        let (name, function, arg) = named_position.unwrap_or(("OFFSET", offset, position));
         let pos = self.resolve_expr(arg, scope)?;
         let pos = self.coerce_expr_to_type(pos, &Type::Int64, Some(arg.span()), &|_, found| {
             format!("Array position in [] must be coercible to INT64 type, but has type {found}")
         })?;
+        let Type::Array(element_ty) = base.ty().clone() else {
+            let name = name.to_upper();
+            let found = base.ty().short_type_name();
+            let message = format!(
+                "No matching signature for operator ARRAY[{name}()]\n  Argument types: {found}, \
+                 INT64\n  Signature: ARRAY<T1>[{name}(INT64)]\n    Argument 1: expected array \
+                 type but found {found}"
+            );
+            return Err(Error::type_mismatch(span, message));
+        };
         functions::resolve_synthetic_call(
             function,
             vec![base, pos],
