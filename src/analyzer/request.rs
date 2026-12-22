@@ -9,6 +9,7 @@ use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
+use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::bigquery::resource::{KmsKeyNameScope, validate_kms_key_name};
 use crate::bigquery::tables_before_analysis::{
     TableLookup, failed_to_set_location, invalid_location, kms_keys_read_before_analysis,
@@ -80,7 +81,13 @@ impl<'a> Request<'a> {
         if !keys.is_empty() {
             set_kms_keys(&mut resolved, keys)?;
         }
-        statement::finish_analysis(analyzer, resolved, self.sql, false, Some(self.catalog))
+        statement::finish_analysis(
+            analyzer,
+            resolved,
+            self.sql,
+            AnalysisRoot::Statement,
+            Some(self.catalog),
+        )
     }
 
     /// Evaluates the snapshot times of the statement, then its `kms_key_name` options through the

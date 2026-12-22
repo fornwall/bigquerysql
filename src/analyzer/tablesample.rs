@@ -1,5 +1,5 @@
 use super::limit::non_negative_operand;
-use super::{Analyzer, PartitioningClause, Scope};
+use super::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -93,11 +93,7 @@ impl Analyzer<'_> {
                     correlated: None,
                     ..scope.clone()
                 };
-                self.resolve_partitioning(
-                    &partition.exprs,
-                    PartitioningClause::PartitionBy,
-                    &local_scope,
-                )?
+                self.resolve_partitioning(&partition.exprs, "PARTITION BY", &local_scope)?
             }
         };
 

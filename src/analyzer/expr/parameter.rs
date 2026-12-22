@@ -14,10 +14,10 @@ impl Analyzer<'_> {
         let not_allowed = |message| Err(Error::parameter_not_allowed(Some(span), message));
         let not_found = |message| Err(Error::parameter_not_found(Some(span), message));
         let query_snapshot = self.enclosure.query_snapshot;
-        if let Some(body) = self.enclosure.parameterless_body
+        if let Some(message) = self.enclosure.query_parameter_error
             && !query_snapshot
         {
-            return not_allowed(body.query_parameter_error());
+            return not_allowed(message);
         }
         let parameters = self.analyze_options.query_parameters();
         let infers_types = parameters.allows_undeclared() && !query_snapshot;

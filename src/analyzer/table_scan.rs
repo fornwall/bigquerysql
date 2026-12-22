@@ -74,7 +74,7 @@ impl Analyzer<'_> {
             if let Some(clause) = self.enclosure.partitioning {
                 return Err(Error::invalid_clause_argument(
                     Some(path.span),
-                    format!("{} expression cannot contain a table scan", clause.name()),
+                    format!("{clause} expression cannot contain a table scan"),
                 ));
             }
 
@@ -224,7 +224,7 @@ impl Analyzer<'_> {
         alias: Option<String>,
     ) -> Result<(r::TableScan, TableNames)> {
         let table = self.find_table(path)?;
-        self.facts.reads_stored_body |= table.kind() == Some(crate::catalog::TableKind::View);
+        self.uses.stored_body |= table.kind() == Some(crate::catalog::TableKind::View);
         self.privacy_policy.any_table |= table.anonymization_user_id_column_name_path().is_some();
 
         let table_name: Arc<str> = table.name().into();

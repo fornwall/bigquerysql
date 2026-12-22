@@ -1,6 +1,6 @@
 use super::{QueryOutput, QueryProducer, create_mode, create_scope, identifier_vector};
+use crate::analyzer::Analyzer;
 use crate::analyzer::with::{SubqueryName, references_table_path};
-use crate::analyzer::{Analyzer, ParameterlessBody};
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
@@ -104,7 +104,10 @@ impl Analyzer<'_> {
             },
             column_definition_list,
         ) = self.enclosed(
-            |e| e.parameterless_body = Some(ParameterlessBody::View),
+            |enclosure| {
+                enclosure.query_parameter_error =
+                    Some("Query parameters cannot be used inside SQL view bodies");
+            },
             |a| {
                 a.resolve_query_and_output_columns(
                     query,

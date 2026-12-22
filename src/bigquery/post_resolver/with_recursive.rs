@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn with_recursive_nesting_then_set_operation(
     stmt: &r::Statement,
     checking: Checking,
-    placed_before_resolution: bool,
+    root: AnalysisRoot,
 ) -> Result<()> {
     let mut a_recursive_union_distinct = false;
     let mut a_with_inside_a_recursive_entry = false;
@@ -16,7 +16,7 @@ pub(super) fn with_recursive_nesting_then_set_operation(
         let inside_recursive_entry = recursive_entry_boundary.is_some();
         match node.as_scan() {
             Some(r::Scan::With(with)) => {
-                if with.recursive && !placed_before_resolution {
+                if with.recursive && root != AnalysisRoot::Statement {
                     return reject(crate::bigquery::with_recursive::NESTED_WITH_RECURSIVE);
                 }
                 a_with_inside_a_recursive_entry |= inside_recursive_entry;

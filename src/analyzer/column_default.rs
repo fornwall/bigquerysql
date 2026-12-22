@@ -1,5 +1,5 @@
 use super::types::CoercionMode;
-use super::{Analyzer, ParameterlessBody, Scope};
+use super::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Result};
 use crate::resolved as r;
@@ -37,7 +37,11 @@ impl Analyzer<'_> {
     ) -> Result<r::ColumnDefaultValue> {
         let written = expr.span();
         let resolved = self.enclosed(
-            |enclosure| enclosure.parameterless_body = Some(ParameterlessBody::ColumnDefault),
+            |enclosure| {
+                enclosure.column_default = true;
+                enclosure.query_parameter_error =
+                    Some("Query parameters cannot be used inside a column default expression");
+            },
             |analyzer| analyzer.resolve_expr_in_clause(CLAUSE, expr, scope),
         )?;
         let expression = match column_type {

@@ -217,7 +217,6 @@ impl Analyzer<'_> {
         range_var: String,
         span: crate::Span,
     ) -> Result<(r::Scan, Scope)> {
-        let ids = &mut self.column_ids;
         let subquery = &self.with_clauses.subqueries[index];
         if subquery.unavailable {
             return Err(Error::invalid_clause(
@@ -229,11 +228,13 @@ impl Analyzer<'_> {
         for named in &subquery.namelist {
             names.entry(named.column.id).or_insert(&named.name);
         }
-        let columns: Vec<r::ResolvedColumn> = subquery
-            .column_list
-            .iter()
-            .map(|old| {
-                ids.new_column_with_collation(
+        let first_id = self.next_column_id;
+        self.next_column_id += subquery.column_list.len();
+        let columns: Vec<r::ResolvedColumn> = (first_id..)
+            .zip(&subquery.column_list)
+            .map(|(id, old)| {
+                r::ResolvedColumn::new_with_collation(
+                    id,
                     subquery.unique_alias.as_str(),
                     (*names.get(&old.id).unwrap_or(&&old.name)).clone(),
                     old.ty.clone(),

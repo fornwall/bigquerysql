@@ -1,9 +1,11 @@
 use crate::analyzer::scope::shared_names;
-use crate::analyzer::{Analyzer, NamedColumn, PartitioningClause, Scope, types};
+use crate::analyzer::{Analyzer, NamedColumn, Scope, types};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
+
+const CLUSTER_BY: &str = "CLUSTER BY";
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_partition_and_cluster(
@@ -36,12 +38,12 @@ impl Analyzer<'_> {
         };
         let partition_by_list = self.resolve_partitioning(
             partition_by.map_or(&[], |clause| &clause.exprs),
-            PartitioningClause::PartitionBy,
+            "PARTITION BY",
             &scope,
         )?;
         let cluster_by_list = self.resolve_partitioning(
             cluster_by.map_or(&[], |clause| &clause.exprs),
-            PartitioningClause::ClusterBy,
+            CLUSTER_BY,
             &scope,
         )?;
         Ok((partition_by_list, cluster_by_list))
@@ -50,36 +52,35 @@ impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_partitioning(
         &mut self,
         exprs: &[ast::Expr],
-        clause: PartitioningClause,
+        clause: &'static str,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
-        let clause_name = clause.name();
         let mut out = Vec::with_capacity(exprs.len());
         for expr in exprs {
             let resolved = self.enclosed(
                 |enclosure| enclosure.partitioning = Some(clause),
-                |a| a.resolve_expr_in_clause(clause_name, expr, scope),
+                |a| a.resolve_expr_in_clause(clause, expr, scope),
             )?;
             if matches!(resolved.ty(), Type::Float32 | Type::Float64) {
                 return Err(Error::type_mismatch(
                     Some(expr.span()),
-                    format!("{clause_name} expression may not be a floating point type"),
+                    format!("{clause} expression may not be a floating point type"),
                 ));
             }
             let geography_clustering =
-                clause == PartitioningClause::ClusterBy && matches!(resolved.ty(), Type::Geography);
+                clause == CLUSTER_BY && matches!(resolved.ty(), Type::Geography);
             if !geography_clustering
                 && let Some(what) = types::ungroupable_description(resolved.ty())
             {
                 return Err(Error::type_mismatch(
                     Some(expr.span()),
-                    format!("{clause_name} expression must be groupable, but type is {what}"),
+                    format!("{clause} expression must be groupable, but type is {what}"),
                 ));
             }
             if is_constant_expression(&resolved) {
                 return Err(Error::invalid_clause_argument(
                     Some(expr.span()),
-                    format!("{clause_name} expression must not be constant"),
+                    format!("{clause} expression must not be constant"),
                 ));
             }
             out.push(resolved);

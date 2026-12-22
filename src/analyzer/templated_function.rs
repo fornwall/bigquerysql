@@ -199,7 +199,7 @@ impl Analyzer<'_> {
         }
         analyzer.prefetch.root = Some(crate::ast::visit::Node::Expr(template.expression));
         analyzer.recursion = self.recursion.clone();
-        analyzer.column_ids.0 = self.column_ids.0;
+        analyzer.next_column_id = self.next_column_id;
         let resolving = &mut analyzer.templated_functions.resolving;
         resolving.clone_from(&self.templated_functions.resolving);
         resolving.push(function.name_path().to_vec());
@@ -273,7 +273,7 @@ impl Analyzer<'_> {
                     )
                 })?,
         };
-        self.column_ids.0 = analyzer.column_ids.0;
+        self.next_column_id = analyzer.next_column_id;
         let signature = UserDefinedFunctionSignature {
             arguments,
             result_type: body.ty().clone(),

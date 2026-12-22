@@ -10,7 +10,7 @@ use super::privacy::reject_privacy_query_without_grouping;
 use super::{
     AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn, Scope,
     SharedNames, is_internal_alias, project_scan, types, wrap_in_filter, wrap_in_order_by,
-    wrap_in_project, wrap_in_sorted_project,
+    wrap_in_project,
 };
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -18,6 +18,7 @@ use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, FunctionKind};
 use crate::hash::FastMap;
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 use star::{StarNames, StarReplacements, reject_star_without_columns};
 use std::rc::Rc;
@@ -543,15 +544,23 @@ impl Analyzer<'_> {
         }
     }
 
-    fn take_select_columns_without_analytic(
+    /// Computes over `scan` the select columns in `exprs` that read no analytic call.
+    fn project_select_columns_without_analytic(
         &self,
+        scan: r::Scan,
         exprs: &mut Vec<r::ComputedColumn>,
-    ) -> Vec<r::ComputedColumn> {
-        let (without, with) = std::mem::take(exprs)
+    ) -> r::Scan {
+        let (below, above) = std::mem::take(exprs)
             .into_iter()
-            .partition(|cc| !self.reads_analytic(&cc.expr));
-        *exprs = with;
-        without
+            .partition(|computed| !self.reads_analytic(&computed.expr));
+        *exprs = above;
+        if below.is_empty() {
+            return scan;
+        }
+        let mut column_list = scan.column_list().to_vec();
+        column_list.extend(below.iter().map(|computed| computed.column.clone()));
+        stable_sort::sort_by_key(&mut column_list, |column| column.id);
+        project_scan(scan, below, column_list)
     }
 
     fn resolve_select_list(
@@ -952,12 +961,11 @@ impl Analyzer<'_> {
             std::mem::take(&mut self.select_projects.after_aggregation),
         );
         if let Some(predicate) = having {
-            let below = self.take_select_columns_without_analytic(&mut exprs);
-            scan = wrap_in_filter(wrap_in_sorted_project(scan, below), predicate);
+            scan = self.project_select_columns_without_analytic(scan, &mut exprs);
+            scan = wrap_in_filter(scan, predicate);
         }
         if self.has_analytic() {
-            let below = self.take_select_columns_without_analytic(&mut exprs);
-            scan = wrap_in_sorted_project(scan, below);
+            scan = self.project_select_columns_without_analytic(scan, &mut exprs);
         }
         scan = self.finish_analytic(scan)?;
         scan = wrap_in_project(

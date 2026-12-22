@@ -242,7 +242,7 @@ impl Analyzer<'_> {
         let result_schema = function
             .resolve(&bound.signature, &bound.concrete)
             .ok_or_else(|| Error::catalog_failure(Some(tvf.span), invalid_tvf_message(&name)))?;
-        self.facts.reads_stored_body = true;
+        self.uses.stored_body = true;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Catalog(function),
             bound,

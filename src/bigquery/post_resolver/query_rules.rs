@@ -37,7 +37,7 @@ pub(super) fn first_query_violation(
         return Ok(false);
     }
     let mut walk = Walk {
-        rules: Rules::of(checking, context.folded_script),
+        rules: Rules::of(checking, context.root == AnalysisRoot::FoldedExpression),
         options: context.options,
         functions: CalledFunctions::new(),
         stack: Vec::with_capacity(32),

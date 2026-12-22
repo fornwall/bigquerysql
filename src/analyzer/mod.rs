@@ -1,12 +1,12 @@
 use crate::analysis::{DeprecationKind, WarningSink};
 use crate::ast;
 use crate::bigquery::deferred_errors;
+use crate::bigquery::post_resolver::StatementUses;
 use crate::catalog::{Catalog, CatalogError};
 use crate::error::{Error, Position, Result, Span};
 use crate::hash::FastMap;
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
-use crate::stable_sort;
 use crate::types::Type;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -85,54 +85,24 @@ use select::{
 pub(crate) use statement::analyze;
 use with::WithClauses;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PartitioningClause {
-    PartitionBy,
-    ClusterBy,
-}
-
-impl PartitioningClause {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::PartitionBy => "PARTITION BY",
-            Self::ClusterBy => "CLUSTER BY",
-        }
-    }
-}
-
 /// The construct the expression or query being resolved sits in, for checks that reach into
 /// its subqueries; [`Analyzer::enclosed`] scopes it.
 #[derive(Clone, Copy, Default)]
 struct Enclosure {
-    /// A CREATE statement's PARTITION BY or CLUSTER BY, which may not scan a table.
-    partitioning: Option<PartitioningClause>,
-    /// A stored body that may not read query parameters.
-    parameterless_body: Option<ParameterlessBody>,
+    /// A CREATE statement's PARTITION BY or CLUSTER BY, by name, which may not scan a table.
+    partitioning: Option<&'static str>,
+    /// A column default, which may hold no subquery or analytic call.
+    column_default: bool,
+    /// The error a query parameter gives in a stored body that may not read one.
+    query_parameter_error: Option<&'static str>,
     /// A FOR SYSTEM_TIME AS OF expression, which may read declared query parameters even inside
-    /// a parameterless body.
+    /// a stored body.
     query_snapshot: bool,
     /// A request option's value, where a builtin unavailable to options is not found.
     request_option: bool,
     /// Whether the innermost query is an expression subquery, the only one whose FROM clause
     /// may read GROUP ROWS.
     expression_subquery: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ParameterlessBody {
-    ColumnDefault,
-    View,
-}
-
-impl ParameterlessBody {
-    const fn query_parameter_error(self) -> &'static str {
-        match self {
-            ParameterlessBody::ColumnDefault => {
-                "Query parameters cannot be used inside a column default expression"
-            }
-            ParameterlessBody::View => "Query parameters cannot be used inside SQL view bodies",
-        }
-    }
 }
 
 fn name_parts(path: &ast::PathExpression) -> impl ExactSizeIterator<Item = &str> {
@@ -158,8 +128,9 @@ struct Analyzer<'a> {
     catalog: &'a dyn Catalog,
     src: &'a str,
     analyze_options: &'a AnalyzeOptions,
-    column_ids: ColumnIds,
-    generated_aliases: GeneratedAliases,
+    next_column_id: usize,
+    num_subquery_producers: usize,
+    num_unnest_aliases: usize,
     recorded_column_access: prune::ColumnIdSet,
     with_clauses: WithClauses,
     recursion: Recursion,
@@ -180,7 +151,7 @@ struct Analyzer<'a> {
     prefetch: table_prefetch::Prefetch<'a>,
     history_timestamps: r::HistoryBoundsEvaluation,
     function_name_errors: FunctionNameErrors,
-    facts: StatementFacts,
+    uses: StatementUses,
     defers_body: bool,
     privacy_policy: privacy::PrivacyPolicyReads,
     analytic: AnalyticState<'a>,
@@ -211,8 +182,9 @@ impl<'a> Analyzer<'a> {
             catalog,
             src,
             analyze_options,
-            column_ids: ColumnIds(1),
-            generated_aliases: GeneratedAliases::default(),
+            next_column_id: 1,
+            num_subquery_producers: 0,
+            num_unnest_aliases: 0,
             recorded_column_access: prune::ColumnIdSet::default(),
             with_clauses: WithClauses::default(),
             recursion: Recursion {
@@ -234,7 +206,7 @@ impl<'a> Analyzer<'a> {
             prefetch: table_prefetch::Prefetch::default(),
             history_timestamps: r::HistoryBoundsEvaluation::Unmeasured,
             function_name_errors: FunctionNameErrors::Immediate,
-            facts: StatementFacts::default(),
+            uses: StatementUses::default(),
             defers_body: false,
             privacy_policy: privacy::PrivacyPolicyReads::default(),
             analytic: AnalyticState::default(),
@@ -260,50 +232,6 @@ impl<'a> Analyzer<'a> {
             crate::StoredBodies::AsCreated => r::HistoryBoundsEvaluation::Stored,
             crate::StoredBodies::AsRead => r::HistoryBoundsEvaluation::AtStatementTime,
         }
-    }
-}
-
-struct ColumnIds(usize);
-
-impl ColumnIds {
-    fn new_column_id(&mut self) -> usize {
-        let id = self.0;
-        self.0 += 1;
-        id
-    }
-
-    fn new_column(
-        &mut self,
-        producer: impl Into<Arc<str>>,
-        name: impl Into<Arc<str>>,
-        ty: Type,
-    ) -> r::ResolvedColumn {
-        r::ResolvedColumn::new(self.new_column_id(), producer, name, ty)
-    }
-
-    fn new_column_with_collation(
-        &mut self,
-        producer: impl Into<Arc<str>>,
-        name: impl Into<Arc<str>>,
-        ty: Type,
-        collation: crate::types::Collation,
-    ) -> r::ResolvedColumn {
-        r::ResolvedColumn::new_with_collation(self.new_column_id(), producer, name, ty, collation)
-    }
-
-    fn new_column_for_expr(
-        &mut self,
-        producer: impl Into<Arc<str>>,
-        name: impl Into<Arc<str>>,
-        expr: &r::Expr,
-    ) -> r::ResolvedColumn {
-        r::ResolvedColumn::new_with_collation(
-            self.new_column_id(),
-            producer,
-            name,
-            expr.ty().clone(),
-            expr.value_collation(),
-        )
     }
 }
 
@@ -448,7 +376,9 @@ impl Analyzer<'_> {
     }
 
     fn new_column_id(&mut self) -> usize {
-        self.column_ids.new_column_id()
+        let id = self.next_column_id;
+        self.next_column_id += 1;
+        id
     }
 
     fn new_column(
@@ -457,7 +387,7 @@ impl Analyzer<'_> {
         name: impl Into<Arc<str>>,
         ty: Type,
     ) -> r::ResolvedColumn {
-        self.column_ids.new_column(producer, name, ty)
+        r::ResolvedColumn::new(self.new_column_id(), producer, name, ty)
     }
 
     fn new_column_with_collation(
@@ -467,8 +397,7 @@ impl Analyzer<'_> {
         ty: Type,
         collation: crate::types::Collation,
     ) -> r::ResolvedColumn {
-        self.column_ids
-            .new_column_with_collation(producer, name, ty, collation)
+        r::ResolvedColumn::new_with_collation(self.new_column_id(), producer, name, ty, collation)
     }
 
     fn new_column_for_expr(
@@ -477,7 +406,7 @@ impl Analyzer<'_> {
         name: impl Into<Arc<str>>,
         expr: &r::Expr,
     ) -> r::ResolvedColumn {
-        self.column_ids.new_column_for_expr(producer, name, expr)
+        self.new_column_with_collation(producer, name, expr.ty().clone(), expr.value_collation())
     }
 
     fn passthrough_or_compute(
@@ -563,45 +492,29 @@ impl Analyzer<'_> {
     }
 
     fn new_subquery_producer(&mut self) -> String {
-        self.generated_aliases.subqueries += 1;
-        format!("$subquery{}", self.generated_aliases.subqueries)
+        self.num_subquery_producers += 1;
+        format!("$subquery{}", self.num_subquery_producers)
     }
 
     fn new_unnest_alias(&mut self) -> String {
-        self.generated_aliases.unnests += 1;
-        format!("$unnest{}", self.generated_aliases.unnests)
+        self.num_unnest_aliases += 1;
+        format!("$unnest{}", self.num_unnest_aliases)
     }
 }
 
-/// How many `$subquery` producers and `$unnest` aliases a statement has named.
-#[derive(Default)]
-struct GeneratedAliases {
-    subqueries: usize,
-    unnests: usize,
-}
-
-/// What resolution learns about a statement that post-resolver rules read.
-#[derive(Default)]
-struct StatementFacts {
-    reads_stored_body: bool,
-    with_recursive_placed_before_resolution: bool,
-    resolves_measure_aggregate: bool,
-}
-
-/// When a builtin rejected by its name is reported.
+/// When the error for a builtin rejected by its name is reported.
 enum FunctionNameErrors {
     Immediate,
-    /// Held, the first one kept, until a script expression is known not to
-    /// fold to a constant.
+    /// Once a script expression is known not to fold to a constant; the first error is kept.
     Deferred(Option<Error>),
 }
 
 impl FunctionNameErrors {
-    fn reject(&mut self, rejection: Error) -> Result<()> {
+    fn report(&mut self, error: Error) -> Result<()> {
         match self {
-            FunctionNameErrors::Immediate => Err(rejection),
-            FunctionNameErrors::Deferred(held) => {
-                held.get_or_insert(rejection);
+            FunctionNameErrors::Immediate => Err(error),
+            FunctionNameErrors::Deferred(first) => {
+                first.get_or_insert(error);
                 Ok(())
             }
         }
@@ -610,7 +523,7 @@ impl FunctionNameErrors {
     fn take(&mut self) -> Option<Error> {
         match self {
             FunctionNameErrors::Immediate => None,
-            FunctionNameErrors::Deferred(held) => held.take(),
+            FunctionNameErrors::Deferred(first) => first.take(),
         }
     }
 }
@@ -630,7 +543,12 @@ fn output_columns(namelist: &[NamedColumn]) -> Vec<r::OutputColumn> {
 }
 
 fn wrap_in_project(input: r::Scan, exprs: Vec<r::ComputedColumn>) -> r::Scan {
-    project(input, exprs, false)
+    if exprs.is_empty() {
+        return input;
+    }
+    let mut column_list = input.column_list().to_vec();
+    column_list.extend(exprs.iter().map(|computed| computed.column.clone()));
+    project_scan(input, exprs, column_list)
 }
 
 fn column_producing_expr<'a>(scan: &'a r::Scan, column: &r::ResolvedColumn) -> Option<&'a r::Expr> {
@@ -665,10 +583,6 @@ fn produces_untyped_literal(scan: &r::Scan, column: &r::ResolvedColumn) -> bool 
         .is_some_and(|expr| types::is_untyped_null(expr) || types::is_untyped_empty_array(expr))
 }
 
-fn wrap_in_sorted_project(input: r::Scan, exprs: Vec<r::ComputedColumn>) -> r::Scan {
-    project(input, exprs, true)
-}
-
 fn wrap_in_filter(input: r::Scan, predicate: r::Expr) -> r::Scan {
     let column_list = input.column_list().to_vec();
     r::Scan::Filter(Box::new(r::FilterScan {
@@ -676,18 +590,6 @@ fn wrap_in_filter(input: r::Scan, predicate: r::Expr) -> r::Scan {
         predicate,
         column_list,
     }))
-}
-
-fn project(input: r::Scan, exprs: Vec<r::ComputedColumn>, sorted: bool) -> r::Scan {
-    if exprs.is_empty() {
-        return input;
-    }
-    let mut column_list = input.column_list().to_vec();
-    column_list.extend(exprs.iter().map(|c| c.column.clone()));
-    if sorted {
-        stable_sort::sort_by_key(&mut column_list, |c| c.id);
-    }
-    project_scan(input, exprs, column_list)
 }
 
 pub(crate) fn project_scan(

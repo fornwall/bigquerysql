@@ -2,7 +2,7 @@ use super::{Analyzer, QUERY_PRODUCER, Scope, output_columns, select::select_as, 
 use crate::analysis::Analysis;
 use crate::ast;
 use crate::ast::visit::Node;
-use crate::bigquery::post_resolver;
+use crate::bigquery::post_resolver::{self, AnalysisRoot};
 use crate::bigquery::tables_before_analysis::string_literal_table_error_or;
 use crate::catalog::Catalog;
 use crate::error::{Error, Result};
@@ -23,14 +23,14 @@ pub(crate) fn analyze(
     analyzer.prefetch.root = Some(Node::Statement(stmt));
     let resolved = resolve(&mut analyzer, stmt)
         .map_err(|e| string_literal_table_error_or(stmt, src, e.with_source(src)))?;
-    finish_analysis(analyzer, resolved, src, false, None)
+    finish_analysis(analyzer, resolved, src, AnalysisRoot::Statement, None)
 }
 
 pub(super) fn finish_analysis(
     analyzer: Analyzer<'_>,
     mut resolved: r::Statement,
     src: &str,
-    folded_script: bool,
+    root: AnalysisRoot,
     request_catalog: Option<&dyn Catalog>,
 ) -> Result<Analysis> {
     let analyze_options = analyzer.analyze_options;
@@ -42,10 +42,8 @@ pub(super) fn finish_analysis(
         options: analyze_options,
         catalog: analyzer.catalog,
         request_catalog,
-        folded_script,
-        reads_stored_body: analyzer.facts.reads_stored_body,
-        with_recursive_checked: analyzer.facts.with_recursive_placed_before_resolution,
-        calls_measure_aggregate: analyzer.facts.resolves_measure_aggregate,
+        root,
+        uses: analyzer.uses,
     };
     post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
         .map_err(|e| e.with_source(src))?;
@@ -72,7 +70,6 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         analyzer.analyze_options.temporary_table_holder(),
     )
     .err();
-    analyzer.facts.with_recursive_placed_before_resolution = true;
     // A missing table's error precedes the misplaced recursion's.
     let recursion_error = match recursion_error {
         Some(error) if all_named_tables_found(analyzer, stmt) => return Err(error),

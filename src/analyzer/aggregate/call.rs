@@ -183,7 +183,7 @@ impl Analyzer<'_> {
         }
         .bind_names(args, span)?;
         let call = functions::resolve_aggregate_call(call, site.distinct, site.error_mode)?;
-        self.facts.resolves_measure_aggregate |= function == BuiltinFunction::Agg;
+        self.uses.measure_aggregate |= function == BuiltinFunction::Agg;
 
         let has_analytic_argument = self.num_analytic_functions() > site.before.analytic;
         if !self.expr_context.allows_aggregation && !has_analytic_argument {

@@ -1,6 +1,7 @@
 use super::types::CoercionMode;
 use crate::analysis::{ExpressionAnalysis, ExpressionContext};
 use crate::ast;
+use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::catalog::Catalog;
 use crate::error::{AnalysisKind, Result};
 use crate::options::AnalyzeOptions;
@@ -51,6 +52,11 @@ pub(crate) fn analyze_expression(
     if !folded_script && let Some(error) = analyzer.function_name_errors.take() {
         return Err(error.with_source(src));
     }
+    let root = if folded_script {
+        AnalysisRoot::FoldedExpression
+    } else {
+        AnalysisRoot::Expression
+    };
     let column = analyzer.new_column_for_expr("$query", "$col1", &resolved);
     let mut projected = ExpressionAnalysis::new(r::ComputedColumn {
         column,
@@ -59,7 +65,7 @@ pub(crate) fn analyze_expression(
     .into_query()
     .into_statement();
     analyzer.prune_columns(&mut projected);
-    super::statement::finish_analysis(analyzer, projected, src, folded_script, None)
+    super::statement::finish_analysis(analyzer, projected, src, root, None)
         .map(ExpressionAnalysis::from_analysis)
 }
 

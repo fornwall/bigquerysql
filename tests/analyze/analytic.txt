@@ -618,3 +618,7 @@ SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, [STRUCT(1 AS b)] AS c FROM 
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
 SELECT ARRAY_AGG(z ORDER BY z DESC NULLS FIRST) AS b FROM (SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS z FROM UNNEST([3, NULL, 1]) x)
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+
+# A subquery's columns keep their order under an analytic call that computes nothing below it.
+SELECT LEAD(y) OVER (ORDER BY y) AS b FROM (SELECT s AS a, y FROM (SELECT 1 AS y, 'a' AS s))
+  tree: ProjectScan [$subquery2.s#2, $subquery2.y#1]

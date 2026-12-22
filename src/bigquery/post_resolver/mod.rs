@@ -60,6 +60,22 @@ use walk::{
     Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
 };
 
+/// The constructs a statement uses that rules here check but its tree does not show.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct StatementUses {
+    pub(crate) stored_body: bool,
+    pub(crate) measure_aggregate: bool,
+}
+
+/// What the validated statement tree was resolved from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AnalysisRoot {
+    Statement,
+    Expression,
+    /// A script expression that folds to a constant.
+    FoldedExpression,
+}
+
 /// What the rules on a resolved statement read besides the statement.
 #[derive(Clone, Copy)]
 pub(crate) struct Context<'a> {
@@ -67,10 +83,8 @@ pub(crate) struct Context<'a> {
     pub(crate) catalog: &'a dyn crate::Catalog,
     /// The catalog that evaluates option values, when a whole request is analyzed.
     pub(crate) request_catalog: Option<&'a dyn crate::Catalog>,
-    pub(crate) folded_script: bool,
-    pub(crate) reads_stored_body: bool,
-    pub(crate) with_recursive_checked: bool,
-    pub(crate) calls_measure_aggregate: bool,
+    pub(crate) root: AnalysisRoot,
+    pub(crate) uses: StatementUses,
 }
 
 /// The labels, then the clustering rules of a table schema; a materialized view's definition
@@ -101,7 +115,7 @@ pub(crate) fn validate(
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unsupported_language(stmt)?;
     let checking = Checking::of(stmt, context.options.stored_bodies());
-    if context.reads_stored_body && !checking.defers_body() {
+    if context.uses.stored_body && !checking.defers_body() {
         stored_body::read_stored_bodies(stmt, context.catalog)?;
     }
     hints::statement_hint_on_a_ddl_job(stmt)?;
@@ -113,13 +127,9 @@ pub(crate) fn validate(
     let contents = Contents::of(stmt);
     // an option's value can hold a WITH of its own
     if contents.with || contents.option_or_hint {
-        with_recursive::with_recursive_nesting_then_set_operation(
-            stmt,
-            checking,
-            context.with_recursive_checked,
-        )?;
+        with_recursive::with_recursive_nesting_then_set_operation(stmt, checking, context.root)?;
     }
-    if context.calls_measure_aggregate {
+    if context.uses.measure_aggregate {
         measure_rewriter::unsupported_measure_use(stmt)?;
     }
     deferred.report(ErrorPriority::MaterializedViewExplicitColumns)?;
