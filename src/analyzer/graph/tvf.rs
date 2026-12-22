@@ -62,12 +62,8 @@ impl Analyzer<'_> {
                 ),
                 ..Scope::default()
             };
-            let (scan, tvf_names) = self.resolve_tvf_with_input_relation(
-                &call.tvf,
-                input.scan,
-                input.names,
-                &argument_scope,
-            )?;
+            let (scan, tvf_names) =
+                self.resolve_tvf(&call.tvf, &argument_scope, Some((input.scan, input.names)))?;
             self.recorded_column_access
                 .extend(scan.column_list().iter().map(|column| column.id));
             let names = yield_names(call, tvf_names)?;
@@ -98,7 +94,7 @@ impl Analyzer<'_> {
         }
 
         let scope = self.graph_scope(&input.names);
-        let (mut subquery, tvf_names) = self.resolve_tvf(&call.tvf, &scope)?;
+        let (mut subquery, tvf_names) = self.resolve_tvf(&call.tvf, &scope, None)?;
         self.recorded_column_access
             .extend(subquery.column_list().iter().map(|column| column.id));
         let names = yield_names(call, tvf_names)?;

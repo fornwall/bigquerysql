@@ -273,21 +273,6 @@ impl<'a, F: FnMut(&ResolvedColumn)> Visitor<'a> for ForEachColumn<F> {
     }
 }
 
-impl Expr {
-    /// Rewrites column identities throughout an expression, including the
-    /// definitions and references in its nested queries. The mapping must be
-    /// consistent and injective; opaque catalog function bodies are unchanged.
-    pub fn map_column_ids(&mut self, map: impl FnMut(usize) -> usize) {
-        let nodes = vec![self.as_node_mut()];
-        let mut visitor = MapColumnIds { nodes, map };
-        while let Some(node) = visitor.nodes.pop() {
-            let first_child = visitor.nodes.len();
-            node.visit_fields(&mut visitor);
-            visitor.nodes[first_child..].reverse();
-        }
-    }
-}
-
 struct MapColumnIds<'a, F> {
     nodes: Vec<NodeMut<'a>>,
     map: F,
@@ -351,7 +336,7 @@ impl<'a> Node<'a> {
     }
 
     /// Calls `f` with each column this node defines or references: the ones
-    /// [`Expr::map_column_ids`] rewrites. Descendants are not visited.
+    /// [`VisitableMut::map_column_ids`] rewrites. Descendants are not visited.
     pub fn for_each_column(self, f: impl FnMut(&ResolvedColumn)) {
         self.visit_fields(&mut ForEachColumn(f));
     }
@@ -397,5 +382,21 @@ pub trait VisitableMut {
         Self: Sized,
     {
         self.as_node_mut().for_each_mut(f);
+    }
+
+    /// Rewrites column identities throughout a tree, including the definitions and references
+    /// in its nested queries. The mapping must be consistent and injective; opaque catalog
+    /// function bodies are unchanged.
+    fn map_column_ids(&mut self, map: impl FnMut(usize) -> usize)
+    where
+        Self: Sized,
+    {
+        let nodes = vec![self.as_node_mut()];
+        let mut visitor = MapColumnIds { nodes, map };
+        while let Some(node) = visitor.nodes.pop() {
+            let first_child = visitor.nodes.len();
+            node.visit_fields(&mut visitor);
+            visitor.nodes[first_child..].reverse();
+        }
     }
 }

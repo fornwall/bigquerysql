@@ -1,39 +1,5 @@
 use super::*;
 use crate::analyzer::is_internal_alias;
-use std::fmt::Write as _;
-
-pub(super) fn wrong_argument_kind(
-    sql_name: &str,
-    index: usize,
-    argument_name: Option<&str>,
-    slot: ArgumentSlot,
-    expr: &ast::Expr,
-) -> Error {
-    let mut argument_id = (index + 1).to_string();
-    if let Some(name) = argument_name {
-        let _ = write!(argument_id, " ('{name}')");
-    }
-    let requirement = match slot {
-        ArgumentSlot::Relation => "must be a relation (i.e. table subquery)",
-        ArgumentSlot::Model => "must be a model specified with the MODEL keyword",
-        ArgumentSlot::Connection => "must be a connection specified with the CONNECTION keyword",
-        ArgumentSlot::Descriptor { .. } => "must be a DESCRIPTOR",
-        ArgumentSlot::Scalar => unreachable!("a scalar slot reads any expression as an expression"),
-    };
-    let mut message =
-        format!("Table-valued function {sql_name} argument {argument_id} {requirement}");
-    if slot == ArgumentSlot::Relation
-        && let ast::Expr::Path(path) = expr
-    {
-        let table_name = path.to_sql();
-        let _ = write!(
-            message,
-            "; if you meant to refer to table {table_name} then add the TABLE keyword before the \
-             table name (i.e. TABLE {table_name})"
-        );
-    }
-    Error::invalid_clause_argument(Some(expr.span()), message)
-}
 
 fn relation_argument_types(columns: &[NamedColumn]) -> String {
     let columns: Vec<String> = columns

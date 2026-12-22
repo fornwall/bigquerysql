@@ -122,7 +122,9 @@ impl Analyzer<'_> {
             ast::PipeOperatorKind::Join(join) => self.add_join(join, scan, scope),
             ast::PipeOperatorKind::Call(tvf) => {
                 let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
-                let (scan, names) = self.resolve_pipe_call(tvf, scan, &scope)?;
+                let input = Some((scan, scope.columns));
+                let arguments = self.scope_of(no_columns());
+                let (scan, names) = self.resolve_tvf(tvf, &arguments, input)?;
                 Ok((scan, self.operand_scope(alias, names)))
             }
             ast::PipeOperatorKind::With(with) => {

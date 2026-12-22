@@ -96,12 +96,8 @@ impl Analyzer<'_> {
 
     #[inline(never)]
     fn resolve_tvf_operand(&mut self, tvf: &ast::Tvf) -> Result<(r::Scan, Scope)> {
-        let scope = if super::tvf::calls_graph_expand(tvf) {
-            self.scope_of(no_columns())
-        } else {
-            Scope::default()
-        };
-        let (scan, names) = self.resolve_tvf(tvf, &scope)?;
+        let scope = self.scope_of(no_columns());
+        let (scan, names) = self.resolve_tvf(tvf, &scope, None)?;
         if let Some(sample) = tvf.postfix.iter().find_map(|operator| match operator {
             ast::PostfixTableOperator::Sample(sample) => Some(sample),
             ast::PostfixTableOperator::MatchRecognize(_) => None,

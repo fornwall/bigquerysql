@@ -200,6 +200,21 @@ SELECT * FROM GRAPH_EXPAND(@s, flatten_results => 1)
       Named argument `flatten_results`: Unable to coerce type INT64 to expected type BOOL at [1:15]
 SELECT * FROM GRAPH_EXPAND(@@project_id)
   Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:28]
+SELECT * FROM GRAPH_EXPAND(CAST(NULL AS STRING))
+  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:28]
+SELECT * FROM GRAPH_EXPAND(ds.g)
+  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:28]
+SELECT * FROM GRAPH_EXPAND(@absent)
+  Unexpected TVF argument, query parameter `absent` not found at [1:28]
+SELECT * FROM GRAPH_EXPAND('ds.g', start_node => COLLATE('PersonTable', 'und:ci'))
+  Collation "und:ci" on argument of TVF call is not allowed at [1:36]
+SELECT (SELECT COUNT(*) FROM GRAPH_EXPAND('ds.g', start_node => x)) FROM (SELECT 'a' AS x)
+  Invalid table-valued function GRAPH_EXPAND⏎The 'start_node' argument in GRAPH_EXPAND TVF must be a STRING literal. at [1:30]
+SELECT * FROM GRAPH_EXPAND('ds.g', DESCRIPTOR(a))
+  No matching signature for GRAPH_EXPAND
+    Argument types: STRING, INT64
+    Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])
+      Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]
 SELECT * FROM graph_expand('ds.g', 'ds.g')
   No matching signature for graph_expand
     Argument types: STRING, STRING
@@ -216,6 +231,10 @@ SELECT 1 AS a |> CALL GRAPH_EXPAND(1)
   Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
 SELECT 1 AS a |> CALL GRAPH_EXPAND(use_row_type => TRUE)
   Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
+SELECT 1 AS a |> CALL GRAPH_EXPAND(INPUT TABLE, 'ds.absent')
+  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
+SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', INPUT TABLE)
+  INPUT TABLE arguments are not supported at [1:44]
 SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.absent')
   PropertyGraphNotFound: Not found: Property graph ds.absent
 SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g')

@@ -14,8 +14,6 @@ mod history;
 mod range;
 mod vector_search;
 
-pub(super) use external_query::check_connection_argument;
-
 /// A call whose arguments are matched to the function's signature, one for each parameter.
 struct BuiltinCall<'a> {
     builtin: B,
@@ -80,14 +78,14 @@ impl Analyzer<'_> {
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<ResolvedTvfCall> {
         if builtin == B::ExternalQuery {
-            external_query::check_first_argument_syntax(self, tvf)?;
+            external_query::check_connection(self, tvf)?;
         }
         let bound = self.resolve_tvf_arguments(
             tvf,
             scope,
             &signature(builtin),
             builtin.name(),
-            Some(builtin),
+            false,
             implicit_relation,
         )?;
         let call = BuiltinCall {

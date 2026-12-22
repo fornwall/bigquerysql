@@ -3,8 +3,6 @@ use crate::catalog::{GraphElementTable, GraphNodeTableReference, PropertyGraph};
 use crate::stable_sort;
 
 const SQL_NAME: &str = "GRAPH_EXPAND";
-const START_NODE_SLOT: usize = 1;
-const FLATTEN_RESULTS_SLOT: usize = 2;
 const ROOT_NAMES_LISTED: usize = 3;
 
 impl Analyzer<'_> {
@@ -12,7 +10,7 @@ impl Analyzer<'_> {
         &mut self,
         tvf: &ast::Tvf,
         scope: &Scope,
-        is_pipe_call: bool,
+        implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<ResolvedTvfCall> {
         if !(1..=3).contains(&tvf.args.len()) {
             return Err(Error::no_matching_signature(
@@ -21,123 +19,49 @@ impl Analyzer<'_> {
                  optional start_node and flatten_results arguments.",
             ));
         }
-        let mut signature = graph_expand_signature();
-        let names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
-        let mut resolutions = Vec::with_capacity(tvf.args.len());
-        let mut graph = None;
-        for (at, argument) in tvf.args.iter().enumerate() {
-            if at > 0
-                && let Some(entry) = names[at]
-                && declared_tvf_slot(&signature.arguments, entry.name).is_none()
-            {
-                return Err(not_found_in_signature(SQL_NAME, entry));
-            }
-            let mut resolution = self.resolve_tvf_argument(
-                argument,
-                scope,
-                ArgumentSlot::Scalar,
-                SQL_NAME,
-                at,
-                None,
-            )?;
-            resolution.span = Some(argument_span(argument));
-            if at == 0
-                && let Some(reference) = resolution.argument.as_expr()
-            {
-                if names[at].is_some() || !is_constant_string(reference) {
-                    return Err(unexpected_argument_type(argument.span));
-                }
-                graph = self.graph_named_by(tvf, reference)?;
-                if is_pipe_call {
-                    return Err(pipe_call_without_table_argument(tvf, SQL_NAME, &signature));
-                }
-            }
-            resolutions.push(resolution);
-        }
-        if resolutions
-            .iter()
-            .any(|resolution| resolution.argument.as_expr().is_none())
-        {
-            return Err(Error::unsupported(NON_SCALAR_GRAPH_EXPAND_ARGUMENT));
-        }
-        if let Some(error) = misplaced_argument(&names).map(|misplaced| misplaced.error(SQL_NAME)) {
-            return Err(error);
-        }
-        let call = Call {
-            tvf,
-            signature: &signature,
-            sql_name: SQL_NAME,
-            is_catalog_function: false,
-            argument_names: &names,
-            implicit_index: None,
+        let graph = match self.constant_string_argument(tvf)? {
+            Some(name) => Some(self.graph_named_by(&name, tvf.args[0].span)?),
+            None => None,
         };
-        let resolutions = match_signature(&call, resolutions)?;
-        let Some(graph) = graph else {
-            return Err(graph_expand_invalid_graph(
-                tvf,
-                "The 'property_graph' argument in GRAPH_EXPAND TVF must be a STRING literal.",
-            ));
-        };
-        let start_node =
-            literal_argument(tvf, &resolutions[START_NODE_SLOT], "start_node", "STRING")?.map(
-                |value| match value {
-                    r::Value::String(name) => name.as_str(),
-                    _ => unreachable!("signature matching allows only a STRING start_node"),
-                },
-            );
-        let flatten_results = literal_argument(
+        let mut bound = self.resolve_tvf_arguments(
             tvf,
-            &resolutions[FLATTEN_RESULTS_SLOT],
-            "flatten_results",
-            "BOOL",
-        )?
-        .is_none_or(|value| match value {
-            r::Value::Bool(flatten) => *flatten,
-            _ => unreachable!("signature matching allows only a BOOL flatten_results"),
-        });
+            scope,
+            &graph_expand_signature(),
+            SQL_NAME,
+            false,
+            implicit_relation,
+        )?;
+        let [reference, start_node, flatten_results] = &bound.arguments[..] else {
+            unreachable!("matching the signature fills each of its arguments")
+        };
+        literal_argument(tvf, reference, "property_graph", "STRING")?;
+        let graph = graph.expect("a literal names a graph");
+        let start_node = match literal_argument(tvf, start_node, "start_node", "STRING")? {
+            r::Value::String(name) => Some(name.as_str()),
+            _ => None,
+        };
+        let flatten_results = literal_argument(tvf, flatten_results, "flatten_results", "BOOL")?
+            != &r::Value::Bool(false);
         let (result_schema, expansion) = expand_graph(tvf, &*graph, start_node, flatten_results)?;
-        let (concrete, arguments) = self.materialize_tvf_arguments(&call, resolutions)?;
-        signature.result = TableValuedFunctionResult::RelationWithSchema(result_schema.clone());
+        bound.signature.result =
+            TableValuedFunctionResult::RelationWithSchema(result_schema.clone());
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::GraphExpand(expansion),
-            bound: BoundArguments {
-                signature,
-                concrete,
-                arguments,
-                implicit_index: None,
-            },
+            bound,
             result_schema,
             history_bounds: None,
         })
     }
 
-    fn graph_named_by(
-        &self,
-        tvf: &ast::Tvf,
-        reference: &r::Expr,
-    ) -> Result<Option<Arc<dyn PropertyGraph>>> {
-        let ast::TvfArgumentValue::Expr(expr) = &tvf.args[0].value else {
-            return Err(Error::unsupported(NON_SCALAR_GRAPH_EXPAND_ARGUMENT));
-        };
-        let r::Expr::Literal {
-            value: r::Value::String(graph_name),
-            ..
-        } = reference
-        else {
-            return Ok(None);
-        };
-        let path: Vec<&str> = graph_name
-            .split('.')
-            .filter(|segment| !segment.is_empty())
-            .collect();
+    fn graph_named_by(&self, name: &str, span: Span) -> Result<Arc<dyn PropertyGraph>> {
+        let path: Vec<&str> = name.split('.').filter(|part| !part.is_empty()).collect();
         if path.is_empty() {
             return Err(Error::invalid_clause(
                 None,
                 "property_graph name cannot be empty",
             ));
         }
-        self.property_graph_named(&path, Some(expr.span()))
-            .map(Some)
+        self.property_graph_named(&path, Some(span))
     }
 }
 
@@ -159,16 +83,12 @@ fn graph_expand_signature() -> TableValuedFunctionSignature {
 
 fn literal_argument<'a>(
     tvf: &ast::Tvf,
-    resolution: &'a TvfArgumentResolution,
+    argument: &'a r::TvfArgument,
     name: &str,
     ty: &str,
-) -> Result<Option<&'a r::Value>> {
-    match resolution.argument.as_expr() {
-        Some(r::Expr::Literal {
-            value: r::Value::Null,
-            ..
-        }) => Ok(None),
-        Some(r::Expr::Literal { value, .. }) => Ok(Some(value)),
+) -> Result<&'a r::Value> {
+    match argument.as_expr() {
+        Some(r::Expr::Literal { value, .. }) => Ok(value),
         _ => Err(graph_expand_invalid_graph(
             tvf,
             &format!("The '{name}' argument in GRAPH_EXPAND TVF must be a {ty} literal."),

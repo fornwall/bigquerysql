@@ -1,6 +1,6 @@
 use super::*;
+use crate::QueryParameters;
 use crate::analyzer::CorrelationScope;
-use crate::catalog::TableValuedFunctionArgument;
 
 pub(super) struct BoundArguments {
     pub signature: TableValuedFunctionSignature,
@@ -10,15 +10,101 @@ pub(super) struct BoundArguments {
 }
 
 impl Analyzer<'_> {
+    /// Checks the first argument of `EXTERNAL_QUERY` and `GRAPH_EXPAND`, which must be a STRING
+    /// literal, query parameter or variable, before any argument is resolved. Returns the value
+    /// of a literal, and of a variable whose value analysis knows.
+    pub(super) fn constant_string_argument<'t>(
+        &self,
+        tvf: &'t ast::Tvf,
+    ) -> Result<Option<Cow<'t, str>>> {
+        let Some(argument) = tvf.args.first() else {
+            return Ok(None);
+        };
+        let unexpected_type = || {
+            Err(Error::invalid_clause_argument(
+                Some(argument.span),
+                "Unexpected TVF argument type found, expecting literal, query parameter, or \
+                 variable of type STRING",
+            ))
+        };
+        let ast::TvfArgumentValue::Expr(expr) = &argument.value else {
+            return unexpected_type();
+        };
+        let expr = expr.unparenthesized();
+        let unexpected = |found: std::fmt::Arguments<'_>| {
+            Err(Error::invalid_clause_argument(
+                Some(expr.span()),
+                format!("Unexpected TVF argument, {found}"),
+            ))
+        };
+        let parameter = |name: std::fmt::Arguments<'_>, declared: Option<&Type>| match declared {
+            Some(Type::String) => Ok(None),
+            Some(_) => unexpected(format_args!(
+                "query parameter `{name}` should be of type STRING"
+            )),
+            None => unexpected(format_args!("query parameter `{name}` not found")),
+        };
+        match (expr, self.analyze_options.query_parameters()) {
+            (ast::Expr::StringLiteral { value, .. }, _) => Ok(Some(value.into())),
+            (
+                ast::Expr::NamedParameter { name, .. },
+                QueryParameters::Named(declared) | QueryParameters::UndeclaredNamed(declared),
+            ) => parameter(format_args!("{}", name.name), declared.get(&name.name)),
+            (
+                ast::Expr::PositionalParameter { position, .. },
+                QueryParameters::Positional(declared),
+            ) => parameter(
+                format_args!("#{position}"),
+                declared.get((*position as usize).wrapping_sub(1)),
+            ),
+            (
+                ast::Expr::PositionalParameter { span, .. },
+                QueryParameters::UndeclaredPositional,
+            ) => Err(Error::parameter_not_allowed(
+                Some(*span),
+                "Positional parameters are not supported",
+            )),
+            // Resolving the parameter reports that the query takes none of its kind.
+            (ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. }, _) => {
+                Ok(None)
+            }
+            (ast::Expr::Path(path), _) => {
+                let names = path.name_strs();
+                let variable = match self.catalog.find_constant(&names) {
+                    Ok((variable, consumed)) if consumed == names.len() => variable,
+                    _ => return unexpected_type(),
+                };
+                let name = names.join(".");
+                match variable.value() {
+                    _ if *variable.ty() != Type::String => {
+                        unexpected(format_args!("variable `{name}` should be of type STRING"))
+                    }
+                    Some(r::Value::Null) => {
+                        unexpected(format_args!("variable `{name}` value should be non-NULL"))
+                    }
+                    Some(r::Value::String(value)) => Ok(Some(value.clone().into())),
+                    _ => Ok(None),
+                }
+            }
+            _ => unexpected_type(),
+        }
+    }
+
     pub(super) fn resolve_tvf_arguments(
         &mut self,
         tvf: &ast::Tvf,
         scope: &Scope,
         signature: &TableValuedFunctionSignature,
         sql_name: &str,
-        builtin: Option<r::BuiltinTableValuedFunction>,
+        is_catalog_function: bool,
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<BoundArguments> {
+        if let Some(span) = tvf.args.iter().find_map(input_table_argument) {
+            return Err(Error::invalid_clause_argument(
+                Some(span),
+                "INPUT TABLE arguments are not supported",
+            ));
+        }
         let names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
         let arity = names.len() + usize::from(implicit_relation.is_some());
         let implicit_index = implicit_relation
@@ -39,21 +125,7 @@ impl Analyzer<'_> {
                 return Err(not_found_in_signature(sql_name, name));
             }
             let expected = declared.get(slot);
-            let mut resolution = self.resolve_tvf_argument(
-                argument,
-                scope,
-                expected.map_or(ArgumentSlot::Scalar, |argument| {
-                    ArgumentSlot::of(&argument.kind)
-                }),
-                sql_name,
-                slot,
-                expected.and_then(|argument| argument.name.as_deref()),
-            )?;
-            resolution.span = Some(argument_span(argument));
-            if at == 0 && builtin == Some(r::BuiltinTableValuedFunction::ExternalQuery) {
-                builtins::check_connection_argument(argument, &resolution.argument)?;
-            }
-            resolutions.push(resolution);
+            resolutions.push(self.resolve_tvf_argument(argument, scope, expected, sql_name, slot)?);
         }
         resolutions.extend(implicit_relation);
         if arity_mismatch(signature, arity, implicit_index).is_none()
@@ -74,7 +146,7 @@ impl Analyzer<'_> {
             tvf,
             signature,
             sql_name,
-            is_catalog_function: builtin.is_none(),
+            is_catalog_function,
             argument_names: &names,
             implicit_index,
         };
@@ -90,7 +162,7 @@ impl Analyzer<'_> {
 }
 
 /// The argument in each slot of the signature, with the defaults of those the call leaves out.
-pub(super) fn match_signature(
+fn match_signature(
     call: &Call<'_>,
     arguments: Vec<TvfArgumentResolution>,
 ) -> Result<Vec<TvfArgumentResolution>> {
@@ -125,7 +197,7 @@ pub(super) fn match_signature(
         .zip(declared)
         .map(|(passed, argument)| match passed {
             Some(passed) => Ok(passed),
-            None => default_argument(argument, call.is_catalog_function),
+            None => default_argument(argument, call),
         })
         .collect::<Result<Vec<_>>>()?;
     check_arguments(call, &filled)?;
@@ -134,8 +206,9 @@ pub(super) fn match_signature(
 
 fn default_argument(
     argument: &TableValuedFunctionArgument,
-    is_catalog_function: bool,
+    call: &Call<'_>,
 ) -> Result<TvfArgumentResolution> {
+    let is_catalog_function = call.is_catalog_function;
     let inferred_null = is_catalog_function
         && matches!(
             argument.kind,
@@ -160,15 +233,16 @@ fn default_argument(
                     ));
                 }
             };
-            Ok(plain(r::TvfArgument::Expr(r::Expr::Literal {
+            let literal = r::Expr::Literal {
                 value: value.clone(),
                 ty,
                 has_explicit_type: !is_catalog_function && argument.kind.scalar_type().is_some(),
                 float_literal_id: r::FloatLiteralId::default(),
-            })))
+            };
+            Ok(plain(r::TvfArgument::Expr(literal), call.tvf.span))
         }
         None if !is_catalog_function || argument.kind.is_relation() => {
-            Ok(plain(r::TvfArgument::Omitted))
+            Ok(plain(r::TvfArgument::Omitted, call.tvf.span))
         }
         None => Err(Error::unsupported(
             "omitted non-scalar catalog TVF arguments",
@@ -254,4 +328,15 @@ fn finish_resolving_descriptors(
         descriptor.descriptor_column_list = columns;
     }
     Ok(())
+}
+
+/// Where the argument, or the value it names, is `INPUT TABLE`.
+fn input_table_argument(argument: &ast::TvfArgument) -> Option<Span> {
+    match &argument.value {
+        ast::TvfArgumentValue::Expr(expr) => match named_argument_value(expr) {
+            ast::Expr::InputTableArgument { span } => Some(*span),
+            _ => None,
+        },
+        _ => None,
+    }
 }

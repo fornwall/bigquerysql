@@ -375,3 +375,31 @@ SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'te
 
 # EXTERNAL_OBJECT_TRANSFORM keeps the columns of the object table and adds the signed URL
 SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])
+
+# An argument may name a column of an enclosing query block, but none of its own FROM clause
+SELECT (SELECT COUNT(*) FROM scalar_only(x)) AS n FROM (SELECT 1 AS x)
+  tree: SubqueryExpr(Scalar, parameter_list=[($subquery1.x#1 INT64)], INT64)
+  tree: argument_list: Expr ColumnRef($subquery1.x#1 INT64, is_correlated)
+SELECT * FROM (SELECT 1 AS x) AS t WHERE EXISTS(SELECT 1 FROM scalar_only(t.x + 1))
+SELECT (SELECT COUNT(*) FROM scalar_only(nosuch)) FROM (SELECT 1 AS x)
+  Unrecognized name: nosuch at [1:42]
+SELECT * FROM (SELECT 1 AS x) AS t, scalar_only(t.x)
+  Unrecognized name: t at [1:49]
+SELECT * FROM (SELECT 1 AS x) AS t CROSS JOIN scalar_only(x)
+  Unrecognized name: x at [1:59]
+SELECT SUM(x), (SELECT COUNT(*) FROM scalar_only(x)) FROM (SELECT 1 AS x)
+  FROM clause expression references column x which is neither grouped nor aggregated at [1:50]
+
+# INPUT TABLE is refused once the function is found, before its other arguments are resolved
+SELECT * FROM scalar_only(INPUT TABLE)
+  INPUT TABLE arguments are not supported at [1:27]
+SELECT * FROM scalar_only(nosuch => INPUT TABLE)
+  INPUT TABLE arguments are not supported at [1:37]
+SELECT 1 AS a |> CALL scalar_only(nosuch, INPUT TABLE)
+  INPUT TABLE arguments are not supported at [1:43]
+SELECT 1 AS a |> CALL no_such_function(INPUT TABLE)
+  Table-valued function not found: no_such_function at [1:23]
+SELECT 1 AS a |> CALL EXTERNAL_QUERY(INPUT TABLE)
+  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:38]
+SELECT 1 AS a |> CALL EXTERNAL_QUERY('bad', INPUT TABLE)
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}

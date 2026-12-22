@@ -27,6 +27,10 @@ experimental: any release may change its API.
   one, and `TableValuedFunction::resolve` no longer receives the matched one. An
   argument has a type and is required; a SQL function with an `ANY TYPE` argument
   has a `TemplatedFunctionBody`.
+- An argument of a table function call may read a column of an enclosing query
+  block, as in BigQuery. An engine that expands the function's stored body must give
+  the body column ids of its own: `map_column_ids`, now a method of
+  `resolved::visit::VisitableMut`, also renumbers a scan.
 - `resolved::SignatureType` replaces `ScalarFunctionSignatureType` and
   `ProcedureArgumentKind`.
 - A resolved call has `alias: Option<u8>`, an index into

@@ -1,4 +1,3 @@
-use super::super::{is_constant_string, unexpected_argument_type};
 use super::BuiltinCall;
 use crate::analyzer::Analyzer;
 use crate::ast;
@@ -7,7 +6,6 @@ use crate::catalog::{
     TableValuedFunctionSignature,
 };
 use crate::error::{Error, Result};
-use crate::resolved as r;
 use crate::types::Type;
 
 pub(super) fn signature() -> TableValuedFunctionSignature {
@@ -21,89 +19,17 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     }
 }
 
-pub(in crate::analyzer::tvf) fn check_connection_argument(
-    source: &ast::TvfArgument,
-    argument: &r::TvfArgument,
-) -> Result<()> {
-    let is_named_or_literal = matches!(
-        &source.value,
-        ast::TvfArgumentValue::Expr(expr)
-            if matches!(expr.unparenthesized(),
-                ast::Expr::StringLiteral { .. }
-                | ast::Expr::NamedParameter { .. }
-                | ast::Expr::PositionalParameter { .. }
-                | ast::Expr::Path(_))
-    );
-    let Some(expr) = argument
-        .as_expr()
-        .filter(|expr| is_named_or_literal && is_constant_string(expr))
-    else {
-        return Err(unexpected_argument_type(source.span));
-    };
-    if let Some(r::Value::String(connection)) = crate::analyzer::folded_constant(expr).as_deref() {
-        if connection.is_empty() {
-            return Err(Error::invalid_value(
-                None,
-                "Connection name cannot be missing or empty.",
-            ));
+/// Checks the connection's name, where analysis knows it, before any argument is resolved.
+pub(super) fn check_connection(analyzer: &Analyzer<'_>, tvf: &ast::Tvf) -> Result<()> {
+    let message = match analyzer.constant_string_argument(tvf)? {
+        Some(connection) if connection.is_empty() => "Connection name cannot be missing or empty.",
+        Some(connection) if !connection_name_has_supported_form(&connection) => {
+            "Connection name should conform to the pattern: \
+             projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}"
         }
-        if !connection_name_has_supported_form(connection) {
-            return Err(Error::invalid_value(
-                None,
-                "Connection name should conform to the pattern: \
-                 projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}",
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Checks the source form of the connection argument, and the parameter or variable it names,
-/// before any argument is resolved.
-pub(super) fn check_first_argument_syntax(analyzer: &Analyzer<'_>, tvf: &ast::Tvf) -> Result<()> {
-    let Some(argument) = tvf.args.first() else {
-        return Ok(());
+        _ => return Ok(()),
     };
-    let ast::TvfArgumentValue::Expr(expr) = &argument.value else {
-        return Err(unexpected_argument_type(argument.span));
-    };
-    let (span, name, reason) = match expr.unparenthesized() {
-        ast::Expr::StringLiteral { .. } | ast::Expr::PositionalParameter { .. } => return Ok(()),
-        ast::Expr::NamedParameter { name, span } => {
-            let (crate::QueryParameters::Named(parameters)
-            | crate::QueryParameters::UndeclaredNamed(parameters)) =
-                analyzer.analyze_options.query_parameters()
-            else {
-                return Ok(());
-            };
-            let reason = match parameters.get(&name.name) {
-                Some(Type::String) => return Ok(()),
-                Some(_) => "should be of type STRING",
-                None => "not found",
-            };
-            (*span, format!("query parameter `{}`", name.name), reason)
-        }
-        ast::Expr::Path(path) => {
-            let names = path.name_strs();
-            let constant = match analyzer.catalog.find_constant(&names) {
-                Ok((constant, consumed)) if consumed == names.len() => constant,
-                _ => return Err(unexpected_argument_type(argument.span)),
-            };
-            let reason = if *constant.ty() != Type::String {
-                "should be of type STRING"
-            } else if constant.value() == Some(&r::Value::Null) {
-                "value should be non-NULL"
-            } else {
-                return Ok(());
-            };
-            (path.span, format!("variable `{}`", names.join(".")), reason)
-        }
-        _ => return Err(unexpected_argument_type(argument.span)),
-    };
-    Err(Error::invalid_clause_argument(
-        Some(span),
-        format!("Unexpected TVF argument, {name} {reason}"),
-    ))
+    Err(Error::invalid_value(None, message))
 }
 
 pub(super) fn resolve(analyzer: &Analyzer<'_>, call: &BuiltinCall<'_>) -> Result<Vec<Column>> {

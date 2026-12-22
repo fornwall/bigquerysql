@@ -100,6 +100,34 @@ fn the_external_schema_provider_receives_parameters_unevaluated() {
     parameterized_external_query();
 }
 
+/// Measured on BigQuery.
+#[test]
+fn a_positional_parameter_is_checked_as_a_connection_before_it_is_resolved() {
+    let one = |ty| QueryParameters::Positional(vec![ty]);
+    let cases = [
+        (
+            "SELECT * FROM EXTERNAL_QUERY(?, nosuch)",
+            one(Type::Int64),
+            "Unexpected TVF argument, query parameter `#1` should be of type STRING at [1:30]",
+        ),
+        (
+            "SELECT ?, * FROM EXTERNAL_QUERY(?, 'q')",
+            one(Type::String),
+            "Unexpected TVF argument, query parameter `#2` not found at [1:33]",
+        ),
+        (
+            "SELECT * FROM EXTERNAL_QUERY(?, 'q')",
+            QueryParameters::UndeclaredPositional,
+            "Positional parameters are not supported at [1:30]",
+        ),
+    ];
+    for (sql, parameters, message) in cases {
+        let options = AnalyzeOptions::default().with_query_parameters(parameters);
+        let error = analyze_with(sql, &ParameterSchema, &options).expect_err(sql);
+        assert_eq!(error.to_string(), message, "{sql}");
+    }
+}
+
 #[test]
 fn a_builtin_tvfs_omitted_optional_slot_cannot_be_removed() {
     let mut statement = parameterized_external_query();
