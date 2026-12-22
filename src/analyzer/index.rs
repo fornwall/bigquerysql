@@ -3,6 +3,7 @@
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _};
 use crate::hash::{FastHasher, FastMap};
 use std::hash::{Hash as _, Hasher as _};
+use std::ops::Deref;
 
 /// Positions in a list, by the hash of what stands there. Lookups yield them in insertion
 /// order, and callers compare the entries, since different ones can share a hash.
@@ -47,51 +48,74 @@ pub(super) trait Named {
 /// Shorter lists are scanned, which is faster than hashing into them.
 pub(super) const INDEXED_LENGTH: usize = 64;
 
-/// Finds the entries of a list by name, compared without ASCII case.
+/// A list whose entries are found by name, compared without ASCII case.
 #[derive(Clone, Default)]
-pub(super) struct NameIndex(Option<HashIndex>);
+pub(super) struct Names<L> {
+    list: L,
+    index: Option<HashIndex>,
+}
 
-impl NameIndex {
-    pub(super) fn new(entries: &[impl Named]) -> Self {
-        Self((entries.len() >= INDEXED_LENGTH).then(|| {
-            let mut index = HashIndex::with_capacity(entries.len());
-            for (at, entry) in entries.iter().enumerate() {
+impl<T: Named, L: Deref<Target = [T]>> Names<L> {
+    pub(super) fn new(list: L) -> Self {
+        let index = (list.len() >= INDEXED_LENGTH).then(|| {
+            let mut index = HashIndex::with_capacity(list.len());
+            for (at, entry) in list.iter().enumerate() {
                 index.insert(name_hash(entry.name()), at);
             }
             index
-        }))
+        });
+        Self { list, index }
     }
 
-    /// Records the entry just pushed to `entries`.
-    pub(super) fn add_last(&mut self, entries: &[impl Named]) {
-        let Some(index) = &mut self.0 else {
-            *self = Self::new(entries);
-            return;
+    /// The positions of the entries named `name`, in order.
+    pub(super) fn positions(&self, name: &str) -> impl Iterator<Item = usize> {
+        let (scanned, hashed) = match &self.index {
+            None => (self.list.len(), None),
+            Some(index) => (0, Some(index.positions(name_hash(name)))),
         };
-        let at = entries.len() - 1;
-        index.insert(name_hash(entries[at].name()), at);
+        (0..scanned)
+            .chain(hashed.into_iter().flatten())
+            .filter(move |&at| {
+                let candidate = self.list[at].name();
+                // Names of one length mostly differ in their last character.
+                candidate.len() == name.len()
+                    && last_letter(candidate) == last_letter(name)
+                    && candidate.eq_ignore_case(name)
+            })
     }
 
-    /// The position of the first entry named `name`, from `start` on.
-    pub(super) fn position<T: Named>(
-        &self,
-        entries: &[T],
-        name: &str,
-        start: usize,
-    ) -> Option<usize> {
-        let is_named = |entry: &T| {
-            let candidate = entry.name();
-            // Names of one length mostly differ in their last character.
-            candidate.len() == name.len()
-                && last_letter(candidate) == last_letter(name)
-                && candidate.eq_ignore_case(name)
-        };
-        match &self.0 {
-            None => Some(start + entries[start..].iter().position(is_named)?),
-            Some(index) => index
-                .positions(name_hash(name))
-                .find(|&at| at >= start && is_named(&entries[at])),
+    /// The first entry named `name`.
+    pub(super) fn first(&self, name: &str) -> Option<&T> {
+        self.positions(name).next().map(|at| &self.list[at])
+    }
+
+    pub(super) fn into_list(self) -> L {
+        self.list
+    }
+}
+
+impl<T: Named> Names<Vec<T>> {
+    pub(super) fn push(&mut self, entry: T) {
+        let at = self.list.len();
+        self.list.push(entry);
+        match &mut self.index {
+            Some(index) => index.insert(name_hash(self.list[at].name()), at),
+            None => *self = Self::new(std::mem::take(&mut self.list)),
         }
+    }
+}
+
+impl<T: Named> Extend<T> for Names<Vec<T>> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, entries: I) {
+        entries.into_iter().for_each(|entry| self.push(entry));
+    }
+}
+
+impl<T, L: Deref<Target = [T]>> Deref for Names<L> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        &self.list
     }
 }
 
@@ -107,7 +131,7 @@ fn name_hash(name: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{HashIndex, INDEXED_LENGTH, NameIndex, Named};
+    use super::{HashIndex, INDEXED_LENGTH, Named, Names};
 
     impl Named for String {
         fn name(&self) -> &str {
@@ -128,16 +152,16 @@ mod tests {
 
     #[test]
     fn a_growing_list_finds_every_name_whether_scanned_or_indexed() {
-        let mut names: Vec<String> = vec!["Åa".into(), "åa".into()];
-        let mut index = NameIndex::new(&names);
-        for at in names.len()..2 * INDEXED_LENGTH {
-            assert_eq!(index.position(&names, &format!("c{at}"), 0), None);
+        let mut names = Names::new(vec!["Åa".to_string(), "åa".to_string()]);
+        for at in 1..INDEXED_LENGTH {
+            assert_eq!(names.first(&format!("c{at}")), None);
             names.push(format!("C{at}"));
-            index.add_last(&names);
-            for (name, position) in [(format!("c{at}"), at), ("ÅA".into(), 0), ("åA".into(), 1)] {
-                assert_eq!(index.position(&names, &name, 0), Some(position));
-                assert_eq!(index.position(&names, &name, position + 1), None);
+            names.push("aB".to_string());
+            for (name, position) in [(format!("c{at}"), 2 * at), ("ÅA".into(), 0)] {
+                assert_eq!(names.positions(&name).collect::<Vec<_>>(), [position]);
             }
+            let repeated: Vec<_> = (3..names.len()).step_by(2).collect();
+            assert_eq!(names.positions("Ab").collect::<Vec<_>>(), repeated);
         }
     }
 }

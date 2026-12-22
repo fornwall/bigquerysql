@@ -1,5 +1,5 @@
 use super::{Branch, SetOperationSyntax, is_by_name, propagation_mode, propagation_mode_name};
-use crate::analyzer::index::NameIndex;
+use crate::analyzer::index::Names;
 use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::{NamedColumn, is_internal_alias};
 use crate::ascii::NameSet;
@@ -12,22 +12,20 @@ use std::sync::Arc;
 pub(super) struct BranchNames<'a> {
     /// The branch's place in the set operation.
     branch: usize,
-    columns: &'a [NamedColumn],
-    index: NameIndex,
+    columns: Names<&'a [NamedColumn]>,
 }
 
 impl<'a> BranchNames<'a> {
     pub(super) fn new(branch: usize, columns: &'a [NamedColumn]) -> Self {
         BranchNames {
             branch,
-            columns,
-            index: NameIndex::new(columns),
+            columns: Names::new(columns),
         }
     }
 
     /// The position of the first column named `name`.
     pub(super) fn position(&self, name: &str) -> Option<usize> {
-        self.index.position(self.columns, name, 0)
+        self.columns.positions(name).next()
     }
 
     fn has(&self, name: &str) -> bool {
@@ -183,7 +181,7 @@ pub(super) fn names_from_branches(
             let mut seen = NameSet::default();
             names = branches
                 .iter()
-                .flat_map(|branch| branch.columns)
+                .flat_map(|branch| branch.columns.iter())
                 .filter(|column| seen.insert(&column.name))
                 .map(|column| column.name.clone())
                 .collect();

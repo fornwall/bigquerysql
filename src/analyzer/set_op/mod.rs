@@ -149,7 +149,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         self.resolve_set_operation_scan(
             &SetOperationSyntax::pipe(metadata, arguments, operator),
-            Some(Branch::new((scan, scope.columns.entries().to_vec()))),
+            Some(Branch::new((scan, scope.columns.to_vec()))),
         )
     }
 

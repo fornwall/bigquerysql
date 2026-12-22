@@ -173,8 +173,7 @@ impl Analyzer<'_> {
                     .map_or(Lookup::NotFound, |scope| {
                         scope.lookup_unqualified(&name.name)
                     }) {
-                    Lookup::ExplicitColumn(column) => (column, true, true),
-                    Lookup::ImplicitColumn(column) => (column, false, true),
+                    Lookup::Column(named) => (&named.column, named.is_explicit, true),
                     Lookup::Ambiguous => return Err(ambiguous_name(name.span, &name.name)),
                     Lookup::AccessError(message) => {
                         return Err(Error::invalid_clause(Some(name.span), message));

@@ -1,6 +1,5 @@
 use crate::analyzer::expr::suggestion::closest_name;
-use crate::analyzer::scope::{FieldHit, value_table_field};
-use crate::analyzer::{Analyzer, Lookup, Scope, lookup_with_pseudo};
+use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
@@ -34,10 +33,7 @@ impl Analyzer<'_> {
         self.reject_with_expression_variable_here(first, path.names[0].span)?;
         let path_string = || path.to_sql();
         let by_alias = scope.select_alias(first);
-        let alias_hit = matches!(
-            by_alias,
-            Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_)
-        );
+        let alias_hit = matches!(by_alias, Lookup::Column(_));
         let range_var = match by_alias {
             Lookup::NotFound if scope.alias_error(first).is_none() => scope.range_var(first),
             _ => None,
@@ -51,10 +47,7 @@ impl Analyzer<'_> {
             let value_table = &range_var.columns[0];
             if let Some(field) = path.names.get(1)
                 && self.grouping_rewrite_of(&value_table.column).is_none()
-                && matches!(
-                    value_table_field(&range_var.columns, &field.name),
-                    FieldHit::Ambiguous
-                )
+                && matches!(value_table.lookup_field(&field.name), Lookup::Ambiguous)
             {
                 return Err(Error::name_ambiguous(
                     Some(field.span),
@@ -92,8 +85,8 @@ impl Analyzer<'_> {
                     self.make_struct_from_namelist(&range_var.columns);
                 return Ok(make_struct);
             };
-            match lookup_with_pseudo(&range_var.columns, &range_var.pseudo_columns, &field.name) {
-                Lookup::ExplicitColumn(col) | Lookup::ImplicitColumn(col) => {
+            match range_var.lookup(&field.name) {
+                Lookup::Column(NamedColumn { column: col, .. }) => {
                     self.note_measures_column_access(
                         range_var.pattern_variable.then_some(first),
                         col,
@@ -121,7 +114,7 @@ impl Analyzer<'_> {
             }
         } else {
             match scope.lookup_unqualified(first) {
-                Lookup::ExplicitColumn(col) | Lookup::ImplicitColumn(col) if alias_hit => {
+                Lookup::Column(NamedColumn { column: col, .. }) if alias_hit => {
                     self.validate_column_for_aggregate_or_analytic_support(
                         col,
                         first,
@@ -135,7 +128,7 @@ impl Analyzer<'_> {
                         (self.column_ref(col), 1)
                     }
                 }
-                Lookup::ExplicitColumn(col) | Lookup::ImplicitColumn(col) => {
+                Lookup::Column(NamedColumn { column: col, .. }) => {
                     self.note_measures_column_access(None, col, path.span)?;
                     let (col, extra) = self.post_grouping(
                         col,
@@ -209,26 +202,24 @@ impl Analyzer<'_> {
             .iter()
             .find(|property| property.name.eq_ignore_case(&first.name));
         match scope.lookup_unqualified(&first.name) {
-            Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_) | Lookup::FieldOf(_) => {
-                match property {
-                    Some(property) if property.same_name_column => {}
-                    Some(_) => {
-                        return Err(Error::name_ambiguous(
-                            Some(path.span),
-                            format!(
-                                "Name {} is ambiguous because it exists as both a column and a graph property",
-                                path.to_sql()
-                            ),
-                        ));
-                    }
-                    None => {
-                        return Err(Error::invalid_clause_argument(
-                            Some(path.span),
-                            "Columns are not supported in graph measure property expressions",
-                        ));
-                    }
+            Lookup::Column(_) | Lookup::FieldOf(_) => match property {
+                Some(property) if property.same_name_column => {}
+                Some(_) => {
+                    return Err(Error::name_ambiguous(
+                        Some(path.span),
+                        format!(
+                            "Name {} is ambiguous because it exists as both a column and a graph property",
+                            path.to_sql()
+                        ),
+                    ));
                 }
-            }
+                None => {
+                    return Err(Error::invalid_clause_argument(
+                        Some(path.span),
+                        "Columns are not supported in graph measure property expressions",
+                    ));
+                }
+            },
             Lookup::NotFound => {
                 if scope.range_var(&first.name).is_some() {
                     return Err(Error::unsupported(

@@ -1,5 +1,5 @@
 use super::expr::name::implicit_field_name;
-use super::index::{HashIndex, NameIndex};
+use super::index::{HashIndex, Names};
 use super::prune::ColumnIdSet;
 use super::scope::CorrelationScope;
 use super::types;

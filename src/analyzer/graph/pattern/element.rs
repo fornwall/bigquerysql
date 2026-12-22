@@ -137,8 +137,7 @@ impl Analyzer<'_> {
             });
         if matches!(
             found,
-            Lookup::ExplicitColumn(column) | Lookup::ImplicitColumn(column)
-                if matches!(column.ty, Type::GraphElement(_))
+            Lookup::Column(named) if matches!(named.column.ty, Type::GraphElement(_))
         ) {
             let name = crate::encoding::literal::to_single_quoted_string_literal(&name.name);
             return Err(Error::invalid_clause(

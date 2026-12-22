@@ -105,7 +105,7 @@ impl Analyzer<'_> {
         self.resolve_tvf_with_input_relation(
             tvf,
             input,
-            input_scope.columns.entries().to_vec(),
+            input_scope.columns.to_vec(),
             &argument_scope,
         )
     }
@@ -477,7 +477,7 @@ impl Analyzer<'_> {
                         .expect("a path expression always has a last name")
                         .to_string();
                     let (scan, scope) = self.with_ref_scan(index, range_var, path.span)?;
-                    let names = scope.columns.entries().to_vec();
+                    let names = scope.columns.to_vec();
                     (scan, names)
                 } else {
                     let (scan, table_names) = self.scan_table(path, None)?;

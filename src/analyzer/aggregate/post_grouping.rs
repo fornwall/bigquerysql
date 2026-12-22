@@ -210,7 +210,7 @@ impl Analyzer<'_> {
         };
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
         let mut alias_errors = Vec::new();
-        let index = NameIndex::new(items);
+        let names = Names::new(items);
         for (at, (item, output)) in items.iter().zip(outputs).enumerate() {
             let name = &item.name;
             if let r::Expr::ColumnRef { column, .. } = &item.resolved {
@@ -223,9 +223,7 @@ impl Analyzer<'_> {
             } else {
                 continue;
             };
-            let is_ambiguous = index.position(items, name, 0) != Some(at)
-                || index.position(items, name, at + 1).is_some();
-            if !is_ambiguous {
+            if names.positions(name).eq([at]) {
                 alias_errors.push((name.to_string(), message.into()));
             }
         }

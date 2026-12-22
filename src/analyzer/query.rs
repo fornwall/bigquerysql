@@ -1,6 +1,7 @@
+use super::index::Names;
 use super::{
     AnalyticContext, Analyzer, CorrelationScope, ExprContext, NameList, NamedColumn, Scope, join,
-    pipe, scope, select::select_as, set_op, wrap_in_order_by, wrap_in_with,
+    pipe, select::select_as, set_op, wrap_in_order_by, wrap_in_with,
 };
 use crate::ast;
 use crate::error::Result;
@@ -16,7 +17,7 @@ impl QueryNames {
     pub(super) fn into_columns(self) -> Vec<NamedColumn> {
         match self {
             Self::Columns(columns) => columns,
-            Self::Scope(scope) => Rc::unwrap_or_clone(scope.columns).into_entries(),
+            Self::Scope(scope) => Rc::unwrap_or_clone(scope.columns).into_list(),
         }
     }
 
@@ -144,7 +145,7 @@ impl Analyzer<'_> {
         )?;
         let scope = names.into_scope(self.correlation.clone());
         let value_table = select_as::is_value_table(&scope.columns);
-        let mut columns = Rc::unwrap_or_clone(scope.columns).into_entries();
+        let mut columns = Rc::unwrap_or_clone(scope.columns).into_list();
         if !value_table {
             for column in &mut columns {
                 column.has_implicit_value_table_fields = false;
@@ -153,7 +154,7 @@ impl Analyzer<'_> {
         let mut scope = join::operand_scope(
             alias.clone(),
             columns,
-            Rc::unwrap_or_clone(scope.pseudo_columns).into_entries(),
+            Rc::unwrap_or_clone(scope.pseudo_columns).into_list(),
         )
         .correlated_by(self.correlation.clone());
         if !value_table
@@ -162,17 +163,13 @@ impl Analyzer<'_> {
                 .iter()
                 .any(|column| !column.excluded_field_names.is_empty())
         {
-            let range_columns = Rc::make_mut(&mut scope.range_vars).columns_mut(0);
-            *range_columns = Rc::new(NameList::new(
-                range_columns
-                    .iter()
-                    .cloned()
-                    .map(|mut column| {
-                        column.excluded_field_names = scope::no_field_exclusions();
-                        column
-                    })
-                    .collect(),
-            ));
+            let mut range = scope.range_vars[0].clone();
+            let columns = range.columns.iter().map(|column| NamedColumn {
+                excluded_field_names: Vec::new(),
+                ..column.clone()
+            });
+            range.columns = Rc::new(NameList::new(columns.collect()));
+            scope.range_vars = Rc::new(Names::new(vec![range]));
         }
         Ok((scan, scope))
     }

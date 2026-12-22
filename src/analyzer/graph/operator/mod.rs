@@ -10,7 +10,9 @@ use crate::resolved as r;
 
 use super::super::{
     AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NameList, NamedColumn,
-    Scope, SelectInput, SelectKind, columns_of, project_scan,
+    Scope, SelectInput, SelectKind, columns_of,
+    index::Names,
+    project_scan,
     scope::{RangeVariable, is_internal_alias, no_columns},
     wrap_in_filter,
 };
@@ -349,19 +351,17 @@ impl Analyzer<'_> {
             ..Scope::default()
         };
         if names.iter().any(|named| named.is_value_table_column) {
-            scope.range_vars = Rc::new(
-                names
-                    .iter()
-                    .filter(|named| named.is_value_table_column && !is_internal_alias(&named.name))
-                    .map(|named| RangeVariable {
-                        name: named.name.to_string(),
-                        columns: Rc::new(NameList::new(vec![named.clone()])),
-                        pseudo_columns: no_columns(),
-                        value_table: true,
-                        pattern_variable: false,
-                    })
-                    .collect(),
-            );
+            let range_vars = names
+                .iter()
+                .filter(|named| named.is_value_table_column && !is_internal_alias(&named.name))
+                .map(|named| RangeVariable {
+                    name: named.name.to_string(),
+                    columns: Rc::new(NameList::new(vec![named.clone()])),
+                    pseudo_columns: no_columns(),
+                    value_table: true,
+                    pattern_variable: false,
+                });
+            scope.range_vars = Rc::new(Names::new(range_vars.collect()));
         }
         scope.correlated_by(self.correlation.clone())
     }

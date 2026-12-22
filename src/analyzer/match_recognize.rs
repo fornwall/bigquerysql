@@ -1,5 +1,6 @@
 use super::analytic::{ANALYTIC_PRODUCER, PARTITION_BY_PRODUCER};
 use super::expr::name::implicit_field_name;
+use super::index::Names;
 use super::scope::RangeVariable;
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope};
 use crate::ascii::AsciiCase as _;
@@ -769,7 +770,7 @@ impl Analyzer<'_> {
             let mut scope = scope.clone();
             let mut range_vars = pattern_variables.clone();
             range_vars.extend(scope.range_vars.iter().cloned());
-            scope.range_vars = Rc::new(range_vars.into());
+            scope.range_vars = Rc::new(Names::new(range_vars));
             scope
         };
         let pattern_scope = with_pattern_variables(&input_scope);

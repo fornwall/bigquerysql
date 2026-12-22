@@ -993,13 +993,13 @@ impl Analyzer<'_> {
                 .transpose()?;
         }
 
-        let column_list = || columns_of(columns.entries());
+        let column_list = || columns_of(&columns);
         let scan = match order {
             Some(plan) => wrap_in_order_by(wrap_in_project(scan, exprs), plan, column_list()),
             None if select.distinct || exprs.is_empty() && kind.keeps_input_scan() => scan,
             None => project_scan(scan, exprs, column_list()),
         };
-        Ok((scan, Rc::unwrap_or_clone(columns).into_entries()))
+        Ok((scan, Rc::unwrap_or_clone(columns).into_list()))
     }
 
     /// Resolves HAVING, QUALIFY and ORDER BY, which read the select list's `columns`.

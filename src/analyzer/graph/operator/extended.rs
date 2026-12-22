@@ -117,7 +117,7 @@ impl Analyzer<'_> {
         let (scan, scope) = self.resolve_tablesample(sample, input.scan, scope)?;
         Ok(WorkingTable {
             scan,
-            names: Rc::unwrap_or_clone(scope.columns).into_entries(),
+            names: Rc::unwrap_or_clone(scope.columns).into_list(),
             ..input
         })
     }

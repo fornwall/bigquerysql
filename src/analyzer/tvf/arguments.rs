@@ -227,9 +227,9 @@ fn finish_resolving_descriptors(
         for (index, name) in descriptor.descriptor_column_name_list.iter().enumerate() {
             let span = source.columns[index].span;
             match argument_scope.lookup_unqualified(name) {
-                Lookup::ExplicitColumn(column)
-                | Lookup::ImplicitColumn(column)
-                | Lookup::FieldOf(column) => columns.push(column.clone()),
+                Lookup::Column(NamedColumn { column, .. }) | Lookup::FieldOf(column) => {
+                    columns.push(column.clone());
+                }
                 Lookup::Ambiguous => {
                     return Err(Error::name_ambiguous(
                         Some(span),

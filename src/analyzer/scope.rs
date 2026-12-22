@@ -1,11 +1,6 @@
-use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
-mod range_variables;
-
-use range_variables::RangeVariables;
-
-use super::index::{NameIndex, Named};
+use super::index::{Named, Names};
 use super::prune::ColumnIdSet;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::Type;
@@ -14,32 +9,35 @@ use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(super) type Shared<T> = Rc<Vec<T>>;
-type AliasErrors = Shared<(String, Cow<'static, str>)>;
-
 thread_local! {
-    static EMPTY: (
-        Rc<RangeVariables>,
-        SharedNames,
-        AliasErrors,
-    ) = (
-        Rc::new(RangeVariables::default()),
-        Rc::new(NameList::default()),
-        Rc::new(Vec::new()),
-    );
-    static EMPTY_BINDINGS: Rc<FastMap<String, NamedColumn>> = Rc::new(FastMap::default());
-    static EMPTY_EXCLUDED_FIELDS: Shared<Arc<str>> = Rc::new(Vec::new());
+    static EMPTY: Scope = Scope {
+        range_vars: Rc::default(),
+        columns: Rc::default(),
+        pseudo_columns: Rc::default(),
+        select_aliases: Rc::default(),
+        alias_errors: Rc::default(),
+        correlated: None,
+        expression_bindings: Rc::default(),
+    };
 }
 
 #[derive(Clone)]
 pub(super) struct Scope {
-    pub(super) range_vars: Rc<RangeVariables>,
+    pub(super) range_vars: Rc<Names<Vec<RangeVariable>>>,
     pub(super) columns: SharedNames,
     pub(super) pseudo_columns: SharedNames,
     pub(super) select_aliases: SharedNames,
-    pub(super) alias_errors: AliasErrors,
+    /// The aliases that may not be read here, with the error of each.
+    pub(super) alias_errors: Rc<Vec<(String, Cow<'static, str>)>>,
     pub(super) correlated: Option<Rc<CorrelationScope>>,
     pub(super) expression_bindings: Rc<FastMap<String, NamedColumn>>,
+}
+
+/// A scope without names, which allocates nothing.
+impl Default for Scope {
+    fn default() -> Self {
+        EMPTY.with(Scope::clone)
+    }
 }
 
 pub(super) struct CorrelationScope {
@@ -49,32 +47,21 @@ pub(super) struct CorrelationScope {
 
 impl CorrelationScope {
     pub(super) fn new(scope: Scope) -> Self {
-        let mut column_ids = ColumnIdSet::default();
-        let mut extend = |names: &NameList| {
-            column_ids.extend(names.iter().map(|column| column.column.id));
-        };
-        extend(&scope.pseudo_columns);
-        for range in scope
-            .range_vars
-            .iter()
-            .filter(|range| scope.expression_binding(&range.name).is_none())
-        {
-            extend(&range.columns);
-            extend(&range.pseudo_columns);
-        }
+        let is_bound = |name: &str| scope.expression_binding(name).is_some();
+        let ranges = scope.range_vars.iter();
+        let columns = scope.columns.iter().chain(scope.select_aliases.iter());
+        let mut column_ids =
+            ColumnIdSet::with_capacity_and_hasher(scope.columns.len(), Default::default());
         column_ids.extend(
-            scope
-                .columns
-                .iter()
-                .chain(scope.select_aliases.iter())
-                .filter(|entry| scope.expression_binding(&entry.name).is_none())
-                .map(|entry| entry.column.id),
-        );
-        column_ids.extend(
-            scope
-                .expression_bindings
-                .values()
-                .map(|entry| entry.column.id),
+            (scope.pseudo_columns.iter())
+                .chain(scope.expression_bindings.values())
+                .chain(columns.filter(|named| !is_bound(&named.name)))
+                .chain(
+                    ranges
+                        .filter(|range| !is_bound(&range.name))
+                        .flat_map(RangeVariable::all_columns),
+                )
+                .map(|named| named.column.id),
         );
         Self { scope, column_ids }
     }
@@ -102,6 +89,12 @@ pub(super) struct RangeVariable {
 }
 
 impl RangeVariable {
+    pub(super) fn lookup(&self, name: &str) -> Lookup<'_> {
+        self.columns
+            .lookup(name)
+            .or(self.pseudo_columns.lookup(name))
+    }
+
     pub(super) fn all_columns(&self) -> impl Iterator<Item = &NamedColumn> + Clone {
         self.columns.iter().chain(self.pseudo_columns.iter())
     }
@@ -120,7 +113,7 @@ pub(super) struct NamedColumn {
     pub(super) is_explicit: bool,
     pub(super) is_value_table_column: bool,
     pub(super) has_implicit_value_table_fields: bool,
-    pub(super) excluded_field_names: Shared<Arc<str>>,
+    pub(super) excluded_field_names: Vec<Arc<str>>,
 }
 
 impl NamedColumn {
@@ -131,7 +124,7 @@ impl NamedColumn {
             is_explicit: true,
             is_value_table_column: false,
             has_implicit_value_table_fields: false,
-            excluded_field_names: no_field_exclusions(),
+            excluded_field_names: Vec::new(),
         }
     }
 
@@ -173,22 +166,24 @@ impl NamedColumn {
         Self::value_table(Arc::clone(&column.name), column)
     }
 
-    fn as_lookup(&self) -> Lookup<'_> {
-        if self.is_explicit {
-            Lookup::ExplicitColumn(&self.column)
-        } else {
-            Lookup::ImplicitColumn(&self.column)
+    /// Finds `name` among the fields that this column's value table adds to the scope.
+    pub(super) fn lookup_field(&self, name: &str) -> Lookup<'_> {
+        let mut excluded = self.excluded_field_names.iter();
+        if !self.has_implicit_value_table_fields || excluded.any(|field| field.eq_ignore_case(name))
+        {
+            return Lookup::NotFound;
+        }
+        match struct_field_hits(&self.column.ty, name) {
+            0 => Lookup::NotFound,
+            1 => Lookup::FieldOf(&self.column),
+            _ => Lookup::Ambiguous,
         }
     }
 
     pub(super) fn with_column(&self, column: r::ResolvedColumn) -> Self {
         NamedColumn {
-            name: Arc::clone(&self.name),
             column,
-            is_explicit: self.is_explicit,
-            is_value_table_column: self.is_value_table_column,
-            has_implicit_value_table_fields: self.has_implicit_value_table_fields,
-            excluded_field_names: Rc::clone(&self.excluded_field_names),
+            ..self.clone()
         }
     }
 }
@@ -201,21 +196,17 @@ impl Named for NamedColumn {
 
 #[derive(Clone, Default)]
 pub(super) struct NameList {
-    entries: Vec<NamedColumn>,
-    index: NameIndex,
+    names: Names<Vec<NamedColumn>>,
+    /// The positions of the value table columns.
     value_tables: Vec<usize>,
 }
 
 impl NameList {
-    pub(super) fn new(entries: Vec<NamedColumn>) -> Self {
+    pub(super) fn new(columns: Vec<NamedColumn>) -> Self {
+        let is_value_table = |&at: &usize| columns[at].is_value_table_column;
         Self {
-            index: NameIndex::new(&entries),
-            value_tables: entries
-                .iter()
-                .enumerate()
-                .filter_map(|(index, entry)| entry.is_value_table_column.then_some(index))
-                .collect(),
-            entries,
+            value_tables: (0..columns.len()).filter(is_value_table).collect(),
+            names: Names::new(columns),
         }
     }
 
@@ -223,49 +214,41 @@ impl NameList {
         if is_internal_alias(name) {
             return Lookup::NotFound;
         }
-        let Some(at) = self.index.position(&self.entries, name, 0) else {
-            return Lookup::NotFound;
-        };
-        match self.index.position(&self.entries, name, at + 1) {
-            Some(_) => Lookup::Ambiguous,
-            None => self.entries[at].as_lookup(),
+        let mut positions = self.names.positions(name);
+        match (positions.next(), positions.next()) {
+            (None, _) => Lookup::NotFound,
+            (Some(at), None) => Lookup::Column(&self.names[at]),
+            (Some(_), Some(_)) => Lookup::Ambiguous,
         }
     }
 
-    pub(super) fn push(&mut self, entry: NamedColumn) {
-        if entry.is_value_table_column {
-            self.value_tables.push(self.entries.len());
+    pub(super) fn push(&mut self, column: NamedColumn) {
+        if column.is_value_table_column {
+            self.value_tables.push(self.names.len());
         }
-        self.entries.push(entry);
-        self.index.add_last(&self.entries);
+        self.names.push(column);
     }
 
-    pub(super) fn into_entries(self) -> Vec<NamedColumn> {
-        self.entries
-    }
-
-    pub(super) fn entries(&self) -> &[NamedColumn] {
-        &self.entries
+    pub(super) fn into_list(self) -> Vec<NamedColumn> {
+        self.names.into_list()
     }
 
     fn value_tables(&self) -> impl Iterator<Item = &NamedColumn> {
-        self.value_tables.iter().map(|&index| &self.entries[index])
+        self.value_tables.iter().map(|&at| &self.names[at])
     }
 }
 
 impl Extend<NamedColumn> for NameList {
-    fn extend<T: IntoIterator<Item = NamedColumn>>(&mut self, iter: T) {
-        for entry in iter {
-            self.push(entry);
-        }
+    fn extend<T: IntoIterator<Item = NamedColumn>>(&mut self, columns: T) {
+        columns.into_iter().for_each(|column| self.push(column));
     }
 }
 
 impl Deref for NameList {
-    type Target = [NamedColumn];
+    type Target = Names<Vec<NamedColumn>>;
 
     fn deref(&self) -> &Self::Target {
-        &self.entries
+        &self.names
     }
 }
 
@@ -277,78 +260,24 @@ pub(super) struct TableNames {
     pub(super) pseudo_columns: Vec<NamedColumn>,
 }
 
+/// What a name stands for.
 pub(super) enum Lookup<'a> {
-    ExplicitColumn(&'a r::ResolvedColumn),
-    ImplicitColumn(&'a r::ResolvedColumn),
+    Column(&'a NamedColumn),
+    /// A field of the value table in this column.
+    FieldOf(&'a r::ResolvedColumn),
+    /// Nothing that may be read, with the error for it.
     AccessError(&'a str),
     Ambiguous,
-    FieldOf(&'a r::ResolvedColumn),
     NotFound,
 }
 
-pub(super) fn lookup_with_pseudo<'a>(
-    columns: &'a NameList,
-    pseudo_columns: &'a NameList,
-    name: &str,
-) -> Lookup<'a> {
-    let column = columns.lookup(name);
-    let pseudo = pseudo_columns.lookup(name);
-    match (column, pseudo) {
-        (Lookup::Ambiguous, _) | (_, Lookup::Ambiguous) => Lookup::Ambiguous,
-        (
-            Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_),
-            Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_),
-        ) => Lookup::Ambiguous,
-        (found @ (Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_)), Lookup::NotFound)
-        | (Lookup::NotFound, found @ (Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_))) => {
-            found
+impl Lookup<'_> {
+    /// What a name stands for that is looked up in two places.
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Lookup::NotFound, found) | (found, Lookup::NotFound) => found,
+            _ => Lookup::Ambiguous,
         }
-        (Lookup::NotFound, Lookup::NotFound) => Lookup::NotFound,
-        (Lookup::AccessError(_) | Lookup::FieldOf(_), _)
-        | (_, Lookup::AccessError(_) | Lookup::FieldOf(_)) => {
-            unreachable!("a namelist index contains only columns")
-        }
-    }
-}
-
-pub(super) enum FieldHit<'a> {
-    None,
-    One(&'a r::ResolvedColumn),
-    Ambiguous,
-}
-
-pub(super) fn value_table_field<'a>(columns: &'a NameList, name: &str) -> FieldHit<'a> {
-    value_table_field_from(columns.value_tables(), name)
-}
-
-fn value_table_field_from<'a>(
-    columns: impl Iterator<Item = &'a NamedColumn>,
-    name: &str,
-) -> FieldHit<'a> {
-    let mut found = None;
-    let mut hits = 0usize;
-    for entry in columns {
-        if !entry.has_implicit_value_table_fields
-            || entry
-                .excluded_field_names
-                .iter()
-                .any(|excluded| excluded.eq_ignore_case(name))
-        {
-            continue;
-        }
-        match struct_field_hits(&entry.column.ty, name) {
-            0 => {}
-            1 => {
-                hits += 1;
-                found = Some(&entry.column);
-            }
-            _ => hits += 2,
-        }
-    }
-    match (hits, found) {
-        (0, _) => FieldHit::None,
-        (1, Some(column)) => FieldHit::One(column),
-        _ => FieldHit::Ambiguous,
     }
 }
 
@@ -375,7 +304,7 @@ pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[String]) -> Na
                 .iter()
                 .any(|old| old.eq_ignore_case(name))
         {
-            Rc::make_mut(&mut column.excluded_field_names).push(name.as_str().into());
+            column.excluded_field_names.push(name.as_str().into());
         }
     }
     column
@@ -386,7 +315,7 @@ pub(super) fn is_internal_alias(name: &str) -> bool {
 }
 
 pub(super) fn no_columns() -> SharedNames {
-    EMPTY.with(|(_, columns, _)| Rc::clone(columns))
+    EMPTY.with(|empty| Rc::clone(&empty.columns))
 }
 
 pub(super) fn shared_names(columns: Vec<NamedColumn>) -> SharedNames {
@@ -399,25 +328,6 @@ pub(super) fn shared_names(columns: Vec<NamedColumn>) -> SharedNames {
 
 pub(super) fn columns_of(names: &[NamedColumn]) -> Vec<r::ResolvedColumn> {
     names.iter().map(|named| named.column.clone()).collect()
-}
-
-pub(super) fn no_field_exclusions() -> Shared<Arc<str>> {
-    EMPTY_EXCLUDED_FIELDS.with(Rc::clone)
-}
-
-/// A scope without names, which allocates nothing.
-impl Default for Scope {
-    fn default() -> Self {
-        EMPTY.with(|(range_vars, columns, alias_errors)| Scope {
-            range_vars: Rc::clone(range_vars),
-            columns: Rc::clone(columns),
-            pseudo_columns: Rc::clone(columns),
-            select_aliases: Rc::clone(columns),
-            alias_errors: Rc::clone(alias_errors),
-            correlated: None,
-            expression_bindings: EMPTY_BINDINGS.with(Rc::clone),
-        })
-    }
 }
 
 impl Scope {
@@ -441,7 +351,6 @@ impl Scope {
             .collect();
         let pseudo_columns = shared_names(
             self.pseudo_columns
-                .entries()
                 .iter()
                 .filter(|entry| !shadowed(&entry.name))
                 .cloned()
@@ -449,7 +358,7 @@ impl Scope {
         );
         Scope {
             columns: Rc::new(NameList::new(columns)),
-            range_vars: Rc::new(range_vars),
+            range_vars: Rc::new(Names::new(range_vars)),
             pseudo_columns,
             ..self
         }
@@ -491,7 +400,7 @@ impl Scope {
         if self.expression_binding(name).is_some() {
             return None;
         }
-        self.range_vars.lookup(name)
+        self.range_vars.first(name)
     }
 
     fn claimed_locally_by_non_range_variable(&self, name: &str) -> bool {
@@ -518,30 +427,18 @@ impl Scope {
     }
 
     pub(super) fn lookup_from_column(&self, name: &str) -> Lookup<'_> {
-        let by_column = match self.expression_binding(name) {
+        let column = match self.expression_binding(name) {
             Some(_) if is_internal_alias(name) => Lookup::NotFound,
-            Some(binding) => match self.pseudo_columns.lookup(name) {
-                Lookup::NotFound => binding.as_lookup(),
-                _ => Lookup::Ambiguous,
-            },
-            None => lookup_with_pseudo(&self.columns, &self.pseudo_columns, name),
+            Some(binding) => Lookup::Column(binding),
+            None => self.columns.lookup(name),
         };
-        if self.local_range_var(name).is_some() || matches!(by_column, Lookup::Ambiguous) {
-            return by_column;
+        let found = column.or(self.pseudo_columns.lookup(name));
+        if self.local_range_var(name).is_some() {
+            return found;
         }
-        match value_table_field_from(
-            self.columns
-                .value_tables()
-                .filter(|entry| self.expression_binding(&entry.name).is_none()),
-            name,
-        ) {
-            FieldHit::None => by_column,
-            FieldHit::Ambiguous => Lookup::Ambiguous,
-            FieldHit::One(column) => match by_column {
-                Lookup::NotFound => Lookup::FieldOf(column),
-                _ => Lookup::Ambiguous,
-            },
-        }
+        (self.columns.value_tables())
+            .filter(|column| self.expression_binding(&column.name).is_none())
+            .fold(found, |found, column| found.or(column.lookup_field(name)))
     }
 
     pub(super) fn lookup_unqualified(&self, name: &str) -> Lookup<'_> {
@@ -568,7 +465,7 @@ impl Scope {
     pub(super) fn with_select_aliases(&self, select_columns: &SharedNames) -> Scope {
         Scope {
             select_aliases: Rc::clone(select_columns),
-            alias_errors: EMPTY.with(|(_, _, empty)| Rc::clone(empty)),
+            alias_errors: EMPTY.with(|empty| Rc::clone(&empty.alias_errors)),
             ..self.clone()
         }
     }
@@ -615,18 +512,18 @@ mod tests {
             assert!(Rc::ptr_eq(&visible.range_vars, &original.range_vars));
         }
         assert!(
-            matches!(visible.lookup_unqualified("C511"), Lookup::ExplicitColumn(column) if column.id == 3511)
+            matches!(visible.lookup_unqualified("C511"), Lookup::Column(named) if named.column.id == 3511)
         );
         assert!(
-            matches!(original.lookup_unqualified("c511"), Lookup::ExplicitColumn(column) if column.id == 511)
+            matches!(original.lookup_unqualified("c511"), Lookup::Column(named) if named.column.id == 511)
         );
         let outer = visible.clone();
         visible.bind_expression("C511", named(4000, "C511").column);
         assert!(
-            matches!(outer.lookup_unqualified("c511"), Lookup::ExplicitColumn(column) if column.id == 3511)
+            matches!(outer.lookup_unqualified("c511"), Lookup::Column(named) if named.column.id == 3511)
         );
         assert!(
-            matches!(visible.lookup_unqualified("c511"), Lookup::ExplicitColumn(column) if column.id == 4000)
+            matches!(visible.lookup_unqualified("c511"), Lookup::Column(named) if named.column.id == 4000)
         );
         assert!(CorrelationScope::new(visible).holds(&named(4000, "C511").column));
     }
@@ -641,7 +538,7 @@ mod tests {
         scope.bind_expression("X", named(3, "X").column);
         assert!(matches!(scope.select_alias("x"), Lookup::NotFound));
         assert!(
-            matches!(scope.lookup_unqualified("x"), Lookup::ExplicitColumn(column) if column.id == 3)
+            matches!(scope.lookup_unqualified("x"), Lookup::Column(named) if named.column.id == 3)
         );
         scope.pseudo_columns = shared_names(vec![named(4, "x")]);
         assert!(matches!(scope.lookup_unqualified("X"), Lookup::Ambiguous));
@@ -679,7 +576,7 @@ mod tests {
             Lookup::NotFound
         ));
         assert!(
-            matches!(scope.lookup_unqualified("v"), Lookup::ExplicitColumn(column) if column.id == 2)
+            matches!(scope.lookup_unqualified("v"), Lookup::Column(named) if named.column.id == 2)
         );
     }
 
@@ -697,16 +594,17 @@ mod tests {
         let column = r::ResolvedColumn::new(1, "t", "a", ty.clone());
         let mut named =
             exclude_using_fields(&NamedColumn::value_table("a", column), &["x".to_string()]);
-        let visible = NameList::new(vec![named.clone()]);
-        assert!(matches!(value_table_field(&visible, "y"), FieldHit::One(_)));
+        assert!(matches!(named.lookup_field("y"), Lookup::FieldOf(_)));
 
         named.has_implicit_value_table_fields = false;
         let replaced = named.with_column(r::ResolvedColumn::new(2, "q", "a", ty));
         let hidden = NameList::new(vec![replaced]);
-        assert!(matches!(value_table_field(&hidden, "y"), FieldHit::None));
+        assert!(matches!(hidden[0].lookup_field("y"), Lookup::NotFound));
         assert_eq!(StarNames::of_columns(&hidden).count("x"), 0);
         assert_eq!(StarNames::of_columns(&hidden).count("y"), 1);
-        assert!(matches!(hidden.lookup("a"), Lookup::ImplicitColumn(column) if column.id == 2));
+        assert!(
+            matches!(hidden.lookup("a"), Lookup::Column(named) if !named.is_explicit && named.column.id == 2)
+        );
     }
 
     #[test]
@@ -727,41 +625,24 @@ mod tests {
     }
 
     #[test]
-    fn using_exclusions_clone_only_when_new_fields_are_hidden() {
-        let column = NamedColumn::value_table_of(r::ResolvedColumn::new(
-            1,
-            "t",
-            "a",
-            Type::Struct(
-                ["x", "y"]
-                    .map(|name| crate::types::StructField::named(name, Type::Int64))
-                    .to_vec()
-                    .into(),
-            ),
-        ));
-        for using in [vec![], vec!["missing".to_string()]] {
-            let unchanged = exclude_using_fields(&column, &using);
-            assert!(Rc::ptr_eq(
-                &column.excluded_field_names,
-                &unchanged.excluded_field_names,
-            ));
+    fn using_hides_each_field_of_a_value_table_once() {
+        let fields = ["x", "y"].map(|name| crate::types::StructField::named(name, Type::Int64));
+        let ty = Type::Struct(fields.to_vec().into());
+        let mut column = NamedColumn::value_table_of(r::ResolvedColumn::new(1, "t", "a", ty));
+        for (using, hidden) in [
+            (["X", "missing"], &["X"][..]),
+            (["x", "missing"], &["X"]),
+            (["x", "Y"], &["X", "Y"]),
+        ] {
+            column = exclude_using_fields(&column, &using.map(str::to_string));
+            assert_eq!(
+                column.excluded_field_names,
+                hidden
+                    .iter()
+                    .map(|&name| name.into())
+                    .collect::<Vec<Arc<str>>>()
+            );
         }
-
-        let first = exclude_using_fields(&column, &["X".to_string()]);
-        assert!(column.excluded_field_names.is_empty());
-        assert_eq!(first.excluded_field_names[0].as_ref(), "X");
-
-        let repeated = exclude_using_fields(&first, &["x".to_string(), "missing".to_string()]);
-        assert!(Rc::ptr_eq(
-            &first.excluded_field_names,
-            &repeated.excluded_field_names,
-        ));
-
-        let second = exclude_using_fields(&first, &["x".to_string(), "Y".to_string()]);
-        assert_eq!(first.excluded_field_names.len(), 1);
-        assert_eq!(second.excluded_field_names.len(), 2);
-        assert_eq!(second.excluded_field_names[0].as_ref(), "X");
-        assert_eq!(second.excluded_field_names[1].as_ref(), "Y");
     }
 
     fn named(id: usize, name: impl Into<Arc<str>>) -> NamedColumn {
@@ -776,8 +657,8 @@ mod tests {
             let pointer = entries.as_ptr();
             let capacity = entries.capacity();
             let names = NameList::new(entries);
-            assert_eq!(names.entries.as_ptr(), pointer);
-            assert_eq!(names.entries.capacity(), capacity);
+            assert_eq!(names.as_ptr(), pointer);
+            assert_eq!(names.into_list().capacity(), capacity);
         }
     }
 
@@ -785,22 +666,21 @@ mod tests {
     fn correlated_lookup_walks_outer_scopes_and_honors_local_shadowing() {
         let mut scope = Scope {
             columns: Rc::new(NameList::new(vec![named(1, "x")])),
-            range_vars: Rc::new(
-                vec![RangeVariable {
-                    name: "t".into(),
-                    columns: no_columns(),
-                    pseudo_columns: no_columns(),
-                    value_table: false,
-                    pattern_variable: false,
-                }]
-                .into(),
-            ),
+            range_vars: Rc::new(Names::new(vec![RangeVariable {
+                name: "t".into(),
+                columns: no_columns(),
+                pseudo_columns: no_columns(),
+                value_table: false,
+                pattern_variable: false,
+            }])),
             ..Scope::default()
         };
         for _ in 0..512 {
             scope = Scope::default().correlated_by(Some(Rc::new(CorrelationScope::new(scope))));
         }
-        assert!(matches!(scope.lookup_unqualified("X"), Lookup::ExplicitColumn(c) if c.id == 1));
+        assert!(
+            matches!(scope.lookup_unqualified("X"), Lookup::Column(named) if named.column.id == 1)
+        );
         assert!(scope.range_var("T").is_some());
         assert!(matches!(
             scope.lookup_unqualified("missing"),
@@ -809,10 +689,14 @@ mod tests {
         assert!(scope.range_var("missing").is_none());
 
         scope.columns = Rc::new(NameList::new(vec![named(2, "x"), named(3, "t")]));
-        assert!(matches!(scope.lookup_unqualified("x"), Lookup::ExplicitColumn(c) if c.id == 2));
+        assert!(
+            matches!(scope.lookup_unqualified("x"), Lookup::Column(named) if named.column.id == 2)
+        );
         assert!(scope.range_var("t").is_none());
         scope.select_aliases = Rc::new(NameList::new(vec![named(4, "x")]));
-        assert!(matches!(scope.lookup_unqualified("x"), Lookup::ExplicitColumn(c) if c.id == 4));
+        assert!(
+            matches!(scope.lookup_unqualified("x"), Lookup::Column(named) if named.column.id == 4)
+        );
         scope.alias_errors = Rc::new(vec![("x".into(), "blocked".into())]);
         assert!(matches!(
             scope.lookup_unqualified("x"),
@@ -832,7 +716,7 @@ mod tests {
         entries.push(named(INDEXED_LENGTH, "C63"));
         let names = NameList::new(entries);
 
-        assert!(matches!(names.lookup("C0"), Lookup::ExplicitColumn(column) if column.id == 0));
+        assert!(matches!(names.lookup("C0"), Lookup::Column(named) if named.column.id == 0));
         assert!(matches!(names.lookup("c63"), Lookup::Ambiguous));
         assert!(matches!(names.lookup("missing"), Lookup::NotFound));
         assert_eq!(StarNames::of_columns(&names).count("C0"), 1);
@@ -851,16 +735,13 @@ mod tests {
             columns: names(1, "column"),
             pseudo_columns: names(2, "pseudo"),
             select_aliases: names(3, "alias"),
-            range_vars: Rc::new(
-                vec![RangeVariable {
-                    name: "range".into(),
-                    columns: names(4, "range_column"),
-                    pseudo_columns: names(5, "range_pseudo"),
-                    value_table: false,
-                    pattern_variable: false,
-                }]
-                .into(),
-            ),
+            range_vars: Rc::new(Names::new(vec![RangeVariable {
+                name: "range".into(),
+                columns: names(4, "range_column"),
+                pseudo_columns: names(5, "range_pseudo"),
+                value_table: false,
+                pattern_variable: false,
+            }])),
             correlated: Some(Rc::clone(&outer)),
             ..Scope::default()
         });

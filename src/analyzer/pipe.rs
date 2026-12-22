@@ -1,3 +1,4 @@
+use super::index::Names;
 use super::scope::{
     Lookup, NameList, NamedColumn, RangeVariable, Scope, columns_of, is_internal_alias, no_columns,
 };
@@ -192,8 +193,8 @@ impl Analyzer<'_> {
     }
 
     fn pipe_as(&mut self, scope: Scope, alias: &ast::Alias) -> Scope {
-        let columns = scope.columns.entries().to_vec();
-        let pseudo_columns = scope.pseudo_columns.entries().to_vec();
+        let columns = scope.columns.to_vec();
+        let pseudo_columns = scope.pseudo_columns.to_vec();
         join::operand_scope(alias.name.name.clone(), columns, pseudo_columns)
             .correlated_by(self.correlation.clone())
     }
@@ -239,7 +240,6 @@ impl Analyzer<'_> {
         }
         let replaced: Vec<NamedColumn> = scope
             .columns
-            .entries()
             .iter()
             .map(|entry| {
                 let replacement = position_of.get(&CaseInsensitiveName(&entry.name)).copied();
@@ -265,7 +265,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let (scan, remapped) = self.distinct_aggregate(
             scan,
-            scope.columns.entries(),
+            &scope.columns,
             PIPE_DISTINCT_PRODUCER,
             "is not supported in pipe DISTINCT",
             |_| at,
@@ -299,7 +299,7 @@ impl Analyzer<'_> {
             scan,
             Scope {
                 columns: Rc::new(NameList::new(remapped)),
-                range_vars: Rc::new(range_vars),
+                range_vars: Rc::new(Names::new(range_vars)),
                 pseudo_columns: no_columns(),
                 ..scope
             },
@@ -325,7 +325,7 @@ impl Analyzer<'_> {
             scan,
             scope: &scope,
             kept_columns: if keeps_input {
-                scope.columns.entries().to_vec()
+                scope.columns.to_vec()
             } else {
                 Vec::new()
             },
@@ -401,7 +401,6 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
     }
     let kept: Vec<NamedColumn> = scope
         .columns
-        .entries()
         .iter()
         .filter(|entry| !dropped.contains(&CaseInsensitiveName(&entry.name)))
         .cloned()
@@ -441,7 +440,7 @@ fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
     for item in items {
         check_pipe_rename_target(&scope, item.old_name.name.as_str(), item.old_name.span)?;
     }
-    let mut renamed: Vec<NamedColumn> = scope.columns.entries().to_vec();
+    let mut renamed: Vec<NamedColumn> = scope.columns.to_vec();
     for entry in &mut renamed {
         if let Some(new) = renames.get(&CaseInsensitiveName(&entry.name)) {
             entry.name = Arc::from(*new);
@@ -615,7 +614,6 @@ fn reject_ambiguous_pipe_column(scope: &Scope, name: &str, at: Span, operator: &
     }
     let mut matches = scope
         .columns
-        .entries()
         .iter()
         .filter(|entry| entry.name.eq_ignore_case(name));
     let (Some(_), Some(second)) = (matches.next(), matches.next()) else {
@@ -684,7 +682,7 @@ fn pipe_target_kind(scope: &Scope, name: &str) -> Option<PipeTargetKind> {
         return Some(PipeTargetKind::TableAlias);
     }
     match scope.lookup_unqualified(name) {
-        Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_) => Some(PipeTargetKind::Column),
+        Lookup::Column(_) => Some(PipeTargetKind::Column),
         Lookup::FieldOf(_) => Some(PipeTargetKind::FieldOfValueTable),
         Lookup::Ambiguous => Some(PipeTargetKind::Ambiguous),
         Lookup::AccessError(_) => Some(PipeTargetKind::Other),

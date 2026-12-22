@@ -1,4 +1,5 @@
 use crate::analyzer::array::ArraySource;
+use crate::analyzer::index::Names;
 use crate::analyzer::scope::{self, NameList, SharedNames};
 use crate::analyzer::{Analyzer, NamedColumn, RangeVariable, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
@@ -418,9 +419,7 @@ impl Analyzer<'_> {
             ));
         }
         match scope.lookup_from_column(&name.name) {
-            scope::Lookup::ExplicitColumn(column) | scope::Lookup::ImplicitColumn(column) => {
-                Ok((column.clone(), None))
-            }
+            scope::Lookup::Column(named) => Ok((named.column.clone(), None)),
             scope::Lookup::FieldOf(base) => {
                 let expr = super::expr::name::get_struct_field(
                     r::Expr::local_column_ref(base.clone()),
@@ -620,11 +619,12 @@ fn merge_scopes(
     let mut scope = left;
     if range_vars_hidden_by_using
         .iter()
-        .any(|name| scope.range_vars.lookup(name).is_some())
+        .any(|name| scope.range_vars.first(name).is_some())
     {
-        Rc::make_mut(&mut scope.range_vars).retain(|rv| !hidden(&rv.name));
+        let kept = scope.range_vars.iter().filter(|rv| !hidden(&rv.name));
+        scope.range_vars = Rc::new(Names::new(kept.cloned().collect()));
     }
-    for range_var in Rc::unwrap_or_clone(right.range_vars) {
+    for range_var in Rc::unwrap_or_clone(right.range_vars).into_list() {
         if hidden(&range_var.name) {
             continue;
         }
@@ -681,16 +681,13 @@ pub(super) fn operand_scope(
     let columns: SharedNames = Rc::new(NameList::new(columns));
     let pseudo_columns = scope::shared_names(pseudo_columns);
     Scope {
-        range_vars: Rc::new(
-            vec![RangeVariable {
-                name,
-                columns: Rc::clone(&columns),
-                pseudo_columns: Rc::clone(&pseudo_columns),
-                value_table,
-                pattern_variable: false,
-            }]
-            .into(),
-        ),
+        range_vars: Rc::new(Names::new(vec![RangeVariable {
+            name,
+            columns: Rc::clone(&columns),
+            pseudo_columns: Rc::clone(&pseudo_columns),
+            value_table,
+            pattern_variable: false,
+        }])),
         columns,
         pseudo_columns,
         ..Scope::default()

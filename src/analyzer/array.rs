@@ -279,8 +279,9 @@ fn reject_array_path_with_invalid_head(path: &ast::PathExpression, scope: &Scope
         return Ok(());
     }
     let (kind, message) = match scope.lookup_unqualified(head) {
-        Lookup::ExplicitColumn(_) | Lookup::AccessError(_) | Lookup::NotFound => return Ok(()),
-        Lookup::ImplicitColumn(_) => (
+        Lookup::AccessError(_) | Lookup::NotFound => return Ok(()),
+        Lookup::Column(column) if column.is_explicit => return Ok(()),
+        Lookup::Column(_) => (
             AnalysisKind::InvalidClause,
             format!(
                 "Aliases referenced in the from clause must refer to preceding scans, and cannot \

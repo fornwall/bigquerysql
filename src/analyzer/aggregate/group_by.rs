@@ -6,6 +6,8 @@ use crate::stable_sort;
 const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND operator to \
      pre-compute these expressions and assign names, and then reference those columns by name here";
 
+type SelectList<'a> = Names<&'a [SelectItem<'a>]>;
+
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_group_by(
         &mut self,
@@ -23,7 +25,7 @@ impl Analyzer<'_> {
             ast::GroupByKind::Items(items) => items,
         };
         let select_list =
-            (!each_grouping_item_is_an_output_column).then(|| SelectAliases::new(select_columns));
+            (!each_grouping_item_is_an_output_column).then(|| SelectList::new(select_columns));
         self.resolve_grouping_items(items, group_by.and_order_by, scope, select_list.as_ref())
     }
 
@@ -32,7 +34,7 @@ impl Analyzer<'_> {
         items: &[ast::GroupingItem],
         and_order_by: bool,
         scope: &Scope,
-        select_list: Option<&SelectAliases<'_>>,
+        select_list: Option<&SelectList<'_>>,
     ) -> Result<()> {
         let pipe_aggregate = select_list.is_none();
         for item in items {
@@ -154,7 +156,7 @@ impl Analyzer<'_> {
         &mut self,
         node: &ast::RollupOrCube,
         scope: &Scope,
-        select_list: Option<&SelectAliases<'_>>,
+        select_list: Option<&SelectList<'_>>,
     ) -> Result<r::GroupingSet> {
         let mut elements = Vec::with_capacity(node.exprs.len());
         let keyword = node.kind.keyword();
@@ -178,7 +180,7 @@ impl Analyzer<'_> {
         &mut self,
         expr: &ast::Expr,
         scope: &Scope,
-        select_list: Option<&SelectAliases<'_>>,
+        select_list: Option<&SelectList<'_>>,
         tuple_owner: Option<&str>,
     ) -> Result<Vec<r::Expr>> {
         let expressions: Vec<&ast::Expr> =
@@ -322,7 +324,7 @@ impl Analyzer<'_> {
         &mut self,
         expr: &ast::Expr,
         scope: &Scope,
-        select_list: Option<&SelectAliases<'_>>,
+        select_list: Option<&SelectList<'_>>,
         from_grouping_set: bool,
         output_alias: Option<&str>,
     ) -> Result<r::ResolvedColumn> {
@@ -427,15 +429,15 @@ impl Analyzer<'_> {
     /// The select list item whose alias `path` starts with.
     fn select_item_of_alias<'s>(
         &self,
-        select_list: &SelectAliases<'s>,
+        select_list: &'s SelectList<'s>,
         path: &ast::PathExpression,
         at: Span,
     ) -> Result<Option<(usize, &'s SelectItem<'s>)>> {
         let alias = &path.names[0].name;
-        let Some(index) = select_list.find(alias, at)? else {
+        let Some(index) = aliased_item(select_list, alias, at)? else {
             return Ok(None);
         };
-        let item = &select_list.items[index];
+        let item = &select_list[index];
         self.reject_aggregate_or_analytic_group_key(item, alias, at)?;
         if path.names.len() != 1 {
             return Err(Error::invalid_clause_argument(
@@ -448,7 +450,7 @@ impl Analyzer<'_> {
 
     fn select_item_at_ordinal<'s>(
         &self,
-        select_list: Option<&SelectAliases<'s>>,
+        select_list: Option<&'s SelectList<'s>>,
         ordinal: i64,
         at: Span,
     ) -> Result<(usize, &'s SelectItem<'s>)> {
@@ -465,7 +467,7 @@ impl Analyzer<'_> {
             }
         }
         let index = usize::try_from(ordinal).unwrap_or(0).wrapping_sub(1);
-        let Some(item) = select_list.items.get(index) else {
+        let Some(item) = select_list.get(index) else {
             return invalid(format!(
                 "GROUP BY is out of SELECT column number range: {ordinal}"
             ));
@@ -538,37 +540,20 @@ fn reject_null_order_without_direction(
     }
 }
 
-struct SelectAliases<'a> {
-    items: &'a [SelectItem<'a>],
-    index: NameIndex,
-}
-
-impl<'a> SelectAliases<'a> {
-    fn new(items: &'a [SelectItem<'a>]) -> Self {
-        Self {
-            items,
-            index: NameIndex::new(items),
-        }
+/// The position of the only item named `alias`.
+fn aliased_item(select_list: &SelectList<'_>, alias: &str, at: Span) -> Result<Option<usize>> {
+    let mut positions = select_list.positions(alias);
+    let found = positions.next().filter(|_| !is_internal_alias(alias));
+    if found.is_some() && positions.next().is_some() {
+        return Err(Error::name_ambiguous(
+            Some(at),
+            format!(
+                "Name {alias} in GROUP BY clause is ambiguous; it may refer to multiple columns \
+                 in the SELECT-list"
+            ),
+        ));
     }
-
-    fn find(&self, alias: &str, span: Span) -> Result<Option<usize>> {
-        if is_internal_alias(alias) {
-            return Ok(None);
-        }
-        let Some(at) = self.index.position(self.items, alias, 0) else {
-            return Ok(None);
-        };
-        if self.index.position(self.items, alias, at + 1).is_some() {
-            return Err(Error::name_ambiguous(
-                Some(span),
-                format!(
-                    "Name {alias} in GROUP BY clause is ambiguous; it may refer to multiple \
-                     columns in the SELECT-list"
-                ),
-            ));
-        }
-        Ok(Some(at))
-    }
+    Ok(found)
 }
 
 fn collect_scan_field_paths(scan: &r::Scan, out: &mut Vec<(r::ResolvedColumn, Vec<String>)>) {

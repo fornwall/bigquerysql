@@ -1,4 +1,4 @@
-use crate::analyzer::index::{NameIndex, Named};
+use crate::analyzer::index::{Named, Names};
 use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
     is_internal_alias,
@@ -77,10 +77,7 @@ impl<'a> StarReplacements<'a> {
 }
 
 /// The names of the columns or fields a star expands to, which its modifiers may list.
-pub(in crate::analyzer) struct StarNames<'a> {
-    names: Vec<&'a str>,
-    index: NameIndex,
-}
+pub(in crate::analyzer) type StarNames<'a> = Names<Vec<&'a str>>;
 
 impl Named for &str {
     fn name(&self) -> &str {
@@ -89,18 +86,13 @@ impl Named for &str {
 }
 
 impl<'a> StarNames<'a> {
-    fn new(names: impl Iterator<Item = &'a str>) -> Self {
-        let names: Vec<&str> = names.collect();
-        let index = NameIndex::new(&names);
-        StarNames { names, index }
-    }
-
     pub(in crate::analyzer) fn of_fields(fields: &'a [StructField]) -> Self {
-        Self::new(fields.iter().filter_map(|field| field.name.as_deref()))
+        let names = fields.iter().filter_map(|field| field.name.as_deref());
+        Self::new(names.collect())
     }
 
     pub(in crate::analyzer) fn of_columns(columns: &'a NameList) -> Self {
-        Self::new(columns.iter().flat_map(|column| {
+        let names = columns.iter().flat_map(|column| {
             let fields = match &column.column.ty {
                 Type::Struct(fields) if column.is_value_table_column => &fields[..],
                 _ => &[],
@@ -112,18 +104,13 @@ impl<'a> StarNames<'a> {
                 .then_some(&*column.name)
                 .into_iter()
                 .chain(field_names.filter(|name| !hidden.iter().any(|h| h.eq_ignore_case(name))))
-        }))
+        });
+        Self::new(names.collect())
     }
 
     /// How many of the names are `name`, counting no further than two.
     pub(in crate::analyzer) fn count(&self, name: &str) -> usize {
-        match self.index.position(&self.names, name, 0) {
-            None => 0,
-            Some(first) => match self.index.position(&self.names, name, first + 1) {
-                None => 1,
-                Some(_) => 2,
-            },
-        }
+        self.positions(name).take(2).count()
     }
 }
 
