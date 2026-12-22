@@ -1,7 +1,7 @@
 use super::{analyzed_against, assert_cases, catalog, resolved, tree};
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
-    types::{ParameterBound, StructField, TypeParameterTree, TypeParameters},
+    types::{StructField, TypeParameterTree, TypeParameters},
 };
 use std::sync::Arc;
 
@@ -33,7 +33,7 @@ fn strukt<const N: usize>(fields: [(&str, Type); N]) -> Type {
 
 #[test]
 fn set_data_type_checks_parameters_at_every_depth() {
-    let length = |length| TypeParameters::StringLength(ParameterBound::Integer(length));
+    let length = |length| TypeParameters::StringLength(length);
     let source_type = strukt([("a", Type::Int64), ("b", Type::String)]);
     let source_parameters = type_parameters(
         TypeParameters::Unspecified,
@@ -156,11 +156,8 @@ fn set_data_type_admits_only_bigquerys_widenings_fieldwise() {
 
 #[test]
 fn set_data_type_parameters_may_only_become_less_restrictive() {
-    let length = |length| TypeParameters::StringLength(ParameterBound::Integer(length));
-    let numeric = |precision, scale| TypeParameters::NumericDigits {
-        precision: ParameterBound::Integer(precision),
-        scale,
-    };
+    let length = |length| TypeParameters::StringLength(length);
+    let numeric = |precision, scale| TypeParameters::NumericDigits { precision, scale };
     let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
         "params",
         vec![

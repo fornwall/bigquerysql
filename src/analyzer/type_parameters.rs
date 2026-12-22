@@ -2,9 +2,16 @@ use crate::analyzer::expr::literal::int_literal;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::types::{
-    BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE, NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE,
-    ParameterBound, Type, TypeParameters,
+    BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE, NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE, Type,
+    TypeParameters,
 };
+
+#[derive(Clone, Copy)]
+enum Parameter {
+    Integer(i64),
+    Max,
+    Other,
+}
 
 fn error(at: Span, message: impl Into<String>) -> Error {
     Error::feature_not_enabled(Some(at), message)
@@ -41,31 +48,19 @@ pub(super) fn resolve(list: &ast::TypeParameterList, ty: &Type) -> Result<TypePa
     Err(error(at, message))
 }
 
-/// The parameters' values, `None` for a literal that is not an integer.
-fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Option<ParameterBound>>> {
+fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Parameter>> {
     list.iter()
         .map(|parameter| match parameter {
-            ast::TypeParameter::Max { .. } => Ok(Some(ParameterBound::MaxKeyword)),
+            ast::TypeParameter::Max { .. } => Ok(Parameter::Max),
             ast::TypeParameter::Literal(ast::Expr::IntLiteral { text, span }) => {
-                int_literal(text, false, *span).map(|value| Some(ParameterBound::Integer(value)))
+                int_literal(text, false, *span).map(Parameter::Integer)
             }
-            ast::TypeParameter::Literal(_) => Ok(None),
+            ast::TypeParameter::Literal(_) => Ok(Parameter::Other),
         })
         .collect()
 }
 
-fn integer(value: Option<ParameterBound>) -> Option<i64> {
-    match value {
-        Some(ParameterBound::Integer(value)) => Some(value),
-        Some(ParameterBound::MaxKeyword) | None => None,
-    }
-}
-
-fn only_parameter(
-    name: &str,
-    values: &[Option<ParameterBound>],
-    at: Span,
-) -> Result<Option<ParameterBound>> {
+fn only_parameter(name: &str, values: &[Parameter], at: Span) -> Result<Parameter> {
     match values {
         [only] => Ok(*only),
         _ => Err(error(
@@ -78,17 +73,12 @@ fn only_parameter(
     }
 }
 
-fn string_or_bytes_length(
-    name: &str,
-    values: &[Option<ParameterBound>],
-    at: Span,
-) -> Result<TypeParameters> {
+fn string_or_bytes_length(name: &str, values: &[Parameter], at: Span) -> Result<TypeParameters> {
     match only_parameter(name, values, at)? {
-        Some(ParameterBound::Integer(..=0)) => {
-            Err(error(at, format!("{name} length must be greater than 0")))
-        }
-        Some(length) => Ok(TypeParameters::StringLength(length)),
-        None => Err(error(
+        Parameter::Integer(..=0) => Err(error(at, format!("{name} length must be greater than 0"))),
+        Parameter::Integer(length) => Ok(TypeParameters::StringLength(length)),
+        Parameter::Max => Ok(TypeParameters::MaxStringLength),
+        Parameter::Other => Err(error(
             at,
             format!("{name} length parameter must be an integer or MAX keyword"),
         )),
@@ -98,7 +88,7 @@ fn string_or_bytes_length(
 fn numeric_digits(
     name: &str,
     is_bignumeric: bool,
-    values: &[Option<ParameterBound>],
+    values: &[Parameter],
     at: Span,
 ) -> Result<TypeParameters> {
     if values.len() > 2 {
@@ -117,8 +107,9 @@ fn numeric_digits(
     };
     let scale = match values.get(1) {
         None => 0,
-        Some(scale) => {
-            integer(*scale).ok_or_else(|| error(at, format!("{name} scale must be an integer")))?
+        Some(Parameter::Integer(scale)) => *scale,
+        Some(Parameter::Max | Parameter::Other) => {
+            return Err(error(at, format!("{name} scale must be an integer")));
         }
     };
     if scale < 0 || scale > max_scale {
@@ -131,7 +122,7 @@ fn numeric_digits(
         .first()
         .expect("the parser rejects an empty type parameter list, so there is a precision");
     match *precision {
-        Some(ParameterBound::Integer(precision))
+        Parameter::Integer(precision)
             if precision < scale.max(1) || precision > max_precision + scale =>
         {
             Err(error(
@@ -139,11 +130,9 @@ fn numeric_digits(
                 precision_range(name, values.len(), scale, max_precision),
             ))
         }
-        Some(ParameterBound::MaxKeyword) if !is_bignumeric => {
-            Err(error(at, format!("{name} precision must be an integer")))
-        }
-        Some(precision) => Ok(TypeParameters::NumericDigits { precision, scale }),
-        None => {
+        Parameter::Integer(precision) => Ok(TypeParameters::NumericDigits { precision, scale }),
+        Parameter::Max if is_bignumeric => Ok(TypeParameters::MaxNumericDigits { scale }),
+        Parameter::Max | Parameter::Other => {
             let or_max = if is_bignumeric { " or MAX keyword" } else { "" };
             Err(error(
                 at,
@@ -164,15 +153,11 @@ fn precision_range(name: &str, parameters: usize, scale: i64, max_precision: i64
     )
 }
 
-fn timestamp_precision(
-    name: &str,
-    values: &[Option<ParameterBound>],
-    at: Span,
-) -> Result<TypeParameters> {
+fn timestamp_precision(name: &str, values: &[Parameter], at: Span) -> Result<TypeParameters> {
     Err(error(
         at,
-        match integer(only_parameter(name, values, at)?) {
-            Some(0 | 3 | 6 | 9 | 12) => {
+        match only_parameter(name, values, at)? {
+            Parameter::Integer(0 | 3 | 6 | 9 | 12) => {
                 "Timestamp precision type parameter is not supported".to_string()
             }
             _ => format!("{name} precision must be 0, 3, 6, 9, or 12"),

@@ -1,7 +1,7 @@
 use super::*;
 use crate::catalog::{Column, Table};
 use crate::labelled_enum::labelled_enum;
-use crate::types::{Collation, CollationName, Type};
+use crate::types::{Collation, CollationName, Type, TypeParameterTree};
 use std::sync::Arc;
 
 tree_types! {
@@ -666,6 +666,33 @@ labelled_enum! {
         Model => "MODEL",
     }
     pub fn sql(self) -> &'static str;
+}
+
+impl ColumnDefinition {
+    /// The type parameters of the column and of the types nested in it.
+    pub fn type_parameter_tree(&self) -> TypeParameterTree {
+        ColumnAnnotations::type_parameter_tree(self.annotations.as_ref(), &self.ty)
+    }
+}
+
+impl ColumnAnnotations {
+    /// The type parameters in the annotations of a column of type `ty`.
+    pub(crate) fn type_parameter_tree(annotations: Option<&Self>, ty: &Type) -> TypeParameterTree {
+        let child = |index| annotations.and_then(|annotations| annotations.child_list.get(index));
+        let children = match ty {
+            Type::Struct(fields) => fields
+                .iter()
+                .enumerate()
+                .map(|(index, field)| Self::type_parameter_tree(child(index), &field.ty))
+                .collect(),
+            Type::Array(element) => vec![Self::type_parameter_tree(child(0), element)],
+            _ => Vec::new(),
+        };
+        TypeParameterTree {
+            parameters: annotations.map_or_default(|annotations| annotations.type_parameters),
+            children,
+        }
+    }
 }
 
 impl AlterObject {

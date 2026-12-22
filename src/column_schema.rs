@@ -1,20 +1,16 @@
 //! The stored schema of a table, as a catalog or storage layer keeps it.
 //!
 //! A [`StoredColumn`] has a [`ColumnType`] built from [`ScalarType`]s, a mode,
-//! and written [`StoredTypeParameters`]; [`FieldMetadata`] keeps what the type
+//! and written type parameters; [`FieldMetadata`] keeps what the type
 //! does not, such as descriptions and collation. [`Partitioning`] and
 //! [`StoredForeignKey`] describe the table. These types hold data only;
-//! [`ColumnType::to_type`] and [`StoredTypeParameters::to_type_parameter_tree`]
-//! produce the [`Type`] and [`TypeParameterTree`] a catalog hands to analysis.
+//! [`ColumnType::to_type`] produces the [`Type`] a catalog hands to analysis.
 
 use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use crate::encoding::range::RangeElement;
-use crate::types::{
-    BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE, CollationName, NUMERIC_MAX_PRECISION,
-    NUMERIC_MAX_SCALE, ParameterBound, StructField, Type, TypeParameterTree, TypeParameters,
-};
+use crate::types::{CollationName, StructField, Type, TypeParameterTree};
 
 macro_rules! scalar_types {
     ($(#[doc = $doc:literal] $scalar:ident => $rest_name:literal,)+) => {
@@ -238,149 +234,6 @@ pub struct StoredField {
     pub required: bool,
 }
 
-/// A column's written type parameters: `STRING(L)`/`BYTES(L)` or
-/// `NUMERIC(P, S)`/`BIGNUMERIC(P, S)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypeParams {
-    /// The `L` of `STRING(L)` or `BYTES(L)`.
-    MaxLength(i64),
-    /// The `P, S` of `NUMERIC(P, S)` or `BIGNUMERIC(P, S)`; a written
-    /// `NUMERIC(P)` has scale 0.
-    Numeric {
-        /// The total number of digits.
-        precision: i64,
-        /// The number of digits after the point.
-        scale: i64,
-    },
-}
-
-impl TypeParams {
-    fn to_type_parameters(self) -> TypeParameters {
-        match self {
-            Self::MaxLength(length) => {
-                TypeParameters::StringLength(ParameterBound::Integer(length))
-            }
-            Self::Numeric { precision, scale } => TypeParameters::NumericDigits {
-                precision: ParameterBound::Integer(precision),
-                scale,
-            },
-        }
-    }
-
-    /// The parameters as written after the type name: `(L)`, `(P)` when the
-    /// scale is 0, or `(P, S)`.
-    pub fn suffix(self) -> String {
-        match self {
-            Self::MaxLength(length) => format!("({length})"),
-            Self::Numeric {
-                precision,
-                scale: 0,
-            } => format!("({precision})"),
-            Self::Numeric { precision, scale } => format!("({precision}, {scale})"),
-        }
-    }
-
-    /// Checks that these parameters may annotate `ty`, failing with the message
-    /// a DDL statement that writes them on `ty` fails with.
-    pub fn validate(self, ty: &Type) -> Result<(), String> {
-        if matches!(ty, Type::Array(_) | Type::Struct(_)) {
-            return Err(
-                "type parameters are only supported on STRING, BYTES, NUMERIC and BIGNUMERIC \
-                 columns"
-                    .to_owned(),
-            );
-        }
-        match self {
-            Self::MaxLength(length) => {
-                if !matches!(ty, Type::String | Type::Bytes) {
-                    return Err(inapplicable_parameters(ty));
-                }
-                if length < 1 {
-                    return Err(format!(
-                        "maximum length must be a positive integer, got {length}"
-                    ));
-                }
-            }
-            Self::Numeric { precision, scale } => {
-                let (name, max_precision, max_scale) = match ty {
-                    Type::Numeric => ("NUMERIC", NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE),
-                    Type::BigNumeric => {
-                        ("BIGNUMERIC", BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE)
-                    }
-                    _ => return Err(inapplicable_parameters(ty)),
-                };
-                if !(0..=max_scale).contains(&scale) {
-                    return Err(format!(
-                        "{name} scale must be between 0 and {max_scale}, got {scale}"
-                    ));
-                }
-                if precision < scale.max(1) || precision > max_precision + scale {
-                    return Err(format!(
-                        "{name} precision must be between {} and {}, got {precision}",
-                        scale.max(1),
-                        max_precision + scale
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-fn inapplicable_parameters(ty: &Type) -> String {
-    format!(
-        "type parameters do not apply to a {} column",
-        ty.type_name()
-    )
-}
-
-/// Type parameters shaped like the column type they annotate: an ARRAY's
-/// element is child 0 and a STRUCT's fields are children in field order. A
-/// missing child is unparameterized.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct StoredTypeParameters {
-    /// The parameters of the type at this node, if any.
-    pub parameters: Option<TypeParams>,
-    /// The parameters of an `ARRAY`'s element or a `STRUCT`'s fields.
-    pub children: Vec<StoredTypeParameters>,
-}
-
-impl StoredTypeParameters {
-    /// The parameters of child `index`, unparameterized when it is missing.
-    pub fn child(&self, index: usize) -> &Self {
-        static UNPARAMETERIZED: StoredTypeParameters = StoredTypeParameters {
-            parameters: None,
-            children: Vec::new(),
-        };
-        self.children.get(index).unwrap_or(&UNPARAMETERIZED)
-    }
-
-    /// No node of the tree carries parameters.
-    pub fn is_unparameterized(&self) -> bool {
-        self.parameters.is_none() && self.children.iter().all(Self::is_unparameterized)
-    }
-
-    /// The [`TypeParameterTree`] a catalog [`Column`](crate::Column) of type `ty` carries.
-    pub fn to_type_parameter_tree(&self, ty: &ColumnType) -> TypeParameterTree {
-        let parameters = self
-            .parameters
-            .map_or_default(TypeParams::to_type_parameters);
-        let children = match ty {
-            ColumnType::Scalar(_) => Vec::new(),
-            ColumnType::Array(element) => vec![self.child(0).to_type_parameter_tree(element)],
-            ColumnType::Struct(fields) => fields
-                .iter()
-                .enumerate()
-                .map(|(index, field)| self.child(index).to_type_parameter_tree(&field.ty))
-                .collect(),
-        };
-        TypeParameterTree {
-            parameters,
-            children,
-        }
-    }
-}
-
 /// A top-level column of a stored table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredColumn {
@@ -391,7 +244,7 @@ pub struct StoredColumn {
     /// Whether the column has mode `REQUIRED`, so it cannot be `NULL`.
     pub required: bool,
     /// The type parameters written for the column and its nested fields.
-    pub type_params: StoredTypeParameters,
+    pub type_params: TypeParameterTree,
 }
 
 /// The properties of a stored field that its type does not carry, keyed by

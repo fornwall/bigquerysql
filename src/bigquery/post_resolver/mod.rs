@@ -54,7 +54,7 @@ use crate::ast;
 use crate::error::{Error, Result};
 use crate::function::Function;
 use crate::resolved as r;
-use crate::types::{ParameterBound, Type, TypeParameterTree, TypeParameters};
+use crate::types::{Type, TypeParameterTree, TypeParameters};
 
 use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
 use crate::bigquery::statement_type::StatementCategory;

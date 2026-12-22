@@ -121,11 +121,7 @@ fn with_deprecation_warnings(
 
 /// A type with its parameters and collations.
 fn type_name(ty: &Type, parameters: &TypeParameterTree, collation: &Collation) -> String {
-    let unspecified = TypeParameterTree::default();
-    let child = |ty: &Type, index: usize| {
-        let parameters = parameters.children.get(index).unwrap_or(&unspecified);
-        type_name(ty, parameters, &collation.child(index))
-    };
+    let child = |ty: &Type, index| type_name(ty, parameters.child(index), &collation.child(index));
     let mut name = match ty {
         Type::Array(element) => format!("ARRAY<{}>", child(element, 0)),
         Type::Range(element) => format!("RANGE<{}>", child(element, 0)),
@@ -139,9 +135,11 @@ fn type_name(ty: &Type, parameters: &TypeParameterTree, collation: &Collation) -
     match parameters.parameters {
         TypeParameters::Unspecified => {}
         TypeParameters::StringLength(length) => name += &format!("({length})"),
+        TypeParameters::MaxStringLength => name += "(MAX)",
         TypeParameters::NumericDigits { precision, scale } => {
             name += &format!("({precision}, {scale})");
         }
+        TypeParameters::MaxNumericDigits { scale } => name += &format!("(MAX, {scale})"),
     }
     if let Some(collation) = collation.scalar_name() {
         name += &format!(" COLLATE '{collation}'");

@@ -7,7 +7,7 @@ use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::field_name::reserved_column_name_error;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::{Type, TypeParameterTree};
+use crate::types::Type;
 use std::sync::Arc;
 
 impl Analyzer<'_> {
@@ -239,7 +239,7 @@ impl Analyzer<'_> {
             }
         }
         let updated_type_parameter_tree =
-            type_parameter_tree(&updated_type, updated_annotations.as_ref());
+            r::ColumnAnnotations::type_parameter_tree(updated_annotations.as_ref(), &updated_type);
 
         if let Some(column) = existing {
             if !types::type_is_assignable(&column.ty, &updated_type) {
@@ -452,21 +452,4 @@ fn any_annotation(
             .child_list
             .iter()
             .any(|child| any_annotation(child, wanted))
-}
-
-fn type_parameter_tree(ty: &Type, annotations: Option<&r::ColumnAnnotations>) -> TypeParameterTree {
-    let child = |index| annotations.and_then(|annotations| annotations.child_list.get(index));
-    let children = match ty {
-        Type::Struct(fields) => fields
-            .iter()
-            .enumerate()
-            .map(|(index, field)| type_parameter_tree(&field.ty, child(index)))
-            .collect(),
-        Type::Array(element) => vec![type_parameter_tree(element, child(0))],
-        _ => Vec::new(),
-    };
-    TypeParameterTree {
-        parameters: annotations.map_or_default(|annotations| annotations.type_parameters),
-        children,
-    }
 }

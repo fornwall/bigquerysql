@@ -288,7 +288,7 @@ fn standalone_subquery_columns_remain_distinct_from_the_execution_projection() {
 
 #[test]
 fn standalone_type_parameters_and_collation_follow_the_type_tree() {
-    use bigquerysql::types::{Collation, ParameterBound, TypeParameterTree, TypeParameters};
+    use bigquerysql::types::{Collation, TypeParameterTree, TypeParameters};
 
     let sql = "STRUCT<plain INT64, strings ARRAY<STRING(3) COLLATE 'und:ci'>, amount NUMERIC(5,2)>";
     let parsed = bigquerysql::parse_type(sql).expect("parses");
@@ -303,13 +303,13 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
                 TypeParameterTree {
                     parameters: TypeParameters::Unspecified,
                     children: vec![TypeParameterTree {
-                        parameters: TypeParameters::StringLength(ParameterBound::Integer(3)),
+                        parameters: TypeParameters::StringLength(3),
                         children: Vec::new(),
                     }],
                 },
                 TypeParameterTree {
                     parameters: TypeParameters::NumericDigits {
-                        precision: ParameterBound::Integer(5),
+                        precision: 5,
                         scale: 2,
                     },
                     children: Vec::new(),

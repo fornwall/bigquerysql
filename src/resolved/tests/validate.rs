@@ -3,9 +3,7 @@ use super::*;
 use crate::encoding::geography::{self, Geography};
 use crate::function::{ArgumentCardinality, BuiltinFunction};
 use crate::resolved::validate::{ViolationKind, validate};
-use crate::types::{
-    GraphElementKind, GraphElementType, GraphPropertyType, ParameterBound, TypeParameters,
-};
+use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, TypeParameters};
 
 /// The id of a column that no scan produces.
 const UNKNOWN: usize = 9_999;
@@ -1030,8 +1028,7 @@ violations! {
     type_parameters_fit_their_type {
         "ALTER TABLE t ALTER COLUMN x SET DATA TYPE NUMERIC",
             NodeMut::AlterAction(AlterAction::AlterColumnSetDataType(set)) => {
-                let precision = ParameterBound::Integer(5);
-                let parameters = TypeParameters::NumericDigits { precision, scale: 1 };
+                let parameters = TypeParameters::NumericDigits { precision: 5, scale: 1 };
                 set.updated_type_parameters = parameters;
                 set.updated_type_parameter_tree.parameters = parameters;
                 set.updated_annotations = Some(ColumnAnnotations {
@@ -1041,28 +1038,25 @@ violations! {
                 set.updated_type = Type::Int64;
             },
             [
-                "[type mismatch] AlterColumnSetDataTypeAction: type parameters NumericDigits { precision: Integer(5), scale: 1 } cannot annotate type INT64",
-                "[type mismatch] AlterColumnSetDataTypeAction: updated type parameter tree TypeParameterTree { parameters: NumericDigits { precision: Integer(5), scale: 1 }, children: [] } cannot annotate type INT64",
-                "[type mismatch] ColumnAnnotations: type parameters NumericDigits { precision: Integer(5), scale: 1 } cannot annotate type INT64",
+                "[type mismatch] AlterColumnSetDataTypeAction: type parameters NumericDigits { precision: 5, scale: 1 } cannot annotate type INT64",
+                "[type mismatch] AlterColumnSetDataTypeAction: updated type parameter tree TypeParameterTree { parameters: NumericDigits { precision: 5, scale: 1 }, children: [] } cannot annotate type INT64",
+                "[type mismatch] ColumnAnnotations: type parameters NumericDigits { precision: 5, scale: 1 } cannot annotate type INT64",
             ];
         "CREATE TABLE d.n (x INT64 NOT NULL)",
             NodeMut::ColumnAnnotations(annotations) => {
-                annotations.type_parameters =
-                    TypeParameters::StringLength(ParameterBound::Integer(5));
+                annotations.type_parameters = TypeParameters::StringLength(5);
             },
-            ["[type mismatch] ColumnAnnotations: type parameters StringLength(Integer(5)) cannot annotate type INT64"];
+            ["[type mismatch] ColumnAnnotations: type parameters StringLength(5) cannot annotate type INT64"];
         "CREATE TABLE d.n (x INT64 NOT NULL)",
             NodeMut::ColumnAnnotations(annotations) => {
-                let precision = ParameterBound::Integer(5);
-                annotations.type_parameters = TypeParameters::NumericDigits { precision, scale: 2 };
+                annotations.type_parameters = TypeParameters::NumericDigits { precision: 5, scale: 2 };
             },
-            ["[type mismatch] ColumnAnnotations: type parameters NumericDigits { precision: Integer(5), scale: 2 } cannot annotate type INT64"];
+            ["[type mismatch] ColumnAnnotations: type parameters NumericDigits { precision: 5, scale: 2 } cannot annotate type INT64"];
         "CREATE TABLE d.n (x STRING(5))",
             NodeMut::ColumnAnnotations(annotations) => {
-                annotations.type_parameters =
-                    TypeParameters::StringLength(ParameterBound::Integer(0));
+                annotations.type_parameters = TypeParameters::StringLength(0);
             },
-            ["[type mismatch] ColumnAnnotations: type parameters StringLength(Integer(0)) cannot annotate type STRING"];
+            ["[type mismatch] ColumnAnnotations: type parameters StringLength(0) cannot annotate type STRING"];
         "CREATE TABLE d.n (a INT64, PRIMARY KEY (a) NOT ENFORCED)",
             NodeMut::PrimaryKey(key) => key.column_offset_list = vec![7],
             ["[length mismatch] CreateTableStmt: PRIMARY KEY names column offset 7, past the end of the 1 column(s)"];

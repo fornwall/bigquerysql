@@ -40,9 +40,9 @@ pub(super) fn alter_column_set_data_type_compatibility(stmt: &r::Statement) -> R
         }
         if !parameter_trees_widen(
             existing_type,
-            Some(&set.existing_type_parameters),
+            &set.existing_type_parameters,
             &set.updated_type,
-            Some(&set.updated_type_parameter_tree),
+            &set.updated_type_parameter_tree,
         ) {
             let detail = if existing_type.nests_fields() {
                 "Incompatible field change within RECORD column"
@@ -140,14 +140,14 @@ fn allowed_scalar_widening(from: &Type, to: &Type) -> bool {
 
 fn parameter_trees_widen(
     from_type: &Type,
-    from: Option<&TypeParameterTree>,
+    from: &TypeParameterTree,
     to_type: &Type,
-    to: Option<&TypeParameterTree>,
+    to: &TypeParameterTree,
 ) -> bool {
     match (from_type, to_type) {
         (Type::Array(from_type), Type::Array(to_type)) => {
             from_type.equals(to_type)
-                && parameter_trees_widen(from_type, tree_child(from, 0), to_type, tree_child(to, 0))
+                && parameter_trees_widen(from_type, from.child(0), to_type, to.child(0))
         }
         (Type::Struct(from_fields), Type::Struct(to_fields))
             if from_fields.len() == to_fields.len() =>
@@ -156,28 +156,15 @@ fn parameter_trees_widen(
                 |(index, (from_field, to_field))| {
                     parameter_trees_widen(
                         &from_field.ty,
-                        tree_child(from, index),
+                        from.child(index),
                         &to_field.ty,
-                        tree_child(to, index),
+                        to.child(index),
                     )
                 },
             )
         }
-        _ => parameters_widen(
-            from_type,
-            tree_parameters(from),
-            to_type,
-            tree_parameters(to),
-        ),
+        _ => parameters_widen(from_type, from.parameters, to_type, to.parameters),
     }
-}
-
-fn tree_parameters(tree: Option<&TypeParameterTree>) -> TypeParameters {
-    tree.map_or_default(|tree| tree.parameters)
-}
-
-fn tree_child(tree: Option<&TypeParameterTree>, index: usize) -> Option<&TypeParameterTree> {
-    tree.and_then(|tree| tree.children.get(index))
 }
 
 fn parameters_widen(
@@ -186,26 +173,14 @@ fn parameters_widen(
     to_type: &Type,
     to: TypeParameters,
 ) -> bool {
-    if matches!(
-        to,
-        TypeParameters::Unspecified
-            | TypeParameters::StringLength(ParameterBound::MaxKeyword)
-            | TypeParameters::NumericDigits {
-                precision: ParameterBound::MaxKeyword,
-                ..
-            }
-    ) {
+    if to.is_max() || !to.is_specified() {
         return true;
     }
-    let digits = |bound| match bound {
-        ParameterBound::MaxKeyword => i64::MAX,
-        ParameterBound::Integer(digits) => digits,
-    };
     match (from, to) {
         (TypeParameters::StringLength(from), TypeParameters::StringLength(to))
             if from_type == to_type && matches!(from_type, Type::String | Type::Bytes) =>
         {
-            digits(to) >= digits(from)
+            to >= from
         }
         (
             TypeParameters::NumericDigits {
@@ -219,8 +194,7 @@ fn parameters_widen(
         ) if matches!(from_type, Type::Numeric | Type::BigNumeric)
             && matches!(to_type, Type::Numeric | Type::BigNumeric) =>
         {
-            to_scale >= from_scale
-                && digits(to_precision) - to_scale >= digits(from_precision) - from_scale
+            to_scale >= from_scale && to_precision - to_scale >= from_precision - from_scale
         }
         _ => false,
     }

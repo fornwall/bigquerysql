@@ -135,36 +135,28 @@ pub(crate) const NUMERIC_MAX_SCALE: i64 = 9;
 pub(crate) const BIGNUMERIC_MAX_PRECISION: i64 = 38;
 pub(crate) const BIGNUMERIC_MAX_SCALE: i64 = 38;
 
-/// An integer or the `MAX` keyword as a type parameter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ParameterBound {
-    /// An integer.
-    Integer(i64),
-    /// The `MAX` keyword, as in `STRING(MAX)` or `BIGNUMERIC(MAX, 10)`.
-    MaxKeyword,
-}
-
-impl fmt::Display for ParameterBound {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Integer(digits) => digits.fmt(f),
-            Self::MaxKeyword => f.write_str("MAX"),
-        }
-    }
-}
-
-/// Length or precision/scale parameters attached to a SQL type.
+/// Length or precision and scale parameters attached to a SQL type.
+///
+/// BigQuery has no column or variable with a `MAX` parameter, so only
+/// [`analyze_type`](crate::analyze_type) returns one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum TypeParameters {
     /// No parameters were written.
     #[default]
     Unspecified,
     /// The maximum length of `STRING(L)` or `BYTES(L)`.
-    StringLength(ParameterBound),
+    StringLength(i64),
+    /// `STRING(MAX)` or `BYTES(MAX)`.
+    MaxStringLength,
     /// The precision and scale of `NUMERIC(P[, S])` or `BIGNUMERIC(P[, S])`.
     NumericDigits {
         /// Total number of decimal digits.
-        precision: ParameterBound,
+        precision: i64,
+        /// Number of digits after the decimal point; `0` when not written.
+        scale: i64,
+    },
+    /// `BIGNUMERIC(MAX[, S])`.
+    MaxNumericDigits {
         /// Number of digits after the decimal point; `0` when not written.
         scale: i64,
     },
@@ -193,6 +185,20 @@ pub struct TypeParameterTree {
 }
 
 impl TypeParameterTree {
+    /// The parameters of the ARRAY element, child 0, or of the STRUCT field at `index`.
+    pub fn child(&self, index: usize) -> &Self {
+        static UNPARAMETERIZED: TypeParameterTree = TypeParameterTree {
+            parameters: TypeParameters::Unspecified,
+            children: Vec::new(),
+        };
+        self.children.get(index).unwrap_or(&UNPARAMETERIZED)
+    }
+
+    /// Whether neither this type nor one nested in it has parameters.
+    pub fn is_unparameterized(&self) -> bool {
+        !self.parameters.is_specified() && self.children.iter().all(Self::is_unparameterized)
+    }
+
     /// Whether these parameters are valid for `ty` and its nested types.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         if !self.parameters.is_compatible_with(ty) {
@@ -225,46 +231,85 @@ impl TypeParameters {
         self != Self::Unspecified
     }
 
-    /// Whether the length or precision is written as `MAX`.
+    /// Whether the length or precision is `MAX`.
     pub(crate) fn is_max(self) -> bool {
-        matches!(
-            self,
-            Self::StringLength(ParameterBound::MaxKeyword)
-                | Self::NumericDigits {
-                    precision: ParameterBound::MaxKeyword,
-                    ..
-                }
-        )
+        matches!(self, Self::MaxStringLength | Self::MaxNumericDigits { .. })
     }
 
-    /// Whether these parameters are valid for `ty`: lengths for `STRING` and `BYTES`,
-    /// precision and scale within `NUMERIC`'s or `BIGNUMERIC`'s limits.
+    /// Whether [`validate`](Self::validate) accepts these parameters for `ty`.
     pub fn is_compatible_with(self, ty: &Type) -> bool {
+        self.validate(ty).is_ok()
+    }
+
+    /// Checks that `ty` takes these parameters: a length for `STRING` and `BYTES`, a precision
+    /// and scale within the limits of `NUMERIC` or `BIGNUMERIC`.
+    pub fn validate(self, ty: &Type) -> Result<(), String> {
+        let inapplicable = || {
+            Err(format!(
+                "type parameters do not apply to a {} column",
+                ty.type_name()
+            ))
+        };
         match self {
-            Self::Unspecified => true,
-            Self::StringLength(length) => {
-                matches!(ty, Type::String | Type::Bytes)
-                    && match length {
-                        ParameterBound::Integer(max_length) => max_length > 0,
-                        ParameterBound::MaxKeyword => true,
-                    }
+            Self::Unspecified => Ok(()),
+            _ if matches!(ty, Type::Array(_) | Type::Struct(_)) => Err(
+                "type parameters are only supported on STRING, BYTES, NUMERIC and BIGNUMERIC \
+                 columns"
+                    .to_owned(),
+            ),
+            Self::StringLength(_) | Self::MaxStringLength
+                if !matches!(ty, Type::String | Type::Bytes) =>
+            {
+                inapplicable()
             }
-            Self::NumericDigits { precision, scale } => {
-                let (max_precision, max_scale) = match ty {
-                    Type::Numeric => (NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE),
-                    Type::BigNumeric => (BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE),
-                    _ => return false,
+            Self::StringLength(length) if length < 1 => Err(format!(
+                "maximum length must be a positive integer, got {length}"
+            )),
+            Self::StringLength(_) | Self::MaxStringLength => Ok(()),
+            Self::NumericDigits { scale, .. } | Self::MaxNumericDigits { scale } => {
+                let (name, max_precision, max_scale) = match ty {
+                    Type::Numeric => ("NUMERIC", NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE),
+                    Type::BigNumeric => {
+                        ("BIGNUMERIC", BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE)
+                    }
+                    _ => return inapplicable(),
                 };
-                if scale < 0 || scale > max_scale {
-                    return false;
+                if !(0..=max_scale).contains(&scale) {
+                    return Err(format!(
+                        "{name} scale must be between 0 and {max_scale}, got {scale}"
+                    ));
                 }
-                match precision {
-                    ParameterBound::MaxKeyword => ty == &Type::BigNumeric,
-                    ParameterBound::Integer(precision) => {
-                        precision >= scale.max(1) && precision <= max_precision + scale
+                let precisions = scale.max(1)..=max_precision + scale;
+                match self {
+                    Self::NumericDigits { precision, .. } if !precisions.contains(&precision) => {
+                        Err(format!(
+                            "{name} precision must be between {} and {}, got {precision}",
+                            precisions.start(),
+                            precisions.end()
+                        ))
                     }
+                    Self::MaxNumericDigits { .. } if ty == &Type::Numeric => {
+                        Err("NUMERIC precision must be an integer".to_owned())
+                    }
+                    _ => Ok(()),
                 }
             }
+        }
+    }
+
+    /// The parameters as SQL, such as `(10, 2)`: empty when unspecified, and without a scale
+    /// of 0.
+    pub fn to_sql(self) -> String {
+        match self {
+            Self::Unspecified => String::new(),
+            Self::StringLength(length) => format!("({length})"),
+            Self::MaxStringLength | Self::MaxNumericDigits { scale: 0 } => "(MAX)".to_owned(),
+            Self::NumericDigits {
+                precision,
+                scale: 0,
+            } => format!("({precision})"),
+            Self::NumericDigits { precision, scale } => format!("({precision}, {scale})"),
+            Self::MaxNumericDigits { scale } => format!("(MAX, {scale})"),
         }
     }
 
@@ -273,9 +318,11 @@ impl TypeParameters {
         match self {
             Self::Unspecified => None,
             Self::StringLength(length) => Some(format!("(max_length={length})")),
+            Self::MaxStringLength => Some("(max_length=MAX)".to_owned()),
             Self::NumericDigits { precision, scale } => {
                 Some(format!("(precision={precision},scale={scale})"))
             }
+            Self::MaxNumericDigits { scale } => Some(format!("(precision=MAX,scale={scale})")),
         }
     }
 }
@@ -1655,15 +1702,15 @@ mod tests {
         #[rustfmt::skip]
         let cases: [(TypeParameters, Option<&str>); 4] = [
             (TypeParameters::Unspecified, None),
-            (TypeParameters::StringLength(ParameterBound::Integer(5)), Some("(max_length=5)")),
-            (TypeParameters::StringLength(ParameterBound::MaxKeyword), Some("(max_length=MAX)")),
-            (TypeParameters::NumericDigits { precision: ParameterBound::Integer(5), scale: 1 }, Some("(precision=5,scale=1)")),
+            (TypeParameters::StringLength(5), Some("(max_length=5)")),
+            (TypeParameters::MaxStringLength, Some("(max_length=MAX)")),
+            (TypeParameters::NumericDigits { precision: 5, scale: 1 }, Some("(precision=5,scale=1)")),
         ];
         for (params, want) in cases {
             assert_eq!(params.debug_string().as_deref(), want, "{params:?}");
         }
         #[rustfmt::skip]
-        let max_precision = TypeParameters::NumericDigits { precision: ParameterBound::MaxKeyword, scale: 5 };
+        let max_precision = TypeParameters::MaxNumericDigits { scale: 5 };
         assert_eq!(
             max_precision.debug_string(),
             Some("(precision=MAX,scale=5)".to_string()),
@@ -1675,8 +1722,8 @@ mod tests {
 
     #[test]
     fn type_parameters_fit_only_the_types_that_accept_them() {
-        let length = |n| TypeParameters::StringLength(ParameterBound::Integer(n));
-        let max_length = TypeParameters::StringLength(ParameterBound::MaxKeyword);
+        let length = |n| TypeParameters::StringLength(n);
+        let max_length = TypeParameters::MaxStringLength;
         assert!(TypeParameters::Unspecified.is_compatible_with(&Type::Int64));
         for ty in [Type::String, Type::Bytes] {
             assert!(length(1).is_compatible_with(&ty), "{ty:?}");
@@ -1685,7 +1732,7 @@ mod tests {
         }
         assert!(!length(1).is_compatible_with(&Type::Int64));
         #[rustfmt::skip]
-        let digits = |precision, scale| TypeParameters::NumericDigits { precision: ParameterBound::Integer(precision), scale };
+        let digits = |precision, scale| TypeParameters::NumericDigits { precision, scale };
         assert!(digits(29, 0).is_compatible_with(&Type::Numeric));
         assert!(digits(38, 9).is_compatible_with(&Type::Numeric));
         assert!(!digits(39, 9).is_compatible_with(&Type::Numeric));
@@ -1695,7 +1742,7 @@ mod tests {
         assert!(!digits(77, 38).is_compatible_with(&Type::BigNumeric));
         assert!(!digits(5, 2).is_compatible_with(&Type::String));
         #[rustfmt::skip]
-        let max_precision = |scale| TypeParameters::NumericDigits { precision: ParameterBound::MaxKeyword, scale };
+        let max_precision = |scale| TypeParameters::MaxNumericDigits { scale };
         assert!(max_precision(5).is_compatible_with(&Type::BigNumeric));
         assert!(
             !max_precision(5).is_compatible_with(&Type::Numeric),
