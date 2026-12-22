@@ -8,23 +8,46 @@ use crate::corpus::format::{
 pub use crate::corpus::format::{Expected, SECTION_SEPARATOR, escape_one_line};
 use crate::feature::FeatureSet;
 
+/// What a case or a request parses its SQL as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
+pub enum Root {
     Statement,
-    Type,
-    Expression,
     Script,
+    Expression,
+    Type,
+    /// Several statements, one after the other.
+    Multiple,
+}
+
+impl Root {
+    pub const ALL: [Root; 5] = [
+        Root::Statement,
+        Root::Script,
+        Root::Expression,
+        Root::Type,
+        Root::Multiple,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Root::Statement => "statement",
+            Root::Script => "script",
+            Root::Expression => "expression",
+            Root::Type => "type",
+            Root::Multiple => "parse_multiple",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    pub mode: Mode,
+    mode: Root,
     pub features: FeatureSet,
     pub reserved: BTreeSet<&'static str>,
     pub generic_entity_types: String,
     pub generic_sub_entity_types: String,
     pub macro_expansion_mode: String,
-    pub parse_multiple: bool,
+    parse_multiple: bool,
     pub show_location_text: bool,
     strip_trailing_newline: bool,
     pub unrecognized_directives: BTreeSet<String>,
@@ -33,7 +56,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            mode: Mode::Statement,
+            mode: Root::Statement,
             features: FeatureSet::default(),
             reserved: BTreeSet::from(["qualify", "align", "match_recognize"]),
             generic_entity_types: String::new(),
@@ -43,6 +66,16 @@ impl Default for Config {
             show_location_text: true,
             strip_trailing_newline: false,
             unrecognized_directives: BTreeSet::new(),
+        }
+    }
+}
+
+impl Config {
+    pub fn root(&self) -> Root {
+        if self.parse_multiple {
+            Root::Multiple
+        } else {
+            self.mode
         }
     }
 }
@@ -83,10 +116,10 @@ impl CaseConfig for Config {
         match name {
             "mode" => {
                 self.mode = match value {
-                    "type" => Mode::Type,
-                    "expression" => Mode::Expression,
-                    "script" => Mode::Script,
-                    _ => Mode::Statement,
+                    "type" => Root::Type,
+                    "expression" => Root::Expression,
+                    "script" => Root::Script,
+                    _ => Root::Statement,
                 };
             }
             "no_show_parse_location_text" => self.show_location_text = false,

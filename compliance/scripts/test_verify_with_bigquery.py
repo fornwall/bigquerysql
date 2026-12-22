@@ -77,8 +77,8 @@ class LedgerInputs(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "input.tsv:[12]:"):
                     verifier.read_input(self.path)
 
-    def test_parser_export_and_manual_rows_decode_sql_without_changing_it(self):
-        self.path.write_text("a\tTODO(unverified):\told output\tSELECT 1\\n\nb\tSELECT 'é'\n")
+    def test_rows_decode_sql_without_changing_it(self):
+        self.path.write_text("a\tSELECT 1\\n\nb\tSELECT 'é'\n")
         self.assertEqual(verifier.read_input(self.path), [("a", "SELECT 1\n"), ("b", "SELECT 'é'")])
 
     def test_malformed_or_duplicate_ledger_rows_are_not_silently_overwritten(self):

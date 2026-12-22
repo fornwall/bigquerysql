@@ -11,9 +11,10 @@ use crate::harness::outcome::Reason;
 use crate::harness::report::{not_regenerated, some_of};
 use crate::parser::Run;
 use crate::parser::applicability::{Cause, needs_override};
-use crate::parser::corpus::{Case, Expected, Mode};
-use crate::parser::outcome::{parse_case, parse_case_as_the_reference_joins_it};
-use crate::reference::googlesql_frontend::ParseRoot;
+#[cfg(test)]
+use crate::parser::corpus::Config;
+use crate::parser::corpus::{Case, Expected, Root};
+use crate::parser::outcome::{parse_as_googlesql_frontend, parse_case};
 
 pub const OVERRIDES_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -59,14 +60,7 @@ impl Override {
 /// The tree that all other variants with the input and the root of `case` record, if they agree
 /// and their recordings apply to BigQuery.
 pub fn sibling_tree<'a>(case: &'a Case, cases: &'a [Case]) -> Option<&'a str> {
-    let settings = |case: &Case| {
-        let config = &case.config;
-        (
-            config.mode,
-            config.show_location_text,
-            config.parse_multiple,
-        )
-    };
+    let settings = |case: &Case| (case.config.root(), case.config.show_location_text);
     let variant = |case: &'a Case| (case.substitution.as_deref().unwrap_or(""), case.occurrence);
     let mut trees = cases
         .iter()
@@ -104,7 +98,7 @@ fn matching_sibling_trees_agree_until_one_differs() {
 /// The verdict of a dry run, which parses a script, as it reads for the root of `case`.
 fn under_root(case: &Case, verified: &Verified) -> Verified {
     match verified {
-        Verified::Rejects(line) if case.config.mode == Mode::Statement => {
+        Verified::Rejects(line) if case.config.root() == Root::Statement => {
             Verified::Rejects(line.replace("end of script", "end of statement"))
         }
         _ => verified.clone(),
@@ -157,7 +151,7 @@ pub fn bigquery_output(
             (None, Some(tree)) => compare(
                 "googlesql-frontend",
                 tree,
-                parse_case_as_the_reference_joins_it(case),
+                parse_as_googlesql_frontend(&case.sql, case.config.root()),
             ),
             (None, None) => (
                 Some(Reason::GooglesqlFrontendUnasked),
@@ -193,25 +187,7 @@ pub struct TreeRow {
     pub root: String,
 }
 
-pub fn googlesql_frontend_request() -> String {
-    crate::reference::googlesql_frontend::parse_request_description(
-        &crate::feature::upstream_feature_spec(),
-    )
-}
-
 pub const REQUEST_HEADER: &str = "# googlesql-frontend request: ";
-
-pub fn parse_root(case: &Case) -> ParseRoot {
-    if case.config.parse_multiple {
-        return ParseRoot::Multiple;
-    }
-    match case.config.mode {
-        Mode::Statement => ParseRoot::Statement,
-        Mode::Script => ParseRoot::Script,
-        Mode::Expression => ParseRoot::Expression,
-        Mode::Type => ParseRoot::Type,
-    }
-}
 
 pub fn read_upstream_trees() -> Vec<TreeRow> {
     ledger::read_fields(Path::new(TREE_LEDGER_PATH))
@@ -266,7 +242,7 @@ pub fn write_tree_sql(run: &Run, path: &str) {
         entry.is_some_and(|entry| entry.reason == Some(Reason::GooglesqlFrontendUnasked))
     };
     let row = |case: &Case| {
-        let root = parse_root(case).name();
+        let root = case.config.root().name();
         format!("{}\t{root}\t{}\n", case.key(), escape_one_line(&case.sql))
     };
     let rows: String = run.cases.iter().filter(unasked).map(row).collect();
@@ -274,7 +250,7 @@ pub fn write_tree_sql(run: &Run, path: &str) {
 }
 
 pub fn askable_by_dry_run(case: &Case) -> bool {
-    !case.config.parse_multiple && matches!(case.config.mode, Mode::Statement | Mode::Script)
+    matches!(case.config.root(), Root::Statement | Root::Script)
 }
 
 fn render_overrides(overrides: &BTreeMap<String, Override>) -> String {
@@ -347,64 +323,42 @@ const OVERRIDES_HEADER: &str = "\
 # without a committed row. Run ask_googlesql_frontend.py to obtain their evidence.
 ";
 
-#[cfg(test)]
-fn case_under(mode: Mode, parse_multiple: bool) -> Case {
-    let mut case = Case::synthetic("synthetic.test", "SELECT 1\n", None);
-    case.config.mode = mode;
-    case.config.parse_multiple = parse_multiple;
-    case
-}
-
 #[test]
-fn a_dry_run_verdict_is_read_for_the_root_of_the_case() {
-    let read = |mode, line: &str| {
-        let verified = Verified::Rejects(format!("ERROR: Syntax error: {line}"));
-        match under_root(&case_under(mode, false), &verified) {
-            Verified::Rejects(line) => line,
-            Verified::Accepts => panic!("{line} became an acceptance"),
-        }
+fn a_dry_run_error_reads_as_the_one_for_the_root_of_the_case() {
+    let case = |directives: &str| {
+        let text = format!("[{directives}]SELECT 1\n--\n");
+        crate::corpus::format::read_cases::<Config>("synthetic.test", &text).remove(0)
     };
-    let end_of_script = "Unexpected end of script [at 1:19]";
-    for (mode, line, want) in [
+    let [statement, script] = ["mode=statement", "mode=script"].map(case);
+    for (case, line, want) in [
         (
-            Mode::Statement,
-            end_of_script,
+            &statement,
+            "Unexpected end of script [at 1:19]",
             "Unexpected end of statement [at 1:19]",
         ),
-        (Mode::Script, end_of_script, end_of_script),
         (
-            Mode::Statement,
+            &script,
+            "Unexpected end of script [at 1:19]",
+            "Unexpected end of script [at 1:19]",
+        ),
+        (
+            &statement,
             "Expected \"(\" but got end of script [at 1:7]",
             "Expected \"(\" but got end of statement [at 1:7]",
         ),
         (
-            Mode::Statement,
+            &statement,
             "Unexpected keyword WHERE [at 1:30]",
             "Unexpected keyword WHERE [at 1:30]",
         ),
     ] {
-        assert_eq!(read(mode, line), format!("ERROR: Syntax error: {want}"));
+        let error = |line| Verified::Rejects(format!("ERROR: Syntax error: {line}"));
+        assert_eq!(under_root(case, &error(line)), error(want));
     }
-    let statement = case_under(Mode::Statement, false);
-    assert_eq!(
-        under_root(&statement, &Verified::Accepts),
-        Verified::Accepts
-    );
+    let accepts = under_root(&statement, &Verified::Accepts);
+    assert_eq!(accepts, Verified::Accepts);
 
-    assert!(askable_by_dry_run(&statement));
-    assert!(!askable_by_dry_run(&case_under(Mode::Statement, true)));
-    assert!(!askable_by_dry_run(&case_under(Mode::Expression, false)));
-}
-
-#[test]
-fn every_mode_has_a_root_the_protocol_names_and_parse_multiple_outranks_it() {
-    for (mode, name) in [
-        (Mode::Statement, "statement"),
-        (Mode::Script, "script"),
-        (Mode::Expression, "expression"),
-        (Mode::Type, "type"),
-    ] {
-        assert_eq!(parse_root(&case_under(mode, false)).name(), name);
-        assert_eq!(parse_root(&case_under(mode, true)).name(), "parse_multiple");
-    }
+    assert!(askable_by_dry_run(&statement) && askable_by_dry_run(&script));
+    assert!(!askable_by_dry_run(&case("parse_multiple")));
+    assert!(!askable_by_dry_run(&case("mode=expression")));
 }

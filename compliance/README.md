@@ -127,10 +127,9 @@ cargo run -p bigquerysql-compliance --example upstream_diff -- --cases cases.txt
 
 A cases file holds one input per line, skipping blank and `#` lines; `-`
 reads standard input. `--script`, `--type` and `--multiple` select the other
-parse roots, `--show`
-prints matching trees too, and `--features=<spec>` replaces BigQuery's feature
-set. `--answer=<export>` answers a `PARSER_GOLDEN_TREE_SQL` export for
-`scripts/ask_googlesql_frontend.py`.
+parse roots, and `--resolve` compares resolved trees over GoogleSQL's sample
+catalog. `--show` prints equal trees too. `--answer <export>` answers a
+`PARSER_GOLDEN_TREE_SQL` export for `scripts/ask_googlesql_frontend.py`.
 
 `analyze_lines` analyzes each line of a file of SQL statements, one per line
 with newlines escaped, against a catalog that mirrors the `sq_scratch` fixtures

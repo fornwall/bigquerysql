@@ -1,34 +1,31 @@
 //! Parses corpus cases and renders the trees as the corpus does.
 
 use crate::harness::outcome::{Evaluation, Reason};
-use crate::parser::corpus::{self, Case, Mode};
+use crate::parser::corpus::{self, Case, Root};
+use crate::reference::googlesql_frontend;
 use bigquerysql as fe;
 use bigquerysql::Error;
 use bigquerysql::ast::visit::Visitable;
 use fe::dialect::ErrorExt as _;
 
+/// The tree of a case, with the source text of its nodes if `snippets`.
 pub fn parse_case(case: &Case, snippets: bool) -> Result<String, Error> {
-    parse_case_joined_by(case, snippets, corpus::SECTION_SEPARATOR)
+    let separator = corpus::SECTION_SEPARATOR;
+    parse(&case.sql, case.config.root(), snippets, separator)
 }
 
-pub fn parse_case_as_the_reference_joins_it(case: &Case) -> Result<String, Error> {
-    parse_case_joined_by(
-        case,
-        false,
-        crate::reference::googlesql_frontend::MULTIPLE_STATEMENT_SEPARATOR,
-    )
+/// The tree that googlesql-frontend gives for the same request.
+pub fn parse_as_googlesql_frontend(sql: &str, root: Root) -> Result<String, Error> {
+    parse(sql, root, false, googlesql_frontend::STATEMENT_SEPARATOR)
 }
 
-fn parse_case_joined_by(case: &Case, snippets: bool, separator: &str) -> Result<String, Error> {
-    let sql = &case.sql;
-    if case.config.parse_multiple {
-        return multi_statement_case(sql, snippets, separator);
-    }
-    match case.config.mode {
-        Mode::Statement => fe::parse(sql).map(|n| dump(&n, sql, snippets)),
-        Mode::Script => fe::parse_script(sql).map(|n| dump(&n, sql, snippets)),
-        Mode::Type => fe::parse_type(sql).map(|n| dump(&n, sql, snippets)),
-        Mode::Expression => fe::parse_expression(sql).map(|n| dump(&n, sql, snippets)),
+fn parse(sql: &str, root: Root, snippets: bool, separator: &str) -> Result<String, Error> {
+    match root {
+        Root::Statement => fe::parse(sql).map(|n| dump(&n, sql, snippets)),
+        Root::Script => fe::parse_script(sql).map(|n| dump(&n, sql, snippets)),
+        Root::Type => fe::parse_type(sql).map(|n| dump(&n, sql, snippets)),
+        Root::Expression => fe::parse_expression(sql).map(|n| dump(&n, sql, snippets)),
+        Root::Multiple => parse_multiple(sql, snippets, separator),
     }
 }
 
@@ -40,7 +37,7 @@ fn dump<T: Visitable>(node: &T, sql: &str, snippets: bool) -> String {
     }
 }
 
-fn multi_statement_case(sql: &str, snippets: bool, separator: &str) -> Result<String, Error> {
+fn parse_multiple(sql: &str, snippets: bool, separator: &str) -> Result<String, Error> {
     let mut sections: Vec<String> = Vec::new();
     for statement in fe::parse_script_statements(sql) {
         match statement {
@@ -99,51 +96,38 @@ fn a_snippet_free_dump_keeps_the_span_and_drops_the_snippet() {
 }
 
 #[test]
-fn a_parse_multiple_case_is_answered_one_statement_at_a_time() {
-    let case = |sql: &str, parse_multiple: bool| {
-        let mut case = Case::synthetic("synthetic.test", sql, None);
-        case.config.parse_multiple = parse_multiple;
-        case
-    };
-
+fn several_statements_have_a_tree_each_up_to_the_first_error() {
     let two = "select 1;\nselect 2\n";
-    let dump = parse_case(&case(two, true), false).expect("both statements parse");
-    let (first, second) = dump
-        .split_once(corpus::SECTION_SEPARATOR)
-        .unwrap_or_else(|| panic!("two sections, got:\n{dump}"));
+    let separator = corpus::SECTION_SEPARATOR;
+    let trees = parse(two, Root::Multiple, false, separator).expect("both statements parse");
+    let trees: Vec<_> = trees.split(separator).collect();
+    let [first, second] = trees[..] else {
+        panic!("{trees:?}");
+    };
     assert!(first.starts_with("QueryStatement [0-8]"), "{first}");
     assert!(second.starts_with("QueryStatement [10-18]"), "{second}");
-    assert!(!second.contains(corpus::SECTION_SEPARATOR), "{second}");
-
-    let alone = parse_case(&case(two, false), false).expect_err("a trailing statement");
+    // googlesql-frontend has a blank line between them, as measured on 2026-08-03 with
+    // `SELECT 1; SELECT 2; SELECT 3;`.
     assert_eq!(
-        alone.upstream_string(),
-        "ERROR: Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+        parse_as_googlesql_frontend(two, Root::Multiple).expect("both statements parse"),
+        format!("{first}\n\n{second}"),
     );
-
-    let bad = parse_case(&case("select from;\nselect 2\n", true), false)
-        .expect_err("the first statement fails");
-    assert_eq!(
-        bad.upstream_string(),
-        "ERROR: Syntax error: SELECT list must not be empty [at 1:8]",
-    );
-
-    let reference =
-        parse_case_as_the_reference_joins_it(&case(two, true)).expect("both statements parse");
-    assert_eq!(
-        reference,
-        dump.replace(corpus::SECTION_SEPARATOR, "\n\n"),
-        "the two joins are the two renderings of one parse. `run_parser_test` writes a `--` line \
-         between the statement dumps it records, which is what the corpus comparison reads; \
-         googlesql-frontend's PARSE_MULTIPLE root writes a blank line between them, measured \
-         2026-08-03 on `SELECT 1; SELECT 2; SELECT 3;`, so that is what the tree-ledger \
-         comparison reads. Rendering one and comparing it against the other reports a divergence \
-         at every statement boundary.",
-    );
-    assert_eq!(
-        parse_case_as_the_reference_joins_it(&case("select 1\n", true))
-            .expect("one statement parses"),
-        parse_case(&case("select 1\n", true), false).expect("one statement parses"),
-        "a single statement has no boundary to render, so the two joins may not differ there",
-    );
+    for (root, sql, message) in [
+        (
+            Root::Statement,
+            two,
+            "Expected end of input but got keyword SELECT [at 2:1]",
+        ),
+        (
+            Root::Multiple,
+            "select from;\nselect 2\n",
+            "SELECT list must not be empty [at 1:8]",
+        ),
+    ] {
+        let error = parse(sql, root, false, separator).expect_err(sql);
+        assert_eq!(
+            error.upstream_string(),
+            format!("ERROR: Syntax error: {message}")
+        );
+    }
 }

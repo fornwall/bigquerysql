@@ -37,7 +37,7 @@ fn tree_problems(run: &Run, by_key: &BTreeMap<String, &Case>) -> Vec<RowProblems
     let problems = expectations::read_upstream_trees().into_iter().map(|row| {
         let mut problems = RowProblems::new(&row.key);
         let case = by_key.get(&row.key);
-        let root = case.map(|case| expectations::parse_root(case).name());
+        let root = case.map(|case| case.config.root().name());
         if let Some(root) = root.filter(|root| *root != row.root) {
             let wrong = format!("recorded under {:?}, not the case's root {root}", row.root);
             problems.wrong.push(wrong);
@@ -94,7 +94,7 @@ pub fn failure(run: &Run) -> Option<String> {
         ));
     }
 
-    let request = expectations::googlesql_frontend_request();
+    let request = crate::reference::googlesql_frontend::parse_request();
     let recorded = expectations::read_request_header().unwrap_or_default();
     let trees = tree_problems(run, &by_key);
     if recorded != request || !trees.is_empty() {

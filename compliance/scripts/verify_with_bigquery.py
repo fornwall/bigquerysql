@@ -29,7 +29,6 @@ import bq_oracle as oracle  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEDGER = os.path.join(HERE, os.pardir, "data", "parser", "bigquery_verified.txt")
-MARKER = "TODO(unverified):"
 
 
 def with_request_context(evidence, project, observed):
@@ -57,19 +56,16 @@ def read_ledger(path):
 
 
 def read_input(path):
-    """Read the parser export's four columns or explicit <key>\\t<sql> rows."""
+    """Read <key>\\t<sql> rows."""
     rows, seen = [], set()
     with open(path) as source:
         for number, line in enumerate(source, start=1):
             if not line.strip() or line.startswith("#"):
                 continue
             fields = line.rstrip("\n").split("\t")
-            if len(fields) == 4 and fields[1] == MARKER:
-                key, sql = fields[0], fields[3]
-            elif len(fields) == 2:
-                key, sql = fields
-            else:
-                raise ValueError(f"{path}:{number}: expected <key>\\t<sql> or a parser export row")
+            if len(fields) != 2:
+                raise ValueError(f"{path}:{number}: expected <key>\\t<sql>")
+            key, sql = fields
             if not key or key in seen:
                 raise ValueError(f"{path}:{number}: empty or duplicate case key {key!r}")
             seen.add(key)

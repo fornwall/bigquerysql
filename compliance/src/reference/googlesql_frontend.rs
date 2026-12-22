@@ -1,258 +1,167 @@
+//! Asks `googlesql-frontend`, a command-line wrapper of GoogleSQL's parser and analyzer, and
+//! compares its answers with ours.
+
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+use bigquerysql::dialect::{self, ErrorExt as _};
+use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, ErrorKind, QueryParameters, Type};
+use serde_json::{Value, json};
+
+use crate::corpus::format::Expected;
+use crate::feature::upstream_feature_spec;
+use crate::parser::corpus::Root;
+use crate::reference::{catalog, dump::upstream_debug_string};
+
 const EXE: &str = "googlesql-frontend";
 
-const ALL_RESERVABLE_KEYWORDS: &str = "\"allReservableKeywordsReserved\":true";
+/// The preset without features, which an empty list of features leaves in place.
+const NO_FEATURES: &str = "LANGUAGE_FEATURES_DEFAULT";
 
-const NO_FEATURES_PRESET: &str = "LANGUAGE_FEATURES_DEFAULT";
+/// What separates the trees of [`Root::Multiple`].
+pub const STATEMENT_SEPARATOR: &str = "\n\n";
 
-pub const MULTIPLE_STATEMENT_SEPARATOR: &str = "\n\n";
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum ParseRoot {
-    Statement,
-    Script,
-    Expression,
-    Type,
-    Multiple,
-}
-
-impl ParseRoot {
-    pub fn name(self) -> &'static str {
-        match self {
-            ParseRoot::Statement => "statement",
-            ParseRoot::Script => "script",
-            ParseRoot::Expression => "expression",
-            ParseRoot::Type => "type",
-            ParseRoot::Multiple => "parse_multiple",
-        }
-    }
-
-    fn extended_root(self) -> &'static str {
-        match self {
-            ParseRoot::Expression => "EXPRESSION",
-            ParseRoot::Type => "TYPE",
-            ParseRoot::Multiple => "PARSE_MULTIPLE",
-            ParseRoot::Statement | ParseRoot::Script => panic!(
-                "statement and script roots use `parse.request` and `allowScript`; \
-                 `parse.extendedRequest.root` accepts only EXPRESSION, TYPE and PARSE_MULTIPLE \
-                 (measured with `{EXE}` on 2026-08-03)"
-            ),
-        }
-    }
-}
-
-#[derive(Debug)]
-pub enum Answer {
-    Dump(String),
-    Rejected(String),
-}
-
-#[derive(Debug)]
-pub struct QueryParameter {
-    pub name: String,
-    pub type_proto_json: String,
-}
-
+/// One process that answers a request per line.
 #[derive(Debug)]
 pub struct Client {
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
+    features: Vec<String>,
     asked: usize,
 }
 
 impl Client {
-    /// The reference binary takes options in its JSON requests and accepts no
-    /// command-line flags.
+    /// Runs the reference with BigQuery's features.
     pub fn spawn() -> Client {
-        Client::spawn_command(Command::new(EXE))
+        let features = upstream_feature_spec();
+        let features = features.split(",+").skip(1);
+        let features = features.map(|name| format!("FEATURE_{name}")).collect();
+        Client::run(&mut Command::new(EXE), features)
     }
 
-    pub fn spawn_command(mut command: Command) -> Client {
+    pub fn run(command: &mut Command, features: Vec<String>) -> Client {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
             .spawn()
-            .unwrap_or_else(|e| panic!("{}", cannot_run(&e.to_string())));
-        let stdin = child.stdin.take().expect("piped");
-        let stdout = BufReader::new(child.stdout.take().expect("piped"));
+            .unwrap_or_else(|e| {
+                panic!(
+                    "cannot run `{EXE}`: {e}. Install it on PATH from \
+                     https://github.com/fornwall/googlesql-frontend."
+                )
+            });
         Client {
+            stdin: child.stdin.take().expect("piped"),
+            stdout: BufReader::new(child.stdout.take().expect("piped")),
             child,
-            stdin,
-            stdout,
+            features,
             asked: 0,
         }
     }
 
-    pub fn parse(&mut self, sql: &str, root: ParseRoot, features: &[String]) -> Answer {
-        let options = bigquery_language_options(features);
-        let target = match root {
-            ParseRoot::Statement => format!(
-                "\"request\":{{\"sqlStatement\":{},\"options\":{options}}}",
-                json::quote(sql)
+    /// The parse tree of `sql` under BigQuery's language options.
+    pub fn parse(&mut self, sql: &str, root: Root) -> Expected {
+        let mut options = json!({"enabledLanguageFeatures": self.features});
+        for (name, values) in language_options() {
+            options[name] = json!(values);
+        }
+        let (kind, request) = match root {
+            Root::Statement | Root::Script => (
+                "request",
+                json!({
+                    "sqlStatement": sql,
+                    "allowScript": root == Root::Script,
+                    "options": options,
+                }),
             ),
-            ParseRoot::Script => format!(
-                "\"request\":{{\"sqlStatement\":{},\"allowScript\":true,\"options\":{options}}}",
-                json::quote(sql)
-            ),
-            extended => format!(
-                "\"extendedRequest\":{{\"sql\":{},\"root\":\"{}\",\"options\":{options}}}",
-                json::quote(sql),
-                extended.extended_root(),
+            Root::Expression | Root::Type | Root::Multiple => (
+                "extendedRequest",
+                json!({"sql": sql, "root": root.name().to_uppercase(), "options": options}),
             ),
         };
-        let operation = format!(
-            "\"parse\":{{\"languageOptionsPreset\":{{\"features\":\"{NO_FEATURES_PRESET}\"}},\
-             {target},\"renderOptions\":{{\"outputAscExplicitly\":true}}}}"
-        );
-        self.ask(sql, "parse", &operation)
+        let body = json!({
+            "languageOptionsPreset": {"features": NO_FEATURES},
+            (kind): request,
+            "renderOptions": {"outputAscExplicitly": true},
+        });
+        self.ask("parse", sql, &body)
     }
 
-    /// The sample catalog is built under the features this asks for, so asking under
-    /// `LANGUAGE_FEATURES_MAXIMUM` would compare a tree GoogleSQL builds for a language
-    /// BigQuery does not speak. The list is the one `parse` sends.
-    pub fn analyze_with_sample_catalog(
-        &mut self,
-        sql: &str,
-        parameters: &[QueryParameter],
-        features: &[String],
-    ) -> Answer {
-        let query_parameters = parameters
-            .iter()
-            .map(|p| {
-                assert!(
-                    !p.type_proto_json.contains(['\n', '\r']),
-                    "parameter `{}` contains a line terminator in its type JSON: `{}`. \
-                     The reference protocol requires one request per line; build type JSON \
-                     from `json::quote`d parts.",
-                    p.name,
-                    p.type_proto_json
-                );
-                format!(
-                    "{{\"name\":{},\"type\":{}}}",
-                    json::quote(&p.name),
-                    p.type_proto_json
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let enabled = json::string_array(features.iter().map(String::as_str));
-        let operation = format!(
-            "\"analyze\":{{\"namedCatalog\":\"CATALOG_SAMPLE\",\
-             \"languageOptionsPreset\":{{\"features\":\"{NO_FEATURES_PRESET}\",\
-             {ALL_RESERVABLE_KEYWORDS},\"allStatementKindsSupported\":true}},\
-             \"request\":{{\"sqlStatement\":{},\"options\":{{\
-             \"pruneUnusedColumns\":true,\
-             \"defaultTimezone\":\"UTC\",\
-             \"queryParameters\":[{query_parameters}],\
-             \"languageOptions\":{{\"productMode\":\"PRODUCT_EXTERNAL\",\
-             \"enabledLanguageFeatures\":{enabled}}}}}}}}}",
-            json::quote(sql),
-        );
-        self.ask(sql, "analyze", &operation)
+    /// The resolved tree of `sql` over the sample catalog, which GoogleSQL builds for the same
+    /// language options, with `parameters`.
+    pub fn analyze(&mut self, sql: &str) -> Expected {
+        let parameters: Vec<_> = parameters()
+            .map(|(name, ty)| json!({"name": name, "type": type_proto(&ty)}))
+            .collect();
+        let body = json!({
+            "namedCatalog": "CATALOG_SAMPLE",
+            "languageOptionsPreset": {
+                "features": NO_FEATURES,
+                "allReservableKeywordsReserved": true,
+                "allStatementKindsSupported": true,
+            },
+            "request": {
+                "sqlStatement": sql,
+                "options": {
+                    "pruneUnusedColumns": true,
+                    "defaultTimezone": "UTC",
+                    "queryParameters": parameters,
+                    "languageOptions": {
+                        "productMode": "PRODUCT_EXTERNAL",
+                        "enabledLanguageFeatures": self.features,
+                    },
+                },
+            },
+        });
+        match self.ask("analyze", sql, &body) {
+            Expected::Tree(tree) => Expected::Tree(without_float_literal_ids(&tree)),
+            error @ Expected::Error(_) => error,
+        }
     }
 
-    fn ask(&mut self, sql: &str, operation: &str, body: &str) -> Answer {
+    fn ask(&mut self, operation: &str, sql: &str, body: &Value) -> Expected {
         self.asked += 1;
         let id = self.asked.to_string();
-        let request = format!(
-            "{{\"protocolVersion\":1,\"id\":\"{id}\",\
-             \"responseOptions\":{{\"omitResponseProto\":true}},{body}}}\n"
-        );
-        self.stdin
-            .write_all(request.as_bytes())
-            .and_then(|()| self.stdin.flush())
-            .unwrap_or_else(|e| panic!("{}", self.died(sql, &format!("writing the request: {e}"))));
-
-        let mut line = String::new();
-        let read = self
-            .stdout
-            .read_line(&mut line)
-            .unwrap_or_else(|e| panic!("{}", self.died(sql, &format!("reading the reply: {e}"))));
-        assert!(
-            read > 0,
-            "{}",
-            self.died(sql, "it closed its output without answering")
-        );
-        assert!(
-            line.ends_with('\n'),
-            "{}",
-            self.died(
-                sql,
-                &format!(
-                    "it closed its output {read} bytes into a reply that never ended in a \
-                     newline. Those bytes are the front of a reply and not a reply: the id it \
-                     echoes is at the front and still matches, and a `debugString` cut short \
-                     reads as a shorter tree, so taking this as an answer would report the \
-                     tool's own death as a divergence in bigquerysql. The fragment was: {line}"
-                )
-            )
-        );
-
-        let reply: serde_json::Value = serde_json::from_str(&line)
-            .unwrap_or_else(|e| panic!("`{EXE}` returned malformed JSON for `{sql}`: {e}\n{line}"));
-        let echoed = reply["id"].as_str();
-        assert!(
-            echoed == Some(id.as_str()),
-            "`{EXE}` answered `{sql}` with id {echoed:?}; expected {id}. \
-             The reply belongs to another request: {line}"
-        );
-
-        if let Some(error) = reply.get("error") {
-            let message = error["message"].as_str().unwrap_or_else(|| {
-                panic!("`{EXE}` returned an error without a string message for `{sql}`: {line}")
-            });
-            let origin = error["origin"].as_str().unwrap_or_default();
-            assert_eq!(
-                origin, "googlesql",
-                "`{EXE}` refused `{sql}` at the {origin:?} layer: {message}. \
-                 Only a googlesql error is a SQL verdict."
-            );
-            let status = error["statusName"].as_str().unwrap_or_else(|| {
-                panic!(
-                    "`{EXE}` refused `{sql}` with no `statusName`: {line}\n\
-                     Cannot distinguish INVALID_ARGUMENT from a tool failure."
-                )
-            });
-            let named = match status {
-                "INVALID_ARGUMENT" => String::new(),
-                other => format!("{other}: "),
-            };
-            let at = match error.get("location") {
-                Some(location) => {
-                    let (Some(line), Some(column)) = (
-                        location["line"].as_u64().filter(|n| *n > 0),
-                        location["column"].as_u64().filter(|n| *n > 0),
-                    ) else {
-                        panic!(
-                            "`{EXE}` returned an invalid error location for `{sql}`: {location}"
-                        );
-                    };
-                    format!(" [at {line}:{column}]")
-                }
-                None => String::new(),
-            };
-            return Answer::Rejected(format!("ERROR: {named}{message}{at}"));
-        }
-        let dump = reply[operation]["debugString"].as_str().unwrap_or_else(|| {
-            panic!(
-                "`{EXE}` answered `{sql}` with neither an error nor a {operation}.debugString: \
-                 {line}"
-            )
+        let request = json!({
+            "protocolVersion": 1,
+            "id": id,
+            "responseOptions": {"omitResponseProto": true},
+            (operation): body,
         });
-        Answer::Dump(dump.trim_end().to_string())
-    }
-
-    fn died(&mut self, sql: &str, how: &str) -> String {
-        let status = self.child.try_wait().ok().flatten();
-        format!(
-            "`{EXE}` stopped answering while asked about `{sql}` — {how} (exit status \
-             {status:?}). One process serves the whole run, so every later case is lost with \
-             it; its own diagnostics went to this process's stderr."
-        )
+        let mut line = String::new();
+        let sent = self.stdin.write_all(format!("{request}\n").as_bytes());
+        let read = sent.and_then(|()| self.stdout.read_line(&mut line));
+        assert!(
+            read.is_ok() && line.ends_with('\n'),
+            "`{EXE}` stopped before it answered `{sql}` ({read:?}): {line}"
+        );
+        let reply: Value = serde_json::from_str(&line)
+            .unwrap_or_else(|e| panic!("`{EXE}` returned malformed JSON for `{sql}`: {e}\n{line}"));
+        assert_eq!(reply["id"], *id, "the reply to another request: {line}");
+        if let Some(error) = reply.get("error") {
+            assert_eq!(error["origin"], "googlesql", "no error about SQL: {line}");
+            let text = |name: &str| {
+                let text = error[name].as_str();
+                text.unwrap_or_else(|| panic!("no {name} in the error for `{sql}`: {line}"))
+            };
+            let status = match text("statusName") {
+                "INVALID_ARGUMENT" => String::new(),
+                status => format!("{status}: "),
+            };
+            let position = error.get("location").map_or_else(String::new, |location| {
+                let number = |name: &str| {
+                    let number = location[name].as_u64().filter(|number| *number > 0);
+                    number.unwrap_or_else(|| panic!("invalid error location for `{sql}`: {line}"))
+                };
+                format!(" [at {}:{}]", number("line"), number("column"))
+            });
+            return Expected::Error(format!("ERROR: {status}{}{position}", text("message")));
+        }
+        let tree = reply[operation]["debugString"].as_str();
+        let tree = tree.unwrap_or_else(|| panic!("no tree and no error for `{sql}`: {line}"));
+        Expected::Tree(tree.trim_end().to_owned())
     }
 }
 
@@ -263,91 +172,172 @@ impl Drop for Client {
     }
 }
 
-fn cannot_run(error: &str) -> String {
-    format!(
-        "cannot run `{EXE}`: {error}\n\
-         This harness compares against the reference implementation, so it needs `{EXE}` on \
-         PATH — install it from https://github.com/fornwall/googlesql-frontend."
-    )
-}
-
-pub fn reserved_keywords() -> Vec<String> {
-    bigquerysql::dialect::reservable_keyword_names()
-        .iter()
-        .filter(|lower| bigquerysql::dialect::reserves_keyword(lower))
-        .map(|lower| lower.to_ascii_uppercase())
-        .collect()
-}
-
-fn bigquery_option_lists() -> Vec<(&'static str, Vec<String>)> {
-    let names = |list: &[&str]| list.iter().map(|name| (*name).to_string()).collect();
-    vec![
-        ("reservedKeywords", reserved_keywords()),
+/// The fields of `LanguageOptionsProto` that are lists, apart from the features.
+fn language_options() -> [(&'static str, Vec<String>); 3] {
+    let names = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect();
+    let reserved = dialect::reservable_keyword_names().iter();
+    let reserved = reserved.filter(|name| dialect::reserves_keyword(name));
+    [
+        (
+            "reservedKeywords",
+            reserved.map(|name| name.to_ascii_uppercase()).collect(),
+        ),
         (
             "supportedGenericEntityTypes",
-            names(bigquerysql::dialect::GENERIC_ENTITY_TYPES),
+            names(dialect::GENERIC_ENTITY_TYPES),
         ),
         (
             "supportedGenericSubEntityTypes",
-            names(bigquerysql::dialect::GENERIC_SUB_ENTITY_TYPES),
+            names(dialect::GENERIC_SUB_ENTITY_TYPES),
         ),
     ]
 }
 
-fn bigquery_language_options(features: &[String]) -> String {
-    let mut fields = vec![format!(
-        "\"enabledLanguageFeatures\":{}",
-        json::string_array(features.iter().map(String::as_str)),
-    )];
-    for (field, values) in bigquery_option_lists() {
-        fields.push(format!(
-            "{}:{}",
-            json::quote(field),
-            json::string_array(values.iter().map(String::as_str)),
-        ));
-    }
-    format!("{{{}}}", fields.join(","))
+/// What [`Client::parse`] asks, for the header of `data/parser/upstream_trees.txt`.
+pub fn parse_request() -> String {
+    let options = language_options();
+    let options = options.map(|(name, values)| format!("{name}={}, ", values.join(",")));
+    format!(
+        "parse, renderOptions.outputAscExplicitly, languageOptionsPreset.features={NO_FEATURES}, \
+         {}enabledLanguageFeatures={}",
+        options.concat(),
+        upstream_feature_spec(),
+    )
 }
 
-pub fn parse_request_description(feature_spec: &str) -> String {
-    let mut described = vec![
-        "parse".to_string(),
-        "renderOptions.outputAscExplicitly".to_string(),
-        format!("languageOptionsPreset.features={NO_FEATURES_PRESET}"),
-    ];
-    for (field, values) in bigquery_option_lists() {
-        described.push(format!("{field}={}", values.join(",")));
-    }
-    described.push(format!("enabledLanguageFeatures={feature_spec}"));
-    described.join(", ")
+/// The query parameters of the analyzer tests whose types BigQuery has.
+fn parameters() -> impl Iterator<Item = (&'static str, Type)> {
+    catalog::parameters().filter(|(_, ty)| {
+        let ty = ty.to_string();
+        !["INT32", "UINT64", "FLOAT32"]
+            .iter()
+            .any(|name| ty.contains(name))
+    })
 }
 
-pub fn feature_enum_names(spec: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for item in spec.split(',') {
-        let item = item.trim();
-        if item.is_empty() || item == "NONE" {
-            continue;
+fn type_proto(ty: &Type) -> Value {
+    match ty {
+        Type::Array(element) => {
+            json!({"typeKind": "TYPE_ARRAY", "arrayType": {"elementType": type_proto(element)}})
         }
-        let name = item.strip_prefix('+').unwrap_or_else(|| {
-            panic!(
-                "a feature spec item reads `+NAME`, and `{item}` does not. The spec is upstream's \
-                 own `--enabled_language_features` spelling, which this converts to the \
-                 `LanguageFeature` enum names the JSON protocol takes."
-            )
-        });
-        names.push(format!("FEATURE_{name}"));
+        Type::Struct(fields) => {
+            let field = |(name, ty): (&Option<String>, &Type)| match name {
+                Some(name) => json!({"fieldName": name, "fieldType": type_proto(ty)}),
+                None => json!({"fieldType": type_proto(ty)}),
+            };
+            let fields = fields.iter().map(|f| field((&f.name, &f.ty)));
+            let fields: Vec<_> = fields.collect();
+            json!({"typeKind": "TYPE_STRUCT", "structType": {"field": fields}})
+        }
+        Type::Float64 => json!({"typeKind": "TYPE_DOUBLE"}),
+        ty => json!({"typeKind": format!("TYPE_{ty}")}),
     }
-    names
 }
 
-pub mod json {
-    pub fn quote(text: &str) -> String {
-        serde_json::to_string(text).expect("JSON string serialization cannot fail")
+/// `tree` without the numbers that GoogleSQL gives its float literals, which our trees lack.
+fn without_float_literal_ids(tree: &str) -> String {
+    let mut parts = tree.split(", float_literal_id=");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
     }
+    out
+}
 
-    pub fn string_array<'a>(items: impl Iterator<Item = &'a str>) -> String {
-        serde_json::to_string(&items.collect::<Vec<_>>())
-            .expect("JSON string array serialization cannot fail")
+/// Our answer to the question of [`Client::analyze`].
+pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<String, Error> {
+    let parameters = QueryParameters::named(parameters());
+    let options = AnalyzeOptions::default().with_query_parameters(parameters);
+    let analysis = bigquerysql::analyze_with(sql, catalog, &options)?;
+    Ok(upstream_debug_string(analysis.statement()))
+}
+
+/// How our answer compares with GoogleSQL's, by the names that the `KNOWN` lines of
+/// `tests/upstream_analyze/cases.txt` have.
+pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str {
+    use AnalysisKind::{InvalidColumnDefault, ProductRestriction, ScriptStepRestriction};
+    match (ours, theirs) {
+        (Ok(ours), Expected::Tree(theirs)) => {
+            let ours = ours.trim_end();
+            if ours == theirs {
+                "SAME-TREE"
+            } else if renumbered_columns(ours) == renumbered_columns(theirs) {
+                "IDS-DIFFER"
+            } else {
+                "TREE-DIFFERS"
+            }
+        }
+        (Ok(_), Expected::Error(_)) => "SPURIOUS-ACCEPT",
+        (Err(error), theirs) => match (error.kind(), theirs) {
+            (ErrorKind::Unsupported, Expected::Tree(_)) => "UNSUPPORTED",
+            (ErrorKind::Unsupported, Expected::Error(_)) => "UNSUPPORTED-REJECTED",
+            (
+                ErrorKind::Analysis(
+                    ProductRestriction | ScriptStepRestriction | InvalidColumnDefault,
+                ),
+                Expected::Tree(_),
+            ) => "PRODUCT-RESTRICTION",
+            (_, Expected::Tree(_)) => "SPURIOUS-REJECT",
+            (_, Expected::Error(theirs)) if error.upstream_string() == *theirs => "SAME-ERROR",
+            (_, Expected::Error(_)) => "ERROR-DIFFERS",
+        },
     }
+}
+
+/// `tree` with its columns numbered in the order they appear.
+fn renumbered_columns(tree: &str) -> String {
+    let mut numbers = BTreeMap::new();
+    let mut parts = tree.split('#');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let rest = part.trim_start_matches(|c: char| c.is_ascii_digit());
+        let next = numbers.len();
+        let number = numbers.entry(&part[..part.len() - rest.len()]);
+        out.push_str(&format!("#{}{rest}", number.or_insert(next)));
+    }
+    out
+}
+
+#[test]
+fn only_trees_with_the_same_columns_under_other_numbers_have_other_ids() {
+    let ours = "\
+QueryStmt
++-output_column_list=
+| +-$analytic.r#3 AS r [INT64]
++-query=
+  +-AnalyticScan
+    +-column_list=[KeyValue.Key#1, $analytic.r#3]
+    +-partition_by=
+    | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    +-r#3 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+";
+    let theirs = ours.trim_end().replace("#3", "#4");
+    for (from, to, comparison) in [
+        ("#4", "#3", "SAME-TREE"),
+        ("", "", "IDS-DIFFER"),
+        (
+            "    +-partition_by=\n    | +-ColumnRef(type=INT64, column=KeyValue.Key#1)\n",
+            "",
+            "TREE-DIFFERS",
+        ),
+        (
+            "column=KeyValue.Key#1)",
+            "column=KeyValue.Key#4)",
+            "TREE-DIFFERS",
+        ),
+        ("[INT64]", "[STRING]", "TREE-DIFFERS"),
+    ] {
+        let theirs = Expected::Tree(theirs.replace(from, to));
+        assert_eq!(compare(&Ok(ours.to_owned()), &theirs), comparison, "{to}");
+    }
+}
+
+#[test]
+fn float_literal_ids_are_removed() {
+    assert_eq!(
+        without_float_literal_ids(
+            "+-$col1#1 := Literal(type=DOUBLE, value=1.5, float_literal_id=1)\n+-x#2"
+        ),
+        "+-$col1#1 := Literal(type=DOUBLE, value=1.5)\n+-x#2",
+    );
 }
