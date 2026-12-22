@@ -52,7 +52,7 @@ SELECT 1 <> SOME (1)
 SELECT 1 >= ALL (SELECT 1)
   Quantified comparisons (>= ALL) are not supported at [1:10]
 SELECT 'a' LIKE ANY (SELECT 'a')
-  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:22]
+  FeatureNotEnabled: The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:22]
 SELECT 'a' LIKE SOME (SELECT 'a')
   The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE SOME (pattern1, pattern2, ...)? at [1:23]
 SELECT 'a' LIKE ANY UNNEST('x')

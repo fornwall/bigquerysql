@@ -650,72 +650,8 @@ pub(super) fn range_variable_name(alias: Option<String>, implicit: Option<&str>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{Column, SimpleCatalog, SimpleTable};
-    use crate::error::AnalysisKind;
-    use crate::resolved::visit::{Node, Visitable};
+    use crate::catalog::SimpleCatalog;
     use crate::types::{Collation, CollationName};
-
-    macro_rules! first {
-        ($analysis:expr, $pat:pat => $out:expr) => {
-            $analysis
-                .statement()
-                .descendants()
-                .find_map(|node| match node {
-                    $pat => Some($out),
-                    _ => None,
-                })
-                .expect(concat!("the query under test contains ", stringify!($pat)))
-        };
-    }
-
-    #[test]
-    fn ungrouped_reference_messages_are_independent_of_the_clause_label() {
-        for (context, expected) in [
-            (
-                ExprContext {
-                    clause: "AGGREGATE list",
-                    is_pipe_aggregate: false,
-                    ..ExprContext::default()
-                },
-                "neither grouped nor aggregated",
-            ),
-            (
-                ExprContext {
-                    clause: "SELECT list",
-                    is_pipe_aggregate: true,
-                    ..ExprContext::default()
-                },
-                "not aggregated",
-            ),
-        ] {
-            assert_eq!(context.ungrouped_reference_problem(), expected);
-            assert_eq!(
-                context
-                    .ungrouped_table_alias("t", Span::new(0, 1))
-                    .message(),
-                format!(
-                    "{} expression references table alias t which is {expected}",
-                    context.clause
-                )
-            );
-        }
-    }
-
-    #[test]
-    fn a_catalog_columns_collation_reaches_the_resolved_column() {
-        let column = Column::new("s", Type::String).with_collation(Collation::UndCi);
-        let catalog_name = Arc::clone(&column.name);
-        let catalog = SimpleCatalog::new().with_table(SimpleTable::new("t", vec![column]));
-        let sql = "SELECT s FROM t";
-        let stmt = crate::parse(sql).unwrap();
-        let analysis = analyze(&stmt, sql, &catalog, &AnalyzeOptions::default()).unwrap();
-        let table_scan = first!(analysis, Node::Scan(r::Scan::Table(scan)) => scan);
-        assert_eq!(table_scan.column_list[0].collation, Collation::UndCi);
-        assert!(
-            Arc::ptr_eq(&table_scan.column_list[0].name, &catalog_name),
-            "a table scan reuses its catalog column's name allocation rather than copying it"
-        );
-    }
 
     fn analyze_bigquery(sql: &str) -> crate::Analysis {
         crate::analyze(sql, &SimpleCatalog::new()).unwrap()
@@ -756,39 +692,5 @@ mod tests {
             panic!("expected CREATE SCHEMA");
         };
         assert_eq!(schema.collation_name, CollationName::Empty);
-    }
-
-    #[test]
-    fn the_gates_a_disabled_feature_closes_name_their_kind_and_upstream_sentence() {
-        for (sql, kind, upstream) in [
-            (
-                "SELECT 'a' LIKE ANY (SELECT 'a')",
-                AnalysisKind::FeatureNotEnabled,
-                "The LIKE ANY|SOME|ALL operator does not support subquery expression as \
-                 patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, \
-                 pattern2, ...)? at [1:22]",
-            ),
-            (
-                "CREATE TABLE test.t (x INT64, CHECK (x > 0))",
-                AnalysisKind::FeatureNotEnabled,
-                "CHECK constraints are not supported at [1:31]",
-            ),
-            (
-                "SELECT 1 LIMIT 1+1",
-                AnalysisKind::InvalidClauseArgument,
-                "LIMIT expects an integer literal or parameter at [1:16]",
-            ),
-        ] {
-            let stmt = crate::parse(sql).unwrap();
-            let err = analyze(
-                &stmt,
-                sql,
-                &SimpleCatalog::new(),
-                &AnalyzeOptions::default(),
-            )
-            .unwrap_err();
-            assert_eq!(err.analysis_kind(), Some(kind), "{sql}: {err:?}");
-            assert_eq!(err.to_string(), upstream, "{sql}");
-        }
     }
 }

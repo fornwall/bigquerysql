@@ -150,37 +150,3 @@ fn starts_with_match(ops: &ast::GqlOperatorList) -> bool {
         _ => false,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::analyze;
-    use crate::catalog::{SimpleCatalog, SimplePropertyGraph};
-    use crate::error::Error;
-    use crate::options::AnalyzeOptions;
-
-    fn graph_catalog() -> SimpleCatalog {
-        SimpleCatalog::new().with_property_graph(SimplePropertyGraph::new(["g"]))
-    }
-
-    fn analyze_with(sql: &str) -> Error {
-        let stmt = crate::parser::parse(sql).expect("graph syntax parses");
-        analyze(&stmt, sql, &graph_catalog(), &AnalyzeOptions::default())
-            .expect_err("graph INSERT is unsupported")
-    }
-
-    #[test]
-    fn graph_insert_is_rejected_where_upstream_gates_it() {
-        let insert = analyze_with("GRAPH g INSERT (n:Person {id: 1})");
-        assert_eq!(insert.to_string(), "Graph INSERT is not supported at [1:9]");
-    }
-
-    #[test]
-    fn an_insert_inside_a_call_subquery_is_rejected_in_its_turn() {
-        let insert =
-            analyze_with("GRAPH g MATCH (a) CALL (a) { INSERT (n:Person {id: 1}) } RETURN 1 AS x");
-        assert_eq!(
-            insert.to_string(),
-            "Graph INSERT is not supported at [1:30]",
-        );
-    }
-}

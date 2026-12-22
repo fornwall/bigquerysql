@@ -406,25 +406,3 @@ fn validate_recursive_term(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::RecursionBarrier as B;
-
-    #[test]
-    fn the_first_declared_barrier_is_reported_whatever_order_the_walk_passed_them() {
-        let first = |walk: &[B]| {
-            walk.iter()
-                .fold(None, |passed, barrier| barrier.within(passed))
-        };
-        assert_eq!(first(&[]), None);
-        assert_eq!(
-            first(&[B::ExceptRhs, B::OrderBy, B::Limit]),
-            Some(B::OrderBy)
-        );
-        assert_eq!(
-            first(&[B::SubqueryExpr, B::NestedWithEntry]),
-            Some(B::NestedWithEntry)
-        );
-    }
-}

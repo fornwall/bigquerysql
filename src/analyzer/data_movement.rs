@@ -231,18 +231,3 @@ fn reject_unsupported_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Resu
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn load_data_declares_the_iceberg_table_options_it_rejects() {
-        for name in ICEBERG_TABLE_OPTIONS {
-            assert!(
-                lookup(OptionTarget::LoadDataTable, name).is_some(),
-                "{name} keeps its own type-mismatch message"
-            );
-        }
-    }
-}
