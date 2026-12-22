@@ -459,6 +459,12 @@ impl Matched {
         self.layout.param(i)
     }
 
+    /// The one of `args`, bound to the parameters, that the parameter called `name` takes.
+    pub(super) fn named<'e>(&self, args: &'e [r::Expr], name: &str) -> Option<&'e r::Expr> {
+        let takes = |i| self.param(i).and_then(|param| param.argument_name()) == Some(name);
+        (0..args.len()).find(|&i| takes(i)).map(|i| &args[i])
+    }
+
     /// The type `param` takes, where its declaration or the arguments decide one.
     fn parameter_type(&self, param: &Param) -> Option<&Type> {
         match param.ty.kind() {
@@ -579,10 +585,7 @@ pub(super) fn result_type(
             unreachable!("no builtin returns a lambda")
         }
         ArgumentKind::ComputedResult => {
-            let names = (0..coerced.len())
-                .map(|i| matched.param(i).and_then(|param| param.argument_name()))
-                .collect::<Vec<_>>();
-            super::bigquery_builtins::result(builtin, coerced, &names, span)?
+            super::bigquery_builtins::result(builtin, matched, coerced, span)?
         }
         ArgumentKind::GraphResult => crate::analyzer::graph::result_type(builtin, coerced),
         ArgumentKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),

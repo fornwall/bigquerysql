@@ -1726,7 +1726,7 @@ builtin_functions! {
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Float64, "max_error_ratio"),
-        ] -> ComputedResult;
+        ] -> String;
         [
             Any1,
             Any2,
@@ -1747,7 +1747,7 @@ builtin_functions! {
             named_opt(ArrayAny3, "examples"),
             named_literal(Float64, "max_error_ratio"),
             named_literal(String, "optimization_mode"),
-        ] -> ComputedResult;
+        ] -> String;
         [
             pos_or_named(Any1, "input").required(),
             pos_or_named(Any2, "categories").required().constrained(&LITERAL_OR_PARAMETER),
@@ -1766,7 +1766,7 @@ builtin_functions! {
         named_opt(String, "endpoint"),
         named_opt(String, "title"),
         named_opt(String, "model"),
-    ] -> ComputedResult),
+    ] -> AiTokenCount),
     AiEmbed => "ai.embed" = REMOTE_SCALAR(
         [
             pos_or_named(String, "content").required(),
@@ -1775,18 +1775,18 @@ builtin_functions! {
             named_literal(String, "task_type"),
             named_opt(String, "title"),
             named_literal(Json, "model_params"),
-        ] -> ComputedResult;
+        ] -> AiEmbedding;
         [
             pos_or_named(Any1, "content").required(),
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Json, "model_params"),
-        ] -> ComputedResult;
+        ] -> AiEmbedding;
         [
             pos_or_named(String, "content").required(),
             named_opt(String, "model").required(),
             named_literal(String, "task_type"),
-        ] -> ComputedResult
+        ] -> AiEmbedding
     ),
     AiGenerate => "ai.generate" = REMOTE_SCALAR([
         pos_or_named(Arbitrary, "prompt").required(),
@@ -1808,14 +1808,14 @@ builtin_functions! {
         named_opt(ArrayAny3, "examples"),
         named_literal(Float64, "max_error_ratio"),
         named_literal(String, "optimization_mode"),
-    ] -> ComputedResult) { sql: &BIGQUERY_CALL },
+    ] -> Bool) { sql: &BIGQUERY_CALL },
     AiScore => "ai.score" = REMOTE_SCALAR([
         pos_or_named(Any1, "prompt").required(),
         named_literal(String, "connection_id"),
         named_literal(String, "endpoint"),
         named_literal(Json, "model_params"),
         named_literal(Float64, "max_error_ratio"),
-    ] -> ComputedResult),
+    ] -> Float64),
     AiSimilarity => "ai.similarity" = REMOTE_SCALAR(
         [
             pos_or_named(Any1, "content1").required(),
@@ -1823,12 +1823,12 @@ builtin_functions! {
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Json, "model_params"),
-        ] -> ComputedResult;
+        ] -> Float64;
         [
             pos_or_named(String, "content1").required(),
             pos_or_named(String, "content2").required(),
             named_opt(String, "model").required(),
-        ] -> ComputedResult
+        ] -> Float64
     ),
     AiTranslate => "ai.translate" = REMOTE_SCALAR([
         pos_or_named(String, "content").required(),

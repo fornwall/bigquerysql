@@ -1,5 +1,5 @@
+use crate::analyzer::types::is_literal;
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::stable_sort;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use crate::resolved as r;
 use crate::types::{StructField, Type};
 
 use super::constraint::remove_wrapping_casts;
-use super::matcher::input_argument_type;
+use super::matcher::{Matched, input_argument_type};
 
 fn literal(expr: &r::Expr) -> Option<&r::Value> {
     remove_wrapping_casts(expr).as_literal()
@@ -59,6 +59,127 @@ fn vector_kind(ty: &Type) -> Option<VectorKind> {
     }
 }
 
+/// The rules BigQuery applies to its generative functions after matching a signature.
+pub(super) fn check_generative(
+    builtin: B,
+    matched: &Matched,
+    args: &[r::Expr],
+    span: Span,
+) -> Result<()> {
+    if !builtin.name().starts_with("ai.") {
+        return Ok(());
+    }
+    let named = |name: &str| matched.named(args, name);
+    let not_null =
+        |name: &str| named(name).filter(|value| !matches!(literal(value), Some(r::Value::Null)));
+    if matches!(
+        builtin,
+        B::AiGenerate
+            | B::AiGenerateBool
+            | B::AiGenerateDouble
+            | B::AiGenerateInt
+            | B::AiIf
+            | B::AiScore
+            | B::AiClassify
+    ) {
+        prompt(builtin, &args[0], span)?;
+    }
+    let contents: &[&str] = match builtin {
+        B::AiEmbed => &["content"],
+        B::AiSimilarity => &["content1", "content2"],
+        _ => &[],
+    };
+    for ((arg, field), ordinal) in args.iter().zip(contents).zip(["first", "second"]) {
+        let ty = arg.ty();
+        let is_struct = matches!(ty, Type::Struct(_));
+        let embeds = builtin == B::AiEmbed;
+        if !is_struct && *ty != Type::String && !(embeds && *ty == Type::Json) {
+            reject!(
+                span,
+                "The {ordinal} argument to {} must be a string or ObjectRef struct.",
+                builtin.name()
+            );
+        }
+        if embeds && named("endpoint").is_some() == named("model").is_some() {
+            reject!(
+                span,
+                "ai.embed requires exactly one of 'endpoint' or 'model' argument."
+            );
+        }
+        if is_struct && !named_object_ref(ty) {
+            reject!(
+                span,
+                "Unsupported type {} for field `{field}`. Supported types are STRING or ObjectRef.",
+                ty.short_type_name()
+            );
+        }
+    }
+    for parameter in ["connection_id", "endpoint"] {
+        if builtin != B::AiCountTokens
+            && let Some(expr) = named(parameter)
+            && string(expr).is_none()
+        {
+            reject!(
+                span,
+                "The {parameter} argument of {} must be a string literal.",
+                builtin.name()
+            );
+        }
+    }
+    if matches!(builtin, B::AiIf | B::AiScore | B::AiClassify) && not_null("model_params").is_some()
+    {
+        reject!(span, "'model_params' parameter is not supported.");
+    }
+    if builtin == B::AiClassify {
+        let valid = match args[1].ty() {
+            Type::Array(element) if element.as_ref() == &Type::String => true,
+            Type::Array(element) => {
+                matches!(element.as_ref(), Type::Struct(fields) if fields.len() == 2 && fields.iter().all(|field| field.ty == Type::String))
+            }
+            _ => false,
+        };
+        if !valid {
+            reject!(
+                span,
+                "The categories argument to ai.classify must be an array of string or array of \
+                 struct with two string fields for label and description."
+            );
+        }
+    }
+    if matches!(builtin, B::AiIf | B::AiClassify) {
+        if let Some(expr) = not_null("examples") {
+            let expected_label = if builtin == B::AiIf {
+                Type::Bool
+            } else {
+                Type::String
+            };
+            let valid = matches!(expr.ty(), Type::Array(element) if matches!(element.as_ref(), Type::Struct(fields) if fields.len() == 2 && (fields[0].ty == Type::String || fields[0].ty.equivalent(A::ObjectRef.concrete())) && fields[1].ty == expected_label));
+            if !valid {
+                reject!(
+                    span,
+                    "The examples argument to {} must be an array of struct with two fields for \
+                     content values and labels. The content values can be string or objectref.",
+                    builtin.name()
+                );
+            }
+        }
+        if matches!(not_null("embeddings"), Some(r::Expr::Literal { .. })) {
+            reject!(
+                span,
+                "The embeddings argument of {} cannot be literal.",
+                builtin.name()
+            );
+        }
+    }
+    if builtin == B::AiTranslate && !named("return_details").is_none_or(is_literal) {
+        reject!(
+            span,
+            "The return_details argument of AI.TRANSLATE must be a bool literal."
+        );
+    }
+    Ok(())
+}
+
 /// The rules BigQuery applies to its machine learning functions after matching a signature.
 pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
     let name = || builtin.name().to_upper();
@@ -76,16 +197,11 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
             given.short_type_name()
         ))
     };
-    let not_constant = |subject: &str| match args[0] {
-        r::Expr::Literal {
-            has_explicit_type: false,
-            ..
-        } => Err(invalid!(
-            span,
-            "The {subject} of {} cannot be a constant",
-            name()
-        )),
-        _ => Ok(()),
+    let not_constant = |subject: &str| {
+        if is_literal(&args[0]) {
+            reject!(span, "The {subject} of {} cannot be a constant", name());
+        }
+        Ok(())
     };
     // The argument at `index` sets how often a value must occur, and the next one the number of
     // values kept.
@@ -270,36 +386,14 @@ fn expansion(builtin: B, args: &[r::Expr], span: Span) -> Result<Type> {
     Ok(Type::Struct(output.into()))
 }
 
-fn object_ref(ty: &Type) -> bool {
-    let Type::Struct(fields) = ty else {
-        return false;
-    };
-    fields.len() == 4
-        && fields[0].ty == Type::String
-        && fields[1].ty == Type::String
-        && fields[2].ty == Type::String
-        && fields[3].ty == Type::Json
-}
-
+/// Whether `ty` is an `ObjectRef`, by the names and types of its fields.
 fn named_object_ref(ty: &Type) -> bool {
-    let Type::Struct(fields) = ty else {
-        return false;
-    };
-    object_ref(ty)
-        && fields
-            .iter()
-            .zip(["uri", "version", "authorizer", "details"])
-            .all(|(field, name)| {
-                field
-                    .name
-                    .as_ref()
-                    .is_some_and(|actual| actual.eq_ignore_case(name))
-            })
+    ty.equals(A::ObjectRef.concrete())
 }
 
 fn prompt(builtin: B, expr: &r::Expr, span: Span) -> Result<()> {
     match expr.ty() {
-        ty if object_ref(ty) => Ok(()),
+        ty if ty.equivalent(A::ObjectRef.concrete()) => Ok(()),
         Type::String => Ok(()),
         Type::Struct(fields) => {
             for field in fields.iter() {
@@ -457,228 +551,64 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
     Ok(fields)
 }
 
-pub(super) fn result(
-    builtin: B,
-    args: &[r::Expr],
-    names: &[Option<&str>],
-    span: Span,
-) -> Result<Type> {
-    let named = |name: &str| {
-        names
-            .iter()
-            .position(|candidate| *candidate == Some(name))
-            .map(|index| &args[index])
-    };
-    match builtin {
+pub(super) fn result(builtin: B, matched: &Matched, args: &[r::Expr], span: Span) -> Result<Type> {
+    let named = |name: &str| matched.named(args, name);
+    let ty = match builtin {
         B::MlFeatureCross | B::MlPolynomialExpand => return expansion(builtin, args, span),
         B::MlNormalizer => {
             let written = input_argument_type(&args[0]);
-            let kind = vector_kind(written).ok_or_else(|| {
-                invalid!(
+            match vector_kind(written) {
+                Some(VectorKind::Dense) => A::ArrayFloat64,
+                Some(VectorKind::Int64) => A::MlSparse,
+                Some(VectorKind::String) => A::ArrayIndexValue,
+                None => reject!(
                     span,
                     "Argument 1 to ML.NORMALIZER should be of type ARRAY<numerical>, \
                      ARRAY<STRUCT<INT64, numerical>> or ARRAY<STRUCT<STRING, numerical>>, but is \
                      {written}."
-                )
-            })?;
-            return Ok(match kind {
-                VectorKind::Dense => A::ArrayFloat64.concrete().clone(),
-                VectorKind::Int64 => A::MlSparse.concrete().clone(),
-                VectorKind::String => A::ArrayIndexValue.concrete().clone(),
-            });
-        }
-        _ => {}
-    }
-    if matches!(
-        builtin,
-        B::AiGenerate
-            | B::AiGenerateBool
-            | B::AiGenerateDouble
-            | B::AiGenerateInt
-            | B::AiIf
-            | B::AiScore
-            | B::AiClassify
-    ) {
-        prompt(builtin, &args[0], span)?;
-    }
-    if builtin == B::AiEmbed {
-        if !matches!(args[0].ty(), Type::String | Type::Json | Type::Struct(_)) {
-            reject!(
-                span,
-                "The first argument to ai.embed must be a string or ObjectRef struct."
-            );
-        }
-        if named("endpoint").is_some() == named("model").is_some() {
-            reject!(
-                span,
-                "ai.embed requires exactly one of 'endpoint' or 'model' argument."
-            );
-        }
-    }
-    if matches!(builtin, B::AiEmbed | B::AiSimilarity) {
-        let count = if builtin == B::AiSimilarity { 2 } else { 1 };
-        for (index, arg) in args.iter().take(count).enumerate() {
-            if matches!(arg.ty(), Type::Struct(_)) {
-                if !named_object_ref(arg.ty()) {
-                    let field = if builtin == B::AiEmbed {
-                        "content"
-                    } else if index == 0 {
-                        "content1"
-                    } else {
-                        "content2"
-                    };
-                    reject!(
-                        span,
-                        "Unsupported type {} for field `{field}`. Supported types are STRING or \
-                         ObjectRef.",
-                        arg.ty().short_type_name()
-                    );
-                }
-            } else if builtin == B::AiSimilarity && arg.ty() != &Type::String {
-                reject!(
-                    span,
-                    "The {} argument to ai.similarity must be a string or ObjectRef struct.",
-                    if index == 0 { "first" } else { "second" }
-                );
+                ),
             }
         }
-    }
-    for parameter in ["connection_id", "endpoint"] {
-        if builtin != B::AiCountTokens
-            && let Some(expr) = named(parameter)
-            && string(expr).is_none()
-        {
-            reject!(
-                span,
-                "The {parameter} argument of {} must be a string literal.",
-                builtin.name()
-            );
-        }
-    }
-    if matches!(builtin, B::AiIf | B::AiScore | B::AiClassify)
-        && let Some(expr) = named("model_params")
-        && !matches!(literal(expr), Some(r::Value::Null))
-    {
-        reject!(span, "'model_params' parameter is not supported.");
-    }
-    if builtin == B::AiClassify {
-        let valid = match args[1].ty() {
-            Type::Array(element) if element.as_ref() == &Type::String => true,
-            Type::Array(element) => {
-                matches!(element.as_ref(), Type::Struct(fields) if fields.len() == 2 && fields.iter().all(|field| field.ty == Type::String))
-            }
-            _ => false,
-        };
-        if !valid {
-            reject!(
-                span,
-                "The categories argument to ai.classify must be an array of string or array of \
-                 struct with two string fields for label and description."
-            );
-        }
-    }
-    if matches!(builtin, B::AiIf | B::AiClassify) {
-        if let Some(expr) = named("examples")
-            && !matches!(literal(expr), Some(r::Value::Null))
-        {
-            let expected_label = if builtin == B::AiIf {
-                Type::Bool
-            } else {
-                Type::String
-            };
-            let valid = matches!(expr.ty(), Type::Array(element) if matches!(element.as_ref(), Type::Struct(fields) if fields.len() == 2 && (fields[0].ty == Type::String || object_ref(&fields[0].ty)) && fields[1].ty == expected_label));
-            if !valid {
-                reject!(
-                    span,
-                    "The examples argument to {} must be an array of struct with two fields for \
-                     content values and labels. The content values can be string or objectref.",
-                    builtin.name()
-                );
-            }
-        }
-        if let Some(expr) = named("embeddings")
-            && !matches!(literal(expr), Some(r::Value::Null))
-            && matches!(expr, r::Expr::Literal { .. })
-        {
-            reject!(
-                span,
-                "The embeddings argument of {} cannot be literal.",
-                builtin.name()
-            );
-        }
-    }
-    if builtin == B::AiTranslate
-        && let Some(expr) = named("return_details")
-        && !matches!(
-            expr,
-            r::Expr::Literal {
-                has_explicit_type: false,
-                ..
-            }
-        )
-    {
-        reject!(
-            span,
-            "The return_details argument of AI.TRANSLATE must be a bool literal."
-        );
-    }
-    Ok(match builtin {
+        B::AiGenerateBool => A::AiGenerateBool,
+        B::AiGenerateDouble => A::AiGenerateFloat64,
+        B::AiGenerateInt => A::AiGenerateInt64,
         B::AiAgg => {
-            if named("output_schema").is_some() {
-                return Err(Error::unsupported(
-                    "AI.AGG with a customized output_schema (BigQuery did not offer it when \
-                     tested)",
-                ));
-            }
-            Type::String
+            return Err(Error::unsupported(
+                "AI.AGG with a customized output_schema (BigQuery did not offer it when tested)",
+            ));
         }
         B::AiGenerate => match named("output_schema") {
-            None => A::AiGenerateString.concrete().clone(),
-            Some(expr) if matches!(literal(expr), Some(r::Value::Null)) => {
-                A::AiGenerateString.concrete().clone()
+            Some(expr) if !matches!(literal(expr), Some(r::Value::Null)) => {
+                let schema = string(expr).ok_or_else(|| {
+                    Error::unsupported(
+                        "AI.GENERATE output_schema value unavailable during analysis",
+                    )
+                })?;
+                return Ok(Type::Struct(output_schema(schema, span)?.into()));
             }
-            Some(expr) => Type::Struct(
-                output_schema(
-                    string(expr).ok_or_else(|| {
-                        Error::unsupported(
-                            "AI.GENERATE output_schema value unavailable during analysis",
-                        )
-                    })?,
-                    span,
-                )?
-                .into(),
-            ),
+            _ => A::AiGenerateString,
         },
-        B::AiGenerateBool => A::AiGenerateBool.concrete().clone(),
-        B::AiGenerateDouble => A::AiGenerateFloat64.concrete().clone(),
-        B::AiGenerateInt => A::AiGenerateInt64.concrete().clone(),
-        B::AiIf => Type::Bool,
-        B::AiScore | B::AiSimilarity => Type::Float64,
-        B::AiCountTokens => A::AiTokenCount.concrete().clone(),
-        B::AiEmbed => A::AiEmbedding.concrete().clone(),
-        B::AiClassify => match named("output_mode") {
-            None => Type::String,
-            Some(expr) if matches!(literal(expr), Some(r::Value::Null)) => {
+        B::AiClassify => match named("output_mode").and_then(literal) {
+            Some(r::Value::Null) => {
                 reject!(
                     span,
                     "output_mode must be specified for multi-label AI.CLASSIFY."
                 );
             }
-            Some(expr) => match string(expr) {
-                Some("single") => Type::String,
-                Some("multi") => A::ArrayString.concrete().clone(),
-                _ => {
-                    reject!(
-                        span,
-                        "output_mode must be one of (multi, single) for multi-label AI.CLASSIFY."
-                    );
-                }
-            },
+            Some(r::Value::String(mode)) if mode == "single" => A::String,
+            Some(r::Value::String(mode)) if mode == "multi" => A::ArrayString,
+            _ => {
+                reject!(
+                    span,
+                    "output_mode must be one of (multi, single) for multi-label AI.CLASSIFY."
+                );
+            }
         },
         B::AiTranslate => match named("return_details").and_then(literal) {
-            Some(r::Value::Bool(true)) => A::AiTranslateDetails.concrete().clone(),
-            _ => Type::String,
+            Some(r::Value::Bool(true)) => A::AiTranslateDetails,
+            _ => A::String,
         },
         _ => unreachable!("only BigQuery builtins declare computed results"),
-    })
+    };
+    Ok(ty.concrete().clone())
 }

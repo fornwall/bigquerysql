@@ -317,6 +317,7 @@ pub(super) fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCal
     let sql_name = || b.sql_name_as(source_name);
     check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, &input)?;
     bigquery_builtins::check(b, &coerced, span)?;
+    bigquery_builtins::check_generative(b, &matched, &coerced, span)?;
     let ret = matcher::result_type(b, &matched, &coerced, span)?;
     let collation_list = if b == BuiltinFunction::Collate {
         let r::Expr::Literal {
