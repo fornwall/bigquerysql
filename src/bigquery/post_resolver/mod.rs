@@ -220,6 +220,7 @@ fn rules(
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
     labels::labels(stmt, values)?;
+    option_values::kms_key_name(stmt, values)?;
     if let Some(created) = created {
         cluster_by::clustering_field_count_and_names(created)?;
         partition_by::partition_by_identity_column(created)?;
