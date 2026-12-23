@@ -4,7 +4,7 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The crate is
 experimental: any release may change its API.
 
-## Unreleased
+## 0.3.0 - 2026-12-23
 
 ### Changed
 
@@ -52,7 +52,8 @@ experimental: any release may change its API.
   `resolved::visit::VisitableMut`, also renumbers a scan.
 - `resolved::FunctionSignature` is the signature of a user-defined function both in
   `CreateFunctionStmt` and from `UserDefinedFunction::signature()`, in place of
-  `ScalarFunctionSignature` and `UserDefinedFunctionSignature`. A type in it, or in a
+  `ScalarFunctionSignature` and `UserDefinedFunctionSignature`, and its arguments are
+  `FunctionSignatureArgument`, in place of `UserDefinedArgument`. A type in it, or in a
   `ProcedureSignature`, is `None` for `ANY TYPE`. `CreateFunctionStmt::return_type` and
   `TemplatedFunctionBody::signature`, which repeated it, are gone, as is the
   `argument_name_list` of `CreateTableFunctionStmt` and `CreateProcedureStmt`: the
@@ -61,6 +62,10 @@ experimental: any release may change its API.
   as a `SimpleTable` or `SimpleTableValuedFunction` with public fields. A handle
   dereferences to it: `table.name`, `table.columns`. Models, connections, procedures,
   property graphs and variables are such structs themselves instead of traits.
+- `SimpleTable` has fields in place of its builders. `with_vector_search_embedding` is
+  `embedded_columns`, the names of the columns with an embedding, and
+  `with_anonymization_user_id_column` and `with_anonymization_user_id_column_path` are the
+  `bool` `has_privacy_unit_column`.
 - `Column` has public fields in place of accessors and of all builders but
   `with_collation`: `Column { is_writable: false, ..Column::new("x", ty) }`. A column
   that is writable only as `DEFAULT`, which BigQuery does not have, is gone.
@@ -137,6 +142,10 @@ experimental: any release may change its API.
 - `resolved::Expr::Cast` has the `type_parameters` of its type. BigQuery refuses such a cast
   where a query runs it, and so accepts it in the body of a view or a function, in a column's
   default, in a row access policy and in a script expression.
+- `resolved::validate` returns the text of each violation. `Violation` and `ViolationKind`
+  are gone.
+- `resolved::GraphPathSearchPrefix` is an enum. `GraphPathSearchPrefixType` and `path_count`,
+  which BigQuery does not have, are gone.
 
 ### Renamed
 
@@ -147,7 +156,6 @@ experimental: any release may change its API.
 | `ast::AuxLoadDataStatement::is_temp_table` | `is_temp` |
 | `ast::PathExpression::written_path()` | `to_string()` |
 | `catalog::written_path_segments` | `path_segments` |
-| `SimpleTable::with_anonymization_user_id_column_path` | `with_anonymization_user_id_column`, now always a path |
 | `BuiltinFunction::bigquery_allows_safe_prefix()` | `supports_safe_prefix()` |
 | `resolved` `create_scope`, `written_path`, `referenced_written_path` | `is_temp`, `path`, `referenced_path` |
 | `resolved::GrantStmt`, `RevokeStmt` | `GrantOrRevokeStmt` |
@@ -232,6 +240,10 @@ experimental: any release may change its API.
   `ast::visit::Descendants::depth()`, `Node::as_expr_raw`, `as_identifier` and
   `as_path`, and `kind_name()` of the syntax tree's enums; match on the variant.
 - `BuiltinFunction::bare_name` and `name_group`; split `name()` at its last `.`.
+- `ErrorExt` and `DeprecationWarningExt` of `dialect`, which gave messages the form of
+  GoogleSQL's tools.
+- `resolved::GraphExpandJoin::direction()` and `GraphEdgeDirection`; `node_table` is the one
+  that the edge leads to.
 - `is_report_format_error`, `is_unregistered_differential_privacy_function`,
   `analyzes_statement_kind` and `UNANALYZED_STATEMENT_KINDS` of `dialect`,
   `encoding::range::UNBOUNDED`,
@@ -279,6 +291,8 @@ experimental: any release may change its API.
   `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
   `AlterAction` has the variant `AlterColumnSetGenerated`.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
+- `encoding::json::check_nesting` checks the depth of a `JSON` value, and
+  `encoding::unicode_version` tells which characters BigQuery does not know yet.
 - `column_schema::StoredColumn::to_column()`.
 - `resolved::IndexItem::option_list` and `resolved::CreateIndexStmt::partition_by_list`.
 - `OPTIONS` of `CREATE PROPERTY GRAPH`, in `option_list` of
