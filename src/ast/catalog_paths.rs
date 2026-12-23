@@ -13,10 +13,13 @@ use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::error::Error;
 use crate::stable_sort;
 
-#[derive(Clone, Copy)]
-pub(crate) struct CatalogTablePath<'a> {
-    pub(crate) path: &'a PathExpression,
-    pub(crate) for_system_time: Option<&'a ForVersionClause>,
+/// A reference to a catalog table, as [`Node::catalog_table_paths`] finds it.
+#[derive(Debug, Clone, Copy)]
+pub struct CatalogTablePath<'a> {
+    /// The table's path as written.
+    pub path: &'a PathExpression,
+    /// The `FOR SYSTEM_TIME AS OF` clause of this reference.
+    pub for_system_time: Option<&'a ForVersionClause>,
 }
 
 #[derive(Clone, Default)]
@@ -125,12 +128,18 @@ impl<'a> Node<'a> {
         }
     }
 
-    pub(crate) fn catalog_table_paths(self) -> Vec<CatalogTablePath<'a>> {
+    /// The references whose paths are the [`catalog_paths`](Self::catalog_paths), each with its
+    /// own `FOR SYSTEM_TIME AS OF` clause if it has one. A table that a query reads twice is there
+    /// twice.
+    pub fn catalog_table_paths(self) -> Vec<CatalogTablePath<'a>> {
         self.table_paths().catalog
     }
 
-    /// The paths under this node that name catalog tables, in the order BigQuery collects them:
-    /// every table path but the [local ones](Self::local_table_paths).
+    /// The paths by which a query under this node names catalog tables, in the order BigQuery
+    /// collects them before analysis: every table path but the
+    /// [local ones](Self::local_table_paths) and those in the clauses that
+    /// [`prefetched_descendants`](Self::prefetched_descendants) leaves out. The table that a
+    /// statement writes is not among them, nor the source of a `LIKE`, `CLONE` or `COPY`.
     pub fn catalog_paths(self) -> Vec<&'a PathExpression> {
         self.catalog_table_paths()
             .into_iter()
@@ -139,8 +148,8 @@ impl<'a> Node<'a> {
     }
 
     /// The error for the first table under this node that BigQuery does not support, which it
-    /// reports before it analyzes the statement. In the order it collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead
-    /// of its other clauses.
+    /// reports before it analyzes the statement. It collects table names in the order `WITH`
+    /// entries, then each `SELECT`'s `FROM` clause ahead of its other clauses.
     pub(crate) fn first_unsupported_table(self) -> Option<Error> {
         self.table_paths().unsupported
     }
@@ -437,6 +446,29 @@ mod tests {
         let merge = "MERGE ds.target t USING ds.source s ON t.a = s.a \
                      WHEN MATCHED AND EXISTS(SELECT 1 FROM s.arr) THEN DELETE";
         assert_eq!(paths(merge), ["ds.source"]);
+    }
+
+    #[test]
+    fn each_reference_to_a_table_has_its_own_time() {
+        let query = "WITH w AS (SELECT * FROM t) \
+                     SELECT (SELECT 1 FROM u) FROM w, t FOR SYSTEM_TIME AS OF '2026-01-01'";
+        let statement = crate::parse(query).unwrap();
+        let tables = Node::Statement(&statement).catalog_table_paths();
+        let text = |span: crate::Span| span.text(query);
+        let read = tables.iter().map(|table| {
+            let time = table.for_system_time.map(|clause| text(clause.expr.span()));
+            (text(table.path.span), time)
+        });
+        let expected = [("t", None), ("t", Some("'2026-01-01'")), ("u", None)];
+        assert_eq!(read.collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn the_source_of_a_copy_is_no_table_of_a_query() {
+        for clause in ["LIKE", "CLONE", "COPY"] {
+            let create = format!("CREATE TABLE ds.n {clause} ds.source");
+            assert_eq!(paths(&create), [""; 0], "{create}");
+        }
     }
 
     #[test]

@@ -269,6 +269,8 @@ experimental: any release may change its API.
 - `Catalog::find_table_at` looks up the definition that a table had at the time of its
   `FOR SYSTEM_TIME AS OF` clause, so that a query, `CLONE` or `COPY` reads the columns of that
   time. By default it is the present one.
+- `catalog_table_paths()` of `ast::visit::Node` gives each `CatalogTablePath`, a reference to a
+  catalog table, with its `FOR SYSTEM_TIME AS OF` clause.
 - Analysis refuses the names of tables, datasets, projects and routines that BigQuery
   refuses, and `service::object_name` checks a name from another place. It also answers a
   `CREATE TEMP FUNCTION` that is a request of its own, and gives the errors of such a
