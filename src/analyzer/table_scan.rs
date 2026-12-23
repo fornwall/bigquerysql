@@ -225,7 +225,7 @@ impl Analyzer<'_> {
         let (mut scan, names) = self.scan_table_at(path, alias, snapshot.as_deref())?;
         self.read_view_body(path, &*scan.table)?;
         scan.for_system_time_expr =
-            snapshot.map(|snapshot| Box::new(self.snapshot_as_timestamp(snapshot.expression)));
+            snapshot.map(|snapshot| Box::new(self.snapshot_time(*snapshot)));
         Ok((r::Scan::Table(Box::new(scan)), names))
     }
 

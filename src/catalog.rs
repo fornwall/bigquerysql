@@ -235,8 +235,11 @@ pub trait Catalog {
         Ok(())
     }
 
-    /// The default time zone of [`ConstantEvaluator::Request`], overriding the
-    /// one in [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
+    /// The default time zone of [`ConstantEvaluator::Request`] and of the expression of a table's
+    /// `FOR SYSTEM_TIME AS OF` clause, overriding the one in
+    /// [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
+    ///
+    /// In BigQuery it is `America/Los_Angeles` in a request that does not set `@@time_zone`.
     fn request_option_time_zone(&self) -> Option<crate::TimeZone> {
         None
     }

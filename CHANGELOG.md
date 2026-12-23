@@ -294,6 +294,8 @@ experimental: any release may change its API.
 
 ### Fixed
 
+- The literals of a table's `FOR SYSTEM_TIME AS OF` clause are in the time zone of
+  `Catalog::request_option_time_zone`, as in BigQuery, not in that of the statement.
 - `Catalog::read_table_snapshot` gets the path of a table in the body of a templated SQL function
   with the function's project, as `find_table` does.
 - A foreign key to a table without a primary key, or to a column of another

@@ -63,7 +63,9 @@ impl Analyzer<'_> {
         let Some(for_system_time) = source.for_system_time else {
             return Ok(None);
         };
-        let resolved = self.resolve_ddl_snapshot_expression(for_system_time)?;
+        let resolved = self.in_request_time_zone(|analyzer| {
+            analyzer.resolve_ddl_snapshot_expression(for_system_time)
+        })?;
         self.read_table_snapshot_before_type(
             source.path,
             resolved,
@@ -92,8 +94,7 @@ impl Analyzer<'_> {
         self.read_view_body(source.path, &*table_scan.table)?;
         if let Some((for_system_time, snapshot)) = source.for_system_time.zip(snapshot) {
             check_snapshot_type(&snapshot.expression, for_system_time.expr.span())?;
-            table_scan.for_system_time_expr =
-                Some(Box::new(self.snapshot_as_timestamp(snapshot.expression)));
+            table_scan.for_system_time_expr = Some(Box::new(self.snapshot_time(snapshot)));
         }
         let scan = r::Scan::Table(Box::new(table_scan));
         let Some(where_clause) = source.where_clause else {

@@ -163,6 +163,8 @@ struct Analyzer<'a> {
     catalog: &'a dyn Catalog,
     src: &'a str,
     analyze_options: &'a AnalyzeOptions,
+    /// The default time zone of the expression being resolved, if it is not that of the options.
+    request_time_zone: Option<crate::TimeZone>,
     next_column_id: usize,
     num_subquery_producers: usize,
     num_unnest_aliases: usize,
@@ -209,6 +211,7 @@ impl<'a> Analyzer<'a> {
             catalog,
             src,
             analyze_options,
+            request_time_zone: None,
             next_column_id: 1,
             num_subquery_producers: 0,
             num_unnest_aliases: 0,
@@ -401,8 +404,10 @@ impl Analyzer<'_> {
     }
 
     fn fold_env(&self) -> value::FoldEnv<'_> {
+        let statement_time_zone = self.analyze_options.default_time_zone();
+        let request_time_zone = self.request_time_zone.as_ref();
         value::FoldEnv::new(
-            self.analyze_options.default_time_zone(),
+            request_time_zone.unwrap_or(statement_time_zone),
             self.analyze_options.time_zone_offsets.as_deref(),
             Some(&self.undeclared),
             Some((self.src, &self.float_literals)),
@@ -523,6 +528,16 @@ impl Analyzer<'_> {
         enter(&mut self.enclosing);
         let out = f(self);
         self.enclosing = saved;
+        out
+    }
+
+    /// Runs `f`, which resolves an expression that BigQuery evaluates ahead of the statement, in
+    /// the default time zone that [`Catalog::request_option_time_zone`] gives for it.
+    fn in_request_time_zone<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let zone = self.catalog.request_option_time_zone();
+        let saved = std::mem::replace(&mut self.request_time_zone, zone);
+        let out = f(self);
+        self.request_time_zone = saved;
         out
     }
 

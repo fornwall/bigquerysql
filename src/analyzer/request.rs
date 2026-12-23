@@ -144,27 +144,12 @@ impl<'a> Request<'a> {
     }
 
     fn evaluate_kms_keys(&self) -> Result<Vec<r::Value>> {
-        let entries = kms_keys_read_before_analysis(self.statement);
-        if entries.is_empty() {
-            return Ok(Vec::new());
-        }
-        let options = self.options.clone();
-        let options = match self.catalog.request_option_time_zone() {
-            Some(zone) => options.with_default_time_zone(zone),
-            None => options,
-        };
-        let request = Request {
-            statement: self.statement,
-            sql: self.sql,
-            catalog: self.catalog,
-            options: &options,
-        };
-        entries
+        kms_keys_read_before_analysis(self.statement)
             .into_iter()
             .map(|entry| {
-                let option = request
-                    .analyzer()
-                    .resolve_option(entry, Some(OptionTarget::Table))?;
+                let option = self.analyzer().in_request_time_zone(|analyzer| {
+                    analyzer.resolve_option(entry, Some(OptionTarget::Table))
+                })?;
                 let failed = failed_to_set("kms_key_name");
                 evaluated_request_option(self.catalog, &option.value, &failed)
             })
@@ -338,7 +323,9 @@ fn evaluate_snapshot_times(
             _ => continue,
         };
         if let Some(clause) = clause {
-            let expression = analyzer.resolve_ddl_snapshot_expression(clause)?;
+            let expression = analyzer.in_request_time_zone(|analyzer| {
+                analyzer.resolve_ddl_snapshot_expression(clause)
+            })?;
             analyzer.read_table_snapshot_before_type(path, expression, SnapshotChecks::TimeOnly)?;
         }
     }

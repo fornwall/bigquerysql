@@ -52,7 +52,10 @@ impl Analyzer<'_> {
         let expression = self.enclosed(
             |enclosing| enclosing.query_snapshot = true,
             |analyzer| {
-                analyzer.resolve_expr_in("standalone expression", &clause.expr, &Scope::default())
+                analyzer.in_request_time_zone(|analyzer| {
+                    let scope = Scope::default();
+                    analyzer.resolve_expr_in("standalone expression", &clause.expr, &scope)
+                })
             },
         );
         self.function_arguments = function_arguments;
@@ -115,6 +118,11 @@ impl Analyzer<'_> {
             expression,
             as_timestamp,
         })
+    }
+
+    /// The time of `snapshot`, whose type [`check_snapshot_type`] accepts, as a TIMESTAMP.
+    pub(super) fn snapshot_time(&mut self, snapshot: AcceptedSnapshot) -> r::Expr {
+        self.in_request_time_zone(|analyzer| analyzer.snapshot_as_timestamp(snapshot.expression))
     }
 
     /// Converts an expression that [`check_snapshot_type`] accepts to TIMESTAMP.

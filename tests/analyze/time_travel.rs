@@ -1,8 +1,8 @@
-use super::{assert_cases, tree};
+use super::{assert_cases, tree, tree_with};
 use crate::schema::table;
 use crate::stub_function::templated_function;
 use bigquerysql::catalog::{CatalogError, Constant, Table, TableSnapshot, UserDefinedFunction};
-use bigquerysql::{Catalog, SimpleCatalog, Type, resolved as r};
+use bigquerysql::{AnalyzeOptions, Catalog, SimpleCatalog, TimeZone, Type, resolved as r};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -33,6 +33,7 @@ fn described(snapshot: &TableSnapshot<'_>) -> Snapshot {
 /// A catalog whose table `t` had other columns at every snapshot time, and the name `t_then`.
 struct SnapshotReadingCatalog {
     reading: Result<(), CatalogError>,
+    request_time_zone: Option<TimeZone>,
     read: RefCell<Vec<Snapshot>>,
     looked_up: RefCell<Vec<Snapshot>>,
 }
@@ -41,6 +42,7 @@ impl SnapshotReadingCatalog {
     fn answering(reading: Result<(), CatalogError>) -> Self {
         SnapshotReadingCatalog {
             reading,
+            request_time_zone: None,
             read: RefCell::new(Vec::new()),
             looked_up: RefCell::new(Vec::new()),
         }
@@ -64,6 +66,10 @@ impl Catalog for SnapshotReadingCatalog {
     fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
         self.read.borrow_mut().push(described(snapshot));
         self.reading.clone()
+    }
+
+    fn request_option_time_zone(&self) -> Option<TimeZone> {
+        self.request_time_zone.clone()
     }
 
     fn find_function(&self, _path: &[&str]) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
@@ -127,6 +133,44 @@ fn a_table_is_looked_up_by_the_snapshot_that_the_catalog_accepted() {
     assert_eq!(
         snapshots(of_a_wrong_type),
         (vec![of("t", Type::Date)], vec![])
+    );
+}
+
+#[test]
+fn a_snapshots_literals_are_in_the_time_zone_of_the_request() {
+    let options = AnalyzeOptions::default().with_default_time_zone(TimeZone::parse("+01").unwrap());
+    let mut catalog = SnapshotReadingCatalog::answering(Ok(()));
+    assert_cases(
+        |sql| tree_with(&catalog, &options, sql),
+        "
+        SELECT a FROM t FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01'
+          tree: for_system_time_expr=Literal(Timestamp(-3600000000), TIMESTAMP, has_explicit_type)
+        SELECT a FROM t FOR SYSTEM_TIME AS OF '1970-01-01'
+          tree: for_system_time_expr=Literal(Timestamp(-3600000000), TIMESTAMP)
+        ",
+    );
+    catalog.request_time_zone = TimeZone::parse("-08");
+    assert_cases(
+        |sql| tree_with(&catalog, &options, sql),
+        "
+        SELECT TIMESTAMP '1970-01-01' FROM t FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01'
+          tree: expr=Literal(Timestamp(-3600000000), TIMESTAMP, has_explicit_type)
+          tree: for_system_time_expr=Literal(Timestamp(28800000000), TIMESTAMP, has_explicit_type)
+        SELECT a FROM t FOR SYSTEM_TIME AS OF '1970-01-01'
+          tree: for_system_time_expr=Literal(Timestamp(28800000000), TIMESTAMP)
+        SELECT a FROM t FOR SYSTEM_TIME AS OF TIMESTAMP_ADD('1970-01-01', INTERVAL 1 HOUR)
+          tree: Literal(Timestamp(28800000000), TIMESTAMP)
+        SELECT a FROM t FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01 00:00:00+00'
+          tree: for_system_time_expr=Literal(Timestamp(0), TIMESTAMP, has_explicit_type)
+        CREATE TABLE d.n CLONE t FOR SYSTEM_TIME AS OF CAST('1970-01-01' AS TIMESTAMP)
+          tree: for_system_time_expr=Literal(Timestamp(28800000000), TIMESTAMP, has_explicit_type)
+        CREATE TABLE d.n CLONE t FOR SYSTEM_TIME AS OF '1970-01-01'
+          tree: for_system_time_expr=Literal(Timestamp(28800000000), TIMESTAMP)
+        UNDROP SCHEMA d FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01'
+          tree: Literal(Timestamp(-3600000000), TIMESTAMP, has_explicit_type)
+        UNDROP SCHEMA d FOR SYSTEM_TIME AS OF '1970-01-01'
+          tree: Literal(Timestamp(-3600000000), TIMESTAMP)
+        ",
     );
 }
 
