@@ -187,8 +187,20 @@ pub trait Catalog {
         Err(CatalogError::NotFound)
     }
 
+    /// Looks up the definition that a table had at the time of a `FOR SYSTEM_TIME AS OF` clause,
+    /// with the columns that it had then.
+    ///
+    /// Analysis resolves a table that has the clause to this definition, once
+    /// [`read_table_snapshot`](Self::read_table_snapshot) has accepted the same `snapshot`. It may
+    /// also ask [`find_table`](Self::find_table) whether the table still exists and whether it is
+    /// a view. The default returns the present definition.
+    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
+        self.find_table(snapshot.table_path)
+    }
+
     /// Qualifies a table path written in a templated SQL function body with the project that
-    /// owns the function, before [`find_table`](Self::find_table) looks it up.
+    /// owns the function, before a lookup or [`read_table_snapshot`](Self::read_table_snapshot)
+    /// takes it.
     ///
     /// The default splits dotted segments and prefixes `project` to a `dataset.table` path.
     /// Override it for a different path layout, or return `Err` to refuse the path.
@@ -396,8 +408,8 @@ pub enum StoredBodyRead<'a> {
     TableFunction(&'a dyn TableValuedFunction),
 }
 
-/// A `FOR SYSTEM_TIME AS OF` expression and table path offered to
-/// [`Catalog::read_table_snapshot`].
+/// A table path and its `FOR SYSTEM_TIME AS OF` expression, offered to
+/// [`Catalog::read_table_snapshot`] and then to [`Catalog::find_table_at`].
 #[derive(Debug, Clone, Copy)]
 pub struct TableSnapshot<'a> {
     /// The table's identifier path, as [`Catalog::find_table`] receives it.

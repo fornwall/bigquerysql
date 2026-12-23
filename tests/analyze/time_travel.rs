@@ -1,6 +1,7 @@
 use super::{assert_cases, tree};
 use crate::schema::table;
-use bigquerysql::catalog::{CatalogError, Constant, Table, TableSnapshot};
+use crate::stub_function::templated_function;
+use bigquerysql::catalog::{CatalogError, Constant, Table, TableSnapshot, UserDefinedFunction};
 use bigquerysql::{Catalog, SimpleCatalog, Type, resolved as r};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -18,18 +19,30 @@ pub(crate) fn catalog() -> SimpleCatalog {
         })
 }
 
+/// The table path of a snapshot, the type of its expression, and that of its cast.
+type Snapshot = (String, Type, Option<Type>);
+
+fn described(snapshot: &TableSnapshot<'_>) -> Snapshot {
+    (
+        snapshot.table_path.join("."),
+        snapshot.expression.ty().clone(),
+        snapshot.as_timestamp.map(|cast| cast.ty().clone()),
+    )
+}
+
+/// A catalog whose table `t` had other columns at every snapshot time, and the name `t_then`.
 struct SnapshotReadingCatalog {
-    table: Arc<dyn Table>,
     reading: Result<(), CatalogError>,
-    read: RefCell<Vec<(String, Type, Option<Type>)>>,
+    read: RefCell<Vec<Snapshot>>,
+    looked_up: RefCell<Vec<Snapshot>>,
 }
 
 impl SnapshotReadingCatalog {
     fn answering(reading: Result<(), CatalogError>) -> Self {
         SnapshotReadingCatalog {
-            table: Arc::new(table("t", "x INT64")),
             reading,
             read: RefCell::new(Vec::new()),
+            looked_up: RefCell::new(Vec::new()),
         }
     }
 }
@@ -37,19 +50,84 @@ impl SnapshotReadingCatalog {
 impl Catalog for SnapshotReadingCatalog {
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         match path {
-            ["t"] => Ok(Arc::clone(&self.table)),
+            [.., "t"] => Ok(Arc::new(table("t", "a NUMERIC, c DATE"))),
             _ => Err(CatalogError::NotFound),
         }
     }
 
+    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
+        self.looked_up.borrow_mut().push(described(snapshot));
+        self.find_table(snapshot.table_path)?;
+        Ok(Arc::new(table("t_then", "a INT64, b STRING")))
+    }
+
     fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
-        self.read.borrow_mut().push((
-            snapshot.table_path.join("."),
-            snapshot.expression.ty().clone(),
-            snapshot.as_timestamp.map(|cast| cast.ty().clone()),
-        ));
+        self.read.borrow_mut().push(described(snapshot));
         self.reading.clone()
     }
+
+    fn find_function(&self, _path: &[&str]) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
+        let body = "(SELECT MAX(b) FROM ds.t FOR SYSTEM_TIME AS OF '2026-01-01')";
+        Ok(Arc::new(templated_function(body)))
+    }
+}
+
+#[test]
+fn a_table_with_a_snapshot_has_the_columns_of_that_time() {
+    assert_cases(
+        |sql| tree(&SnapshotReadingCatalog::answering(Ok(())), sql),
+        "
+        SELECT * FROM t FOR SYSTEM_TIME AS OF '2026-01-01'
+          tree: output_columns: name=a column=t_then.a#1 INT64
+          tree: output_columns: name=b column=t_then.b#2 STRING
+        SELECT c FROM t FOR SYSTEM_TIME AS OF '2026-01-01'
+          Unrecognized name: c at [1:8]
+        SELECT b FROM t
+          Unrecognized name: b at [1:8]
+        SELECT o.b, n.c FROM t AS n JOIN t AS o FOR SYSTEM_TIME AS OF '2026-01-01' ON TRUE
+          tree: TableScan table=t path=t alias=n
+          tree: TableScan table=t_then path=t
+        SELECT c FROM t WHERE EXISTS(SELECT b FROM t FOR SYSTEM_TIME AS OF '2026-01-01')
+        WITH w AS (SELECT * FROM t FOR SYSTEM_TIME AS OF '2026-01-01') SELECT b, c FROM w, t
+        SELECT b FROM t FOR SYSTEM_TIME AS OF '2026-01-01' TABLESAMPLE SYSTEM (10 PERCENT)
+        INSERT INTO t (c) SELECT DATE(b) FROM t FOR SYSTEM_TIME AS OF '2026-01-01'
+        CREATE VIEW d.v AS SELECT b FROM t FOR SYSTEM_TIME AS OF '2026-01-01'
+        CREATE FUNCTION d.f() AS ((SELECT MAX(b) FROM t FOR SYSTEM_TIME AS OF '2026-01-01'))
+        CREATE TABLE d.n CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'
+          tree: clone_from: TableScan table=t_then path=t
+        CREATE TABLE d.n COPY t FOR SYSTEM_TIME AS OF '2026-01-01'
+          tree: copy_from: TableScan table=t_then path=t
+        CREATE SNAPSHOT TABLE d.n CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'
+          tree: clone_from: TableScan table=t_then path=t
+        ",
+    );
+}
+
+#[test]
+fn a_table_is_looked_up_by_the_snapshot_that_the_catalog_accepted() {
+    let snapshots = |sql| {
+        let catalog = SnapshotReadingCatalog::answering(Ok(()));
+        let _ = tree(&catalog, sql);
+        (catalog.read.take(), catalog.looked_up.take())
+    };
+    let of = |path: &str, ty| (path.to_owned(), ty, Some(Type::Timestamp));
+    for (sql, accepted) in [
+        ("SELECT * FROM t FOR SYSTEM_TIME AS OF '2026-01-01'", "t"),
+        (
+            "CREATE TABLE d.n CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'",
+            "t",
+        ),
+        // The body of a templated function names a table of the function's project.
+        ("SELECT f(1)", "p.ds.t"),
+    ] {
+        let accepted = vec![of(accepted, Type::String)];
+        assert_eq!(snapshots(sql), (accepted.clone(), accepted), "for `{sql}`");
+    }
+    let of_a_wrong_type = "SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()";
+    assert_eq!(
+        snapshots(of_a_wrong_type),
+        (vec![of("t", Type::Date)], vec![])
+    );
 }
 
 #[test]
@@ -80,6 +158,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
             ("t".to_owned(), Type::Date, Some(Type::Timestamp)),
         ],
     );
+    assert_eq!(*refusing.looked_up.borrow(), []);
 
     // A catalog that accepts the snapshot leaves the NULL, missing cast and type rules.
     let accepting = SnapshotReadingCatalog::answering(Ok(()));

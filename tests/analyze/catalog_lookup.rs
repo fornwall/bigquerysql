@@ -26,6 +26,7 @@ impl std::error::Error for Refusal {}
 enum CallSite {
     Table,
     Snapshot,
+    TableAtSnapshot,
     Constant(ConstantEvaluator),
     Predicate,
 }
@@ -55,6 +56,11 @@ impl Catalog for FailingCatalog {
         self.check(CallSite::Snapshot)
     }
 
+    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
+        self.check(CallSite::TableAtSnapshot)?;
+        self.find_table(snapshot.table_path)
+    }
+
     fn evaluate_constant(
         &self,
         _value: &r::Expr,
@@ -79,6 +85,10 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
         (CallSite::Table, "SELECT * FROM t"),
         (
             CallSite::Snapshot,
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
+        ),
+        (
+            CallSite::TableAtSnapshot,
             "SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
         ),
         (
@@ -163,6 +173,10 @@ fn a_missing_table_carries_the_path_the_catalog_was_asked_for() {
         ("SELECT x FROM ds.t", vec!["ds", "t"]),
         ("SELECT x FROM `p.ds.t`", vec!["p.ds.t"]),
         ("SELECT * FROM `a b`", vec!["a b"]),
+        (
+            "SELECT x FROM ds.t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
+            vec!["ds", "t"],
+        ),
     ] {
         let err = analyze(sql, &SimpleCatalog::new()).expect_err("no such table");
         let carried: Vec<&str> = err

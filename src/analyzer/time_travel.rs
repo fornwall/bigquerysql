@@ -7,6 +7,24 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
+/// A `FOR SYSTEM_TIME AS OF` expression that the catalog has accepted for its table.
+pub(super) struct AcceptedSnapshot {
+    pub(super) expression: r::Expr,
+    as_timestamp: r::Expr,
+}
+
+impl AcceptedSnapshot {
+    /// What the catalog accepted, for the table that it finds at `table_path`.
+    pub(super) fn of_table<'a>(&'a self, table_path: &'a [&'a str]) -> TableSnapshot<'a> {
+        TableSnapshot {
+            table_path,
+            expression: &self.expression,
+            as_timestamp: Some(&self.as_timestamp),
+            checks: SnapshotChecks::TimeAndTable,
+        }
+    }
+}
+
 impl Analyzer<'_> {
     pub(super) fn preflight_query_snapshot_parameters(
         &mut self,
@@ -45,11 +63,13 @@ impl Analyzer<'_> {
         &mut self,
         path: &ast::PathExpression,
         clause: &ast::ForVersionClause,
-    ) -> Result<r::Expr> {
+    ) -> Result<Box<AcceptedSnapshot>> {
         self.reject_table_missed_by_prefetch(path)?;
         let expression = self.resolve_query_snapshot_expression(clause)?;
-        self.read_table_snapshot_before_type(path, &expression, SnapshotChecks::TimeAndTable)?;
-        self.table_snapshot_as_timestamp(expression, clause.expr.span())
+        let snapshot =
+            self.read_table_snapshot_before_type(path, expression, SnapshotChecks::TimeAndTable)?;
+        check_snapshot_type(&snapshot.expression, clause.expr.span())?;
+        Ok(Box::new(snapshot))
     }
 
     pub(super) fn evaluate_query_snapshot_time(
@@ -58,24 +78,24 @@ impl Analyzer<'_> {
         clause: &ast::ForVersionClause,
     ) -> Result<()> {
         let expression = self.resolve_query_snapshot_expression(clause)?;
-        self.read_table_snapshot_before_type(path, &expression, SnapshotChecks::TimeOnly)
+        self.read_table_snapshot_before_type(path, expression, SnapshotChecks::TimeOnly)?;
+        Ok(())
     }
 
     pub(super) fn read_table_snapshot_before_type(
         &self,
         source: &ast::PathExpression,
-        expression: &r::Expr,
+        expression: r::Expr,
         checks: SnapshotChecks,
-    ) -> Result<()> {
+    ) -> Result<AcceptedSnapshot> {
         let table_name = source.to_string();
-        time_travel::check_snapshot_expression(expression, |reason| {
+        time_travel::check_snapshot_expression(&expression, |reason| {
             time_travel::table_snapshot_failed_to_evaluate(reason, &table_name)
         })?;
-        let as_timestamp = snapshot_cast_to_timestamp(expression);
-        let table_path = source.name_strs();
+        let as_timestamp = snapshot_cast_to_timestamp(&expression);
         let checked = self.catalog.read_table_snapshot(&TableSnapshot {
-            table_path: &table_path,
-            expression,
+            table_path: &self.table_lookup_path(source)?,
+            expression: &expression,
             as_timestamp: as_timestamp.as_ref(),
             checks,
         });
@@ -85,55 +105,48 @@ impl Analyzer<'_> {
         if expression.is_null_literal() {
             reject!("{}", time_travel::table_snapshot_is_null(&table_name));
         }
-        if as_timestamp.is_none() {
+        let Some(as_timestamp) = as_timestamp else {
             let from = expression.ty().short_type_name();
             let failure = format!("Unsupported cast from {from} to TIMESTAMP");
             let error = time_travel::table_snapshot_invalid_timestamp(&failure, &table_name);
             reject!("{error}");
-        }
-        Ok(())
+        };
+        Ok(AcceptedSnapshot {
+            expression,
+            as_timestamp,
+        })
     }
 
-    pub(super) fn table_snapshot_as_timestamp(
-        &mut self,
-        expression: r::Expr,
-        span: Span,
-    ) -> Result<r::Expr> {
-        if *expression.ty() == Type::Timestamp {
-            return types::add_cast_or_convert_literal(
-                expression,
-                &Type::Timestamp,
-                self.fold_env(),
-                Some(span),
-            );
-        }
-        if let r::Expr::Literal {
+    /// Converts an expression that [`check_snapshot_type`] accepts to TIMESTAMP.
+    pub(super) fn snapshot_as_timestamp(&self, expression: r::Expr) -> r::Expr {
+        let r::Expr::Literal {
             has_explicit_type,
             ty: Type::String,
             ..
         } = expression
-        {
-            if let Ok(value) = value::fold_cast(&expression, &Type::Timestamp, self.fold_env()) {
-                return Ok(r::Expr::literal_with(
-                    value,
-                    Type::Timestamp,
-                    has_explicit_type,
-                ));
-            }
-            return Ok(r::Expr::cast(expression, Type::Timestamp));
+        else {
+            return expression;
+        };
+        match value::fold_cast(&expression, &Type::Timestamp, self.fold_env()) {
+            Ok(value) => r::Expr::literal_with(value, Type::Timestamp, has_explicit_type),
+            Err(_) => r::Expr::cast(expression, Type::Timestamp),
         }
-        Err(snapshot_type_error(expression.ty(), span))
     }
 }
 
-pub(super) fn snapshot_type_error(ty: &Type, span: Span) -> Error {
-    Error::type_mismatch(
-        span,
-        format!(
-            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type {}",
-            ty.short_type_name(),
-        ),
-    )
+/// Refuses a snapshot time that is neither a TIMESTAMP nor a string literal.
+pub(super) fn check_snapshot_type(expression: &r::Expr, span: Span) -> Result<()> {
+    match expression.ty() {
+        Type::Timestamp => Ok(()),
+        Type::String if matches!(expression, r::Expr::Literal { .. }) => Ok(()),
+        ty => Err(Error::type_mismatch(
+            span,
+            format!(
+                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type {}",
+                ty.short_type_name(),
+            ),
+        )),
+    }
 }
 
 fn snapshot_cast_to_timestamp(expression: &r::Expr) -> Option<r::Expr> {

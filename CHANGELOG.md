@@ -266,6 +266,9 @@ experimental: any release may change its API.
 
 - `resolved::Expr::literal`, `typed_literal` and `call` build a constant and a plain
   function call.
+- `Catalog::find_table_at` looks up the definition that a table had at the time of its
+  `FOR SYSTEM_TIME AS OF` clause, so that a query, `CLONE` or `COPY` reads the columns of that
+  time. By default it is the present one.
 - Analysis refuses the names of tables, datasets, projects and routines that BigQuery
   refuses, and `service::object_name` checks a name from another place. It also answers a
   `CREATE TEMP FUNCTION` that is a request of its own, and gives the errors of such a
@@ -291,6 +294,8 @@ experimental: any release may change its API.
 
 ### Fixed
 
+- `Catalog::read_table_snapshot` gets the path of a table in the body of a templated SQL function
+  with the function's project, as `find_table` does.
 - A foreign key to a table without a primary key, or to a column of another
   type, is an error, as in BigQuery. So are a primary key of more than 16 columns
   or with a column of a type that keys do not take, a collated key column, and a

@@ -1,4 +1,5 @@
-use crate::analyzer::{Analyzer, wrap_in_filter};
+use crate::analyzer::time_travel::{AcceptedSnapshot, check_snapshot_type};
+use crate::analyzer::{Analyzer, range_variable_name, wrap_in_filter};
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::tables_before_analysis::unsupported_version;
@@ -58,17 +59,17 @@ impl Analyzer<'_> {
     pub(super) fn source_snapshot(
         &mut self,
         source: CloneOrCopySource<'_>,
-    ) -> Result<Option<r::Expr>> {
+    ) -> Result<Option<AcceptedSnapshot>> {
         let Some(for_system_time) = source.for_system_time else {
             return Ok(None);
         };
         let resolved = self.resolve_ddl_snapshot_expression(for_system_time)?;
         self.read_table_snapshot_before_type(
             source.path,
-            &resolved,
+            resolved,
             crate::catalog::SnapshotChecks::TimeAndTable,
-        )?;
-        Ok(Some(resolved))
+        )
+        .map(Some)
     }
 
     /// Resolves the scan of `source`, whose [`source_snapshot`](Self::source_snapshot) is
@@ -76,7 +77,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_clone_or_copy_source(
         &mut self,
         source: CloneOrCopySource<'_>,
-        snapshot: Option<r::Expr>,
+        snapshot: Option<AcceptedSnapshot>,
     ) -> Result<r::Scan> {
         if source.where_clause.is_some() {
             self.deferred_errors.defer(
@@ -87,17 +88,19 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        let (mut table_scan, scope) = self.scan_table_operand(source.path, None)?;
+        let (mut table_scan, names) = self.scan_table_at(source.path, None, snapshot.as_ref())?;
         self.read_view_body(source.path, &*table_scan.table)?;
-        if let Some((for_system_time, resolved)) = source.for_system_time.zip(snapshot) {
-            table_scan.for_system_time_expr = Some(Box::new(
-                self.table_snapshot_as_timestamp(resolved, for_system_time.expr.span())?,
-            ));
+        if let Some((for_system_time, snapshot)) = source.for_system_time.zip(snapshot) {
+            check_snapshot_type(&snapshot.expression, for_system_time.expr.span())?;
+            table_scan.for_system_time_expr =
+                Some(Box::new(self.snapshot_as_timestamp(snapshot.expression)));
         }
         let scan = r::Scan::Table(Box::new(table_scan));
         let Some(where_clause) = source.where_clause else {
             return Ok(scan);
         };
+        let table_name = source.path.names.last().map(ast::Identifier::as_str);
+        let scope = self.operand_scope(Some(range_variable_name(None, table_name)), names);
         let resolved = self.resolve_expr_in("WHERE clause", &where_clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", where_clause.expr.span())?;
         Ok(wrap_in_filter(scan, predicate))

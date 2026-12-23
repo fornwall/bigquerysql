@@ -1,8 +1,11 @@
-use bigquerysql::catalog::{CatalogFunctionOptions, ResolvedFunctionBody, UserDefinedFunction};
+use bigquerysql::catalog::{
+    CatalogFunctionOptions, ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction,
+};
 use bigquerysql::resolved::{
     ComputedColumn, Expr, FunctionKind, FunctionSignature, FunctionSignatureArgument,
 };
-use std::sync::OnceLock;
+use bigquerysql::{ast, parse_expression};
+use std::sync::{Arc, OnceLock};
 
 use crate::schema::columns;
 
@@ -16,6 +19,8 @@ pub(crate) struct StubFunction {
     pub(crate) is_sql: bool,
     /// The body with the aggregate calls it reads.
     pub(crate) body: OnceLock<(Expr, Vec<ComputedColumn>)>,
+    /// The body of a templated function in the project `p`, as SQL and parsed.
+    pub(crate) template: Option<(String, ast::Expr)>,
 }
 
 /// The scalar function that `declaration` describes, as in `ds.f(x INT64) STRING`.
@@ -41,7 +46,17 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
         group: None,
         is_sql: false,
         body: OnceLock::new(),
+        template: None,
     }
+}
+
+/// The function `f(x ANY TYPE)` in the project `p` with the body `sql`.
+pub(crate) fn templated_function(sql: &str) -> StubFunction {
+    let mut templated = function("f(x INT64) INT64");
+    templated.signature.arguments[0].ty = None;
+    templated.signature.result = None;
+    templated.template = Some((sql.to_owned(), parse_expression(sql).unwrap()));
+    templated
 }
 
 impl UserDefinedFunction for StubFunction {
@@ -70,7 +85,28 @@ impl UserDefinedFunction for StubFunction {
     }
 
     fn is_sql_function(&self) -> bool {
-        self.is_sql || self.body.get().is_some()
+        self.is_sql || self.body.get().is_some() || self.template.is_some()
+    }
+
+    fn templated_body(&self) -> Option<TemplatedFunctionBody<'_>> {
+        let (source, expression) = self.template.as_ref()?;
+        Some(TemplatedFunctionBody {
+            source,
+            expression,
+            default_project: Some("p"),
+        })
+    }
+
+    fn specialize_sql_body(
+        &self,
+        signature: FunctionSignature,
+        body: Expr,
+    ) -> bigquerysql::Result<Arc<dyn UserDefinedFunction>> {
+        Ok(Arc::new(StubFunction {
+            signature,
+            body: (body, Vec::new()).into(),
+            ..function("f(x INT64) INT64")
+        }))
     }
 
     fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {

@@ -1,4 +1,5 @@
 use super::array::{self, path_starts_from_preceding_scan};
+use super::time_travel::AcceptedSnapshot;
 use super::{
     Analyzer, NamedColumn, Scope, TableNames, catalog_hit, ddl, no_columns, range_variable_name,
     shared_names,
@@ -6,7 +7,7 @@ use super::{
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::unsupported_table;
-use crate::catalog::TableValuedFunctionArgumentKind;
+use crate::catalog::{CatalogError, Table, TableValuedFunctionArgumentKind};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
 use std::fmt::Write as _;
@@ -42,12 +43,11 @@ impl Analyzer<'_> {
             Some(_) => None,
             None => self.scan_relation_argument(&names),
         };
-        let for_system_time_expr = if named_subquery.is_none() && relation_argument.is_none() {
+        let snapshot = if named_subquery.is_none() && relation_argument.is_none() {
             tp.for_system_time
                 .as_deref()
                 .map(|clause| self.resolve_query_for_system_time(path, clause))
                 .transpose()?
-                .map(Box::new)
         } else {
             None
         };
@@ -80,10 +80,7 @@ impl Analyzer<'_> {
                 }
                 argument
             } else {
-                let (mut scan, names) = self.scan_table(path, alias)?;
-                self.read_view_body(path, &*scan.table)?;
-                scan.for_system_time_expr = for_system_time_expr;
-                (r::Scan::Table(Box::new(scan)), names)
+                self.scan_queried_table(path, alias, snapshot)?
             };
             (scan, self.operand_scope(Some(range_var), names))
         };
@@ -91,42 +88,59 @@ impl Analyzer<'_> {
         self.resolve_postfix_table_operators(tp.pivot.as_deref(), &tp.postfix, scan, scope)
     }
 
-    pub(super) fn find_table(
+    /// Finds the present definition of the table at `path`.
+    pub(super) fn find_table(&self, path: &ast::PathExpression) -> Result<Arc<dyn Table>> {
+        self.find_table_at(path, None)
+    }
+
+    /// Finds the definition that the table at `path` had at the time of `snapshot`, or has now.
+    fn find_table_at(
         &self,
         path: &ast::PathExpression,
-    ) -> Result<Arc<dyn crate::catalog::Table>> {
+        snapshot: Option<&AcceptedSnapshot>,
+    ) -> Result<Arc<dyn Table>> {
         self.reject_table_missed_by_prefetch(path)?;
+        let lookup = self.table_lookup_path(path)?;
+        let found = match snapshot {
+            Some(snapshot) => self.catalog.find_table_at(&snapshot.of_table(&lookup)),
+            None => self.catalog.find_table(&lookup),
+        };
+        catalog_hit(found, Some(path.span))
+            .and_then(|table| {
+                table.ok_or_else(|| {
+                    Error::analysis_of(
+                        AnalysisKind::TableNotFound,
+                        path.span,
+                        self.table_not_found_sentence(path),
+                    )
+                })
+            })
+            .map_err(|error| error.with_object_path(lookup.iter().copied()))
+    }
+
+    /// The path by which the catalog knows the table at `path`, which a templated function body
+    /// may write without the project of the function.
+    pub(super) fn table_lookup_path<'p>(
+        &'p self,
+        path: &'p ast::PathExpression,
+    ) -> Result<Vec<&'p str>> {
         let names = path.name_strs();
-        let owned = match self.templated_functions.default_project {
-            Some(project) => Some(
-                self.catalog
-                    .table_path_in_project(&names, project)
-                    .map_err(|error| match error {
-                        crate::catalog::CatalogError::NotFound => Error::analysis_of(
-                            AnalysisKind::TableNotFound,
-                            path.span,
-                            format!("Table not found: {}", path.to_sql()),
-                        ),
-                        crate::catalog::CatalogError::Failed(message) => {
-                            Error::from_catalog_failure(Some(path.span), message)
-                        }
-                    })
-                    .map_err(|error| error.with_object_path(names.iter().copied()))?,
-            ),
-            None => None,
+        let Some(project) = self.templated_functions.default_project else {
+            return Ok(names);
         };
-        let lookup = owned.as_deref().unwrap_or(&names);
-        let found = catalog_hit(self.catalog.find_table(lookup), Some(path.span))
-            .map_err(|error| error.with_object_path(lookup.iter().copied()))?;
-        let Some(table) = found else {
-            return Err(Error::analysis_of(
-                AnalysisKind::TableNotFound,
-                path.span,
-                self.table_not_found_sentence(path),
-            )
-            .with_object_path(lookup.iter().copied()));
-        };
-        Ok(table)
+        self.catalog
+            .table_path_in_project(&names, project)
+            .map_err(|error| match error {
+                CatalogError::NotFound => Error::analysis_of(
+                    AnalysisKind::TableNotFound,
+                    path.span,
+                    format!("Table not found: {}", path.to_sql()),
+                ),
+                CatalogError::Failed(message) => {
+                    Error::from_catalog_failure(Some(path.span), message)
+                }
+            })
+            .map_err(|error| error.with_object_path(names.iter().copied()))
     }
 
     pub(super) fn table_not_found_sentence(&self, path: &ast::PathExpression) -> String {
@@ -200,12 +214,39 @@ impl Analyzer<'_> {
         Ok((scan, self.operand_scope(Some(range_var), names)))
     }
 
+    /// Scans the table at `path` for a query that reads it, at the time of `snapshot` if the
+    /// query gives one.
+    pub(super) fn scan_queried_table(
+        &mut self,
+        path: &ast::PathExpression,
+        alias: Option<String>,
+        snapshot: Option<Box<AcceptedSnapshot>>,
+    ) -> Result<(r::Scan, TableNames)> {
+        let (mut scan, names) = self.scan_table_at(path, alias, snapshot.as_deref())?;
+        self.read_view_body(path, &*scan.table)?;
+        scan.for_system_time_expr =
+            snapshot.map(|snapshot| Box::new(self.snapshot_as_timestamp(snapshot.expression)));
+        Ok((r::Scan::Table(Box::new(scan)), names))
+    }
+
+    /// Scans the table at `path` as it is now.
     pub(super) fn scan_table(
         &mut self,
         path: &ast::PathExpression,
         alias: Option<String>,
     ) -> Result<(r::TableScan, TableNames)> {
-        let table = self.find_table(path)?;
+        self.scan_table_at(path, alias, None)
+    }
+
+    /// Scans the table at `path` with the columns that it had at the time of `snapshot`, or has
+    /// now. The caller sets the time of the scan.
+    pub(super) fn scan_table_at(
+        &mut self,
+        path: &ast::PathExpression,
+        alias: Option<String>,
+        snapshot: Option<&AcceptedSnapshot>,
+    ) -> Result<(r::TableScan, TableNames)> {
+        let table = self.find_table_at(path, snapshot)?;
         self.uses.stored_body |= table.kind == crate::catalog::TableKind::View;
         self.privacy_policy.any_table |= table.has_privacy_unit_column;
 

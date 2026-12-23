@@ -339,11 +339,7 @@ fn evaluate_snapshot_times(
         };
         if let Some(clause) = clause {
             let expression = analyzer.resolve_ddl_snapshot_expression(clause)?;
-            analyzer.read_table_snapshot_before_type(
-                path,
-                &expression,
-                SnapshotChecks::TimeOnly,
-            )?;
+            analyzer.read_table_snapshot_before_type(path, expression, SnapshotChecks::TimeOnly)?;
         }
     }
     for (path, clause) in snapshots_in_source_order(tables) {

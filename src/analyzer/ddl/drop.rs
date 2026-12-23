@@ -1,10 +1,10 @@
 use super::identifier_vector;
 use crate::analyzer::Analyzer;
+use crate::analyzer::time_travel::check_snapshot_type;
 use crate::ast;
 use crate::bigquery::statement_type::drop_statement_type;
 use crate::error::Result;
 use crate::resolved as r;
-use crate::types::Type;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_undrop_for_system_time(
@@ -12,16 +12,8 @@ impl Analyzer<'_> {
         for_system_time: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
         let resolved = self.resolve_ddl_snapshot_expression(for_system_time)?;
-        let span = for_system_time.expr.span();
-        let accepted = *resolved.ty() == Type::Timestamp
-            || (*resolved.ty() == Type::String && matches!(resolved, r::Expr::Literal { .. }));
-        if accepted {
-            return self.table_snapshot_as_timestamp(resolved, span);
-        }
-        Err(crate::analyzer::time_travel::snapshot_type_error(
-            resolved.ty(),
-            span,
-        ))
+        check_snapshot_type(&resolved, for_system_time.expr.span())?;
+        Ok(self.snapshot_as_timestamp(resolved))
     }
 
     pub(crate) fn resolve_drop(&mut self, stmt: &ast::DropStatement) -> Result<r::Statement> {
