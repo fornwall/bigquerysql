@@ -123,7 +123,7 @@ fn matching<'t>(
     ours: &'t str,
     recorded: &'t str,
 ) -> Option<&'t str> {
-    let message = |text: &'t str| text.strip_prefix("ERROR: ").unwrap_or(text);
+    let message = |text: &'t str| text.trim_prefix("ERROR: ");
     match (kind, pattern) {
         ("+", "resolved") => (ours == RESOLVED_SUCCESSFULLY).then_some(""),
         ("-", "tree") => (!recorded.starts_with("ERROR: ")).then_some(""),

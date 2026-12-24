@@ -8,6 +8,7 @@ use std::any::Any;
 use std::cell::Cell;
 use std::fmt;
 use std::iter;
+use std::mem::DropGuard;
 use std::ops::{Deref, DerefMut};
 use std::ptr;
 
@@ -30,13 +31,8 @@ thread_local! {
 
 /// Runs `visit` on a node with its link to `child` skipped.
 fn skipping<T, R>(child: &T, visit: impl FnOnce() -> R) -> R {
-    struct Restore(*const ());
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            SKIPPED.set(self.0);
-        }
-    }
-    let _restore = Restore(SKIPPED.replace(ptr::from_ref(child).cast()));
+    let outer = SKIPPED.replace(ptr::from_ref(child).cast());
+    let _restore = DropGuard::new(outer, |outer| SKIPPED.set(outer));
     visit()
 }
 
