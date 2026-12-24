@@ -6,6 +6,27 @@ experimental: any release may change its API.
 
 ## Unreleased
 
+### Added
+
+- `Catalog::find_table_at` looks up the definition that a table had at the time of its
+  `FOR SYSTEM_TIME AS OF` clause, so that a query, `CLONE` or `COPY` reads the columns of that
+  time. By default it is the present one.
+- `catalog_table_paths()` of `ast::visit::Node` gives each `CatalogTablePath`, a reference to a
+  catalog table, with its `FOR SYSTEM_TIME AS OF` clause.
+
+### Fixed
+
+- The literals of a table's `FOR SYSTEM_TIME AS OF` clause are in the time zone of
+  `Catalog::request_option_time_zone`, as in BigQuery, not in that of the statement.
+- `Catalog::read_table_snapshot` gets the path of a table in the body of a templated SQL function
+  with the function's project, as `find_table` does.
+- The time of a table in a `FOR SYSTEM_TIME AS OF` clause, and an option that BigQuery sets
+  before analysis, such as `kms_key_name`, find builtin functions and script variables only: a
+  user-defined function, a table function, a table or a system variable in them is not found, as
+  in BigQuery. The time of `UNDROP SCHEMA` refuses to call a user-defined function.
+
+## 0.3.0 - 2026-12-23
+
 ### Changed
 
 - `catalog::Table`, `UserDefinedFunction` and `TableValuedFunction` no longer require
@@ -52,7 +73,8 @@ experimental: any release may change its API.
   `resolved::visit::VisitableMut`, also renumbers a scan.
 - `resolved::FunctionSignature` is the signature of a user-defined function both in
   `CreateFunctionStmt` and from `UserDefinedFunction::signature()`, in place of
-  `ScalarFunctionSignature` and `UserDefinedFunctionSignature`. A type in it, or in a
+  `ScalarFunctionSignature` and `UserDefinedFunctionSignature`, and its arguments are
+  `FunctionSignatureArgument`, in place of `UserDefinedArgument`. A type in it, or in a
   `ProcedureSignature`, is `None` for `ANY TYPE`. `CreateFunctionStmt::return_type` and
   `TemplatedFunctionBody::signature`, which repeated it, are gone, as is the
   `argument_name_list` of `CreateTableFunctionStmt` and `CreateProcedureStmt`: the
@@ -61,6 +83,10 @@ experimental: any release may change its API.
   as a `SimpleTable` or `SimpleTableValuedFunction` with public fields. A handle
   dereferences to it: `table.name`, `table.columns`. Models, connections, procedures,
   property graphs and variables are such structs themselves instead of traits.
+- `SimpleTable` has fields in place of its builders. `with_vector_search_embedding` is
+  `embedded_columns`, the names of the columns with an embedding, and
+  `with_anonymization_user_id_column` and `with_anonymization_user_id_column_path` are the
+  `bool` `has_privacy_unit_column`.
 - `Column` has public fields in place of accessors and of all builders but
   `with_collation`: `Column { is_writable: false, ..Column::new("x", ty) }`. A column
   that is writable only as `DEFAULT`, which BigQuery does not have, is gone.
@@ -137,6 +163,10 @@ experimental: any release may change its API.
 - `resolved::Expr::Cast` has the `type_parameters` of its type. BigQuery refuses such a cast
   where a query runs it, and so accepts it in the body of a view or a function, in a column's
   default, in a row access policy and in a script expression.
+- `resolved::validate` returns the text of each violation. `Violation` and `ViolationKind`
+  are gone.
+- `resolved::GraphPathSearchPrefix` is an enum. `GraphPathSearchPrefixType` and `path_count`,
+  which BigQuery does not have, are gone.
 
 ### Renamed
 
@@ -147,7 +177,6 @@ experimental: any release may change its API.
 | `ast::AuxLoadDataStatement::is_temp_table` | `is_temp` |
 | `ast::PathExpression::written_path()` | `to_string()` |
 | `catalog::written_path_segments` | `path_segments` |
-| `SimpleTable::with_anonymization_user_id_column_path` | `with_anonymization_user_id_column`, now always a path |
 | `BuiltinFunction::bigquery_allows_safe_prefix()` | `supports_safe_prefix()` |
 | `resolved` `create_scope`, `written_path`, `referenced_written_path` | `is_temp`, `path`, `referenced_path` |
 | `resolved::GrantStmt`, `RevokeStmt` | `GrantOrRevokeStmt` |
@@ -232,6 +261,10 @@ experimental: any release may change its API.
   `ast::visit::Descendants::depth()`, `Node::as_expr_raw`, `as_identifier` and
   `as_path`, and `kind_name()` of the syntax tree's enums; match on the variant.
 - `BuiltinFunction::bare_name` and `name_group`; split `name()` at its last `.`.
+- `ErrorExt` and `DeprecationWarningExt` of `dialect`, which gave messages the form of
+  GoogleSQL's tools.
+- `resolved::GraphExpandJoin::direction()` and `GraphEdgeDirection`; `node_table` is the one
+  that the edge leads to.
 - `is_report_format_error`, `is_unregistered_differential_privacy_function`,
   `analyzes_statement_kind` and `UNANALYZED_STATEMENT_KINDS` of `dialect`,
   `encoding::range::UNBOUNDED`,
@@ -266,11 +299,6 @@ experimental: any release may change its API.
 
 - `resolved::Expr::literal`, `typed_literal` and `call` build a constant and a plain
   function call.
-- `Catalog::find_table_at` looks up the definition that a table had at the time of its
-  `FOR SYSTEM_TIME AS OF` clause, so that a query, `CLONE` or `COPY` reads the columns of that
-  time. By default it is the present one.
-- `catalog_table_paths()` of `ast::visit::Node` gives each `CatalogTablePath`, a reference to a
-  catalog table, with its `FOR SYSTEM_TIME AS OF` clause.
 - Analysis refuses the names of tables, datasets, projects and routines that BigQuery
   refuses, and `service::object_name` checks a name from another place. It also answers a
   `CREATE TEMP FUNCTION` that is a request of its own, and gives the errors of such a
@@ -284,6 +312,8 @@ experimental: any release may change its API.
   `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
   `AlterAction` has the variant `AlterColumnSetGenerated`.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
+- `encoding::json::check_nesting` checks the depth of a `JSON` value, and
+  `encoding::unicode_version` tells which characters BigQuery does not know yet.
 - `column_schema::StoredColumn::to_column()`.
 - `resolved::IndexItem::option_list` and `resolved::CreateIndexStmt::partition_by_list`.
 - `OPTIONS` of `CREATE PROPERTY GRAPH`, in `option_list` of
@@ -296,14 +326,6 @@ experimental: any release may change its API.
 
 ### Fixed
 
-- The literals of a table's `FOR SYSTEM_TIME AS OF` clause are in the time zone of
-  `Catalog::request_option_time_zone`, as in BigQuery, not in that of the statement.
-- `Catalog::read_table_snapshot` gets the path of a table in the body of a templated SQL function
-  with the function's project, as `find_table` does.
-- The time of a table in a `FOR SYSTEM_TIME AS OF` clause, and an option that BigQuery sets
-  before analysis, such as `kms_key_name`, find builtin functions and script variables only: a
-  user-defined function, a table function, a table or a system variable in them is not found, as
-  in BigQuery. The time of `UNDROP SCHEMA` refuses to call a user-defined function.
 - A foreign key to a table without a primary key, or to a column of another
   type, is an error, as in BigQuery. So are a primary key of more than 16 columns
   or with a column of a type that keys do not take, a collated key column, and a
