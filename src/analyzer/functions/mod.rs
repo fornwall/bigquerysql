@@ -85,6 +85,7 @@ pub(super) fn function_not_found(
     path: &ast::PathExpression,
     safe_qualifier: Option<&str>,
     span: Span,
+    before_analysis: bool,
 ) -> Error {
     let name = path.name_strs().join(".").to_ascii_lowercase();
     let suggestion = crate::analyzer::expr::suggestion::closest_function_name(
@@ -92,6 +93,7 @@ pub(super) fn function_not_found(
         BuiltinFunction::ALL
             .iter()
             .filter(|function| function.definition().suggestible && !function.is_internal())
+            .filter(|function| !before_analysis || function.is_found_before_analysis())
             .flat_map(|function| {
                 std::iter::once(function.name())
                     .chain(function.definition().aliases.iter().copied())

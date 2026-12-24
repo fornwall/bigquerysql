@@ -323,14 +323,11 @@ fn evaluate_snapshot_times(
             _ => continue,
         };
         if let Some(clause) = clause {
-            let expression = analyzer.in_request_time_zone(|analyzer| {
-                analyzer.resolve_ddl_snapshot_expression(clause)
-            })?;
-            analyzer.read_table_snapshot_before_type(path, expression, SnapshotChecks::TimeOnly)?;
+            analyzer.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
         }
     }
     for (path, clause) in snapshots_in_source_order(tables) {
-        analyzer.evaluate_query_snapshot_time(path, clause)?;
+        analyzer.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
     }
     Ok(())
 }

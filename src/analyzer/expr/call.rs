@@ -368,7 +368,7 @@ impl Analyzer<'_> {
                 &all_names[usize::from(is_safe)..]
             }
         };
-        let Some(function) = self.look_up_function(names, is_safe, span)? else {
+        let Some(function) = self.look_up_function(names, is_safe)? else {
             return Err(self.function_not_found(path, base, span, scope));
         };
         let name = match &function {
@@ -401,25 +401,13 @@ impl Analyzer<'_> {
 
     /// Looks up a call's name, stripped of `SAFE.`, among the builtins and the
     /// catalog's functions.
-    fn look_up_function(
-        &mut self,
-        names: &[&str],
-        is_safe: bool,
-        span: Span,
-    ) -> Result<Option<Function>> {
+    fn look_up_function(&mut self, names: &[&str], is_safe: bool) -> Result<Option<Function>> {
+        let before_analysis = self.enclosing.evaluated_before_analysis;
         if let Some(function) = BuiltinFunction::lookup(names) {
-            if self.enclosing.option_set_before_analysis
-                && function.definition().constant_expression
-                    == crate::bigquery::option_setting::OptionConstantExpressionSupport::Unavailable
-            {
-                return Err(Error::name_not_found(
-                    span,
-                    format!("Function not found: {}", function.name().to_upper()),
-                ));
-            }
-            return Ok(Some(Function::Builtin(function)));
+            let is_found = !before_analysis || function.is_found_before_analysis();
+            return Ok(is_found.then_some(Function::Builtin(function)));
         }
-        if is_safe && !matches!(names, [name] if !name.contains('.')) {
+        if before_analysis || is_safe && !matches!(names, [name] if !name.contains('.')) {
             return Ok(None);
         }
         let segments = crate::catalog::path_segments(names);
@@ -494,13 +482,15 @@ impl Analyzer<'_> {
         if safe_qualifier.is_some() {
             path.to_mut().names.remove(0);
         }
-        let is_table_valued = match written[..] {
-            [single] if !single.contains('.') => functions::is_builtin_table_function(single),
-            _ => {
-                is_unsupported_table_function(&written)
-                    || self.catalog.find_table_valued_function(&written).is_ok()
-            }
-        };
+        let before_analysis = self.enclosing.evaluated_before_analysis;
+        let is_table_valued = !before_analysis
+            && match written[..] {
+                [single] if !single.contains('.') => functions::is_builtin_table_function(single),
+                _ => {
+                    is_unsupported_table_function(&written)
+                        || self.catalog.find_table_valued_function(&written).is_ok()
+                }
+            };
         let not_found = if is_table_valued {
             invalid!(
                 span,
@@ -508,7 +498,7 @@ impl Analyzer<'_> {
                 path.to_sql()
             )
         } else {
-            functions::function_not_found(&path, safe_qualifier, span)
+            functions::function_not_found(&path, safe_qualifier, span, before_analysis)
         };
         if base.is_some() {
             self.chained_name_error(base, written[written.len() - 1], scope, not_found)
@@ -755,8 +745,15 @@ impl Analyzer<'_> {
             [first, rest @ ..] if !rest.is_empty() && is_safe(first) => rest,
             whole => whole,
         };
-        let exists = BuiltinFunction::lookup(looked_up).is_some()
-            || looked_up.len() > 1 && self.catalog.find_function(looked_up).is_ok();
+        let before_analysis = self.enclosing.evaluated_before_analysis;
+        let exists = match BuiltinFunction::lookup(looked_up) {
+            Some(function) => !before_analysis || function.is_found_before_analysis(),
+            None => {
+                !before_analysis
+                    && looked_up.len() > 1
+                    && self.catalog.find_function(looked_up).is_ok()
+            }
+        };
         if !exists {
             return None;
         }

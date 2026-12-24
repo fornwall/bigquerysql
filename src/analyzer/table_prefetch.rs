@@ -4,7 +4,7 @@ use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::{TableLookup, tables_looked_up_before_analysis};
-use crate::catalog::{StoredBodyRead, Table, TableKind};
+use crate::catalog::{SnapshotChecks, StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::stable_sort;
@@ -48,7 +48,7 @@ impl Analyzer<'_> {
     pub(super) fn look_up_tables(&mut self, reads: &TableLookup<'_>) -> Result<()> {
         let tables = catalog_tables_read_first(reads);
         for (path, clause) in snapshots_in_source_order(&tables) {
-            self.evaluate_query_snapshot_time(path, clause)?;
+            self.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
         }
         let views = self.find_views_among(tables)?;
         self.read_stored_bodies(views, Node::Query(reads.query))

@@ -1,6 +1,7 @@
 use super::{Analyzer, Scope, types, value};
 use crate::ast;
 use crate::ast::visit::Visitable;
+use crate::bigquery::tables_before_analysis::unsupported_version;
 use crate::bigquery::time_travel;
 use crate::catalog::{CatalogError, SnapshotChecks, TableSnapshot};
 use crate::error::{Error, Result, Span};
@@ -38,19 +39,21 @@ impl Analyzer<'_> {
                     Some(ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. })
                 )
             }) {
-                self.resolve_query_snapshot_expression(clause)?;
+                self.resolve_snapshot_expression(clause)?;
             }
         }
         Ok(())
     }
 
-    fn resolve_query_snapshot_expression(
-        &mut self,
-        clause: &ast::ForVersionClause,
-    ) -> Result<r::Expr> {
+    /// Resolves the time of a table as BigQuery does, by itself and before the statement.
+    fn resolve_snapshot_expression(&mut self, clause: &ast::ForVersionClause) -> Result<r::Expr> {
+        if let Some(error) = unsupported_version(clause) {
+            return Err(error);
+        }
         let function_arguments = std::mem::take(&mut self.function_arguments);
+        let with_clauses = std::mem::take(&mut self.with_clauses);
         let expression = self.enclosed(
-            |enclosing| enclosing.query_snapshot = true,
+            |enclosing| enclosing.evaluated_before_analysis = true,
             |analyzer| {
                 analyzer.in_request_time_zone(|analyzer| {
                     let scope = Scope::default();
@@ -58,6 +61,7 @@ impl Analyzer<'_> {
                 })
             },
         );
+        self.with_clauses = with_clauses;
         self.function_arguments = function_arguments;
         expression
     }
@@ -68,29 +72,19 @@ impl Analyzer<'_> {
         clause: &ast::ForVersionClause,
     ) -> Result<Box<AcceptedSnapshot>> {
         self.reject_table_missed_by_prefetch(path)?;
-        let expression = self.resolve_query_snapshot_expression(clause)?;
         let snapshot =
-            self.read_table_snapshot_before_type(path, expression, SnapshotChecks::TimeAndTable)?;
+            self.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeAndTable)?;
         check_snapshot_type(&snapshot.expression, clause.expr.span())?;
         Ok(Box::new(snapshot))
     }
 
-    pub(super) fn evaluate_query_snapshot_time(
-        &mut self,
-        path: &ast::PathExpression,
-        clause: &ast::ForVersionClause,
-    ) -> Result<()> {
-        let expression = self.resolve_query_snapshot_expression(clause)?;
-        self.read_table_snapshot_before_type(path, expression, SnapshotChecks::TimeOnly)?;
-        Ok(())
-    }
-
     pub(super) fn read_table_snapshot_before_type(
-        &self,
+        &mut self,
         source: &ast::PathExpression,
-        expression: r::Expr,
+        clause: &ast::ForVersionClause,
         checks: SnapshotChecks,
     ) -> Result<AcceptedSnapshot> {
+        let expression = self.resolve_snapshot_expression(clause)?;
         let table_name = source.to_string();
         time_travel::check_snapshot_expression(&expression, |reason| {
             time_travel::table_snapshot_failed_to_evaluate(reason, &table_name)

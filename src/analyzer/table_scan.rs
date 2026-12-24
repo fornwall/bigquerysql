@@ -43,7 +43,12 @@ impl Analyzer<'_> {
             Some(_) => None,
             None => self.scan_relation_argument(&names),
         };
-        let snapshot = if named_subquery.is_none() && relation_argument.is_none() {
+        let reads_catalog = named_subquery.is_none() && relation_argument.is_none();
+        if reads_catalog && self.enclosing.evaluated_before_analysis {
+            let message = self.table_not_found_sentence(path);
+            return Err(Error::name_not_found(path.span, message));
+        }
+        let snapshot = if reads_catalog {
             tp.for_system_time
                 .as_deref()
                 .map(|clause| self.resolve_query_for_system_time(path, clause))

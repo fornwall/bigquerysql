@@ -205,6 +205,89 @@ SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
 WITH historical AS (SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()) SELECT * FROM historical
   tree: for_system_time_expr=
 
+# The time of a table finds only builtin functions and variables
+# BigQuery evaluates it by itself, before it analyzes the statement. These are its answers although
+# `t`, `ds.fn`, `g`, `ds.tvf` and the query `w` exist.
+SELECT * FROM t FOR SYSTEM_TIME AS OF ds.fn()
+  Function not found: ds.fn at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(ds.fn(), INTERVAL 1 SECOND)
+  Function not found: ds.fn at [1:53]
+SELECT * FROM t FOR SYSTEM_TIME AS OF SAFE.g(CURRENT_TIMESTAMP())
+  Function not found: g at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF (CURRENT_TIMESTAMP()).g()
+  Function not found: g at [1:61]
+SELECT * FROM t FOR SYSTEM_TIME AS OF (SELECT ds.fn())
+  Function not found: ds.fn at [1:47]
+SELECT * FROM t FOR SYSTEM_TIME AS OF ds.tvf()
+  Function not found: ds.tvf at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF EXTERNAL_QUERY('a', 'b')
+  Function not found: EXTERNAL_QUERY at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF search('a', 'b')
+  Function not found: search; Did you mean sech? at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF SAFE.search('a', 'b')
+  Function not found: search; Did you mean SAFE.sech? at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF ML.Lp_Norm([1])
+  Function not found: ML.Lp_Norm at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF abc.timestamp()
+  Function not found: abc.timestamp; Chained function calls require parentheses on input paths; Did you mean (abc).timestamp(...)? at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF abc.search('b')
+  Function not found: abc.search at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF abc.ds.fn()
+  Function not found: abc.ds.fn at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF @@script.creation_time
+  Unrecognized name: @@script at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF @@`Odd name`.x
+  Unrecognized name: @@`Odd name` at [1:39]
+SELECT * FROM t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP() FROM t FOR SYSTEM_TIME AS OF ds.fn())
+  Table not found: t at [1:72]
+WITH w AS (SELECT CURRENT_TIMESTAMP() AS ts) SELECT * FROM t FOR SYSTEM_TIME AS OF (SELECT ts FROM w)
+  Table not found: w at [1:100]
+SELECT * FROM t FOR SYSTEM_TIME AS OF (WITH w AS (SELECT CURRENT_TIMESTAMP() AS ts) SELECT ts FROM w)
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
+SELECT * FROM t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP() FROM ds.tvf())
+  Table-valued function not found: ds.tvf at [1:72]
+SELECT * FROM t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP() FROM APPENDS(TABLE t))
+  Table-valued function not found: APPENDS at [1:72]
+CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF ds.fn()
+  Function not found: ds.fn at [1:49]
+CREATE TABLE d.t2 COPY t FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(ds.fn(), INTERVAL 1 SECOND)
+  Function not found: ds.fn at [1:62]
+CREATE SNAPSHOT TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF ds.fn()
+  Function not found: ds.fn at [1:58]
+CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP() FROM t)
+  Table not found: t at [1:82]
+CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF @@script.creation_time
+  Unrecognized name: @@script at [1:49]
+CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF SUM(1)
+  Aggregate function SUM not allowed in standalone expression at [1:49]
+CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF ROW_NUMBER() OVER ()
+  Analytic function not allowed in standalone expression at [1:49]
+CREATE VIEW d.v AS SELECT * FROM t FOR SYSTEM_TIME AS OF ds.fn()
+  Function not found: ds.fn at [1:58]
+CREATE FUNCTION d.f() AS ((SELECT COUNT(*) FROM t FOR SYSTEM_TIME AS OF ds.fn()))
+  Function not found: ds.fn at [1:73]
+SELECT ds.fn(), @@project_id FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+
+# The time of a dataset finds what the statement finds, but calls builtin functions only
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF ds.fn()
+  Found unsupported function call 'ds.fn'
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(G(CURRENT_TIMESTAMP()), INTERVAL CAST(RAND() AS INT64) SECOND)
+  Found unsupported function call 'g'
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF IF(RAND() > 0.5, CURRENT_TIMESTAMP(), ds.fn())
+  Found unsupported function call 'RAND'
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF (SELECT ds.fn())
+  Expected constant expression but found unsupported statement or clause
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CAST(ds.fn() AS DATE)
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF ds.tvf()
+  Table-valued function is not expected here: ds.tvf at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF no_such_function()
+  Function not found: no_such_function at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF SUM(1)
+  Aggregate function SUM not allowed in FOR SYSTEM_TIME AS OF at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF ROW_NUMBER() OVER ()
+  Analytic function not allowed in FOR SYSTEM_TIME AS OF at [1:40]
+
 # A snapshot time can name a constant
 SELECT * FROM t FOR SYSTEM_TIME AS OF snapshot_time
   tree: Constant(snapshot_time)

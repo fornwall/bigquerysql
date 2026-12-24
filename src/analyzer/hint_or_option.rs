@@ -86,7 +86,7 @@ impl Analyzer<'_> {
             return Ok((space, None));
         }
         let resolved = self.enclosed(
-            |enclosing| enclosing.option_set_before_analysis = true,
+            |enclosing| enclosing.evaluated_before_analysis = true,
             |analyzer| {
                 let scope = Scope::default();
                 let value =

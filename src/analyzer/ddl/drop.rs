@@ -1,19 +1,26 @@
 use super::identifier_vector;
-use crate::analyzer::Analyzer;
 use crate::analyzer::time_travel::check_snapshot_type;
+use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::bigquery::statement_type::drop_statement_type;
+use crate::bigquery::tables_before_analysis::unsupported_version;
 use crate::error::Result;
 use crate::resolved as r;
 
 impl Analyzer<'_> {
+    /// Resolves the time of a dataset. Unlike that of a table, it is an ordinary expression of the
+    /// statement.
     pub(crate) fn resolve_undrop_for_system_time(
         &mut self,
-        for_system_time: &ast::ForVersionClause,
+        clause: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
-        let resolved = self.resolve_ddl_snapshot_expression(for_system_time)?;
-        check_snapshot_type(&resolved, for_system_time.expr.span())?;
-        Ok(self.snapshot_as_timestamp(resolved))
+        if let Some(error) = unsupported_version(clause) {
+            return Err(error);
+        }
+        let time =
+            self.resolve_expr_in("FOR SYSTEM_TIME AS OF", &clause.expr, &Scope::default())?;
+        check_snapshot_type(&time, clause.expr.span())?;
+        Ok(self.snapshot_as_timestamp(time))
     }
 
     pub(crate) fn resolve_drop(&mut self, stmt: &ast::DropStatement) -> Result<r::Statement> {

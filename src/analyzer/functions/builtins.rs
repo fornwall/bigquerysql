@@ -456,6 +456,12 @@ impl BuiltinFunction {
     pub const fn is_resolvable(self) -> bool {
         !self.signatures().is_empty()
     }
+
+    /// Whether an expression that BigQuery evaluates before it analyzes the statement finds the
+    /// function.
+    pub(crate) const fn is_found_before_analysis(self) -> bool {
+        !matches!(self.definition().constant_expression, Unavailable)
+    }
 }
 
 const NON_NULL: ArgConstraint = ArgConstraint::new(ArgForm::Any).non_null();

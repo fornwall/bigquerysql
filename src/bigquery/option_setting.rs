@@ -20,7 +20,8 @@ pub(crate) enum OptionConstantExpressionSupport {
     RequestStatementOrClause,
     /// Rejected by name in a DDL option; not a constant expression in a request option.
     RejectedOrRequestStatementOrClause,
-    /// Rejected by name; a request option does not find the function at all.
+    /// Rejected by name; an expression that BigQuery evaluates before analysis does not find the
+    /// function at all.
     Unavailable,
     /// Evaluated only when every argument is a literal, as in an array literal.
     ArrayLiteralOnly,

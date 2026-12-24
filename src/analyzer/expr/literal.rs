@@ -6,6 +6,7 @@ use crate::encoding::decimal::{self, DecimalKind};
 use crate::encoding::{interval, temporal};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
+use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
 use std::borrow::Cow;
@@ -277,8 +278,8 @@ impl crate::analyzer::Analyzer<'_> {
         span: crate::Span,
     ) -> Result<r::Expr> {
         let names = path.name_strs();
-        if self.enclosing.option_set_before_analysis {
-            let message = format!("Unrecognized name: @@{}", names.join("."));
+        if self.enclosing.evaluated_before_analysis {
+            let message = format!("Unrecognized name: @@{}", to_identifier_literal(names[0]));
             return Err(crate::Error::name_not_found(span, message));
         }
         let variable = crate::system_variable::resolve(&names, span)?;

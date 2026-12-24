@@ -19,14 +19,14 @@ impl Analyzer<'_> {
                 message,
             ))
         };
-        let query_snapshot = self.enclosing.query_snapshot;
+        let before_analysis = self.enclosing.evaluated_before_analysis;
         if let Some(message) = self.enclosing.query_parameter_error
-            && !query_snapshot
+            && !before_analysis
         {
             return not_allowed(message);
         }
         let parameters = self.analyze_options.query_parameters();
-        let infers_types = parameters.allows_undeclared() && !query_snapshot;
+        let infers_types = parameters.allows_undeclared() && !before_analysis;
         let declared = match (parameters, &binding) {
             (QueryParameters::None, _) => return not_allowed("Parameters are not supported"),
             (

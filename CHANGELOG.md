@@ -300,6 +300,10 @@ experimental: any release may change its API.
   `Catalog::request_option_time_zone`, as in BigQuery, not in that of the statement.
 - `Catalog::read_table_snapshot` gets the path of a table in the body of a templated SQL function
   with the function's project, as `find_table` does.
+- The time of a table in a `FOR SYSTEM_TIME AS OF` clause, and an option that BigQuery sets
+  before analysis, such as `kms_key_name`, find builtin functions and script variables only: a
+  user-defined function, a table function, a table or a system variable in them is not found, as
+  in BigQuery. The time of `UNDROP SCHEMA` refuses to call a user-defined function.
 - A foreign key to a table without a primary key, or to a column of another
   type, is an error, as in BigQuery. So are a primary key of more than 16 columns
   or with a column of a type that keys do not take, a collated key column, and a

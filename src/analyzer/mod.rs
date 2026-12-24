@@ -101,12 +101,11 @@ struct EnclosingConstruct {
     query_parameter_error: Option<&'static str>,
     /// The expression of a `STORED` generated column, which may call no volatile function.
     stored_column: bool,
-    /// A FOR SYSTEM_TIME AS OF expression, which may read declared query parameters even inside
-    /// a stored body.
-    query_snapshot: bool,
-    /// The value of an option that BigQuery sets before analysis, which finds neither a system
-    /// variable nor a builtin that is unavailable to options.
-    option_set_before_analysis: bool,
+    /// An expression that BigQuery evaluates before it analyzes the statement: the time of a
+    /// table, or the value of an option that it sets then. It finds the builtin functions that no
+    /// other service answers, the variables of a script and the declared query parameters, even
+    /// inside a stored body, but no table, no other function and no system variable.
+    evaluated_before_analysis: bool,
     /// An option that an `ALTER` statement sets, where `tags` takes `+=` and `-=`.
     altered_option: bool,
     /// The innermost query that [ends in a projection](ast::Query::ends_in_projection), where

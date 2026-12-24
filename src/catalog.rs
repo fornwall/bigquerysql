@@ -417,7 +417,7 @@ pub enum StoredBodyRead<'a> {
 pub struct TableSnapshot<'a> {
     /// The table's identifier path, as [`Catalog::find_table`] receives it.
     pub table_path: &'a [&'a str],
-    /// The resolved `AS OF` expression.
+    /// The resolved `AS OF` expression, which reads no table and calls builtin functions only.
     pub expression: &'a Expr,
     /// The expression cast to `TIMESTAMP`, or `None` when no explicit cast allows it.
     pub as_timestamp: Option<&'a Expr>,

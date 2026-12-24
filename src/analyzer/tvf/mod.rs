@@ -73,6 +73,14 @@ pub(crate) fn declared_arguments(
     }
 }
 
+fn table_function_not_found(name: &ast::PathExpression) -> Error {
+    Error::analysis_of(
+        AnalysisKind::TableValuedFunctionNotFound,
+        name.span,
+        format!("Table-valued function not found: {}", name.to_sql()),
+    )
+}
+
 impl Analyzer<'_> {
     /// Resolves a call, whose table argument `input` provides in a pipe or graph `CALL`.
     pub(super) fn resolve_tvf(
@@ -83,6 +91,9 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, SharedNames)> {
         self.check_postfix_table_operators(tvf.pivot.is_some(), &tvf.postfix)?;
         let hint_list = self.resolve_hint(tvf.hint.as_deref())?;
+        if self.enclosing.evaluated_before_analysis {
+            return Err(table_function_not_found(&tvf.name));
+        }
         let path = tvf.name.name_strs();
         let builtin = match path[..] {
             [name] => r::BuiltinTableValuedFunction::lookup(name),
@@ -140,14 +151,7 @@ impl Analyzer<'_> {
                     path.join(".")
                 )));
             }
-            return Err(Error::analysis_of(
-                AnalysisKind::TableValuedFunctionNotFound,
-                tvf.name.span,
-                format!(
-                    "Table-valued function not found: {}",
-                    crate::lexer::keyword::to_path_literal(path)
-                ),
-            ));
+            return Err(table_function_not_found(&tvf.name));
         };
         let name = path.join(".");
         let declared = &function.signature.arguments;

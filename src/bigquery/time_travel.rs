@@ -38,16 +38,16 @@ pub(crate) fn check_snapshot_expression(
     for node in expression.descendants() {
         let reason = match node {
             Node::Expr(r::Expr::SubqueryExpr(_)) => NOT_A_CONSTANT_EXPRESSION.to_owned(),
-            Node::Expr(r::Expr::FunctionCall {
-                function: Function::Builtin(function),
-                ..
-            }) => match is_evaluated_in_a_snapshot(*function) {
-                Some(true) => continue,
-                Some(false) => unsupported_function_call(&function.name().to_upper()),
-                None => {
-                    unknown.get_or_insert(*function);
-                    continue;
-                }
+            Node::Expr(r::Expr::FunctionCall { function, .. }) => match function {
+                Function::UserDefined(_) => unsupported_function_call(&function.name()),
+                Function::Builtin(function) => match is_evaluated_in_a_snapshot(*function) {
+                    Some(true) => continue,
+                    Some(false) => unsupported_function_call(&function.name().to_upper()),
+                    None => {
+                        unknown.get_or_insert(*function);
+                        continue;
+                    }
+                },
             },
             _ => continue,
         };

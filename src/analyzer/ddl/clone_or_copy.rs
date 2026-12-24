@@ -2,7 +2,7 @@ use crate::analyzer::time_travel::{AcceptedSnapshot, check_snapshot_type};
 use crate::analyzer::{Analyzer, range_variable_name, wrap_in_filter};
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;
-use crate::bigquery::tables_before_analysis::unsupported_version;
+use crate::catalog::SnapshotChecks;
 use crate::error::Result;
 use crate::resolved as r;
 
@@ -41,37 +41,15 @@ impl<'a> CloneOrCopySource<'a> {
 }
 
 impl Analyzer<'_> {
-    pub(crate) fn resolve_ddl_snapshot_expression(
-        &mut self,
-        for_system_time: &ast::ForVersionClause,
-    ) -> Result<r::Expr> {
-        if let Some(error) = unsupported_version(for_system_time) {
-            return Err(error);
-        }
-        let scope = self.scope_of(crate::analyzer::no_columns());
-        self.resolve_expr_in(
-            "FOR SYSTEM_TIME AS OF clause",
-            &for_system_time.expr,
-            &scope,
-        )
-    }
-
     pub(super) fn source_snapshot(
         &mut self,
         source: CloneOrCopySource<'_>,
     ) -> Result<Option<AcceptedSnapshot>> {
-        let Some(for_system_time) = source.for_system_time else {
+        let Some(clause) = source.for_system_time else {
             return Ok(None);
         };
-        let resolved = self.in_request_time_zone(|analyzer| {
-            analyzer.resolve_ddl_snapshot_expression(for_system_time)
-        })?;
-        self.read_table_snapshot_before_type(
-            source.path,
-            resolved,
-            crate::catalog::SnapshotChecks::TimeAndTable,
-        )
-        .map(Some)
+        self.read_table_snapshot_before_type(source.path, clause, SnapshotChecks::TimeAndTable)
+            .map(Some)
     }
 
     /// Resolves the scan of `source`, whose [`source_snapshot`](Self::source_snapshot) is

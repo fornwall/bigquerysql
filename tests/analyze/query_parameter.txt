@@ -229,6 +229,12 @@ none: SELECT 1
   Query parameter 'snapshot' not found at [1:39]
 @…: SELECT x FROM t FOR SYSTEM_TIME AS OF @Missing + DATE '2026-09-15'
   Query parameter 'Missing' not found at [1:39]
+@…: CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF @snapshot
+  Query parameter 'snapshot' not found at [1:49]
+@…: ALTER TABLE t SET OPTIONS(expiration_timestamp = @p)
+  Query parameter 'p' not found; failed to set 'expiration_timestamp' in OPTIONS() at [1:50]
+@…: UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF @ts
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
 ?TIMESTAMP: SELECT x FROM t FOR SYSTEM_TIME AS OF ?
 ?…: SELECT x FROM t FOR SYSTEM_TIME AS OF ?
   Positional parameters are not supported at [1:39]

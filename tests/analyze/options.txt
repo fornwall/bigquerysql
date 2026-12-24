@@ -524,6 +524,16 @@ CREATE TABLE sq_scratch.t (a INT64) OPTIONS(table_format = a.b)
   Unrecognized name: a; failed to set 'table_format' in OPTIONS() at [1:60]
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = @@time_zone)
   Unrecognized name: @@time_zone; failed to set 'managed_table_type' in OPTIONS() at [1:66]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = contains_substr('abc', 'a'))
+  Function not found: contains_substr; failed to set 'kms_key_name' in OPTIONS() at [1:60]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = EXTERNAL_QUERY('a', 'b'))
+  Function not found: EXTERNAL_QUERY; failed to set 'kms_key_name' in OPTIONS() at [1:60]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = (SELECT 'x' FROM KeyValue))
+  Table not found: KeyValue; failed to set 'kms_key_name' in OPTIONS() at [1:77]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = (SELECT 'x' FROM EXTERNAL_QUERY('a', 'b')))
+  Table-valued function not found: EXTERNAL_QUERY; failed to set 'kms_key_name' in OPTIONS() at [1:77]
+ALTER TABLE sq_scratch.sweep SET OPTIONS(expiration_timestamp = @@script.creation_time)
+  Unrecognized name: @@script; failed to set 'expiration_timestamp' in OPTIONS() at [1:65]
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = SUM(1))
   Aggregate function SUM not allowed in standalone expression; failed to set 'storage_uri' in OPTIONS() at [1:59]
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = CAST('x' AS NOSUCH))
