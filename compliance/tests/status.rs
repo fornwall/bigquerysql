@@ -112,7 +112,7 @@ fn recorded_call_signatures(text: &str) -> BTreeSet<(&str, &str)> {
         if let Some((_, fields)) = line.split_once("TVFScan(tvf=") {
             if let Some((name, signature)) = fields.split_once("function_call_signature=") {
                 let name = name.split(',').next().unwrap_or(name);
-                signatures.insert((name, signature.strip_suffix(')').unwrap_or(signature)));
+                signatures.insert((name, signature.trim_suffix(')')));
             }
         } else if let Some((indent, field)) = line.split_once("+-") {
             if let Some(name) = field.strip_prefix("tvf=") {

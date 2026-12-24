@@ -329,8 +329,8 @@ fn group_has(header: &[&str], substitution: &str) -> bool {
     let mut lines = header.iter().filter(|line| !line.trim().is_empty());
     let head = lines.next().copied().unwrap_or_default();
     match head.strip_prefix("ALTERNATION GROUP:") {
-        Some(rest) => is_it(rest.strip_prefix(' ').unwrap_or(rest)),
-        None => lines.any(|line| is_it(line.strip_prefix("    ").unwrap_or(line))),
+        Some(rest) => is_it(rest.trim_prefix(' ')),
+        None => lines.any(|line| is_it(line.trim_prefix("    "))),
     }
 }
 

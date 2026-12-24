@@ -91,7 +91,7 @@ impl FeatureSet {
 
 /// The feature with this name, which may start with `FEATURE_`.
 pub fn find(name: &str) -> Option<&'static Feature> {
-    let name = name.strip_prefix("FEATURE_").unwrap_or(name);
+    let name = name.trim_prefix("FEATURE_");
     FEATURES.iter().find(|feature| feature.name == name)
 }
 

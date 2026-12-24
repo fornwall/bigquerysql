@@ -30,7 +30,7 @@ fn trim_ascii_space(text: &str) -> &str {
 fn split_sign(text: &str) -> (bool, &str) {
     match text.strip_prefix('-') {
         Some(unsigned) => (true, unsigned),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
+        None => (false, text.trim_prefix('+')),
     }
 }
 

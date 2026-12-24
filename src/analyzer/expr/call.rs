@@ -823,7 +823,7 @@ fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Er
 fn element_wrapper_error(name: &str, span: crate::Span) -> Option<Error> {
     let lowered = ascii::lower(name);
     let lower = lowered.as_str();
-    let (kind, argument) = match lower.strip_prefix("safe_").unwrap_or(lower) {
+    let (kind, argument) = match lower.trim_prefix("safe_") {
         "offset" | "ordinal" => ("array", "position"),
         "key" => ("map", "key"),
         _ => return None,

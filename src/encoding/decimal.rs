@@ -228,10 +228,7 @@ fn parse(text: &str, kind: DecimalKind, excess: ExcessDigits) -> Option<(bool, U
         Some(at) => (&bytes[..at], parse_exponent(&unsigned[at + 1..], scale)?),
         None => (bytes, scale),
     };
-    let (int, fract) = match digits.iter().position(|&c| c == b'.') {
-        Some(at) => (&digits[..at], &digits[at + 1..]),
-        None => (digits, &[][..]),
-    };
+    let (int, fract) = digits.split_once(|&c| c == b'.').unwrap_or((digits, &[]));
     if int.is_empty() && (fract.is_empty() || exponent == 0) {
         return None;
     }

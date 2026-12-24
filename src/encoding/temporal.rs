@@ -146,7 +146,7 @@ pub fn epoch_day(date: DateParts) -> Option<i32> {
 /// Reads an optionally `UTC`-prefixed fixed offset, `±H[H][[:]M[M]]`.
 pub fn parse_zone_offset(text: &str) -> ZoneOffsetForm {
     let scan = || {
-        let mut rest = text.strip_prefix(UTC).unwrap_or(text);
+        let mut rest = text.trim_prefix(UTC);
         let is_west = rest.starts_with('-');
         take_char(&mut rest, ['+', '-'])?;
         let hours = take_number(&mut rest, 1, 2)?;

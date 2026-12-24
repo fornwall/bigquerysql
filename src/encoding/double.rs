@@ -183,7 +183,7 @@ fn parse_hexadecimal(text: &str) -> Option<f64> {
     }
     mantissa |= u64::from(inexact);
 
-    let width = i64::from(u64::BITS - mantissa.leading_zeros());
+    let width = i64::from(mantissa.bit_width());
     let shift = (width - 53).max(MIN_EXPONENT - exponent);
     exponent += shift;
     if exponent > MAX_EXPONENT {
