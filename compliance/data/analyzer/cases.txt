@@ -599,8 +599,8 @@ alias_ambiguity.test :: select keyvalue.key as key1\nfrom keyvalue\ngroup by 1\n
 alias_ambiguity.test :: select keyvalue.key as key1\nfrom keyvalue\ngroup by key1\n	passing	
 alias_ambiguity.test :: select keyvalue.key as key1\nfrom keyvalue\norder by key1\n	passing	
 alias_ambiguity.test :: select keyvalue.key, keyvalue.key as key\nfrom keyvalue\norder by key;\n	passing	
-alias_ambiguity.test :: select kv , kv.key, kv.value\nfrom KeyValue kv\ngroup by kv\n :: {{+GROUP_BY_STRUCT,, kv.key, kv.value}}	failing	wrong error (message and position): got ERROR: Struct constructors are not supported within group by keys of type STRUCT. (want ERROR: SELECT list expression references kv.key which is neither grouped…
-alias_ambiguity.test :: select kv , kv.key, kv.value\nfrom KeyValue kv\ngroup by kv\n :: {{, kv.key, kv.value}}	failing	wrong error (message and position): got ERROR: Struct constructors are not supported within group by keys of type STRUCT. (want ERROR: Grouping by expressions of type STRUCT is not allowed [at 3:10])
+alias_ambiguity.test :: select kv , kv.key, kv.value\nfrom KeyValue kv\ngroup by kv\n :: {{+GROUP_BY_STRUCT,, kv.key, kv.value}}	passing	
+alias_ambiguity.test :: select kv , kv.key, kv.value\nfrom KeyValue kv\ngroup by kv\n :: {{, kv.key, kv.value}}	failing	wrong error (message and position): got ERROR: SELECT list expression references kv.key which is neither grouped nor aggregated [at 1:13] (want ERROR: Grouping by expressions of type STRUCT is not all…
 alias_ambiguity.test :: select kv \nfrom KeyValue kv\ngroup by kv\n :: {{+GROUP_BY_STRUCT,}}	passing(override)	
 alias_ambiguity.test :: select kv \nfrom KeyValue kv\ngroup by kv\n :: {{}}	failing	wrong error (message and position): got ERROR: Struct constructors are not supported within group by keys of type STRUCT. (want ERROR: Grouping by expressions of type STRUCT is not allowed [at 3:10])
 alias_ambiguity.test :: select kv as kv\nfrom KeyValue kv\norder by kv.key\n :: {{kv as kv}}	passing	
