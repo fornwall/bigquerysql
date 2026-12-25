@@ -20,18 +20,20 @@ use std::sync::Arc;
 const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 
 /// The expression subqueries that the first pass over a SELECT list resolved, for the second
-/// pass to reuse.
+/// pass to reuse, and the columns of the WITH expression variables that they may read.
 ///
 /// Resolving them again would make the work exponential in how deeply such SELECTs nest. An
 /// aggregating second pass reuses only uncorrelated subqueries, since correlated ones may read
-/// grouped columns; an analytic one resolves in the first pass's scope and reuses them all. A
-/// subquery is known by its address: the analyzer neither builds nor copies parse nodes, so
-/// both passes resolve subqueries of the borrowed parse tree, where each keeps one address.
+/// grouped columns; an analytic one resolves in the first pass's scope and reuses them all, so
+/// it gives each variable the column of the first pass. A subquery and the value of a variable
+/// are known by their addresses: the analyzer neither builds nor copies parse nodes, so both
+/// passes resolve nodes of the borrowed parse tree, where each keeps one address.
 #[derive(Default)]
 pub(crate) struct SelectSubqueries {
     recording: bool,
     replaying: bool,
     queries: FastMap<usize, ResolvedSubquery>,
+    variables: FastMap<usize, r::ResolvedColumn>,
 }
 
 struct ResolvedSubquery {
@@ -63,6 +65,9 @@ impl SelectSubqueries {
         if self.queries.is_empty() {
             return;
         }
+        if !same_scope {
+            self.variables.clear();
+        }
         let mut produced = crate::analyzer::prune::ColumnIdSet::default();
         for expr in retained {
             for node in expr.descendants() {
@@ -89,6 +94,21 @@ impl SelectSubqueries {
         let resolved = self.queries.remove(&std::ptr::from_ref(query).addr())?;
         debug_assert_eq!(resolved.span, query.span, "one address holds one subquery");
         Some((resolved.scan, resolved.names))
+    }
+
+    /// The first pass's column for the variable that `value` defines.
+    pub(super) fn take_variable(&mut self, value: &ast::Expr) -> Option<r::ResolvedColumn> {
+        if !self.replaying {
+            return None;
+        }
+        self.variables.remove(&std::ptr::from_ref(value).addr())
+    }
+
+    pub(super) fn record_variable(&mut self, value: &ast::Expr, column: &r::ResolvedColumn) {
+        if self.recording {
+            let address = std::ptr::from_ref(value).addr();
+            self.variables.insert(address, column.clone());
+        }
     }
 
     fn record(&mut self, query: &ast::Query, scan: &r::Scan, names: &SharedNames) {

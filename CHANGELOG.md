@@ -31,6 +31,8 @@ experimental: any release may change its API.
   before analysis, such as `kms_key_name`, find builtin functions and script variables only: a
   user-defined function, a table function, a table or a system variable in them is not found, as
   in BigQuery. The time of `UNDROP SCHEMA` refuses to call a user-defined function.
+- A subquery that reads a variable of a `WITH(...)` expression refers to the column of that variable
+  in a select list that calls window functions, not to one that nothing computes.
 
 ## 0.3.0 - 2026-12-23
 

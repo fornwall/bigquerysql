@@ -25,7 +25,7 @@ impl Analyzer<'_> {
             let mut assignment_list = Vec::with_capacity(select_list.len());
             for item in select_list {
                 let ast::SelectColumn::Expr {
-                    expr,
+                    expr: value,
                     alias: Some(alias),
                     ..
                 } = item
@@ -33,8 +33,14 @@ impl Analyzer<'_> {
                     unreachable!("the parser reads each variable as `name AS value`")
                 };
                 let alias = alias.name.as_str();
-                let expr = analyzer.resolve_expr(expr, &visible)?;
-                let column = analyzer.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
+                let expr = analyzer.resolve_expr(value, &visible)?;
+                let subqueries = &mut analyzer.block.projects.subqueries;
+                let column = subqueries.take_variable(value).unwrap_or_else(|| {
+                    let column = analyzer.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
+                    let subqueries = &mut analyzer.block.projects.subqueries;
+                    subqueries.record_variable(value, &column);
+                    column
+                });
                 let variables = Rc::make_mut(&mut visible.variables);
                 let variables = variables.last_mut().expect("pushed above");
                 Rc::make_mut(variables).push(NamedColumn::explicit(alias, column.clone()));

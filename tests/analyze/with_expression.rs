@@ -53,3 +53,21 @@ fn a_variable_shadows_a_column_and_a_range_variable_of_the_same_name() {
         "a table-qualified path still reaches the column:\n{shadowed_column}",
     );
 }
+
+#[test]
+fn nested_lists_with_window_calls_resolve_each_subquery_once() {
+    const LEVELS: usize = 20;
+    let query = (0..LEVELS).fold("SELECT 1 AS m".to_owned(), |inner, _| {
+        format!(
+            "SELECT WITH(v AS x, (SELECT MAX(m + v) FROM ({inner}))) AS m, SUM(x) OVER () AS s \
+             FROM UNNEST([1]) AS x"
+        )
+    });
+    let tree = resolved(&query);
+    let ids = tree.split('#').skip(1).filter_map(|text| {
+        let digits = text.find(|c: char| !c.is_ascii_digit());
+        text[..digits.unwrap_or(text.len())].parse::<usize>().ok()
+    });
+    let highest = ids.max().expect("the tree has columns");
+    assert!(highest < 12 * LEVELS, "{highest} columns");
+}
