@@ -79,7 +79,7 @@ impl Analyzer<'_> {
                 clause.span,
                 "{}",
                 if input.is_some() {
-                    "FOR SYSTEM TIME is not allowed with array scan"
+                    "FOR SYSTEM_TIME AS OF is not allowed with array scan"
                 } else {
                     "FOR SYSTEM_TIME AS OF is not allowed with array scans"
                 }

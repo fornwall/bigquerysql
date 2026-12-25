@@ -36,6 +36,16 @@ SELECT * FROM (SELECT [COLLATE('a', 'und:ci')] AS x) UNPIVOT(v FOR k IN (x))
 SELECT * FROM (SELECT STRUCT(COLLATE('a', 'und:ci') AS a, 'b' AS b) AS x) UNPIVOT(v FOR k IN (x))
   Collation <"und:ci",_> in UNPIVOT IN clause is not supported at [1:95]
 
+# A column of an outer query is not a column to unpivot, wherever it stands in the list
+SELECT (SELECT SUM(v) FROM (SELECT 1 AS x, 2 AS y) UNPIVOT(v FOR k IN (t.a, y))) FROM (SELECT 1 AS a) t
+  Correlated column references in UNPIVOT IN clause are not allowed at [1:72]
+SELECT (SELECT SUM(v) FROM (SELECT 1 AS x, 2 AS y) UNPIVOT((v, w) FOR k IN ((x, a)))) FROM (SELECT 1 AS a) t
+  Correlated column references in UNPIVOT IN clause are not allowed at [1:81]
+SELECT (SELECT SUM(v) FROM (SELECT 1 AS x, 2 AS y) UNPIVOT(v FOR k IN (y, a, nosuch))) FROM (SELECT 1 AS a) t
+  Correlated column references in UNPIVOT IN clause are not allowed at [1:75]
+SELECT (SELECT SUM(v) FROM (SELECT 1 AS x, 2 AS y) UNPIVOT(v FOR k IN (nosuch, a))) FROM (SELECT 1 AS a) t
+  Unrecognized name: nosuch at [1:72]
+
 # Pivot enforces aggregate alias and constant value rules
 SELECT * FROM t PIVOT(x FOR label IN ('a'))
   PIVOT expression must be an aggregate function call at [1:23]

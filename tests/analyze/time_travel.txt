@@ -129,9 +129,11 @@ SELECT * FROM UNNEST(missing) FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
 SELECT * FROM UNNEST([1]) FOR SYSTEM_TIME AS OF missing TABLESAMPLE SYSTEM (10 PERCENT)
   FOR SYSTEM_TIME AS OF is not allowed with array scans at [1:27]
 SELECT * FROM (SELECT [1] arr) t, t.arr FOR SYSTEM_TIME AS OF missing TABLESAMPLE SYSTEM (10 PERCENT)
-  FOR SYSTEM TIME is not allowed with array scan at [1:41]
+  FOR SYSTEM_TIME AS OF is not allowed with array scan at [1:41]
 SELECT * FROM (SELECT 1 x) t, UNNEST([1]) FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
-  FOR SYSTEM TIME is not allowed with array scan at [1:43]
+  FOR SYSTEM_TIME AS OF is not allowed with array scan at [1:43]
+SELECT * FROM (SELECT 1 a) t, t.nosuch FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+  FOR SYSTEM_TIME AS OF is not allowed with array scan at [1:40]
 SELECT * FROM (SELECT [1] arr) t WHERE EXISTS(SELECT * FROM t.arr FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP())
   FOR SYSTEM_TIME AS OF is not allowed with array scans at [1:67]
 

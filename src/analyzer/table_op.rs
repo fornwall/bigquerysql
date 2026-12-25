@@ -195,7 +195,7 @@ impl Analyzer<'_> {
                 if !input_ids.contains(column.id) || is_correlated {
                     reject!(
                         expr.span(),
-                        "Correlated column references in UNPIVOT IN clause is not allowed"
+                        "Correlated column references in UNPIVOT IN clause are not allowed"
                     );
                 }
                 if !referenced.insert(column.id) {
