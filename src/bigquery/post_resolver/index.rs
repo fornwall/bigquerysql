@@ -8,7 +8,7 @@ use crate::bigquery::table_schema::schema_type_name;
 const ANALYZERS: [&str; 3] = ["LOG_ANALYZER", "NO_OP_ANALYZER", "PATTERN_ANALYZER"];
 const GRANULARITIES: [&str; 2] = ["COLUMN", "GLOBAL"];
 
-/// The rules of the columns and the options of a search or vector index.
+/// The rules of the columns and the options of a created index.
 pub(super) fn created_index(
     create: &r::CreateIndexStmt,
     values: &mut OptionValueChecker<'_>,
@@ -24,6 +24,9 @@ pub(super) fn created_index(
         let types = search_index_options(&create.option_list, target, values)?;
         return search_index_columns(create, own_types, types);
     }
+    if create.index_type == r::IndexType::Ai {
+        return ai_index(create);
+    }
     if !(items.iter()).all(|item| holds_a_vector(item.column_ref.ty())) {
         reject!(
             "The vector index field must be either the generated embedding column or the array of \
@@ -35,6 +38,31 @@ pub(super) fn created_index(
     let mut stored = create.storing_expression_list.iter();
     if !stored.all(|stored| matches!(stored, r::Expr::ColumnRef { .. })) {
         reject!("Storing expression supports top level column names only.");
+    }
+    Ok(())
+}
+
+fn ai_index(create: &r::CreateIndexStmt) -> Result<()> {
+    if !create.option_list.is_empty() {
+        reject!("OPTIONS clause is not supported for AI INDEX.");
+    }
+    let mut columns = create.table_scan.table.columns.iter();
+    if create.index_auto_columns && !columns.any(|column| column.ty == Type::String) {
+        reject!(
+            "Table {} does not contain any string columns supported by AI INDEX.",
+            create.table_name_path.join(".")
+        );
+    }
+    for item in &create.index_item_list {
+        if let r::Expr::ColumnRef { column, .. } = &item.column_ref
+            && column.ty != Type::String
+        {
+            reject!(
+                "Column {} of type {} is not supported by AI INDEX.",
+                column.name,
+                column.ty
+            );
+        }
     }
     Ok(())
 }

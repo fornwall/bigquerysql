@@ -57,6 +57,11 @@ impl Analyzer<'_> {
 
         let (table_scan, scope) =
             self.scan_table_operand(&stmt.target, stmt.table_alias.as_ref())?;
+        let connection = if kind == r::IndexType::Ai {
+            self.resolve_with_connection_clause(stmt.with_connection.as_ref())?
+        } else {
+            None
+        };
         let unindexed = match table_scan.table.kind {
             TableKind::Snapshot => Some("SNAPSHOT"),
             TableKind::View => Some("VIEW"),
@@ -77,8 +82,13 @@ impl Analyzer<'_> {
             index_name: stmt.name.names.last().map_or("", |name| &name.name),
             seen: ColumnIdSet::default(),
         };
-        let (index_all_columns, index_item_list) =
-            self.resolve_index_items(kind, &stmt.items, &mut columns, &scope)?;
+        let index_auto_columns = kind == r::IndexType::Ai
+            && matches!(stmt.items[..], [ast::IndexItem::AutoColumns { .. }]);
+        let (index_all_columns, index_item_list) = if index_auto_columns {
+            (false, Vec::new())
+        } else {
+            self.resolve_index_items(kind, &stmt.items, &mut columns, &scope)?
+        };
         let mut storing_expression_list = Vec::new();
         for expr in stmt.storing.iter().flatten() {
             let stored = self.resolve_expr_in("INDEX STORING Items", expr, &scope)?;
@@ -87,13 +97,15 @@ impl Analyzer<'_> {
         }
         let partition_by_list = match &stmt.partition_by {
             None => Vec::new(),
-            Some(clause) if kind == r::IndexType::Search => {
+            Some(clause) if kind != r::IndexType::Vector => {
                 let message = format!("PARTITION BY is not supported for CREATE {}.", kind.sql());
                 reject!(clause.span, "{message}");
             }
             Some(clause) => self.resolve_partitioning(&clause.exprs, "PARTITION BY", &scope)?,
         };
-        if let Some(clause) = &stmt.with_connection {
+        if kind != r::IndexType::Ai
+            && let Some(clause) = &stmt.with_connection
+        {
             return Err(unsupported_in_create(
                 "WITH CONNECTION is not supported",
                 kind,
@@ -113,9 +125,11 @@ impl Analyzer<'_> {
             table_scan,
             index_type: kind,
             index_all_columns,
+            index_auto_columns,
             index_item_list,
             storing_expression_list,
             partition_by_list,
+            connection,
             option_list,
         }))
     }
@@ -149,7 +163,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<(bool, Vec<r::IndexItem>)> {
         let is_search = kind == r::IndexType::Search;
-        if !is_search && items.len() != 1 {
+        if kind == r::IndexType::Vector && items.len() != 1 {
             reject!(
                 items.span,
                 " One and only one column is required to be indexed when creating vector index"
@@ -188,6 +202,7 @@ impl Analyzer<'_> {
                     "Non-path index key expression for CREATE INDEX is not supported yet"
                 });
             }
+            reject_repeated_option_names(option_entries(item.options.as_ref()))?;
             let target = Some(kind.item_option_target());
             let option_list = self.resolve_options_list(item.options.as_ref(), target)?;
             let column_ref = self.resolve_expr(&item.expr, scope)?;
@@ -204,8 +219,13 @@ impl Analyzer<'_> {
                 ));
             }
             if !matches!(column_ref, r::Expr::ColumnRef { .. }) {
+                let what = if matches!(column_ref, r::Expr::MakeStruct { .. }) {
+                    "expressions to define index keys"
+                } else {
+                    "nested fields"
+                };
                 return reject(&format!(
-                    "CREATE {} does not yet support nested fields, only column name is supported",
+                    "CREATE {} does not yet support {what}, only column name is supported",
                     kind.sql()
                 ));
             }
@@ -301,6 +321,17 @@ impl Analyzer<'_> {
             index_type: kind,
         }))
     }
+}
+
+/// BigQuery compares the names of the options of an indexed column as they are written.
+fn reject_repeated_option_names(options: &[ast::OptionsEntry]) -> Result<()> {
+    for (index, option) in options.iter().enumerate() {
+        let name = option.name.as_str();
+        if (options[..index].iter()).any(|before| before.name.as_str() == name) {
+            reject!(option.name.span, "Duplicate option name {name}");
+        }
+    }
+    Ok(())
 }
 
 /// The columns that a created index names.

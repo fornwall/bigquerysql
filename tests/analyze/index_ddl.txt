@@ -113,11 +113,7 @@ ALTER VECTOR INDEX i ON no_such_table ADD STORED COLUMN Key
 ALTER VECTOR INDEX i ON KeyValue ADD STORED COLUMN Key
   unsupported: ADD STORED COLUMN on ALTER VECTOR INDEX (BigQuery requires a BACKGROUND reservation for such an ALTER, so its response to this action is not known)
 
-# An ai or plain index is rejected before its table is read
-CREATE AI INDEX i ON no_such_table(a)
-  CREATE AI INDEX is not supported
-DROP AI INDEX IF EXISTS i ON no_such_table
-  DROP AI INDEX is not supported
+# A plain index, and an altered AI index, is rejected before its table is read
 ALTER AI INDEX i ON no_such_table REBUILD
   Unsupported index type in ALTER INDEX statement: 3
 CREATE INDEX i ON KeyValue(Value)
@@ -293,6 +289,90 @@ CREATE SEARCH INDEX i ON KeyValue(ALL COLUMNS WITH COLUMN OPTIONS(Key OPTIONS(da
     index_item_list: column_ref=ColumnRef(KeyValue.Key#1 INT64)
       option_list: name=data_types value=Literal(Array([String("INT64")]), ARRAY<STRING>)
     option_list: name=data_types value=Literal(Array([String("TIMESTAMP")]), ARRAY<STRING>)
+
+# An AI index is on columns of type STRING, or on all of them
+# Dry runs in bigquerytest-503519 on 2026-12-25, and in smallquery-primary-ondemand those that
+# need no table.
+CREATE AI INDEX IF NOT EXISTS i ON KeyValue(Value)
+  tree: CreateIndexStmt name_path=[i] create_mode=CreateIfNotExists table_name_path=[KeyValue] index_type=Ai
+    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Value#2] column_index_list=[1]
+    index_item_list: column_ref=ColumnRef(KeyValue.Value#2 STRING)
+CREATE AI INDEX i ON KeyValue(AUTO COLUMNS)
+  tree: CreateIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Ai index_auto_columns
+    table_scan: table=KeyValue path=KeyValue
+CREATE AI INDEX i ON no_such_table(c_string) OPTIONS(x=1)
+  Table not found: no_such_table at [1:22]
+CREATE AI INDEX i ON a_view(no_such_column) OPTIONS(x=1)
+  InvalidValue: Cannot create ai index on table of type VIEW
+CREATE AI INDEX i ON sweep(c_int64, no_such_column)
+  Unrecognized name: no_such_column at [1:37]
+CREATE AI INDEX i ON sweep(c_string, c_struct)
+  Column c_struct of type STRUCT<x INT64> is not supported by AI INDEX.
+CREATE AI INDEX i ON sweep(c_arr_float64)
+  Column c_arr_float64 of type ARRAY<FLOAT64> is not supported by AI INDEX.
+CREATE AI INDEX i ON measured(AUTO COLUMNS)
+  Table measured does not contain any string columns supported by AI INDEX.
+CREATE AI INDEX i ON sweep(ALL COLUMNS)
+  'ALL COLUMNS' is not a supported index key expression for CREATE AI INDEX statement at [1:27]
+CREATE AI INDEX i ON sweep(c_string DESC)
+  Key expression with ASC or DESC option for CREATE AI INDEX is not allowed at [1:28]
+
+# An AI index takes no options, and refuses them before the types of its columns
+CREATE AI INDEX i ON sweep(c_string) OPTIONS()
+CREATE AI INDEX i ON sweep(c_string OPTIONS(use_longest_match=TRUE))
+CREATE AI INDEX i ON sweep(c_string OPTIONS(x=1))
+  Unknown option: x at [1:45]
+CREATE AI INDEX i ON sweep(c_int64) OPTIONS(analyzer='LOG_ANALYZER')
+  Unknown option: analyzer at [1:45]
+CREATE AI INDEX i ON sweep(c_int64) OPTIONS(use_longest_match=TRUE)
+  OPTIONS clause is not supported for AI INDEX.
+CREATE AI INDEX i ON measured(AUTO COLUMNS) OPTIONS(use_longest_match=TRUE)
+  OPTIONS clause is not supported for AI INDEX.
+
+# The clauses that an AI index does not have
+CREATE UNIQUE AI INDEX i ON no_such_table UNNEST(a) (c) STORING(x)
+   UNIQUE is not supported when creating ai index at [1:1]
+CREATE OR REPLACE AI INDEX i ON no_such_table UNNEST(a) (c)
+   UNNEST clause is not supported when creating ai index at [1:47]
+CREATE OR REPLACE AI INDEX IF NOT EXISTS i ON no_such_table(c) STORING(x)
+   OR REPLACE clause is not supported when creating ai index at [1:1]
+CREATE AI INDEX i ON no_such_table(c) STORING   (x, y)
+   STORING clause is not supported when creating ai index at [1:49]
+CREATE AI INDEX i ON sweep(c_string) PARTITION BY no_such_column
+  PARTITION BY is not supported for CREATE AI INDEX. at [1:38]
+
+# An AI index may have a connection, which is looked up right after the table
+CREATE AI INDEX i ON a_view(no_such_column) WITH CONNECTION `us.x`
+  Connection not found: `us.x` at [1:61]
+  BigQuery: Not found: Connection x
+CREATE AI INDEX i ON no_such_table(c) WITH CONNECTION `us.x`
+  Table not found: no_such_table at [1:22]
+
+# A dropped AI index names its table
+DROP AI INDEX IF EXISTS i ON KeyValue
+  tree: DropIndexStmt is_if_exists name=i table_name_path=[KeyValue] index_type=Ai
+DROP AI INDEX IF EXISTS a.b
+  DROP AI INDEX statement must have the ON <table> clause.
+DROP AI INDEX a.b ON KeyValue
+  The DROP AI INDEX statement requires an index name, not a path at [1:15]
+
+# The alias of the table is no column
+# Dry runs in bigquerytest-503519 on 2026-12-25.
+CREATE SEARCH INDEX i ON KeyValue t (t.Value)
+CREATE SEARCH INDEX i ON KeyValue t (t)
+  CREATE SEARCH INDEX does not yet support expressions to define index keys, only column name is supported at [1:38]
+CREATE AI INDEX i ON KeyValue AS t (Value, t DESC)
+  Key expression with ASC or DESC option for CREATE AI INDEX is not allowed at [1:44]
+
+# An option of an indexed column is not repeated in the same case
+# Dry runs in bigquerytest-503519 on 2026-12-25.
+CREATE SEARCH INDEX i ON sweep(no_such_column OPTIONS(x=1, index_granularity='COLUMN', index_granularity=1))
+  Duplicate option name index_granularity at [1:88]
+CREATE SEARCH INDEX i ON sweep(ALL COLUMNS WITH COLUMN OPTIONS(c_string OPTIONS(x=1, x=1)))
+  Duplicate option name x at [1:86]
+CREATE VECTOR INDEX i ON sweep(c_arr_float64 OPTIONS(use_longest_match=TRUE, use_longest_match=TRUE)) OPTIONS(index_type='IVF')
+  Duplicate option name use_longest_match at [1:78]
+CREATE AI INDEX i ON sweep(c_string OPTIONS(use_longest_match=TRUE, USE_LONGEST_MATCH=TRUE))
 
 # BigQuery alters an index only in a project with a BACKGROUND reservation
 ALTER SEARCH INDEX i ON KeyValue ADD COLUMN c INT64

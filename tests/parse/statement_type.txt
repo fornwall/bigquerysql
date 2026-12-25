@@ -90,12 +90,9 @@ RAISE USING MESSAGE = 'x'
   tree: none
 
 # Statements that BigQuery never runs
-CREATE AI INDEX i ON ds.t (a)
+ALTER AI INDEX i ON ds.t REBUILD
   tree: none
-  BigQuery: CREATE AI INDEX is not supported
-DROP AI INDEX i ON ds.t
-  tree: none
-  BigQuery: DROP AI INDEX is not supported
+  BigQuery: Unsupported index type in ALTER INDEX statement: 3
 SET TRANSACTION ISOLATION LEVEL SERIALIZABLE
   tree: none
   BigQuery: Statement not supported: SetTransactionStatement at [1:1]

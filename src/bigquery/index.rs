@@ -11,6 +11,7 @@ impl ast::IndexType {
         let (span, message) = match (self, verb) {
             (ast::IndexType::Search, _) => return Ok(IndexType::Search),
             (ast::IndexType::Vector, _) => return Ok(IndexType::Vector),
+            (ast::IndexType::Ai, DdlVerb::Create | DdlVerb::Drop) => return Ok(IndexType::Ai),
             (ast::IndexType::Default, _) => {
                 (Some(span), format!("{} INDEX is not supported", verb.sql()))
             }
@@ -18,9 +19,6 @@ impl ast::IndexType {
                 None,
                 "Unsupported index type in ALTER INDEX statement: 3".to_string(),
             ),
-            (ast::IndexType::Ai, DdlVerb::Create | DdlVerb::Drop) => {
-                (None, format!("{} AI INDEX is not supported", verb.sql()))
-            }
         };
         Err(invalid!(span, "{message}"))
     }
@@ -31,6 +29,7 @@ impl IndexType {
         match self {
             IndexType::Search => "SEARCH INDEX",
             IndexType::Vector => "VECTOR INDEX",
+            IndexType::Ai => "AI INDEX",
         }
     }
 
@@ -38,6 +37,7 @@ impl IndexType {
         match self {
             IndexType::Search => OptionTarget::SearchIndex,
             IndexType::Vector => OptionTarget::VectorIndex,
+            IndexType::Ai => OptionTarget::AiIndex,
         }
     }
 
@@ -46,6 +46,7 @@ impl IndexType {
         match self {
             IndexType::Search => OptionTarget::SearchIndexColumn,
             IndexType::Vector => OptionTarget::VectorIndexColumn,
+            IndexType::Ai => OptionTarget::AiIndexColumn,
         }
     }
 
@@ -54,15 +55,25 @@ impl IndexType {
         self,
         stmt: &ast::CreateIndexStatement,
     ) -> Option<Error> {
-        let of_search = |present: bool| (present && self == IndexType::Search).then_some(stmt.span);
+        let storing = stmt.storing.as_ref();
         let clauses = [
             ("UNIQUE", stmt.is_unique.then_some(stmt.span)),
             (
                 "UNNEST clause",
                 stmt.unnest.as_ref().map(|clause| clause.span),
             ),
-            ("OR REPLACE clause", of_search(stmt.is_or_replace)),
-            ("STORING clause", of_search(stmt.storing.is_some())),
+            (
+                "OR REPLACE clause",
+                (stmt.is_or_replace && self != IndexType::Vector).then_some(stmt.span),
+            ),
+            (
+                "STORING clause",
+                match self {
+                    IndexType::Search => storing.map(|_| stmt.span),
+                    IndexType::Ai => storing.map(|clause| clause.span),
+                    IndexType::Vector => None,
+                },
+            ),
         ];
         let (clause, span) = clauses.into_iter().find(|(_, span)| span.is_some())?;
         let index = self.sql().to_lower();

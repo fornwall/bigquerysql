@@ -54,6 +54,7 @@ statement_types! {
     CreateRowAccessPolicy => "CREATE_ROW_ACCESS_POLICY", Ddl;
     CreateSearchIndex => "CREATE_SEARCH_INDEX", Ddl;
     CreateVectorIndex => "CREATE_VECTOR_INDEX", Ddl;
+    CreateAiIndex => "CREATE_AI_INDEX", Ddl;
     DropTable => "DROP_TABLE", Ddl;
     DropExternalTable => "DROP_EXTERNAL_TABLE", Ddl;
     DropSnapshotTable => "DROP_SNAPSHOT_TABLE", Ddl;
@@ -68,6 +69,7 @@ statement_types! {
     DropRowAccessPolicy => "DROP_ROW_ACCESS_POLICY", Ddl;
     DropSearchIndex => "DROP_SEARCH_INDEX", Ddl;
     DropVectorIndex => "DROP_VECTOR_INDEX", Ddl;
+    DropAiIndex => "DROP_AI_INDEX", Ddl;
     UndropSchema => "UNDROP_SCHEMA", Ddl;
     AlterTable => "ALTER_TABLE", Ddl;
     AlterView => "ALTER_VIEW", Ddl;
@@ -166,7 +168,8 @@ impl StatementKind {
             StatementKind::CreateIndex(s) => match s.index_type {
                 IndexType::Search => StatementType::CreateSearchIndex,
                 IndexType::Vector => StatementType::CreateVectorIndex,
-                IndexType::Default | IndexType::Ai => return None,
+                IndexType::Ai => StatementType::CreateAiIndex,
+                IndexType::Default => return None,
             },
             StatementKind::CreateModel(_) => StatementType::CreateModel,
             StatementKind::CreateSchema(_) => StatementType::CreateSchema,
@@ -230,6 +233,7 @@ pub(crate) fn drop_statement_type(kind: SchemaObjectKind) -> Option<StatementTyp
         SchemaObjectKind::TableFunction => StatementType::DropTableFunction,
         SchemaObjectKind::SearchIndex => StatementType::DropSearchIndex,
         SchemaObjectKind::VectorIndex => StatementType::DropVectorIndex,
+        SchemaObjectKind::AiIndex => StatementType::DropAiIndex,
         SchemaObjectKind::PropertyGraph => StatementType::DropPropertyGraph,
         _ => return None,
     })

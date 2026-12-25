@@ -365,7 +365,7 @@ tree_types! {
         pub is_if_exists: bool,
     }
 
-    /// A `CREATE SEARCH INDEX` or `CREATE VECTOR INDEX` statement.
+    /// A `CREATE SEARCH INDEX`, `CREATE VECTOR INDEX` or `CREATE AI INDEX` statement.
     pub struct CreateIndexStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
@@ -375,10 +375,13 @@ tree_types! {
         pub index_type: IndexType,
         /// Whether the index covers `ALL COLUMNS`, those of `index_item_list` with options.
         pub index_all_columns: bool,
+        /// Whether an AI index covers `AUTO COLUMNS`, which are those of type `STRING`.
+        pub index_auto_columns: bool,
         pub index_item_list: Vec<IndexItem>,
         /// The `STORING(...)` columns.
         pub storing_expression_list: Vec<Expr>,
         pub partition_by_list: Vec<Expr>,
+        pub connection: Option<Connection>,
         pub option_list: Vec<ResolvedOption>,
     }
 
@@ -399,7 +402,7 @@ tree_types! {
         pub is_if_exists: bool,
     }
 
-    /// A `DROP SEARCH INDEX` or `DROP VECTOR INDEX` statement.
+    /// A `DROP SEARCH INDEX`, `DROP VECTOR INDEX` or `DROP AI INDEX` statement.
     pub struct DropIndexStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub is_if_exists: bool,
@@ -634,6 +637,7 @@ labelled_enum! {
     pub enum IndexType {
         Search => "SEARCH",
         Vector => "VECTOR",
+        Ai => "AI",
     }
     pub fn label(self) -> &'static str;
 }

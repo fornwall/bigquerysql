@@ -34,6 +34,8 @@ pub(crate) enum OptionTarget {
     SearchIndexColumn,
     VectorIndex,
     VectorIndexColumn,
+    AiIndex,
+    AiIndexColumn,
     ExportData,
     ExportModel,
     LoadDataFromFiles,
@@ -147,7 +149,8 @@ impl OptionTarget {
             O::SearchIndex => ("SEARCH INDEX OPTIONS", &[SEARCH_INDEX], ""),
             O::SearchIndexColumn => ("SEARCH INDEX COLLUMN OPTIONS", &[SEARCH_INDEX], ""),
             O::VectorIndex => ("VECTOR INDEX OPTIONS", &[VECTOR_INDEX], ""),
-            O::VectorIndexColumn => ("VECTOR INDEX COLUMN OPTIONS", &[], ""),
+            O::VectorIndexColumn => ("VECTOR INDEX COLUMN OPTIONS", &[INDEX_COLUMN], ""),
+            O::AiIndex | O::AiIndexColumn => ("AI INDEX OPTIONS", &[INDEX_COLUMN], ""),
             O::ExportData => ("EXPORT DATA OPTIONS", &[EXPORT_DATA], "uri"),
             O::ExportModel => ("table OPTIONS", &[EXPORT_MODEL], ""),
             O::LoadDataFromFiles => ("OPTIONS()", &[FILES], ""),
@@ -457,6 +460,9 @@ const SEARCH_INDEX: Options = &[
     ),
     (T::StringArray, "data_types"),
 ];
+
+/// BigQuery ignores the option on a column of a vector or an AI index.
+const INDEX_COLUMN: Options = &[(T::Bool, "use_longest_match")];
 
 const VECTOR_INDEX: Options = &[(
     T::String,
