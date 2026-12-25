@@ -77,12 +77,6 @@ impl Analyzer<'_> {
         );
         analyzer.defers_body = true;
         analyzer.templated_functions.default_project = template.default_project;
-        if template.default_project.is_none() {
-            let callers = &mut analyzer.prefetch.callers;
-            callers.clone_from(&self.prefetch.callers);
-            callers.extend(self.prefetch.root);
-        }
-        analyzer.prefetch.root = Some(crate::ast::visit::Node::Expr(template.expression));
         analyzer.recursion = self.recursion.clone();
         analyzer.next_column_id = self.next_column_id;
         let resolving = &mut analyzer.templated_functions.resolving;

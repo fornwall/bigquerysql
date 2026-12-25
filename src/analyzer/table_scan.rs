@@ -104,7 +104,6 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         snapshot: Option<&AcceptedSnapshot>,
     ) -> Result<Arc<dyn Table>> {
-        self.reject_table_missed_by_prefetch(path)?;
         let lookup = self.table_lookup_path(path)?;
         let found = match snapshot {
             Some(snapshot) => self.catalog.find_table_at(&snapshot.of_table(&lookup)),

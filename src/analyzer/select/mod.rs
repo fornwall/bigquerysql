@@ -393,7 +393,6 @@ impl Analyzer<'_> {
         query_alias: &str,
         force_output_columns: bool,
     ) -> Result<(r::Scan, Scope)> {
-        self.skip_clauses_in_prefetch(select);
         let hints = self.resolve_hint(select.hint.as_ref())?;
         let privacy_mode = self.privacy_mode_of(select)?;
         let (kind, scan, scope) = match &select.from {

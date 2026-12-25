@@ -222,7 +222,7 @@ pub fn name_error(node: Node<'_>, holder: TemporaryTableHolder) -> Option<Error>
             refused.push((order, names.join("."), std::ptr::from_ref(path), message));
         }
     };
-    for node in node.prefetched_descendants() {
+    for node in node.descendants() {
         for named in object_paths(node).filter(|named| named.role == PathRole::Read) {
             // Whether BigQuery finds a procedure or a dataset on which it grants a role does not
             // depend on its name.

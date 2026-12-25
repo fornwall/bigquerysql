@@ -71,7 +71,6 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         clause: &ast::ForVersionClause,
     ) -> Result<Box<AcceptedSnapshot>> {
-        self.reject_table_missed_by_prefetch(path)?;
         let snapshot =
             self.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeAndTable)?;
         check_snapshot_type(&snapshot.expression, clause.expr.span())?;

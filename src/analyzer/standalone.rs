@@ -17,7 +17,6 @@ pub(crate) fn analyze_expression(
     fold: impl FnOnce(&r::Expr) -> bool,
 ) -> Result<ExpressionAnalysis> {
     let mut analyzer = super::Analyzer::new(catalog, src, ast::visit::Node::Expr(expr), options);
-    analyzer.prefetch.root = Some(ast::visit::Node::Expr(expr));
     if context == ExpressionContext::Script {
         analyzer.function_name_errors = super::FunctionNameErrors::Deferred(None);
     }

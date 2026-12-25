@@ -20,7 +20,6 @@ pub(crate) fn analyze(
     analyze_options: &AnalyzeOptions,
 ) -> Result<Analysis> {
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
-    analyzer.prefetch.root = Some(Node::Statement(stmt));
     let resolved = resolve(&mut analyzer, stmt)
         .map_err(|error| match stmt.kind {
             // BigQuery runs the statement as a script.

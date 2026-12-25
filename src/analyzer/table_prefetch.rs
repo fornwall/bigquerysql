@@ -6,22 +6,10 @@ use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::{TableLookup, tables_looked_up_before_analysis};
 use crate::bigquery::temporary_table::path_pieces;
 use crate::catalog::{SnapshotChecks, StoredBodyRead, Table, TableKind};
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{AnalysisKind, Result};
 use crate::function::BuiltinFunction;
 use crate::stable_sort;
 use std::sync::Arc;
-
-/// What the table prefetch read ahead of analysis, so a table it missed can be
-/// rejected.
-#[derive(Default)]
-pub(super) struct Prefetch<'a> {
-    /// The statement or expression this analyzer resolves.
-    pub(super) root: Option<Node<'a>>,
-    /// The roots of the calls that reached this analyzer's templated function body.
-    pub(super) callers: Vec<Node<'a>>,
-    /// Clauses the prefetch skips.
-    skipped_clauses: Vec<Span>,
-}
 
 fn catalog_tables_read_first<'a>(reads: &TableLookup<'a>) -> Vec<CatalogTablePath<'a>> {
     let mut tables = Node::Query(reads.query).catalog_table_paths();
@@ -156,92 +144,6 @@ impl Analyzer<'_> {
             path: &path.name_strs(),
         })
     }
-
-    #[inline(never)]
-    pub(super) fn skip_clauses_in_prefetch(&mut self, select: &ast::Select) {
-        let qualify = select.qualify.as_ref().map(|clause| clause.span);
-        let window = select.window_clause.as_ref().map(|clause| clause.span);
-        self.prefetch.skipped_clauses.extend(qualify);
-        self.prefetch.skipped_clauses.extend(window);
-    }
-
-    /// Rejects a table named only in clauses that the prefetch skips.
-    pub(super) fn reject_table_missed_by_prefetch(&self, path: &ast::PathExpression) -> Result<()> {
-        let prefetch = &self.prefetch;
-        let is_skipped = prefetch
-            .skipped_clauses
-            .iter()
-            .any(|clause| clause.start <= path.span.start && path.span.end <= clause.end);
-        let mut roots = prefetch.root.iter().chain(&prefetch.callers);
-        if !is_skipped
-            || roots.any(|&root| {
-                prefetched_paths(root)
-                    .any(|prefetched| path_pieces(prefetched).eq(path_pieces(path)))
-            })
-        {
-            return Ok(());
-        }
-        if self
-            .prefetch
-            .root
-            .is_some_and(policy_predicate_names_unqualified_table)
-        {
-            return Err(Error::unsupported(
-                "a table written only in QUALIFY or WINDOW inside a row access policy predicate \
-                 that names a table without its project (BigQuery rejects such a predicate before \
-                 analysis)",
-            ));
-        }
-        Err(Error::name_not_found(
-            path.span,
-            self.table_not_found_sentence(path),
-        ))
-    }
-}
-
-fn unhinted(root: Node<'_>) -> Node<'_> {
-    match root {
-        Node::Statement(statement) => Node::Statement(statement.unhinted()),
-        other => other,
-    }
-}
-
-fn policy_predicate_names_unqualified_table(root: Node<'_>) -> bool {
-    let Node::Statement(ast::Statement {
-        kind: ast::StatementKind::CreateRowAccessPolicy(policy),
-        ..
-    }) = unhinted(root)
-    else {
-        return false;
-    };
-    Node::Expr(&policy.filter_using.predicate)
-        .descendants()
-        .filter_map(Node::as_table_path)
-        .any(|path| path_pieces(path).count() < 3)
-}
-
-fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression> {
-    let unhinted = unhinted(root);
-    let target = match unhinted {
-        Node::Statement(ast::Statement {
-            kind: ast::StatementKind::CreateTable(create),
-            ..
-        }) => create.like_path.as_ref(),
-        Node::Statement(ast::Statement {
-            kind: ast::StatementKind::CreateRowAccessPolicy(policy),
-            ..
-        }) => Some(&policy.target),
-        Node::Statement(statement) => statement.dml_target_path(),
-        _ => None,
-    };
-    let referenced = unhinted.descendants().filter_map(|node| match node {
-        Node::ForeignKeyReference(reference) => Some(&reference.path),
-        _ => None,
-    });
-    target
-        .into_iter()
-        .chain(referenced)
-        .chain(unhinted.catalog_paths())
 }
 
 pub(super) fn sort_in_path_order(paths: &mut [&ast::PathExpression]) {

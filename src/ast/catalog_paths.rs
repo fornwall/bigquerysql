@@ -2,11 +2,10 @@
 //! them before analysis: every table path except references to a `WITH` entry or a table
 //! parameter and paths rooted in a range variable in scope, such as `t.arr`.
 
-use super::visit::{Descendants, Node};
+use super::visit::Node;
 use super::{
     Alias, Expr, ForVersionClause, FunctionDeclaration, PathExpression, PipeOperator,
-    PipeOperatorKind, Statement, StatementKind, TableClauseSource, TablePathBase, WindowClause,
-    WithClause,
+    PipeOperatorKind, Statement, StatementKind, TableClauseSource, TablePathBase, WithClause,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::tables_before_analysis::unsupported_table;
@@ -70,64 +69,7 @@ impl Statement {
     }
 }
 
-/// The walk that [`Node::prefetched_descendants`] returns.
-#[derive(Debug)]
-pub struct PrefetchedDescendants<'a> {
-    walk: Descendants<Node<'a>>,
-    pipe_window_clauses: Vec<&'a WindowClause>,
-}
-
-impl PrefetchedDescendants<'_> {
-    /// Skips the children of the most recently yielded node.
-    pub fn skip_children(&mut self) {
-        self.walk.skip_children();
-    }
-}
-
-impl<'a> Iterator for PrefetchedDescendants<'a> {
-    type Item = Node<'a>;
-
-    fn next(&mut self) -> Option<Node<'a>> {
-        loop {
-            let node = self.walk.next()?;
-            match node {
-                Node::PipeOperator(operator) => self.pipe_window_clauses.extend(
-                    operator
-                        .kind
-                        .select()
-                        .and_then(|select| select.window_clause.as_ref()),
-                ),
-                Node::Qualify(_) => {
-                    self.walk.skip_children();
-                    continue;
-                }
-                Node::WindowClause(window_clause)
-                    if !self
-                        .pipe_window_clauses
-                        .iter()
-                        .any(|pipe| std::ptr::eq(*pipe, window_clause)) =>
-                {
-                    self.walk.skip_children();
-                    continue;
-                }
-                _ => {}
-            }
-            return Some(node);
-        }
-    }
-}
-
 impl<'a> Node<'a> {
-    /// Walks the nodes in which BigQuery looks up the objects a statement names before it
-    /// analyzes the statement: the walk [`Node::descendants`] makes, leaving out the `QUALIFY`
-    /// and `WINDOW` clauses of each `SELECT`, but not a pipe operator's `WINDOW` clause.
-    pub fn prefetched_descendants(self) -> PrefetchedDescendants<'a> {
-        PrefetchedDescendants {
-            walk: self.descendants(),
-            pipe_window_clauses: Vec::new(),
-        }
-    }
-
     /// The references whose paths are the [`catalog_paths`](Self::catalog_paths), each with its
     /// own `FOR SYSTEM_TIME AS OF` clause if it has one. A table that a query reads twice is there
     /// twice.
@@ -137,9 +79,8 @@ impl<'a> Node<'a> {
 
     /// The paths by which a query under this node names catalog tables, in the order BigQuery
     /// collects them before analysis: every table path but the
-    /// [local ones](Self::local_table_paths) and those in the clauses that
-    /// [`prefetched_descendants`](Self::prefetched_descendants) leaves out. The table that a
-    /// statement writes is not among them, nor the source of a `LIKE`, `CLONE` or `COPY`.
+    /// [local ones](Self::local_table_paths). The table that a statement writes is not among
+    /// them, nor the source of a `LIKE`, `CLONE` or `COPY`.
     pub fn catalog_paths(self) -> Vec<&'a PathExpression> {
         self.catalog_table_paths()
             .into_iter()
@@ -239,12 +180,7 @@ impl<'a> Node<'a> {
                 }
                 Node::Select(super::Select { from, .. })
                 | Node::UpdateStatement(super::UpdateStatement { from, .. }) => {
-                    children.retain(|child| {
-                        !matches!(
-                            child,
-                            Node::FromClause(_) | Node::Qualify(_) | Node::WindowClause(_)
-                        )
-                    });
+                    children.retain(|child| !matches!(child, Node::FromClause(_)));
                     push_children(&mut stack, &children, scope);
                     if let Some(from) = from {
                         stack.push(Action::Visit(Node::FromClause(from), scope));
@@ -426,9 +362,8 @@ mod tests {
         ("SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a, b)) p, p.arr", &["p.arr"]),
         ("SELECT * FROM ds.s MATCH_RECOGNIZE (ORDER BY a MEASURES FIRST(a) AS x \
           PATTERN (A) DEFINE A AS TRUE) m, m.arr", &["ds.s", "m.arr"]),
-        // `QUALIFY` and `WINDOW` clauses are left out, but not a pipe operator's `WINDOW`.
         ("SELECT 1 FROM ds.a WHERE TRUE QUALIFY EXISTS(SELECT 1 FROM ds.q) \
-          WINDOW w AS (ORDER BY (SELECT 1 FROM ds.w))", &["ds.a"]),
+          WINDOW w AS (ORDER BY (SELECT 1 FROM ds.w))", &["ds.a", "ds.q", "ds.w"]),
         ("FROM ds.a \
           |> SELECT ROW_NUMBER() OVER w AS n WINDOW w AS (ORDER BY (SELECT 1 FROM ds.s)) \
           |> EXTEND ROW_NUMBER() OVER v AS m WINDOW v AS (ORDER BY (SELECT 1 FROM ds.e))",

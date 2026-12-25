@@ -160,6 +160,8 @@ impl EnclosingQuery<'_> {
 struct Analyzer<'a> {
     catalog: &'a dyn Catalog,
     src: &'a str,
+    /// The statement or expression that the analyzer resolves.
+    root: ast::visit::Node<'a>,
     analyze_options: &'a AnalyzeOptions,
     /// The default time zone of the expression being resolved, if it is not that of the options.
     request_time_zone: Option<crate::TimeZone>,
@@ -181,7 +183,6 @@ struct Analyzer<'a> {
     graph_measure: Option<ddl::property_graph::GraphMeasureContext>,
     graph: graph::GraphQuery,
     enclosing: EnclosingConstruct,
-    prefetch: table_prefetch::Prefetch<'a>,
     function_name_errors: FunctionNameErrors,
     uses: StatementUses,
     defers_body: bool,
@@ -198,16 +199,17 @@ struct Analyzer<'a> {
 }
 
 impl<'a> Analyzer<'a> {
-    /// An analyzer of `tree`, the statement or expression written in `src`.
+    /// An analyzer of `root`, the statement or expression written in `src`.
     fn new(
         catalog: &'a dyn Catalog,
         src: &'a str,
-        tree: ast::visit::Node<'a>,
+        root: ast::visit::Node<'a>,
         analyze_options: &'a AnalyzeOptions,
     ) -> Self {
         Analyzer {
             catalog,
             src,
+            root,
             analyze_options,
             request_time_zone: None,
             next_column_id: 1,
@@ -226,12 +228,11 @@ impl<'a> Analyzer<'a> {
             graph_measure: None,
             graph: graph::GraphQuery::default(),
             enclosing: EnclosingConstruct::default(),
-            prefetch: table_prefetch::Prefetch::default(),
             function_name_errors: FunctionNameErrors::Immediate,
             uses: StatementUses::default(),
             defers_body: false,
             privacy_policy: privacy::PrivacyPolicyReads::default(),
-            window_clauses: WindowClauses::of(tree),
+            window_clauses: WindowClauses::of(root),
             function_arguments: Vec::new(),
             templated_functions: templated_function::TemplatedFunctions::default(),
             warnings: Vec::new(),

@@ -120,7 +120,6 @@ impl<'a> Request<'a> {
             validate_kms_keys(&keys)?;
         }
         let mut analyzer = self.analyzer();
-        analyzer.prefetch.root = Some(Node::Statement(self.statement));
         let mut resolved = statement::resolve(&mut analyzer, self.statement)?;
         if !keys.is_empty() {
             set_kms_keys(&mut resolved, keys)?;

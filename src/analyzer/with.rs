@@ -128,7 +128,7 @@ impl Analyzer<'_> {
 
     /// Whether `with` starts the query whose rows the statement returns or stores.
     fn is_outermost(&self, with: &ast::WithClause) -> bool {
-        let Some(Node::Statement(statement)) = self.prefetch.root else {
+        let Node::Statement(statement) = self.root else {
             return false;
         };
         let top = top_level_query(statement).and_then(|query| query.with_clause.as_deref());

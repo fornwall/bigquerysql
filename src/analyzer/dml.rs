@@ -232,10 +232,9 @@ impl Analyzer<'_> {
     /// The error for a table that is missing, which BigQuery reports before it refuses a clause
     /// of the statement that it only parses.
     fn missing_table_error(&self) -> Option<Error> {
-        self.prefetch
-            .root
+        self.root
+            .catalog_table_paths()
             .into_iter()
-            .flat_map(ast::visit::Node::catalog_table_paths)
             .find_map(|table| self.find_table(table.path).err())
     }
 

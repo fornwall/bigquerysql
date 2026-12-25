@@ -191,3 +191,18 @@ ALTER EXTERNAL SCHEMA `zz-ds` SET OPTIONS(description='x')
 CREATE SCHEMA information_schema
   InvalidValue: Invalid dataset ID: "information_schema" is a reserved name.
 
+# The tables in a QUALIFY or a WINDOW clause are looked up with the others, before analysis. BigQuery
+# left these clauses out until December 2026. Dry runs in bigquerytest-503519 and
+# smallquery-primary-ondemand on 2026-12-25.
+SELECT nosuch FROM UNNEST([1]) AS x QUALIFY EXISTS(SELECT 1 FROM `bad ds`.t)
+  InvalidValue: Invalid dataset ID "bad ds". …
+SELECT nosuch FROM UNNEST([1]) AS x WINDOW w AS (ORDER BY (SELECT 1 FROM `bad ds`.t))
+  InvalidValue: Invalid dataset ID "bad ds". …
+SELECT nosuch FROM UNNEST([1]) AS x QUALIFY EXISTS(SELECT 1 FROM 'literal')
+  String literal table references are not supported at [1:66]
+CREATE FUNCTION sq_scratch.f(a ANY TYPE) AS ((SELECT nosuch FROM UNNEST([1]) AS x QUALIFY EXISTS(SELECT 1 FROM ds.no_table)))
+  Table not found: ds.no_table at [1:112]
+SELECT x FROM UNNEST([1]) AS x QUALIFY EXISTS(SELECT 1 FROM t) AND ROW_NUMBER() OVER () = 1
+  tree: QueryStmt
+SELECT x.a FROM UNNEST([STRUCT(1 AS a, [1] AS arr)]) AS x QUALIFY EXISTS(SELECT 1 FROM x.arr) AND ROW_NUMBER() OVER () = 1
+  tree: QueryStmt

@@ -54,6 +54,13 @@ experimental: any release may change its API.
 - A `STRUCT` made in a grouping key is refused after the query has resolved, so that an error with a
   position comes first.
 
+- The tables in a `QUALIFY` or a `WINDOW` clause are looked up before analysis like the others of the
+  statement, which BigQuery used not to do. `catalog_paths()` and `catalog_table_paths()` of
+  `ast::visit::Node` return them too, and `prefetched_descendants()`, with its
+  `PrefetchedDescendants`, is gone: `descendants()` makes the same walk.
+- `JSON_FLATTEN` folds in the dry run of a script.
+- `SAFE.` no longer lets a call of `AEAD.ENVELOPE_ENCRYPT` or `AEAD.ENVELOPE_DECRYPT_*` through.
+
 ### Fixed
 
 - A `MERGE` with both `WHEN NOT MATCHED` and `WHEN NOT MATCHED BY SOURCE` clauses is refused like a
