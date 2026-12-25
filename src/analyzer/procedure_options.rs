@@ -287,7 +287,7 @@ fn missing_function(value: &ast::Expr) -> Option<(String, Span)> {
             right,
             shift_loc: ast::Location { span },
             ..
-        } => (binary_operator_function(*op, right)?, *span),
+        } => (binary_operator_function(*op, right), *span),
         ast::Expr::And { span, .. } => (BuiltinFunction::InternalAnd, *span),
         ast::Expr::Or { span, .. } => (BuiltinFunction::InternalOr, *span),
         ast::Expr::Concat { span, .. } => (BuiltinFunction::InternalConcatOp, *span),

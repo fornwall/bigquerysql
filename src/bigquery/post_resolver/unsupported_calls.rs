@@ -35,7 +35,7 @@ pub(super) fn planned_builtin_table_functions(
     stmt: &r::Statement,
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
-    nodes_through_called_bodies(stmt).try_for_each(|(node, _)| match node {
+    nodes_through_called_bodies(Node::Statement(stmt)).try_for_each(|(node, _)| match node {
         Node::Scan(r::Scan::Tvf(tvf)) => crate::analyzer::check_planned_builtin_tvf(tvf, options),
         _ => Ok(()),
     })

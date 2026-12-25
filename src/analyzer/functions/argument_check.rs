@@ -29,6 +29,8 @@ pub(crate) enum ArgumentCheck {
     /// This many arguments at the start are ranges, and none is an untyped `NULL`.
     RangeArgumentsMustBeTyped(u8),
     ArrayElementEquality,
+    /// The second argument is a literal pattern, which decides the type of the result.
+    RegexpGroups,
     /// At least this many arguments, counted before any signature is matched.
     MinimumArguments(u8),
 }
@@ -188,6 +190,7 @@ impl ArgumentCheck {
             Self::RangeBucket => range_bucket(args),
             Self::RangeArgumentsMustBeTyped(ranges) => range_arguments_must_be_typed(args, ranges),
             Self::ArrayElementEquality => array_element_equality(b, args),
+            Self::RegexpGroups => regexp_groups(args),
         };
         mismatch.map_err(|message| Error::type_mismatch(span, message))
     }
@@ -225,6 +228,25 @@ fn array_element_equality(b: BuiltinFunction, args: &[r::Expr]) -> Checked {
         }
     }
     Ok(())
+}
+
+fn regexp_groups(args: &[r::Expr]) -> Checked {
+    let [_, pattern] = args else {
+        return Ok(());
+    };
+    let required = match pattern {
+        _ if !matches!(input_argument_type(pattern), Type::String | Type::Bytes) => {
+            "STRING or BYTES"
+        }
+        r::Expr::Literal {
+            has_explicit_type: false,
+            ..
+        } => return Ok(()),
+        _ => "literal",
+    };
+    Err(format!(
+        "The regexp argument of REGEXP_EXTRACT_GROUPS must be a {required}"
+    ))
 }
 
 fn range_constructor(args: &[r::Expr]) -> Result<Checked> {

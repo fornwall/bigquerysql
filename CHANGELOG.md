@@ -13,6 +13,12 @@ experimental: any release may change its API.
   time. By default it is the present one.
 - `catalog_table_paths()` of `ast::visit::Node` gives each `CatalogTablePath`, a reference to a
   catalog table, with its `FOR SYSTEM_TIME AS OF` clause.
+- `RETURN` and `WITH` of a graph query group by their items without an aggregate if they
+  aggregate and have no `GROUP BY`.
+- `IS [NOT] SOURCE OF` and `IS [NOT] DESTINATION OF` resolve to `BuiltinFunction::InternalIsSourceNode`
+  and `InternalIsDestNode`.
+- `REGEXP_EXTRACT_GROUPS` resolves to `BuiltinFunction::RegexpExtractGroups`, whose `STRUCT` has the
+  groups of the pattern as its fields.
 
 ### Changed
 
@@ -20,6 +26,11 @@ experimental: any release may change its API.
   `Arc<str>`, which the syntax tree and the resolved tree share.
 - `components` of `ast::Expr::StringLiteral` and `BytesLiteral` is `LiteralComponents`, the first
   piece and a list of those after it, in place of one list.
+- `CallArgument::expr` of an `OUT` parameter is the caller's variable with its own type, no longer
+  coerced to the type of the parameter. Whoever runs the call has to coerce the value of an `OUT`
+  or `INOUT` parameter to the type of the variable that gets it when the procedure ends.
+- A `STRUCT` made in a grouping key is refused after the query has resolved, so that an error with a
+  position comes first.
 
 ### Fixed
 
@@ -31,6 +42,19 @@ experimental: any release may change its API.
   before analysis, such as `kms_key_name`, find builtin functions and script variables only: a
   user-defined function, a table function, a table or a system variable in them is not found, as
   in BigQuery. The time of `UNDROP SCHEMA` refuses to call a user-defined function.
+- A subquery that reads a variable of a `WITH(...)` expression refers to the column of that variable
+  in a select list that calls window functions, not to one that nothing computes.
+- `GROUP BY ALL` refuses a struct constructor in one of its keys, as `GROUP BY` does, and both
+  refuse one in the SQL functions that a key calls.
+- The error for two like names in the list of a graph query quotes the first of them.
+- The type of an `OUT` parameter has to coerce to that of the caller's variable, not the other way
+  round, and that of an `INOUT` parameter in both directions.
+- The second argument of `CONTAINS_SUBSTR` has to be a constant expression.
+- The time to resolve aggregating subqueries that nest, where each reads a variable of a `WITH(...)`
+  expression or a column from outside the query around it, no longer doubles with each level.
+- An option that BigQuery sets before analysis, such as `kms_key_name`, does not find `MAX_BY`,
+  `MIN_BY`, `AI.AGG`, `TF_IDF` or the analytic functions of `ML`, and suggests the functions that
+  BigQuery does for one that is not found.
 
 ## 0.3.0 - 2026-12-23
 

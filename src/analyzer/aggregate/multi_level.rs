@@ -197,7 +197,6 @@ impl Analyzer<'_> {
                     }
                 );
             }
-            self.reject_struct_group_by_key(&key)?;
             self.add_aggregate_group_key(key);
         }
         let hints = self.resolve_hint(group_by.hint.as_ref())?;

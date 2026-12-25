@@ -6,8 +6,8 @@
 //! and a call's arguments before the call. So an inner query block's violation wins over an
 //! outer one's, and among siblings the one written first wins. Each rule below is a check of
 //! one node, made either before its children (SAFE and collation on a call, INTERSECT or EXCEPT
-//! ALL on a set operation, the clauses of a TABLESAMPLE and the options of a differential
-//! privacy query) or after them (the rest).
+//! ALL on a set operation, the clauses of a TABLESAMPLE, the options of a differential privacy
+//! query and a STRUCT made in a grouping key) or after them (the rest).
 //!
 //! A called SQL function's body is read at its first call, after the call's arguments, and is
 //! checked by every rule here but the IS_FIRST count and encryption; creating a function, like
@@ -59,6 +59,7 @@ pub(super) fn first_query_violation(
     walk.stack.push(Visit {
         node: Node::Statement(stmt),
         location: Location::Statement,
+        is_grouping_key: false,
         has_read_children: false,
     });
     walk.run()?;
@@ -81,6 +82,8 @@ enum Location {
 struct Visit<'a> {
     node: Node<'a>,
     location: Location,
+    /// Whether the node is a key that rows are grouped by.
+    is_grouping_key: bool,
     has_read_children: bool,
 }
 
@@ -93,6 +96,7 @@ impl<'a> Visit<'a> {
         Visit {
             node,
             location,
+            is_grouping_key: false,
             has_read_children: false,
         }
     }
@@ -140,6 +144,12 @@ impl<'a> Walk<'a, '_> {
                         reject!("Parameterized types are not allowed in CAST expressions.");
                     }
                 }
+                if let r::Expr::AggregateFunctionCall(call) = expr
+                    && let Some(grouping) = &call.multi_level
+                {
+                    let mut keys = grouping.group_by_list.iter();
+                    keys.try_for_each(|key| composite_grouping::made_struct_key(&key.expr))?;
+                }
                 aggregate::safe_call(expr)?;
                 collation::before_arguments(expr, self.folded_script)?;
             }
@@ -159,6 +169,9 @@ impl<'a> Walk<'a, '_> {
                 if scan.mode == r::PrivacyMode::DifferentialPrivacy =>
             {
                 differential_privacy::option_values(self.stmt, scan)?;
+            }
+            Node::ComputedColumn(key) if visit.is_grouping_key => {
+                composite_grouping::made_struct_key(&key.expr)?;
             }
             Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,
             // BigQuery applies these rules to the query that reads a property.
@@ -184,8 +197,15 @@ impl<'a> Walk<'a, '_> {
             Node::Expr(r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }) => false,
             _ => true,
         };
+        let aggregation = visit.node.as_scan().and_then(r::Scan::aggregate_base);
+        let keys = aggregation.map_or(&[][..], |base| &base.group_by_list);
         (visit.node).push_children(&mut self.stack, |child| {
-            is_read(child).then(|| visit.child(child))
+            let is_grouping_key = matches!(child, Node::ComputedColumn(column)
+                if keys.as_ptr_range().contains(&std::ptr::from_ref(column)));
+            is_read(child).then(|| Visit {
+                is_grouping_key,
+                ..visit.child(child)
+            })
         });
         Ok(())
     }
@@ -198,6 +218,7 @@ impl<'a> Walk<'a, '_> {
                     self.stack.extend(body.rev().map(|node| Visit {
                         node,
                         location: Location::CalledBody,
+                        is_grouping_key: false,
                         has_read_children: false,
                     }));
                 }

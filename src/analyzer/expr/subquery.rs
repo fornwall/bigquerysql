@@ -3,8 +3,8 @@ use crate::analyzer::ddl::AssignedColumn;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
-    AnalyticContext, Analyzer, EnclosingQuery, ExprContext, Lookup, NamedColumn, Scope,
-    SharedNames, functions, project_scan,
+    AnalyticContext, Analyzer, ColumnIdSet, EnclosingQuery, ExprContext, Lookup, NamedColumn,
+    Scope, SharedNames, functions, project_scan,
 };
 use crate::ast;
 use crate::error::{Error, Result};
@@ -20,18 +20,21 @@ use std::sync::Arc;
 const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 
 /// The expression subqueries that the first pass over a SELECT list resolved, for the second
-/// pass to reuse.
+/// pass to reuse, and the columns of the WITH expression variables that they may read.
 ///
 /// Resolving them again would make the work exponential in how deeply such SELECTs nest. An
-/// aggregating second pass reuses only uncorrelated subqueries, since correlated ones may read
-/// grouped columns; an analytic one resolves in the first pass's scope and reuses them all. A
-/// subquery is known by its address: the analyzer neither builds nor copies parse nodes, so
-/// both passes resolve subqueries of the borrowed parse tree, where each keeps one address.
+/// analytic second pass resolves in the first pass's scope and reuses them all. An aggregating
+/// one resolves a subquery again if it reads a column of the SELECT itself, which grouping may
+/// replace, and, for GoogleSQL's column numbers, a correlated one that is cheap to resolve. Where
+/// a reused subquery reads a variable, that has the column of the first pass. A subquery and the
+/// value of a variable are known by their addresses: the analyzer neither builds nor copies parse
+/// nodes, so both passes resolve nodes of the borrowed parse tree, where each keeps one address.
 #[derive(Default)]
 pub(crate) struct SelectSubqueries {
     recording: bool,
     replaying: bool,
     queries: FastMap<usize, ResolvedSubquery>,
+    variables: FastMap<usize, r::ResolvedColumn>,
 }
 
 struct ResolvedSubquery {
@@ -39,6 +42,16 @@ struct ResolvedSubquery {
     scan: r::Scan,
     names: SharedNames,
     correlated: bool,
+    /// The columns of the SELECT, WITH expression variables among them, that the subquery reads.
+    reads: Vec<usize>,
+}
+
+impl ResolvedSubquery {
+    /// Whether a SELECT list in the subquery resolved twice.
+    fn is_costly(&self) -> bool {
+        let mut scans = self.scan.descendants().filter_map(Node::as_scan);
+        scans.any(|scan| scan.aggregate_base().is_some() || matches!(scan, r::Scan::Analytic(_)))
+    }
 }
 
 impl SelectSubqueries {
@@ -53,8 +66,9 @@ impl SelectSubqueries {
         self.recording = false;
     }
 
-    /// Starts reusing the recorded subqueries, except those `retained` first-pass expressions
-    /// still hold and, unless the second pass resolves in the first pass's scope, correlated ones.
+    /// Starts reusing the recorded subqueries and variables, except those `retained` first-pass
+    /// expressions still hold and, unless the second pass resolves in the first pass's scope,
+    /// subqueries that read more of the SELECT than those variables.
     pub(crate) fn replay<'a>(
         &mut self,
         retained: impl Iterator<Item = &'a r::Expr>,
@@ -63,22 +77,42 @@ impl SelectSubqueries {
         if self.queries.is_empty() {
             return;
         }
-        let mut produced = crate::analyzer::prune::ColumnIdSet::default();
+        let mut produced = ColumnIdSet::default();
         for expr in retained {
             for node in expr.descendants() {
-                if let Node::Scan(scan) = node {
-                    produced.extend(scan.column_list().iter().map(|column| column.id));
+                match node {
+                    Node::Scan(scan) => {
+                        produced.extend(scan.column_list().iter().map(|column| column.id));
+                    }
+                    Node::Expr(r::Expr::WithExpr(with)) => {
+                        produced.extend(with.assignment_list.iter().map(|value| value.column.id));
+                    }
+                    _ => {}
                 }
             }
         }
+        if !same_scope {
+            self.variables
+                .retain(|_, column| !produced.contains(column.id));
+        }
+        let variables = self.variables.values().map(|column| column.id);
+        let variables = variables.collect::<ColumnIdSet>();
         self.queries.retain(|_, resolved| {
-            (same_scope || !resolved.correlated)
+            let reads_variables_only = || resolved.reads.iter().all(|id| variables.contains(*id));
+            (same_scope || !resolved.correlated || reads_variables_only() && resolved.is_costly())
                 && !resolved
                     .scan
                     .column_list()
                     .iter()
                     .any(|column| produced.contains(column.id))
         });
+        if !same_scope {
+            let queries = &self.queries;
+            self.variables.retain(|_, column| {
+                let mut read = queries.values().flat_map(|query| &query.reads);
+                read.any(|id| *id == column.id)
+            });
+        }
         self.replaying = true;
     }
 
@@ -91,17 +125,18 @@ impl SelectSubqueries {
         Some((resolved.scan, resolved.names))
     }
 
-    fn record(&mut self, query: &ast::Query, scan: &r::Scan, names: &SharedNames) {
+    /// The first pass's column for the variable that `value` defines.
+    pub(super) fn take_variable(&mut self, value: &ast::Expr) -> Option<r::ResolvedColumn> {
+        if !self.replaying {
+            return None;
+        }
+        self.variables.remove(&std::ptr::from_ref(value).addr())
+    }
+
+    pub(super) fn record_variable(&mut self, value: &ast::Expr, column: &r::ResolvedColumn) {
         if self.recording {
-            self.queries.insert(
-                std::ptr::from_ref(query).addr(),
-                ResolvedSubquery {
-                    span: query.span,
-                    scan: scan.clone(),
-                    names: Rc::clone(names),
-                    correlated: !free_columns(scan.as_node()).is_empty(),
-                },
-            );
+            let address = std::ptr::from_ref(value).addr();
+            self.variables.insert(address, column.clone());
         }
     }
 }
@@ -229,13 +264,30 @@ impl Analyzer<'_> {
         });
         let resolved = resolved.map(|(scan, scope)| (scan, scope.columns));
         self.leave_subquery(outer_correlation);
-        if let Ok((scan, names)) = &resolved {
-            self.block.projects.subqueries.record(query, scan, names);
+        if let Ok((scan, names)) = &resolved
+            && self.block.projects.subqueries.recording
+        {
+            self.record_subquery(query, scan, names);
         }
         resolved
     }
 
-    // Out of line, as is leave_subquery, to keep the query blocks they move off the recursion.
+    // Out of line, as are the two after it, to keep what they hold off the recursion.
+    #[inline(never)]
+    fn record_subquery(&mut self, query: &ast::Query, scan: &r::Scan, names: &SharedNames) {
+        let free = free_columns(scan.as_node());
+        let own = (free.iter()).filter(|column| !self.is_correlated_column(column));
+        let recorded = ResolvedSubquery {
+            span: query.span,
+            scan: scan.clone(),
+            names: Rc::clone(names),
+            correlated: !free.is_empty(),
+            reads: own.map(|column| column.id).collect(),
+        };
+        let queries = &mut self.block.projects.subqueries.queries;
+        queries.insert(std::ptr::from_ref(query).addr(), recorded);
+    }
+
     #[inline(never)]
     fn enter_subquery(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {
         let mut scope = scope.clone();
@@ -365,7 +417,7 @@ impl Analyzer<'_> {
 /// The columns `root` reads but does not produce, by id.
 pub(crate) fn free_columns(root: Node<'_>) -> Vec<&r::ResolvedColumn> {
     let mut read = Vec::new();
-    let mut produced = crate::analyzer::ColumnIdSet::default();
+    let mut produced = ColumnIdSet::default();
     let mut nodes = vec![root];
     while let Some(node) = nodes.pop() {
         node.referenced_columns(&mut read);
@@ -397,7 +449,7 @@ pub(crate) fn mark_parameter_references_correlated(
     subquery: &mut r::Scan,
     parameters: &[r::KeyColumnRef],
 ) {
-    let ids: crate::analyzer::ColumnIdSet = parameters
+    let ids: ColumnIdSet = parameters
         .iter()
         .map(|parameter| parameter.column.id)
         .collect();

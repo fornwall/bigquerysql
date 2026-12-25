@@ -2,27 +2,35 @@ use super::*;
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved::visit::Node;
 
-pub(super) fn called_body_struct_grouping_key(stmt: &r::Statement) -> Result<()> {
-    for (node, called_body) in nodes_through_called_bodies(stmt) {
-        if !called_body {
-            continue;
-        }
-        let keys = match node {
-            Node::Scan(scan) => match scan.aggregate_base() {
-                Some(base) => &base.group_by_list,
-                None => continue,
-            },
-            Node::Expr(r::Expr::AggregateFunctionCall(call)) => match &call.multi_level {
-                Some(grouping) => &grouping.group_by_list,
-                None => continue,
-            },
-            _ => continue,
-        };
-        for key in keys {
-            crate::analyzer::reject_struct_group_by_key(&key.expr)?;
-        }
+/// A STRUCT that the grouping key `key` makes, also in a function that it calls.
+pub(super) fn made_struct_key(key: &r::Expr) -> Result<()> {
+    if !matches!(key.ty(), Type::Struct(_)) {
+        return Ok(());
     }
-    Ok(())
+    let holds = |is_one: fn(&r::Expr) -> bool| {
+        nodes_through_called_bodies(Node::Expr(key))
+            .filter_map(|(node, _)| node.as_expr())
+            .any(is_one)
+    };
+    let made = if holds(|expr| matches!(expr, r::Expr::MakeStruct { .. })) {
+        "constructors"
+    } else if holds(|expr| {
+        matches!(
+            expr,
+            r::Expr::Literal {
+                ty: Type::Struct(_),
+                ..
+            }
+        )
+    }) {
+        "literals"
+    } else {
+        return Ok(());
+    };
+    reject!(
+        "Struct {made} are not supported within group by keys of type {}.",
+        key.ty().external_name()
+    )
 }
 
 pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Result<()> {

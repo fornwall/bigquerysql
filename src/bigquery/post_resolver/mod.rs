@@ -150,9 +150,6 @@ fn rules(
             materialized_view::evaluate_options(view, catalog)?;
         }
     }
-    if contents.user_defined_call && checks_body {
-        composite_grouping::called_body_struct_grouping_key(stmt)?;
-    }
     fields::ddl_field_names(declared_columns(stmt).unwrap_or_default())?;
     graph_measure::definitions(stmt)?;
     if contents.pivot {

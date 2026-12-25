@@ -891,8 +891,9 @@ SQL_GRAPH_PATH_TYPE on maximum
 Accepts `SELECT * FROM GRAPH_TABLE(pg MATCH p = (a)-[e]->(b) COLUMNS (PATH_LENGTH(p) AS n))` (graph_path_type.cc:72).
 
 SQL_GRAPH_RETURN_EXTENSIONS on maximum
-Accepts `GRAPH pg MATCH (n) WITH n.id AS id RETURN id AS id`, an aggregate-only RETURN and `*` beside another item (graph_query_resolver.cc:4560).
+Accepts `GRAPH pg MATCH (n) WITH n.id AS id RETURN id AS id`, an aggregate-only RETURN and `*` beside another item (graph_query_resolver.cc:4560). `GRAPH pg MATCH (n) RETURN n.id AS id, COUNT(*) AS c` groups by id (2026-12-25; resolver_query.cc:4973).
 off: WITH is not supported
+off: Graph RETURN operator expression references * which is neither grouped nor aggregated
 
 SQL_GRAPH_SET_OPERATION_PROPAGATION_MODE off maximum
 `GRAPH pg RETURN 1 AS x FULL UNION ALL RETURN 2 AS y`, LEFT and INNER answer `Gql set operation does not support column propagation mode at [1:35]` (2026-07-30; graph_query_resolver.cc:3038-3047).

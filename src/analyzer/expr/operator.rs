@@ -128,12 +128,7 @@ impl Analyzer<'_> {
         span: Span,
     ) -> Result<r::Expr> {
         use BinaryOp::*;
-        let Some(function) = binary_operator_function(op, operands[1]) else {
-            return Err(Error::unsupported(format!(
-                "`{}` resolution (property-graph catalog not ported)",
-                op.symbol()
-            )));
-        };
+        let function = binary_operator_function(op, operands[1]);
         if matches!(op, BitAnd | BitOr | BitXor) {
             functions::check_bitwise_same_type(op.symbol(), &args[0], &args[1], span)?;
         }
@@ -147,7 +142,8 @@ impl Analyzer<'_> {
         }
         let call = self.resolve_operator(function, args, operands, span)?;
         null_operands?;
-        self.negate_if(matches!(op, IsNot | NotLike), call, span)
+        let negated = matches!(op, IsNot | NotLike | IsNotSourceOf | IsNotDestinationOf);
+        self.negate_if(negated, call, span)
     }
 
     pub(super) fn resolve_logical_expr(
@@ -163,7 +159,7 @@ impl Analyzer<'_> {
             .map(|arg| coerce_null(arg, &Type::Bool, env))
             .collect();
         let last = &operands[operands.len() - 1];
-        let function = binary_operator_function(op, last).expect("AND and OR are operators");
+        let function = binary_operator_function(op, last);
         let span = operands[0]
             .span_with_parentheses()
             .to(last.span_with_parentheses());
@@ -182,7 +178,7 @@ impl Analyzer<'_> {
         let amount = self.resolve_expr(right, scope)?;
         let args = [value, amount].map(|arg| coerce_null(arg, &Type::Int64, self.fold_env()));
         functions::check_shift_first_argument(op.symbol(), &args[0], shift_loc)?;
-        let function = binary_operator_function(op, right).expect("`<<` and `>>` are operators");
+        let function = binary_operator_function(op, right);
         self.resolve_operator(function, args.into(), [left, right], shift_loc)
     }
 
@@ -233,9 +229,9 @@ pub(crate) fn unary_operator_function(op: UnaryOp) -> Option<BuiltinFunction> {
     }
 }
 
-/// The function `op` calls, or `None` for the graph operators.
-pub(crate) fn binary_operator_function(op: BinaryOp, right: &ast::Expr) -> Option<BuiltinFunction> {
-    Some(match op {
+/// The function `op` calls.
+pub(crate) fn binary_operator_function(op: BinaryOp, right: &ast::Expr) -> BuiltinFunction {
+    match op {
         BinaryOp::Is | BinaryOp::IsNot => match right {
             ast::Expr::BoolLiteral { value: true, .. } => BuiltinFunction::InternalIsTrue,
             ast::Expr::BoolLiteral { value: false, .. } => BuiltinFunction::InternalIsFalse,
@@ -261,9 +257,9 @@ pub(crate) fn binary_operator_function(op: BinaryOp, right: &ast::Expr) -> Optio
         BinaryOp::BitXor => BuiltinFunction::InternalBitwiseXor,
         BinaryOp::Shl => BuiltinFunction::InternalBitwiseLeftShift,
         BinaryOp::Shr => BuiltinFunction::InternalBitwiseRightShift,
-        BinaryOp::IsSourceOf
-        | BinaryOp::IsNotSourceOf
-        | BinaryOp::IsDestinationOf
-        | BinaryOp::IsNotDestinationOf => return None,
-    })
+        BinaryOp::IsSourceOf | BinaryOp::IsNotSourceOf => BuiltinFunction::InternalIsSourceNode,
+        BinaryOp::IsDestinationOf | BinaryOp::IsNotDestinationOf => {
+            BuiltinFunction::InternalIsDestNode
+        }
+    }
 }

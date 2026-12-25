@@ -30,7 +30,6 @@ mod post_grouping;
 pub(super) use call::{
     ModifiedAggregate, counted_aggregate, differential_privacy_form, differential_privacy_function,
 };
-pub(crate) use group_by::reject_struct_group_by_key;
 use group_key::{field_path, field_path_root};
 pub(super) use group_key::{group_key_hash, same_expression_for_group_by, same_field_path};
 pub(super) use horizontal::HorizontalAggregateInput;

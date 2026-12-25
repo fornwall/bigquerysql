@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::ascii::NameSet;
+use crate::ascii::{EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;
@@ -341,10 +341,17 @@ fn operator_context(clause: &'static str) -> ExprContext {
 
 pub(super) fn check_unambiguous(names: &[NamedColumn], span: crate::Span) -> Result<()> {
     let mut seen = NameSet::default();
-    match names.iter().find(|named| !seen.insert(&named.name)) {
-        Some(named) => Err(ambiguous_name(span, &named.name)),
-        None => Ok(()),
+    if names.iter().all(|named| seen.insert(&named.name)) {
+        return Ok(());
     }
+    let repeats = |named: &&NamedColumn| {
+        let mut others = names
+            .iter()
+            .filter(|other| other.name.eq_ignore_case(&named.name));
+        others.nth(1).is_some()
+    };
+    let named = names.iter().find(repeats).expect("a name is seen twice");
+    Err(ambiguous_name(span, &named.name))
 }
 
 fn advanced_grouping_span(select: &ast::Select) -> Option<crate::Span> {

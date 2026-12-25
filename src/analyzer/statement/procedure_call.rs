@@ -1,9 +1,11 @@
+use crate::analyzer::types::type_is_assignable;
 use crate::analyzer::{Analyzer, Scope};
-use crate::ascii::EqIgnoreCase as _;
-use crate::ast;
+use crate::ascii::{EqIgnoreCase as _, NameSet};
+use crate::ast::{self, ProcedureParameterMode};
 use crate::bigquery::temporary_table::is_empty_path;
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
+use crate::types::Type;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_call(&mut self, ast: &ast::CallStatement) -> Result<r::Statement> {
@@ -28,6 +30,7 @@ impl Analyzer<'_> {
             return Err(argument_count_error(ast, &expected));
         }
         check_call_argument_kinds(&ast.args)?;
+        check_output_arguments(&ast.args, &signature.arguments)?;
         for argument in &ast.args {
             let expr = argument_expression(argument);
             self.read_stored_bodies(Vec::new(), ast::visit::Node::Expr(expr))
@@ -88,32 +91,96 @@ impl Analyzer<'_> {
     fn resolve_call_argument(
         &mut self,
         expr: &ast::Expr,
-        span: crate::Span,
+        span: Span,
         parameter: &r::ProcedureSignatureArgument,
     ) -> Result<r::CallArgument> {
-        let variable = match expr.unparenthesized() {
-            ast::Expr::Path(path) if path.names.len() == 1 => Some(path.names[0].name.to_string()),
-            _ => None,
-        };
-        let is_output = matches!(
-            parameter.mode,
-            ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
-        );
-        if is_output && variable.is_none() {
-            reject!(span, "Procedure OUT/INOUT argument must be a variable");
-        }
         let Some(target) = &parameter.ty else {
             return Err(Error::unsupported(
                 "calling a procedure with an ANY TYPE parameter",
             ));
         };
-        let resolved = self.resolve_expr_in("CALL argument", expr, &Scope::default())?;
+        let variable = variable_name(expr);
+        let resolved = self.resolve_expr_in("CALL argument", expr, &Scope::default());
+        let resolved = match variable {
+            Some(name) if is_output(parameter) => {
+                output_variable(name, resolved, parameter, target, span)?
+            }
+            _ => resolved?,
+        };
         Ok(r::CallArgument {
-            expr: self.assign_written_expression(resolved, expr, target)?,
+            expr: match parameter.mode {
+                ProcedureParameterMode::Out => resolved,
+                _ => self.assign_written_expression(resolved, expr, target)?,
+            },
             mode: parameter.mode,
-            variable,
+            variable: variable.map(str::to_owned),
         })
     }
+}
+
+/// The variable `name`, which takes the value of the parameter once the procedure ends.
+fn output_variable(
+    name: &str,
+    resolved: Result<r::Expr>,
+    parameter: &r::ProcedureSignatureArgument,
+    target: &Type,
+    span: Span,
+) -> Result<r::Expr> {
+    let variable = resolved.map_err(|error| match error.analysis_kind() {
+        Some(AnalysisKind::NameNotFound) => invalid!(span, "Undeclared variable: {name}"),
+        _ => error,
+    })?;
+    if !type_is_assignable(target, variable.ty()) {
+        reject!(
+            span,
+            "Variable {name} cannot be passed as output argument {}, for argument type {} cannot \
+             be coerced to variable type {} when procedure exits",
+            parameter.name,
+            target.short_type_name(),
+            variable.ty().short_type_name()
+        );
+    }
+    Ok(variable)
+}
+
+fn is_output(parameter: &r::ProcedureSignatureArgument) -> bool {
+    matches!(
+        parameter.mode,
+        ProcedureParameterMode::Out | ProcedureParameterMode::InOut
+    )
+}
+
+fn variable_name(argument: &ast::Expr) -> Option<&str> {
+    match argument.unparenthesized() {
+        ast::Expr::Path(path) if path.names.len() == 1 => Some(&path.names[0].name),
+        _ => None,
+    }
+}
+
+/// Each argument for an `OUT` or `INOUT` parameter names a variable, and no two the same one.
+fn check_output_arguments(
+    arguments: &[ast::TvfArgument],
+    parameters: &[r::ProcedureSignatureArgument],
+) -> Result<()> {
+    let mut variables = NameSet::default();
+    for (argument, parameter) in arguments.iter().zip(parameters) {
+        if !is_output(parameter) {
+            continue;
+        }
+        let Some(name) = variable_name(argument_expression(argument)) else {
+            reject!(
+                argument.span,
+                "Procedure OUT/INOUT argument must be a variable"
+            );
+        };
+        if !variables.insert(name) {
+            reject!(
+                argument.span,
+                "A variable cannot be passed in multiple times as OUT/INOUT arguments: {name}"
+            );
+        }
+    }
+    Ok(())
 }
 
 fn argument_count_error(ast: &ast::CallStatement, expected: &dyn std::fmt::Display) -> Error {

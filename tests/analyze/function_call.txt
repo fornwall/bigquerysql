@@ -846,3 +846,22 @@ SELECT ML.ROBUST_SCALER(x, [25, 75, 80]) OVER () FROM UNNEST([1.0]) AS x
   The quantile_range of ML.ROBUST_SCALER should be a non-null 2-elements ARRAY<INT64>, but its length is 3. at [1:8]
 SELECT ML.BUCKETIZE(1.0, [])
   Argument 2 to ML.BUCKETIZE should be non-empty array at [1:8]
+
+# CONTAINS_SUBSTR needs a constant to look for, but may be given a column as json_scope
+SELECT CONTAINS_SUBSTR(label, label) FROM t
+  Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:31]
+SELECT SAFE.CONTAINS_SUBSTR(label, label) FROM t
+  Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:36]
+SELECT CONTAINS_SUBSTR(label, (SELECT 'a')) FROM t
+  Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:31]
+SELECT CONTAINS_SUBSTR(label, CAST(RAND() AS STRING)) FROM t
+  Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:31]
+SELECT CONTAINS_SUBSTR(ANY_VALUE(label), MAX(label)) FROM t
+  Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:42]
+SELECT 1 FROM t WHERE CONTAINS_SUBSTR(label, label) AND nosuch
+  Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:46]
+SELECT CONTAINS_SUBSTR(label, 'a' || LOWER('B')) FROM t
+SELECT CONTAINS_SUBSTR(label, SESSION_USER()) FROM t
+SELECT CONTAINS_SUBSTR(label, NULL) FROM t
+SELECT CONTAINS_SUBSTR(label, 'a', json_scope => label) FROM t
+CREATE FUNCTION d.f(a STRING, b STRING) AS (CONTAINS_SUBSTR(a, b))

@@ -636,8 +636,9 @@ impl Analyzer<'_> {
                     return Err(unnamed_column(column.span()));
                 }
                 let name = output_name(alias.as_ref().map(|a| &a.name), expr, index);
-                let group_by_modifier_calls = (select.group_by.as_ref())
-                    .and_then(|_| group_by_modifier_calls(expr, self.src));
+                let group_by_modifier_calls = (select.group_by.is_some() || kind.is_graph())
+                    .then(|| group_by_modifier_calls(expr, self.src))
+                    .flatten();
                 let resolved = if group_by_modifier_calls.is_some() {
                     self.mark_deferred_aggregation();
                     r::Expr::literal(r::Value::Null, Type::Int64)
@@ -690,8 +691,19 @@ impl Analyzer<'_> {
             self.precompute_before_aggregation(&mut items);
         }
 
-        if let Some(group_by) = &select.group_by {
-            self.resolve_group_by(group_by, scope, &items, kind == SelectKind::PipeAggregate)?;
+        let groups = match &select.group_by {
+            Some(group_by) => {
+                let pipe_aggregate = kind == SelectKind::PipeAggregate;
+                self.resolve_group_by(group_by, scope, &items, pipe_aggregate)?;
+                true
+            }
+            None if kind.is_graph() && self.aggregates() => {
+                self.group_by_items_of_graph_select(&items)?;
+                true
+            }
+            None => false,
+        };
+        if groups {
             for item in &mut items {
                 if let SelectItemKind::Expr {
                     ast,

@@ -119,6 +119,12 @@ tree_types! {
 
     /// One argument of a `CALL`.
     pub struct CallArgument {
+        /// The value of an `IN` or `INOUT` parameter, coerced to the type of the parameter. For an
+        /// `OUT` parameter the variable itself, with its own type.
+        ///
+        /// Whoever runs the call has to coerce what the procedure leaves in an `OUT` or `INOUT`
+        /// parameter from the type of the parameter to that of the variable when it assigns it;
+        /// nothing in the tree says so.
         pub expr: Expr,
         pub mode: ProcedureParameterMode,
         /// The script variable the argument names, which an `OUT` or `INOUT`

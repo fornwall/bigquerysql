@@ -49,3 +49,42 @@ ARRAY_INCLUDES_ANY([1], [1])
   Expected constant expression but found unsupported statement or clause; failed to set 'kms_key_name' in OPTIONS()
 ARRAY_INCLUDES_ALL([1], [1])
   Expected constant expression but found unsupported statement or clause; failed to set 'kms_key_name' in OPTIONS()
+
+# The functions that only an analyzed statement finds, and the names suggested for one that is not
+# found: those with the same qualifier, at other distances than in a query
+MAX_BY(1)
+  Function not found: MAX_BY; Did you mean max?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+AI.AGG(1)
+  Function not found: AI.AGG; Chained function calls require parentheses on input paths; Did you mean (AI).AGG(...)?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+TF_IDF(1)
+  Function not found: TF_IDF; Did you mean is_inf?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+ML.BAG_OF_WORDS(1)
+  Function not found: ML.BAG_OF_WORDS; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+ML.BAG_OF_WORDS(1) OVER ()
+  Analytic function not allowed in standalone expression; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+BAG_OF_WORDS(NULL)
+  Function not found: BAG_OF_WORDS; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+ML.DISTANCE([1.0], [2.0])
+  Function not found: ML.DISTANCE; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+DISTANCE([1.0], [2.0])
+  Function not found: DISTANCE; Did you mean st_distance?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+SAFE.DISTANCE('x')
+  Function not found: DISTANCE; Did you mean SAFE.st_distance?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+AI.TRANSLATE('hi', 'fr', model => NULL)
+  Function not found: AI.TRANSLATE; Chained function calls require parentheses on input paths; Did you mean (AI).TRANSLATE(...)?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+NET.HXXT('x')
+  Function not found: NET.HXXT; Did you mean net.host?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+NET.HO('x')
+  Function not found: NET.HO; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+NETT.HOST('x')
+  Function not found: NETT.HOST; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+HOST('x')
+  Function not found: HOST; Did you mean cos?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+UPPXXX('x')
+  Function not found: UPPXXX; Did you mean upper?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+UPPXXXX('x')
+  Function not found: UPPXXXX; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+REGEXP_EXTRACT_GROUP('a', '(a)')
+  Function not found: REGEXP_EXTRACT_GROUP; Did you mean regexp_extract_groups?; failed to set 'kms_key_name' in OPTIONS() at [1:42]
+KLL_QUANTILES.INIT_FLOAT(1)
+  Function not found: KLL_QUANTILES.INIT_FLOAT; Did you mean kll_quantiles.init_float64?; failed to set 'kms_key_name' in OPTIONS() at [1:42]

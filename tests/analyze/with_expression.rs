@@ -53,3 +53,43 @@ fn a_variable_shadows_a_column_and_a_range_variable_of_the_same_name() {
         "a table-qualified path still reaches the column:\n{shadowed_column}",
     );
 }
+
+/// The highest number of a column in the resolved `sql`, which counts how often it resolved.
+fn highest_column(sql: &str) -> usize {
+    let tree = resolved(sql);
+    let ids = tree.split('#').skip(1).filter_map(|text| {
+        let digits = text.find(|c: char| !c.is_ascii_digit());
+        text[..digits.unwrap_or(text.len())].parse::<usize>().ok()
+    });
+    ids.max().expect("the tree has columns")
+}
+
+#[test]
+fn nested_lists_with_window_calls_resolve_each_subquery_once() {
+    const LEVELS: usize = 20;
+    let query = (0..LEVELS).fold("SELECT 1 AS m".to_owned(), |inner, _| {
+        format!(
+            "SELECT WITH(v AS x, (SELECT MAX(m + v) FROM ({inner}))) AS m, SUM(x) OVER () AS s \
+             FROM UNNEST([1]) AS x"
+        )
+    });
+    let highest = highest_column(&query);
+    assert!(highest < 12 * LEVELS, "{highest} columns");
+}
+
+#[test]
+fn nested_aggregating_lists_resolve_a_subquery_that_reads_none_of_their_columns_once() {
+    const LEVELS: usize = 20;
+    for (item, innermost) in [
+        ("COUNT(*) + t + {inner}", "t"),
+        ("WITH(v AS MAX(q) + t, v + {inner})", "t"),
+        ("WITH(v AS MAX(q), (SELECT v + {inner}))", "t"),
+    ] {
+        let nested = (0..LEVELS).fold(innermost.to_owned(), |inner, _| {
+            let item = item.replace("{inner}", &inner);
+            format!("(SELECT {item} FROM UNNEST([1]) AS q)")
+        });
+        let highest = highest_column(&format!("SELECT {nested} FROM UNNEST([1]) AS t"));
+        assert!(highest < 12 * LEVELS, "{highest} columns: {item}");
+    }
+}

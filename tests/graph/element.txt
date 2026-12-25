@@ -393,3 +393,42 @@ GRAPH g MATCH (a:Person) MATCH (a:Person)-[e:Knows]->(b:Person) RETURN e.since
   tree: filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.a#2 GRAPH_NODE(g)<id INT64>), ColumnRef($element_table.a#1 GRAPH_NODE(g)<id INT64>)], BOOL)
 GRAPH g MATCH (a:Person)-[a:Knows]->(b:Person) RETURN 1 AS x
   Cannot multiply declare an element as both a node and an edge pattern: `a` at [1:15]
+
+# IS SOURCE OF and IS DESTINATION OF take a node and an edge
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN a IS SOURCE OF e AS s, b IS NOT DESTINATION e AS d
+  tree: QueryStmt
+    output_columns: name=s column=$graph_table.s#4 BOOL
+    output_columns: name=d column=$graph_table.d#5 BOOL
+    query: GraphTableScan property_graph=g column_list=[$graph_table.s#4, $graph_table.d#5]
+      input_scan: GraphLinearScan column_list=[$graph_table.s#4, $graph_table.d#5]
+        scan_list: GraphLinearScan column_list=[$graph_table.s#4, $graph_table.d#5]
+          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
+            input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<id INT64> tail=$element_table.b#3 GRAPH_NODE(g)<id INT64> column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
+              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[17-23] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#1]
+              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[g.KnowsTable] orientation=Right column_list=[$element_table.e#2]
+              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[33-39] target_element_table_list=[g.PersonTable] column_list=[$element_table.b#3]
+            input_scan: SingleRowScan
+          scan_list: ProjectScan column_list=[$graph_table.s#4, $graph_table.d#5]
+            exprs: column=$graph_table.s#4 BOOL expr=FunctionCall($is_source_node, args=[ColumnRef($element_table.a#1 GRAPH_NODE(g)<id INT64>), ColumnRef($element_table.e#2 GRAPH_EDGE(g)<since DATE>)], BOOL)
+            exprs: column=$graph_table.d#5 BOOL expr=FunctionCall($not, args=[FunctionCall($is_dest_node, args=[ColumnRef($element_table.b#3 GRAPH_NODE(g)<id INT64>), ColumnRef($element_table.e#2 GRAPH_EDGE(g)<since DATE>)], BOOL)], BOOL)
+            input: GraphRefScan column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) WHERE NOT a IS SOURCE e RETURN 1 AS s
+GRAPH g MATCH (a:Person)-[e]->{1,2}(b:Person) RETURN a IS SOURCE OF e[OFFSET(0)] AS s
+SELECT a IS SOURCE OF e AS s FROM GRAPH_TABLE(g MATCH (a:Person)-[e]->(b:Person))
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN a IS NOT SOURCE OF b AS s
+  No matching signature for operator IS SOURCE OF
+    Argument types: GRAPH_NODE(g)<id INT64>, GRAPH_NODE(g)<id INT64>
+    Signature: GRAPH_NODE IS SOURCE OF GRAPH_EDGE
+      Argument 2: expected GRAPH_EDGE, found GRAPH_NODE(g)<id INT64> at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN NULL IS DESTINATION OF e AS s
+  No matching signature for operator IS DESTINATION OF
+    Argument types: NULL, GRAPH_EDGE(g)<since DATE>
+    Signature: GRAPH_NODE IS DESTINATION OF GRAPH_EDGE
+      Argument 1: expected GRAPH_NODE, found NULL at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN a IS SOURCE OF e = TRUE AS s
+  Syntax error: Unexpected "=" at [1:66]
+SELECT 1 IS SOURCE OF 2
+  No matching signature for operator IS SOURCE OF
+    Argument types: INT64, INT64
+    Signature: GRAPH_NODE IS SOURCE OF GRAPH_EDGE
+      Argument 1: expected GRAPH_NODE, found INT64 at [1:8]

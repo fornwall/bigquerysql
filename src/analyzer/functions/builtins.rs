@@ -72,7 +72,7 @@ pub(crate) struct Builtin {
     pub(super) coerced_argument_check: Option<ArgumentCheck>,
     pub(super) collation: CollationUse,
     volatile: bool,
-    /// Whether "Did you mean" may name the function; it never names an internal one.
+    /// Whether "Did you mean" of a query may name the function; it never names an internal one.
     pub(super) suggestible: bool,
 }
 
@@ -162,6 +162,7 @@ impl Builtin {
     };
 
     const ML_ANALYTIC: Self = Builtin {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         ..Self::ANALYTIC
@@ -898,7 +899,7 @@ builtin_functions! {
     ),
     ContainsSubstr => "contains_substr" = REMOTE_SCALAR([
         Arbitrary,
-        String,
+        req(String).constrained(&CONSTANT_EXPRESSION),
         named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
     ] -> Bool) { sql: &DREMEL_CALL },
     Corr => "corr" = AGGREGATE(BIVARIATE_STATISTIC),
@@ -1243,6 +1244,7 @@ builtin_functions! {
         collation: Operates,
     },
     MaxBy => "max_by" = AGGREGATE(BY_EXTREME) {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         collation: PropagatesFirst,
         distinct: false,
@@ -1255,6 +1257,7 @@ builtin_functions! {
         collation: Operates,
     },
     MinBy => "min_by" = AGGREGATE(BY_EXTREME) {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         collation: PropagatesFirst,
         distinct: false,
@@ -1371,6 +1374,14 @@ builtin_functions! {
         [String, String] -> ArrayString;
         [Bytes, Bytes] -> ArrayBytes
     ) { collation: Rejects },
+    RegexpExtractGroups => "regexp_extract_groups" = SCALAR(
+        [String, String] -> ComputedResult;
+        [Bytes, Bytes] -> ComputedResult
+    ) {
+        argument_check: Some(ArgumentCheck::RegexpGroups),
+        collation: Rejects,
+        suggestible: false,
+    },
     RegexpInstr => "regexp_instr" = SAFE_SCALAR(
         [String, String, opt(Int64), opt(Int64), opt(Int64)] -> Int64;
         [Bytes, Bytes, opt(Int64), opt(Int64), opt(Int64)] -> Int64
@@ -1627,6 +1638,7 @@ builtin_functions! {
         opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> ArrayIndexValue) {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
     },
@@ -1758,7 +1770,7 @@ builtin_functions! {
             named_literal(Float64, "max_error_ratio"),
             named_literal(String, "output_schema"),
         ] -> ComputedResult
-    ) { sql: &BIGQUERY_CALL, window: None },
+    ) { constant_expression: Unavailable, sql: &BIGQUERY_CALL, window: None },
     AiClassify => "ai.classify" = REMOTE_SCALAR(
         [
             pos_or_named(Any1, "input").required(),
@@ -2223,6 +2235,9 @@ builtin_functions! {
         sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
     },
     InternalInterval => "$interval" = SCALAR([Int64, DatePart] -> Interval),
+    InternalIsDestNode => "$is_dest_node" = OPERATOR([GraphNode, GraphEdge] -> Bool) {
+        sql: &INFIX.named("IS DESTINATION OF"),
+    },
     InternalIsDistinctFrom => "$is_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
         coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
@@ -2236,6 +2251,9 @@ builtin_functions! {
     },
     InternalIsNull => "$is_null" = OPERATOR([Any1] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS NULL")),
+    },
+    InternalIsSourceNode => "$is_source_node" = OPERATOR([GraphNode, GraphEdge] -> Bool) {
+        sql: &INFIX.named("IS SOURCE OF"),
     },
     InternalIsTrue => "$is_true" = OPERATOR([Bool] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS TRUE")),

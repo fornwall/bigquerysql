@@ -306,26 +306,41 @@ SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
 SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) GROUP BY y HAVING r > 0
   Column r contains an analytic function, which is not allowed in HAVING clause at [1:84]
 
-# A struct constructor group key is rejected where it resolves
+# A struct group key is refused once the whole query has resolved, before the key is read
 SELECT k FROM (SELECT 1 k) GROUP BY STRUCT(k AS f), k
   Struct constructors are not supported within group by keys of type STRUCT.
-# BigQuery raises this unpositioned error once the whole query has resolved, so any
-# positioned error, and a SAFE call written before the key, outranks it.
 SELECT STRUCT(k AS f) FROM (SELECT 1 k) GROUP BY STRUCT(k AS f)
-  Struct constructors are not supported within group by keys of type STRUCT.
-  BigQuery: SELECT list expression references column k which is neither grouped nor aggregated at [1:15]
+  SELECT list expression references column k which is neither grouped nor aggregated at [1:15]
 SELECT COUNT(*) FROM (SELECT 1 k) GROUP BY STRUCT(k AS f) HAVING COUNT(z) > 0
-  Struct constructors are not supported within group by keys of type STRUCT.
-  BigQuery: Unrecognized name: z at [1:72]
+  Unrecognized name: z at [1:72]
 SELECT STRUCT(x AS f) AS s, COUNT(*) AS n FROM (SELECT 1 x) GROUP BY STRUCT(x AS f) HAVING COUNT(*) > 0
-  Struct constructors are not supported within group by keys of type STRUCT.
-  BigQuery: SELECT list expression references column x which is neither grouped nor aggregated at [1:15]
+  SELECT list expression references column x which is neither grouped nor aggregated at [1:15]
 SELECT STRUCT(x AS f) AS s, COUNT(*) AS n FROM (SELECT 1 x) GROUP BY STRUCT(x AS f) ORDER BY n
-  Struct constructors are not supported within group by keys of type STRUCT.
-  BigQuery: SELECT list expression references column x which is neither grouped nor aggregated at [1:15]
+  SELECT list expression references column x which is neither grouped nor aggregated at [1:15]
 SELECT SAFE.LENGTH('a'), (SELECT COUNT(*) FROM UNNEST([1]) z GROUP BY STRUCT(z AS a))
+  SAFE with function length is not supported.
+SELECT MAX(SAFE.LENGTH('a')) FROM UNNEST([1]) x GROUP BY STRUCT(x)
   Struct constructors are not supported within group by keys of type STRUCT.
-  BigQuery: SAFE with function length is not supported.
+SELECT 1 FROM UNNEST([SAFE.LENGTH('a')]) x GROUP BY STRUCT(x)
+  SAFE with function length is not supported.
+SELECT 1 FROM UNNEST([1]) x GROUP BY STRUCT(SAFE.LENGTH(CAST(x AS STRING)))
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT 1 FROM UNNEST([1]) x GROUP BY SAFE.LENGTH(CAST(x AS STRING)), STRUCT(x)
+  SAFE with function length is not supported.
+SELECT 1 FROM UNNEST([1]) x GROUP BY STRUCT(x) HAVING SAFE.LENGTH('a') > 0
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT COUNT(*) FROM (SELECT 1 AS a FROM UNNEST([1]) x GROUP BY STRUCT(x) INTERSECT ALL SELECT 1)
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT SAFE.LENGTH('a'), SUM(SUM(x) GROUP BY STRUCT(x)) FROM UNNEST([1,2]) x
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT SUM(SUM(SAFE.LENGTH('a')) GROUP BY STRUCT(x)) FROM UNNEST([1,2]) x
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT * FROM (SELECT 1 AS x, 2 AS y) PIVOT(SUM(SUM(y) GROUP BY STRUCT(y)) FOR x IN (1))
+  PIVOT expression cannot be a multi-level aggregate function call at [1:45]
+SELECT STRUCT(x) AS s, y FROM UNNEST([1, 2]) x, UNNEST([1]) y GROUP BY s
+  SELECT list expression references table alias y which is neither grouped nor aggregated at [1:24]
+SELECT STRUCT(x) AS s, COUNT(*) FROM UNNEST([1, 2]) x GROUP BY s UNION ALL SELECT nosuch, 1
+  Unrecognized name: nosuch at [1:83]
 
 # Group by resolves into an aggregate scan
 SELECT Key, COUNT(*) AS n FROM KeyValue GROUP BY Key
@@ -561,3 +576,20 @@ SELECT SUM(Key) AS a, AVG(Key) AS b, MIN(Key) AS c, MIN(Value) AS d, COUNT(Value
   tree: name=h column=$aggregate.h#10 INT64
   tree: name=i column=$aggregate.i#11 BOOL
   tree: name=j column=$aggregate.j#12 BOOL
+
+# GROUP BY ALL refuses a struct constructor in a key, after the errors that name a place
+SELECT STRUCT(x) AS s, COUNT(*) AS c FROM t GROUP BY ALL
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT IF(x = 1, (x, x), NULL) AS s FROM t GROUP BY ALL
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT STRUCT(x) AS s, x + RAND() AS z, COUNT(*) AS c FROM t GROUP BY ALL
+  Column `z`, which is included in the grouping list by GROUP BY ALL, contains a volatile expression which must be explicitly listed as a group by key. To include this expression in GROUP BY, explicitly enumerate group by columns at [1:24]
+SELECT STRUCT(x) AS s, y + COUNT(*) FROM UNNEST([1, 2]) x, UNNEST([1]) y GROUP BY ALL
+  SELECT list expression references table alias y which is neither grouped nor aggregated at [1:24]
+SELECT STRUCT(x) AS s, SUM(COUNT(*)) OVER (ORDER BY y) FROM UNNEST([1, 2]) x, UNNEST([1]) y GROUP BY ALL
+  Window ORDER BY expression references table alias y which is neither grouped nor aggregated at [1:53]
+SELECT STRUCT(x) AS s, COUNT(*) FROM UNNEST([1, 2]) x GROUP BY ALL UNION ALL SELECT nosuch, 1
+  Unrecognized name: nosuch at [1:85]
+SELECT [STRUCT(x)] AS s, COUNT(*) AS c FROM t GROUP BY ALL
+SELECT STRUCT(x) AS s, x, COUNT(*) AS c FROM t GROUP BY ALL
+SELECT STRUCT(x) AS s, COUNT(*) AS c FROM t GROUP BY ALL ORDER BY c
