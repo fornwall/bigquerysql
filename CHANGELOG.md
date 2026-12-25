@@ -28,6 +28,9 @@ experimental: any release may change its API.
   128 is the most without it. `stack_size` returns what is set.
 - `service::object_name::project_id_error` gives BigQuery's error for a text that is not the ID of a
   project.
+- `Catalog::check_partition_filters` lets a catalog refuse a statement that reads a table without the
+  filter over its partitions that the table requires, before analysis reports an error that comes
+  later in BigQuery, such as those for the names and types of a result.
 - `service::script::variable_type_error` gives BigQuery's error for a variable whose type nests more
   than 15 `STRUCT`s, for a variable that a script declares without a type.
   `procedure_type_error` gives that for a stored procedure with too deep a parameter, which comes
@@ -76,6 +79,7 @@ experimental: any release may change its API.
   longer doubles with each level. It still does if the grouping key is a field, such as `s.a`.
 - A label after `BEGIN` may be named `READ`, `TRANSACTION` or `ISOLATION`.
 - The `library` option of a temporary SQL function is not read, whatever its value.
+- `EXPORT DATA` reports an error in its options before one of a `FULL JOIN` in its query.
 - `description` is an unknown option of a temporary function, and unknown options are reported in the
   order in which they are written.
 - `partition_expiration_days` and `require_partition_filter` may be expressions that evaluate to

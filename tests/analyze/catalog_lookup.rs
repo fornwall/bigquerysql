@@ -208,3 +208,54 @@ fn a_constant_lookup_that_fails_is_not_a_missing_name() {
     );
     assert_eq!(err.to_string(), "Deadline exceeded at [1:8]");
 }
+
+#[test]
+fn a_missing_partition_filter_comes_before_the_errors_of_a_result() {
+    struct RequiresFilters;
+    impl Catalog for RequiresFilters {
+        fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+            Ok(Arc::new(table("t", "x INT64")))
+        }
+
+        fn check_partition_filters(&self, _statement: &r::Statement) -> bigquerysql::Result<()> {
+            Err(CatalogFailure::from("no filter").into())
+        }
+    }
+
+    let outcome = |sql: &str| {
+        analyze(sql, &RequiresFilters).map_or_else(|error| error.to_string(), |_| String::new())
+    };
+    let deep = format!("{}x{}", "STRUCT(".repeat(15), " AS f)".repeat(15));
+    let full_join = "t FULL JOIN (SELECT 1 AS z) ON x > z";
+    // Measured, 2026-12-25.
+    for sql in [
+        format!("SELECT x FROM {full_join}"),
+        "SELECT LEAD(x, 1, x + 1) OVER (ORDER BY x) FROM t".to_owned(),
+        "SELECT x AS `a!b` FROM t".to_owned(),
+        format!("SELECT {deep} AS y FROM t"),
+        "SELECT AS VALUE x FROM t".to_owned(),
+        "CREATE TABLE d.n CLUSTER BY x, a, b, c, e AS SELECT x, 1 a, 2 b, 3 c, 4 e FROM t"
+            .to_owned(),
+        "MERGE t USING (SELECT 1 AS z) ON x > z WHEN NOT MATCHED THEN INSERT (x) VALUES (1) \
+         WHEN NOT MATCHED BY SOURCE THEN DELETE"
+            .to_owned(),
+    ] {
+        assert_eq!(outcome(&sql), "no filter", "{sql}");
+    }
+    for (sql, error) in [
+        ("SELECT x FROM t".to_owned(), ""),
+        (
+            "SELECT SAFE.SUM(x) FROM t".to_owned(),
+            "SAFE is unsupported with aggregate function sum",
+        ),
+        (
+            format!(
+                "EXPORT DATA OPTIONS(uri = 'gs://b/a-*.json', format = 'JSON', header = true) \
+                 AS SELECT x FROM {full_join}"
+            ),
+            "Header flag cannot be specified for format 'json'.",
+        ),
+    ] {
+        assert_eq!(outcome(&sql), error, "{sql}");
+    }
+}

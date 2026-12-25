@@ -183,15 +183,22 @@ fn rules(
         None if contents.sample && checks_body => tablesample::sampled_table_read_again(stmt)?,
         None => {}
     }
+    option_values::export_data_option_values(stmt, values)?;
+    let after_filters = |outcome: Result<()>| {
+        outcome.or_else(|error| {
+            context.catalog.check_partition_filters(stmt)?;
+            Err(error)
+        })
+    };
     let has_simplified_rules = later.constant_argument
         || later.refused_ai_argument.is_some()
         || later.unsupported_aggregate.is_some()
         || contents.full_join && checks_body;
     if has_simplified_rules {
-        simplified::validate(stmt, &later)?;
+        after_filters(simplified::validate(stmt, &later))?;
     }
     if later.encryption {
-        encryption::validate(stmt, &context)?;
+        after_filters(encryption::validate(stmt, &context))?;
     }
     fields::field_repeated_in_another_case(stmt)?;
     match declared_columns(stmt) {
@@ -201,15 +208,16 @@ fn rules(
             embedding_column::added_embedding_columns(stmt, values)?;
         }
     }
-    option_values::export_data_option_values(stmt, values)?;
-    value_table::value_table_of_a_non_struct(stmt)?;
     let is_queried = context.root == AnalysisRoot::Statement || contents.subquery;
-    fields::query_output_schema(stmt, is_queried)?;
-    fields::published_names_repeating_in_another_case(stmt)?;
-    labels::labels(stmt, values)?;
+    after_filters(
+        value_table::value_table_of_a_non_struct(stmt)
+            .and_then(|()| fields::query_output_schema(stmt, is_queried))
+            .and_then(|()| fields::published_names_repeating_in_another_case(stmt))
+            .and_then(|()| labels::labels(stmt, values)),
+    )?;
     option_values::kms_key_name(stmt, values)?;
     if let Some(created) = created {
-        cluster_by::clustering_field_count_and_names(created)?;
+        after_filters(cluster_by::clustering_field_count_and_names(created))?;
         partition_by::partition_by_identity_column(created)?;
         cluster_by::unsupported_clustering_column(created)?;
     }

@@ -293,6 +293,17 @@ pub trait Catalog {
         Ok(())
     }
 
+    /// Refuses a statement that reads a table without the filter over its partitions that the
+    /// table requires. BigQuery looks for these filters late, so a catalog can check a statement
+    /// after its analysis. But some errors come later still, such as those for the names and types
+    /// of a result: before analysis reports one of them it calls this. The default finds nothing.
+    fn check_partition_filters(
+        &self,
+        _statement: &crate::resolved::Statement,
+    ) -> crate::Result<()> {
+        Ok(())
+    }
+
     /// The table's name with its project number in place of the project ID, as some BigQuery
     /// error messages show it; `None` uses the name as written.
     fn numbered_table_name(&self, _table: &dyn Table) -> Option<String> {
