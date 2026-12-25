@@ -85,3 +85,27 @@ CREATE OR REPLACE SCHEMA c OPTIONS (description = (SELECT 'x' FROM ds.missing))
   OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]
 EXPORT DATA OPTIONS (uri = '', format = (SELECT 'x' FROM ds.missing)) AS SELECT nosuch
   Option 'uri' is missing or empty.
+
+# and a table for Apache Iceberg without a connection, whatever it copies, reads or refers to
+CREATE TABLE ds.c LIKE ds.missing OPTIONS (storage_uri = 'gs://x/y')
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE ds.c COPY ds.missing OPTIONS (storage_uri = 'gs://x/y')
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE ds.c CLONE ds.missing OPTIONS (storage_uri = 'gs://x/y')
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE ds.c (a INT64 REFERENCES ds.missing(k) NOT ENFORCED) OPTIONS (storage_uri = 'gs://x/y')
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE ds.c OPTIONS (storage_uri = 'gs://x/y') AS SELECT * FROM ds.missing
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE ds.c (a INT64) OPTIONS (storage_uri = 'gs://x/y', description = (SELECT 'x' FROM ds.missing))
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE ds.c OPTIONS (storage_uri = 'gs://x/y') AS SELECT * FROM ds.missing FOR SYSTEM_TIME AS OF nosuch
+  Unrecognized name: nosuch at [1:104]
+CREATE TABLE ds.c LIKE ds.missing OPTIONS (storage_uri = '')
+  Table not found: ds.missing at [1:24]
+
+# It does not find the table of a LIKE that it does not support, but those of the options
+CREATE EXTERNAL TABLE ds.c LIKE ds.missing OPTIONS (nosuch = 1)
+  CREATE EXTERNAL TABLE LIKE is not supported at [1:33]
+CREATE EXTERNAL TABLE ds.c LIKE ds.z_missing OPTIONS (uris = ['gs://x'], format = 'CSV', description = (SELECT 'x' FROM ds.missing))
+  Table not found: ds.missing at [1:121]

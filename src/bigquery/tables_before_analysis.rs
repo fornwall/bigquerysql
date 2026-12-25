@@ -2,7 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::catalog_paths::CatalogTablePath;
 use crate::ast::visit::Node;
-use crate::bigquery::clauses::clause_error;
+use crate::bigquery::clauses::{clause_error, missing_connection};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::Error;
 
@@ -95,6 +95,7 @@ pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<
         return None;
     }
     match &stmt.kind {
+        S::CreateTable(create) if missing_connection(create).is_some() => return None,
         S::CreateView(create) => {
             if create.kind == ast::ViewKind::Approx {
                 return None;
@@ -146,11 +147,6 @@ fn tables_named_beside_queries(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_
             }
             if let Some(source) = &create.copy_from {
                 add(&source.path, source.for_system_time.as_ref());
-            }
-        }
-        S::CreateExternalTable(create) => {
-            if let Some(path) = &create.like_path {
-                add(path, None);
             }
         }
         S::CreateSnapshotTable(create) => {

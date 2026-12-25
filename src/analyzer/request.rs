@@ -8,7 +8,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
-use crate::bigquery::clauses::{clause_error, unnamed_connection};
+use crate::bigquery::clauses::{clause_error, missing_connection, unnamed_connection};
 use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
 use crate::bigquery::object_name::name_error;
 use crate::bigquery::option_setting::failed_to_set;
@@ -74,6 +74,13 @@ impl<'a> Request<'a> {
                         name_error(Node::Statement(self.statement), holder)
                     })?;
                 Some(self.evaluate_snapshot_times().err().unwrap_or(refused))
+            })
+            .or_else(|| match &self.statement.unhinted().kind {
+                ast::StatementKind::CreateTable(create) => {
+                    missing_connection(create)?;
+                    self.evaluate_snapshot_times().err()
+                }
+                _ => None,
             })
             .unwrap_or(failure)
             .with_source(self.sql)
