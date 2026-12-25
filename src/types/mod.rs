@@ -293,9 +293,9 @@ impl Collation {
 
     /// The collation of an `ARRAY` or `STRUCT` whose element or fields have `children`.
     pub fn nested(children: impl IntoIterator<Item = Collation>) -> Self {
-        let children: Arc<[_]> = children.into_iter().collect();
+        let children: Vec<_> = children.into_iter().collect();
         if children.iter().any(Self::is_specified) {
-            Self::Children(children)
+            Self::Children(children.into())
         } else {
             Self::Unspecified
         }
