@@ -125,6 +125,8 @@ scripts/fuzz.sh [seconds]
 - Create fixtures only in `sq_scratch` or a run-created `sq_run_*` dataset in the
   six projects above, the oracle's `WRITE_PROJECTS`. Delete only datasets the run
   created, in their owning project.
+- The oracle has BigQuery refuse a query that would bill more than 1 GiB. Raise
+  `--max-bytes-billed` only for a measurement that needs it, and say so.
 - Reuse cached oracle replies; smallquery shares the cache at
   `~/.cache/smallquery-bq-oracle/replies.jsonl`. Re-executing a cached state
   change requires `--refresh` or a fresh name; a cache hit does not replay it.
