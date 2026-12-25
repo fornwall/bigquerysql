@@ -226,7 +226,6 @@ pub(super) fn property_graph_option_values(
 /// function, which it does not read.
 pub(super) fn routine_options<'o>(
     language: &str,
-    is_temp: bool,
     options: &'o [r::ResolvedOption],
     target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
@@ -238,7 +237,7 @@ pub(super) fn routine_options<'o>(
     let mut given = Vec::new();
     check_options(options, &list, |option| {
         if option.name.eq_ignore_case("library") {
-            if is_temp && language == SQL {
+            if target == OptionTarget::TemporaryFunction && language == SQL {
                 return Ok(());
             }
             if let Some(error) = library_type_error(&option.value)? {
@@ -438,7 +437,11 @@ impl OptionsClause<'_> {
 
     /// How an error about the value of `option` ends, or `None` if BigQuery does not read it.
     fn error_suffix(&self, option: &str) -> Option<String> {
-        if self.target == OptionTarget::Function && option.eq_ignore_case("library") {
+        let is_function = matches!(
+            self.target,
+            OptionTarget::Function | OptionTarget::TemporaryFunction
+        );
+        if is_function && option.eq_ignore_case("library") {
             if self.language.eq_ignore_case("js") {
                 return Some(failed_to_set(option));
             }

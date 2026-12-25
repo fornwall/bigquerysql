@@ -273,8 +273,12 @@ impl Analyzer<'_> {
         if !stmt.is_aggregate && !is_temp && checks_library_while_resolving(&language_string) {
             self.reject_mistyped_library(stmt.options.as_ref())?;
         }
-        let option_list =
-            self.resolve_routine_options_list(stmt.options.as_ref(), OptionTarget::Function)?;
+        let target = if is_temp {
+            OptionTarget::TemporaryFunction
+        } else {
+            OptionTarget::Function
+        };
+        let option_list = self.resolve_routine_options_list(stmt.options.as_ref(), target)?;
 
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             hint_list: Vec::new(),

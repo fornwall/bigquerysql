@@ -26,6 +26,7 @@ pub(crate) enum OptionTarget {
     /// A replica of any other object, which BigQuery refuses after its options.
     UnsupportedReplica,
     Function,
+    TemporaryFunction,
     TableFunction,
     Procedure,
     MatchRecognize,
@@ -119,8 +120,17 @@ impl OptionTarget {
             O::ExternalSchema => ("schema OPTIONS", &[RESOURCE, EXTERNAL_SCHEMA], "location"),
             O::AlterExternalSchema => ("external schema OPTIONS", &[RESOURCE], ""),
             O::UndropSchema => ("UNDROP OPTIONS", &[UNDROP_SCHEMA], "location"),
-            O::Function => ("function OPTIONS", &[ROUTINE, FUNCTION], ""),
-            O::TableFunction => ("table valued function OPTIONS", &[ROUTINE], ""),
+            O::Function => (
+                "function OPTIONS",
+                &[ROUTINE, STORED_ROUTINE, FUNCTION, STORED_FUNCTION],
+                "",
+            ),
+            O::TemporaryFunction => ("function OPTIONS", &[ROUTINE, FUNCTION], ""),
+            O::TableFunction => (
+                "table valued function OPTIONS",
+                &[ROUTINE, STORED_ROUTINE],
+                "",
+            ),
             O::Procedure => ("procedure OPTIONS", &[PROCEDURE], "strict_mode"),
             O::MatchRecognize => ("table OPTIONS", &[MATCH_RECOGNIZE], ""),
             O::SearchIndex => ("SEARCH INDEX OPTIONS", &[SEARCH_INDEX], ""),
@@ -378,18 +388,16 @@ const UNDROP_SCHEMA: Options = &[(T::Bool, "use_longest_match"), (T::String, "lo
 /// What a function and a table function take, most of it for a function in Python.
 const ROUTINE: Options = &[
     (T::Float64, "container_cpu"),
-    (
-        T::String,
-        "container_memory description entry_point runtime_version",
-    ),
+    (T::String, "container_memory entry_point runtime_version"),
     (T::StringArray, "packages"),
     (T::StringOrStringArray, "library"),
 ];
 
-const FUNCTION: Options = &[
-    (T::Int64, "container_request_concurrency max_batching_rows"),
-    (T::String, "container_image data_governance_type engine"),
-];
+const STORED_ROUTINE: Options = &[(T::String, "description")];
+
+const FUNCTION: Options = &[(T::Int64, "container_request_concurrency max_batching_rows")];
+
+const STORED_FUNCTION: Options = &[(T::String, "container_image data_governance_type engine")];
 
 const PROCEDURE: Options = &[
     (T::Bool, "strict_mode"),
@@ -529,6 +537,10 @@ mod tests {
                 "external_source location",
             ),
             (OptionTarget::UndropSchema, "description external_source"),
+            (
+                OptionTarget::TemporaryFunction,
+                "container_image data_governance_type description engine",
+            ),
         ] {
             for name in names.split_whitespace() {
                 assert!(lookup(target, name).is_none(), "{target:?} {name}");

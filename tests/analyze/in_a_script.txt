@@ -37,6 +37,13 @@ CREATE TEMP FUNCTION jsf(x FLOAT64) RETURNS FLOAT64 NOT DETERMINISTIC LANGUAGE j
   tree: CreateFunctionStmt name_path=[jsf] is_temp has_explicit_return_type arguments=[(name=x, ty=FLOAT64)] result=FLOAT64 language=js code="return x+1;" determinism_level=NotDeterministic
 CREATE TEMP FUNCTION `a b`() OPTIONS(library=1) AS (1)
   Unsupported characters in temp function name "a b". Supported characters are (a-z|A-Z|0-9|_)
+CREATE TEMP FUNCTION `a b`() AS (1) OPTIONS(entry_point='a', Description=1)
+  Unknown option: Description at [1:62]
+CREATE TEMP FUNCTION f() AS (1) OPTIONS(engine='a', nope='b')
+  Unknown option: engine at [1:41]
+CREATE TEMP FUNCTION f() AS (1) OPTIONS(packages=['a'], entry_point='a')
+  Unknown option: entry_point
+CREATE TEMP FUNCTION f() AS (1) OPTIONS(max_batching_rows=1)
 CREATE TEMP FUNCTION `1a`() AS (1)
   Unsupported characters in temp function name "1a". Supported characters are (a-z|A-Z|0-9|_)
 CREATE TEMP FUNCTION `a b`() AS (nope)

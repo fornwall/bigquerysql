@@ -124,6 +124,9 @@ fn rules(
     }
     temporary_table::stored_body_temporary_table(stmt)?;
     if let S::CreateFunction(function) = stmt {
+        if function.is_temp {
+            deferred.report(Before::Declaration)?;
+        }
         routine::unsupported_function(function)?;
     }
     if context.uses.stored_body && checks_body {
@@ -272,10 +275,14 @@ fn declaration(
             deferred.report(Before::Declaration)?;
             routine::temporary_or_aggregate_language(function)?;
             let (language, options) = (&function.language, &function.option_list);
-            let (is_temp, target) = (function.is_temp, OptionTarget::Function);
-            let given = option_values::routine_options(language, is_temp, options, target, values)?;
+            let target = if function.is_temp {
+                OptionTarget::TemporaryFunction
+            } else {
+                OptionTarget::Function
+            };
+            let given = option_values::routine_options(language, options, target, values)?;
             routine::stored_scalar_language(function)?;
-            if is_temp {
+            if function.is_temp {
                 return Ok(());
             }
             routine::language_options(language, &given)?;
@@ -287,7 +294,7 @@ fn declaration(
             routine::table_function_query(function)?;
             let (language, options) = (&function.language, &function.option_list);
             let target = OptionTarget::TableFunction;
-            let given = option_values::routine_options(language, false, options, target, values)?;
+            let given = option_values::routine_options(language, options, target, values)?;
             routine::language_options(language, &given)?;
             routine::declared_table_columns(function)
         }

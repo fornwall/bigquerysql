@@ -29,12 +29,6 @@ pub(super) fn unsupported_function(function: &r::CreateFunctionStmt) -> Result<(
 
 fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
     let options = &function.option_list;
-    if let Some(name) = first_option(
-        options,
-        &["container_image", "data_governance_type", "engine"],
-    ) {
-        reject!("Unknown option: {name}; failed to parse CREATE [TEMP] FUNCTION statement");
-    }
     reject_if(
         first_option(options, &LANGUAGE_OPTIONS).map(|name| format!("Unknown option: {name}")),
     )?;
