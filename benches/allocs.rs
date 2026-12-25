@@ -81,7 +81,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("union_32", 481),
     ("calls_100", 329),
     ("calls_100_col", 545),
-    ("array_calls_100", 729),
+    ("array_calls_100", 629),
     ("nested_30", 48),
     ("nested_126", 146),
     ("concat_126", 399),
