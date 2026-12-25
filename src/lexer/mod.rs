@@ -492,7 +492,7 @@ impl Lexer<'_> {
 }
 
 /// `b` as Abseil's `CEscape` writes it, with an octal escape for an unprintable byte.
-fn c_escape(b: u8) -> String {
+pub(crate) fn c_escape(b: u8) -> String {
     match b {
         b' '..=b'~' | b'\n' | b'\r' | b'\t' => b.escape_ascii().to_string(),
         _ => format!("\\{b:03o}"),

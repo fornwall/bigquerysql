@@ -10,6 +10,7 @@ mod format;
 mod matcher;
 pub(crate) mod message;
 pub(crate) mod named;
+pub(super) mod regexp_groups;
 mod signature;
 
 pub(super) use argument_set::argument_type_set;

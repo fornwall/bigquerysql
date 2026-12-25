@@ -1371,6 +1371,14 @@ builtin_functions! {
         [String, String] -> ArrayString;
         [Bytes, Bytes] -> ArrayBytes
     ) { collation: Rejects },
+    RegexpExtractGroups => "regexp_extract_groups" = SCALAR(
+        [String, String] -> ComputedResult;
+        [Bytes, Bytes] -> ComputedResult
+    ) {
+        argument_check: Some(ArgumentCheck::RegexpGroups),
+        collation: Rejects,
+        suggestible: false,
+    },
     RegexpInstr => "regexp_instr" = SAFE_SCALAR(
         [String, String, opt(Int64), opt(Int64), opt(Int64)] -> Int64;
         [Bytes, Bytes, opt(Int64), opt(Int64), opt(Int64)] -> Int64

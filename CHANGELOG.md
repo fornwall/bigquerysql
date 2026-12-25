@@ -17,6 +17,8 @@ experimental: any release may change its API.
   aggregate and have no `GROUP BY`.
 - `IS [NOT] SOURCE OF` and `IS [NOT] DESTINATION OF` resolve to `BuiltinFunction::InternalIsSourceNode`
   and `InternalIsDestNode`.
+- `REGEXP_EXTRACT_GROUPS` resolves to `BuiltinFunction::RegexpExtractGroups`, whose `STRUCT` has the
+  groups of the pattern as its fields.
 
 ### Changed
 

@@ -1,0 +1,171 @@
+# The result has a field for each capturing group, named as the group is
+SELECT REGEXP_EXTRACT_GROUPS('a-1', r'(\w)-(\d)')
+  tree: STRUCT<STRING, STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a-1', r'(?P<w>\w)-(?<n>\d)')
+  tree: STRUCT<w STRING, n STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a-1', r'(?P<w>\w)-(\d)')
+  tree: STRUCT<w STRING, STRING>
+SELECT REGEXP_EXTRACT_GROUPS(b'a', b'(a)')
+  tree: STRUCT<BYTES>
+SELECT REGEXP_EXTRACT_GROUPS(NULL, '(a)')
+  tree: STRUCT<STRING>
+SELECT REGEXP_EXTRACT_GROUPS(NULL, b'(a)')
+  tree: STRUCT<BYTES>
+SELECT 'a'.REGEXP_EXTRACT_GROUPS('(' 'a)')
+  tree: STRUCT<STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(\w)')._field_1
+  Field name _field_1 does not exist in STRUCT<STRING> at [1:44]
+
+# A type after two underscores at the end of a name casts the field
+SELECT REGEXP_EXTRACT_GROUPS('a-1', r'(?P<w>\w)-(?P<n__INT64>\d)')
+  tree: Cast(FunctionCall(regexp_extract_groups, args=[Literal(String("a-1"), STRING), Literal(String("(?P<w>\\w)-(?P<n__INT64>\\d)"), STRING)], STRUCT<w STRING, n STRING>), STRUCT<w STRING, n INT64>)
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__int64>a)(?P<m__BIGDECIMAL>a)(?P<i__interval>a)')
+  tree: STRUCT<n INT64, m BIGNUMERIC, i INTERVAL>
+SELECT REGEXP_EXTRACT_GROUPS(b'a', br'(?P<s__STRING>a)(?P<b__BYTES>a)')
+  tree: STRUCT<s STRING, b BYTES>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__STRING>a)')
+  tree: STRUCT<n STRING> expr=FunctionCall(
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__>a)').n
+  tree: STRING
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__>a)').n__
+  Field name n__ does not exist in STRUCT<n STRING> at [1:50]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<__>a)(?P<__INT64>a)(b)')
+  tree: STRUCT<STRING, INT64, STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__x__INT64>a)(?P<n___INT64>a)')
+  tree: STRUCT<n__x INT64, n_ INT64>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n_INT64>a)')
+  tree: STRUCT<n_INT64 STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__NOPE>a)')
+  Expected a type name as the suffix of the capturing group 'n__NOPE' in the regexp argument to REGEXP_EXTRACT_GROUPS. The suffix 'NOPE' is not a valid type name. at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__INTEGER>a)')
+  Expected a type name as the suffix of the capturing group 'n__INTEGER' in the regexp argument to REGEXP_EXTRACT_GROUPS. The suffix 'INTEGER' is not a valid type name. at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__STRUCT>a)')
+  Expected a type name as the suffix of the capturing group 'n__STRUCT' in the regexp argument to REGEXP_EXTRACT_GROUPS. The suffix 'STRUCT' is not a valid type name. at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__JSON>a)')
+  The extracted value for capturing group n cannot be cast from STRING to JSON at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS(b'a', br'(?P<n__INT64>a)')
+  The extracted value for capturing group n cannot be cast from BYTES to INT64 at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(b)(?P<__JSON>a)')
+  The extracted value for capturing group 2 cannot be cast from STRING to JSON at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__JSON>a)(?P<m__NOPE>b)')
+  Expected a type name as the suffix of the capturing group 'm__NOPE' in the regexp argument to REGEXP_EXTRACT_GROUPS. The suffix 'NOPE' is not a valid type name. at [1:8]
+
+# No two fields have the same name
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n>a)(?P<n>b)')
+  Regular expression contains duplicate capturing group name: n at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n>a)(?P<N__INT64>b)')
+  Regular expression contains duplicate capturing group name: N at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<n__NOPE>a)(?P<n>b)')
+  Regular expression contains duplicate capturing group name: n at [1:8]
+
+# Only what RE2 takes for a capturing group is one
+SELECT REGEXP_EXTRACT_GROUPS('a', r'\w')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', '')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?:a)(?i)a(?i-s:a)')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'\(a\)')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'\\(a)')
+  tree: STRUCT<STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'[(a)]')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'[](a)]')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'[^](a)]')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'[\](a)]')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'[[:alpha:](a)]')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'[[:](a)')
+  tree: STRUCT<STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'\Q(a)\E')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'\Q(a)(b)')
+  Regular expression does not contain any capturing groups at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'\Q(a)\E(b)')
+  tree: STRUCT<STRING>
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?i-s:(a)(?:b(?P<c>d)))()')
+  tree: STRUCT<STRING, c STRING, STRING>
+SELECT REGEXP_EXTRACT_GROUPS(b'a', b'(?P<\xe9>a)')
+  tree: STRUCT<`é` BYTES>
+
+# What is wrong with the brackets of a pattern is an error of the call
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(\w')
+  Cannot parse regular expression: missing ): (\\w; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'a)')
+  Cannot parse regular expression: unexpected ): a); Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(b)[a')
+  Cannot parse regular expression: missing ]: [a; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS(b'a', b'[\xe9')
+  Cannot parse regular expression: missing ]: [\303\251; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', '(b)\\')
+  Cannot parse regular expression: trailing \\; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', '[b\\')
+  Cannot parse regular expression: trailing \\; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?=a)(b)')
+  Cannot parse regular expression: invalid perl operator: (?=; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?i')
+  Cannot parse regular expression: invalid perl operator: (?i; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?-)')
+  Cannot parse regular expression: invalid perl operator: (?-); Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P=a)')
+  Cannot parse regular expression: invalid perl operator: (?P; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<a')
+  Cannot parse regular expression: invalid named capture group: (?P<a; Invalid regexp at [1:8]
+
+# The pattern is a literal
+SELECT REGEXP_EXTRACT_GROUPS('a', x) FROM UNNEST(['a']) x
+  The regexp argument of REGEXP_EXTRACT_GROUPS must be a literal at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', '(a)' || '')
+  The regexp argument of REGEXP_EXTRACT_GROUPS must be a literal at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', CAST('(a)' AS STRING))
+  The regexp argument of REGEXP_EXTRACT_GROUPS must be a literal at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', CAST(NULL AS STRING))
+  The regexp argument of REGEXP_EXTRACT_GROUPS must be a literal at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', NULL)
+  The regexp argument of REGEXP_EXTRACT_GROUPS must be a STRING or BYTES at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS(1, 5)
+  The regexp argument of REGEXP_EXTRACT_GROUPS must be a STRING or BYTES at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS(b'a', '(a)')
+  No matching signature for function REGEXP_EXTRACT_GROUPS
+    Argument types: BYTES, STRING
+    Signature: REGEXP_EXTRACT_GROUPS(STRING, STRING)
+      Argument 1: Unable to coerce type BYTES to expected type STRING
+    Signature: REGEXP_EXTRACT_GROUPS(BYTES, BYTES)
+      Argument 2: Unable to coerce type STRING to expected type BYTES at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', x, 1) FROM UNNEST(['a']) x
+  No matching signature for function REGEXP_EXTRACT_GROUPS
+    Argument types: STRING, STRING, INT64
+    Signature: REGEXP_EXTRACT_GROUPS(STRING, STRING)
+      Signature accepts at most 2 arguments, found 3 arguments
+    Signature: REGEXP_EXTRACT_GROUPS(BYTES, BYTES)
+      Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS()
+  No matching signature for function REGEXP_EXTRACT_GROUPS with no arguments
+    Signature: REGEXP_EXTRACT_GROUPS(STRING, STRING)
+      Signature requires at least 2 arguments, found 0 arguments
+    Signature: REGEXP_EXTRACT_GROUPS(BYTES, BYTES)
+      Signature requires at least 2 arguments, found 0 arguments at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS(COLLATE('a', 'und:ci'), r'(a)')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+
+# SAFE is refused only once everything else is right
+SELECT SAFE.REGEXP_EXTRACT_GROUPS('a', '(a)')
+  SAFE with function regexp_extract_groups is not supported.
+SELECT SAFE.REGEXP_EXTRACT_GROUPS('a', r'(?P<n__INT64>a)')
+  SAFE with function regexp_extract_groups is not supported.
+SELECT SAFE.REGEXP_EXTRACT_GROUPS('a', 'a')
+  Regular expression does not contain any capturing groups at [1:8]
+
+# No other name gets this one as a suggestion
+SELECT REGEXP_EXTRACT_GROUP('a', '(a)')
+  Function not found: REGEXP_EXTRACT_GROUP; Did you mean regexp_extract_all? at [1:8]
+
+# The value groups and is compared, but does not sort
+SELECT REGEXP_EXTRACT_GROUPS(s, r'(?P<n__INT64>a)') FROM UNNEST(['a']) s GROUP BY REGEXP_EXTRACT_GROUPS(s, r'(?P<n__INT64>a)')
+  tree: STRUCT<n INT64>
+SELECT s FROM UNNEST(['a']) s ORDER BY REGEXP_EXTRACT_GROUPS(s, '(a)')
+  ORDER BY does not support expressions of type STRUCT<STRING> at [1:40]

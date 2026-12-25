@@ -558,6 +558,10 @@ impl Analyzer<'_> {
                 | BuiltinFunction::MatchRowNumber
                 | BuiltinFunction::Classifier),
             ) => return self.match_column_call(builtin, call.span, scope),
+            Function::Builtin(BuiltinFunction::RegexpExtractGroups) => {
+                let groups = resolved.into_scalar(call.error_mode, call.hint_list);
+                return functions::regexp_groups::with_named_types(groups, call.span);
+            }
             _ => {}
         }
         Ok(resolved.into_scalar(call.error_mode, call.hint_list))
