@@ -549,6 +549,41 @@ SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a) QUALIFY SUM(a) OVER (ORDER
   Column r contains an analytic function, which is computed after this subquery at [1:93]
   BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
 
-# A from clause does not see the select aliases of an outer query
-SELECT STRUCT([x] AS arr) AS q FROM (SELECT 1 AS x) ORDER BY (SELECT COUNT(*) FROM q.arr)
-  Table not found: q.arr at [1:84]
+# A path in a FROM clause starts from any name that is in reach, a select alias or a WITH variable too
+# Dry runs in bigquerytest-503519 on 2026-12-25. BigQuery finds the tables before that: in a request,
+# such a path reads an array only where a table alias has the same name, or it also names a table.
+SELECT x FROM (SELECT [1] AS arr) x ORDER BY (SELECT COUNT(*) FROM x.arr)
+SELECT x FROM (SELECT [1] AS arr) x QUALIFY EXISTS(SELECT 1 FROM x.arr) AND ROW_NUMBER() OVER () = 1
+SELECT x FROM (SELECT [1] AS arr) x ORDER BY (SELECT COUNT(*) FROM (SELECT 1 AS a) y JOIN x.arr e ON e = y.a)
+SELECT ANY_VALUE(x) AS x FROM (SELECT [1] AS arr) x HAVING (SELECT COUNT(*) FROM x.arr) > 0
+SELECT STRUCT([COUNT(*)] AS arr) AS x FROM (SELECT 1 AS k) x ORDER BY (SELECT COUNT(*) FROM x.arr)
+SELECT 1 AS x, ROW_NUMBER() OVER w FROM (SELECT [1] AS arr) x WINDOW w AS (ORDER BY (SELECT COUNT(*) FROM x.arr))
+FROM (SELECT [1] AS arr) x |> SELECT x |> ORDER BY (SELECT COUNT(*) FROM x.arr)
+SELECT STRUCT([1] AS KeyValue) AS sq_scratch FROM sq_scratch.KeyValue ORDER BY (SELECT COUNT(*) FROM sq_scratch.KeyValue)
+SELECT WITH(sq_scratch AS STRUCT([1] AS KeyValue), (SELECT COUNT(*) FROM sq_scratch.KeyValue))
+SELECT 1 AS sq_scratch FROM sq_scratch.KeyValue ORDER BY (SELECT COUNT(*) FROM sq_scratch.KeyValue)
+  Cannot access field KeyValue on a value with type INT64 at [1:91]
+SELECT 1 AS sq_scratch FROM sq_scratch.KeyValue QUALIFY EXISTS(SELECT 1 FROM sq_scratch.KeyValue) AND ROW_NUMBER() OVER () = 1
+  Cannot access field KeyValue on a value with type INT64 at [1:89]
+SELECT COUNT(*) AS sq_scratch FROM sq_scratch.KeyValue HAVING EXISTS(SELECT 1 FROM sq_scratch.KeyValue)
+  Cannot access field KeyValue on a value with type INT64 at [1:95]
+SELECT COUNT(*) AS sq_scratch FROM sq_scratch.KeyValue HAVING SUM((SELECT COUNT(*) FROM sq_scratch.KeyValue)) > 0
+  Aggregations of aggregations are not allowed at [1:89]
+SELECT WITH(sq_scratch AS 1, (SELECT COUNT(*) FROM sq_scratch.KeyValue))
+  Cannot access field KeyValue on a value with type INT64 at [1:63]
+
+# The name of an item hides a table from the later items and their windows, which cannot read it
+SELECT 1 AS sq_scratch, (SELECT COUNT(*) FROM sq_scratch.KeyValue)
+  Unrecognized name: sq_scratch at [1:47]
+SELECT 1 AS sq_scratch, (SELECT COUNT(*) FROM (SELECT 1 AS a) y JOIN sq_scratch.KeyValue ON TRUE)
+  Unrecognized name: sq_scratch at [1:70]
+SELECT 1 AS sq_scratch, ROW_NUMBER() OVER w FROM sq_scratch.KeyValue WINDOW w AS (ORDER BY (SELECT COUNT(*) FROM sq_scratch.KeyValue))
+  Unrecognized name: sq_scratch at [1:114]
+SELECT 1 AS sq_scratch, 2 AS sq_scratch, (SELECT COUNT(*) FROM sq_scratch.KeyValue)
+  sq_scratch ambiguously references multiple columns in previous FROM clause tables at [1:64]
+SELECT s.*, (SELECT COUNT(*) FROM sq_scratch.KeyValue) FROM (SELECT STRUCT(1 AS sq_scratch) AS s)
+  Aliases referenced in the from clause must refer to preceding scans, and cannot refer to columns on those scans. sq_scratch refers to a column and must be qualified with a table name. at [1:35]
+SELECT (SELECT COUNT(*) FROM sq_scratch.KeyValue), ROW_NUMBER() OVER w, 1 AS sq_scratch FROM sq_scratch.KeyValue WINDOW w AS (ORDER BY (SELECT COUNT(*) FROM sq_scratch.KeyValue))
+SELECT 1 AS sq_scratch FROM sq_scratch.KeyValue WHERE EXISTS(SELECT 1 FROM sq_scratch.KeyValue) GROUP BY (SELECT COUNT(*) FROM sq_scratch.KeyValue)
+SELECT 1 AS sq_scratch, (WITH q AS (SELECT * FROM sq_scratch.KeyValue) SELECT COUNT(*) FROM q)
+FROM sq_scratch.KeyValue |> SELECT 1 AS sq_scratch, (SELECT COUNT(*) FROM sq_scratch.KeyValue) AS b

@@ -1,9 +1,11 @@
 use super::array::{self, path_starts_from_preceding_scan};
+use super::select::EarlierItem;
 use super::time_travel::AcceptedSnapshot;
 use super::{
-    Analyzer, NamedColumn, Scope, TableNames, catalog_hit, ddl, no_columns, range_variable_name,
-    shared_names,
+    Analyzer, EnclosingQuery, NamedColumn, Scope, TableNames, catalog_hit, ddl, no_columns,
+    range_variable_name, shared_names,
 };
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::unsupported_table;
@@ -11,6 +13,7 @@ use crate::catalog::{CatalogError, Table, TableValuedFunctionArgumentKind};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
 use std::fmt::Write as _;
+use std::rc::Rc;
 use std::sync::Arc;
 
 impl Analyzer<'_> {
@@ -33,7 +36,9 @@ impl Analyzer<'_> {
             ast::TablePathBase::StringLiteral(_) => unreachable!("an unsupported table"),
             ast::TablePathBase::Path(path) => path,
         };
-        if path_starts_from_preceding_scan(path, &input.scope) {
+        if path_starts_from_preceding_scan(path, &input.scope)
+            || path.names.len() >= 2 && self.earlier_select_items(path).next().is_some()
+        {
             return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), input);
         }
         let hints = self.resolve_hint(tp.hint.as_deref())?;
@@ -120,6 +125,27 @@ impl Analyzer<'_> {
                 })
             })
             .map_err(|error| error.with_object_path(lookup.iter().copied()))
+    }
+
+    /// The items before the one that `self` resolves a subquery of whose name is the first of
+    /// `path`, in the innermost query that has any.
+    pub(super) fn earlier_select_items<'p>(
+        &'p self,
+        path: &'p ast::PathExpression,
+    ) -> impl Iterator<Item = &'p EarlierItem> {
+        let first = &path.names[0].name;
+        let scopes =
+            std::iter::successors(self.correlation.as_ref(), |scope| scope.correlated.as_ref());
+        let named = move |query: &'p EnclosingQuery<'_>| {
+            let items = query.block.earlier_items.iter();
+            items.filter(move |item| item.name.eq_ignore_case(first))
+        };
+        let mut queries = self.enclosing_queries.iter().rev();
+        let query = queries.find(|query| {
+            let mut scopes = scopes.clone();
+            named(query).next().is_some() && scopes.any(|scope| Rc::ptr_eq(scope, &query.scope))
+        });
+        query.into_iter().flat_map(named)
     }
 
     /// Refuses a path that names no table here, whatever the catalog holds.

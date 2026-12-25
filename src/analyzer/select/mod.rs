@@ -51,6 +51,13 @@ pub(super) struct SelectProjects {
     pub(super) subqueries: SelectSubqueries,
 }
 
+/// A SELECT item as the subqueries of later items see it. BigQuery takes a path in a FROM clause
+/// that starts with the name of such an item for an array, though the item itself is out of reach.
+pub(super) struct EarlierItem {
+    pub(super) name: Arc<str>,
+    pub(super) has_alias: bool,
+}
+
 /// The kinds of call an expression makes, directly or through a column it reads.
 #[derive(Clone, Copy, Default)]
 pub(super) struct CallKinds {
@@ -278,6 +285,18 @@ pub(super) fn group_by_modifier_calls(expr: &ast::Expr, src: &str) -> Option<Cal
     })
 }
 
+fn is_star_or_path(column: &ast::SelectColumn) -> bool {
+    use ast::SelectColumn::{Expr, Star};
+    matches!(
+        column,
+        Star(_)
+            | Expr {
+                expr: ast::Expr::Path(_),
+                ..
+            }
+    )
+}
+
 /// Whether the SELECT list may resolve twice: an aggregating list resolves again after grouping,
 /// and a list with analytic calls resolves again for its analytic scan. What a FROM or WHERE
 /// clause calls belongs to a subquery there.
@@ -288,18 +307,7 @@ fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
     if kind.allows_aggregation() && select.group_by.is_some() {
         return true;
     }
-    if select.qualify.is_none()
-        && select.select_list.iter().all(|column| {
-            matches!(
-                column,
-                ast::SelectColumn::Star { .. }
-                    | ast::SelectColumn::Expr {
-                        expr: ast::Expr::Path(_),
-                        ..
-                    }
-            )
-        })
-    {
+    if select.qualify.is_none() && select.select_list.iter().all(is_star_or_path) {
         return false;
     }
     let mut descendants = select.descendants();
@@ -585,13 +593,32 @@ impl Analyzer<'_> {
         self.block.projects.subqueries =
             SelectSubqueries::recording(select_may_resolve_twice(select, input.kind));
         let mut items = Vec::new();
+        // The items before the last one that may hold a subquery.
+        let earlier_columns = match input.kind {
+            SelectKind::Query | SelectKind::QueryWithoutFrom => {
+                (select.select_list.iter()).rposition(|column| !is_star_or_path(column))
+            }
+            _ => None,
+        };
+        let earlier_columns = earlier_columns.unwrap_or(0);
+        self.block.earlier_items.reserve_exact(earlier_columns);
         for (index, column) in select.select_list.iter().enumerate() {
             let before = items.len();
             self.resolve_select_column(select, column, index, input.scope, input.kind, &mut items)?;
             if input.kind == SelectKind::PipeAggregate {
                 self.block.projects.column_widths.push(items.len() - before);
             }
+            if index < earlier_columns {
+                let has_alias = matches!(column, ast::SelectColumn::Expr { alias: Some(_), .. });
+                let added = items[before..].iter();
+                let added = added.map(|item: &SelectItem<'_>| EarlierItem {
+                    name: Arc::clone(&item.name),
+                    has_alias,
+                });
+                self.block.earlier_items.extend(added);
+            }
         }
+        self.block.earlier_items = Vec::new();
         self.block.projects.subqueries.pause();
         let output = self.resolve_select_list_after_first_pass(select, order_by, input, items)?;
         self.block.projects.subqueries = SelectSubqueries::default();

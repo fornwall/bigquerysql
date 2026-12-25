@@ -109,3 +109,14 @@ CREATE EXTERNAL TABLE ds.c LIKE ds.missing OPTIONS (nosuch = 1)
   CREATE EXTERNAL TABLE LIKE is not supported at [1:33]
 CREATE EXTERNAL TABLE ds.c LIKE ds.z_missing OPTIONS (uris = ['gs://x'], format = 'CSV', description = (SELECT 'x' FROM ds.missing))
   Table not found: ds.missing at [1:121]
+
+# A name of the select list or of a WITH expression does not hide a table from this search
+# Dry runs in bigquerytest-503519 on 2026-12-25.
+SELECT STRUCT([x] AS arr) AS q FROM (SELECT 1 AS x) ORDER BY (SELECT COUNT(*) FROM q.arr)
+  Table not found: q.arr at [1:84]
+SELECT WITH(a AS STRUCT([1] AS arr), (SELECT COUNT(*) FROM a.arr))
+  Table not found: a.arr at [1:60]
+SELECT m FROM (SELECT [1] AS arr, 3 AS y) AS t MATCH_RECOGNIZE(ORDER BY y MEASURES 1 AS m PATTERN (a) DEFINE a AS EXISTS (SELECT 1 FROM t.arr))
+  Table not found: t.arr at [1:137]
+SELECT x FROM (SELECT [1] AS arr) x ORDER BY (SELECT COUNT(*) FROM x.arr)
+  tree: QueryStmt

@@ -36,11 +36,7 @@ impl ArraySource<'_> {
 }
 
 pub(super) fn path_starts_from_preceding_scan(path: &ast::PathExpression, scope: &Scope) -> bool {
-    path.names.len() >= 2
-        && !matches!(
-            scope.lookup(&path.names[0].name),
-            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::AccessError(_) | Lookup::NotFound
-        )
+    path.names.len() >= 2 && !matches!(scope.lookup(&path.names[0].name), Lookup::NotFound)
 }
 
 impl<'a> ArraySource<'a> {
@@ -60,6 +56,49 @@ impl<'a> ArraySource<'a> {
 }
 
 impl Analyzer<'_> {
+    fn reject_array_path_with_invalid_head(
+        &self,
+        path: &ast::PathExpression,
+        scope: &Scope,
+    ) -> Result<()> {
+        let head = &path.names[0].name;
+        let found = match scope.lookup(head) {
+            Lookup::NotFound => {
+                let mut items = self.earlier_select_items(path);
+                match (items.next(), items.next()) {
+                    (Some(_), Some(_)) => ArrayHead::Ambiguous,
+                    (Some(item), None) if !item.has_alias => ArrayHead::Column,
+                    _ => return Ok(()),
+                }
+            }
+            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Range(_) | Lookup::AccessError(_) => {
+                return Ok(());
+            }
+            Lookup::Column(column) if column.is_explicit => return Ok(()),
+            Lookup::Column(_) => ArrayHead::Column,
+            Lookup::FieldOf(_) => ArrayHead::Field,
+            Lookup::Ambiguous => ArrayHead::Ambiguous,
+        };
+        match found {
+            ArrayHead::Column => reject!(
+                path.span,
+                "Aliases referenced in the from clause must refer to preceding scans, and cannot \
+                 refer to columns on those scans. {head} refers to a column and must be qualified \
+                 with a table name."
+            ),
+            ArrayHead::Field => reject!(
+                path.span,
+                "Aliases referenced in the from clause must refer to preceding scans, and cannot \
+                 refer to columns or fields on those scans. {head} refers to a field and must be \
+                 qualified with a table name."
+            ),
+            ArrayHead::Ambiguous => reject!(
+                path.span,
+                "{head} ambiguously references multiple columns in previous FROM clause tables"
+            ),
+        }
+    }
+
     pub(super) fn resolve_array_scan(
         &mut self,
         tp: &ast::TablePathExpression,
@@ -116,7 +155,7 @@ impl Analyzer<'_> {
                 self.resolve_expr_in("UNNEST", &unnest.args[0].expr, &scope)?
             }
             ArraySource::FieldPath(path) => {
-                reject_array_path_with_invalid_head(path, &scope)?;
+                self.reject_array_path_with_invalid_head(path, &scope)?;
                 self.in_context(FROM_CLAUSE, |analyzer| {
                     analyzer.resolve_path(path, &scope, None)
                 })?
@@ -242,32 +281,11 @@ fn validate_unnest_arguments(unnest: &ast::UnnestExpression) -> Result<()> {
     Ok(())
 }
 
-fn reject_array_path_with_invalid_head(path: &ast::PathExpression, scope: &Scope) -> Result<()> {
-    let head = &path.names[0].name;
-    match scope.lookup(head) {
-        Lookup::Variable(_)
-        | Lookup::Alias(_)
-        | Lookup::Range(_)
-        | Lookup::AccessError(_)
-        | Lookup::NotFound => Ok(()),
-        Lookup::Column(column) if column.is_explicit => Ok(()),
-        Lookup::Column(_) => reject!(
-            path.span,
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. {head} refers to a column and must be qualified \
-             with a table name."
-        ),
-        Lookup::FieldOf(_) => reject!(
-            path.span,
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns or fields on those scans. {head} refers to a field and must be \
-             qualified with a table name."
-        ),
-        Lookup::Ambiguous => reject!(
-            path.span,
-            "{head} ambiguously references multiple columns in previous FROM clause tables"
-        ),
-    }
+/// What the first name of an array path must not be.
+enum ArrayHead {
+    Column,
+    Field,
+    Ambiguous,
 }
 
 pub(super) const FROM_CLAUSE: &str = "FROM clause";

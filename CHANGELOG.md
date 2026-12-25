@@ -81,6 +81,9 @@ experimental: any release may change its API.
   is reported, and only then the first in the order of their paths.
 - A query may return a column or a field with a slash in its name. A dry run refuses it, which
   `service::check_dry_run_names` checks.
+- A path in a `FROM` clause may start from an alias of the select list or a variable of a
+  `WITH(...)` expression, and then names no table. The name of an item of the select list hides the
+  tables of a dataset with that name from the later items.
 - `SAFE.` no longer lets a call of `AEAD.ENVELOPE_ENCRYPT` or `AEAD.ENVELOPE_DECRYPT_*` through.
 
 ### Fixed

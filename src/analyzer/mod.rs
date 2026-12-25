@@ -141,6 +141,8 @@ struct QueryBlock<'a> {
     aggregate_columns: ColumnIdSet,
     /// The same of analytic calls.
     analytic_columns: ColumnIdSet,
+    /// While an item of the SELECT list resolves, the items before it.
+    earlier_items: Vec<select::EarlierItem>,
 }
 
 /// A query that an expression subquery sits in.

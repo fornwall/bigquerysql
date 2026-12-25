@@ -498,8 +498,9 @@ SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES ARRAY_AGG(DIST
             exprs: column=$subquery1.x#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
 
-# A path in the FROM clause of a subquery that would start from a column of the clause names a table
+# A path in the FROM clause of a subquery that starts from a column of the clause is refused like the
+# column. In a request, BigQuery first reports that no table has this path.
 SELECT m FROM (SELECT [1] AS arr, 3 AS y) AS t MATCH_RECOGNIZE(ORDER BY y MEASURES 1 AS m PATTERN (a) DEFINE a AS EXISTS (SELECT 1 FROM t.arr))
-  TableNotFound: Table not found: t.arr at [1:137]
+  Correlated access to MATCH_RECOGNIZE columns in the DEFINE clause is not allowed at [1:137]
 SELECT m FROM (SELECT [1] AS arr, 3 AS y) AS t MATCH_RECOGNIZE(ORDER BY y MEASURES SUM((SELECT 1 FROM a.arr)) AS m PATTERN (a) DEFINE a AS TRUE)
-  TableNotFound: Table not found: a.arr at [1:103]
+  Correlated access to MATCH_RECOGNIZE columns in the MEASURES clause is not allowed at [1:103]
