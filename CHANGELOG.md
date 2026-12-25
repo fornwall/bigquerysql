@@ -27,7 +27,7 @@ experimental: any release may change its API.
   accept SQL that nests deeper in proportion: about 1,000 levels on 16 MiB, as BigQuery does, where
   128 is the most without it. `stack_size` returns what is set.
 - `service::object_name::project_id_error` gives BigQuery's error for a text that is not the ID of a
-  project.
+  project, and `job_id_error` for one that is not the ID of a job.
 - `Catalog::check_partition_filters` lets a catalog refuse a statement that reads a table without the
   filter over its partitions that the table requires, before analysis reports an error that comes
   later in BigQuery, such as those for the names and types of a result.

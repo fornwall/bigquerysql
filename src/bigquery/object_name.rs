@@ -406,6 +406,18 @@ pub fn project_id_error(project: &str) -> Option<String> {
     })
 }
 
+/// BigQuery's error for `job_id` if no job can have it.
+pub fn job_id_error(job_id: &str) -> Option<String> {
+    let is_job_id = job_id.len() <= 1024
+        && (job_id.bytes()).all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte));
+    (!is_job_id).then(|| {
+        format!(
+            "Invalid job ID \"{job_id}\". Job IDs must be alphanumeric (plus underscores and \
+             dashes) and must be at most 1024 characters long."
+        )
+    })
+}
+
 /// BigQuery's error for the path `names` to an object of `kind`: that it is empty, or that its
 /// project or its dataset is one that cannot exist.
 pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
