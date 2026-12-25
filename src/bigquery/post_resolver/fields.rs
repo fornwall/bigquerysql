@@ -4,10 +4,11 @@ use std::collections::{HashMap, HashSet};
 use crate::ascii::NameSet;
 use crate::bigquery::field_name::{
     GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
-    published_column_name, published_field_names, reserved_column_name_error, too_long_name_error,
+    name_with_slash, published_column_name, published_field_names, reserved_column_name_error,
+    too_long_name_error,
 };
 use crate::bigquery::nesting_depth::{path_to_struct, schema_error};
-use crate::bigquery::unicode::flexible_field_characters;
+use crate::bigquery::unicode::result_field_characters;
 use crate::types::StructField;
 
 pub(super) fn ddl_field_names(columns: &[r::ColumnDefinition]) -> Result<()> {
@@ -160,7 +161,7 @@ pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Resu
             Type::Struct(fields) => {
                 let names = fields.iter().map(|field| (field_name_of(field), &field.ty));
                 output_schema(names, is_queried, |name| {
-                    !name.is_empty() && flexible_field_characters(name)
+                    !name.is_empty() && result_field_characters(name)
                 })
             }
             _ => Ok(()),
@@ -168,10 +169,17 @@ pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Resu
         _ => {
             let names = (columns.iter()).map(|output| (&*output.name, &output.column.ty));
             output_schema(names, is_queried, |name| {
-                name.starts_with('$') || flexible_field_characters(name)
+                name.starts_with('$') || result_field_characters(name)
             })
         }
     }
+}
+
+/// The error of a dry run for the first result column or field with a slash in its name.
+pub(crate) fn result_name_with_slash(stmt: &r::Statement) -> Result<()> {
+    let (columns, _) = value_table::result_columns(stmt).unwrap_or_default();
+    let name = (columns.iter()).find_map(|output| name_with_slash(&output.name, &output.column.ty));
+    reject_value_if(name.map(invalid_query_field_name))
 }
 
 fn output_schema<'a>(
@@ -180,7 +188,7 @@ fn output_schema<'a>(
     is_valid: fn(&str) -> bool,
 ) -> Result<()> {
     if let Some((name, _)) = names.clone().find(|(name, _)| !is_valid(name)) {
-        reject!("{}", invalid_query_field_name(name));
+        return reject_value(invalid_query_field_name(name));
     }
     let empty = names.clone().enumerate().find_map(|(at, (name, ty))| {
         let path = path_to_empty_struct(ty, published_name)?;

@@ -46,6 +46,8 @@ mod value_table;
 mod walk;
 mod with_recursive;
 
+pub(crate) use fields::result_name_with_slash;
+
 use std::borrow::Cow;
 
 use crate::ast;

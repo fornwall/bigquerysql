@@ -49,7 +49,7 @@
 15 SELECT nosuch, «STRUCT(»1« AS f)» AS x
   Unrecognized name: nosuch at [1:8]
 15 SELECT «STRUCT(»1« AS f)» AS x, 1 AS `a!b`
-  Invalid field name "a!b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a!b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 15 SELECT «STRUCT(»1« AS f)» AS x, STRUCT() AS a
   Unsupported empty struct type for field 'a'
 15 SELECT «STRUCT(»1« AS f)» AS x, 1 AS x

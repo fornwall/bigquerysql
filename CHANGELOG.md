@@ -28,6 +28,8 @@ experimental: any release may change its API.
   128 is the most without it. `stack_size` returns what is set.
 - `service::object_name::project_id_error` gives BigQuery's error for a text that is not the ID of a
   project, and `job_id_error` for one that is not the ID of a job.
+- `service::resource::name_with_slash` finds the column or field of a result with a slash in its
+  name, which a table cannot have.
 - `Catalog::check_partition_filters` lets a catalog refuse a statement that reads a table without the
   filter over its partitions that the table requires, before analysis reports an error that comes
   later in BigQuery, such as those for the names and types of a result.
@@ -75,6 +77,8 @@ experimental: any release may change its API.
 - `GRAPH_EXPAND` takes a graph with several node tables and no edge that it can follow, if
   `start_node` says where to start.
 - `JSON_FLATTEN` folds in the dry run of a script.
+- A query may return a column or a field with a slash in its name. A dry run refuses it, which
+  `service::check_dry_run_names` checks.
 - `SAFE.` no longer lets a call of `AEAD.ENVELOPE_ENCRYPT` or `AEAD.ENVELOPE_DECRYPT_*` through.
 
 ### Fixed

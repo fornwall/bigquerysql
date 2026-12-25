@@ -4,7 +4,9 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 use crate::ascii::CaseInsensitiveName;
-use crate::bigquery::unicode::{flexible_field_characters, valid_declared_field_name};
+use crate::bigquery::unicode::{
+    flexible_field_characters, result_field_characters, valid_declared_field_name,
+};
 use crate::types::Type;
 
 pub(crate) const GENERATED_FIELD_PREFIX: &str = "_field_";
@@ -103,7 +105,7 @@ pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
             let generated = repeated
                 || name.is_empty()
                 || name.starts_with(GENERATED_FIELD_PREFIX)
-                || !flexible_field_characters(name);
+                || !result_field_characters(name);
             if generated {
                 Cow::Owned(generated_field_name(at))
             } else {
@@ -111,6 +113,22 @@ pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
             }
         })
         .collect()
+}
+
+/// The first name with a slash in the column `name` of type `ty` that a query returns, if BigQuery
+/// does not replace that name by a generated one. A query that runs returns the column or field
+/// under this name; a dry run refuses it.
+pub fn name_with_slash<'a>(name: &'a str, ty: &'a Type) -> Option<&'a str> {
+    if name.contains('/') && result_field_characters(name) {
+        return Some(name);
+    }
+    match ty {
+        Type::Array(element) => name_with_slash("", element),
+        Type::Struct(fields) => (fields.iter()).find_map(|field| {
+            name_with_slash(field.name.as_deref().unwrap_or_default(), &field.ty)
+        }),
+        _ => None,
+    }
 }
 
 /// The name BigQuery reports in a result schema for the column at 0-based position
@@ -199,8 +217,8 @@ mod tests {
             ["_Field_1", "x_field_1"]
         );
         assert_eq!(
-            published(&["a-b", "a/b", "a b", "a$", "a.b"]),
-            ["a-b", "_field_2", "a b", "_field_4", "_field_5"]
+            published(&["a-b", "a/b", "a b", "a$", "a/b.c"]),
+            ["a-b", "a/b", "a b", "_field_4", "_field_5"]
         );
         assert_eq!(published(&["ß", "SS"]), ["ß", "SS"]);
         assert_eq!(published(&["_FIELD_2", ""]), ["_FIELD_2", "_field_2"]);

@@ -10,6 +10,12 @@ pub(crate) fn flexible_field_characters(name: &str) -> bool {
     name.chars().all(valid_flexible_field_char)
 }
 
+/// Whether a query may return a column or field of this name: unlike that of a table, it may hold
+/// a slash.
+pub(crate) fn result_field_characters(name: &str) -> bool {
+    (name.chars()).all(|ch| ch == '/' || valid_flexible_field_char(ch))
+}
+
 fn valid_flexible_field_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric()
         || matches!(

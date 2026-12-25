@@ -9,9 +9,9 @@ SELECT AS VALUE [STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)]
 SELECT AS VALUE 5 UNION ALL SELECT 6
   Only value tables of type struct are supported but result type is INT64
 SELECT AS STRUCT 1
-  Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 SELECT AS VALUE STRUCT(1)
-  Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 FROM UNNEST([1, 2]) AS x |> WHERE x = 1
   Only value tables of type struct are supported but result type is INT64
 CREATE TABLE tt AS SELECT AS STRUCT 1 AS a
@@ -29,9 +29,9 @@ EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT AS VALUE 1
 EXPORT DATA OPTIONS(uri='gs://a/*', format='json') AS SELECT AS VALUE [1]
   No support for value tables that are not of type struct. Type is ARRAY<INT64>
 EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT AS VALUE STRUCT(1)
-  Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT 1 AS `a!b`
-  Invalid field name "a!b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a!b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT AS STRUCT 1 AS a, 2 AS A
 
 # A named struct row is accepted

@@ -192,9 +192,9 @@ CREATE VIEW v (`_table_x`) AS SELECT 1 AS a
 CREATE VIEW v AS SELECT STRUCT(1 AS `_partitiontime`) AS s
   InvalidValue: Invalid field name "_partitiontime". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 SELECT 1 AS `a.b`
-  Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 SELECT 1 AS `a😀b`
-  Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 CREATE TABLE t (a ARRAY<INT64 NOT NULL>)
 SELECT 1 AS `_partitiontime`
 SELECT 1 AS `áb`

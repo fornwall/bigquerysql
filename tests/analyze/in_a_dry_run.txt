@@ -1,0 +1,31 @@
+# A dry run refuses a slash in the name of a result column or field, which the query may return
+SELECT 1 AS `a/b`
+  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT STRUCT(1 AS `a/b`) AS s, 1 AS `c/d`
+  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT 1 AS `c/d`, STRUCT(1 AS `a/b`) AS s
+  InvalidValue: Invalid field name "c/d". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT STRUCT(STRUCT(1 AS `a/b`) AS `c/d`) AS s
+  InvalidValue: Invalid field name "c/d". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT [STRUCT([STRUCT(1 AS `a/b`)] AS x)] AS s
+  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT AS STRUCT 1 AS `a/b`
+  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT AS VALUE STRUCT(STRUCT(1 AS `a/b`) AS c)
+  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT STRUCT(1 AS `_field_/`) AS s
+  InvalidValue: Invalid field name "_field_/". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT CAST(STRUCT(1) AS STRUCT<`a/b` INT64>) AS s
+  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+EXPORT DATA OPTIONS(uri='gs://x/*', format='JSON') AS SELECT STRUCT(1 AS `a/b`) AS s
+  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+# after the other errors of a result
+SELECT 1 AS `a/b`, 2 AS `a$`
+  InvalidValue: Invalid field name "a$". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT 1 AS `a/b`, STRUCT() AS s
+  Unsupported empty struct type for field 's'
+# and not in a field that gets another name, or in one that the query does not return
+SELECT STRUCT(1 AS `a/b$`) AS s
+SELECT TO_JSON(STRUCT(1 AS `a/b`)) AS s
+SELECT 1 FROM (SELECT STRUCT(1 AS `a/b`) AS s)
+CREATE TABLE FUNCTION f() AS SELECT 1 AS `a/b`

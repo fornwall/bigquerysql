@@ -86,6 +86,12 @@ pub fn read_snapshot_times(
     analyzer::request::read_snapshot_times(node, sql, catalog, options)
 }
 
+/// Checks the names of the columns that a query or `EXPORT DATA` returns as a dry run does, which
+/// refuses a slash in them. The query itself returns such a column when it runs.
+pub fn check_dry_run_names(statement: &crate::resolved::Statement) -> Result<()> {
+    crate::bigquery::post_resolver::result_name_with_slash(statement)
+}
+
 /// Whether BigQuery rejects an `ALTER` statement before it checks any name in it: for an action
 /// that it does not support for the kind of object, such as `ALTER VIEW ... ADD COLUMN`, or for
 /// `ALTER TABLE IF EXISTS` with a change of the schema or of a constraint. A program that checks
@@ -210,7 +216,7 @@ pub mod system_variable {
 /// REST API check them, with the texts of the errors that a program finds itself.
 pub mod resource {
     pub use crate::bigquery::field_name::{
-        published_column_name, published_field_names, reserved_column_name_error,
+        name_with_slash, published_column_name, published_field_names, reserved_column_name_error,
         reserved_field_name_error,
     };
     pub use crate::bigquery::resource::{
