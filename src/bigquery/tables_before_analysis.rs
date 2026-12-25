@@ -205,6 +205,7 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
         ast::StatementKind::CreateView(create) if create.kind == ast::ViewKind::Materialized => {
             &create.options
         }
+        ast::StatementKind::LoadData(load) => &load.options,
         _ => return Vec::new(),
     };
     options

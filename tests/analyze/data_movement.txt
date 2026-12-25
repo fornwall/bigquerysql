@@ -227,9 +227,8 @@ LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', time_zone = 'Not/AZone')
   BigQuery: time_zone Not/AZone is not valid.
 
-# Load data destination is checked after the front end
-# The service reads the destination right after the FROM FILES list; here the engine reads it
-# once analysis has passed, so only which of two errors wins differs.
+# A request checks the LOAD DATA destination dataset after setting options and refusing
+# Iceberg. Standalone analysis has no destination dataset lookup.
 LOAD DATA INTO no_such_ds.t OPTIONS(zz_not_an_option = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Unknown option: zz_not_an_option at [1:37]
   BigQuery: Not found: Dataset bigquerytest-503519:no_such_ds was not found in location US

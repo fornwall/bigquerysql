@@ -119,13 +119,7 @@ impl<'a> Request<'a> {
             }
             None => self.read_called_routines()?,
         }
-        let is_materialized_view = matches!(
-            &self.statement.unhinted().kind,
-            ast::StatementKind::CreateView(view) if view.kind == ast::ViewKind::Materialized
-        );
-        if !is_materialized_view {
-            validate_kms_keys(&keys)?;
-        }
+        validate_kms_keys(self.statement, &keys)?;
         let mut analyzer = self.analyzer();
         let mut resolved = statement::resolve(&mut analyzer, self.statement)?;
         if !keys.is_empty() {
@@ -356,23 +350,31 @@ fn evaluate_snapshot_times(
     Ok(())
 }
 
-fn validate_kms_keys(values: &[r::Value]) -> Result<()> {
+/// A job writing a permanent table checks the last key after routing and before analysis.
+/// A materialized view checks it after its labels.
+fn validate_kms_keys(statement: &ast::Statement, values: &[r::Value]) -> Result<()> {
     let name = match values.last() {
         Some(r::Value::String(name)) if !name.is_empty() => name,
         _ => return Ok(()),
     };
+    let job = match &statement.unhinted().kind {
+        ast::StatementKind::CreateTable(_) => "CREATE TABLE AS SELECT",
+        ast::StatementKind::LoadData(load) if !load.is_temp => "LOAD DATA",
+        _ => return Ok(()),
+    };
     validate_kms_key_name(name)
         .map_err(|message| Error::analysis(AnalysisKind::InvalidValue, message))?;
-    Err(Error::unsupported(
-        "a well-formed Cloud KMS key name on CREATE TABLE AS SELECT: BigQuery next checks the \
+    Err(Error::unsupported(format!(
+        "a well-formed Cloud KMS key name on {job}: BigQuery next checks the \
          key's location against the dataset's and then looks the key up in Cloud KMS",
-    ))
+    )))
 }
 
 fn set_kms_keys(statement: &mut r::Statement, keys: Vec<r::Value>) -> Result<()> {
     let options = match statement {
         r::Statement::CreateTableAsSelect(create) => &mut create.base.option_list,
         r::Statement::CreateMaterializedView(create) => &mut create.base.option_list,
+        r::Statement::LoadData(load) => &mut load.base.option_list,
         _ => {
             return Err(Error::analysis(
                 AnalysisKind::CatalogFailure,

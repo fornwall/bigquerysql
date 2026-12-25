@@ -134,6 +134,28 @@ fn a_malformed_key_is_reported_before_the_query_is_analyzed() {
 }
 
 #[test]
+fn a_load_evaluates_the_key_even_when_the_destination_will_be_refused() {
+    let sql =
+        "LOAD DATA INTO TEMP TABLE t OPTIONS(kms_key_name=REVERSE('dab')) FROM FILES(format='CSV')";
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], false);
+    let error = request(sql, &catalog).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "Use of LOAD DATA statement with TEMP TABLE requires a script or session"
+    );
+    assert_eq!(catalog.events.borrow().len(), 1);
+}
+
+#[test]
+fn a_load_checks_the_key_before_requiring_a_source_uri() {
+    let sql = "LOAD DATA INTO d.t OPTIONS(kms_key_name=REVERSE('dab')) FROM FILES(format='CSV')";
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], false);
+    let error = request(sql, &catalog).unwrap_err();
+    let expected = "KMS key should be in the following format: projects/[project]/";
+    assert!(error.message().starts_with(expected), "{error}");
+}
+
+#[test]
 fn duplicate_keys_evaluate_in_written_order_before_the_duplicate_check() {
     let catalog = RequestCatalog::answering(
         vec![Ok(r::Value::String("bad".to_owned())), Ok(r::Value::Null)],
