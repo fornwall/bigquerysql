@@ -13,6 +13,8 @@ experimental: any release may change its API.
   time. By default it is the present one.
 - `catalog_table_paths()` of `ast::visit::Node` gives each `CatalogTablePath`, a reference to a
   catalog table, with its `FOR SYSTEM_TIME AS OF` clause.
+- `RETURN` and `WITH` of a graph query group by their items without an aggregate if they
+  aggregate and have no `GROUP BY`.
 
 ### Changed
 

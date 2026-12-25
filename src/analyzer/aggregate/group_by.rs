@@ -179,6 +179,15 @@ impl Analyzer<'_> {
         Ok(columns.into_iter().map(r::Expr::local_column_ref).collect())
     }
 
+    /// Groups a graph RETURN or WITH that aggregates and has no GROUP BY as GROUP BY ALL does.
+    pub(crate) fn group_by_items_of_graph_select(
+        &mut self,
+        items: &[SelectItem<'_>],
+    ) -> Result<()> {
+        self.aggregation_mut().has_group_by = true;
+        self.resolve_group_by_all(items)
+    }
+
     fn resolve_group_by_all(&mut self, select_columns: &[SelectItem<'_>]) -> Result<()> {
         let mut candidates = Vec::new();
         for (index, item) in select_columns.iter().enumerate() {

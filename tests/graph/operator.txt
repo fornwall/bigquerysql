@@ -139,10 +139,92 @@ GRAPH g LET k = 2 RETURN 1 AS one ORDER BY k
   tree: OrderByScan column_list=[$graph_table.one#2]
   tree: items: column=$graph_table.k#1 INT64
 
+# RETURN and WITH group by the items that do not aggregate
+GRAPH g LET k = 1, l = 2 RETURN k + 1 AS key, 5 AS five, RAND() AS r, COUNT(*) + k AS c ORDER BY key, COUNT(*)
+  Graph RETURN operator expression references column k which is neither grouped nor aggregated at [1:82]
+GRAPH g LET k = 1, l = 2 RETURN k + 1 AS key, 5 AS five, RAND() AS r, COUNT(*) AS c ORDER BY key, COUNT(*)
+  tree: QueryStmt
+    output_columns: name=key column=$graph_table.key#7 INT64
+    output_columns: name=five column=$graph_table.five#8 INT64
+    output_columns: name=r column=$graph_table.r#9 FLOAT64
+    output_columns: name=c column=$graph_table.c#3 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.key#7, $graph_table.five#8, $graph_table.r#9, $graph_table.c#3]
+      input_scan: GraphLinearScan column_list=[$graph_table.key#7, $graph_table.five#8, $graph_table.r#9, $graph_table.c#3]
+        scan_list: GraphLinearScan column_list=[$graph_table.key#7, $graph_table.five#8, $graph_table.r#9, $graph_table.c#3]
+          scan_list: ProjectScan column_list=[$graph_table.k#1]
+            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
+            exprs: column=$graph_table.l#2 INT64 expr=Literal(Int64(2), INT64)
+            input: SingleRowScan
+          scan_list: OrderByScan column_list=[$graph_table.key#7, $graph_table.five#8, $graph_table.r#9, $graph_table.c#3]
+            items: column=$graph_table.key#7 INT64
+            items: column=$graph_table.$agg2#10 INT64
+            input: ProjectScan column_list=[$graph_table.key#7, $graph_table.c#3, $graph_table.$agg2#10, $graph_table.five#8, $graph_table.r#9]
+              exprs: column=$graph_table.five#8 INT64 expr=Literal(Int64(5), INT64)
+              exprs: column=$graph_table.r#9 FLOAT64 expr=FunctionCall(rand, FLOAT64)
+              input: AggregateScan column_list=[$graph_table.key#7, $graph_table.c#3, $graph_table.$agg2#10]
+                group_by_list: column=$graph_table.key#7 INT64 expr=ColumnRef($pre_groupby.key#4 INT64)
+                aggregate_list: column=$graph_table.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+                aggregate_list: column=$graph_table.$agg2#10 INT64 expr=AggregateFunctionCall($count_star, INT64)
+                input: ProjectScan column_list=[$graph_table.k#1, $pre_groupby.key#4, $pre_groupby.five#5, $pre_groupby.r#6]
+                  exprs: column=$pre_groupby.key#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.k#1 INT64), Literal(Int64(1), INT64)], INT64)
+                  exprs: column=$pre_groupby.five#5 INT64 expr=Literal(Int64(5), INT64)
+                  exprs: column=$pre_groupby.r#6 FLOAT64 expr=FunctionCall(rand, FLOAT64)
+                  input: GraphRefScan column_list=[$graph_table.k#1]
+GRAPH g LET k = 1, l = 2 WITH *, COUNT(*) AS c RETURN *
+  tree: QueryStmt
+    output_columns: name=k column=$graph_table.k#6 INT64
+    output_columns: name=l column=$graph_table.l#7 INT64
+    output_columns: name=c column=$graph_table.c#8 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.k#6, $graph_table.l#7, $graph_table.c#8]
+      input_scan: GraphLinearScan column_list=[$graph_table.k#6, $graph_table.l#7, $graph_table.c#8]
+        scan_list: GraphLinearScan column_list=[$graph_table.k#6, $graph_table.l#7, $graph_table.c#8]
+          scan_list: ProjectScan column_list=[$graph_table.k#1, $graph_table.l#2]
+            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
+            exprs: column=$graph_table.l#2 INT64 expr=Literal(Int64(2), INT64)
+            input: SingleRowScan
+          scan_list: ProjectScan column_list=[$graph_table.k#4, $graph_table.l#5, $graph_table.c#3]
+            input: AggregateScan column_list=[$graph_table.k#4, $graph_table.l#5, $graph_table.c#3]
+              group_by_list: column=$graph_table.k#4 INT64 expr=ColumnRef($graph_table.k#1 INT64)
+              group_by_list: column=$graph_table.l#5 INT64 expr=ColumnRef($graph_table.l#2 INT64)
+              aggregate_list: column=$graph_table.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+              input: GraphRefScan column_list=[$graph_table.k#1, $graph_table.l#2]
+          scan_list: ProjectScan column_list=[$graph_table.k#6, $graph_table.l#7, $graph_table.c#8]
+            exprs: column=$graph_table.k#6 INT64 expr=ColumnRef($graph_table.k#4 INT64)
+            exprs: column=$graph_table.l#7 INT64 expr=ColumnRef($graph_table.l#5 INT64)
+            exprs: column=$graph_table.c#8 INT64 expr=ColumnRef($graph_table.c#3 INT64)
+            input: GraphRefScan column_list=[$graph_table.k#4, $graph_table.l#5, $graph_table.c#3]
+GRAPH g LET k = 1 WITH k, GROUPING(k) AS g RETURN *
+  tree: grouping_call_list: group_by_column=$graph_table.k#
+GRAPH g LET k = 1 WITH GROUPING(k) AS g RETURN *
+  GROUPING must have an argument that exists within the group-by expression list. at [1:24]
+GRAPH g LET k = 1 RETURN k, GROUPING(k) AS g
+  GROUPING function is not allowed in RETURN at [1:29]
+GRAPH g LET k = 1, l = 2 RETURN k, SUM(MAX(l) + k GROUP BY l) AS s
+GRAPH g LET k = 1, l = 2 RETURN k + 1 AS k1, SUM(MAX(l) + k GROUP BY l) AS s
+  multi-level aggregate expression references column k which is neither grouped nor aggregated at [1:59]
+GRAPH g LET k = 1, l = 2 RETURN k, SUM(COUNT(*)) OVER (ORDER BY k) AS s
+GRAPH g LET k = 1, l = 2 RETURN DISTINCT k, COUNT(*) AS c
+GRAPH g LET k = 1, l = 2 RETURN k, COUNT(*) AS c ORDER BY l
+  ORDER BY clause expression references column l which is neither grouped nor aggregated at [1:59]
+GRAPH g LET k = 1, l = 2 RETURN k ORDER BY COUNT(*)
+  The ORDER BY clause only allows aggregation if GROUP BY or SELECT list aggregation is present at [1:35]
+GRAPH g LET k = 1, l = 2 RETURN k + RAND() AS r, COUNT(*) AS c
+  Column `r`, which is included in the grouping list by GROUP BY ALL, contains a volatile expression which must be explicitly listed as a group by key. To include this expression in GROUP BY, explicitly enumerate group by columns at [1:33]
+GRAPH g LET k = 1, l = 2 WITH TO_JSON(k) AS j, COUNT(*) AS c RETURN *
+  Column `j`, which is included in the grouping list by GROUP BY ALL, has type JSON which cannot be used in a grouping key at [1:31]
+GRAPH g LET k = 1, l = 2 RETURN STRUCT(k AS a) AS s, COUNT(*) AS c
+  Struct constructors are not supported within group by keys of type STRUCT.
+GRAPH g LET k = 1, l = 2 RETURN k, COUNT(*) AS c GROUP BY ()
+  Graph RETURN operator expression references column k which is neither grouped nor aggregated at [1:33]
+GRAPH g LET k = 1, l = 2 RETURN *, COUNT(*) AS c GROUP BY l
+  Star expansion expression references column k which is neither grouped nor aggregated at [1:33]
+
 # A list that names two columns alike is refused by the first of them, read or not
 # BigQuery dry runs on 2026-12-25; until 2026-12-08 it refused only a read of the name in WITH
 GRAPH g LET k = 1, l = 2 WITH k AS X, k AS y, l AS Y, l AS x RETURN 1 AS z
   Ambiguous name: X at [1:31]
+GRAPH g LET k = 1, l = 2 WITH k AS x, COUNT(*) AS x RETURN 1 AS z
+  Ambiguous name: x at [1:31]
 GRAPH g LET k = 1, l = 2 WITH *, 1 AS k RETURN 1 AS z
   Ambiguous name: k at [1:31]
 GRAPH g LET k = 1, l = 2 RETURN k AS x, l AS X
