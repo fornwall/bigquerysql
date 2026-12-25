@@ -1,4 +1,5 @@
 use super::cluster_by::column_entry;
+use super::option_values::OptionValueChecker;
 use super::*;
 use crate::analyzer::is_constant_expression;
 use crate::bigquery::option_setting::{option_of_unpartitioned_table, partition_options};
@@ -151,6 +152,7 @@ fn clone_or_copy_source(create: &r::CreateTableStmt) -> Option<&r::TableScan> {
 pub(super) fn partition_only_table_options(
     created: Created<'_>,
     table: &r::CreateTableBase,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let is_a_clone_or_copy = matches!(created.stmt, S::CreateTable(create)
         if clone_or_copy_source(create).is_some());
@@ -162,14 +164,15 @@ pub(super) fn partition_only_table_options(
     if is_partitioned || is_a_clone_or_copy {
         return Ok(());
     }
-    let mut options = partition_options(&table.option_list);
-    let set = options.find(|(option, _)| !option.value.is_null_literal());
-    reject_if(set.map(|(_, name)| {
-        format!(
-            "{name} value in table OPTIONS is only supported for a CREATE TABLE statement with a \
-             PARTITION BY clause"
-        )
-    }))
+    for (option, name) in partition_options(&table.option_list) {
+        if values.constant(&option.value)?.as_deref() != Some(&r::Value::Null) {
+            reject!(
+                "{name} value in table OPTIONS is only supported for a CREATE TABLE statement with \
+                 a PARTITION BY clause"
+            );
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn clone_or_copy_partition_options(create: &r::CreateTableStmt) -> Result<()> {

@@ -328,7 +328,7 @@ fn declaration(
                 return Ok(());
             };
             option_values::table_option_values(created, table, values)?;
-            partition_by::partition_only_table_options(created, table)?;
+            partition_by::partition_only_table_options(created, table, values)?;
             if table.connection.is_none() && !matches!(stmt, S::LoadData(_)) {
                 unsupported_format_option(&table.option_list)?;
             }

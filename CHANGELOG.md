@@ -68,6 +68,8 @@ experimental: any release may change its API.
   doubles with each level.
 - A label after `BEGIN` may be named `READ`, `TRANSACTION` or `ISOLATION`.
 - The `library` option of a temporary SQL function is not read.
+- `partition_expiration_days` and `require_partition_filter` may be expressions that evaluate to
+  `NULL` for a table without partitions, not only a literal `NULL`.
 - An option that BigQuery sets before analysis, such as `kms_key_name`, does not find `MAX_BY`,
   `MIN_BY`, `AI.AGG`, `TF_IDF` or the analytic functions of `ML`, and suggests the functions that
   BigQuery does for one that is not found.
