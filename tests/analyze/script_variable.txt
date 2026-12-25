@@ -71,6 +71,8 @@ DECLARE x DEFAULT REGEXP_EXTRACT_ALL('abc', '.')
   tree: Fold QueryStmt
 DECLARE x DEFAULT REGEXP_EXTRACT_ALL('abc', '[')
   tree: Fold QueryStmt
+DECLARE x DEFAULT SAFE.JSON_FLATTEN(JSON '[1]')
+  tree: Fold QueryStmt
 DECLARE x DEFAULT IF(FALSE, LPAD('x', 2, 'x'), 'xx')
   tree: Deferred QueryStmt
 DECLARE x DEFAULT IF(FALSE, (SELECT 'x'), 'xx')

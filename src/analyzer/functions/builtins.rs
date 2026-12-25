@@ -1143,10 +1143,7 @@ builtin_functions! {
     JsonExtractStringArray => "json_extract_string_array" = SAFE_SCALAR(JSON_PATH_TO_STRING_ARRAY) {
         collation: Rejects,
     },
-    JsonFlatten => "json_flatten" = SAFE_SCALAR([Json] -> ArrayJson) {
-        script_evaluation: Some(Deferred),
-        suggestible: false,
-    },
+    JsonFlatten => "json_flatten" = SAFE_SCALAR([Json] -> ArrayJson) { suggestible: false },
     JsonKeys => "json_keys" = SCALAR([
         Json,
         opt(Int64).default(&DefaultArgument::Int64(i64::MAX)),
