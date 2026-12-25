@@ -350,3 +350,36 @@ SELECT BAG_OF_WORDS(['a']), TF_IDF(['a']) OVER () FROM UNNEST([1])
 SELECT SEARCH(JSON '{"x":"a"}', 'a', analyzer_options => '{}', analyzer => 'LOG_ANALYZER', json_scope => 'JSON_VALUES')
   tree: search(JSON, STRING, json_scope => STRING, analyzer => STRING, analyzer_options => STRING) -> BOOL
   tree: Literal(String("JSON_VALUES"), STRING), Literal(String("LOG_ANALYZER"), STRING), Literal(String("{}"), STRING)
+
+# Every argument of SEARCH but the first is constant
+SELECT SEARCH('a', 'b', json_scope => CAST(RAND() AS STRING))
+  Argument 'json_scope' to BIGQUERYGOOGLESQL:SEARCH must be a constant expression at [1:25]
+SELECT SEARCH(x, 'b', analyzer => x) FROM (SELECT 'LOG_ANALYZER' AS x)
+  Argument 'analyzer' to BIGQUERYGOOGLESQL:SEARCH must be a constant expression at [1:23]
+SELECT SEARCH('a', 'b', analyzer_options => x) FROM (SELECT '{}' AS x)
+  Argument 'analyzer_options' to BIGQUERYGOOGLESQL:SEARCH must be a constant expression at [1:25]
+SELECT SEARCH(JSON '{}', x, json_scope => x) FROM (SELECT 'JSON_KEYS' AS x)
+  Argument 2 to BIGQUERYGOOGLESQL:SEARCH must be a constant expression at [1:26]
+SELECT SEARCH(JSON '{}', 'b', json_scope => CONCAT('JSON', '_KEYS'))
+  tree: search(JSON, STRING, json_scope => STRING) -> BOOL
+
+# The encoders of BigQuery ML check the size of the vocabulary and the threshold where they stand,
+# before they check what is encoded
+SELECT ML.LABEL_ENCODER('a', 0) OVER () FROM (SELECT 'a' AS w)
+  Argument 2 to BIGQUERYGOOGLESQL:ML.LABEL_ENCODER must be between 1 and 1048576 at [1:30]
+SELECT ML.LABEL_ENCODER('a', 1) OVER () FROM (SELECT 'a' AS w)
+  The 1st argument of ML.LABEL_ENCODER cannot be a constant at [1:8]
+SELECT ML.LABEL_ENCODER(w, 1, -1) OVER () FROM (SELECT 'a' AS w)
+  Argument 3 to BIGQUERYGOOGLESQL:ML.LABEL_ENCODER must be at least 0 at [1:31]
+SELECT ML.BAG_OF_WORDS(w, -1, 1) OVER () FROM (SELECT ['a'] AS w)
+  Argument 2 to BIGQUERYGOOGLESQL:ML.BAG_OF_WORDS must be between 1 and 1048576 at [1:27]
+SELECT ML.BAG_OF_WORDS(w, 1048577) OVER () FROM (SELECT ['a'] AS w)
+  Argument 2 to BIGQUERYGOOGLESQL:ML.BAG_OF_WORDS must be between 1 and 1048576 at [1:27]
+SELECT ML.BAG_OF_WORDS(w, 1048576, 0) OVER () FROM (SELECT ['a'] AS w)
+  tree: ml.bag_of_words(ARRAY<STRING>, INT64, INT64) -> ARRAY<STRUCT<index INT64, value FLOAT64>>
+SELECT ML.MULTI_HOT_ENCODER(w, 1, -1) OVER () FROM (SELECT ['a'] AS w)
+  Argument 3 to BIGQUERYGOOGLESQL:ML.MULTI_HOT_ENCODER must be at least 0 at [1:35]
+SELECT ML.ONE_HOT_ENCODER(w, 'nosuch', 0) OVER () FROM (SELECT 'a' AS w)
+  Argument 3 to BIGQUERYGOOGLESQL:ML.ONE_HOT_ENCODER must be between 1 and 1048576 at [1:40]
+SELECT ML.ONE_HOT_ENCODER(w, 'none', 1, -1) OVER () FROM (SELECT 'a' AS w)
+  Argument 4 to BIGQUERYGOOGLESQL:ML.ONE_HOT_ENCODER must be at least 0 at [1:41]

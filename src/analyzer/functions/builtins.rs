@@ -485,9 +485,9 @@ const POSITIVE_LITERAL: ArgConstraint = NON_NULL_LITERAL.at_least(1);
 const PERCENTILE: ArgConstraint = NON_NULL_LITERAL.at_least(0).at_most(1);
 const HLL_PRECISION: ArgConstraint = NON_NULL_LITERAL.at_least(10).at_most(24);
 const ML_QUANTILE_BUCKET_COUNT: ArgConstraint = NON_NULL_LITERAL.at_least(2).at_most(10_000);
-const ML_VOCABULARY_LIMIT: ArgConstraint = NON_NULL_LITERAL.at_most(1_048_576);
 const ML_EXPANSION_DEGREE: ArgConstraint = NON_NULL_LITERAL.at_least(2).at_most(4);
-const TF_IDF_VOCABULARY_SIZE: ArgConstraint = POSITIVE_LITERAL.at_most(1_048_576);
+/// How many values an encoder of BigQuery ML keeps.
+const VOCABULARY_SIZE: ArgConstraint = POSITIVE_LITERAL.at_most(1_048_576);
 
 const UNORDERED_WINDOW: WindowSupport = WindowSupport {
     ordering: WindowOrdering::Unsupported,
@@ -737,8 +737,8 @@ const INT64_OR_TIMESTAMP_TO_TIMESTAMP: &[Signature] = signatures!(
 
 const ML_ARRAY_ENCODER: &[Signature] = signatures!([
     ArrayString,
-    opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-    opt(Int64).constrained(&NON_NULL_LITERAL),
+    opt(Int64).constrained(&VOCABULARY_SIZE),
+    opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
 ] -> MlSparse);
 
 const ML_STRUCT_EXPANSION: &[Signature] =
@@ -1435,9 +1435,9 @@ builtin_functions! {
     Search => "search" = REMOTE_SCALAR([
         Arbitrary,
         req(String).constrained(&CONSTANT_EXPRESSION),
-        named_opt(String, "json_scope"),
-        named_opt(String, "analyzer"),
-        named_opt(String, "analyzer_options"),
+        named_opt(String, "json_scope").constrained(&CONSTANT_EXPRESSION),
+        named_opt(String, "analyzer").constrained(&CONSTANT_EXPRESSION),
+        named_opt(String, "analyzer_options").constrained(&CONSTANT_EXPRESSION),
     ] -> Bool),
     Sec => "sec" = SAFE_SCALAR([Float64] -> Float64),
     Sech => "sech" = SAFE_SCALAR([Float64] -> Float64),
@@ -1632,7 +1632,7 @@ builtin_functions! {
     ] -> ArrayString),
     TfIdf => "tf_idf" = ANALYTIC([
         ArrayString,
-        opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
+        opt(Int64).constrained(&VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> ArrayIndexValue) {
         constant_expression: Unavailable,
@@ -1984,8 +1984,8 @@ builtin_functions! {
     ),
     MlLabelEncoder => "ml.label_encoder" = ML_ANALYTIC([
         String,
-        opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-        opt(Int64).constrained(&NON_NULL_LITERAL),
+        opt(Int64).constrained(&VOCABULARY_SIZE),
+        opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> Int64),
     MlLpNorm => "ml.lp_norm" = REMOTE_SCALAR(
         [ArrayAny1, opt(Float64).constrained(&NON_NULL_LITERAL)] -> Float64
@@ -2004,8 +2004,8 @@ builtin_functions! {
     MlOneHotEncoder => "ml.one_hot_encoder" = ML_ANALYTIC([
         String,
         opt(String).constrained(&NON_NULL_LITERAL),
-        opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-        opt(Int64).constrained(&NON_NULL_LITERAL),
+        opt(Int64).constrained(&VOCABULARY_SIZE),
+        opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> MlSparse),
     MlPolynomialExpand => "ml.polynomial_expand" = REMOTE_SCALAR(ML_STRUCT_EXPANSION),
     MlQuantileBucketize => "ml.quantile_bucketize" = ML_ANALYTIC([
@@ -2036,7 +2036,7 @@ builtin_functions! {
     ] -> Json),
     MlTfIdf => "ml.tf_idf" = ML_ANALYTIC([
         ArrayString,
-        opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
+        opt(Int64).constrained(&VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> MlSparse),
     NetHost => "net.host" = SCALAR([String] -> String),

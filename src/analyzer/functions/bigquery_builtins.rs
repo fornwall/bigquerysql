@@ -226,23 +226,6 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
         }
         Ok(())
     };
-    // The argument at `index` sets how often a value must occur, and the next one the number of
-    // values kept.
-    let counts = |index: usize| {
-        for (index, minimum) in [(index, 1), (index + 1, 0)] {
-            if let Some(value) = args.get(index).and_then(integer)
-                && value < minimum
-            {
-                let ordinal = ["1st", "2nd", "3rd", "4th"][index];
-                reject!(
-                    span,
-                    "{}'s {ordinal} argument should be >= {minimum}, but is {value}",
-                    name()
-                );
-            }
-        }
-        Ok(())
-    };
     match builtin {
         B::MlMaxAbsScaler | B::MlMinMaxScaler | B::MlStandardScaler => not_constant("input"),
         B::MlQuantileBucketize => not_constant("first argument"),
@@ -280,8 +263,7 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
         B::MlTfIdf | B::TfIdf => exact_input(),
         B::MlBagOfWords | B::MlLabelEncoder | B::MlMultiHotEncoder => {
             exact_input()?;
-            not_constant("1st argument")?;
-            counts(1)
+            not_constant("1st argument")
         }
         B::MlOneHotEncoder => {
             exact_input()?;
@@ -292,7 +274,7 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
                     "ML.ONE_HOT_ENCODER's 2nd argument can only be 'none' or 'most_frequent', but \
                      is {drop}"
                 )),
-                _ => counts(2),
+                _ => Ok(()),
             }
         }
         B::MlImputer => {
