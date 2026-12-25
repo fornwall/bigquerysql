@@ -170,6 +170,10 @@ worker.join().expect("analysis panicked")?;
 Catalog implementations that themselves analyze SQL, for example to read a
 view's stored query, run on the same thread and need their own room.
 
+On that stack SQL may nest 128 levels deep. BigQuery accepts about 1,000, which
+tools that generate SQL do reach. [`with_stack_size`] accepts as many on a
+thread with 16 MiB of stack.
+
 ## Relation to GoogleSQL
 
 The crate ports GoogleSQL's lexer, parser, analyzer and builtin function
@@ -252,3 +256,4 @@ Apache-2.0; see
 [`service`]: src/service.rs
 [`dialect`]: src/dialect.rs
 [`REQUIRED_STACK_SIZE`]: src/stack.rs
+[`with_stack_size`]: src/stack.rs

@@ -37,6 +37,7 @@
 //! [`service`]: service
 //! [`dialect`]: dialect
 //! [`REQUIRED_STACK_SIZE`]: REQUIRED_STACK_SIZE
+//! [`with_stack_size`]: with_stack_size
 #![doc = include_str!("../README.md")]
 
 // First, so that every module sees its macros.
@@ -79,7 +80,7 @@ pub use options::{
 };
 pub use parser::next::{Statements, parse_script_statements, parse_statements};
 pub use parser::{parse, parse_expression, parse_script, parse_type};
-pub use stack::REQUIRED_STACK_SIZE;
+pub use stack::{REQUIRED_STACK_SIZE, stack_size, with_stack_size};
 pub use types::{AnalyzedType, Type};
 
 use std::iter::FusedIterator;

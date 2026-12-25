@@ -23,6 +23,9 @@ experimental: any release may change its API.
   scripts completes the names of datasets with the value of the former.
 - `CALL` resolves the system procedures `BQ.JOBS.CANCEL`, `BQ.REFRESH_EXTERNAL_METADATA_CACHE`,
   `BQ.CANCEL_INDEX_ALTERATION` and `BQ.SHOW_GRAPH_EXPAND_SCHEMA` to new `SystemProcedure`s.
+- `with_stack_size` lets the parser and the analyzer use more stack than `REQUIRED_STACK_SIZE`, and
+  accept SQL that nests deeper in proportion: about 1,000 levels on 16 MiB, as BigQuery does, where
+  128 is the most without it. `stack_size` returns what is set.
 - `service::object_name::project_id_error` gives BigQuery's error for a text that is not the ID of a
   project.
 

@@ -215,10 +215,7 @@ impl<'a> Analyzer<'a> {
             num_unnest_aliases: 0,
             recorded_column_access: prune::ColumnIdSet::default(),
             with_clauses: WithClauses::default(),
-            recursion: Recursion {
-                expr_depth: 0,
-                stack: crate::stack::StackRoom::of_this_thread(),
-            },
+            recursion: Recursion::on_this_thread(),
             expr_context: ExprContext::default(),
             block: QueryBlock::default(),
             enclosing_queries: Vec::new(),
@@ -351,8 +348,8 @@ enum AnalyticContext {
     InAnalyticArgument(crate::Span),
 }
 
-/// The most nested operators that a resolved expression may hold, which is about as many as
-/// BigQuery resolves in `1 + 1 + ...`.
+/// The most nested operators that a resolved expression may hold on the required stack, which is
+/// about as many as BigQuery resolves in `1 + 1 + ...`.
 const MAX_EXPR_DEPTH: usize = 950;
 
 /// The operators that a level of recursion counts for. The left operands of a chain of operators
@@ -363,12 +360,22 @@ const DEPTH_OF_A_LEVEL: usize = 6;
 struct Recursion {
     /// How deep in the resolved expression the resolver is.
     expr_depth: usize,
+    max_expr_depth: usize,
     stack: crate::stack::StackRoom,
 }
 
 impl Recursion {
+    fn on_this_thread() -> Self {
+        let stack = crate::stack::StackRoom::of_this_thread();
+        Recursion {
+            expr_depth: 0,
+            max_expr_depth: stack.in_proportion(MAX_EXPR_DEPTH),
+            stack,
+        }
+    }
+
     fn has_room_at(&self, depth: usize) -> bool {
-        depth < MAX_EXPR_DEPTH && self.stack.has_room()
+        depth < self.max_expr_depth && self.stack.has_room()
     }
 }
 

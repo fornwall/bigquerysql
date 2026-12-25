@@ -155,6 +155,46 @@ fn queries_and_graph_patterns_resolve_on_the_required_stack() {
     });
 }
 
+/// Eight times the stack allows eight times the levels, of which each may still take as much.
+#[test]
+fn nestings_need_no_more_stack_per_level_on_a_larger_stack() {
+    const TIMES: usize = 8;
+    with_stack(TIMES * REQUIRED_KIB, || {
+        bigquerysql::with_stack_size(TIMES * bigquerysql::REQUIRED_STACK_SIZE, || {
+            for nesting in nestings() {
+                eprintln!("parse {}", nesting.name);
+                let sql = nesting.sql(TIMES * nesting.depth);
+                let tree = nesting.parse(&sql).unwrap();
+                let copy = tree.clone();
+                debug_to_sink(&copy);
+                drop((copy, tree));
+                let error = nesting.parse(&nesting.sql(20_000)).unwrap_err();
+                let message = "Syntax error: input nests deeper than 1024 levels";
+                assert_eq!(error.message(), message);
+            }
+            for (template, levels) in [
+                ("SELECT «CONCAT('x', 'y', »'a'«)»", 1008),
+                ("SELECT «(»1«)»", 1008),
+                ("SELECT «NOT »TRUE", 1008),
+                ("SELECT «IF(TRUE, »1«, 0)»", 1008),
+                ("SELECT «STRUCT(»1« AS f).f»", 592),
+                ("SELECT «STRUCT(CAST(»1« AS INT64) AS f).f»", 392),
+                ("SELECT «1 + (SELECT »1«)»", 336),
+                ("SELECT «(SELECT »1«)»", 504),
+                ("SELECT «IF(TRUE, (SELECT CAST(»1« AS INT64)), 0)»", 200),
+                ("SELECT 1« + 1»", 944 * TIMES),
+                ("«SELECT x FROM (»SELECT 1 AS x«)»", 1008),
+                ("«((»SELECT 1 AS x«) UNION ALL (SELECT 1 AS x))»", 504),
+            ] {
+                eprintln!("resolve {template}");
+                check_tree(analyze(&nest(template, levels), &catalog()).unwrap());
+            }
+        });
+    });
+    let error = parse(&nest("SELECT «(»1«)»", 127)).unwrap_err();
+    assert!(error.message().contains("deeper than 128 levels"));
+}
+
 #[test]
 fn types_resolve_on_the_required_stack() {
     with_stack(REQUIRED_KIB, || {

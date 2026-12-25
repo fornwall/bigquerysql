@@ -1,8 +1,7 @@
+use std::cell::Cell;
 use std::marker::PhantomData;
 
 use crate::error::{AnalysisKind, Error};
-
-const RECURSION_BUDGET: usize = 7 * 256 * 1024;
 
 const RESERVE_PAST_THE_LAST_CHARGE: usize = 256 * 1024;
 
@@ -15,7 +14,48 @@ const RESERVE_PAST_THE_LAST_CHARGE: usize = 256 * 1024;
 /// [`std::thread::Builder::stack_size`]. Tests check that it covers the deepest nesting
 /// the parser and analyzer accept, in unoptimized builds too, on Linux x86-64. Add room for
 /// your own code, including a [`Catalog`](crate::Catalog) that analyzes SQL itself.
-pub const REQUIRED_STACK_SIZE: usize = RECURSION_BUDGET + RESERVE_PAST_THE_LAST_CHARGE;
+pub const REQUIRED_STACK_SIZE: usize = 2 * 1024 * 1024;
+
+thread_local! {
+    static STACK_SIZE: Cell<usize> = const { Cell::new(REQUIRED_STACK_SIZE) };
+}
+
+/// How much stack a call of this crate on this thread takes at most: [`REQUIRED_STACK_SIZE`], or
+/// what [`with_stack_size`] sets.
+pub fn stack_size() -> usize {
+    STACK_SIZE.get()
+}
+
+/// Runs `f`, in which every call of this crate on this thread takes up to `stack_size` bytes of
+/// stack, in place of [`REQUIRED_STACK_SIZE`], and accepts SQL that nests deeper in proportion:
+/// 128 levels for each [`REQUIRED_STACK_SIZE`].
+///
+/// The thread must have that much stack left at each of these calls, and also wherever it copies,
+/// compares, prints or drops a tree that they return.
+///
+/// ```
+/// use bigquerysql::{REQUIRED_STACK_SIZE, parse, with_stack_size};
+///
+/// let sql = format!("SELECT {}1{}", "(".repeat(1000), ")".repeat(1000));
+/// assert!(parse(&sql).is_err());
+///
+/// let stack_size = 8 * REQUIRED_STACK_SIZE;
+/// let worker = std::thread::Builder::new()
+///     .stack_size(stack_size + 512 * 1024)
+///     .spawn(move || with_stack_size(stack_size, || parse(&sql).map(|_| ())))?;
+/// worker.join().expect("the parser panicked")?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn with_stack_size<T>(stack_size: usize, f: impl FnOnce() -> T) -> T {
+    struct Restore(usize);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STACK_SIZE.set(self.0);
+        }
+    }
+    let _restore = Restore(STACK_SIZE.replace(stack_size));
+    f()
+}
 
 fn stack_address() -> usize {
     let anchor = 0u8;
@@ -24,6 +64,7 @@ fn stack_address() -> usize {
 
 #[derive(Clone)]
 pub(crate) struct StackRoom {
+    size: usize,
     lowest_address: usize,
     // The address is meaningless on any other thread.
     not_send: PhantomData<*const ()>,
@@ -31,11 +72,13 @@ pub(crate) struct StackRoom {
 
 impl StackRoom {
     pub(crate) fn of_this_thread() -> Self {
-        Self::within(RECURSION_BUDGET)
+        Self::of(stack_size())
     }
 
-    fn within(budget: usize) -> Self {
+    fn of(size: usize) -> Self {
+        let budget = size.saturating_sub(RESERVE_PAST_THE_LAST_CHARGE);
         StackRoom {
+            size,
             // A WebAssembly stack can lie below the budget, and is then never out of room.
             lowest_address: stack_address().saturating_sub(budget),
             not_send: PhantomData,
@@ -44,6 +87,11 @@ impl StackRoom {
 
     pub(crate) fn has_room(&self) -> bool {
         stack_address() > self.lowest_address
+    }
+
+    /// How many levels this much stack allows if [`REQUIRED_STACK_SIZE`] allows `levels`.
+    pub(crate) fn in_proportion(&self, levels: usize) -> usize {
+        levels.saturating_mul(self.size) / REQUIRED_STACK_SIZE
     }
 }
 
@@ -80,7 +128,7 @@ mod tests {
     fn deepest_level(budget: usize, thread_stack: usize) -> usize {
         std::thread::Builder::new()
             .stack_size(thread_stack)
-            .spawn(move || spend(&StackRoom::within(budget), 0))
+            .spawn(move || spend(&StackRoom::of(budget + RESERVE_PAST_THE_LAST_CHARGE), 0))
             .expect("a probe thread spawns")
             .join()
             .expect("the probe overran its thread stack")

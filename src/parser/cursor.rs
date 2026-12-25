@@ -15,9 +15,8 @@ use crate::lexer::keyword::Keyword;
 use crate::lexer::token::{Token, TokenKind};
 use crate::stack::out_of_stack_space_parsing;
 
-/// The deepest nesting of recursive productions the parser accepts. The stack check beside it
-/// reports an error, before the stack overflows, for input whose frames need more than the
-/// required stack size.
+/// The deepest nesting of recursive productions the parser accepts on the required stack. The stack
+/// check beside it reports an error, before the stack overflows, for input whose frames need more.
 const MAX_RECURSION_DEPTH: usize = 128;
 
 /// One parse in progress: the tokens, the cursor into them and the nesting depth. The
@@ -31,6 +30,7 @@ pub(super) struct Parser<'a> {
     prev_span: Span,
     src: &'a str,
     depth: usize,
+    max_depth: usize,
     stack: crate::stack::StackRoom,
     positional_param_count: u32,
     /// The query parameters read so far.
@@ -110,6 +110,7 @@ impl<T: Terminal, const N: usize> Terminal for [T; N] {
 impl<'a> Parser<'a> {
     /// A parser at token `start` of `tokens`, which are those of `src` and end in `Eof`.
     pub(super) fn new(tokens: Vec<Token>, src: &'a str, mode: &'static str, start: usize) -> Self {
+        let stack = crate::stack::StackRoom::of_this_thread();
         Parser {
             current: tokens[start],
             prev_span: tokens[start.saturating_sub(1)].span,
@@ -117,7 +118,8 @@ impl<'a> Parser<'a> {
             pos: start,
             src,
             depth: 0,
-            stack: crate::stack::StackRoom::of_this_thread(),
+            max_depth: stack.in_proportion(MAX_RECURSION_DEPTH),
+            stack,
             positional_param_count: 0,
             parameters: Vec::new(),
             mode,
@@ -318,7 +320,7 @@ impl Parser<'_> {
     /// Fails unless `levels` more nesting levels fit, for a production that builds
     /// nested nodes in a loop instead of by recursing.
     pub(super) fn require_nesting_room(&self, levels: usize) -> Result<()> {
-        if self.depth + levels > MAX_RECURSION_DEPTH {
+        if self.depth + levels > self.max_depth {
             return Err(self.too_deep());
         }
         if !self.stack.has_room() {
@@ -331,7 +333,7 @@ impl Parser<'_> {
     fn too_deep(&self) -> Error {
         self.error(
             self.span(),
-            format!("input nests deeper than {MAX_RECURSION_DEPTH} levels"),
+            format!("input nests deeper than {} levels", self.max_depth),
         )
     }
 
