@@ -86,7 +86,7 @@ pub(super) fn function_not_found(
     safe_qualifier: Option<&str>,
     span: Span,
 ) -> Error {
-    let name = path.name_strs().join(".").to_ascii_lowercase();
+    let name = path.names.join(".").to_ascii_lowercase();
     let suggestion = crate::analyzer::expr::suggestion::closest_function_name(
         &name,
         BuiltinFunction::ALL

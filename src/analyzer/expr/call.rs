@@ -731,9 +731,9 @@ impl Analyzer<'_> {
         if let Some(ast::Expr::DotIdentifier { name: field, .. }) = base
             && field.name.eq_ignore_case(functions::SAFE_PREFIX)
             && error.span() == Some(field.span)
-            && let [function] = name.name_strs()[..]
+            && let [function] = &name.names[..]
             && let Some(suggestion) =
-                self.parenthesized_function_suggestion(&[], &[&field.name, function])
+                self.parenthesized_function_suggestion(&[], &[&field.name, &function.name])
         {
             return with_suggestion(error, &suggestion);
         }

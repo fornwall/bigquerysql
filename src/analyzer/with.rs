@@ -19,14 +19,11 @@ pub(super) struct SubqueryName {
 
 impl SubqueryName {
     pub(super) fn single(alias: &str) -> Self {
-        Self::path(&[alias.to_string()], alias.to_string())
+        Self::path(vec![alias.to_string()], alias.to_string())
     }
 
-    pub(super) fn path(path: &[String], sql: String) -> Self {
-        SubqueryName {
-            path: path.to_vec(),
-            sql,
-        }
+    pub(super) fn path(path: Vec<String>, sql: String) -> Self {
+        SubqueryName { path, sql }
     }
 }
 
@@ -193,7 +190,7 @@ impl Analyzer<'_> {
         Ok(entries)
     }
 
-    pub(super) fn find_named_subquery(&self, names: &[&str]) -> Option<usize> {
+    pub(super) fn find_named_subquery(&self, names: &[impl AsRef<str>]) -> Option<usize> {
         self.with_clauses
             .subqueries
             .iter()
@@ -209,7 +206,7 @@ impl Analyzer<'_> {
         self.resolve_recursive_query(name, query, unique_alias)
     }
 
-    pub(super) fn starts_from_named_subquery(&self, names: &[&str]) -> bool {
+    pub(super) fn starts_from_named_subquery(&self, names: &[impl AsRef<str>]) -> bool {
         names.len() > 1 && self.find_named_subquery(&names[..1]).is_some()
     }
 

@@ -250,7 +250,7 @@ impl Analyzer<'_> {
                 column_definition_list = self.column_definitions_of(&table, &table_name);
                 Some(r::LikeTable {
                     table,
-                    path: path.to_string().into(),
+                    path: path.names.join(".").into(),
                 })
             }
         };

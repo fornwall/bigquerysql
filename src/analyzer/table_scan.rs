@@ -36,11 +36,11 @@ impl Analyzer<'_> {
             return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), input);
         }
         let hints = self.resolve_hint(tp.hint.as_deref())?;
-        let names = path.name_strs();
-        let named_subquery = self.find_named_subquery(&names);
+        let names = &path.names;
+        let named_subquery = self.find_named_subquery(names);
         let relation_argument = match named_subquery {
             Some(_) => None,
-            None => self.scan_relation_argument(&names),
+            None => self.scan_relation_argument(names),
         };
         let for_system_time_expr = if named_subquery.is_none() && relation_argument.is_none() {
             tp.for_system_time
@@ -55,7 +55,7 @@ impl Analyzer<'_> {
             reject!(tp.span, "WITH OFFSET can only be used with array scans");
         }
         let alias = tp.alias.as_ref().map(|a| a.name.name.clone());
-        let range_var = range_variable_name(alias.clone(), names.last().copied());
+        let range_var = range_variable_name(alias.clone(), path);
 
         let (mut scan, scope) = if let Some(index) = named_subquery {
             if let Some(clause) = &tp.for_system_time {
@@ -131,7 +131,7 @@ impl Analyzer<'_> {
 
     pub(super) fn table_not_found_sentence(&self, path: &ast::PathExpression) -> String {
         let mut message = format!("Table not found: {}", path.to_sql());
-        if self.starts_from_named_subquery(&path.name_strs()) {
+        if self.starts_from_named_subquery(&path.names) {
             let _ = write!(
                 message,
                 "; Table name {} starts with a WITH clause alias and references a column from \
@@ -145,12 +145,13 @@ impl Analyzer<'_> {
     /// The scan of the table argument, of the function whose body this is, that `path` names.
     pub(super) fn scan_relation_argument(
         &mut self,
-        path: &[&str],
+        path: &[ast::Identifier],
     ) -> Option<(r::Scan, TableNames)> {
         let [name] = path else {
             return None;
         };
-        let argument = ddl::function::relation_argument(&self.function_arguments, name)?.clone();
+        let argument =
+            ddl::function::relation_argument(&self.function_arguments, &name.name)?.clone();
         let TableValuedFunctionArgumentKind::RelationWithSchema(columns) = &argument.kind else {
             unreachable!("relation_argument returns only a relation-typed argument")
         };
@@ -192,10 +193,7 @@ impl Analyzer<'_> {
         alias: Option<&ast::Alias>,
     ) -> Result<(r::TableScan, Scope)> {
         let alias = alias.map(|a| a.name.name.clone());
-        let range_var = range_variable_name(
-            alias.clone(),
-            path.names.last().map(ast::Identifier::as_str),
-        );
+        let range_var = range_variable_name(alias.clone(), path);
         let (scan, names) = self.scan_table(path, alias)?;
         Ok((scan, self.operand_scope(Some(range_var), names)))
     }
@@ -242,7 +240,7 @@ impl Analyzer<'_> {
             r::TableScan {
                 hint_list: Vec::new(),
                 table,
-                path: path.to_string().into(),
+                path: path.names.join(".").into(),
                 for_system_time_expr: None,
                 alias,
                 column_list: columns,

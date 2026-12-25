@@ -180,7 +180,7 @@ pub(super) fn tvf_signature_error(
     invalid!(
         call.tvf.span,
         "No matching signature for {}{types}\n  Signature: {}\n    {reason}",
-        call.tvf.name.name_strs().join("."),
+        call.tvf.name.names.join("."),
         signature_text(call.sql_name, call.declared, true)
     )
 }

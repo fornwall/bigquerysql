@@ -658,9 +658,11 @@ fn wrap_in_with(
     })
 }
 
-pub(super) fn range_variable_name(alias: Option<Arc<str>>, implicit: Option<&str>) -> Arc<str> {
+/// The name by which a query reads the table at `path`: its alias or the last name of the path.
+pub(super) fn range_variable_name(alias: Option<Arc<str>>, path: &ast::PathExpression) -> Arc<str> {
+    let last = || path.names.last().map(|name| Arc::clone(&name.name));
     alias
-        .or_else(|| implicit.map(Arc::from))
+        .or_else(last)
         .expect("a table path always has at least one name")
 }
 

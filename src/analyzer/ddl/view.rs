@@ -87,7 +87,7 @@ impl Analyzer<'_> {
             return Ok(base);
         };
         let self_reference = (stmt.recursive && references_table_path(query, &base.name_path))
-            .then(|| SubqueryName::path(&base.name_path, table_name.clone()));
+            .then(|| SubqueryName::path(base.name_path.clone(), table_name.clone()));
         let (
             QueryOutput {
                 scan,

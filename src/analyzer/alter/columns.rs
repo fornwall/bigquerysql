@@ -94,8 +94,7 @@ impl Analyzer<'_> {
                     );
                 }
                 let (_, table) = self.scan_table(&alter.stmt.name, None)?;
-                let table_name = alter.stmt.name.names.last().map(ast::Identifier::as_str);
-                let range_variable = range_variable_name(None, table_name);
+                let range_variable = range_variable_name(None, &alter.stmt.name);
                 let mut scope = self.operand_scope(Some(range_variable), table.columns);
                 Rc::make_mut(&mut scope.columns).extend(alter.added_columns.iter().cloned());
                 scope

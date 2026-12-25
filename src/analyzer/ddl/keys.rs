@@ -227,7 +227,7 @@ impl Analyzer<'_> {
             );
         }
         let table = self.find_table(&reference.path)?;
-        let table_name = reference.path.to_string();
+        let table_name = reference.path.names.join(".");
 
         let mut key = r::ForeignKey {
             constraint_name: constraint_name.map_or_default(|name| name.name.to_string()),
