@@ -2,14 +2,13 @@ use super::Analyzer;
 use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector};
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
-use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
 use crate::bigquery::file_options::FileOptions;
+use crate::bigquery::tables_before_analysis::TableLookup;
 use crate::error::{Error, Result};
 use crate::resolved as r;
-
-const ICEBERG_TABLE_OPTIONS: [&str; 3] = ["file_format", "storage_uri", "table_format"];
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
 
@@ -55,6 +54,7 @@ impl Analyzer<'_> {
             .query
             .as_ref()
             .expect("`parse_export_data_statement` gives every EXPORT DATA statement a query");
+        self.look_up_tables(&TableLookup::of(Node::ExportDataStatement(stmt)))?;
         let (scan, scope) = self.resolve_query(query, EXPORT_DATA_PRODUCER)?;
         let is_value_table = scope.columns.is_value_table();
         let output_column_list = output_columns(&scope.columns);
@@ -119,15 +119,6 @@ impl Analyzer<'_> {
                 &option.name,
                 self.evaluated_option(&option.name, &option.value)?,
             )?;
-        }
-        let options = option_entries(stmt.options.as_ref());
-        let is_iceberg_option = |entry: &ast::OptionsEntry| {
-            let mut names = ICEBERG_TABLE_OPTIONS.iter();
-            names.any(|name| entry.name.name.eq_ignore_case(name))
-                && !matches!(entry.value, ast::Expr::NullLiteral { .. })
-        };
-        if options.iter().any(is_iceberg_option) {
-            reject!("Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.");
         }
         if stmt.is_temp {
             return Err(match self.analyze_options.temporary_table_holder {

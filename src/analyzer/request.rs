@@ -166,6 +166,9 @@ impl<'a> Request<'a> {
             ast::StatementKind::CreateModel(create) => {
                 super::ddl::reject_malformed_model(create)?;
             }
+            ast::StatementKind::CreateSnapshotTable(create) => {
+                super::ddl::reject_replacing_a_snapshot(create)?;
+            }
             _ => {}
         }
         if let Some(error) = unnamed_connection(self.statement) {
@@ -183,17 +186,32 @@ impl<'a> Request<'a> {
         analyzer
             .look_up_tables(reads)
             .map_err(|error| error.with_source(self.sql))?;
-        if reads.view_kind == Some(ast::ViewKind::Materialized) {
-            crate::bigquery::materialized_view_sources::read(reads.query, self.catalog)?;
+        if let Some(query) = reads.materialized {
+            crate::bigquery::materialized_view_sources::read(query, self.catalog)?;
         }
         Ok(())
+    }
+
+    pub(crate) fn check_before_target_dataset(&self) -> Result<()> {
+        self.evaluate_before_routing()?;
+        if let Some(error) = clause_error(self.statement) {
+            return Err(error.with_source(self.sql));
+        }
+        let creates_a_function = matches!(
+            self.statement.unhinted().kind,
+            ast::StatementKind::CreateFunction(_) | ast::StatementKind::CreateTableFunction(_)
+        );
+        match tables_looked_up_before_analysis(self.statement) {
+            Some(reads) if creates_a_function => self.look_up_tables(&reads),
+            _ => Ok(()),
+        }
     }
 
     /// Resolves the snapshot times of a query's tables, which checks them against the tables'
     /// time travel windows.
     fn check_snapshot_windows(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
-        let mut tables = Node::Query(reads.query).catalog_table_paths();
+        let mut tables = reads.reader.catalog_table_paths();
         sort_tables_in_path_order(&mut tables);
         for table in tables {
             if let Some(clause) = table.for_system_time {
@@ -219,7 +237,7 @@ impl<'a> Request<'a> {
         let statement = Node::Statement(self.statement);
         let mut analyzer = self.analyzer();
         analyzer
-            .find_views_among(statement_catalog_tables(self.statement))
+            .find_views_among(statement_catalog_tables(self.statement), &[])
             .and_then(|views| analyzer.read_stored_bodies(views, statement))
             .map_err(|error| error.with_source(self.sql))
     }

@@ -119,9 +119,6 @@ pub(super) fn unsupported_action_error(
 impl Analyzer<'_> {
     pub(super) fn resolve_alter(&mut self, stmt: &ast::AlterStatement) -> Result<r::Statement> {
         let object = stmt.object;
-        if let Some(error) = statement_error(stmt) {
-            return Err(error);
-        }
         let name_path = identifier_vector(&stmt.name);
 
         let actions = &stmt.actions;

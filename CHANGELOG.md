@@ -465,6 +465,19 @@ experimental: any release may change its API.
 - A generated column gives BigQuery's error, such as the unknown name in its
   expression or `Unsupported generated column expression.`, where analysis
   answered `Unsupported`.
+- The tables that a statement names are found before the statement is analyzed, in the order of their
+  paths, as BigQuery does. `service::analyze_request` did so for queries, views and `CREATE TABLE AS
+  SELECT`; it now does so for the other statements too, with the tables of foreign keys, options and
+  default values, those of `LIKE`, `CLONE` and `COPY`, the target of a DML statement, and that of an
+  `ALTER TABLE` that needs its columns or keys. `service::check_before_target_dataset` gives the
+  errors that come before the one for a missing dataset of the changed object.
+- `CREATE INDEX` with a clause that it does not support, `TRUNCATE TABLE ... WHERE` and `LOAD DATA`
+  into a table for Apache Iceberg are refused before a name in them.
+- The arguments `json_scope`, `analyzer` and `analyzer_options` of `SEARCH` must be constant.
+- `ML.BAG_OF_WORDS`, `ML.LABEL_ENCODER`, `ML.MULTI_HOT_ENCODER` and `ML.ONE_HOT_ENCODER` name the
+  range of a bad vocabulary size or threshold, before they check the other arguments.
+- The errors for `FOR SYSTEM_TIME AS OF` on a joined array and for a column of an outer query in
+  `UNPIVOT` have BigQuery's present words.
 
 ## 0.2.0 - 2026-12-09
 

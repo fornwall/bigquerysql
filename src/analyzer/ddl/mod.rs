@@ -20,6 +20,7 @@ pub(super) use columns::{
 };
 pub(super) use create_table::{
     CreateTableClauses, CreateTableParts, reject_malformed_created_name,
+    reject_replacing_a_snapshot,
 };
 pub(super) use keys::ColumnIndex;
 pub(super) use model::reject_malformed_model;

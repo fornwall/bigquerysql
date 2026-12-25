@@ -56,6 +56,24 @@ pub fn evaluate_before_routing(
     .map(drop)
 }
 
+/// Checks what BigQuery checks before it finds the dataset of the table, view, function or model
+/// that a statement creates or changes: what [`evaluate_before_routing`] evaluates and the clauses
+/// that it refuses, and for a function also the tables that it reads.
+pub fn check_before_target_dataset(
+    statement: &ast::Statement,
+    sql: &str,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<()> {
+    Request {
+        statement,
+        sql,
+        catalog,
+        options,
+    }
+    .check_before_target_dataset()
+}
+
 /// Evaluates the `FOR SYSTEM_TIME AS OF` snapshot times in a statement or expression through
 /// [`Catalog::read_table_snapshot`], as BigQuery does before it resolves the tables that `node`
 /// names.

@@ -307,7 +307,6 @@ fn precedes_names(statement: &Statement, holder: TemporaryTableHolder) -> bool {
         StatementKind::CreateFunction(create) => {
             create.scope == CreateScope::Temporary && holder == TemporaryTableHolder::None
         }
-        StatementKind::Alter(alter) => crate::analyzer::alter::statement_error(alter).is_some(),
         StatementKind::CreateSchema(create) => create.is_or_replace,
         StatementKind::CreateExternalSchema(create) => create.is_or_replace,
         StatementKind::CreateTable(create) => {
@@ -319,7 +318,7 @@ fn precedes_names(statement: &Statement, holder: TemporaryTableHolder) -> bool {
         StatementKind::LoadData(load) if load.is_temp => {
             holder == TemporaryTableHolder::None || created(&load.name, CreateScope::Temporary)
         }
-        _ => false,
+        _ => clause_error(statement).is_some(),
     }
 }
 

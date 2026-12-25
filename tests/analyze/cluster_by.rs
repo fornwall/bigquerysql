@@ -11,7 +11,11 @@ pub(crate) fn tree_in_a_script(sql: &str) -> Result<String, Error> {
 }
 
 pub(crate) fn request_tree_in_a_script(sql: &str) -> Result<String, Error> {
+    request_tree(sql, &script_options())
+}
+
+pub(crate) fn request_tree(sql: &str, options: &AnalyzeOptions) -> Result<String, Error> {
     let statement = parse(sql)?;
-    let analysis = analyze_request(&statement, sql, &catalog(), &script_options())?;
+    let analysis = analyze_request(&statement, sql, &catalog(), options)?;
     Ok(analysis.statement().debug_string())
 }

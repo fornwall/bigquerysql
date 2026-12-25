@@ -43,9 +43,6 @@ impl Analyzer<'_> {
         let kind = stmt
             .index_type
             .check_statement(DdlVerb::Create, stmt.span)?;
-        if let Some(error) = kind.unsupported_create_clause(stmt) {
-            return Err(error);
-        }
         let create_mode = create_mode_of!(stmt, "CREATE INDEX")?;
 
         let options_come_first = kind == r::IndexType::Vector;

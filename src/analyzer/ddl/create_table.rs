@@ -20,6 +20,16 @@ use crate::resolved as r;
 use crate::types::{Collation, CollationName};
 use std::sync::Arc;
 
+pub(crate) fn reject_replacing_a_snapshot(stmt: &ast::CreateSnapshotTableStatement) -> Result<()> {
+    if stmt.is_or_replace {
+        reject!(
+            stmt.span,
+            "OR REPLACE is not allowed with CREATE SNAPSHOT TABLE."
+        );
+    }
+    Ok(())
+}
+
 impl Analyzer<'_> {
     pub(crate) fn resolve_create_table(
         &mut self,
@@ -170,12 +180,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateSnapshotTableStatement,
     ) -> Result<r::Statement> {
-        if stmt.is_or_replace {
-            reject!(
-                stmt.span,
-                "OR REPLACE is not allowed with CREATE SNAPSHOT TABLE."
-            );
-        }
+        reject_replacing_a_snapshot(stmt)?;
         let create_mode = create_mode(
             stmt.span,
             false,

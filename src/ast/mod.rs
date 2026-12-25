@@ -147,7 +147,7 @@ macro_rules! statement_kinds {
 
 impl Statement {
     /// The statement without its leading `@{...}` hint, if it has one.
-    pub(crate) fn unhinted(&self) -> &Statement {
+    pub fn unhinted(&self) -> &Statement {
         match &self.kind {
             StatementKind::Hinted(hinted) => &hinted.statement,
             _ => self,

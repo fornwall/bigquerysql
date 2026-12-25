@@ -4,8 +4,10 @@
 use super::model;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::{
-    ConnectionClause, CreateTableStatement, Expr, Statement, StatementKind, WithConnectionClause,
+    ConnectionClause, CreateTableStatement, Expr, OptionsEntry, Statement, StatementKind,
+    WithConnectionClause,
 };
+use crate::bigquery::DdlVerb;
 use crate::error::Error;
 
 fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
@@ -50,8 +52,38 @@ pub(crate) fn clause_error(statement: &Statement) -> Option<Error> {
     match &statement.unhinted().kind {
         StatementKind::CreateTable(create) => IcebergTable::of(create)?.config_error(),
         StatementKind::CreateModel(create) => model::clause_error(create),
+        StatementKind::CreateIndex(create) => {
+            match create
+                .index_type
+                .check_statement(DdlVerb::Create, create.span)
+            {
+                Ok(kind) => kind.unsupported_create_clause(create),
+                Err(error) => Some(error),
+            }
+        }
+        StatementKind::Alter(alter) => crate::analyzer::alter::statement_error(alter),
+        StatementKind::Truncate(truncate) => truncate.where_expr.as_ref().map(|_| {
+            invalid!(
+                truncate.span,
+                "TRUNCATE TABLE with WHERE clause is not supported."
+            )
+        }),
+        StatementKind::LoadData(load) => {
+            let mut options = load.options.iter().flatten();
+            options.any(is_iceberg_option).then(|| {
+                invalid!(
+                    "Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported."
+                )
+            })
+        }
         _ => None,
     }
+}
+
+fn is_iceberg_option(entry: &OptionsEntry) -> bool {
+    let mut names = ["file_format", "storage_uri", "table_format"].iter();
+    names.any(|name| entry.name.name.eq_ignore_case(name))
+        && !matches!(entry.value, Expr::NullLiteral { .. })
 }
 
 /// The error of a `CREATE TABLE` with a storage URI alone, which BigQuery reports once it has

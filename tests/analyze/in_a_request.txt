@@ -1,0 +1,87 @@
+# BigQuery finds every table that a statement names, in the order of their paths, before it analyzes
+# the statement (dry runs in two projects, 2026-12-25). It finds the tables that the foreign keys name
+# with those that the queries read, also in the options and the default values of columns.
+CREATE TABLE ds.c (a nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED)
+  Table not found: ds.missing at [1:61]
+CREATE TABLE ds.c (a INT64 REFERENCES ds.z_missing(k) NOT ENFORCED, b nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED)
+  Table not found: ds.missing at [1:110]
+CREATE TABLE ds.c (a INT64 REFERENCES ds.missing(k) NOT ENFORCED) AS SELECT * FROM ds.z_missing
+  Table not found: ds.missing at [1:39]
+CREATE TABLE ds.c (a nosuchtype, b INT64 DEFAULT ((SELECT 1 FROM ds.missing)))
+  Table not found: ds.missing at [1:66]
+CREATE TABLE ds.c OPTIONS (description = (SELECT 'x' FROM ds.missing)) AS SELECT 1 AS x FROM ds.z_missing
+  Table not found: ds.missing at [1:59]
+CREATE TABLE ds.c (a INT64, a INT64, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED)
+  Table not found: ds.missing at [1:65]
+CREATE EXTERNAL TABLE ds.c (a nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED) OPTIONS (uris = ['gs://x'], format = 'CSV')
+  Table not found: ds.missing at [1:70]
+CREATE TABLE ds.c LIKE ds.missing AS SELECT 1 AS x FROM ds.z_missing
+  Table not found: ds.missing at [1:24]
+CREATE TABLE ds.c COPY ds.missing OPTIONS (nosuch = 1)
+  Table not found: ds.missing at [1:24]
+CREATE SNAPSHOT TABLE ds.c CLONE ds.z_missing OPTIONS (description = (SELECT 'x' FROM ds.missing))
+  Table not found: ds.missing at [1:87]
+CREATE VIEW ds.v OPTIONS (nosuch = (SELECT 'x' FROM ds.missing)) AS SELECT 1 AS x
+  Table not found: ds.missing at [1:53]
+CREATE SCHEMA c OPTIONS (nosuch = (SELECT 'x' FROM ds.missing))
+  Table not found: ds.missing at [1:52]
+CREATE FUNCTION ds.f(x nosuchtype) AS (nosuch + (SELECT 1 FROM ds.missing))
+  Table not found: ds.missing at [1:64]
+CREATE TABLE FUNCTION ds.f(x nosuchtype) AS SELECT 1 AS y FROM ds.missing
+  Table not found: ds.missing at [1:64]
+CREATE SEARCH INDEX i ON ds.z_missing (ALL COLUMNS) OPTIONS (analyzer = (SELECT 'x' FROM ds.missing))
+  Table not found: ds.missing at [1:90]
+CREATE ROW ACCESS POLICY p ON ds.z_missing GRANT TO ('allUsers') FILTER USING (nosuch = (SELECT 1 FROM ds.missing))
+  Table not found: ds.missing at [1:104]
+LOAD DATA INTO ds.c (a nosuchtype) OPTIONS (description = (SELECT 'x' FROM ds.missing)) FROM FILES (uris = ['gs://x'], format = 'CSV')
+  Table not found: ds.missing at [1:76]
+EXPORT DATA OPTIONS (uri = 'gs://x/*', nosuch = (SELECT 1 FROM ds.missing)) AS SELECT nosuch
+  Table not found: ds.missing at [1:64]
+
+# The table that a DML statement writes is one of them
+INSERT INTO ds.z_missing (x) VALUES ((SELECT 1 FROM ds.missing))
+  Table not found: ds.missing at [1:53]
+UPDATE ds.z_missing SET x = 1 FROM ds.missing WHERE TRUE
+  Table not found: ds.missing at [1:36]
+DELETE FROM t WHERE nosuch = (SELECT 1 FROM ds.missing)
+  Table not found: ds.missing at [1:45]
+MERGE ds.z_missing USING ds.missing ON TRUE WHEN MATCHED THEN DELETE
+  Table not found: ds.missing at [1:26]
+
+# The table that ALTER TABLE changes is one only if an action needs its columns or its keys
+ALTER TABLE ds.missing SET OPTIONS (nosuch = 1), ADD COLUMN x INT64
+  Table not found: ds.missing at [1:13]
+ALTER TABLE ds.missing SET OPTIONS (nosuch = 1), DROP PRIMARY KEY
+  Table not found: ds.missing at [1:13]
+ALTER TABLE ds.missing SET OPTIONS (nosuch = 1), RENAME TO x
+  Unknown option: nosuch at [1:37]
+ALTER TABLE ds.missing SET OPTIONS (nosuch = 1), SET DEFAULT COLLATE 'und:ci'
+  Unknown option: nosuch at [1:37]
+ALTER TABLE ds.missing SET OPTIONS (description = (SELECT 'x' FROM ds.z_missing))
+  Table not found: ds.z_missing at [1:68]
+ALTER TABLE t ADD FOREIGN KEY (a) REFERENCES ds.z_missing(k) NOT ENFORCED, ADD FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED
+  Table not found: ds.missing at [1:107]
+ALTER VIEW IF EXISTS ds.z_missing ADD FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED
+  Table not found: ds.missing at [1:66]
+ALTER SCHEMA ds SET OPTIONS (nosuch = (SELECT 'x' FROM ds.missing))
+  Table not found: ds.missing at [1:56]
+
+# BigQuery refuses these clauses before it finds a table
+ALTER TABLE IF EXISTS ds.missing ADD FOREIGN KEY (a) REFERENCES ds.z_missing(k) NOT ENFORCED
+  ALTER TABLE with constraint changes does not support IF EXISTS clause at [1:1]
+ALTER VIEW ds.missing ADD COLUMN x INT64 REFERENCES ds.z_missing(k) NOT ENFORCED
+  ADD COLUMN not supported in ALTER VIEW at [1:23]
+CREATE OR REPLACE SEARCH INDEX i ON ds.missing (ALL COLUMNS)
+   OR REPLACE clause is not supported when creating search index at [1:1]
+CREATE INDEX i ON ds.missing (x)
+  CREATE INDEX is not supported at [1:1]
+TRUNCATE TABLE ds.missing WHERE TRUE
+  TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
+LOAD DATA INTO ds.c OPTIONS (table_format = 'ICEBERG', nosuch = (SELECT 1 FROM ds.missing)) FROM FILES (uris = ['gs://x'], format = 'CSV')
+  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
+CREATE OR REPLACE SNAPSHOT TABLE ds.c CLONE ds.missing FOR SYSTEM_TIME AS OF nosuch
+  OR REPLACE is not allowed with CREATE SNAPSHOT TABLE. at [1:1]
+CREATE OR REPLACE SCHEMA c OPTIONS (description = (SELECT 'x' FROM ds.missing))
+  OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]
+EXPORT DATA OPTIONS (uri = '', format = (SELECT 'x' FROM ds.missing)) AS SELECT nosuch
+  Option 'uri' is missing or empty.

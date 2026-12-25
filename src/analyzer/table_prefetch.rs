@@ -12,7 +12,7 @@ use crate::stable_sort;
 use std::sync::Arc;
 
 fn catalog_tables_read_first<'a>(reads: &TableLookup<'a>) -> Vec<CatalogTablePath<'a>> {
-    let mut tables = Node::Query(reads.query).catalog_table_paths();
+    let mut tables = reads.reader.catalog_table_paths();
     remove_self_references(&mut tables, reads);
     tables
 }
@@ -36,34 +36,55 @@ fn remove_self_references(tables: &mut Vec<CatalogTablePath<'_>>, reads: &TableL
 impl Analyzer<'_> {
     pub(super) fn look_up_tables(&mut self, reads: &TableLookup<'_>) -> Result<()> {
         let tables = catalog_tables_read_first(reads);
-        for (path, clause) in snapshots_in_source_order(&tables) {
+        let snapshots = [
+            snapshots_in_source_order(&reads.named),
+            snapshots_in_source_order(&tables),
+        ];
+        for (path, clause) in snapshots.into_iter().flatten() {
             self.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
         }
-        let views = self.find_views_among(tables)?;
-        self.read_stored_bodies(views, Node::Query(reads.query))
+        let views = self.find_views_among(tables, &reads.named)?;
+        self.read_stored_bodies(views, reads.reader)
     }
 
+    /// Finds all of `tables`, which queries read, and of `named`, and returns the views among those
+    /// that queries read.
     pub(super) fn find_views_among<'t>(
         &mut self,
         mut tables: Vec<CatalogTablePath<'t>>,
+        named: &[CatalogTablePath<'t>],
     ) -> Result<Vec<(&'t ast::PathExpression, Arc<dyn Table>)>> {
         sort_tables_in_path_order(&mut tables);
+        let mut named = named.to_vec();
+        sort_tables_in_path_order(&mut named);
+        let mut named = named.into_iter().peekable();
         let mut views = Vec::new();
         for table in tables {
-            match self.find_table(table.path) {
-                Ok(found) if found.kind == TableKind::View => {
-                    views.push((table.path, found));
-                }
-                Ok(_) => self.catalog.read_stored_body(StoredBodyRead::Table)?,
-                Err(missing) => {
-                    if let Some(clause) = table.for_system_time {
-                        self.resolve_query_for_system_time(table.path, clause)?;
-                    }
-                    return Err(missing);
-                }
+            while let Some(named) =
+                named.next_if(|named| path_order(named.path, table.path).is_lt())
+            {
+                self.find_catalog_table(named)?;
+            }
+            let found = self.find_catalog_table(table)?;
+            if found.kind == TableKind::View {
+                views.push((table.path, found));
+            } else {
+                self.catalog.read_stored_body(StoredBodyRead::Table)?;
             }
         }
+        for table in named {
+            self.find_catalog_table(table)?;
+        }
         Ok(views)
+    }
+
+    fn find_catalog_table(&mut self, table: CatalogTablePath<'_>) -> Result<Arc<dyn Table>> {
+        self.find_table(table.path).or_else(|missing| {
+            if let Some(clause) = table.for_system_time {
+                self.resolve_query_for_system_time(table.path, clause)?;
+            }
+            Err(missing)
+        })
     }
 
     /// Reads the stored bodies a statement names in path order: its views, the routines it calls,

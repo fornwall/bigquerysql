@@ -242,12 +242,6 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::TruncateStatement,
     ) -> Result<r::Statement> {
-        if stmt.where_expr.is_some() {
-            reject!(
-                stmt.span,
-                "TRUNCATE TABLE with WHERE clause is not supported."
-            );
-        }
         let (table_scan, _) = self.scan_table(&stmt.target, None)?;
         Ok(r::Statement::Truncate(r::TruncateStmt {
             hint_list: Vec::new(),

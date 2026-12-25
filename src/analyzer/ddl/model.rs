@@ -10,6 +10,7 @@ use crate::analyzer::scope::{NamedColumn, shared_names};
 use crate::analyzer::select::{SelectInput, SelectKind};
 use crate::analyzer::{Analyzer, Scope, output_columns};
 use crate::ast;
+use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::model::{self, Hyperparameter};
 use crate::bigquery::tables_before_analysis::TableLookup;
@@ -34,11 +35,7 @@ impl Analyzer<'_> {
         }
         if let Some(error) = model::training_error(stmt, &option_list) {
             for query in model::queries_of(stmt) {
-                self.look_up_tables(&TableLookup {
-                    view_kind: None,
-                    query,
-                    recursive_view: None,
-                })?;
+                self.look_up_tables(&TableLookup::of(Node::Query(query)))?;
             }
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {
                 self.property_graph_named(&graph.name_strs(), Some(graph.span))?;

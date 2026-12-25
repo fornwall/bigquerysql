@@ -119,6 +119,7 @@ fn case_files_have_their_recorded_outcomes() {
         move |sql: &str| match topic.as_str() {
             "called_body" => called_body::tree(sql),
             "default_time_zone" => default_time_zone::tree(sql),
+            "in_a_request" => cluster_by::request_tree(sql, &AnalyzeOptions::default()),
             "in_a_script" => cluster_by::tree_in_a_script(sql),
             "in_a_script_request" => cluster_by::request_tree_in_a_script(sql),
             "nesting_depth" | "type_depth" => tree(&catalog, &nested(sql)),
