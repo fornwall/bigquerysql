@@ -1,12 +1,17 @@
-# A data policy name shape is checked before its option names
-# No entity's option set is measured, so its option names go unchecked and the name shape
-# answers where BigQuery rejects the unknown option first.
+# The names and types of the options are checked before the shape of the name
+# Dry runs in bigquerytest-503519 and smallquery-primary-ondemand on 2026-12-25.
 CREATE DATA_POLICY dp OPTIONS(x=1)
-  Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
-  BigQuery: Unknown option: x at [1:31]
+  Unknown option: x at [1:31]
 ALTER DATA_POLICY x SET OPTIONS(a=1)
-  Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
-  BigQuery: Unknown option: a at [1:33]
+  Unknown option: a at [1:33]
+ALTER RESERVATION r SET OPTIONS(slot_capacity=1, edition='x')
+  Unknown option: edition at [1:50]
+CREATE RESERVATION r OPTIONS(slot_capacity=DATE '2020-01-01', x=1)
+  Option slot_capacity value has type DATE which cannot be coerced to expected type INT64 at [1:44]
+CREATE ASSIGNMENT a OPTIONS(condition='{}')
+  Option condition value has type STRING which cannot be coerced to expected type JSON at [1:39]
+CREATE RESERVATION r OPTIONS(labels+=[('a', 'b')])
+  Operators '+=' and '-=' are not allowed for option labels at [1:30]
 DROP DATA_POLICY x
   Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
 
@@ -15,11 +20,22 @@ CREATE RESERVATION `p.region-us.r` OPTIONS(slot_capacity=(SELECT 100))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'slot_capacity' in Create Reservation OPTIONS
 ALTER PROJECT SET OPTIONS(`region-us.default_time_zone`=(SELECT 'America/Chicago'))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'region-us.default_time_zone' in project OPTIONS
-# BigQuery rejects these too, but the noun its sentence names is unmeasured.
+ALTER ORGANIZATION SET OPTIONS(`region-us.default_time_zone`=(SELECT 'America/Chicago'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'region-us.default_time_zone' in organization OPTIONS
 ALTER RESERVATION `p.region-us.r` SET OPTIONS(slot_capacity=(SELECT 100))
-  tree: EntityStmt
-CREATE DATA_POLICY `p.region-us.dp` OPTIONS(x=(SELECT 1))
-  tree: EntityStmt
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'slot_capacity' in Alter Reservation OPTIONS
+CREATE RESERVATION_GROUP `p.region-us.r` OPTIONS(parent_group=IF(RAND() < 2, 'x', 'x'))
+  Found unsupported function call 'RAND'; failed to evaluate 'parent_group' in CREATE RESERVATION_GROUP OPTIONS
+ALTER BI_CAPACITY `p.region-us.default` SET OPTIONS(size_gb=(SELECT 1))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'size_gb' in BI_CAPACITY OPTIONS
+
+# Each option is set once, and use_longest_match by none
+CREATE CAPACITY `p.region-us.r` OPTIONS(PLAN='ANNUAL', plan='ANNUAL')
+  'plan' is specified more than once in Create Capacity OPTIONS
+ALTER CAPACITY `p.region-us.r` SET OPTIONS(use_longest_match=TRUE, plan='ANNUAL', plan=(SELECT 'ANNUAL'))
+  Unsupported option 'use_longest_match' in Alter Capacity OPTIONS
+CREATE ASSIGNMENT `p.region-us.r.a` OPTIONS(assignee='projects/x', assignee='projects/x')
+  'assignee' is specified more than once in Create Assignment OPTIONS
 
 # An alter project name is not checked as a project id
 ALTER PROJECT `smallquery-nonexistent-xyz` SET OPTIONS (`region-us.default_time_zone` = 'America/Chicago')
@@ -28,9 +44,35 @@ ALTER PROJECT `smallquery-nonexistent-xyz` SET OPTIONS (`region-us.default_time_
 ALTER PROJECT `smallquery-nonexistent-xyz` SET OPTIONS (`region-us.default_time_zone` = 'America/Chicago')
   tree: AlterEntityStmt name_path=[smallquery-nonexistent-xyz] entity_type=PROJECT
 
-# Data policy statements follow bigquerys data policy grammar
-CREATE DATA_POLICY dp OPTIONS(x=1) WITH CONDITION (TRUE)
-  WITH CONDITION is not supported. at [1:36]
+# A data policy may have a condition
+# Dry runs in bigquerytest-503519 and smallquery-primary-ondemand on 2026-12-25. The condition
+# finds functions, but no table.
+CREATE DATA_POLICY `p.region-us.dp` OPTIONS(data_policy_type='RAW_DATA_ACCESS_POLICY') WITH CONDITION (SESSION_USER() = 'a')
+  tree: CreateEntityStmt name_path=[p.region-us.dp] entity_type=DATA_POLICY condition=FunctionCall($equal, args=[FunctionCall(session_user, STRING), Literal(String("a"), STRING)], BOOL)
+    option_list: name=data_policy_type value=Literal(String("RAW_DATA_ACCESS_POLICY"), STRING)
+ALTER DATA_POLICY IF EXISTS `p.region-us.dp` SET CONDITION (TRUE), SET OPTIONS()
+  tree: AlterEntityStmt name_path=[p.region-us.dp] entity_type=DATA_POLICY is_if_exists
+    alter_action_list: SetCondition condition=Literal(Bool(true), BOOL)
+    alter_action_list: SetOptions
+CREATE DATA_POLICY `p.region-us.dp` WITH CONDITION (EXISTS (WITH t AS (SELECT 1) SELECT * FROM t))
+CREATE DATA_POLICY dp OPTIONS(x=1) WITH CONDITION (nosuch)
+  Unknown option: x at [1:31]
+CREATE DATA_POLICY dp WITH CONDITION (nosuch)
+  Unrecognized name: nosuch at [1:39]
+CREATE DATA_POLICY dp WITH CONDITION (NULL)
+  WITH CONDITION expression must be a boolean expression at [1:39]
+CREATE DATA_POLICY dp WITH CONDITION (@p = 1)
+  Query parameters cannot be used inside WITH CONDITION expression of CREATE DATA_POLICY statement at [1:39]
+CREATE DATA_POLICY dp WITH CONDITION (EXISTS (SELECT 1 FROM KeyValue))
+  Table not found: KeyValue at [1:61]
+CREATE DATA_POLICY dp WITH CONDITION (SUM(1) > 1)
+  Aggregate function SUM not allowed in WITH CONDITION at [1:39]
+ALTER DATA_POLICY x SET CONDITION (1 = ?)
+  Query parameters cannot be used inside SET CONDITION expression of ALTER DATA_POLICY statement at [1:40]
+ALTER DATA_POLICY x SET CONDITION (1), SET OPTIONS(nosuch=1)
+  SET CONDITION expression must be a boolean expression at [1:36]
+ALTER DATA_POLICY x SET CONDITION (SUM(1) OVER () > 1)
+  Analytic function not allowed in SET CONDITION at [1:36]
 
 # A created entity keeps its type its mode and its options
 CREATE RESERVATION `p.region-us.r` OPTIONS(slot_capacity=100)
@@ -139,11 +181,20 @@ CREATE OR REPLACE RESERVATION admin_res_bare OPTIONS(slot_capacity=100)
 CREATE CAPACITY IF NOT EXISTS admin_cap_bare OPTIONS(slot_count=100)
   CREATE CAPACITY IF NOT EXISTS is not supported
 
-# A verb the entity lacks may also be refused without a position
+# An assignment is altered, but not by the options that create it
+ALTER ASSIGNMENT `p.region-us.r.a` SET OPTIONS()
+  tree: AlterEntityStmt name_path=[p.region-us.r.a] entity_type=ASSIGNMENT
+    alter_action_list: SetOptions
 ALTER ASSIGNMENT `p.region-us.r.a` SET OPTIONS(assignee='projects/p')
-  ALTER ASSIGNMENT is not supported
-ALTER ASSIGNMENT IF EXISTS admin_assign_bare SET OPTIONS(a='b')
-  ALTER ASSIGNMENT is not supported
+  Unknown option: assignee at [1:48]
+ALTER ASSIGNMENT a SET OPTIONS(priority=1), SET OPTIONS()
+  Option priority value has type INT64 which cannot be coerced to expected type STRING at [1:41]
+ALTER ASSIGNMENT IF EXISTS a SET OPTIONS(), SET OPTIONS()
+  ALTER ASSIGNMENT IF EXISTS is not supported
+ALTER ASSIGNMENT a SET OPTIONS(), SET OPTIONS()
+  ALTER ASSIGNMENT supports only one SET OPTIONS() clause, which can contain multiple option assignments
+ALTER ASSIGNMENT a SET OPTIONS()
+  Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>
 
 # A positioned error is reported before every unpositioned one
 ALTER RESERVATION IF EXISTS `p.region-us.r` RENAME TO x
@@ -199,8 +250,19 @@ ALTER BI_CAPACITY `p.region-us.notdefault` SET OPTIONS(size_gb=250)
 ALTER ORGANIZATION `p.region-us.o` SET OPTIONS(a=1)
   It is illegal to specify an organization in the path expression of an ALTER ORGANIZATION statement. ALTER ORGANIZATION statements can only be executed against the organization the current project resides in. This is accomplished by omitting the path expression from the ALTER ORGANIZATION statement.
 
-# Alter data policy takes set options or set condition
+# The name of a data policy is checked before the values of its options and the number of its actions
+# Dry runs in bigquerytest-503519 and smallquery-primary-ondemand on 2026-12-25.
 ALTER DATA_POLICY x SET CONDITION (TRUE)
-  ALTER DATA_POLICY does not support SET CONDITION at [1:21]
+  Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
 ALTER DATA_POLICY x SET OPTIONS (), SET OPTIONS ()
-  ALTER DATA_POLICY statements accept and require exactly one action which must be SET OPTIONS.
+  Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
+CREATE DATA_POLICY x OPTIONS (use_longest_match=TRUE)
+  Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
+ALTER DATA_POLICY `p.region-us.x` SET OPTIONS (), SET CONDITION (TRUE), SET CONDITION (TRUE), SET OPTIONS ()
+  ALTER DATA_POLICY statements accept at most one SET CONDITION action.
+ALTER DATA_POLICY `p.region-us.x` SET CONDITION (TRUE), SET OPTIONS (), SET OPTIONS (), SET CONDITION (TRUE)
+  ALTER DATA_POLICY statements accept at most one SET OPTIONS action.
+ALTER DATA_POLICY `p.region-us.x` SET OPTIONS (use_longest_match=TRUE), SET OPTIONS ()
+  Unsupported option 'use_longest_match' in ALTER DATA_POLICY OPTIONS
+ALTER RESERVATION `p.region-us.r` SET OPTIONS (use_longest_match=TRUE), SET OPTIONS ()
+  ALTER RESERVATION supports only one SET OPTIONS() clause, which can contain multiple option assignments

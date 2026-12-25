@@ -47,6 +47,17 @@ pub(crate) enum OptionTarget {
     PropertyGraph,
     GraphLabel,
     GraphProperty,
+    CreateReservation,
+    AlterReservation,
+    CreateReservationGroup,
+    AlterReservationGroup,
+    CreateCapacity,
+    AlterCapacity,
+    CreateAssignment,
+    AlterAssignment,
+    CreateDataPolicy,
+    AlterDataPolicy,
+    BiCapacity,
 }
 
 impl OptionTarget {
@@ -149,6 +160,29 @@ impl OptionTarget {
             O::PropertyGraph => ("property graph OPTIONS", &[PROPERTY_GRAPH], ""),
             O::GraphLabel => ("label OPTIONS", &[PROPERTY_GRAPH], ""),
             O::GraphProperty => ("property OPTIONS", &[PROPERTY_GRAPH], ""),
+            O::CreateReservation => (
+                "Create Reservation OPTIONS",
+                &[RESERVATION, CREATE_RESERVATION],
+                "",
+            ),
+            O::AlterReservation => ("Alter Reservation OPTIONS", &[RESERVATION], ""),
+            O::CreateReservationGroup => {
+                ("CREATE RESERVATION_GROUP OPTIONS", &[RESERVATION_GROUP], "")
+            }
+            O::AlterReservationGroup => {
+                ("ALTER RESERVATION_GROUP OPTIONS", &[RESERVATION_GROUP], "")
+            }
+            O::CreateCapacity => ("Create Capacity OPTIONS", &[CAPACITY, CREATE_CAPACITY], ""),
+            O::AlterCapacity => ("Alter Capacity OPTIONS", &[CAPACITY], ""),
+            O::CreateAssignment => (
+                "Create Assignment OPTIONS",
+                &[ASSIGNMENT, CREATE_ASSIGNMENT],
+                "",
+            ),
+            O::AlterAssignment => ("Alter Assignment OPTIONS", &[ASSIGNMENT], ""),
+            O::CreateDataPolicy => ("CREATE DATA_POLICY OPTIONS", &[DATA_POLICY], ""),
+            O::AlterDataPolicy => ("ALTER DATA_POLICY OPTIONS", &[DATA_POLICY], ""),
+            O::BiCapacity => ("BI_CAPACITY OPTIONS", &[BI_CAPACITY], ""),
         }
     }
 
@@ -182,6 +216,7 @@ pub(crate) enum OptionType {
     StringOrStringArray,
     StringPairArray,
     Int64Array,
+    Json,
     /// `ARRAY<STRUCT<key STRING, value FLOAT64>>`.
     ClassWeights,
     /// `STRUCT<p INT64, d INT64, q INT64>`.
@@ -203,6 +238,7 @@ impl OptionType {
             OptionType::StringArray => Type::Array(Arc::new(Type::String)),
             OptionType::StringOrStringArray | OptionType::Polymorphic => return None,
             OptionType::Int64Array => Type::Array(Arc::new(Type::Int64)),
+            OptionType::Json => Type::Json,
             OptionType::ClassWeights => Type::Array(Arc::new(Type::Struct(Arc::new(vec![
                 StructField::named("key", Type::String),
                 StructField::named("value", Type::Float64),
@@ -483,6 +519,54 @@ const PROPERTY_GRAPH: Options = &[
     (T::StringArray, "synonyms"),
 ];
 
+const RESERVATION: Options = &[
+    (T::Bool, "ignore_idle_slots is_primary use_longest_match"),
+    (
+        T::Int64,
+        "autoscale_max_slots max_slots scheduling_policy_concurrency scheduling_policy_max_slots \
+         slot_capacity target_job_concurrency",
+    ),
+    (
+        T::String,
+        "failover_mode reservation_group scaling_mode secondary_location",
+    ),
+    (T::StringPairArray, "labels"),
+];
+
+const CREATE_RESERVATION: Options = &[(T::String, "edition")];
+
+const RESERVATION_GROUP: Options = &[(T::Bool, "use_longest_match"), (T::String, "parent_group")];
+
+const CAPACITY: Options = &[
+    (T::Bool, "use_longest_match"),
+    (T::String, "plan renewal_plan"),
+];
+
+const CREATE_CAPACITY: Options = &[(T::Int64, "slot_count"), (T::String, "edition")];
+
+const ASSIGNMENT: Options = &[
+    (T::Bool, "use_longest_match"),
+    (
+        T::Int64,
+        "scheduling_policy_concurrency scheduling_policy_max_slots",
+    ),
+    (T::String, "priority"),
+    (T::Json, "condition"),
+];
+
+const CREATE_ASSIGNMENT: Options = &[(T::String, "assignee job_type principal")];
+
+const DATA_POLICY: Options = &[
+    (T::Bool, "use_longest_match"),
+    (T::String, "data_policy_type masking_expression"),
+];
+
+const BI_CAPACITY: Options = &[
+    (T::Bool, "use_longest_match"),
+    (T::Int64, "size_gb"),
+    (T::StringArray, "preferred_tables"),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,7 +594,8 @@ mod tests {
     }
 
     /// Dry runs answered `Unknown option: <name>` to each of these, 2026-07-31 in
-    /// `MATCH_RECOGNIZE` and 2026-09-17 in `CREATE EXTERNAL SCHEMA`.
+    /// `MATCH_RECOGNIZE`, 2026-09-17 in `CREATE EXTERNAL SCHEMA` and 2026-12-25 in the statements
+    /// about reservations and data policies.
     #[test]
     fn a_list_does_not_declare_the_options_of_another() {
         for (target, names) in [
@@ -537,6 +622,14 @@ mod tests {
                 "external_source location",
             ),
             (OptionTarget::UndropSchema, "description external_source"),
+            (OptionTarget::CreateReservation, "description slot_count"),
+            (OptionTarget::AlterReservation, "edition"),
+            (OptionTarget::CreateReservationGroup, "labels edition"),
+            (OptionTarget::AlterCapacity, "edition slot_count"),
+            (OptionTarget::CreateAssignment, "labels edition"),
+            (OptionTarget::AlterAssignment, "assignee job_type principal"),
+            (OptionTarget::CreateDataPolicy, "condition description"),
+            (OptionTarget::BiCapacity, "size plan"),
             (
                 OptionTarget::TemporaryFunction,
                 "container_image data_governance_type description engine",

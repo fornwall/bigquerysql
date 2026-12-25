@@ -580,6 +580,7 @@ impl Tree for r::Statement {
                 entity_body_json,
                 entity_body_text,
                 option_list,
+                condition?,
             ),
             r::Statement::AlterEntity(s) => {
                 fields!(node, s; name_path?, alter_action_list, entity_type, is_if_exists?)
@@ -823,6 +824,7 @@ impl Tree for r::AlterAction {
                 is_if_exists?
             ),
             A::SetCollate { collation_name } => node!("SetCollateClause"; collation_name),
+            A::SetCondition { condition } => node!("SetConditionAction"; condition),
             A::AlterColumnOptions {
                 is_if_exists,
                 column,

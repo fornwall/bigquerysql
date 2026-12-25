@@ -98,6 +98,7 @@ statement_types! {
     AlterCapacity => "ALTER_CAPACITY", Ddl;
     DropCapacity => "DROP_CAPACITY", Ddl;
     CreateAssignment => "CREATE_ASSIGNMENT", Ddl;
+    AlterAssignment => "ALTER_ASSIGNMENT", Ddl;
     DropAssignment => "DROP_ASSIGNMENT", Ddl;
     CreateReservationGroup => "CREATE_RESERVATION_GROUP", Ddl;
     AlterReservationGroup => "ALTER_RESERVATION_GROUP", Ddl;

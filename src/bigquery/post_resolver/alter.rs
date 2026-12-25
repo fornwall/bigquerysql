@@ -268,6 +268,7 @@ fn altered_column(action: &r::AlterAction) -> Option<&str> {
         | r::AlterAction::RenameColumn { .. }
         | r::AlterAction::RenameTo { .. }
         | r::AlterAction::SetCollate { .. }
+        | r::AlterAction::SetCondition { .. }
         | r::AlterAction::AddReplica { .. }
         | r::AlterAction::DropReplica { .. }
         | r::AlterAction::Rebuild => None,
@@ -313,6 +314,7 @@ fn action_group(action: &r::AlterAction) -> &'static str {
              SET GENERATED}"
         }
         r::AlterAction::Rebuild
+        | r::AlterAction::SetCondition { .. }
         | r::AlterAction::AddReplica { .. }
         | r::AlterAction::DropReplica { .. } => {
             unreachable!("BigQuery refuses {} of a table or view", action.sql())

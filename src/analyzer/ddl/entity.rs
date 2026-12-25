@@ -6,6 +6,7 @@ use crate::bigquery::DdlVerb;
 use crate::bigquery::entity::{AlterActions, Entity};
 use crate::error::{Error, Result};
 use crate::resolved as r;
+use crate::types::Type;
 
 fn entity_of(entity_type: &ast::Identifier) -> &'static Entity {
     Entity::of(&entity_type.name).expect("the parser accepts only the names of known entities")
@@ -19,6 +20,7 @@ fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Res
             alter_actions,
             AlterActions::OnlySetAs | AlterActions::SetOptionsOrSetAs
         ),
+        ast::AlterAction::SetCondition { .. } => alter_actions == AlterActions::DataPolicy,
         _ => false,
     };
     if allowed {
@@ -47,9 +49,6 @@ impl Analyzer<'_> {
         stmt: &ast::CreateEntityStatement,
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
-        if let Some(clause) = &stmt.with_condition {
-            reject!(clause.span, "WITH CONDITION is not supported.");
-        }
         entity.check_statement(DdlVerb::Create, stmt.span)?;
         let statement = format!("CREATE {}", stmt.entity_type.name);
         let create_mode = create_mode_of!(stmt, &statement)?;
@@ -71,7 +70,19 @@ impl Analyzer<'_> {
             entity_type: stmt.entity_type.name.to_string(),
             entity_body_json,
             entity_body_text,
-            option_list: self.resolve_options_list(stmt.options.as_ref(), None)?,
+            option_list: self.resolve_options_list(
+                stmt.options.as_ref(),
+                entity.option_target(DdlVerb::Create),
+            )?,
+            condition: match &stmt.with_condition {
+                Some(clause) => Some(self.resolve_data_policy_condition(
+                    &clause.condition,
+                    "WITH CONDITION",
+                    "Query parameters cannot be used inside WITH CONDITION expression of CREATE \
+                     DATA_POLICY statement",
+                )?),
+                None => None,
+            },
         }))
     }
 
@@ -90,6 +101,29 @@ impl Analyzer<'_> {
             } => Ok((None, Some(text))),
             _ => unreachable!("an entity body is a JSON or string literal"),
         }
+    }
+
+    /// The condition under which a data policy applies, which sees functions but no table.
+    fn resolve_data_policy_condition(
+        &mut self,
+        condition: &ast::Expr,
+        clause: &'static str,
+        query_parameter_error: &'static str,
+    ) -> Result<r::Expr> {
+        let resolved = self.enclosed(
+            |enclosing| {
+                enclosing.finds_no_table = true;
+                enclosing.query_parameter_error = Some(query_parameter_error);
+            },
+            |analyzer| analyzer.resolve_expr_in(clause, condition, &Scope::default()),
+        )?;
+        if *resolved.ty() != Type::Bool {
+            reject!(
+                condition.span(),
+                "{clause} expression must be a boolean expression"
+            );
+        }
+        Ok(resolved)
     }
 
     pub(crate) fn resolve_alter_entity(
@@ -124,8 +158,21 @@ impl Analyzer<'_> {
             .iter()
             .map(|action| match action {
                 ast::AlterAction::SetOptions { options, .. } => Ok(r::AlterAction::SetOptions {
-                    option_list: self.resolve_options_list(Some(options), None)?,
+                    option_list: self.resolve_options_list(
+                        Some(options),
+                        entity.option_target(DdlVerb::Alter),
+                    )?,
                 }),
+                ast::AlterAction::SetCondition { condition, .. } => {
+                    Ok(r::AlterAction::SetCondition {
+                        condition: self.resolve_data_policy_condition(
+                            condition,
+                            "SET CONDITION",
+                            "Query parameters cannot be used inside SET CONDITION expression of \
+                             ALTER DATA_POLICY statement",
+                        )?,
+                    })
+                }
                 ast::AlterAction::SetAs { .. } => Err(Error::unsupported(format!(
                     "the SET AS body of ALTER {} (BigQuery resolves it, and bigquerysql models no \
                      generic entity body on an alter action)",

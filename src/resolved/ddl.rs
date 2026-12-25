@@ -351,6 +351,8 @@ tree_types! {
         /// The body given as text.
         pub entity_body_text: Option<String>,
         pub option_list: Vec<ResolvedOption>,
+        /// When a data policy applies.
+        pub condition: Option<Expr>,
     }
 
     /// An `ALTER` of an object kind without a dedicated statement.
@@ -481,6 +483,10 @@ tree_types! {
         },
         SetCollate {
             collation_name: CollationName,
+        },
+        /// `SET CONDITION` of a data policy.
+        SetCondition {
+            condition: Expr,
         },
         AlterColumnOptions {
             is_if_exists: bool,
@@ -687,6 +693,7 @@ impl AlterAction {
             AlterAction::RenameColumn { .. } => "RENAME COLUMN",
             AlterAction::RenameTo { .. } => "RENAME TO",
             AlterAction::SetCollate { .. } => "SET DEFAULT COLLATE",
+            AlterAction::SetCondition { .. } => "SET CONDITION",
             AlterAction::AlterColumnOptions { .. } => "ALTER COLUMN SET OPTIONS",
             AlterAction::AlterColumnDropNotNull { .. } => "ALTER COLUMN DROP NOT NULL",
             AlterAction::AlterColumnDropDefault { .. } => "ALTER COLUMN DROP DEFAULT",

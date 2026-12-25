@@ -98,6 +98,8 @@ struct EnclosingConstruct {
     /// The error a query parameter gives in a stored body or a column's expression that may not
     /// read one.
     query_parameter_error: Option<&'static str>,
+    /// The condition of a data policy, which finds functions but no table.
+    finds_no_table: bool,
     /// The expression of a `STORED` generated column, which may call no volatile function.
     stored_column: bool,
     /// An expression that BigQuery evaluates before it analyzes the statement: the time of a

@@ -61,6 +61,9 @@ experimental: any release may change its API.
 - `CALL` takes the arguments of a stored procedure by name, in any order, as it takes those of a
   system procedure.
 - The error of an argument of a `CALL` that does not analyze starts with `Query error: `.
+- `ALTER ASSIGNMENT` and the condition of a data policy are supported.
+- The options of reservations, reservation groups, capacities, assignments, data policies and
+  BI capacity are checked by name, type and number.
 - `VECTOR_SEARCH` names the column that is missing or has no type to search as BigQuery now does,
   and refuses an empty name of a column.
 - An array constructor analyzes all its elements before it refuses one that is an array.

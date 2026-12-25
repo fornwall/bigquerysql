@@ -104,6 +104,9 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         snapshot: Option<&AcceptedSnapshot>,
     ) -> Result<Arc<dyn Table>> {
+        if self.enclosing.finds_no_table {
+            reject!(path.span, "{}", self.table_not_found_sentence(path));
+        }
         let lookup = self.table_lookup_path(path)?;
         let found = match snapshot {
             Some(snapshot) => self.catalog.find_table_at(&snapshot.of_table(&lookup)),

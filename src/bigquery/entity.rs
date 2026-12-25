@@ -1,4 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::statement_type::StatementType;
 use crate::bigquery::{DdlVerb, name_parts};
 use crate::error::{Result, Span};
@@ -16,8 +17,22 @@ pub(crate) struct Entity {
     alter_if_exists: IfExists,
     pub(crate) alter_actions: AlterActions,
     name: NameFormat,
-    /// The statement whose option values must be constant, and what its error calls the list.
-    pub(crate) constant_options: Option<(DdlVerb, &'static str)>,
+    pub(crate) options: EntityOptions,
+}
+
+/// The options that the statements on an entity type set.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum EntityOptions {
+    Declared {
+        create: Option<OptionTarget>,
+        alter: OptionTarget,
+    },
+    /// Defaults of a region, such as `region-us.default_time_zone`, in a list of this name.
+    /// SHORTCUT: any name is accepted; BigQuery answers `<name> is not a valid option for ALTER
+    /// PROJECT`, which needs the names of the defaults.
+    OfRegion(&'static str),
+    /// No statement gets as far as its options.
+    Unread,
 }
 
 /// What BigQuery does with one statement on an entity type.
@@ -26,8 +41,6 @@ enum Support {
     Supported(StatementType),
     /// Unsupported, reported at the statement.
     Unsupported,
-    /// Unsupported, reported without a position once the statement resolves.
-    UnsupportedOnceResolved,
     UnsupportedExploreDdl,
 }
 
@@ -44,7 +57,8 @@ pub(crate) enum AlterActions {
     SetOptionsOrSetAs,
     ExactlyOneSetOptions,
     OnlySetAs,
-    /// The one `SET OPTIONS` of `ALTER DATA_POLICY`, which has a grammar of its own.
+    /// One `SET OPTIONS` and one `SET CONDITION` of `ALTER DATA_POLICY`, which has a grammar of
+    /// its own.
     DataPolicy,
 }
 
@@ -60,7 +74,7 @@ enum NameFormat {
     Unchecked,
 }
 
-use Support::{Supported, Unsupported, UnsupportedExploreDdl, UnsupportedOnceResolved};
+use Support::{Supported, Unsupported, UnsupportedExploreDdl};
 
 /// An entity type all three statements support, with the most common restrictions.
 const RESERVATION: Entity = Entity {
@@ -76,7 +90,10 @@ const RESERVATION: Entity = Entity {
         noun: "Reservation",
         ids: "<reservation_id>",
     },
-    constant_options: Some((DdlVerb::Create, "Create Reservation")),
+    options: EntityOptions::Declared {
+        create: Some(OptionTarget::CreateReservation),
+        alter: OptionTarget::AlterReservation,
+    },
 };
 
 /// An entity that always exists, so that only `ALTER` supports it.
@@ -88,7 +105,7 @@ const PROJECT: Entity = Entity {
     alter_if_exists: IfExists::DoesNotSupport,
     alter_actions: AlterActions::ExactlyOneSetOptions,
     name: NameFormat::Unchecked,
-    constant_options: Some((DdlVerb::Alter, "project")),
+    options: EntityOptions::OfRegion("project OPTIONS"),
     ..RESERVATION
 };
 
@@ -96,14 +113,17 @@ static ENTITIES: [Entity; 9] = [
     Entity {
         sql: "ASSIGNMENT",
         create: Supported(StatementType::CreateAssignment),
-        alter: UnsupportedOnceResolved,
+        alter: Supported(StatementType::AlterAssignment),
         drop: Supported(StatementType::DropAssignment),
         allows_if_not_exists: false,
         name: NameFormat::InRegion {
             noun: "Assignment",
             ids: "<reservation_id>.<assignment_id>",
         },
-        constant_options: None,
+        options: EntityOptions::Declared {
+            create: Some(OptionTarget::CreateAssignment),
+            alter: OptionTarget::AlterAssignment,
+        },
         ..RESERVATION
     },
     Entity {
@@ -114,7 +134,10 @@ static ENTITIES: [Entity; 9] = [
             noun: "BI_CAPACITY",
             ids: BI_CAPACITY_ID,
         },
-        constant_options: None,
+        options: EntityOptions::Declared {
+            create: None,
+            alter: OptionTarget::BiCapacity,
+        },
         ..PROJECT
     },
     Entity {
@@ -127,7 +150,10 @@ static ENTITIES: [Entity; 9] = [
             noun: "CapacityCommitment",
             ids: "<capacity_commitment_id>",
         },
-        constant_options: None,
+        options: EntityOptions::Declared {
+            create: Some(OptionTarget::CreateCapacity),
+            alter: OptionTarget::AlterCapacity,
+        },
         ..RESERVATION
     },
     Entity {
@@ -142,7 +168,10 @@ static ENTITIES: [Entity; 9] = [
             noun: "Data policy",
             ids: "<data_policy_id>",
         },
-        constant_options: None,
+        options: EntityOptions::Declared {
+            create: Some(OptionTarget::CreateDataPolicy),
+            alter: OptionTarget::AlterDataPolicy,
+        },
         ..RESERVATION
     },
     Entity {
@@ -152,14 +181,14 @@ static ENTITIES: [Entity; 9] = [
         drop: UnsupportedExploreDdl,
         alter_actions: AlterActions::OnlySetAs,
         name: NameFormat::Unchecked,
-        constant_options: None,
+        options: EntityOptions::Unread,
         ..RESERVATION
     },
     Entity {
         sql: "ORGANIZATION",
         alter: Supported(StatementType::AlterOrganization),
         name: NameFormat::Omitted,
-        constant_options: None,
+        options: EntityOptions::OfRegion("organization OPTIONS"),
         ..PROJECT
     },
     PROJECT,
@@ -173,7 +202,10 @@ static ENTITIES: [Entity; 9] = [
             noun: "Reservation Group",
             ids: "<reservation_group_id>",
         },
-        constant_options: None,
+        options: EntityOptions::Declared {
+            create: Some(OptionTarget::CreateReservationGroup),
+            alter: OptionTarget::AlterReservationGroup,
+        },
         ..RESERVATION
     },
 ];
@@ -216,25 +248,30 @@ impl Entity {
     pub(crate) const fn statement_type(&self, verb: DdlVerb) -> Option<StatementType> {
         match self.support(verb) {
             Supported(statement_type) => Some(statement_type),
-            Unsupported | UnsupportedOnceResolved | UnsupportedExploreDdl => None,
+            Unsupported | UnsupportedExploreDdl => None,
         }
     }
 
     pub(crate) fn check_statement(&self, verb: DdlVerb, span: Span) -> Result<()> {
         match self.support(verb) {
-            Supported(_) | UnsupportedOnceResolved => Ok(()),
-            Unsupported => Err(invalid!(span, "{}", self.unsupported_statement(verb))),
+            Supported(_) => Ok(()),
+            Unsupported => Err(invalid!(
+                span,
+                "{} {} is not supported",
+                verb.sql(),
+                self.sql
+            )),
             UnsupportedExploreDdl => Err(invalid!("EXPLORE DDL is not supported")),
         }
     }
 
-    pub(crate) fn error_once_resolved(&self, verb: DdlVerb) -> Option<String> {
-        matches!(self.support(verb), UnsupportedOnceResolved)
-            .then(|| self.unsupported_statement(verb))
-    }
-
-    fn unsupported_statement(&self, verb: DdlVerb) -> String {
-        format!("{} {} is not supported", verb.sql(), self.sql)
+    /// The options that the statement declares, if BigQuery knows them by name.
+    pub(crate) const fn option_target(&self, verb: DdlVerb) -> Option<OptionTarget> {
+        match (self.options, verb) {
+            (EntityOptions::Declared { create, .. }, DdlVerb::Create) => create,
+            (EntityOptions::Declared { alter, .. }, DdlVerb::Alter) => Some(alter),
+            _ => None,
+        }
     }
 
     /// Whether `CREATE` and `ALTER` have a grammar of their own, which takes no `TEMP`.
