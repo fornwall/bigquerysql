@@ -88,9 +88,9 @@ fn an_argument_that_is_read_and_written_converts_both_ways() {
         "
         CALL inout_x(int64)
         CALL inout_x(float64)
-          TypeMismatch: Cannot coerce expression float64 to type INT64 at [1:14]
+          Query error: Cannot coerce expression float64 to type INT64 at [1:14]
         CALL inout_x(numeric)
-          TypeMismatch: Cannot coerce expression numeric to type INT64 at [1:14]
+          Query error: Cannot coerce expression numeric to type INT64 at [1:14]
         CALL inout_x(string)
           Variable string cannot be passed as output argument x, for argument type INT64 cannot be coerced to variable type STRING when procedure exits at [1:14]
         ",
@@ -136,9 +136,9 @@ fn arguments_are_checked_in_their_order_once_all_outputs_are_variables() {
         CALL three(1, nosuch, 2)
           Procedure OUT/INOUT argument must be a variable at [1:23]
         CALL three('x', string, int64)
-          TypeMismatch: Cannot coerce expression 'x' to type INT64 at [1:12]
+          Query error: Cannot coerce expression 'x' to type INT64 at [1:12]
         CALL three(nosuch, string, int64)
-          NameNotFound: Unrecognized name: nosuch at [1:12]
+          Query error: Unrecognized name: nosuch at [1:12]
         CALL three(1, string, nosuch)
           Variable string cannot be passed as output argument b, for argument type INT64 cannot be coerced to variable type STRING when procedure exits at [1:15]
         CALL three(1, float64, nosuch)
@@ -159,11 +159,13 @@ fn an_argument_with_a_name_goes_to_the_parameter_of_that_name() {
         CALL pair(B => 'x', `A` => 1)
           tree: argument_list: expr=Literal(Int64(1), INT64) mode=In
         CALL pair(b => nosuch, a => 'x')
-          NameNotFound: Unrecognized name: nosuch at [1:16]
+          Query error: Unrecognized name: nosuch at [1:16]
         CALL pair(b => 1, a => 'x')
-          TypeMismatch: Cannot coerce expression 1 to type STRING at [1:16]
+          Query error: Cannot coerce expression 1 to type STRING at [1:16]
         CALL pair(b => 'x', a => 'y')
-          TypeMismatch: Cannot coerce expression 'y' to type INT64 at [1:26]
+          Query error: Cannot coerce expression 'y' to type INT64 at [1:26]
+        CALL pair(SUM(1), 'x')
+          Query error: Aggregate function SUM not allowed in SELECT without FROM clause at [1:11]
         CALL pair(b => 'x', nosuch)
           Positional arguments must appear before named arguments at [1:21]
         CALL pair(1, A => 2)

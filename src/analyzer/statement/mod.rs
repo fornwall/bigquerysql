@@ -23,7 +23,7 @@ pub(crate) fn analyze(
     let resolved = resolve(&mut analyzer, stmt)
         .map_err(|error| match stmt.kind {
             // BigQuery runs the statement as a script.
-            ast::StatementKind::CreateProcedure(_)
+            ast::StatementKind::Call(_) | ast::StatementKind::CreateProcedure(_)
                 if analyze_options.temporary_table_holder == TemporaryTableHolder::None =>
             {
                 error.of_script_step(stmt.span)

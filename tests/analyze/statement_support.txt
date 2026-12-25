@@ -151,7 +151,7 @@ CALL BQ.ABORT_SESSION('a', 'b')
 
 # Abort session argument type
 CALL BQ.ABORT_SESSION(1)
-  Cannot coerce expression 1 to type STRING at [1:23]
+  Query error: Cannot coerce expression 1 to type STRING at [1:23]
 
 # Abort session argument name
 CALL BQ.ABORT_SESSION(foo => NULL)
@@ -167,7 +167,7 @@ CALL BQ.JOBS.CANCEL(NULL)
 CALL BQ.JOBS.CANCEL()
   Procedure BQ.JOBS.CANCEL expects 1 argument(s), 0 provided at [1:6]
 CALL BQ.JOBS.CANCEL(b'a')
-  Cannot coerce expression b'a' to type STRING at [1:21]
+  Query error: Cannot coerce expression b'a' to type STRING at [1:21]
 CALL BQ.JOBS.CANCEL(job => 'job')
   Unrecognized procedure argument: job at [1:21]
 CALL BQ.JOBS.CANCEL(TABLE KeyValue)
@@ -185,9 +185,9 @@ CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', ['gs://a/*'])
 CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', [])
 CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', NULL)
 CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', 'gs://a/*')
-  Cannot coerce expression 'gs://a/*' to type ARRAY<STRING> at [1:49]
+  Query error: Cannot coerce expression 'gs://a/*' to type ARRAY<STRING> at [1:49]
 CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', [1])
-  Cannot coerce expression [1] to type ARRAY<STRING> at [1:49]
+  Query error: Cannot coerce expression [1] to type ARRAY<STRING> at [1:49]
 CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', ['a'], ['b'])
   Procedure BQ.REFRESH_EXTERNAL_METADATA_CACHE expects 1 or 2 argument(s), 3 provided at [1:6]
 CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE(table_name => 'ds.t')
@@ -200,7 +200,7 @@ CALL BQ.CANCEL_INDEX_ALTERATION(index_name => 'i', base_table_name => 'ds.t')
 CALL BQ.CANCEL_INDEX_ALTERATION('ds.t')
   Procedure BQ.CANCEL_INDEX_ALTERATION expects 2 argument(s), 1 provided at [1:6]
 CALL BQ.CANCEL_INDEX_ALTERATION('ds.t', 1)
-  Cannot coerce expression 1 to type STRING at [1:41]
+  Query error: Cannot coerce expression 1 to type STRING at [1:41]
 
 # The schema of GRAPH_EXPAND goes to a variable, the last of two to four arguments
 CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g')

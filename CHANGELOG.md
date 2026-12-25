@@ -60,6 +60,7 @@ experimental: any release may change its API.
   `PrefetchedDescendants`, is gone: `descendants()` makes the same walk.
 - `CALL` takes the arguments of a stored procedure by name, in any order, as it takes those of a
   system procedure.
+- The error of an argument of a `CALL` that does not analyze starts with `Query error: `.
 - The connections in a `CONNECTION (key = value, ...)` argument of a table-valued function are
   looked up.
 - `GRAPH_EXPAND` takes a graph with several node tables and no edge that it can follow, if

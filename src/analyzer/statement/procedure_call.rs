@@ -100,17 +100,20 @@ impl Analyzer<'_> {
             ));
         };
         let variable = variable_name(expr);
-        let resolved = self.resolve_expr_in("CALL argument", expr, &Scope::default());
+        let in_step = |error: Error| error.in_a_script_step_at(expr.span());
+        let resolved = self.resolve_expr_in("SELECT without FROM clause", expr, &Scope::default());
         let resolved = match variable {
             Some(name) if is_output(parameter) => {
                 output_variable(name, resolved, parameter, target, span)?
             }
-            _ => resolved?,
+            _ => resolved.map_err(in_step)?,
         };
         Ok(r::CallArgument {
             expr: match parameter.mode {
                 ProcedureParameterMode::Out => resolved,
-                _ => self.assign_written_expression(resolved, expr, target)?,
+                _ => self
+                    .assign_written_expression(resolved, expr, target)
+                    .map_err(in_step)?,
             },
             mode: parameter.mode,
             variable: variable.map(str::to_owned),

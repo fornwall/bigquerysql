@@ -445,11 +445,19 @@ impl Error {
         error
     }
 
-    /// This error of a body a script step reads, at `at` when it has no position of its own.
+    /// This error of an expression that a script step evaluates, at `at` when it has no position
+    /// of its own. An object that is missing stays one.
     #[must_use]
     pub(crate) fn in_a_script_step_at(mut self, at: Span) -> Self {
         if let ErrorKind::Analysis(kind) = &mut self.0.kind
-            && *kind != AnalysisKind::CatalogFailure
+            && !matches!(
+                kind,
+                AnalysisKind::CatalogFailure
+                    | AnalysisKind::TableNotFound
+                    | AnalysisKind::ModelNotFound
+                    | AnalysisKind::ConnectionNotFound
+                    | AnalysisKind::PropertyGraphNotFound
+            )
         {
             *kind = AnalysisKind::ScriptStepRestriction;
             if self.0.position.is_none() && self.0.span.is_none() {
