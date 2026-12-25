@@ -104,6 +104,9 @@ pub(crate) fn constant_value_set_before_analysis(option: &str, value: &r::Expr) 
 
 /// Why `value` is no constant expression that `evaluator` evaluates.
 pub(crate) fn not_constant(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String> {
+    if value.as_literal().is_some() {
+        return None;
+    }
     unsupported_part(value, evaluator).or_else(|| failing_call(value, evaluator))
 }
 

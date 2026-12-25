@@ -14,7 +14,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(super) struct Contents {
     pub(super) option_or_hint: bool,
-    pub(super) with: bool,
+    /// A recursive query, or an option with a computed value, which can hold one.
+    pub(super) recursive_query: bool,
     pub(super) sample: bool,
     pub(super) pivot: bool,
     pub(super) match_recognize: bool,
@@ -33,12 +34,14 @@ impl Contents {
         let mut nodes = stmt.descendants();
         while let Some(node) = nodes.next() {
             match node {
-                Node::ResolvedOption(_) => {
+                Node::ResolvedOption(option) => {
                     contents.option_or_hint = true;
+                    contents.recursive_query |= option.value.as_literal().is_none();
                     nodes.skip_children();
                 }
                 Node::Scan(scan) => match scan {
-                    r::Scan::With(_) | r::Scan::Recursive(_) => contents.with = true,
+                    r::Scan::With(with) => contents.recursive_query |= with.recursive,
+                    r::Scan::Recursive(_) => contents.recursive_query = true,
                     r::Scan::Sample(_) => contents.sample = true,
                     r::Scan::Pivot(_) => contents.pivot = true,
                     r::Scan::MatchRecognize(_) => contents.match_recognize = true,

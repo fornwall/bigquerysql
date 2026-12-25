@@ -112,8 +112,7 @@ fn rules(
     let checking = Checking::of(stmt, context.options.stored_bodies);
     let checks_body = !checking.defers_body();
     let contents = Contents::of(stmt);
-    // an option's value can hold a WITH of its own
-    if contents.with || contents.option_or_hint {
+    if contents.recursive_query {
         with_recursive::with_recursive_nesting_then_set_operation(stmt, checking, context.root)?;
     }
     if contents.sample {
