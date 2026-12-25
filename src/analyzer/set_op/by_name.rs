@@ -218,7 +218,7 @@ fn names_from_list(
                 identifier.name
             );
         }
-        names.push((identifier.name.as_str().into(), identifier.span));
+        names.push((Arc::clone(&identifier.name), identifier.span));
     }
 
     for branch in branches {

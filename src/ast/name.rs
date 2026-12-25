@@ -1,7 +1,9 @@
 use super::Expr;
 use super::node::node;
 use crate::lexer::keyword::{to_identifier_literal, to_path_literal};
+use std::borrow::Borrow;
 use std::fmt;
+use std::sync::Arc;
 
 node! {
     /// A dotted name such as `project.dataset.table`, `t.column` or `struct_value.field`.
@@ -35,12 +37,19 @@ impl fmt::Display for PathExpression {
 
 node! {
     /// A single name, quoted or not; `name` holds it unescaped.
-    Identifier { -name: String } as format!("Identifier({})", to_identifier_literal(name)),
+    Identifier { -name: Arc<str> } as format!("Identifier({})", to_identifier_literal(name)),
 }
 
 impl Identifier {
     /// The unescaped name.
     pub fn as_str(&self) -> &str {
+        &self.name
+    }
+}
+
+/// Lets `names.join(".")` join names.
+impl Borrow<str> for Identifier {
+    fn borrow(&self) -> &str {
         &self.name
     }
 }

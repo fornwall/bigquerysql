@@ -86,7 +86,7 @@ fn resolve_privileges(privileges: &ast::Privileges, verb: DclVerb) -> Result<Vec
                 });
             }
             Ok(r::Privilege {
-                action_type: privilege.action.name.clone(),
+                action_type: privilege.action.name.to_string(),
                 unit_list,
             })
         })

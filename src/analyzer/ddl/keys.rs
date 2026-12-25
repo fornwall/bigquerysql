@@ -48,7 +48,7 @@ impl Analyzer<'_> {
                         .expect("a column attribute belongs to a column of the list");
                     key = Some(r::PrimaryKey {
                         column_offset_list: vec![offset],
-                        column_name_list: vec![column.name.name.clone()],
+                        column_name_list: vec![column.name.name.to_string()],
                     });
                 }
             }
@@ -72,7 +72,7 @@ impl Analyzer<'_> {
                     element.name.name
                 );
             }
-            column_name_list.push(element.name.name.clone());
+            column_name_list.push(element.name.name.to_string());
             if index.is_empty() {
                 continue;
             }
@@ -227,10 +227,10 @@ impl Analyzer<'_> {
             );
         }
         let table = self.find_table(&reference.path)?;
-        let table_name = reference.path.to_string();
+        let table_name = reference.path.names.join(".");
 
         let mut key = r::ForeignKey {
-            constraint_name: constraint_name.map_or_default(|name| name.name.clone()),
+            constraint_name: constraint_name.map_or_default(|name| name.name.to_string()),
             referencing_column_offset_list: Vec::new(),
             referenced_table: table.clone(),
             referenced_path: table_name.as_str().into(),

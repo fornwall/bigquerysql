@@ -154,7 +154,7 @@ impl Analyzer<'_> {
         }
         Ok(r::ResolvedOption {
             qualifier: None,
-            name: name.name.clone(),
+            name: name.name.to_string(),
             value,
             assignment_op: entry.op,
         })
@@ -198,8 +198,8 @@ impl Analyzer<'_> {
                 qualifier: entry
                     .qualifier
                     .as_ref()
-                    .map(|qualifier| qualifier.name.clone()),
-                name: entry.name.name.clone(),
+                    .map(|qualifier| qualifier.name.to_string()),
+                name: entry.name.name.to_string(),
                 value: self.resolve_option_value(&entry.value, HINT_CLAUSE)?,
                 assignment_op: ast::AssignmentOp::Assign,
             });
@@ -226,7 +226,7 @@ impl Analyzer<'_> {
                     );
                 }
                 Ok(r::Expr::literal(
-                    r::Value::String(name.clone()),
+                    r::Value::String(name.to_string()),
                     Type::String,
                 ))
             }

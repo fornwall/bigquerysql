@@ -29,7 +29,7 @@ impl Analyzer<'_> {
         let element_type = (**element_type).clone();
         self.reject_graph_capture_redeclaration(&for_op.name.name, for_op.name.span)?;
 
-        let element_name: Arc<str> = for_op.name.name.as_str().into();
+        let element_name = Arc::clone(&for_op.name.name);
         let element = self.new_column_with_collation(
             GRAPH_TABLE_PRODUCER,
             Arc::clone(&element_name),
@@ -121,8 +121,13 @@ impl Analyzer<'_> {
         }
 
         let names = align_graph_set_branches(&mut branches, first.op.span)?;
-        let supertypes =
-            column_supertypes(&branches, names.iter(), op_type, set_op.inputs[1].span)?;
+        let supertypes = column_supertypes(
+            &branches,
+            names.len(),
+            &|index| names[index].to_string(),
+            op_type,
+            set_op.inputs[1].span,
+        )?;
         let column_list: Vec<r::ResolvedColumn> = names
             .into_iter()
             .zip(&supertypes)

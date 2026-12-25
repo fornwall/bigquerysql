@@ -82,7 +82,7 @@ impl Deref for CorrelationScope {
 
 #[derive(Clone)]
 pub(super) struct RangeVariable {
-    pub(super) name: String,
+    pub(super) name: Arc<str>,
     pub(super) columns: SharedNames,
     pub(super) pseudo_columns: SharedNames,
     pub(super) value_table: bool,
@@ -374,7 +374,7 @@ impl Analyzer<'_> {
     /// The scope of a FROM operand without an alias that names it.
     pub(super) fn operand_scope(
         &self,
-        name: Option<String>,
+        name: Option<Arc<str>>,
         names: impl Into<TableNames>,
     ) -> Scope {
         let TableNames {
@@ -387,7 +387,7 @@ impl Analyzer<'_> {
         let value_table = columns.is_value_table();
         if value_table {
             columns = shared_names(columns.iter().map(|column| NamedColumn {
-                name: name.as_str().into(),
+                name: Arc::clone(&name),
                 ..column.clone()
             }));
         }

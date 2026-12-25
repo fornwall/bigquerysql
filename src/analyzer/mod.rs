@@ -114,7 +114,7 @@ struct EnclosingConstruct {
 }
 
 fn name_parts(path: &ast::PathExpression) -> impl ExactSizeIterator<Item = &str> {
-    path.names.iter().map(|name| name.name.as_str())
+    path.names.iter().map(ast::Identifier::as_str)
 }
 
 fn catalog_hit<T>(
@@ -672,9 +672,11 @@ fn wrap_in_with(
     })
 }
 
-pub(super) fn range_variable_name(alias: Option<String>, implicit: Option<&str>) -> String {
+/// The name by which a query reads the table at `path`: its alias or the last name of the path.
+pub(super) fn range_variable_name(alias: Option<Arc<str>>, path: &ast::PathExpression) -> Arc<str> {
+    let last = || path.names.last().map(|name| Arc::clone(&name.name));
     alias
-        .or_else(|| implicit.map(str::to_string))
+        .or_else(last)
         .expect("a table path always has at least one name")
 }
 

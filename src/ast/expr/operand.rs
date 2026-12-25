@@ -92,6 +92,9 @@ labelled_enum! {
     pub(super) fn label(self) -> &'static str;
 }
 
+/// The pieces of a string or bytes literal: the first and those after it.
+pub type LiteralComponents = (LiteralComponent, Vec<LiteralComponent>);
+
 node! {
     /// One quoted piece of a string or bytes literal; adjacent pieces, as in `'a' 'b'`,
     /// concatenate.

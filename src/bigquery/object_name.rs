@@ -262,7 +262,8 @@ pub fn name_error(node: Node<'_>, holder: TemporaryTableHolder) -> Option<Error>
 
 /// Whether BigQuery reads the name of a called function as that of a stored routine at all.
 fn is_checked_call(name: &PathExpression) -> bool {
-    let pieces = super::temporary_table::dotted_pieces(name.name_strs()).count();
+    let names = name.names.iter().map(Identifier::as_str);
+    let pieces = super::temporary_table::dotted_pieces(names).count();
     pieces <= 3 && !name.names[0].as_str().eq_ignore_case("SAFE")
 }
 

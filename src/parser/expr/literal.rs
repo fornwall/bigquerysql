@@ -101,17 +101,18 @@ impl Parser<'_> {
         })
     }
 
+    /// Parses the literal at the cursor and those after it.
     fn parse_concatenated_literal(
         &mut self,
         kind: TokenKind,
         noun: &str,
-    ) -> Result<(Vec<LiteralComponent>, Vec<u8>, Span)> {
-        let mut span = self.span();
-        let mut value = Vec::new();
-        let mut components: Vec<LiteralComponent> = Vec::new();
+    ) -> Result<(LiteralComponents, Vec<u8>, Span)> {
+        let first = self.bump();
+        let mut value = literal_value(self.text(first));
+        let mut others = Vec::new();
         while self.at(kind) {
             let part = self.span();
-            if !components.is_empty() && self.prev_span().end == part.start {
+            if self.prev_span().end == part.start {
                 return Err(self.error(
                     part,
                     format!(
@@ -120,14 +121,8 @@ impl Parser<'_> {
                 ));
             }
             self.bump();
-            let part_value = literal_value(self.text(part));
-            if components.is_empty() {
-                value = part_value;
-            } else {
-                value.extend(part_value);
-            }
-            components.push(LiteralComponent { span: part });
-            span = span.to(part);
+            value.extend(literal_value(self.text(part)));
+            others.push(LiteralComponent { span: part });
         }
         if self.at([TokenKind::StringLiteral, TokenKind::BytesLiteral]) {
             return Err(self.error(
@@ -135,7 +130,8 @@ impl Parser<'_> {
                 "string and bytes literals cannot be concatenated.",
             ));
         }
-        Ok((components, value, span))
+        let components = (LiteralComponent { span: first }, others);
+        Ok((components, value, first.to(self.prev_span())))
     }
 }
 

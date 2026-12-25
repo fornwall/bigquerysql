@@ -26,7 +26,7 @@ impl Parser<'_> {
         if self.peek_query_head(0) || self.at(TokenKind::LParen) || self.at(kw::TABLE) {
             let start = self.span();
             return Ok(QueryStatement {
-                query: *self.parse_query()?,
+                query: self.parse_unboxed_query()?,
                 span: start.to(self.prev_span()),
             }
             .into());

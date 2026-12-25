@@ -33,6 +33,10 @@ pub(super) enum OrderingItemKind {
 
 impl Parser<'_> {
     pub(super) fn parse_query(&mut self) -> Result<Box<Query>> {
+        self.parse_unboxed_query().map(Box::new)
+    }
+
+    pub(super) fn parse_unboxed_query(&mut self) -> Result<Query> {
         self.recurse(Self::parse_query_without_recursion_check)
     }
 
@@ -40,7 +44,7 @@ impl Parser<'_> {
         if self.at(kw::GRAPH) {
             return self.parse_gql_query();
         }
-        self.parse_query().map(|query| *query)
+        self.parse_unboxed_query()
     }
 
     /// Parses a query in parentheses, and returns the span of the `)`.
@@ -50,7 +54,7 @@ impl Parser<'_> {
         Ok((query, self.expect(TokenKind::RParen)?))
     }
 
-    fn parse_query_without_recursion_check(&mut self) -> Result<Box<Query>> {
+    fn parse_query_without_recursion_check(&mut self) -> Result<Query> {
         let with_clause = self.parse_if(
             self.at_with_outside_expression(),
             Self::parse_with_clause_before_query,
@@ -75,7 +79,7 @@ impl Parser<'_> {
                 order_by.is_none() && limit_offset.is_none() && !self.at(TokenKind::PipeOperator);
             body = match body {
                 QueryBody::Primary(QueryPrimary::Parenthesized(inner)) if is_whole_query => {
-                    return Ok(inner.query);
+                    return Ok(*inner.query);
                 }
                 QueryBody::Primary(QueryPrimary::Table { table, .. }) => QueryBody::Table(table),
                 body => body,
@@ -88,7 +92,7 @@ impl Parser<'_> {
             .to_end_of(&order_by)
             .to_end_of(&limit_offset)
             .to_opt(pipe_operators.last().map(|operator| operator.span));
-        Ok(Box::new(Query {
+        Ok(Query {
             with_clause: with_clause.map(Box::new),
             body,
             order_by: order_by.map(Box::new),
@@ -96,7 +100,7 @@ impl Parser<'_> {
             pipe_operators,
             is_pivot_input: false,
             span,
-        }))
+        })
     }
 
     /// Fails if a clause follows a `FROM` query that only a pipe operator can apply.

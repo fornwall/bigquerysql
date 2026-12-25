@@ -59,7 +59,7 @@ pub fn temporary_table_name<'a>(segments: &[&'a str]) -> Option<&'a str> {
 }
 
 pub(crate) fn is_empty_path(path: &ast::PathExpression) -> bool {
-    path_segments(&path.name_strs()).is_empty()
+    dotted_pieces(path.names.iter().map(ast::Identifier::as_str)).all(str::is_empty)
 }
 
 pub(crate) fn is_temporary_table_path(path: &ast::PathExpression) -> bool {

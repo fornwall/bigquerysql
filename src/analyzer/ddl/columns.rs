@@ -17,9 +17,8 @@ impl Analyzer<'_> {
         option_target: OptionTarget,
         already_defined: &[r::ColumnDefinition],
     ) -> Result<Vec<r::ColumnDefinition>> {
-        let default_scope = column_default::scope_rejecting_every_column(
-            columns.iter().map(|c| c.name.name.as_str()),
-        );
+        let default_scope =
+            column_default::scope_rejecting_every_column(columns.iter().map(|c| c.name.as_str()));
         let mut resolved: Vec<Option<r::ColumnDefinition>> = vec![None; columns.len()];
         let mut names = NameSet::default();
         for definition in already_defined {
@@ -127,7 +126,7 @@ impl Analyzer<'_> {
                 .defer(Before::Declaration, error.map(|error| invalid!("{error}")));
         }
         Ok(r::ColumnDefinition {
-            name: column.name.name.clone(),
+            name: column.name.name.to_string(),
             ty,
             annotations,
             column: resolved,
@@ -196,7 +195,7 @@ impl Analyzer<'_> {
                         option_target,
                     )?;
                     resolved.push(crate::types::StructField {
-                        name: field.name.as_ref().map(|n| n.name.clone()),
+                        name: field.name.as_ref().map(|n| n.name.to_string()),
                         ty: field_ty,
                     });
                     if let Some(a) = field_annotations {

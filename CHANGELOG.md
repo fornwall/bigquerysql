@@ -14,6 +14,13 @@ experimental: any release may change its API.
 - `catalog_table_paths()` of `ast::visit::Node` gives each `CatalogTablePath`, a reference to a
   catalog table, with its `FOR SYSTEM_TIME AS OF` clause.
 
+### Changed
+
+- `ast::Identifier::name` and the `alias` of the resolved `TableScan` and `TvfScan` are
+  `Arc<str>`, which the syntax tree and the resolved tree share.
+- `components` of `ast::Expr::StringLiteral` and `BytesLiteral` is `LiteralComponents`, the first
+  piece and a list of those after it, in place of one list.
+
 ### Fixed
 
 - The literals of a table's `FOR SYSTEM_TIME AS OF` clause are in the time zone of

@@ -182,7 +182,7 @@ impl Analyzer<'_> {
             columns: scope.columns,
             pseudo_columns: scope.pseudo_columns,
         };
-        self.operand_scope(Some(alias.name.name.clone()), names)
+        self.operand_scope(Some(Arc::clone(&alias.name.name)), names)
     }
 
     fn resolve_pipe_set(
@@ -196,7 +196,7 @@ impl Analyzer<'_> {
         let mut position_of: FastMap<CaseInsensitiveName<'_>, usize> = FastMap::default();
         let mut computed: Vec<r::ComputedColumn> = Vec::with_capacity(items.len());
         for item in items {
-            let name = item.name.name.as_str();
+            let name = item.name.as_str();
             reject_internal_alias(&item.name, "SET")?;
             let expr = self.resolve_expr_in(context.clone(), &item.value, &scope)?;
             let column = self.new_column_for_expr(PIPE_SET_PRODUCER, name.to_string(), &expr);
@@ -340,7 +340,7 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
     if kept.is_empty() {
         reject!(at, "Pipe DROP dropped all columns in the input table");
     }
-    let names: Vec<&str> = names.iter().map(|name| name.name.as_str()).collect();
+    let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
     Ok(scope.with_columns_shadowing(&names, kept))
 }
 

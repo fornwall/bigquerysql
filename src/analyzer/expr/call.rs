@@ -357,7 +357,7 @@ impl Analyzer<'_> {
         special_args::reject_distinct_on_binary_stats(path, *distinct, span)?;
         let is_safe = Self::safe_qualifier(path).is_some();
         let single = match &path.names[usize::from(is_safe)..] {
-            [name] => Some(name.name.as_str()),
+            [name] => Some(name.as_str()),
             _ => None,
         };
         let all_names;
@@ -693,7 +693,7 @@ impl Analyzer<'_> {
             && !(field.name.eq_ignore_case(functions::SAFE_PREFIX)
                 && name.eq_ignore_case("grouping"))
             && let Some(suggestion) =
-                self.parenthesized_function_suggestion(&[], &[field.name.as_str(), name])
+                self.parenthesized_function_suggestion(&[], &[field.as_str(), name])
         {
             return with_suggestion(error, &suggestion);
         }
@@ -721,9 +721,9 @@ impl Analyzer<'_> {
         if let Some(ast::Expr::DotIdentifier { name: field, .. }) = base
             && field.name.eq_ignore_case(functions::SAFE_PREFIX)
             && error.span() == Some(field.span)
-            && let [function] = name.name_strs()[..]
+            && let [function] = &name.names[..]
             && let Some(suggestion) =
-                self.parenthesized_function_suggestion(&[], &[&field.name, function])
+                self.parenthesized_function_suggestion(&[], &[&field.name, &function.name])
         {
             return with_suggestion(error, &suggestion);
         }
@@ -780,7 +780,7 @@ impl Analyzer<'_> {
 
     pub(crate) fn safe_qualifier(name: &ast::PathExpression) -> Option<&str> {
         (name.names.len() > 1 && name.names[0].name.eq_ignore_case(functions::SAFE_PREFIX))
-            .then(|| name.names[0].name.as_str())
+            .then(|| name.names[0].as_str())
     }
 }
 

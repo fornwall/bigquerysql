@@ -7,6 +7,7 @@ use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;
 use std::rc::Rc;
+use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_query(
@@ -70,7 +71,7 @@ impl Analyzer<'_> {
             columns: scope.columns,
             pseudo_columns: scope.pseudo_columns,
         };
-        let mut scope = self.operand_scope(Some(alias.clone()), names);
+        let mut scope = self.operand_scope(Some(Arc::clone(alias)), names);
         if !value_table
             && scope
                 .columns

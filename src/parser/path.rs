@@ -22,8 +22,9 @@ impl Parser<'_> {
         let name = if source.starts_with('`') {
             String::from_utf8(literal_value(source))
                 .expect("an escape in an identifier denotes a character")
+                .into()
         } else {
-            source.to_string()
+            source.into()
         };
         Identifier { name, span }
     }
@@ -32,13 +33,21 @@ impl Parser<'_> {
         path_of(self.identifier_from(span))
     }
 
+    /// The path that starts with `first`, with room for the names after a `.`.
+    fn path_starting_with(&self, first: Identifier) -> PathExpression {
+        let mut names = Vec::with_capacity(if self.at(TokenKind::Dot) { 3 } else { 1 });
+        let span = first.span;
+        names.push(first);
+        PathExpression { names, span }
+    }
+
     pub(super) fn parse_path_expression(&mut self) -> Result<PathExpression> {
         let first = self.parse_identifier()?;
         self.continue_path_expression(first)
     }
 
     pub(super) fn continue_path_expression(&mut self, first: Identifier) -> Result<PathExpression> {
-        self.extend_path_expression(path_of(first))
+        self.extend_path_expression(self.path_starting_with(first))
     }
 
     pub(super) fn extend_path_expression(
@@ -55,7 +64,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_path_expression_deferring_dot(&mut self) -> Result<PathExpression> {
         let first = self.parse_identifier()?;
-        Ok(self.extend_path_expression_deferring_dot(path_of(first)))
+        Ok(self.extend_path_expression_deferring_dot(self.path_starting_with(first)))
     }
 
     /// Reads the names after `path`, up to a `.` that no name follows.
@@ -109,9 +118,9 @@ impl Parser<'_> {
         let mut is_quoted = self.at_quoted_identifier();
         let first = self.parse_identifier()?;
         if !self.at(TokenKind::Minus) {
-            return Ok((path_of(first), false));
+            return Ok((self.path_starting_with(first), false));
         }
-        let mut names = vec![first.name];
+        let mut names = vec![first.name.to_string()];
         let mut span = first.span;
         while self.at(TokenKind::Minus) {
             let dash = self.bump();
@@ -129,7 +138,7 @@ impl Parser<'_> {
             let name = names.last_mut().expect("seeded with one name");
             name.push('-');
             name.push_str(self.text(word));
-            names.extend(next_name.map(|id| id.name));
+            names.extend(next_name.map(|id| id.name.to_string()));
             span = span.to(self.prev_span());
         }
         let names = names
@@ -138,7 +147,10 @@ impl Parser<'_> {
                 if name.ends_with('.') {
                     name.pop();
                 }
-                Identifier { name, span }
+                Identifier {
+                    name: name.into(),
+                    span,
+                }
             })
             .collect();
         Ok((PathExpression { names, span }, true))
@@ -158,7 +170,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_generalized_path_expression(&mut self) -> Result<Expr> {
         let first = self.parse_identifier()?;
-        self.continue_generalized_path_expression(path_of(first))
+        self.continue_generalized_path_expression(self.path_starting_with(first))
     }
 
     fn continue_generalized_path_expression(&mut self, first: PathExpression) -> Result<Expr> {

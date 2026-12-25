@@ -91,7 +91,7 @@ impl Analyzer<'_> {
                         }
                     }));
                     out.push(r::OutputColumn {
-                        name: column.name.name.as_str().into(),
+                        name: Arc::clone(&column.name.name),
                         column: nc.column.clone(),
                     });
                 }

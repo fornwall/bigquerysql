@@ -226,7 +226,7 @@ fn sets_location(statement: &ast::Statement) -> bool {
         return false;
     };
     matches!(&assignment.variable, ast::Expr::SystemVariable { path, .. }
-        if matches!(path.name_strs()[..], [name] if name.eq_ignore_case("location")))
+        if matches!(&path.names[..], [name] if name.name.eq_ignore_case("location")))
 }
 
 fn check_location_is_set_first(list: &ast::StatementList, mut is_first: bool) -> Result<()> {

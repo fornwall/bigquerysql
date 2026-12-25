@@ -76,7 +76,7 @@ impl Analyzer<'_> {
         for aliased in stmt.queries.iter().flat_map(|list| list.iter()) {
             let output = self.resolve_model_query(&aliased.query, &aliased.name.name)?;
             aliased_query_list.push(r::CreateModelAliasedQuery {
-                alias: aliased.name.name.clone(),
+                alias: aliased.name.name.to_string(),
                 query: output.scan,
                 output_column_list: output.output_column_list,
             });

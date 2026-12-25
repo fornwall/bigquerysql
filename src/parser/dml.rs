@@ -392,7 +392,7 @@ impl Parser<'_> {
             let span = p.expect(kw::ACTION)?;
             let name = p.parse_after(kw::AS, Self::parse_identifier)?;
             Ok(name.unwrap_or_else(|| Identifier {
-                name: "ACTION".to_string(),
+                name: "ACTION".into(),
                 span,
             }))
         })?;

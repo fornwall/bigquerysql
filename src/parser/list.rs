@@ -5,17 +5,9 @@ use crate::lexer::token::TokenKind;
 impl Parser<'_> {
     pub(super) fn comma_separated<T>(
         &mut self,
-        mut f: impl FnMut(&mut Self) -> Result<T>,
+        f: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
-        let first = f(self)?;
-        if !self.at(TokenKind::Comma) {
-            return Ok(vec![first]);
-        }
-        let mut items = Vec::with_capacity(4);
-        items.push(first);
-        while self.eat(TokenKind::Comma) {
-            items.push(f(self)?);
-        }
+        let (items, _) = self.comma_separated_with_trailing_comma(f, |_| true)?;
         Ok(items)
     }
 
@@ -34,17 +26,19 @@ impl Parser<'_> {
         mut f: impl FnMut(&mut Self) -> Result<T>,
         starts: impl Fn(&Self) -> bool,
     ) -> Result<(Vec<T>, Option<Span>)> {
-        let mut items = vec![f(self)?];
-        let mut trailing_comma = None;
-        while self.at(TokenKind::Comma) {
-            let comma = self.bump();
+        let first = f(self)?;
+        if !self.at(TokenKind::Comma) {
+            return Ok((vec![first], None));
+        }
+        let mut items = Vec::with_capacity(4);
+        items.push(first);
+        while let Some(comma) = self.eat_span(TokenKind::Comma) {
             if !starts(self) {
-                trailing_comma = Some(comma);
-                break;
+                return Ok((items, Some(comma)));
             }
             items.push(f(self)?);
         }
-        Ok((items, trailing_comma))
+        Ok((items, None))
     }
 
     pub(super) fn comma_separated_until<T>(

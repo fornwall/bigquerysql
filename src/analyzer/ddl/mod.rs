@@ -73,5 +73,8 @@ pub(super) fn is_temp(span: Span, scope: ast::CreateScope, statement: &str) -> R
 }
 
 pub(super) fn identifier_vector(path: &ast::PathExpression) -> Vec<String> {
-    path.names.iter().map(|name| name.name.clone()).collect()
+    path.names
+        .iter()
+        .map(|name| name.name.to_string())
+        .collect()
 }

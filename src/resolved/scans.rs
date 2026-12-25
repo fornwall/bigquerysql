@@ -99,7 +99,7 @@ tree_types! {
         pub path: Box<str>,
         /// The `FOR SYSTEM_TIME AS OF` timestamp.
         pub for_system_time_expr: Option<Box<Expr>>,
-        pub alias: Option<String>,
+        pub alias: Option<Arc<str>>,
         pub column_list: Vec<ResolvedColumn>,
         /// For each entry of `column_list`, the index of its column in
         /// [`SimpleTable::columns`](crate::SimpleTable::columns).

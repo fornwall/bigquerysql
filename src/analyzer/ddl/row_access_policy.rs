@@ -122,5 +122,5 @@ fn policy_name(name: &ast::PathExpression) -> String {
     let [only] = &name.names[..] else {
         unreachable!("a row access policy name is parsed as one identifier wrapped in a path")
     };
-    only.name.clone()
+    only.name.to_string()
 }

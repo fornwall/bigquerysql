@@ -7,6 +7,7 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// What an array is scanned after.
 #[derive(Default)]
@@ -157,11 +158,11 @@ impl Analyzer<'_> {
                     .clone(),
                 tp.span,
             ),
-            (None, ArraySource::Unnest(_)) => (self.new_unnest_alias(), tp.span),
+            (None, ArraySource::Unnest(_)) => (self.new_unnest_alias().into(), tp.span),
         };
         let element = self.new_column_with_collation(
             "$array",
-            element_alias.clone(),
+            element_alias,
             (*element_type).clone(),
             array.value_collation().child(0).clone(),
         );
@@ -169,13 +170,9 @@ impl Analyzer<'_> {
         let offset = tp.with_offset.as_ref().map(|wo| {
             let (name, at) = match &wo.alias {
                 Some(alias) => (alias.name.name.clone(), alias.span),
-                None => ("offset".to_string(), wo.span),
+                None => ("offset".into(), wo.span),
             };
-            (
-                self.new_column("$array_offset", name.clone(), Type::Int64),
-                name,
-                at,
-            )
+            (self.new_column("$array_offset", name, Type::Int64), at)
         });
 
         let mut right_scope = Scope::default();
@@ -184,9 +181,9 @@ impl Analyzer<'_> {
         } else {
             &mut scope
         };
-        add_value_table_column(produced_into, &element_alias, &element, element_at)?;
-        if let Some((column, name, at)) = &offset {
-            add_value_table_column(produced_into, name, column, *at)?;
+        add_value_table_column(produced_into, &element, element_at)?;
+        if let Some((column, at)) = &offset {
+            add_value_table_column(produced_into, column, *at)?;
         }
 
         let (join_expr, using_fields) = match condition {
@@ -208,7 +205,7 @@ impl Analyzer<'_> {
             .as_ref()
             .map_or_else(Vec::new, |scan| scan.column_list().to_vec());
         column_list.push(element.clone());
-        column_list.extend(offset.as_ref().map(|(c, ..)| c.clone()));
+        column_list.extend(offset.as_ref().map(|(c, _)| c.clone()));
         column_list.extend(using_fields.iter().map(|field| field.column.clone()));
         let input = input.map(|scan| r::Spine::new(super::wrap_in_project(scan, using_fields)));
 
@@ -217,7 +214,7 @@ impl Analyzer<'_> {
             input,
             array_expr: array,
             element_column: element,
-            array_offset_column: offset.map(|(c, ..)| c),
+            array_offset_column: offset.map(|(c, _)| c),
             join_expr,
             is_outer,
             column_list,
@@ -277,10 +274,10 @@ pub(super) const FROM_CLAUSE: &str = "FROM clause";
 
 pub(super) fn add_value_table_column(
     scope: &mut Scope,
-    name: &str,
     column: &r::ResolvedColumn,
     at: Span,
 ) -> Result<()> {
+    let name = &column.name;
     if scope.range_vars.first(name).is_some() {
         reject!(at, "Duplicate alias {name} found");
     }
@@ -289,7 +286,7 @@ pub(super) fn add_value_table_column(
     if !super::is_internal_alias(name) {
         let columns = shared_names([named]);
         Rc::make_mut(&mut scope.range_vars).push(RangeVariable {
-            name: name.to_string(),
+            name: Arc::clone(name),
             columns,
             pseudo_columns: no_columns(),
             value_table: true,

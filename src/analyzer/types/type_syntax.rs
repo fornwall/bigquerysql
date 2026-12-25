@@ -144,7 +144,7 @@ fn resolve_type(t: &ast::Type, src: &str, context: &TypeContext<'_>) -> Result<A
                 children.push(resolved.type_parameters);
                 collations.push(resolved.collation);
                 resolved_fields.push(StructField {
-                    name: field.name.as_ref().map(|name| name.name.clone()),
+                    name: field.name.as_ref().map(|name| name.name.to_string()),
                     ty: resolved.ty,
                 });
             }

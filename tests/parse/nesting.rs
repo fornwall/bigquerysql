@@ -26,7 +26,7 @@ join.rs transform_join_chain consecutive_on
 match_recognize.rs parse_match_recognize_clause row_pattern
 match_recognize.rs parse_row_pattern_factor row_pattern
 pipe.rs parse_subpipeline subpipeline
-query.rs parse_query query_paren
+query.rs parse_unboxed_query query_paren
 script.rs parse_statement_list procedure
 not_supported.rs parse_explain explain
 tvf.rs parse_tvf_call tvf

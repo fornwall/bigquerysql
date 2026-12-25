@@ -55,7 +55,7 @@ impl Analyzer<'_> {
                     }
                     Err(error) => {
                         let read = name_at(column, &error)
-                            .and_then(|name| columns.iter().position(|c| c.name.name == name))
+                            .and_then(|name| columns.iter().position(|c| c.name.as_str() == name))
                             .filter(|&read| resolved[read].is_none());
                         match read {
                             None => return Err(error),
@@ -237,7 +237,7 @@ impl Analyzer<'_> {
 fn name_at<'a>(column: &'a ast::ColumnDefinition, error: &Error) -> Option<&'a str> {
     let at = error.span()?.start;
     column.descendants().find_map(|node| match node.as_expr() {
-        Some(ast::Expr::Path(path)) if path.span.start == at => Some(path.names[0].name.as_str()),
+        Some(ast::Expr::Path(path)) if path.span.start == at => Some(path.names[0].as_str()),
         _ => None,
     })
 }

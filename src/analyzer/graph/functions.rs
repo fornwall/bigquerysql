@@ -84,7 +84,7 @@ impl Analyzer<'_> {
             .map(String::as_str)
             .collect();
         let graph = self.property_graph_named(&reference, None)?;
-        let name = property_name.name.as_str();
+        let name = property_name.as_str();
         if graph.property_declaration(name).is_none() {
             reject!(
                 property.span(),

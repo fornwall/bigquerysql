@@ -36,7 +36,7 @@ impl Analyzer<'_> {
                 };
                 Ok(r::ResolvedOption {
                     qualifier: None,
-                    name: entry.name.name.clone(),
+                    name: entry.name.name.to_string(),
                     value,
                     assignment_op: entry.op,
                 })
@@ -55,7 +55,7 @@ impl Analyzer<'_> {
         if runs_sql {
             let written = entry.value.unparenthesized();
             let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });
-            if entry.name.name == STRICT_MODE && !is_literal {
+            if entry.name.as_str() == STRICT_MODE && !is_literal {
                 reject!(written.span(), "strict_mode must be literal true or false");
             }
             reject_call_or_parameter(written)?;

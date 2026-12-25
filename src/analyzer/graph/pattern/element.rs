@@ -145,7 +145,7 @@ impl Analyzer<'_> {
                 self.graph.anonymous_element_count += 1;
                 Arc::<str>::from(format!("$element{}", self.graph.anonymous_element_count))
             },
-            |name| Arc::<str>::from(name.name.as_str()),
+            |name| Arc::clone(&name.name),
         );
         let column = r::ResolvedColumn::new(id, "$element_table", Arc::clone(&name), ty);
         self.recorded_column_access.insert(column.id);
@@ -239,7 +239,7 @@ fn label_expr(
     match expr {
         ast::GraphLabelExpr::Wildcard { .. } => Ok(r::GraphLabelExpr::Wildcard { parse_location }),
         ast::GraphLabelExpr::Label(ast_label) => {
-            let name = ast_label.name.name.as_str();
+            let name = ast_label.name.as_str();
             let Some(label) = graph.label(name) else {
                 reject!(
                     ast_label.span,

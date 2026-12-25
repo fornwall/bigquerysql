@@ -25,8 +25,8 @@ use super::functions::named::{
 };
 use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
 use super::{
-    Analyzer, NamedColumn, POSITIONAL_PARAMETERS, Scope, SharedNames, columns_of, shared_names,
-    types,
+    Analyzer, NamedColumn, POSITIONAL_PARAMETERS, Scope, SharedNames, columns_of,
+    range_variable_name, shared_names, types,
 };
 
 mod arguments;
@@ -213,7 +213,7 @@ impl Analyzer<'_> {
         matches: Option<Vec<RelationColumnMatch>>,
     ) -> Result<r::TvfArgument> {
         let span = argument.span;
-        let reject_collation = |collation: &Collation, of_column: String| {
+        let reject_collation = |collation: &Collation, of_column: &dyn std::fmt::Display| {
             if !collation.is_specified() {
                 return Ok(());
             }
@@ -226,7 +226,7 @@ impl Analyzer<'_> {
         Ok(match argument.value {
             PassedValue::Omitted => r::TvfArgument::Omitted,
             PassedValue::Expr(expr) => {
-                reject_collation(&expr.value_collation(), String::new())?;
+                reject_collation(&expr.value_collation(), &"")?;
                 let ty = expected.kind.scalar_type().unwrap_or_else(|| expr.ty());
                 let ty = ty.clone();
                 r::TvfArgument::Expr(types::add_cast_or_convert_literal(
@@ -238,8 +238,8 @@ impl Analyzer<'_> {
             }
             PassedValue::Relation(scan, names) => {
                 for named in names.iter() {
-                    let of_column = format!("column {} of ", named.name);
-                    reject_collation(&named.column.collation, of_column)?;
+                    let of_column = format_args!("column {} of ", named.name);
+                    reject_collation(&named.column.collation, &of_column)?;
                 }
                 let (scan, names) = match matches {
                     Some(matches) => self.fit_relation_to_schema(scan, names, &matches),
@@ -288,7 +288,7 @@ impl Analyzer<'_> {
             ast::TvfArgumentValue::Graph(clause) => reject!(
                 clause.path.span,
                 "Property graph not found: {}",
-                crate::lexer::keyword::to_path_literal(clause.path.name_strs())
+                clause.path.to_sql()
             ),
             ast::TvfArgumentValue::Expr(expr) => {
                 span = expr.span();
@@ -338,15 +338,11 @@ impl Analyzer<'_> {
             | ast::TableClauseSource::Query(_) => unreachable!("an unsupported TABLE clause"),
             ast::TableClauseSource::Tvf(inner) => self.resolve_tvf(inner, scope, None)?,
             ast::TableClauseSource::Path(path) => {
-                let path_names = path.name_strs();
-                if let Some(index) = self.find_named_subquery(&path_names) {
-                    let range_var = path_names
-                        .last()
-                        .expect("a path expression always has a last name")
-                        .to_string();
+                if let Some(index) = self.find_named_subquery(&path.names) {
+                    let range_var = range_variable_name(None, path);
                     let (scan, scope) = self.with_ref_scan(index, range_var, path.span)?;
                     (scan, scope.columns)
-                } else if let Some((scan, names)) = self.scan_relation_argument(&path_names) {
+                } else if let Some((scan, names)) = self.scan_relation_argument(&path.names) {
                     (scan, names.columns)
                 } else {
                     let (scan, names) = self.scan_queried_table(path, None, None)?;

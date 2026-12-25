@@ -68,7 +68,7 @@ impl Analyzer<'_> {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
-            entity_type: stmt.entity_type.name.clone(),
+            entity_type: stmt.entity_type.name.to_string(),
             entity_body_json,
             entity_body_text,
             option_list: self.resolve_options_list(stmt.options.as_ref(), None)?,
@@ -138,7 +138,7 @@ impl Analyzer<'_> {
             hint_list: Vec::new(),
             name_path: stmt.name.as_ref().map_or_default(identifier_vector),
             alter_action_list,
-            entity_type: stmt.entity_type.name.clone(),
+            entity_type: stmt.entity_type.name.to_string(),
             is_if_exists: stmt.is_if_exists,
         }))
     }
@@ -151,7 +151,7 @@ impl Analyzer<'_> {
         entity.check_statement(DdlVerb::Drop, stmt.span)?;
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),
-            object_type: stmt.entity_type.name.clone(),
+            object_type: stmt.entity_type.name.to_string(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
             drop_mode: ast::DropMode::Unspecified,

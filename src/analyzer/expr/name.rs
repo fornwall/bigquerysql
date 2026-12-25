@@ -8,6 +8,7 @@ use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(crate) fn column_ref(&self, column: &r::ResolvedColumn) -> r::Expr {
@@ -218,12 +219,12 @@ impl Analyzer<'_> {
         }
         if let Some(property) = property {
             return Ok(r::Expr::CatalogColumnRef {
-                name: first.as_str().into(),
+                name: Arc::clone(first),
                 ty: property.ty.clone(),
             });
         }
         let context = self.graph_measure.as_mut().expect("measure context");
-        context.unrecognized = Some(first.clone());
+        context.unrecognized = Some(first.to_string());
         Err(unrecognized_name(scope, first, path.span))
     }
 
@@ -277,7 +278,7 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
     if *base.ty() == Type::Json {
         return Ok(r::Expr::GetJsonField {
             expr: Box::new(base),
-            field_name: field.name.clone(),
+            field_name: field.name.to_string(),
             ty: Type::Json,
         });
     }
@@ -354,7 +355,7 @@ fn suggest_name<'a>(scope: &'a Scope, mistyped_name: &str) -> Option<&'a str> {
     let names = scope
         .range_vars
         .iter()
-        .map(|rv| rv.name.as_str())
+        .map(|rv| &*rv.name)
         .chain(scope.columns.iter().map(|c| &*c.name))
         .chain(scope.select_aliases.iter().map(|c| &*c.name))
         .chain(
@@ -368,10 +369,10 @@ fn suggest_name<'a>(scope: &'a Scope, mistyped_name: &str) -> Option<&'a str> {
     closest_name(mistyped_name, names)
 }
 
-pub(crate) fn implicit_field_name(expr: &ast::Expr) -> Option<&str> {
+pub(crate) fn implicit_field_name(expr: &ast::Expr) -> Option<&ast::Identifier> {
     match expr.unparenthesized() {
-        ast::Expr::Path(p) => p.names.last().map(|n| n.name.as_str()),
-        ast::Expr::DotIdentifier { name, .. } => Some(name.name.as_str()),
+        ast::Expr::Path(p) => p.names.last(),
+        ast::Expr::DotIdentifier { name, .. } => Some(name),
         _ => None,
     }
 }

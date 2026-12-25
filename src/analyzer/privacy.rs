@@ -146,7 +146,7 @@ impl Analyzer<'_> {
             };
             resolved.push(r::ResolvedOption {
                 qualifier: None,
-                name: entry.name.name.clone(),
+                name: entry.name.name.to_string(),
                 value,
                 assignment_op: entry.op,
             });

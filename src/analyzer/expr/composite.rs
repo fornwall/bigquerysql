@@ -88,26 +88,17 @@ impl Analyzer<'_> {
             }
         };
 
-        let mut args: Vec<r::Expr> = Vec::with_capacity(resolved.len());
-        for (e, element) in resolved.into_iter().zip(elements) {
-            let coerced = match declared_type {
-                Some(_) => self.coerce_expr_to_type(
-                    e,
-                    &element_ty,
-                    Some(element.span()),
-                    &|target, found| {
-                        format!("Array element type {found} does not coerce to {target}")
-                    },
-                )?,
-                None => add_cast_or_convert_literal(
-                    e,
-                    &element_ty,
-                    self.fold_env(),
-                    Some(element.span()),
-                )?,
-            };
-            args.push(coerced);
-        }
+        let coerce = |(e, element): (r::Expr, &ast::Expr)| {
+            let at = Some(element.span());
+            match declared_type {
+                Some(_) => self.coerce_expr_to_type(e, &element_ty, at, &|target, found| {
+                    format!("Array element type {found} does not coerce to {target}")
+                }),
+                None => add_cast_or_convert_literal(e, &element_ty, self.fold_env(), at),
+            }
+        };
+        let args = resolved.into_iter().zip(elements).map(coerce);
+        let args: Vec<r::Expr> = args.collect::<Result<_>>()?;
 
         if let Some((index, arg)) = args
             .iter()
@@ -243,9 +234,8 @@ impl Analyzer<'_> {
                 }
                 None => inferred_fields.push(crate::types::StructField {
                     name: alias
-                        .map(|alias| alias.name.as_str())
                         .or_else(|| implicit_field_name(arg).filter(|_| named))
-                        .map(str::to_owned),
+                        .map(|name| name.name.to_string()),
                     ty: e.ty().clone(),
                 }),
             }
@@ -524,5 +514,5 @@ fn subscript_call(position: &ast::Expr) -> Option<(&str, &[ast::Expr])> {
     {
         return None;
     }
-    Some((name.names[0].name.as_str(), args.as_slice()))
+    Some((name.names[0].as_str(), args.as_slice()))
 }

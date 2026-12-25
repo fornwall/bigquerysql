@@ -8,6 +8,7 @@ use crate::bigquery::with_recursive::top_level_query;
 use crate::error::Result;
 use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
+use std::sync::Arc;
 
 /// The path a WITH entry or recursive view is read by.
 #[derive(Clone)]
@@ -18,14 +19,11 @@ pub(super) struct SubqueryName {
 
 impl SubqueryName {
     pub(super) fn single(alias: &str) -> Self {
-        Self::path(&[alias.to_string()], alias.to_string())
+        Self::path(vec![alias.to_string()], alias.to_string())
     }
 
-    pub(super) fn path(path: &[String], sql: String) -> Self {
-        SubqueryName {
-            path: path.to_vec(),
-            sql,
-        }
+    pub(super) fn path(path: Vec<String>, sql: String) -> Self {
+        SubqueryName { path, sql }
     }
 }
 
@@ -192,7 +190,7 @@ impl Analyzer<'_> {
         Ok(entries)
     }
 
-    pub(super) fn find_named_subquery(&self, names: &[&str]) -> Option<usize> {
+    pub(super) fn find_named_subquery(&self, names: &[impl AsRef<str>]) -> Option<usize> {
         self.with_clauses
             .subqueries
             .iter()
@@ -208,14 +206,14 @@ impl Analyzer<'_> {
         self.resolve_recursive_query(name, query, unique_alias)
     }
 
-    pub(super) fn starts_from_named_subquery(&self, names: &[&str]) -> bool {
+    pub(super) fn starts_from_named_subquery(&self, names: &[impl AsRef<str>]) -> bool {
         names.len() > 1 && self.find_named_subquery(&names[..1]).is_some()
     }
 
     pub(super) fn with_ref_scan(
         &mut self,
         index: usize,
-        range_var: String,
+        range_var: Arc<str>,
         span: crate::Span,
     ) -> Result<(r::Scan, Scope)> {
         let subquery = &self.with_clauses.subqueries[index];
@@ -319,11 +317,9 @@ fn sort_recursive_entries<'a>(
                     continue;
                 }
                 if state[index] == 1 {
-                    let mut names: Vec<&str> = chain
-                        .iter()
-                        .map(|&at| entries[at].name.name.as_str())
-                        .collect();
-                    names.push(entries[index].name.name.as_str());
+                    let mut names: Vec<&str> =
+                        chain.iter().map(|&at| entries[at].name.as_str()).collect();
+                    names.push(entries[index].name.as_str());
                     reject!(
                         span,
                         "Unsupported WITH entry dependency cycle: {}",

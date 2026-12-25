@@ -75,7 +75,9 @@ struct DeferredError {
 }
 
 pub(super) struct JoinChain {
-    items: Vec<JoinItem>,
+    first: TableExpr,
+    /// The operators after `first`, each with its operand and conditions.
+    rest: Vec<JoinItem>,
     span: Span,
     unmatched: i64,
     contains_comma: bool,
@@ -85,10 +87,10 @@ pub(super) struct JoinChain {
 
 impl JoinChain {
     pub(super) fn new(first: TableExpr) -> Self {
-        let span = first.span();
         JoinChain {
-            items: vec![JoinItem::Operand(first)],
-            span,
+            span: first.span(),
+            first,
+            rest: Vec::new(),
             unmatched: 0,
             contains_comma: false,
             rewrite_needed: false,
@@ -97,15 +99,13 @@ impl JoinChain {
     }
 
     pub(super) fn is_single_table(&self) -> bool {
-        self.items.len() == 1
+        self.rest.is_empty()
     }
 
     fn fold_left_deep(self) -> TableExpr {
         let start = self.span.start;
-        let mut items = self.items.into_iter().peekable();
-        let Some(JoinItem::Operand(mut left)) = items.next() else {
-            unreachable!("a chain always opens on an operand")
-        };
+        let mut left = self.first;
+        let mut items = self.rest.into_iter().peekable();
         while let Some(item) = items.next() {
             let JoinItem::Op(op) = item else {
                 unreachable!("an operand is followed by an operator")
@@ -236,14 +236,14 @@ impl Parser<'_> {
             ));
         }
         chain.span = chain.span.to(right.span());
-        chain.items.push(JoinItem::Op(JoinOp {
+        chain.rest.push(JoinItem::Op(JoinOp {
             join_type: JoinType::Comma,
             natural: false,
             join_hint: None,
             hint: None,
             op_loc: comma,
         }));
-        chain.items.push(JoinItem::Operand(right));
+        chain.rest.push(JoinItem::Operand(right));
         chain.unmatched = 0;
         chain.contains_comma = true;
         chain.deferred = None;
@@ -286,10 +286,10 @@ impl Parser<'_> {
             .span
             .to(right.span())
             .to_opt(clauses.last().map(JoinCondition::span));
-        chain.items.push(JoinItem::Op(op));
-        chain.items.push(JoinItem::Operand(right));
+        chain.rest.push(JoinItem::Op(op));
+        chain.rest.push(JoinItem::Operand(right));
         chain
-            .items
+            .rest
             .extend(clauses.into_iter().map(JoinItem::Condition));
         chain.unmatched = unmatched - clause_count;
         chain.rewrite_needed |= clause_count >= 2;
@@ -332,10 +332,10 @@ impl Parser<'_> {
 
     fn transform_join_chain(&self, chain: JoinChain) -> Result<TableExpr> {
         let start = chain.span.start;
-        let mut stack: Vec<Frame> = Vec::new();
+        let mut stack = vec![Frame::Expr(chain.first, 0)];
         let mut joins = 0i64;
         let mut conditions = 0i64;
-        let mut items = chain.items.into_iter().peekable();
+        let mut items = chain.rest.into_iter().peekable();
         while let Some(item) = items.next() {
             match item {
                 JoinItem::Op(op) if !op.is_qualified() => {

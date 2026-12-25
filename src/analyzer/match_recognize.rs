@@ -179,7 +179,7 @@ impl Analyzer<'_> {
         let (column, range) = match found {
             Lookup::Range(range) => (
                 &range.columns[0].column,
-                range.pattern_variable.then(|| name.name.clone()),
+                range.pattern_variable.then(|| name.name.to_string()),
             ),
             Lookup::Variable(named) | Lookup::Alias(named) | Lookup::Column(named) => {
                 (&named.column, None)
@@ -326,7 +326,7 @@ impl Analyzer<'_> {
                 (&no_columns(), &no_columns())
             };
             let pattern_variables = definitions.values().map(|name| RangeVariable {
-                name: name.clone(),
+                name: name.as_str().into(),
                 columns: Rc::clone(columns),
                 pseudo_columns: Rc::clone(pseudo_columns),
                 value_table: false,
@@ -460,7 +460,7 @@ impl Analyzer<'_> {
             let predicate =
                 self.coerce_to_bool(resolved, "MATCH_RECOGNIZE DEFINE predicate", expr.span())?;
             variable_definitions.push(r::MatchRecognizeVariableDefinition {
-                name: alias.name.name.clone(),
+                name: alias.name.name.to_string(),
                 predicate,
             });
         }
@@ -494,7 +494,7 @@ impl Analyzer<'_> {
                 expr,
                 measures_scope,
             )?;
-            let name: Arc<str> = alias.name.name.as_str().into();
+            let name = Arc::clone(&alias.name.name);
             let column =
                 self.new_column_for_expr(MATCH_RECOGNIZE_PRODUCER, Arc::clone(&name), &resolved);
             measures.push((
@@ -622,7 +622,7 @@ fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<FastMap<
         else {
             unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE alias");
         };
-        let name = alias.name.name.clone();
+        let name = alias.name.name.to_string();
         let folded = name.to_lower();
         if definitions.insert(folded, name).is_some() {
             reject!(
@@ -668,7 +668,7 @@ fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
             .map(|(index, expr)| {
                 implicit_field_name(expr).map_or_else(
                     || format!("$partition_by_col{}", index + 1).into(),
-                    Arc::from,
+                    |name| Arc::clone(&name.name),
                 )
             })
             .collect()

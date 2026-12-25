@@ -78,8 +78,7 @@ impl Analyzer<'_> {
         let Some(where_clause) = source.where_clause else {
             return Ok(scan);
         };
-        let table_name = source.path.names.last().map(ast::Identifier::as_str);
-        let scope = self.operand_scope(Some(range_variable_name(None, table_name)), names);
+        let scope = self.operand_scope(Some(range_variable_name(None, source.path)), names);
         let resolved = self.resolve_expr_in("WHERE clause", &where_clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", where_clause.expr.span())?;
         Ok(wrap_in_filter(scan, predicate))
