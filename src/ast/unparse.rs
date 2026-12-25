@@ -89,8 +89,16 @@ impl Formatter<'_> {
 
     fn expr(&mut self, expr: &Expr) {
         match expr {
-            Expr::StringLiteral { components, .. } | Expr::BytesLiteral { components, .. } => {
-                for component in components {
+            Expr::StringLiteral {
+                components: (first, others),
+                ..
+            }
+            | Expr::BytesLiteral {
+                components: (first, others),
+                ..
+            } => {
+                self.print(first.span.text(self.src));
+                for component in others {
                     self.print(component.span.text(self.src));
                 }
             }

@@ -10,6 +10,8 @@ experimental: any release may change its API.
 
 - `ast::Identifier::name` and the `alias` of the resolved `TableScan` and `TvfScan` are
   `Arc<str>`, which the syntax tree and the resolved tree share.
+- `components` of `ast::Expr::StringLiteral` and `BytesLiteral` is `LiteralComponents`, the first
+  piece and a list of those after it, in place of one list.
 
 ## 0.3.0 - 2026-12-23
 

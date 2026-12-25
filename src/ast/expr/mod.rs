@@ -24,9 +24,9 @@ node! {
         /// A floating-point literal.
         FloatLiteral {} as |sql: &str, span: Span| format!("FloatLiteral({})", span.text(sql)),
         /// A string literal; `value` is the unescaped concatenation of `components`.
-        StringLiteral { components: Vec<LiteralComponent>, -value: String },
+        StringLiteral { components: LiteralComponents, -value: String },
         /// A bytes literal; `value` is the unescaped concatenation of `components`.
-        BytesLiteral { components: Vec<LiteralComponent>, -value: Vec<u8> },
+        BytesLiteral { components: LiteralComponents, -value: Vec<u8> },
         /// `TRUE` or `FALSE`.
         BoolLiteral {
             -value: bool,
