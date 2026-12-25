@@ -1728,7 +1728,7 @@ SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYS
 SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF @test_param_timestamp
 WITH t AS (SELECT 1 x) SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
 SELECT * FROM UNNEST(missing) FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
-KNOWN ERROR-DIFFERS BigQuery dry-run 2026-12-05 keeps the join-side array scan wording FOR SYSTEM TIME that upstream replaced with FOR SYSTEM_TIME AS OF: SELECT * FROM (SELECT [1] arr) t, t.arr FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+SELECT * FROM (SELECT [1] arr) t, t.arr FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
 SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF DATE '2026-09-15'
 # BigQuery reads a snapshot before checking its type: this is the type error
 # against a table older than the time (sq_scratch.zz_lcc_plain) and the read's
