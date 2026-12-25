@@ -37,6 +37,11 @@ a table with others too (dry run of a call of a function of t TABLE<id INT64> wi
 + Required column *
 
 [configuration]
+BigQuery tells how to read a measure (dry runs of SELECT * FROM GRAPH_EXPAND(...) over a graph with
+a measure, of a STRUCT of it, and as the query of CREATE VIEW and CREATE TABLE, 2026-12-25).
+~ allowed. Use AGG to aggregate MEASURE types. => allowed
+
+[configuration]
 BigQuery has += and -= for options (dry runs of the three cases, 2026-12-22).
 + Syntax error: Expected "+=" or "-=" or "=" but got "." [at *]
 ~ "+=" or "-=" or "=" => "="

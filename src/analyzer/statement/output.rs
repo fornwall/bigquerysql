@@ -16,13 +16,18 @@ fn reject_type(ty: &Type, span: Span) -> Result<()> {
     let mut next = Some(ty);
     while let Some(ty) = next.take().or_else(|| remaining.pop()) {
         match ty {
-            Type::GraphElement(_) | Type::GraphPath(_) | Type::Measure(_) => {
+            Type::GraphElement(_) | Type::GraphPath(_) => {
                 reject!(
                     span,
                     "Returning expressions of type {} is not allowed",
                     ty.internal_name()
                 );
             }
+            Type::Measure(_) => reject!(
+                span,
+                "Returning expressions of type MEASURE is not allowed. Use AGG to aggregate \
+                 MEASURE types."
+            ),
             Type::Array(element) => next = Some(element),
             Type::Struct(fields) => {
                 if let Some((first, rest)) = fields.split_first() {

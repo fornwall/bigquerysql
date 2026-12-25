@@ -1,21 +1,22 @@
 # Catalog measure values cannot escape as statement outputs
-# GoogleSQL checks CREATE MODEL as well; BigQuery is not measured there.
+# GoogleSQL checks CREATE MODEL as well; BigQuery is not measured there. BigQuery dry runs of
+# 2026-12-25 with a GRAPH_EXPAND measure name AGG.
 SELECT m FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 SELECT * FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 SELECT STRUCT(m) FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 SELECT AS VALUE m FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 SELECT AS STRUCT STRUCT(m) AS s FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 CREATE VIEW sq.v AS SELECT m FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 CREATE TABLE sq.t AS SELECT m FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 CREATE MODEL sq.m OPTIONS (model_type = 'linear_reg', input_label_cols = ['m']) AS SELECT m FROM measures
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 
 # Measure container boundaries apply before result pruning
 # BigQuery dry runs on 2026-10-24 via bq_oracle.py; a catalog measure stands for the real
@@ -154,7 +155,7 @@ SELECT IF(1,STRUCT(m),STRUCT(m)) FROM measures
 
 # Measures inside arrays do not escape either
 SELECT a FROM nested
-  Returning expressions of type MEASURE is not allowed at [1:1]
+  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 
 # Two measures of one table have distinct types that print alike
 # BigQuery dry run on 2026-11-07 over two measures of one GRAPH_EXPAND node table
