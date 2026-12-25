@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut as _};
+use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut as _, for_each_column_mut};
 use crate::stable_sort;
 use crate::types::Type;
 use std::rc::Rc;
@@ -72,25 +72,26 @@ impl ResolvedSubquery {
         if replaced.is_empty() {
             return true;
         }
-        self.scan.for_each_node_mut(|node| match node {
-            NodeMut::Expr(r::Expr::ColumnRef { column, .. }) => {
-                if let Some(grouped) = replaced.get(&column.id) {
-                    column.clone_from(grouped);
-                }
+        // The subquery produces none of these columns, so that each place that has one reads it.
+        for_each_column_mut(self.scan.as_node_mut(), |column| {
+            if let Some(grouped) = replaced.get(&column.id) {
+                column.clone_from(grouped);
             }
-            NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
-                for parameter in &mut nested.parameter_list {
-                    if let Some(grouped) = replaced.get(&parameter.column.id) {
-                        parameter.column.clone_from(grouped);
-                    }
-                }
-                stable_sort::sort_by_key(&mut nested.parameter_list, |read| read.column.id);
-                nested.parameter_list.dedup_by_key(|read| read.column.id);
-            }
-            _ => {}
         });
-        let mut left = free_columns(self.scan.as_node()).into_iter();
-        !left.any(|column| replaced.contains_key(&column.id))
+        self.scan.for_each_node_mut(|node| {
+            let parameters = match node {
+                NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => &mut nested.parameter_list,
+                NodeMut::Scan(r::Scan::GraphCall(call)) => &mut call.parameter_list,
+                _ => return,
+            };
+            stable_sort::sort_by_key(parameters, |read| read.column.id);
+            parameters.dedup_by_key(|read| read.column.id);
+        });
+        let mut reads_replaced = false;
+        self.scan.as_node().for_each_column_read(|column| {
+            reads_replaced |= replaced.contains_key(&column.id);
+        });
+        !reads_replaced
     }
 }
 

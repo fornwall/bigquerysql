@@ -291,18 +291,19 @@ impl<'a, F: FnMut(&'a ResolvedColumn)> Visitor<'a> for ReadColumns<'a, F> {
     }
 }
 
-struct MapColumnIds<'a, F> {
+/// Collects the child nodes and passes on every column, read or produced.
+struct ColumnsMut<'a, F> {
     nodes: Vec<NodeMut<'a>>,
-    map: F,
+    change: F,
 }
 
-impl<'a, F: FnMut(usize) -> usize> VisitorMut<'a> for MapColumnIds<'a, F> {
+impl<'a, F: FnMut(&mut ResolvedColumn)> VisitorMut<'a> for ColumnsMut<'a, F> {
     fn node(&mut self, node: NodeMut<'a>) {
         self.nodes.push(node);
     }
 
     fn column(&mut self, column: &'a mut ResolvedColumn) {
-        column.id = (self.map)(column.id);
+        (self.change)(column);
     }
 }
 
@@ -423,16 +424,22 @@ pub trait VisitableMut {
     /// Rewrites column identities throughout a tree, including the definitions and references
     /// in its nested queries. The mapping must be consistent and injective; opaque catalog
     /// function bodies are unchanged.
-    fn map_column_ids(&mut self, map: impl FnMut(usize) -> usize)
+    fn map_column_ids(&mut self, mut map: impl FnMut(usize) -> usize)
     where
         Self: Sized,
     {
-        let nodes = vec![self.as_node_mut()];
-        let mut visitor = MapColumnIds { nodes, map };
-        while let Some(node) = visitor.nodes.pop() {
-            let first_child = visitor.nodes.len();
-            node.visit_fields(&mut visitor);
-            visitor.nodes[first_child..].reverse();
-        }
+        for_each_column_mut(self.as_node_mut(), |column| column.id = map(column.id));
+    }
+}
+
+/// Visits the columns in all fields of `root` and its descendants, those of nested queries and
+/// those that a node produces included.
+pub(crate) fn for_each_column_mut(root: NodeMut<'_>, change: impl FnMut(&mut ResolvedColumn)) {
+    let nodes = vec![root];
+    let mut visitor = ColumnsMut { nodes, change };
+    while let Some(node) = visitor.nodes.pop() {
+        let first_child = visitor.nodes.len();
+        node.visit_fields(&mut visitor);
+        visitor.nodes[first_child..].reverse();
     }
 }
