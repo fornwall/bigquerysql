@@ -41,6 +41,7 @@ class OracleTest(unittest.TestCase):
         self.directory = pathlib.Path(directory.name)
         self.cache = self.directory / "replies.jsonl"
         self.addCleanup(oracle.use_project, oracle.PROJECT)
+        self.addCleanup(oracle.use_max_bytes_billed, oracle.MAX_BYTES_BILLED)
         self.reply = {"fresh": True, "jobComplete": True}
         self.requests = []
         for target, name, fake in (
@@ -491,7 +492,8 @@ class WholeRepliesAreTheServiceBodies(OracleTest):
         for argv, request in (
             (["raw", "SELECT 1"], ("POST", v2 + "queries", {**query, "dryRun": True})),
             (["raw", "SELECT 1", "--real"],
-             ("POST", v2 + "queries", {**query, "dryRun": False, "timeoutMs": 120000})),
+             ("POST", v2 + "queries", {**query, "dryRun": False, "timeoutMs": 120000,
+                                       "maximumBytesBilled": "1073741824"})),
             (["job", "SELECT 1", "--default-dataset", "p.d"], ("POST", v2 + "jobs", {"configuration": {
                 "dryRun": True,
                 "query": {**query, "defaultDataset": {"projectId": "p", "datasetId": "d"}}}})),
@@ -653,6 +655,64 @@ class AQueryConfigCannotExecuteAQueryUnasked(OracleTest):
         for config, flags in (('{"dryRun": true}', []), ('{"dryRun": false}', ["--real"])):
             self.assertIsNone(self.main("raw", "SELECT 1", "--query-config", config, *flags)[0])
         self.assertEqual([body["dryRun"] for _, _, body in self.sent()], [True, False])
+
+
+class AnExecutedQueryHasABillingLimit(OracleTest):
+    JOB = ["rest-write", "projects/%s/jobs", "--mutate", "--body"]
+
+    def limits(self):
+        """The limit of each request that was sent, `None` for one without."""
+        queries = [body.get("configuration", {}).get("query", body) for _, _, body in self.sent()]
+        self.requests.clear()
+        return [query.get("maximumBytesBilled") for query in queries]
+
+    def test_each_mode_that_executes_sends_the_limit(self):
+        job = '{"configuration": {"query": {"query": "SELECT 1", "useLegacySql": false}}}'
+        for argv in (
+            ["ask", "SELECT 1", "--real"], ["batch", self.cases("SELECT 1\n"), "--real"],
+            ["raw", "SELECT 1", "--real"], [*self.JOB, job],
+            ["rest-write", "projects/%s/queries", "--mutate", "--body", '{"query": "SELECT 1"}'],
+        ):
+            with self.subTest(argv=argv):
+                self.assertIsNone(self.main(*argv, "--refresh")[0])
+                self.assertEqual(self.limits(), ["1073741824"])
+                self.main(*argv, "--refresh", "--max-bytes-billed", "5000000000")
+                self.assertEqual(self.limits(), ["5000000000"])
+
+    def test_a_limit_in_the_request_is_the_one_that_holds(self):
+        self.main("raw", "SELECT 1", "--real", "--query-config", '{"maximumBytesBilled": "7"}')
+        self.main(*self.JOB, '{"configuration": {"query": {"maximumBytesBilled": "8"}}}')
+        self.assertEqual(self.limits(), ["7", "8"])
+
+    def test_a_request_that_executes_no_query_is_sent_as_it_is(self):
+        view = '{"tableReference": {"tableId": "v"}, "view": {"query": "SELECT 1"}}'
+        dry = '{"configuration": {"dryRun": true, "query": {"query": "SELECT 1"}}}'
+        for argv in (
+            ["ask", "SELECT 1"], ["raw", "SELECT 1"], ["job", "SELECT 1"], [*self.JOB, dry],
+            [*self.JOB, '{"configuration": {"load": {}}}'],
+            ["rest-write", "projects/%s/datasets/sq_scratch/tables", "--mutate", "--body", view],
+        ):
+            with self.subTest(argv=argv):
+                self.main(*argv)
+                self.assertNotIn("maximumBytesBilled", str(self.sent()))
+                self.requests.clear()
+
+    def test_the_limit_is_positive(self):
+        for limit in ("0", "-1", "1GiB"):
+            with self.subTest(limit=limit):
+                self.main("ask", "SELECT 1", "--real", "--max-bytes-billed", limit)
+                self.assertEqual(self.requests, [])
+
+    def test_a_query_past_the_limit_is_no_answer_about_its_sql(self):
+        message = "Query exceeded limit for bytes billed: 1000000. 10485760 or higher required."
+        for error in (
+            {"message": message, "errors": [{"reason": "bytesBilledLimitExceeded"}]},
+            {"message": message + " at [1:11]", "errors": [{"reason": "invalidQuery"}]},
+        ):
+            self.reply = lambda _: http_error(400, {"error": error})
+            self.assertIn("\tACCOUNT\t" + message, self.main("ask", "SELECT 1", "--real")[1])
+            self.assertIn(message, self.main("raw", "SELECT 1", "--real")[1])
+        self.assertEqual(self.cache.read_text(), "")
 
 
 class QueryFlagsBindOnlyTheModesThatSendThem(OracleTest):

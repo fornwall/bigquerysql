@@ -14,6 +14,11 @@ a project in `WRITE_PROJECTS`, and the `sq_scratch` dataset or a dataset the
 run created as `sq_run_*`.
 `rest-write --upload-data FILE` sends a multipart load with `--body` metadata.
 
+BigQuery refuses a query that would bill more than 1 GiB, and stops a script
+before the statement that would take it past that. `--max-bytes-billed` sets
+another limit. Such a refusal says nothing about the SQL: it is an `ACCOUNT`
+reply, and is never cached.
+
 Replies are keyed by mode, project, default dataset, and exact SQL. `batch`
 sends each non-comment line verbatim. Output is TSV:
 `<sql>\t<verdict>\t<evidence>\t<date>`, the date being when the reply was
@@ -50,12 +55,20 @@ DEFAULT_CACHE = pathlib.Path.home() / ".cache/smallquery-bq-oracle/replies.jsonl
 DEFAULT_PROJECT = "bigquerytest-503519"
 PROJECT = DEFAULT_PROJECT
 EXECUTION_TIMEOUT_MS = 120000
+DEFAULT_MAX_BYTES_BILLED = 1 << 30
+MAX_BYTES_BILLED = DEFAULT_MAX_BYTES_BILLED
 
 
 def use_project(project):
     """Point every request in this run at `project`."""
     global PROJECT
     PROJECT = project
+
+
+def use_max_bytes_billed(limit):
+    """Let no query of this run bill more than `limit` bytes."""
+    global MAX_BYTES_BILLED
+    MAX_BYTES_BILLED = limit
 
 
 # Measured account-layer replies; false positives would discard semantic evidence.
@@ -71,6 +84,8 @@ ACCOUNT_MARKERS = (
     "billing account",
     "has not enabled BigQuery",
     "BigQuery Graph queries require a reservation",
+    # In a script it has a position and the reason `invalidQuery`, like an error in the SQL.
+    "Query exceeded limit for bytes billed",
 )
 
 # ErrorProto reasons describe infrastructure failures even under HTTP 400.
@@ -360,11 +375,30 @@ def api(path, upload=False):
     )
 
 
+def with_billing_limit(body):
+    """`body` with `MAX_BYTES_BILLED` on the query that it executes, if it does
+    and names no limit of its own. BigQuery applies none to a dry run."""
+    if not isinstance(body, dict):
+        return body
+    configuration = body.get("configuration")
+    if isinstance(configuration, dict) and isinstance(configuration.get("query"), dict):
+        query, dry = configuration["query"], configuration.get("dryRun")
+    elif isinstance(body.get("query"), str):
+        query, dry = body, body.get("dryRun")
+    else:
+        return body
+    if dry is True or query.get("maximumBytesBilled") is not None:
+        return body
+    limited = {**query, "maximumBytesBilled": str(MAX_BYTES_BILLED)}
+    return limited if query is body else {**body, "configuration": {**configuration, "query": limited}}
+
+
 def send(token, method, url, body=None, content_type="application/json"):
     """The open response to one authorized request; an error status raises
     `HTTPError`. `body` is JSON to encode, or bytes to send as they are."""
     headers = {"Authorization": f"Bearer {token}"}
     data = None
+    body = with_billing_limit(body)
     if body is not None:
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         headers["Content-Type"] = content_type
@@ -917,6 +951,13 @@ def print_verdicts(args, default_dataset):
     )
 
 
+def positive_int(text):
+    value = int(text)
+    if value <= 0:
+        raise ValueError
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     add = parser.add_argument
@@ -928,6 +969,10 @@ def main():
     add("--default-dataset", metavar="[PROJECT.]DATASET",
         help="resolve unqualified table names against this dataset, as the request's defaultDataset")
     add("--real", action="store_true", help="execute rather than dry-run (metered)")
+    add("--max-bytes-billed", type=positive_int, metavar="BYTES",
+        default=DEFAULT_MAX_BYTES_BILLED,
+        help="have BigQuery refuse an executed query that would bill more (default: 1 GiB). "
+        "A script has the limit for all its statements together, a batch for each of its own")
     add("--cache", default=str(DEFAULT_CACHE))
     add("--no-cache", action="store_true")
     add("--refresh", action="store_true",
@@ -973,6 +1018,7 @@ def main():
     args = parser.parse_args()
 
     use_project(args.project)
+    use_max_bytes_billed(args.max_bytes_billed)
     default_dataset = canonical_default_dataset(args.default_dataset)
     for flag, value in (
         ("--method", args.method), ("--body", args.body), ("--mutate", args.mutate),
