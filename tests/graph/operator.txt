@@ -138,3 +138,14 @@ GRAPH g LET k = 1 RETURN *, 2 AS two
 GRAPH g LET k = 2 RETURN 1 AS one ORDER BY k
   tree: OrderByScan column_list=[$graph_table.one#2]
   tree: items: column=$graph_table.k#1 INT64
+
+# A list that names two columns alike is refused by the first of them, read or not
+# BigQuery dry runs on 2026-12-25; until 2026-12-08 it refused only a read of the name in WITH
+GRAPH g LET k = 1, l = 2 WITH k AS X, k AS y, l AS Y, l AS x RETURN 1 AS z
+  Ambiguous name: X at [1:31]
+GRAPH g LET k = 1, l = 2 WITH *, 1 AS k RETURN 1 AS z
+  Ambiguous name: k at [1:31]
+GRAPH g LET k = 1, l = 2 RETURN k AS x, l AS X
+  Ambiguous name: x at [1:33]
+GRAPH g LET k = 1 LET K = 2 RETURN 1 AS z
+  Ambiguous name: k at [1:23]

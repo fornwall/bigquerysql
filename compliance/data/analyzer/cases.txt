@@ -12515,7 +12515,7 @@ graph_table.test :: select gt.* from graph_table(aml match () columns(1)) as gt\
 graph_table.test :: select gt.* from graph_table(aml match () columns(n.Id)) as gt\n	passing	
 graph_table.test :: select gt.* from graph_table(aml match (n) columns(n)) as gt\n	failing	wrong error (message and position): got ERROR: Returning expressions of type GRAPH_ELEMENT is not allowed [at 1:1] (want ERROR: Graph element typed expression is not allowed here [at 1:52])
 graph_table.test :: select gt.* from graph_table(aml match (n) columns(n.*)) as gt\n	passing	
-graph_table.test :: select gt.* from graph_table(aml match (n) columns(n.*, 1 AS Id)) as gt\n	failing	wrong error message (position matches): got ERROR: Ambiguous name: Id [at 1:52] (want ERROR: Ambiguous name: id [at 1:52])
+graph_table.test :: select gt.* from graph_table(aml match (n) columns(n.*, 1 AS Id)) as gt\n	passing	
 graph_table.test :: select gt.* from graph_table(aml match (n) columns(n.accountId)) as gt\n	passing	
 graph_table.test :: select gt.* from graph_table(aml match (n) columns(n.unknown_property)) as gt\n	passing	
 graph_table.test :: select gt.* from\ngraph_table(aml\n  match (n IS PERSON & !PERSON where n.name is NOT NULL)\n  columns(n.name, 1 AS number, CONCAT("str", "_suffix") AS concat_str)\n) gt\n	passing	
