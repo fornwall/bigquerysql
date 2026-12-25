@@ -272,10 +272,10 @@ fn declaration(
             deferred.report(Before::Declaration)?;
             routine::temporary_or_aggregate_language(function)?;
             let (language, options) = (&function.language, &function.option_list);
-            let given =
-                option_values::routine_options(language, options, OptionTarget::Function, values)?;
+            let (is_temp, target) = (function.is_temp, OptionTarget::Function);
+            let given = option_values::routine_options(language, is_temp, options, target, values)?;
             routine::stored_scalar_language(function)?;
-            if function.is_temp {
+            if is_temp {
                 return Ok(());
             }
             routine::language_options(language, &given)?;
@@ -287,7 +287,7 @@ fn declaration(
             routine::table_function_query(function)?;
             let (language, options) = (&function.language, &function.option_list);
             let target = OptionTarget::TableFunction;
-            let given = option_values::routine_options(language, options, target, values)?;
+            let given = option_values::routine_options(language, false, options, target, values)?;
             routine::language_options(language, &given)?;
             routine::declared_table_columns(function)
         }

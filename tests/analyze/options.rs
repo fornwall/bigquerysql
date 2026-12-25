@@ -74,3 +74,14 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
         );
     }
 }
+
+#[test]
+fn a_temporary_sql_function_takes_any_library() {
+    use crate::cluster_by::tree_in_a_script;
+    for library in ["'gs://a/b.js'", "['gs://a/b.js']", "1"] {
+        let sql = format!("CREATE TEMP FUNCTION f() AS (1) OPTIONS(library = {library})");
+        assert!(tree_in_a_script(&sql).is_ok(), "{sql}");
+        let stored = sql.replace("TEMP FUNCTION f", "FUNCTION sq_scratch.f");
+        assert!(tree_in_a_script(&stored).is_err(), "{stored}");
+    }
+}

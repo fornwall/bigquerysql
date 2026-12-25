@@ -66,6 +66,8 @@ experimental: any release may change its API.
 - The time to resolve aggregating subqueries that nest, where each reads a variable of a `WITH(...)`
   expression, a grouping key of the query around it or a column from further outside, no longer
   doubles with each level.
+- A label after `BEGIN` may be named `READ`, `TRANSACTION` or `ISOLATION`.
+- The `library` option of a temporary SQL function is not read.
 - An option that BigQuery sets before analysis, such as `kms_key_name`, does not find `MAX_BY`,
   `MIN_BY`, `AI.AGG`, `TF_IDF` or the analytic functions of `ML`, and suggests the functions that
   BigQuery does for one that is not found.

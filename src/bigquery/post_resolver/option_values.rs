@@ -7,7 +7,7 @@ use crate::bigquery::option_setting::{
     invalid_option_value, not_constant, null_elements, options_for_field, specified_more_than_once,
 };
 use crate::bigquery::resource::validate_kms_key_name;
-use crate::bigquery::routine_language::library_type_error;
+use crate::bigquery::routine_language::{SQL, library_type_error};
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::error::{AnalysisKind, ErrorKind};
 
@@ -222,9 +222,11 @@ pub(super) fn property_graph_option_values(
 }
 
 /// Checks the options of a function or table function in `language` one by one, and returns those
-/// that are neither `NULL` nor an empty array.
+/// that are neither `NULL` nor an empty array. BigQuery takes any library of a temporary SQL
+/// function, which it does not read.
 pub(super) fn routine_options<'o>(
     language: &str,
+    is_temp: bool,
     options: &'o [r::ResolvedOption],
     target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
@@ -235,10 +237,13 @@ pub(super) fn routine_options<'o>(
     };
     let mut given = Vec::new();
     check_options(options, &list, |option| {
-        if option.name.eq_ignore_case("library")
-            && let Some(error) = library_type_error(&option.value)?
-        {
-            reject!("{error}; failed to set 'library' in {}", list.name);
+        if option.name.eq_ignore_case("library") {
+            if is_temp && language == SQL {
+                return Ok(());
+            }
+            if let Some(error) = library_type_error(&option.value)? {
+                reject!("{error}; failed to set 'library' in {}", list.name);
+            }
         }
         let value = values.value(option, &list)?;
         let is_empty = match value.as_deref() {

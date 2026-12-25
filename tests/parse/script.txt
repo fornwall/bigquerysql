@@ -149,3 +149,8 @@ CASE WHEN true THEN when: BEGIN END; END CASE;
 # A lookback no statement opened leaves the word a plain identifier
 a: LOOP END LOOP b: BEGIN END;
   Mismatched end label; expected a, got b at [1:18]
+
+# A label after BEGIN may have the name of a transaction mode
+BEGIN read: BEGIN END; END;
+BEGIN transaction: LOOP BREAK; END LOOP; isolation: LOOP BREAK; END LOOP isolation; END;
+BEGIN isolation: WHILE TRUE DO BREAK; END WHILE; END;
