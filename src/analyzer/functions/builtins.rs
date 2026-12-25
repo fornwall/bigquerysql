@@ -898,7 +898,7 @@ builtin_functions! {
     ),
     ContainsSubstr => "contains_substr" = REMOTE_SCALAR([
         Arbitrary,
-        String,
+        req(String).constrained(&CONSTANT_EXPRESSION),
         named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
     ] -> Bool) { sql: &DREMEL_CALL },
     Corr => "corr" = AGGREGATE(BIVARIATE_STATISTIC),

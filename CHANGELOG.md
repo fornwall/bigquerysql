@@ -43,6 +43,7 @@ experimental: any release may change its API.
 - The error for two like names in the list of a graph query quotes the first of them.
 - The type of an `OUT` parameter has to coerce to that of the caller's variable, not the other way
   round, and that of an `INOUT` parameter in both directions.
+- The second argument of `CONTAINS_SUBSTR` has to be a constant expression.
 
 ## 0.3.0 - 2026-12-23
 
