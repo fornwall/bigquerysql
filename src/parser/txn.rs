@@ -48,8 +48,10 @@ impl Parser<'_> {
 
     /// Whether the `BEGIN` at the cursor opens a block of statements rather than a transaction.
     pub(super) fn begin_opens_block(&self) -> bool {
-        let opens_transaction = self.at_nth(1, [kw::TRANSACTION, kw::READ, kw::ISOLATION])
-            && !self.at_nth(2, TokenKind::Colon);
+        let is_labelled = self.at_nth(2, TokenKind::Colon)
+            && self.at_nth(3, [kw::BEGIN, kw::LOOP, kw::WHILE, kw::REPEAT, kw::FOR]);
+        let opens_transaction =
+            self.at_nth(1, [kw::TRANSACTION, kw::READ, kw::ISOLATION]) && !is_labelled;
         !opens_transaction && !self.at_nth(1, [TokenKind::Semicolon, TokenKind::Eof])
     }
 

@@ -154,3 +154,12 @@ a: LOOP END LOOP b: BEGIN END;
 BEGIN read: BEGIN END; END;
 BEGIN transaction: LOOP BREAK; END LOOP; isolation: LOOP BREAK; END LOOP isolation; END;
 BEGIN isolation: WHILE TRUE DO BREAK; END WHILE; END;
+BEGIN read: FOR r IN (SELECT 1) DO SELECT 1; END FOR; END;
+BEGIN read: SELECT 1; END;
+  Syntax error: Expected keyword ONLY or keyword WRITE but got ":" at [1:11]
+BEGIN read: IF TRUE THEN SELECT 1; END IF; END;
+  Syntax error: Expected keyword ONLY or keyword WRITE but got ":" at [1:11]
+BEGIN transaction: SELECT 1; END;
+  Syntax error: Expected end of input but got ":" at [1:18]
+BEGIN isolation: SELECT 1; END;
+  Syntax error: Expected keyword LEVEL but got ":" at [1:16]

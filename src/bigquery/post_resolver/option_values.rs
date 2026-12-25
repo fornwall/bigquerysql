@@ -445,7 +445,8 @@ impl OptionsClause<'_> {
             if self.language.eq_ignore_case("js") {
                 return Some(failed_to_set(option));
             }
-            if !self.language.eq_ignore_case("SQL") {
+            let is_sql = self.language.eq_ignore_case("SQL");
+            if !is_sql || self.target == OptionTarget::TemporaryFunction {
                 return None;
             }
         }
