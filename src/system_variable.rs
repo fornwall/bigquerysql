@@ -2,6 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 use std::sync::{Arc, LazyLock};
 
 use crate::ast;
+use crate::bigquery::object_name::project_id_error;
 use crate::bigquery::resource::is_label_character;
 use crate::bigquery::unicode::is_lowercase_or_other_letter;
 use crate::error::{Error, Result, Span};
@@ -74,6 +75,10 @@ impl SystemVariable {
                      alphanumeric (plus underscores) and must be at most 1024 characters long"
                 ),
             )),
+            (["dataset_project_id"], Some(text)) => match project_id_error(&text) {
+                Some(error) => Err(assignment_error(variable, sql, error)),
+                None => Ok(Some(text)),
+            },
             (["time_zone"], text) if !text.as_deref().is_some_and(is_time_zone) => {
                 let text = text.as_deref().unwrap_or("NULL");
                 Err(assignment_error(
@@ -123,6 +128,8 @@ static SYSTEM_VARIABLES: LazyLock<Vec<SystemVariable>> = LazyLock::new(|| {
     let variable = |path, ty, access| SystemVariable { path, ty, access };
     vec![
         variable(&["dataset_id"], Type::String, Writable),
+        variable(&["dataset_project_id"], Type::String, Writable),
+        variable(&["max_staleness_override"], Type::Interval, Writable),
         variable(&["time_zone"], Type::String, Writable),
         variable(&["location"], Type::String, Writable),
         variable(&["query_label"], Type::String, Writable),

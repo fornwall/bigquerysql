@@ -3,6 +3,10 @@ SELECT @@dataset_id
   tree: SystemVariable(dataset_id, STRING)
 SELECT @@project_id
   tree: SystemVariable(project_id, STRING)
+SELECT @@dataset_project_id
+  tree: SystemVariable(dataset_project_id, STRING)
+SELECT @@max_staleness_override
+  tree: SystemVariable(max_staleness_override, INTERVAL)
 SELECT @@time_zone
   tree: SystemVariable(time_zone, STRING)
 SELECT @@location
@@ -54,6 +58,10 @@ SELECT @@maximum_bytes_billed
 # The whole path must name a variable, but the message names only its head.
 SELECT @@dataset_id.foo
   Unrecognized name: @@dataset_id at [1:8]
+SELECT @@dataset_project_id.foo
+  Unrecognized name: @@dataset_project_id at [1:8]
+SELECT @@max_staleness
+  Unrecognized name: @@max_staleness at [1:8]
 SELECT @@error
   Unrecognized name: @@error at [1:8]
 SELECT @@script.num_bytes_billed
@@ -101,6 +109,10 @@ CREATE VIEW d.v AS SELECT @@project_id AS p
   Invalid reference to system variable @@project_id
 CREATE OR REPLACE VIEW d.v AS SELECT (SELECT @@dataset_id) AS p
   Invalid reference to system variable @@dataset_id
+CREATE VIEW d.v AS SELECT @@dataset_project_id AS p
+  Invalid reference to system variable @@dataset_project_id
+CREATE VIEW d.v AS SELECT @@max_staleness_override AS p
+  Invalid reference to system variable @@max_staleness_override
 CREATE FUNCTION d.f() AS (@@dataset_id)
   Invalid reference to system variable @@dataset_id
 CREATE TABLE FUNCTION d.tf() AS (SELECT @@dataset_id AS d)

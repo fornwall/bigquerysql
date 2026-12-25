@@ -176,8 +176,8 @@ pub mod script {
 /// that looks up a statement's objects before it analyzes the statement checks their names first.
 pub mod object_name {
     pub use crate::bigquery::object_name::{
-        ObjectKind, ObjectPath, PathRole, name_error, object_paths, qualifier_error,
-        table_id_error, target_error, target_path,
+        ObjectKind, ObjectPath, PathRole, name_error, object_paths, project_id_error,
+        qualifier_error, table_id_error, target_error, target_path,
     };
 }
 

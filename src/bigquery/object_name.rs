@@ -383,6 +383,29 @@ fn qualifier_error_in(
     })
 }
 
+/// The two parts of the ID of a project in a domain, such as `google.com:project`. The domain is
+/// `.` for a project without one.
+fn project_domain_and_id(project: &str) -> (&str, &str) {
+    project.split_once(':').unwrap_or((".", project))
+}
+
+/// BigQuery's error for `project` if it cannot be the ID of a project.
+pub fn project_id_error(project: &str) -> Option<String> {
+    let (domain, id) = project_domain_and_id(project);
+    let is_id_byte = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    let is_project_id = domain.contains('.')
+        && !id.is_empty()
+        && !id.starts_with('-')
+        && id.bytes().all(is_id_byte);
+    (!is_project_id).then(|| {
+        format!(
+            "Invalid project ID '{project}'. Project IDs must contain 6-63 lowercase letters, \
+             digits, or dashes. Some project IDs also include domain name separated by a colon. \
+             IDs must start with a letter and may not end with a dash."
+        )
+    })
+}
+
 /// BigQuery's error for the path `names` to an object of `kind`: that it is empty, or that its
 /// project or its dataset is one that cannot exist.
 pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
@@ -398,9 +421,7 @@ pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
     }
     let (project, dataset) = qualifiers(kind, &segments);
     let project = project.join(".");
-    // The ID of a project in a domain, `google.com:project`, names that as well.
-    let (domain, id) = project.split_once(':').unwrap_or((".", &project));
-    let has_domain = domain.contains('.');
+    let has_domain = project_domain_and_id(&project).0.contains('.');
     if dataset.iter().any(|dataset| dataset.contains(':'))
         || kind == ObjectKind::Dataset && !has_domain
     {
@@ -414,15 +435,10 @@ pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
             names.join(".")
         ));
     }
-    let is_id_byte = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
-    let is_project_id =
-        has_domain && !id.is_empty() && !id.starts_with('-') && id.bytes().all(is_id_byte);
-    if !project.is_empty() && !is_project_id {
-        return Some(format!(
-            "Invalid project ID '{project}'. Project IDs must contain 6-63 lowercase letters, \
-             digits, or dashes. Some project IDs also include domain name separated by a colon. \
-             IDs must start with a letter and may not end with a dash."
-        ));
+    if !project.is_empty()
+        && let Some(error) = project_id_error(&project)
+    {
+        return Some(error);
     }
     let is_id_byte = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
     let is_dataset_id = |id: &&str| id.len() <= 1024 && id.bytes().all(is_id_byte);

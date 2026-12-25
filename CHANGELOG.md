@@ -19,6 +19,10 @@ experimental: any release may change its API.
   and `InternalIsDestNode`.
 - `REGEXP_EXTRACT_GROUPS` resolves to `BuiltinFunction::RegexpExtractGroups`, whose `STRUCT` has the
   groups of the pattern as its fields.
+- The system variables `@@dataset_project_id` and `@@max_staleness_override`. A caller that runs
+  scripts completes the names of datasets with the value of the former.
+- `service::object_name::project_id_error` gives BigQuery's error for a text that is not the ID of a
+  project.
 
 ### Changed
 
