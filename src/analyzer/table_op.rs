@@ -1,5 +1,5 @@
 use super::aggregate::GROUP_BY_PRODUCER;
-use super::prune::ColumnIdSet;
+use super::prune::{ColumnIdSet, referenced_column_ids};
 use super::scope::NamedColumn;
 use super::select::star::unpack_is_not_supported;
 use super::{Analyzer, Scope, functions, shared_names, types};
@@ -7,7 +7,7 @@ use crate::ast;
 use crate::encoding::civil::civil_from_days;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::resolved::visit::{Node, Visitable as _};
+use crate::resolved::visit::Node;
 use crate::types::Type;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -78,9 +78,9 @@ impl Analyzer<'_> {
 
         let mut referenced = ColumnIdSet::default();
         for pivot_expr in &pivot_expr_list {
-            collect_column_refs(&pivot_expr.expr, &mut referenced);
+            referenced_column_ids(Node::Expr(&pivot_expr.expr), &mut referenced);
         }
-        collect_column_refs(&for_expr.expr, &mut referenced);
+        referenced_column_ids(Node::Expr(&for_expr.expr), &mut referenced);
 
         for (position, named) in input_scope.columns.iter().enumerate() {
             if referenced.contains(named.column.id) {
@@ -335,24 +335,6 @@ fn reject_value_table(scope: &Scope, operator: &str, at: Span) -> Result<()> {
         return Ok(());
     }
     Err(invalid!(at, "{operator} is not allowed on value tables"))
-}
-
-fn collect_column_refs(expr: &r::Expr, out: &mut ColumnIdSet) {
-    for node in expr.descendants() {
-        match node {
-            Node::Expr(r::Expr::ColumnRef { column, .. }) => {
-                out.insert(column.id);
-            }
-            Node::Expr(r::Expr::AggregateFunctionCall(call)) => {
-                out.extend(
-                    call.order_by_item_list
-                        .iter()
-                        .map(|item| item.column_ref.column.id),
-                );
-            }
-            _ => {}
-        }
-    }
 }
 
 fn unpivot_value_name(expr: &ast::Expr) -> Result<&str> {

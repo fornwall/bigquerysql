@@ -264,6 +264,26 @@ impl<'a> Visitor<'a> for Vec<&'a ResolvedColumn> {
     }
 }
 
+/// Collects the child nodes and passes on the columns read.
+struct ReadColumns<'a, F> {
+    nodes: Vec<Node<'a>>,
+    read: F,
+}
+
+impl<'a, F: FnMut(&'a ResolvedColumn)> Visitor<'a> for ReadColumns<'a, F> {
+    fn node(&mut self, node: Node<'a>) {
+        self.nodes.node(node);
+    }
+
+    fn nodes(&mut self, nodes: impl Iterator<Item = Node<'a>>) {
+        self.nodes.nodes(nodes);
+    }
+
+    fn read_column(&mut self, column: &'a ResolvedColumn) {
+        (self.read)(column);
+    }
+}
+
 struct MapColumnIds<'a, F> {
     nodes: Vec<NodeMut<'a>>,
     map: F,
@@ -322,6 +342,19 @@ impl<'a> Node<'a> {
     /// collect every column the tree reads.
     pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
         self.visit_fields(out);
+    }
+
+    /// Calls `read` with each column this node and its descendants read, in no particular order.
+    pub(crate) fn for_each_column_read(self, read: impl FnMut(&'a ResolvedColumn)) {
+        let nodes = Vec::with_capacity(16);
+        let mut visitor = ReadColumns { nodes, read };
+        visitor.nodes.push(self);
+        while let Some(node) = visitor.nodes.pop() {
+            // A grouping set repeats columns that the keys of its GROUP BY read.
+            if !matches!(node, Node::GroupingSet(_)) {
+                node.visit_fields(&mut visitor);
+            }
+        }
     }
 }
 
