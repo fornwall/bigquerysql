@@ -38,6 +38,7 @@ mod options;
 mod partition_by;
 mod pipe;
 mod privacy;
+mod procedure_call;
 mod query_parameter;
 mod request_options;
 mod row_access_policy;

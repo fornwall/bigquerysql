@@ -119,6 +119,8 @@ tree_types! {
 
     /// One argument of a `CALL`.
     pub struct CallArgument {
+        /// The value, coerced to the type of the parameter; for an `OUT` parameter the variable
+        /// itself, whose type that of the parameter coerces to.
         pub expr: Expr,
         pub mode: ProcedureParameterMode,
         /// The script variable the argument names, which an `OUT` or `INOUT`
