@@ -90,18 +90,6 @@ fn expand_graph(
         .iter()
         .filter_map(DirectedEdge::of)
         .collect();
-    if node_tables.len() > 1 && valid_edges.is_empty() {
-        let ignored = match graph.edge_tables[..] {
-            [] => "",
-            _ => {
-                " All edges were ignored because they are ambiguous (not clearly many-to-one or \
-                 one-to-one)."
-            }
-        };
-        reject!(
-            "Graph must have at least one valid edge if there are multiple node tables.{ignored}"
-        );
-    }
     let root = expansion_root(node_tables, &valid_edges, start_node)?;
     let mut walk = Walk::default();
     if let Some(repeated) = walk.follow(root, &valid_edges) {

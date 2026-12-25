@@ -58,6 +58,8 @@ experimental: any release may change its API.
   statement, which BigQuery used not to do. `catalog_paths()` and `catalog_table_paths()` of
   `ast::visit::Node` return them too, and `prefetched_descendants()`, with its
   `PrefetchedDescendants`, is gone: `descendants()` makes the same walk.
+- `GRAPH_EXPAND` takes a graph with several node tables and no edge that it can follow, if
+  `start_node` says where to start.
 - `JSON_FLATTEN` folds in the dry run of a script.
 - `SAFE.` no longer lets a call of `AEAD.ENVELOPE_ENCRYPT` or `AEAD.ENVELOPE_DECRYPT_*` through.
 

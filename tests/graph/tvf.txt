@@ -172,16 +172,37 @@ SELECT * FROM GRAPH_EXPAND('ds.joined')
 SELECT Person_id FROM GRAPH_EXPAND('ds.g')
   BigQuery: Unrecognized name: Person_id; Did you mean PersonTable_id? at [1:8]
   Unrecognized name: Person_id at [1:8]
-SELECT * FROM GRAPH_EXPAND('ds.unjoined')
-  Invalid table-valued function GRAPH_EXPAND⏎Graph must have at least one valid edge if there are multiple node tables. at [1:15]
-SELECT * FROM GRAPH_EXPAND('ds.ambiguous')
-  Invalid table-valued function GRAPH_EXPAND⏎Graph must have at least one valid edge if there are multiple node tables. All edges were ignored because they are ambiguous (not clearly many-to-one or one-to-one). at [1:15]
 SELECT * FROM GRAPH_EXPAND('ds.retyped')
   unsupported: GRAPH_EXPAND is implemented for one node table, or two joined by one edge; a property renames a join column to another type, and what that join answers is not measured
 SELECT * FROM GRAPH_EXPAND('ds.joined', flatten_results => FALSE)
   unsupported: GRAPH_EXPAND is implemented for one node table, or two joined by one edge; flatten_results => FALSE over a join answers a ROW-typed column, which has no resolved type yet
 SELECT * FROM GRAPH_EXPAND('ds.measured')
   unsupported: GRAPH_EXPAND is implemented for one node table, or two joined by one edge; the catalog graph declares a measure property whose definition and source keys are not yet bound to an expanded result column
+
+# A graph without a valid edge has as many roots as node tables
+# BigQuery dry runs of 2026-12-25; before, it asked for a valid edge.
+SELECT * FROM GRAPH_EXPAND('ds.unjoined')
+  Invalid table-valued function GRAPH_EXPAND⏎The graph has multiple root node tables (2), but no start_node was provided. …
+SELECT * FROM GRAPH_EXPAND('ds.ambiguous')
+  Invalid table-valued function GRAPH_EXPAND⏎The graph has multiple root node tables (2), but no start_node was provided. …
+SELECT * FROM GRAPH_EXPAND('ds.unjoined', start_node => 'missing')
+  Invalid table-valued function GRAPH_EXPAND⏎The provided start_node 'missing' does not exist or is not a valid node in the graph. at [1:15]
+SELECT * FROM GRAPH_EXPAND('ds.unjoined', start_node => 'othertable')
+  tree: QueryStmt
+    output_columns: name=OtherTable_id column=GRAPH_EXPAND.OtherTable_id#1 INT64
+    query: ProjectScan column_list=[GRAPH_EXPAND.OtherTable_id#1]
+      input: TvfScan tvf=GraphExpand node_table=ds.unjoined.OtherTable values=[InputColumn(0)] column_index_list=[0] column_list=[GRAPH_EXPAND.OtherTable_id#1]
+        argument_list: Expr Literal(String("ds.unjoined"), STRING)
+        argument_list: Expr Literal(String("othertable"), STRING)
+        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+SELECT * FROM GRAPH_EXPAND('ds.ambiguous', start_node => 'PersonTable')
+  tree: QueryStmt
+    output_columns: name=PersonTable_id column=GRAPH_EXPAND.PersonTable_id#1 INT64
+    query: ProjectScan column_list=[GRAPH_EXPAND.PersonTable_id#1]
+      input: TvfScan tvf=GraphExpand node_table=ds.ambiguous.PersonTable values=[InputColumn(0)] column_index_list=[0] column_list=[GRAPH_EXPAND.PersonTable_id#1]
+        argument_list: Expr Literal(String("ds.ambiguous"), STRING)
+        argument_list: Expr Literal(String("PersonTable"), STRING)
+        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
 
 # GRAPH_EXPAND takes a query parameter but no system variable, and then wants a literal
 # The checks of the literals follow signature matching, the reference's first
