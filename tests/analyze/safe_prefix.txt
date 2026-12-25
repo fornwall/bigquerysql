@@ -184,3 +184,16 @@ SELECT SAFE.FROM_BASE32('MFRGG===')
   tree: error_mode=SafeErrorMode
 SELECT SAFE.PARSE_DATE('%Y-%m-%d', label) FROM t
   tree: error_mode=SafeErrorMode
+
+# SAFE does not hide that BigQuery has no envelope encryption, as it did until December 2026. Dry
+# runs in bigquerytest-503519 and smallquery-primary-ondemand on 2026-12-25.
+SELECT SAFE.AEAD.ENVELOPE_ENCRYPT('gcp-kms://x', b'k', 'p', '')
+  Unsupported AEAD.ENVELOPE_ENCRYPT function.
+SELECT SAFE.aead.envelope_decrypt_string('gcp-kms://x', b'k', b'p', '')
+  Unsupported AEAD.ENVELOPE_DECRYPT_STRING function.
+SELECT AEAD.ENVELOPE_DECRYPT_BYTES('gcp-kms://x', b'k', b'p', b'')
+  Unsupported AEAD.ENVELOPE_DECRYPT_BYTES function.
+SELECT SAFE.AEAD.ENVELOPE_ENCRYPT('gcp-kms://x', b'k', 'p', ''), nosuch
+  Unrecognized name: nosuch at [1:66]
+SELECT SAFE.KEYS.KEYSET_CHAIN('gcp-kms://x', b'k')
+  tree: QueryStmt

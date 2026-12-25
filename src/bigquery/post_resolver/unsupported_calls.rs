@@ -47,16 +47,13 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
     let r::Expr::FunctionCall {
         function: Function::Builtin(builtin),
         args,
-        error_mode,
         ..
     } = expr
     else {
         return Ok(());
     };
     match builtin {
-        B::AeadEnvelopeEncrypt | B::AeadEnvelopeDecryptString | B::AeadEnvelopeDecryptBytes
-            if *error_mode == r::ErrorMode::DefaultErrorMode =>
-        {
+        B::AeadEnvelopeEncrypt | B::AeadEnvelopeDecryptString | B::AeadEnvelopeDecryptBytes => {
             Err(invalid!("Unsupported {} function.", builtin.sql_name()))
         }
         B::ArrayIncludes | B::ArrayIncludesAll | B::ArrayIncludesAny => Err(invalid!(
