@@ -30,21 +30,12 @@ impl Analyzer<'_> {
         if ast.args.len() != expected {
             return Err(argument_count_error(ast, &expected));
         }
-        check_call_argument_kinds(&ast.args)?;
-        check_output_arguments(&ast.args, &signature.arguments)?;
-        for argument in &ast.args {
-            let expr = argument_expression(argument);
-            self.read_stored_bodies(Vec::new(), ast::visit::Node::Expr(expr))
+        let arguments = bind_arguments(&ast.args, &signature.arguments)?;
+        for argument in &arguments {
+            self.read_stored_bodies(Vec::new(), ast::visit::Node::Expr(argument.value))
                 .map_err(|error| error.in_a_script_step_at(argument.span))?;
         }
-        let mut argument_list = Vec::with_capacity(expected);
-        for (argument, parameter) in ast.args.iter().zip(&signature.arguments) {
-            argument_list.push(self.resolve_call_argument(
-                argument_expression(argument),
-                argument.span,
-                parameter,
-            )?);
-        }
+        let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {
             hint_list: Vec::new(),
             system_procedure: None,
@@ -62,14 +53,8 @@ impl Analyzer<'_> {
         let Some(signature) = procedure.signature(ast.args.len()) else {
             return Err(argument_count_error(ast, &procedure.expected_arity()));
         };
-        check_call_argument_kinds(&ast.args)?;
-        check_argument_names(&ast.args, &signature.arguments)?;
-        check_output_arguments(&ast.args, &signature.arguments)?;
-        let mut argument_list = Vec::with_capacity(ast.args.len());
-        for (argument, parameter) in ast.args.iter().zip(&signature.arguments) {
-            let value = named_argument_value(argument_expression(argument));
-            argument_list.push(self.resolve_call_argument(value, argument.span, parameter)?);
-        }
+        let arguments = bind_arguments(&ast.args, &signature.arguments)?;
+        let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {
             hint_list: Vec::new(),
             system_procedure: Some(procedure),
@@ -83,12 +68,32 @@ impl Analyzer<'_> {
         }))
     }
 
-    fn resolve_call_argument(
+    /// Resolves the arguments as they are written and returns them in the order of the parameters.
+    fn resolve_procedure_arguments(
         &mut self,
-        expr: &ast::Expr,
-        span: Span,
-        parameter: &r::ProcedureSignatureArgument,
+        arguments: Vec<BoundArgument<'_>>,
+    ) -> Result<Vec<r::CallArgument>> {
+        let mut resolved = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            resolved.push((
+                argument.position,
+                self.resolve_procedure_argument(&argument)?,
+            ));
+        }
+        resolved.sort_unstable_by_key(|(position, _)| *position);
+        Ok(resolved.into_iter().map(|(_, argument)| argument).collect())
+    }
+
+    fn resolve_procedure_argument(
+        &mut self,
+        argument: &BoundArgument<'_>,
     ) -> Result<r::CallArgument> {
+        let &BoundArgument {
+            parameter,
+            value: expr,
+            span,
+            ..
+        } = argument;
         let Some(target) = &parameter.ty else {
             return Err(Error::unsupported(
                 "calling a procedure with an ANY TYPE parameter",
@@ -152,39 +157,69 @@ fn variable_name(argument: &ast::Expr) -> Option<&str> {
     }
 }
 
-/// An argument with a name has that of the parameter in its place.
-fn check_argument_names(
-    arguments: &[ast::TvfArgument],
-    parameters: &[r::ProcedureSignatureArgument],
-) -> Result<()> {
+/// An argument of a call with the parameter that takes it.
+struct BoundArgument<'a> {
+    parameter: &'a r::ProcedureSignatureArgument,
+    /// The position of the parameter.
+    position: usize,
+    value: &'a ast::Expr,
+    span: Span,
+}
+
+/// Finds the parameter of each argument: the one in its place, or the one that it names. There
+/// are as many arguments as parameters.
+fn bind_arguments<'a>(
+    arguments: &'a [ast::TvfArgument],
+    parameters: &'a [r::ProcedureSignatureArgument],
+) -> Result<Vec<BoundArgument<'a>>> {
+    let mut bound: Vec<BoundArgument<'_>> = Vec::with_capacity(arguments.len());
     let mut after_a_name = false;
-    for (argument, parameter) in arguments.iter().zip(parameters) {
-        match tvf_argument_name(argument) {
-            Some(name) if !name.name.eq_ignore_case(&parameter.name) => {
-                reject!(name.span, "Unrecognized procedure argument: {}", name.name);
+    for (index, argument) in arguments.iter().enumerate() {
+        let value = argument_expression(argument)?;
+        let position = match tvf_argument_name(argument) {
+            Some(name) => {
+                after_a_name = true;
+                let named = |parameter: &r::ProcedureSignatureArgument| {
+                    name.name.eq_ignore_case(&parameter.name)
+                };
+                let Some(position) = parameters.iter().position(named) else {
+                    reject!(name.span, "Unrecognized procedure argument: {}", name.name);
+                };
+                if bound.iter().any(|earlier| earlier.position == position) {
+                    reject!(name.span, "Duplicate procedure argument: {}", name.name);
+                }
+                position
             }
-            Some(_) => after_a_name = true,
             None if after_a_name => reject!(
                 argument.span,
                 "Positional arguments must appear before named arguments"
             ),
-            None => {}
-        }
+            None => index,
+        };
+        bound.push(BoundArgument {
+            parameter: &parameters[position],
+            position,
+            value: named_argument_value(value),
+            span: argument.span,
+        });
     }
-    Ok(())
+    check_output_arguments(arguments, &bound)?;
+    Ok(bound)
 }
 
-/// Each argument for an `OUT` or `INOUT` parameter names a variable, and no two the same one.
+/// Each argument for an `OUT` or `INOUT` parameter is the bare name of a variable, and no two the
+/// same one.
 fn check_output_arguments(
     arguments: &[ast::TvfArgument],
-    parameters: &[r::ProcedureSignatureArgument],
+    bound: &[BoundArgument<'_>],
 ) -> Result<()> {
     let mut variables = NameSet::default();
-    for (argument, parameter) in arguments.iter().zip(parameters) {
-        if !is_output(parameter) {
+    for (argument, bound) in arguments.iter().zip(bound) {
+        if !is_output(bound.parameter) {
             continue;
         }
-        let Some(name) = variable_name(argument_expression(argument)) else {
+        let is_named = tvf_argument_name(argument).is_some();
+        let Some(name) = variable_name(bound.value).filter(|_| !is_named) else {
             reject!(
                 argument.span,
                 "Procedure OUT/INOUT argument must be a variable"
@@ -209,27 +244,17 @@ fn argument_count_error(ast: &ast::CallStatement, expected: &dyn std::fmt::Displ
     )
 }
 
-fn check_call_argument_kinds(arguments: &[ast::TvfArgument]) -> Result<()> {
-    for argument in arguments {
-        let kind = match &argument.value {
-            ast::TvfArgumentValue::Expr(_) => continue,
-            ast::TvfArgumentValue::Table(_) => "Table",
-            ast::TvfArgumentValue::Model(_) => "Model",
-            ast::TvfArgumentValue::Connection(_) => "Connection",
-            ast::TvfArgumentValue::Descriptor(_) => "Descriptor",
-            ast::TvfArgumentValue::Graph(_) => "Graph",
-        };
-        reject!(
-            argument.span,
-            "{kind} typed procedure argument is not supported"
-        );
-    }
-    Ok(())
-}
-
-fn argument_expression(argument: &ast::TvfArgument) -> &ast::Expr {
-    let ast::TvfArgumentValue::Expr(expr) = &argument.value else {
-        unreachable!("CALL argument kinds were checked before expression resolution");
+fn argument_expression(argument: &ast::TvfArgument) -> Result<&ast::Expr> {
+    let kind = match &argument.value {
+        ast::TvfArgumentValue::Expr(expr) => return Ok(expr),
+        ast::TvfArgumentValue::Table(_) => "Table",
+        ast::TvfArgumentValue::Model(_) => "Model",
+        ast::TvfArgumentValue::Connection(_) => "Connection",
+        ast::TvfArgumentValue::Descriptor(_) => "Descriptor",
+        ast::TvfArgumentValue::Graph(_) => "Graph",
     };
-    expr
+    reject!(
+        argument.span,
+        "{kind} typed procedure argument is not supported"
+    );
 }

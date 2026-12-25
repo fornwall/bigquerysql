@@ -58,6 +58,10 @@ experimental: any release may change its API.
   statement, which BigQuery used not to do. `catalog_paths()` and `catalog_table_paths()` of
   `ast::visit::Node` return them too, and `prefetched_descendants()`, with its
   `PrefetchedDescendants`, is gone: `descendants()` makes the same walk.
+- `CALL` takes the arguments of a stored procedure by name, in any order, as it takes those of a
+  system procedure.
+- The connections in a `CONNECTION (key = value, ...)` argument of a table-valued function are
+  looked up.
 - `GRAPH_EXPAND` takes a graph with several node tables and no edge that it can follow, if
   `start_node` says where to start.
 - `JSON_FLATTEN` folds in the dry run of a script.

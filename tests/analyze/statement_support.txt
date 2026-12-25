@@ -196,6 +196,7 @@ CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE(table_name => 'ds.t')
 # The alteration of an index
 CALL BQ.CANCEL_INDEX_ALTERATION('ds.t', 'i')
 CALL BQ.CANCEL_INDEX_ALTERATION('ds.t', index_name => 'i')
+CALL BQ.CANCEL_INDEX_ALTERATION(index_name => 'i', base_table_name => 'ds.t')
 CALL BQ.CANCEL_INDEX_ALTERATION('ds.t')
   Procedure BQ.CANCEL_INDEX_ALTERATION expects 2 argument(s), 1 provided at [1:6]
 CALL BQ.CANCEL_INDEX_ALTERATION('ds.t', 1)
@@ -212,6 +213,10 @@ CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', start_node => 'n', schema => s)
   Procedure OUT/INOUT argument must be a variable at [1:61]
 CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', 'n', flatten_results => TRUE, s)
   Positional arguments must appear before named arguments at [1:72]
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', schema => s, start_node => 'n')
+  Procedure OUT/INOUT argument must be a variable at [1:42]
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', 'n', graph_reference => s)
+  Duplicate procedure argument: graph_reference at [1:47]
 CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA(graph_name => 'ds.g', schema => s)
   Unrecognized procedure argument: graph_name at [1:34]
 

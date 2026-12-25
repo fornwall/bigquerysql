@@ -83,11 +83,14 @@ impl SystemProcedure {
                 ]
             }
             (Self::CancelIndexAlteration, 2) => {
-                vec![("", In, Type::String), ("index_name", In, Type::String)]
+                vec![
+                    ("base_table_name", In, Type::String),
+                    ("index_name", In, Type::String),
+                ]
             }
             (Self::ShowGraphExpandSchema, 2..=4) => {
                 let mut arguments = vec![
-                    ("", In, Type::String),
+                    ("graph_reference", In, Type::String),
                     ("start_node", In, Type::String),
                     ("flatten_results", In, Type::Bool),
                 ];

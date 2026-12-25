@@ -11,7 +11,7 @@ use bigquerysql::{
 use std::sync::Arc;
 
 /// Declares a variable of each of these types under the name of the type, and the procedures
-/// `out_x`, `inout_x` and `three` over INT64.
+/// `out_x`, `inout_x` and `three` over INT64 and `pair` over an INT64 and a STRING.
 struct Script;
 
 impl Catalog for Script {
@@ -38,6 +38,7 @@ impl Catalog for Script {
             ["out_x"] => &[("x", Out)],
             ["inout_x"] => &[("x", InOut)],
             ["three"] => &[("a", In), ("b", Out), ("c", InOut)],
+            ["pair"] => &[("a", In), ("b", In)],
             _ => return Err(CatalogError::NotFound),
         };
         let arguments = parameters
@@ -45,7 +46,11 @@ impl Catalog for Script {
             .map(|(name, mode)| ProcedureSignatureArgument {
                 name: (*name).to_owned(),
                 mode: *mode,
-                ty: Some(Type::Int64),
+                ty: Some(if path == ["pair"] && *name == "b" {
+                    Type::String
+                } else {
+                    Type::Int64
+                }),
             })
             .collect();
         Ok(Procedure {
@@ -140,6 +145,55 @@ fn arguments_are_checked_in_their_order_once_all_outputs_are_variables() {
           Undeclared variable: nosuch at [1:24]
         CALL three(1, int64, string)
           Variable string cannot be passed as output argument c, for argument type INT64 cannot be coerced to variable type STRING when procedure exits at [1:22]
+        ",
+    );
+}
+
+/// Dry runs in bigquerytest-503519 and smallquery-primary-ondemand on 2026-12-25.
+#[test]
+fn an_argument_with_a_name_goes_to_the_parameter_of_that_name() {
+    assert_cases(
+        |sql| tree(&Script, sql),
+        "
+        CALL pair(1, b => 'x')
+        CALL pair(B => 'x', `A` => 1)
+          tree: argument_list: expr=Literal(Int64(1), INT64) mode=In
+        CALL pair(b => nosuch, a => 'x')
+          NameNotFound: Unrecognized name: nosuch at [1:16]
+        CALL pair(b => 1, a => 'x')
+          TypeMismatch: Cannot coerce expression 1 to type STRING at [1:16]
+        CALL pair(b => 'x', a => 'y')
+          TypeMismatch: Cannot coerce expression 'y' to type INT64 at [1:26]
+        CALL pair(b => 'x', nosuch)
+          Positional arguments must appear before named arguments at [1:21]
+        CALL pair(1, A => 2)
+          Duplicate procedure argument: A at [1:14]
+        CALL pair(wrong => 1, a => 2, b => 'x')
+          Procedure pair expects 2 argument(s), 3 provided at [1:6]
+        CALL out_x(x => int64)
+          Procedure OUT/INOUT argument must be a variable at [1:12]
+        ",
+    );
+}
+
+/// Dry runs in bigquerytest-503519 and smallquery-primary-ondemand on 2026-12-25.
+#[test]
+fn arguments_are_matched_with_parameters_in_the_order_of_the_call() {
+    assert_cases(
+        |sql| tree(&Script, sql),
+        "
+        CALL pair(wrong => nosuch, CONNECTION DEFAULT)
+          Unrecognized procedure argument: wrong at [1:11]
+        CALL pair(CONNECTION DEFAULT, wrong => nosuch)
+          Connection typed procedure argument is not supported at [1:11]
+        CALL pair(nosuch, CONNECTION DEFAULT)
+          Connection typed procedure argument is not supported at [1:19]
+        CALL pair(b => 'x', CONNECTION DEFAULT)
+          Connection typed procedure argument is not supported at [1:21]
+        CALL pair(MODEL m, wrong => 1)
+          Model typed procedure argument is not supported at [1:11]
+        CALL pair(nosuch, wrong => 'x')
+          Unrecognized procedure argument: wrong at [1:19]
         ",
     );
 }
