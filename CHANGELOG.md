@@ -33,6 +33,7 @@ experimental: any release may change its API.
   in BigQuery. The time of `UNDROP SCHEMA` refuses to call a user-defined function.
 - A subquery that reads a variable of a `WITH(...)` expression refers to the column of that variable
   in a select list that calls window functions, not to one that nothing computes.
+- `GROUP BY ALL` refuses a struct constructor in one of its keys, as `GROUP BY` does.
 
 ## 0.3.0 - 2026-12-23
 

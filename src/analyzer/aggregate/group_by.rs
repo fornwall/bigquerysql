@@ -252,7 +252,8 @@ impl Analyzer<'_> {
                 .select_item_keys
                 .insert(index, column);
         }
-        Ok(())
+        let mut keys = self.aggregation().group_by_list.iter();
+        keys.try_for_each(|key| self.reject_struct_group_by_key(&key.expr))
     }
 
     fn group_by_all_key(&mut self, name: Arc<str>, key: r::Expr) -> r::ResolvedColumn {

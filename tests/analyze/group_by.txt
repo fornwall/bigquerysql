@@ -561,3 +561,14 @@ SELECT SUM(Key) AS a, AVG(Key) AS b, MIN(Key) AS c, MIN(Value) AS d, COUNT(Value
   tree: name=h column=$aggregate.h#10 INT64
   tree: name=i column=$aggregate.i#11 BOOL
   tree: name=j column=$aggregate.j#12 BOOL
+
+# GROUP BY ALL refuses a struct constructor in a key, after the errors that name a place
+SELECT STRUCT(x) AS s, COUNT(*) AS c FROM t GROUP BY ALL
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT IF(x = 1, (x, x), NULL) AS s FROM t GROUP BY ALL
+  Struct constructors are not supported within group by keys of type STRUCT.
+SELECT STRUCT(x) AS s, x + RAND() AS z, COUNT(*) AS c FROM t GROUP BY ALL
+  Column `z`, which is included in the grouping list by GROUP BY ALL, contains a volatile expression which must be explicitly listed as a group by key. To include this expression in GROUP BY, explicitly enumerate group by columns at [1:24]
+SELECT [STRUCT(x)] AS s, COUNT(*) AS c FROM t GROUP BY ALL
+SELECT STRUCT(x) AS s, x, COUNT(*) AS c FROM t GROUP BY ALL
+SELECT STRUCT(x) AS s, COUNT(*) AS c FROM t GROUP BY ALL ORDER BY c
