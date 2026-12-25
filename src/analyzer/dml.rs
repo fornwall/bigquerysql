@@ -399,6 +399,7 @@ impl Analyzer<'_> {
             return Err(self.missing_table_error().unwrap_or(error));
         }
         let (from_scan, source_scope) = self.resolve_table_expr(&stmt.source)?;
+        self.dropped_an_alias = true;
 
         let all_scope = scope_with_target(
             source_scope.clone(),

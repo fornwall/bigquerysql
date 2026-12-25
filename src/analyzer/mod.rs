@@ -165,6 +165,10 @@ struct Analyzer<'a> {
     /// The statement or expression that the analyzer resolves.
     root: ast::visit::Node<'a>,
     analyze_options: &'a AnalyzeOptions,
+    /// Whether an alias went out of scope that BigQuery takes to hide the paths that start with it.
+    dropped_an_alias: bool,
+    /// The paths of `root` that [find no table](ast::visit::Node::hidden_table_paths).
+    hidden_tables: std::cell::OnceCell<Vec<&'a ast::PathExpression>>,
     /// The default time zone of the expression being resolved, if it is not that of the options.
     request_time_zone: Option<crate::TimeZone>,
     next_column_id: usize,
@@ -213,6 +217,8 @@ impl<'a> Analyzer<'a> {
             src,
             root,
             analyze_options,
+            dropped_an_alias: false,
+            hidden_tables: std::cell::OnceCell::new(),
             request_time_zone: None,
             next_column_id: 1,
             num_subquery_producers: 0,

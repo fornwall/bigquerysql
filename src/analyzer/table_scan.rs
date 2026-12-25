@@ -44,9 +44,8 @@ impl Analyzer<'_> {
             None => self.scan_relation_argument(names),
         };
         let reads_catalog = named_subquery.is_none() && relation_argument.is_none();
-        if reads_catalog && self.enclosing.evaluated_before_analysis {
-            let message = self.table_not_found_sentence(path);
-            return Err(Error::name_not_found(path.span, message));
+        if reads_catalog {
+            self.reject_hidden_table(path)?;
         }
         let snapshot = if reads_catalog {
             tp.for_system_time
@@ -104,9 +103,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         snapshot: Option<&AcceptedSnapshot>,
     ) -> Result<Arc<dyn Table>> {
-        if self.enclosing.finds_no_table {
-            reject!(path.span, "{}", self.table_not_found_sentence(path));
-        }
+        self.reject_hidden_table(path)?;
         let lookup = self.table_lookup_path(path)?;
         let found = match snapshot {
             Some(snapshot) => self.catalog.find_table_at(&snapshot.of_table(&lookup)),
@@ -123,6 +120,34 @@ impl Analyzer<'_> {
                 })
             })
             .map_err(|error| error.with_object_path(lookup.iter().copied()))
+    }
+
+    /// Refuses a path that names no table here, whatever the catalog holds.
+    fn reject_hidden_table(&self, path: &ast::PathExpression) -> Result<()> {
+        let starts_in_scope = path_starts_from_preceding_scan(path, &self.scope_of(no_columns()));
+        let may_be_hidden = path.names.len() > 1 && (starts_in_scope || self.dropped_an_alias);
+        let mut hidden = if may_be_hidden {
+            let hidden = || self.root.hidden_table_paths();
+            self.hidden_tables.get_or_init(hidden).iter()
+        } else {
+            [].iter()
+        };
+        if !self.enclosing.evaluated_before_analysis
+            && !self.enclosing.finds_no_table
+            && !hidden.any(|hidden| std::ptr::eq(*hidden, path))
+        {
+            return Ok(());
+        }
+        let mut message = self.table_not_found_sentence(path);
+        if starts_in_scope {
+            let _ = write!(
+                message,
+                " (Unqualified identifiers in a FROM clause are always resolved as tables. \
+                 Identifier {} is in scope but unqualified names cannot be resolved here.)",
+                path.names[0]
+            );
+        }
+        Err(Error::name_not_found(path.span, message))
     }
 
     /// The path by which the catalog knows the table at `path`, which a templated function body

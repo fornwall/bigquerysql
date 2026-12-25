@@ -2,10 +2,11 @@
 //! them before analysis: every table path except references to a `WITH` entry or a table
 //! parameter and paths rooted in a range variable in scope, such as `t.arr`.
 
-use super::visit::Node;
+use super::visit::{Node, Visitable as _};
 use super::{
     Alias, Expr, ForVersionClause, FunctionDeclaration, PathExpression, PipeOperator,
-    PipeOperatorKind, Statement, StatementKind, TableClauseSource, TablePathBase, WithClause,
+    PipeOperatorKind, QueryBody, Statement, StatementKind, TableClauseSource, TablePathBase,
+    WithClause,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::tables_before_analysis::unsupported_table;
@@ -28,8 +29,17 @@ struct Scope<'a> {
     aliases_outside_the_query_block: usize,
 }
 
+impl Scope<'_> {
+    fn leave_tables(&mut self) {
+        self.aliases.truncate(self.aliases_outside_the_query_block);
+    }
+}
+
 enum Action<'a> {
     Visit(Node<'a>, usize),
+    /// Visits what sees the variables outside the query block, but not those of its tables.
+    VisitBesideTables(Node<'a>, usize),
+    LeaveTables(usize),
     Alias(&'a str, usize),
     Cte(&'a str, usize),
 }
@@ -56,16 +66,6 @@ impl Statement {
             StatementKind::Truncate(stmt) => Some(&stmt.target),
             _ => None,
         }
-    }
-
-    fn dml_target_alias(&self) -> Option<&str> {
-        let alias = match &self.kind {
-            StatementKind::Delete(stmt) => stmt.alias.as_ref(),
-            StatementKind::Update(stmt) => stmt.alias.as_ref(),
-            StatementKind::Merge(stmt) => stmt.alias.as_ref(),
-            _ => None,
-        };
-        alias_name(alias, self.dml_target_path())
     }
 }
 
@@ -102,16 +102,25 @@ impl<'a> Node<'a> {
         self.table_paths().local
     }
 
-    fn table_paths(self) -> TablePaths<'a> {
-        let mut scope = Scope::default();
-        if let Node::Statement(statement) = self {
-            scope.aliases.extend(statement.dml_target_alias());
-        }
-        self.walk_table_paths(scope)
+    /// The paths under this node that find no table, whatever the catalog holds.
+    ///
+    /// BigQuery does not collect a path that starts with a range variable, such as `t.arr`, unless
+    /// another reference writes the same path. It then finds no table if `t` is out of scope where
+    /// the path is resolved, as it is after `|> SELECT`.
+    pub(crate) fn hidden_table_paths(self) -> Vec<&'a PathExpression> {
+        let TablePaths {
+            catalog, mut local, ..
+        } = self.table_paths();
+        let written = |path: &PathExpression| path.names.join(".");
+        local.retain(|hidden| {
+            hidden.names.len() > 1
+                && !(catalog.iter()).any(|table| written(table.path) == written(hidden))
+        });
+        local
     }
 
-    fn walk_table_paths(self, scope: Scope<'a>) -> TablePaths<'a> {
-        let mut scopes = vec![scope];
+    fn table_paths(self) -> TablePaths<'a> {
+        let mut scopes = vec![Scope::default()];
         let mut found = TablePaths::default();
         let mut stack = vec![Action::Visit(self, 0)];
         let mut children = Vec::new();
@@ -125,7 +134,17 @@ impl<'a> Node<'a> {
                     scopes[scope].ctes.push(name);
                     continue;
                 }
+                Action::LeaveTables(scope) => {
+                    scopes[scope].leave_tables();
+                    continue;
+                }
                 Action::Visit(node, scope) => (node, scope),
+                Action::VisitBesideTables(node, scope) => {
+                    let mut outer = scopes[scope].clone();
+                    outer.leave_tables();
+                    scopes.push(outer);
+                    (node, scopes.len() - 1)
+                }
             };
             children.clear();
             node.children(&mut children);
@@ -138,7 +157,18 @@ impl<'a> Node<'a> {
                     block.aliases_outside_the_query_block = block.aliases.len();
                     scopes.push(block);
                     scope = scopes.len() - 1;
-                    children.retain(|child| !matches!(child, Node::WithClause(_)));
+                    children.retain(|child| {
+                        !matches!(child, Node::WithClause(_) | Node::PipeOperator(_))
+                    });
+                    let operators = query.pipe_operators.iter().rev();
+                    stack.extend(operators.map(|op| Action::Visit(Node::PipeOperator(op), scope)));
+                    if let Some(limit) = &query.limit_offset {
+                        children.retain(|child| !matches!(child, Node::LimitOffset(_)));
+                        stack.push(Action::Visit(Node::LimitOffset(limit), scope));
+                    }
+                    if !matches!(query.body, QueryBody::From(_)) {
+                        stack.push(Action::LeaveTables(scope));
+                    }
                     push_children(&mut stack, &children, scope);
                     if let Some(with) = &query.with_clause {
                         push_with_entries(&mut stack, &mut scopes[scope], with, scope);
@@ -172,16 +202,49 @@ impl<'a> Node<'a> {
                     scope = scopes.len() - 1;
                     scopes[scope].ctes.push(alias.name.as_str());
                 }
+                Node::PipeOperator(PipeOperator {
+                    kind: PipeOperatorKind::As(alias),
+                    ..
+                }) => {
+                    stack.push(Action::Alias(alias.name.as_str(), scope));
+                }
+                Node::PipeOperator(PipeOperator {
+                    kind: PipeOperatorKind::SetOperation { .. },
+                    ..
+                }) => {
+                    push_beside_tables(&mut stack, &children, scope);
+                    continue;
+                }
                 Node::PipeOperator(PipeOperator { kind, .. })
                     if let Some(select) = kind.select() =>
                 {
                     children.retain(|child| !matches!(child, Node::Select(_)));
                     Node::Select(select).children(&mut children);
                 }
+                Node::DeleteStatement(super::DeleteStatement { target, alias, .. }) => {
+                    let alias = alias_name(alias.as_ref(), path(target));
+                    scopes[scope].aliases.extend(alias);
+                }
+                Node::TruncateStatement(super::TruncateStatement { target, .. }) => {
+                    scopes[scope].aliases.extend(alias_name(None, Some(target)));
+                }
+                Node::MergeStatement(merge) => {
+                    let source = merge.source.as_node();
+                    children.retain(|child| child.address() != source.address());
+                    push_children(&mut stack, &children, scope);
+                    let alias = alias_name(merge.alias.as_ref(), Some(&merge.target));
+                    stack.extend(alias.map(|name| Action::Alias(name, scope)));
+                    stack.push(Action::Visit(source, scope));
+                    continue;
+                }
                 Node::Select(super::Select { from, .. })
                 | Node::UpdateStatement(super::UpdateStatement { from, .. }) => {
                     children.retain(|child| !matches!(child, Node::FromClause(_)));
                     push_children(&mut stack, &children, scope);
+                    if let Node::UpdateStatement(update) = node {
+                        let alias = alias_name(update.alias.as_ref(), path(&update.target));
+                        stack.extend(alias.map(|name| Action::Alias(name, scope)));
+                    }
                     if let Some(from) = from {
                         stack.push(Action::Visit(Node::FromClause(from), scope));
                     }
@@ -199,12 +262,8 @@ impl<'a> Node<'a> {
                         stack.push(Action::Alias(alias.name.as_str(), scope));
                     }
                     if !table.is_lateral {
-                        let mut outer = scopes[scope].clone();
-                        outer
-                            .aliases
-                            .truncate(outer.aliases_outside_the_query_block);
-                        scopes.push(outer);
-                        scope = scopes.len() - 1;
+                        push_beside_tables(&mut stack, &children, scope);
+                        continue;
                     }
                 }
                 Node::TablePathExpression(table) => {
@@ -223,6 +282,8 @@ impl<'a> Node<'a> {
                     if let Some(name) = alias_name(table.alias.as_ref(), Some(&table.name)) {
                         stack.push(Action::Alias(name, scope));
                     }
+                    push_beside_tables(&mut stack, &children, scope);
+                    continue;
                 }
                 Node::TableClause(table) => {
                     if let TableClauseSource::Path(path) = &table.source {
@@ -288,7 +349,7 @@ fn push_with_entries<'a>(
         if !with.recursive {
             stack.push(Action::Cte(entry.name.as_str(), scope));
         }
-        stack.push(Action::Visit(Node::Query(&entry.query), scope));
+        stack.push(Action::VisitBesideTables(Node::Query(&entry.query), scope));
     }
 }
 
@@ -322,6 +383,11 @@ fn push_children<'a>(stack: &mut Vec<Action<'a>>, children: &[Node<'a>], scope: 
     );
 }
 
+fn push_beside_tables<'a>(stack: &mut Vec<Action<'a>>, children: &[Node<'a>], scope: usize) {
+    let children = children.iter().rev();
+    stack.extend(children.map(|&node| Action::VisitBesideTables(node, scope)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::Node;
@@ -347,14 +413,25 @@ mod tests {
         ("SELECT 1 AS k |> WITH t AS (SELECT 1 AS k)) AND EXISTS(SELECT * FROM t", &["t"]),
         ("SELECT 1 |> WITH t AS (SELECT 1 AS k), u AS (SELECT * FROM t) |> CROSS JOIN u", &[]),
         ("FROM (SELECT 1 AS x) |> RECURSIVE UNION ALL (FROM r |> WHERE x < 5) AS r", &[]),
-        // A path rooted in a range variable reads no table. A table subquery sees the variables
-        // outside its query block, but not those beside it.
+        // A path rooted in a range variable reads no table. A table subquery and the arguments of a
+        // table function see the variables outside its query block, but not those beside it.
         ("SELECT * FROM UNNEST([STRUCT([1] AS a)]) x, x.a", &[]),
         ("SELECT * FROM target.arr", &[]),
         ("SELECT 1 FROM (SELECT * FROM target.arr)", &[]),
         ("SELECT 1 FROM ds.s WHERE EXISTS(SELECT 1 FROM (SELECT e FROM s.arr AS e))", &["ds.s"]),
         ("SELECT 1 FROM ds.source s, (SELECT * FROM s.arr)", &["ds.source", "s.arr"]),
         ("SELECT 1 FROM ds.source s, LATERAL (SELECT * FROM s.arr)", &["ds.source"]),
+        ("SELECT 1 FROM ds.source s, ds.f(TABLE s.arr, (SELECT 1 FROM s.b))",
+         &["ds.source", "s.arr", "s.b"]),
+        ("SELECT 1 FROM ds.source s WHERE EXISTS(SELECT 1 FROM ds.f(TABLE s.arr))", &["ds.source"]),
+        ("FROM ds.source |> AS s |> CROSS JOIN s.arr |> SELECT 1 |> CROSS JOIN s.arr", &["ds.source"]),
+        ("FROM ds.source |> CROSS JOIN s.arr |> AS s", &["ds.source", "s.arr"]),
+        ("FROM ds.source s |> UNION ALL (SELECT 1 FROM s.arr) |> WITH w AS (SELECT 1 FROM s.b)",
+         &["ds.source", "s.arr", "s.b"]),
+        ("SELECT 1 FROM ds.source s ORDER BY (SELECT 1 FROM s.arr) LIMIT (SELECT 1 FROM s.b)",
+         &["ds.source", "s.b"]),
+        ("SELECT 1 FROM ds.source s |> AS t |> CROSS JOIN s.arr |> CROSS JOIN t.arr",
+         &["ds.source", "s.arr"]),
         ("SELECT * FROM ds.source s UNION ALL SELECT * FROM s.arr", &["ds.source", "s.arr"]),
         // The names an offset or postfix operator gives are no range variables here.
         ("SELECT * FROM UNNEST([1]) x WITH OFFSET AS p, p.arr", &["p.arr"]),
@@ -381,6 +458,13 @@ mod tests {
         let merge = "MERGE ds.target t USING ds.source s ON t.a = s.a \
                      WHEN MATCHED AND EXISTS(SELECT 1 FROM s.arr) THEN DELETE";
         assert_eq!(paths(merge), ["ds.source"]);
+        let merge = "MERGE ds.target t USING t.arr s ON EXISTS(SELECT 1 FROM t.arr2) \
+                     WHEN MATCHED THEN DELETE";
+        assert_eq!(paths(merge), ["t.arr"]);
+        let update = "UPDATE ds.target t SET a = (SELECT 1 FROM t.arr2) FROM t.arr WHERE true";
+        assert_eq!(paths(update), ["t.arr"]);
+        let insert = "INSERT ds.target (a) SELECT 1 FROM target.arr";
+        assert_eq!(paths(insert), ["target.arr"]);
     }
 
     #[test]

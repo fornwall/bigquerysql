@@ -61,6 +61,8 @@ experimental: any release may change its API.
 - `CALL` takes the arguments of a stored procedure by name, in any order, as it takes those of a
   system procedure.
 - The error of an argument of a `CALL` that does not analyze starts with `Query error: `.
+- `|> AS q` hides the dataset `q` in later table paths, and a table path hidden by an alias finds
+  no table where the alias is out of scope.
 - `CREATE AI INDEX` and `DROP AI INDEX` are supported.
 - `ALTER ASSIGNMENT` and the condition of a data policy are supported.
 - The options of reservations, reservation groups, capacities, assignments, data policies and

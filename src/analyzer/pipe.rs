@@ -30,6 +30,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let outer_count = self.with_clauses.subqueries.len();
         let mut pending_with = Vec::new();
+        self.dropped_an_alias |= !operators.is_empty();
         let resolved = operators
             .iter()
             .try_fold((scan, scope), |(scan, scope), operator| {
