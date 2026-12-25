@@ -229,6 +229,14 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64) CLUSTER 
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e OPTIONS(zzz_nope=1, zzz_nope=2)
   Unknown option: zzz_nope at [1:115]
 
+# A job writing a table checks its clustering columns after query hints and before join predicates.
+CREATE TABLE sq_scratch.zz_dup CLUSTER BY k, k AS SELECT t1.k, t3.m FROM (SELECT 1 AS k) AS t1 JOIN @{sq_probe_hint=1} (SELECT 1 AS m) AS t3 ON t1.k = t3.m
+  Unexpected identifier "sq_probe_hint"
+CREATE TABLE sq_scratch.zz_dup CLUSTER BY k, k AS SELECT t1.k, t3.m FROM (SELECT 1 AS k) AS t1 JOIN (SELECT 1 AS m) AS t3 ON t1.k IN (SELECT 1)
+  Same column cannot be used multiple times as clustering column: 'k'
+LOAD DATA INTO sq_scratch.zz_dup (_PARTITIONX INT64, b INT64) CLUSTER BY b, b FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV')
+  Same column cannot be used multiple times as clustering column: 'b'
+
 # A repeated cluster by column is rejected
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, b AS SELECT 1 AS a, 1 AS b, 1 AS c
   Same column cannot be used multiple times as clustering column: 'b'

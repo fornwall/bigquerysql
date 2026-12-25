@@ -75,7 +75,7 @@ CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], labels=[('a','b')])
 CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], labels=[('a','b')])
   'labels' is specified more than once in schema OPTIONS
 
-# Labels are checked after option values and field names and before clustering
+# Labels are checked after option values, field names and the clustering columns of a query job
 CREATE EXTERNAL TABLE zz_lpe (a INT64) OPTIONS(format='CSV', uris=['gs://sq-nope/x.csv'], labels=[('A','b')])
   Unknown option: labels at [1:91]
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], default_rounding_mode='x')
@@ -91,8 +91,7 @@ CREATE TABLE zz_lp (a STRING COLLATE 'binary') OPTIONS(labels=[('A','b')])
 CREATE TABLE zz_lp (a ARRAY<INT64>) CLUSTER BY a OPTIONS(labels=[('A','b')])
   CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
 CREATE TABLE zz_lp CLUSTER BY x, x OPTIONS(labels=[('A','b')]) AS SELECT 1 AS x
-  InvalidValue: Label key "A" has invalid characters.
-  BigQuery: Same column cannot be used multiple times as clustering column: 'x'
+  Same column cannot be used multiple times as clustering column: 'x'
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')]) AS SELECT COLLATE('a', 'binary') AS x
   Collation 'binary' is unsupported.
 ALTER TABLE t SET OPTIONS(labels=[('A','b')]), SET OPTIONS(description='x')

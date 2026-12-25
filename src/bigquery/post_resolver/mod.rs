@@ -172,6 +172,9 @@ fn rules(
     if contents.option_or_hint && checking == Checking::Ordinary {
         hints::query_plan_hint(stmt)?;
     }
+    if let Some(created) = created.filter(|created| created.writes_rows()) {
+        cluster_by::repeated_write_column(created)?;
+    }
     fields::repeated_internal_names(stmt)?;
     if contents.join_condition && (contents.subquery || contents.user_defined_call) && checks_body {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
@@ -354,7 +357,7 @@ fn declaration(
             }
             let (_, target) = created.option_targets();
             ColumnWalk::new(target, values).created_columns(stmt, table)?;
-            if matches!(stmt, S::CreateTableAsSelect(_) | S::LoadData(_)) {
+            if created.writes_rows() {
                 column_walk::written_identity_column(table)?;
             }
             Ok(())
@@ -483,6 +486,11 @@ impl<'a> Created<'a> {
     /// Whether the statement declares the columns, so that no query does.
     fn declares_schema(self) -> bool {
         matches!(self.stmt, S::CreateTable(_) | S::LoadData(_))
+    }
+
+    /// Whether a query or load job writes rows into the table.
+    fn writes_rows(self) -> bool {
+        matches!(self.stmt, S::CreateTableAsSelect(_) | S::LoadData(_))
     }
 
     /// The lists of the table's options and of its columns' options.

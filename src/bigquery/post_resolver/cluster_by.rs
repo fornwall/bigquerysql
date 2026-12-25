@@ -28,15 +28,21 @@ pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn clustering_field_count_and_names(created: Created<'_>) -> Result<()> {
-    let names = Vec::from_iter(clustering_columns(created).map(|column| &column.name));
-    // the query job that defines the table finds a repeated column in its own way
-    if matches!(created.stmt, S::CreateTableAsSelect(_) | S::LoadData(_)) {
-        let mut seen = std::collections::HashSet::new();
-        if let Some(name) = names.iter().find(|name| !seen.insert(**name)) {
+/// A query or load job checks for duplicate names while planning the write.
+/// The table's field count and type limits still apply later.
+pub(super) fn repeated_write_column(created: Created<'_>) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for column in clustering_columns(created) {
+        let name = &column.name;
+        if !seen.insert(name) {
             reject!("Same column cannot be used multiple times as clustering column: '{name}'");
         }
     }
+    Ok(())
+}
+
+pub(super) fn clustering_field_count_and_names(created: Created<'_>) -> Result<()> {
+    let names = Vec::from_iter(clustering_columns(created).map(|column| &column.name));
     reject_value_if(too_many_clustering_fields(names.len()))?;
     reject_value_if(repeated_clustering_field(&names))
 }
