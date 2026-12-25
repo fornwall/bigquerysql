@@ -15,6 +15,8 @@ experimental: any release may change its API.
   catalog table, with its `FOR SYSTEM_TIME AS OF` clause.
 - `RETURN` and `WITH` of a graph query group by their items without an aggregate if they
   aggregate and have no `GROUP BY`.
+- `IS [NOT] SOURCE OF` and `IS [NOT] DESTINATION OF` resolve to `BuiltinFunction::InternalIsSourceNode`
+  and `InternalIsDestNode`.
 
 ### Changed
 

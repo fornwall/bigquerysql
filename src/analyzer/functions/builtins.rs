@@ -2223,6 +2223,9 @@ builtin_functions! {
         sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
     },
     InternalInterval => "$interval" = SCALAR([Int64, DatePart] -> Interval),
+    InternalIsDestNode => "$is_dest_node" = OPERATOR([GraphNode, GraphEdge] -> Bool) {
+        sql: &INFIX.named("IS DESTINATION OF"),
+    },
     InternalIsDistinctFrom => "$is_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
         coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
@@ -2236,6 +2239,9 @@ builtin_functions! {
     },
     InternalIsNull => "$is_null" = OPERATOR([Any1] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS NULL")),
+    },
+    InternalIsSourceNode => "$is_source_node" = OPERATOR([GraphNode, GraphEdge] -> Bool) {
+        sql: &INFIX.named("IS SOURCE OF"),
     },
     InternalIsTrue => "$is_true" = OPERATOR([Bool] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS TRUE")),
