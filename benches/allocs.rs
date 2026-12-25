@@ -46,17 +46,17 @@ fn allocations<T>(run: impl FnOnce() -> bigquerysql::Result<T>, succeeds: bool) 
 }
 
 const PARSE_ALLOC_PINS: &[(&str, u64)] = &[
-    ("select_small", 25),
-    ("select_typical", 91),
+    ("select_small", 24),
+    ("select_typical", 82),
     ("corpus_analytic", 91),
-    ("analytic_large", 1_264),
-    ("analytic_qualify", 1_272),
+    ("analytic_large", 1_260),
+    ("analytic_qualify", 1_268),
     ("ddl_heavy", 1_923),
     ("nested_paren_30", 38),
     ("nested_query_126", 761),
     ("graph_exists_42", 394),
     ("in_list_10k", 25),
-    ("spine_join_1k", 16_019),
+    ("spine_join_1k", 14_019),
     ("spine_add_100k", 200_004),
     ("script_1k", 18_011),
 ];
