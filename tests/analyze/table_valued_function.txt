@@ -24,13 +24,45 @@ SELECT * FROM tvf_one_relation_arg_with_fixed_output(EXISTS(SELECT 1), 3)
 SELECT out FROM scalar_only((SELECT 1, 2), 3)
   Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values at [1:29]
 
-# A connection property list is rejected at the connection clause
+# The connections of a property list are looked up in order, each before its key is compared
+# Dry runs in bigquerytest-503519 and smallquery-primary-ondemand on 2026-12-25; before, BigQuery
+# refused every list.
 SELECT * FROM scalar_only(CONNECTION (key1="connection1", key2=connection2))
-  Multiple connections in CONNECTION clause is not supported at [1:27]
-SELECT * FROM scalar_only(CONNECTION (key1=123))
-  Multiple connections in CONNECTION clause is not supported at [1:27]
-SELECT * FROM scalar_only(CONNECTION (key1=connection1))
-  Multiple connections in CONNECTION clause is not supported at [1:27]
+  Connection not found: connection1 at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1=nosuch, key2=123))
+  Connection not found: nosuch at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1=123, key2=nosuch))
+  Connection name must be a path expression or string literal at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1=a-b.c))
+  Connection name must be a path expression or string literal at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1=`$connection_default`, key2=("no.such")))
+  Connection not found: no.such at [1:73]
+SELECT * FROM scalar_only(CONNECTION (key1=`$connection_default`, KEY1=`$connection_default`, key2=1))
+  Duplicate connection key KEY1 at [1:67]
+SELECT * FROM scalar_only(CONNECTION (key1=`$connection_default`, KEY1=nosuch))
+  Connection not found: nosuch at [1:72]
+SELECT * FROM scalar_only(CONNECTION (key1=`$connection_default`, key2=`$connection_default`), 1)
+  No matching signature for scalar_only
+    Argument types: CONNECTION, INT64
+    …
+
+# A connection is named as the statement writes it, and one in a string has no quotes
+SELECT * FROM scalar_only(CONNECTION `a b`.select)
+  Connection not found: `a b`.`select` at [1:38]
+SELECT * FROM scalar_only(CONNECTION (key1=`a b`.c))
+  Connection not found: `a b`.c at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1="1x.select"))
+  Connection not found: 1x.select at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1=""))
+  Path strings cannot be empty at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1="a..é"))
+  Path string contains an empty path component at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1="a."))
+  Path string contains an empty path component at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1="`a b`.c"))
+  Path contains an invalid character '`' at [1:44]
+SELECT * FROM scalar_only(CONNECTION (key1="é.b"))
+  Path contains an invalid character '�' at [1:44]
 
 # A missing table valued function is never offered a near name
 # BigQuery offers no `Did you mean` for a table-valued function, unlike a scalar function.

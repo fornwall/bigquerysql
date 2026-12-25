@@ -16,7 +16,6 @@ use crate::resolved as r;
 use crate::types::{Collation, Type, TypeParameterTree};
 
 use super::array::FROM_CLAUSE;
-use super::connection::DefaultConnection;
 use super::ddl::function::is_value_table_schema;
 use super::functions::message::{argument_user_facing_name, unable_to_coerce};
 use super::functions::named::{
@@ -279,8 +278,7 @@ impl Analyzer<'_> {
                 PassedValue::Unfit("MODEL")
             }
             ast::TvfArgumentValue::Connection(clause) => {
-                let name = crate::bigquery::clauses::connection_name(clause)?;
-                self.find_connection(name, DefaultConnection::Rejected)?;
+                self.check_connection_argument(clause)?;
                 PassedValue::Unfit("CONNECTION")
             }
             ast::TvfArgumentValue::Descriptor(_) => PassedValue::Unfit("INT64"),

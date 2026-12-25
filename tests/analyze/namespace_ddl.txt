@@ -56,7 +56,7 @@ DROP EXTERNAL SCHEMA `google.com:foo:bar.ds`
 # A connection clause is resolved before the option map
 # Every WITH CONNECTION site raises the catalog's own sentence.
 CREATE EXTERNAL SCHEMA zz_ext_probe WITH CONNECTION `us.zz_no_such_conn` OPTIONS(zz_not_an_option = 1)
-  Connection not found: us.zz_no_such_conn at [1:53]
+  Connection not found: `us.zz_no_such_conn` at [1:53]
   BigQuery: Not found: Connection zz_no_such_conn
 
 # A required option is read after the option map

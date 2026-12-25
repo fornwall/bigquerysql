@@ -23,6 +23,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let one_struct = [("", Type::Struct(vec![field("a"), field("b")].into()))];
 
     let mut catalog = SimpleCatalog::new()
+        .with_connection("$connection_default")
         .with_table(SimpleTable::new("KeyValue", schema(&key_value)))
         .with_model("nested_catalog.OneDoubleModel")
         .with_connection("nested_catalog.NestedConnection")
