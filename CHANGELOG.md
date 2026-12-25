@@ -21,6 +21,8 @@ experimental: any release may change its API.
   groups of the pattern as its fields.
 - The system variables `@@dataset_project_id` and `@@max_staleness_override`. A caller that runs
   scripts completes the names of datasets with the value of the former.
+- `CALL` resolves the system procedures `BQ.JOBS.CANCEL`, `BQ.REFRESH_EXTERNAL_METADATA_CACHE`,
+  `BQ.CANCEL_INDEX_ALTERATION` and `BQ.SHOW_GRAPH_EXPAND_SCHEMA` to new `SystemProcedure`s.
 - `service::object_name::project_id_error` gives BigQuery's error for a text that is not the ID of a
   project.
 
@@ -33,6 +35,8 @@ experimental: any release may change its API.
 - `CallArgument::expr` of an `OUT` parameter is the caller's variable with its own type, no longer
   coerced to the type of the parameter. Whoever runs the call has to coerce the value of an `OUT`
   or `INOUT` parameter to the type of the variable that gets it when the procedure ends.
+- `SystemProcedure::signature` returns `None` for a number of arguments that the procedure does not
+  accept.
 - A `STRUCT` made in a grouping key is refused after the query has resolved, so that an error with a
   position comes first.
 

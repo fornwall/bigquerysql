@@ -1,3 +1,4 @@
+use crate::analyzer::functions::named::{named_argument_value, tvf_argument_name};
 use crate::analyzer::types::type_is_assignable;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::{EqIgnoreCase as _, NameSet};
@@ -58,21 +59,15 @@ impl Analyzer<'_> {
         ast: &ast::CallStatement,
         procedure: r::SystemProcedure,
     ) -> Result<r::Statement> {
-        if !procedure.accepts_arity(ast.args.len()) {
+        let Some(signature) = procedure.signature(ast.args.len()) else {
             return Err(argument_count_error(ast, &procedure.expected_arity()));
-        }
+        };
         check_call_argument_kinds(&ast.args)?;
-        let signature = procedure.signature(ast.args.len());
+        check_argument_names(&ast.args, &signature.arguments)?;
+        check_output_arguments(&ast.args, &signature.arguments)?;
         let mut argument_list = Vec::with_capacity(ast.args.len());
         for (argument, parameter) in ast.args.iter().zip(&signature.arguments) {
-            if let Some(name) = crate::analyzer::functions::named::tvf_argument_name(argument)
-                && !name.name.eq_ignore_case(&parameter.name)
-            {
-                reject!(name.span, "Unrecognized procedure argument: {}", name.name);
-            }
-            let value = crate::analyzer::functions::named::named_argument_value(
-                argument_expression(argument),
-            );
+            let value = named_argument_value(argument_expression(argument));
             argument_list.push(self.resolve_call_argument(value, argument.span, parameter)?);
         }
         Ok(r::Statement::Call(r::CallStmt {
@@ -155,6 +150,28 @@ fn variable_name(argument: &ast::Expr) -> Option<&str> {
         ast::Expr::Path(path) if path.names.len() == 1 => Some(&path.names[0].name),
         _ => None,
     }
+}
+
+/// An argument with a name has that of the parameter in its place.
+fn check_argument_names(
+    arguments: &[ast::TvfArgument],
+    parameters: &[r::ProcedureSignatureArgument],
+) -> Result<()> {
+    let mut after_a_name = false;
+    for (argument, parameter) in arguments.iter().zip(parameters) {
+        match tvf_argument_name(argument) {
+            Some(name) if !name.name.eq_ignore_case(&parameter.name) => {
+                reject!(name.span, "Unrecognized procedure argument: {}", name.name);
+            }
+            Some(_) => after_a_name = true,
+            None if after_a_name => reject!(
+                argument.span,
+                "Positional arguments must appear before named arguments"
+            ),
+            None => {}
+        }
+    }
+    Ok(())
 }
 
 /// Each argument for an `OUT` or `INOUT` parameter names a variable, and no two the same one.

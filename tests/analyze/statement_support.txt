@@ -157,6 +157,64 @@ CALL BQ.ABORT_SESSION(1)
 CALL BQ.ABORT_SESSION(foo => NULL)
   Unrecognized procedure argument: foo at [1:23]
 
+# A job is cancelled by a name of three parts, however they are quoted
+CALL BQ.JOBS.CANCEL('job')
+  tree: CallStmt system_procedure=CancelJob procedure_name_path=[BQ, JOBS, CANCEL] arguments=[(name=job_id, mode=In, ty=STRING)]
+    argument_list: expr=Literal(String("job"), STRING) mode=In
+CALL `BQ.JOBS.CANCEL`(job_id => 'job')
+CALL bq.`jobs.cancel`((SELECT 'job'))
+CALL BQ.JOBS.CANCEL(NULL)
+CALL BQ.JOBS.CANCEL()
+  Procedure BQ.JOBS.CANCEL expects 1 argument(s), 0 provided at [1:6]
+CALL BQ.JOBS.CANCEL(b'a')
+  Cannot coerce expression b'a' to type STRING at [1:21]
+CALL BQ.JOBS.CANCEL(job => 'job')
+  Unrecognized procedure argument: job at [1:21]
+CALL BQ.JOBS.CANCEL(TABLE KeyValue)
+  Table typed procedure argument is not supported at [1:21]
+CALL BQ.CANCEL('job')
+  Procedure is not found: BQ.CANCEL at [1:6]
+CALL BQ.JOBS('job')
+  Procedure is not found: BQ.JOBS at [1:6]
+CALL `project-1`.BQ.ABORT_SESSION()
+  Procedure is not found: `project-1`.BQ.ABORT_SESSION at [1:6]
+
+# The metadata cache of an external table, or of some of its directories
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t')
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', ['gs://a/*'])
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', [])
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', NULL)
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', 'gs://a/*')
+  Cannot coerce expression 'gs://a/*' to type ARRAY<STRING> at [1:49]
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', [1])
+  Cannot coerce expression [1] to type ARRAY<STRING> at [1:49]
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE('ds.t', ['a'], ['b'])
+  Procedure BQ.REFRESH_EXTERNAL_METADATA_CACHE expects 1 or 2 argument(s), 3 provided at [1:6]
+CALL BQ.REFRESH_EXTERNAL_METADATA_CACHE(table_name => 'ds.t')
+  Unrecognized procedure argument: table_name at [1:41]
+
+# The alteration of an index
+CALL BQ.CANCEL_INDEX_ALTERATION('ds.t', 'i')
+CALL BQ.CANCEL_INDEX_ALTERATION('ds.t', index_name => 'i')
+CALL BQ.CANCEL_INDEX_ALTERATION('ds.t')
+  Procedure BQ.CANCEL_INDEX_ALTERATION expects 2 argument(s), 1 provided at [1:6]
+CALL BQ.CANCEL_INDEX_ALTERATION('ds.t', 1)
+  Cannot coerce expression 1 to type STRING at [1:41]
+
+# The schema of GRAPH_EXPAND goes to a variable, the last of two to four arguments
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g')
+  Procedure BQ.SHOW_GRAPH_EXPAND_SCHEMA expects 2, 3, or 4 argument(s), 1 provided at [1:6]
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', 'x')
+  Procedure OUT/INOUT argument must be a variable at [1:42]
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', nosuch)
+  Undeclared variable: nosuch at [1:42]
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', start_node => 'n', schema => s)
+  Procedure OUT/INOUT argument must be a variable at [1:61]
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA('ds.g', 'n', flatten_results => TRUE, s)
+  Positional arguments must appear before named arguments at [1:72]
+CALL BQ.SHOW_GRAPH_EXPAND_SCHEMA(graph_name => 'ds.g', schema => s)
+  Unrecognized procedure argument: graph_name at [1:34]
+
 # Create property graph type parses where type cannot name the graph
 CREATE PROPERTY GRAPH TYPE g NODE TYPES (p)
   Statement not supported: CreatePropertyGraphTypeStatement at [1:1]
