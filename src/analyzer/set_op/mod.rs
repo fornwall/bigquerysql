@@ -213,15 +213,17 @@ impl Analyzer<'_> {
                 .map(|nc| nc.name.clone())
                 .collect()
         };
+        let label = |index: usize| {
+            if by_name {
+                names[index].to_string()
+            } else {
+                (index + 1).to_string()
+            }
+        };
         let supertypes = column_supertypes(
             &branches,
-            names.iter().enumerate().map(|(index, name)| {
-                if by_name {
-                    Cow::Borrowed(&**name)
-                } else {
-                    Cow::Owned((index + 1).to_string())
-                }
-            }),
+            names.len(),
+            &label,
             syntax.op_type,
             syntax.branch_span(1),
         )?;
@@ -411,33 +413,27 @@ fn set_operation_scan(
 }
 
 /// The type each column of a set operation has: the supertype of what the branches compute for
-/// it, so that a literal coerces as one. `labels` name the columns in errors.
+/// it, so that a literal coerces as one. `label` names a column in errors.
 pub(super) fn column_supertypes(
     branches: &[Branch],
-    labels: impl Iterator<Item = impl AsRef<str>>,
+    column_count: usize,
+    label: &dyn Fn(usize) -> String,
     op_type: r::SetOperationType,
     at: Span,
 ) -> Result<Vec<Type>> {
     let computed: Vec<_> = branches.iter().map(|b| computed_exprs(&b.scan)).collect();
-    let mut supertypes = Vec::with_capacity(labels.size_hint().0);
-    for (index, label) in labels.enumerate() {
-        let values: Vec<Cow<'_, r::Expr>> = branches
-            .iter()
-            .zip(&computed)
-            .map(|(branch, computed)| match branch.column(index) {
+    let mut values: Vec<Cow<'_, r::Expr>> = Vec::with_capacity(branches.len());
+    let column_type = |index| {
+        values.clear();
+        values.extend(branches.iter().zip(&computed).map(|(branch, computed)| {
+            match branch.column(index) {
                 Some(named) => value_of(computed, &named.column),
                 None => Cow::Owned(r::Expr::literal(r::Value::Null, Type::Int64)),
-            })
-            .collect();
-        let values: Vec<&r::Expr> = values.iter().map(AsRef::as_ref).collect();
-        supertypes.push(set_operation_column_supertype(
-            &values,
-            label.as_ref(),
-            op_type,
-            at,
-        )?);
-    }
-    Ok(supertypes)
+            }
+        }));
+        set_operation_column_supertype(&values, &|| label(index), op_type, at)
+    };
+    (0..column_count).map(column_type).collect()
 }
 
 /// The expressions the last projection of `scan` computes, by column id.

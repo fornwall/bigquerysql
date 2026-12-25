@@ -4,6 +4,7 @@ use super::properties::ungroupable_description;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, TypeIdentity};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -449,15 +450,16 @@ fn common_array_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Ty
 }
 
 pub(crate) fn set_operation_column_supertype(
-    args: &[&r::Expr],
-    column: &str,
+    args: &[Cow<'_, r::Expr>],
+    column: &dyn Fn() -> String,
     op_type: r::SetOperationType,
     at: Span,
 ) -> Result<Type> {
     let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e))) else {
         reject!(
             at,
-            "Column {column} in {} has incompatible types: {}",
+            "Column {} in {} has incompatible types: {}",
+            column(),
             op_type.sql(),
             args.iter()
                 .map(|e| crate::analyzer::functions::set_member_name(e))
@@ -465,28 +467,20 @@ pub(crate) fn set_operation_column_supertype(
                 .join(", ")
         );
     };
-    if op_type != r::SetOperationType::UnionAll {
-        reject_set_operation_column_without_grouping(&unified, column, op_type.sql(), at)?;
-    }
-    Ok(unified)
-}
-
-fn reject_set_operation_column_without_grouping(
-    ty: &Type,
-    column: &str,
-    operation_sql: &str,
-    at: Span,
-) -> Result<()> {
-    match ungroupable_description(ty) {
-        Some(description) => Err(Error::type_mismatch(
+    if op_type != r::SetOperationType::UnionAll
+        && let Some(description) = ungroupable_description(&unified)
+    {
+        return Err(Error::type_mismatch(
             at,
             format!(
-                "Column {column} in {operation_sql} has type that does not support set operation \
-                 comparisons: {description}"
+                "Column {} in {} has type that does not support set operation comparisons: \
+                 {description}",
+                column(),
+                op_type.sql(),
             ),
-        )),
-        None => Ok(()),
+        ));
     }
+    Ok(unified)
 }
 
 /// The type `args` have in common; `INT64` when there are none.

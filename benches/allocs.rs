@@ -77,8 +77,8 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("join_8", 180),
     // Counts one less in some runs.
     ("join_32", 605),
-    ("union_2", 52),
-    ("union_32", 483),
+    ("union_2", 50),
+    ("union_32", 481),
     ("calls_100", 329),
     ("calls_100_col", 545),
     ("array_calls_100", 729),
