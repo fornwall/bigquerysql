@@ -56,3 +56,19 @@ CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a)))); SELECT
   Exactly one non-zero INTERVAL part in bucket width is required
 CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY))); SELECT f() FROM CHANGES((SELECT 1 AS a))
   CDC streams are only supported over a base table
+
+# A grouping key may not make a STRUCT in a function that it calls either
+CREATE FUNCTION f(x INT64) AS (STRUCT(x AS a)); SELECT f(x) AS s, COUNT(*) FROM UNNEST([1, 2]) x GROUP BY ALL
+  Struct constructors are not supported within group by keys of type STRUCT.
+CREATE FUNCTION f(x INT64) AS (STRUCT(1 AS a)); SELECT f(x) AS s, COUNT(*) FROM UNNEST([1, 2]) x GROUP BY s
+  Struct literals are not supported within group by keys of type STRUCT.
+CREATE FUNCTION g(x INT64) AS (STRUCT(x AS a)); CREATE FUNCTION f(x INT64) AS (g(x)); SELECT 1 FROM UNNEST([1, 2]) x GROUP BY f(x)
+  Struct constructors are not supported within group by keys of type STRUCT.
+CREATE FUNCTION f(s STRUCT<a INT64>) AS (s); SELECT 1 FROM UNNEST([1]) x GROUP BY f(STRUCT(x))
+  Struct constructors are not supported within group by keys of type STRUCT.
+CREATE FUNCTION f(s STRUCT<a INT64>) AS (s); SELECT 1 FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY f(x)
+CREATE FUNCTION f(s INT64) RETURNS STRUCT<a INT64> LANGUAGE js AS 'return {a: 1}'; SELECT 1 FROM UNNEST([1]) x GROUP BY f(x)
+CREATE FUNCTION f(x INT64) AS (STRUCT(x AS a)); SELECT 1 FROM UNNEST([1, 2]) x GROUP BY f(x).a
+CREATE FUNCTION f(x INT64) AS (STRUCT(x AS a)); SELECT DISTINCT f(x) FROM UNNEST([1, 2]) x
+CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM UNNEST([1]) z GROUP BY STRUCT(z AS a))); SELECT SAFE.LENGTH('a'), f()
+  SAFE with function length is not supported.

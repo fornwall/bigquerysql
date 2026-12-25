@@ -18,7 +18,7 @@ pub(super) fn option_values(stmt: &r::Statement, scan: &r::PrivacyAggregateScan)
 
 fn privacy_policy_entries(stmt: &r::Statement) -> Vec<&str> {
     let mut entries = Vec::new();
-    for (node, _) in nodes_through_called_bodies(stmt) {
+    for (node, _) in nodes_through_called_bodies(Node::Statement(stmt)) {
         if let Node::WithEntry(entry) = node
             && reads_privacy_policy(&entry.subquery, &entries)
         {

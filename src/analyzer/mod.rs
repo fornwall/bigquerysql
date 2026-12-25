@@ -56,7 +56,6 @@ mod undeclared;
 mod value;
 mod with;
 
-pub(crate) use aggregate::reject_struct_group_by_key;
 pub(crate) use constant_value::known_value;
 pub(crate) use ddl::is_constant_expression;
 pub(crate) use expr::subquery::free_columns;

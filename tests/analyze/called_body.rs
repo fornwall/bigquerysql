@@ -5,8 +5,8 @@ use bigquerysql::resolved::{FunctionKind, Statement};
 use bigquerysql::{AnalyzeOptions, Error, SimpleCatalog, analyze_parsed, parse_script_statements};
 use std::sync::Arc;
 
-/// Analyzes the last statement of `script`, which can call the functions without
-/// arguments that the others create.
+/// Analyzes the last statement of `script`, which can call the functions that the others
+/// create.
 pub(crate) fn tree(script: &str) -> Result<String, Error> {
     let statements = parse_script_statements(script).collect::<Result<Vec<_>, _>>()?;
     let [creations @ .., call] = &statements[..] else {
@@ -24,8 +24,12 @@ pub(crate) fn tree(script: &str) -> Result<String, Error> {
         if create.is_aggregate {
             created.kind = FunctionKind::Aggregate;
         }
-        let body = create.function_expression.expect("a SQL body");
-        created.body = (body, create.aggregate_expression_list).into();
+        created.signature = create.signature;
+        if let Some(body) = create.function_expression {
+            let result = &mut created.signature.result;
+            *result = result.take().or_else(|| Some(body.ty().clone()));
+            created.body = (body, create.aggregate_expression_list).into();
+        }
         catalog = catalog.with_function(created);
     }
     let statement = analyze_parsed(call, script, &catalog, &options)?.into_statement();

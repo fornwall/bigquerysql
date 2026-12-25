@@ -261,8 +261,7 @@ impl Analyzer<'_> {
                 .select_item_keys
                 .insert(index, column);
         }
-        let mut keys = self.aggregation().group_by_list.iter();
-        keys.try_for_each(|key| self.reject_struct_group_by_key(&key.expr))
+        Ok(())
     }
 
     fn group_by_all_key(&mut self, name: Arc<str>, key: r::Expr) -> r::ResolvedColumn {
@@ -349,7 +348,6 @@ impl Analyzer<'_> {
                 format!("Grouping by expressions of type {description} is not allowed"),
             ));
         }
-        self.reject_struct_group_by_key(&key)?;
 
         let aggregation = self.aggregation();
         let existing = if !from_grouping_set {
@@ -437,13 +435,6 @@ impl Analyzer<'_> {
             &ExprContext::from("GROUP BY"),
             at,
         )
-    }
-
-    pub(super) fn reject_struct_group_by_key(&self, key: &r::Expr) -> Result<()> {
-        if self.defers_body || self.aggregates_into(AggregationOutput::Pivot) {
-            return Ok(());
-        }
-        reject_struct_group_by_key(key)
     }
 }
 
@@ -557,29 +548,4 @@ fn collect_field_paths(expr: &r::Expr, out: &mut Vec<(r::ResolvedColumn, Vec<Str
 fn contains_volatile_function(expr: &r::Expr) -> bool {
     matches!(expr, r::Expr::FunctionCall { function, .. } if function.is_volatile())
         || any_operand(expr, &mut contains_volatile_function)
-}
-
-pub(crate) fn reject_struct_group_by_key(key: &r::Expr) -> Result<()> {
-    if !matches!(key.ty(), Type::Struct(_)) {
-        return Ok(());
-    }
-    let reject = |what: &str| {
-        Err(invalid!(
-            "Struct {what} are not supported within group by keys of type {}.",
-            key.ty().external_name()
-        ))
-    };
-    let descendants = |f: fn(&r::Expr) -> bool| {
-        r::visit::Node::Expr(key)
-            .descendants()
-            .filter_map(r::visit::Node::as_expr)
-            .any(f)
-    };
-    if descendants(|e| matches!(e, r::Expr::MakeStruct { .. })) {
-        return reject("constructors");
-    }
-    if descendants(|e| matches!(e, r::Expr::Literal { ty, .. } if matches!(ty, Type::Struct(_)))) {
-        return reject("literals");
-    }
-    Ok(())
 }

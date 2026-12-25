@@ -89,12 +89,12 @@ pub(super) fn nodes_except_options(root: Node<'_>) -> Descendants<Node<'_>> {
     Descendants::new(root, push_children_except_options)
 }
 
-/// The nodes of `stmt` and of the user-defined function bodies it calls, each with whether it
+/// The nodes of `root` and of the user-defined function bodies it calls, each with whether it
 /// belongs to a called body.
 pub(super) fn nodes_through_called_bodies(
-    stmt: &r::Statement,
+    root: Node<'_>,
 ) -> impl Iterator<Item = (Node<'_>, bool)> {
-    let mut stack = vec![(Node::Statement(stmt), false)];
+    let mut stack = vec![(root, false)];
     let mut functions = CalledFunctions::new();
     std::iter::from_fn(move || {
         let (node, in_a_called_body) = stack.pop()?;
