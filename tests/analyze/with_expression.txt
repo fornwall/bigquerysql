@@ -127,3 +127,14 @@ SELECT WITH(v AS SUM(x) OVER (), w AS WITH(u AS v + 1, (SELECT u + v)), EXISTS (
           analytic_function_list: column=$analytic.$analytic1#8 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
         input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(5)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 SELECT WITH(v AS x, v IN (SELECT q + v FROM UNNEST([0]) AS q)) AS m, SUM(COUNT(*)) OVER () AS s FROM UNNEST([1, 5]) AS x GROUP BY x
+
+# A subquery that reads a variable of an aggregating list reads the column of that variable
+SELECT WITH(v AS MAX(q) + t, (SELECT v + 1)) FROM UNNEST([1]) AS q, UNNEST([2]) AS t GROUP BY t
+SELECT WITH(v AS q, (SELECT v + 1)) FROM UNNEST([1]) AS q GROUP BY q
+SELECT WITH(v AS q, (SELECT v + 1)) + COUNT(*) FROM UNNEST([1]) AS q
+  WITH expression expression references table alias q which is neither grouped nor aggregated at [1:18]
+SELECT WITH(v AS 1, (SELECT v + q)) + COUNT(*) FROM UNNEST([1]) AS q
+  SELECT without FROM clause expression references table alias q which is neither grouped nor aggregated at [1:33]
+SELECT SUM(WITH(v AS q, (SELECT v + 1))) + WITH(v AS COUNT(*), (SELECT v)) FROM UNNEST([1]) AS q
+SELECT WITH(v AS MAX(q), (SELECT v)) AS x FROM UNNEST([1]) AS q ORDER BY x + MAX(q)
+SELECT WITH(v AS MAX(q), (SELECT v)) AS x FROM UNNEST([1]) AS q GROUP BY ALL HAVING x > 0
