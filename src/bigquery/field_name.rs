@@ -104,7 +104,7 @@ pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
             let repeated = !earlier.insert(CaseInsensitiveName(name));
             let generated = repeated
                 || name.is_empty()
-                || name.starts_with(GENERATED_FIELD_PREFIX)
+                || has_generated_prefix(name)
                 || !result_field_characters(name);
             if generated {
                 Cow::Owned(generated_field_name(at))
@@ -132,13 +132,20 @@ pub fn name_with_slash<'a>(name: &'a str, ty: &'a Type) -> Option<&'a str> {
 }
 
 /// The name BigQuery reports in a result schema for the column at 0-based position
-/// `at`: a name starting with `_field_` becomes `_field_N`, where `N` is `at + 1`.
+/// `at`: a name starting with `_field_` becomes `_field_N`, where `N` is `at + 1`, unless it holds
+/// a slash.
 pub fn published_column_name(name: &str, at: usize) -> Cow<'_, str> {
-    if name.starts_with(GENERATED_FIELD_PREFIX) {
+    if has_generated_prefix(name) {
         Cow::Owned(generated_field_name(at))
     } else {
         Cow::Borrowed(name)
     }
+}
+
+/// Whether BigQuery replaces `name` because it starts like a generated one: not if it holds a
+/// slash, as those that it generates never do.
+fn has_generated_prefix(name: &str) -> bool {
+    name.starts_with(GENERATED_FIELD_PREFIX) && !name.contains('/')
 }
 
 fn generated_field_name(at: usize) -> String {
@@ -220,6 +227,11 @@ mod tests {
             published(&["a-b", "a/b", "a b", "a$", "a/b.c"]),
             ["a-b", "a/b", "a b", "_field_4", "_field_5"]
         );
+        assert_eq!(
+            published(&["_field_/", "_field_1/$"]),
+            ["_field_/", "_field_2"]
+        );
+        assert_eq!(published_column_name("_field_/", 0), "_field_/");
         assert_eq!(published(&["ß", "SS"]), ["ß", "SS"]);
         assert_eq!(published(&["_FIELD_2", ""]), ["_FIELD_2", "_field_2"]);
     }
