@@ -16,6 +16,11 @@ pub(crate) fn dotted_pieces<'a>(
     names.into_iter().flat_map(|name| name.split('.'))
 }
 
+/// The [`dotted_pieces`] of a written path.
+pub(crate) fn path_pieces(path: &ast::PathExpression) -> impl Iterator<Item = &str> {
+    dotted_pieces(path.names.iter().map(ast::Identifier::as_str))
+}
+
 /// The segments of a catalog object's path, whose identifiers may hold several between dots:
 /// `` `a.b`.c `` has three. Empty ones are dropped.
 pub fn path_segments<'p, 'a>(path: &'p [&'a str]) -> Cow<'p, [&'a str]> {
@@ -59,7 +64,7 @@ pub fn temporary_table_name<'a>(segments: &[&'a str]) -> Option<&'a str> {
 }
 
 pub(crate) fn is_empty_path(path: &ast::PathExpression) -> bool {
-    dotted_pieces(path.names.iter().map(ast::Identifier::as_str)).all(str::is_empty)
+    path_pieces(path).all(str::is_empty)
 }
 
 pub(crate) fn is_temporary_table_path(path: &ast::PathExpression) -> bool {
