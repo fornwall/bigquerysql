@@ -1,5 +1,6 @@
 //! Preorder walks over a resolved statement that leave out its options and hints.
 
+use super::simplified::is_a_full_join;
 use crate::descendants::Descendants;
 use crate::function::UserDefinedFunction;
 use crate::resolved::{
@@ -59,7 +60,10 @@ impl Contents {
                             .is_some_and(|base| !base.grouping_set_list.is_empty());
                     }
                 },
-                Node::MergeStmt(_) => contents.join_condition = true,
+                Node::MergeStmt(merge) => {
+                    contents.join_condition = true;
+                    contents.full_join |= is_a_full_join(merge);
+                }
                 Node::Expr(r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_)) => {
                     contents.subquery = true;
                 }

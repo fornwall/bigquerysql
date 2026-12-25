@@ -643,3 +643,30 @@ MERGE KeyValue AT (version => 1) USING nosuch S ON TRUE WHEN MATCHED THEN DELETE
 # ASSERT_ROWS_MODIFIED shares the operand check of LIMIT but not its constant expressions
 INSERT INTO t (x) VALUES (1) ASSERT_ROWS_MODIFIED CAST(1 AS STRING)
   ASSERT_ROWS_MODIFIED expects an integer literal or parameter at [1:51]
+
+# A MERGE that acts on the unmatched rows of both sides is a FULL JOIN, which needs an equality
+MERGE KeyValue T USING KeyValue S ON T.Key > S.Key WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+MERGE KeyValue T USING KeyValue S ON T.Key > S.Key WHEN MATCHED THEN DELETE WHEN NOT MATCHED AND FALSE THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE AND T.Key = 2 THEN DELETE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+MERGE KeyValue T USING KeyValue S ON T.Key IS NOT DISTINCT FROM S.Key WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key OR T.Value = S.Value WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+MERGE KeyValue T USING KeyValue S ON T.Key + S.Key = 1 WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+MERGE KeyValue T USING (SELECT 1 AS Key) S ON T.Key > S.Key WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+MERGE KeyValue T USING (SELECT * FROM KeyValue WHERE Key > 1) S ON T.Key > S.Key WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+MERGE KeyValue T USING (SELECT * FROM KeyValue WHERE FALSE) S ON T.Key > S.Key WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING (SELECT 1 AS Key) S ON T.Key = S.Key WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key + 1 AND T.Value > S.Value WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING KeyValue S ON T.Key = 1 WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING KeyValue S ON TRUE WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING KeyValue S ON FALSE WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING KeyValue S ON CAST(NULL AS BOOL) WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING KeyValue S ON T.Key > S.Key WHEN NOT MATCHED BY SOURCE THEN DELETE
+MERGE KeyValue T USING KeyValue S ON T.Key > S.Key WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key)
+MERGE KeyValue T USING KeyValue S ON T.Key IN (SELECT Key FROM KeyValue) WHEN NOT MATCHED THEN INSERT (Key) VALUES (S.Key) WHEN NOT MATCHED BY SOURCE THEN DELETE
+  IN subquery is not supported inside join predicate.

@@ -42,6 +42,8 @@ experimental: any release may change its API.
 
 ### Fixed
 
+- A `MERGE` with both `WHEN NOT MATCHED` and `WHEN NOT MATCHED BY SOURCE` clauses is refused like a
+  `FULL JOIN` if its condition has no equality that BigQuery can join on.
 - The literals of a table's `FOR SYSTEM_TIME AS OF` clause are in the time zone of
   `Catalog::request_option_time_zone`, as in BigQuery, not in that of the statement.
 - `Catalog::read_table_snapshot` gets the path of a table in the body of a templated SQL function

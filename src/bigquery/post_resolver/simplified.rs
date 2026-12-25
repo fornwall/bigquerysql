@@ -1,7 +1,7 @@
 //! The rules BigQuery checks once it has simplified the query: the values of some arguments of the
 //! AI functions, the arguments that must be constant (the default of LAG and LEAD, and the point
-//! and count of ST_NEAREST_NEIGHBORS), that a FULL JOIN compares its sides for equality, and the
-//! aggregate calls that BigQuery does not support.
+//! and count of ST_NEAREST_NEIGHBORS), that a FULL JOIN compares its sides for equality, also the
+//! one that a MERGE is, and the aggregate calls that BigQuery does not support.
 //!
 //! Simplifying replaces a column by the expression that an inner query computes it from, a scalar
 //! subquery by the expression that it selects if it surely returns one row, and a conditional by
@@ -84,7 +84,9 @@ pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
                 Some((rule, error)) => (rule, Some(error)),
                 None => return,
             },
-            Node::Scan(r::Scan::Join(join)) if query.lacks_an_equality(join, ancestors) => {
+            Node::Scan(r::Scan::Join(_)) | Node::MergeStmt(_)
+                if query.lacks_an_equality(node, ancestors) =>
+            {
                 let error = "FULL OUTER JOIN cannot be used without a condition that is an \
                              equality of fields from both sides of the join.";
                 (Rule::FullJoin, Some(error.to_owned()))
@@ -184,6 +186,18 @@ impl Simplified<'_> {
     fn varies(self) -> bool {
         matches!(self, Simplified::Column | Simplified::Call)
     }
+}
+
+/// The columns of the two inputs of a join.
+type Sides<'a> = [&'a [r::ResolvedColumn]; 2];
+
+/// Whether `merge` acts on the rows that only its target has and on those that only its source
+/// has, whatever the conditions of its clauses.
+pub(super) fn is_a_full_join(merge: &r::MergeStmt) -> bool {
+    use crate::ast::MergeMatchType::{NotMatchedBySource, NotMatchedByTarget};
+    [NotMatchedBySource, NotMatchedByTarget]
+        .iter()
+        .all(|unmatched| (merge.when_clause_list.iter()).any(|when| when.match_type == *unmatched))
 }
 
 #[derive(Default)]
@@ -302,12 +316,24 @@ impl<'a> Simplifier<'a> {
         condition.is_some_and(|condition| self.simplify(condition, true).as_bool() != Some(true))
     }
 
-    /// Whether `join` surely stays a FULL JOIN without an equality to join on.
-    fn lacks_an_equality(&self, join: &r::JoinScan, ancestors: &[Node<'_>]) -> bool {
+    /// Whether `node`, a join or a `MERGE`, surely stays a FULL JOIN without an equality to join on.
+    fn lacks_an_equality(&self, node: Node<'_>, ancestors: &[Node<'_>]) -> bool {
+        let (on, sides) = match node {
+            Node::Scan(r::Scan::Join(join)) if join.join_type == r::JoinType::Full => (
+                join.join_expr.as_ref(),
+                [join.left.column_list(), join.right.column_list()],
+            ),
+            Node::MergeStmt(merge) if is_a_full_join(merge) => (
+                Some(&merge.merge_expr),
+                [
+                    &merge.table_scan.column_list[..],
+                    merge.from_scan.column_list(),
+                ],
+            ),
+            _ => return false,
+        };
         let mut query_block = (ancestors.iter().rev()).take_while(|node| node.as_expr().is_none());
-        join.join_type == r::JoinType::Full
-            && (join.join_expr.as_ref())
-                .is_some_and(|on| self.never_matches_rows_by_key(on, false, join))
+        on.is_some_and(|on| self.never_matches_rows_by_key(on, false, sides))
             && !query_block.any(|&node| self.may_reject_nulls(node))
             // `x IN (subquery)` filters the rows of a FULL JOIN whose input is filtered.
             && !(self.narrows && ancestors.iter().any(|&node| is_an_in_subquery(node)))
@@ -318,7 +344,7 @@ impl<'a> Simplifier<'a> {
         &self,
         condition: &r::Expr,
         negated: bool,
-        join: &r::JoinScan,
+        join: Sides<'_>,
     ) -> bool {
         let lacks_key = |condition| self.never_matches_rows_by_key(condition, negated, join);
         let simplify = |expr| self.simplify(expr, true);
@@ -378,10 +404,10 @@ impl<'a> Simplifier<'a> {
     }
 
     /// Whether the value of `expr` depends on the left and on the right side of `join`.
-    fn varying_sides(&self, expr: &r::Expr, join: &r::JoinScan) -> [bool; 2] {
+    fn varying_sides(&self, expr: &r::Expr, join: Sides<'_>) -> [bool; 2] {
         let mut read = ColumnIdSet::default();
         referenced_column_ids(expr.as_node(), &mut read);
-        [join.left.column_list(), join.right.column_list()].map(|side| {
+        join.map(|side| {
             side.iter()
                 .any(|column| read.contains(column.id) && self.column(column).varies())
         })
