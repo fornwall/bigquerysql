@@ -108,15 +108,15 @@ fn repeated_field_error(parent: Option<&str>, ty: &Type) -> Option<String> {
     let mut earlier = HashSet::with_capacity(fields.len());
     for field in fields.iter() {
         let name = field_name_of(field);
-        let path = match parent {
+        let path = || match parent {
             Some(parent) => format!("{parent}.{name}"),
             None => name.to_string(),
         };
         if !earlier.insert(UpperCaseless(name)) {
-            return Some(already_exists(&path));
+            return Some(already_exists(&path()));
         }
         if field.ty.nests_fields()
-            && let Some(message) = repeated_field_error(Some(&path), &field.ty)
+            && let Some(message) = repeated_field_error(Some(&path()), &field.ty)
         {
             return Some(message);
         }

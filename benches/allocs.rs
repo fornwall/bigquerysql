@@ -75,8 +75,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("where_200_refs_w4000", 4_253),
     ("join_2", 68),
     ("join_8", 180),
-    // Counts one less in some runs.
-    ("join_32", 605),
+    ("join_32", 604),
     ("union_2", 50),
     ("union_32", 481),
     ("calls_100", 329),
