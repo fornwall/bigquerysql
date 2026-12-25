@@ -90,13 +90,13 @@ impl<'a> Liveness<'a> {
         let mut copies = Vec::new();
         let mut stack = vec![(Node::Statement(stmt), false)];
         let mut ancestors = Vec::new();
-        let mut children = Vec::new();
         while let Some((node, leaving)) = stack.pop() {
             if !leaving {
                 stack.push((node, true));
                 ancestors.push(node);
-                push_children_except_options(node, &mut children);
-                stack.extend(children.drain(..).rev().map(|child| (child, false)));
+                node.push_children(&mut stack, |child| {
+                    (!is_option(child)).then_some((child, false))
+                });
                 continue;
             }
             ancestors.pop();

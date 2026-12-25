@@ -50,7 +50,6 @@ pub(super) fn first_query_violation(
         options: context.options,
         functions: CalledFunctions::new(),
         stack: Vec::with_capacity(32),
-        children: Vec::new(),
         groups: Vec::new(),
         in_a_column_default: 0,
         rewrites: multilevel::Rewrites::default(),
@@ -106,7 +105,6 @@ struct Walk<'a, 'o> {
     options: &'o crate::AnalyzeOptions,
     functions: CalledFunctions,
     stack: Vec<Visit<'a>>,
-    children: Vec<Node<'a>>,
     groups: Vec<&'a r::AnalyticFunctionGroup>,
     in_a_column_default: usize,
     rewrites: multilevel::Rewrites,
@@ -179,15 +177,16 @@ impl<'a> Walk<'a, '_> {
                 ..visit
             });
         }
-        push_children_except_options(visit.node, &mut self.children);
-        // no rule reads another operand without inputs of its own
-        let is_read = |child: &Node<'_>| match child {
+        // no rule reads an option or hint, or another operand without inputs of its own
+        let is_read = |child: Node<'_>| match child {
+            Node::ResolvedOption(_) => false,
             Node::Expr(r::Expr::Literal { value, .. }) => matches!(value, r::Value::Json(_)),
             Node::Expr(r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }) => false,
             _ => true,
         };
-        let children = self.children.drain(..).rev().filter(is_read);
-        self.stack.extend(children.map(|child| visit.child(child)));
+        (visit.node).push_children(&mut self.stack, |child| {
+            is_read(child).then(|| visit.child(child))
+        });
         Ok(())
     }
 

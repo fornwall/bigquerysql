@@ -244,6 +244,13 @@ impl<'a> Visitor<'a> for Vec<Node<'a>> {
     }
 }
 
+/// Passes on the child nodes. One closure type for all, as each takes 20 kB of code.
+impl<'a> Visitor<'a> for &mut dyn FnMut(Node<'a>) {
+    fn node(&mut self, node: Node<'a>) {
+        self(node);
+    }
+}
+
 /// Collects the child nodes.
 impl<'a> VisitorMut<'a> for Vec<NodeMut<'a>> {
     #[inline(never)]
@@ -303,6 +310,18 @@ impl<'a> Node<'a> {
     /// Appends this node's direct children to `out`, in field order.
     pub fn children(self, out: &mut Vec<Node<'a>>) {
         self.visit_fields(out);
+    }
+
+    /// Pushes what `entry` makes of this node's direct children, so that the first is on top.
+    pub(crate) fn push_children<T>(
+        self,
+        stack: &mut Vec<T>,
+        mut entry: impl FnMut(Node<'a>) -> Option<T>,
+    ) {
+        let from = stack.len();
+        let mut push: &mut dyn FnMut(Node<'a>) = &mut |child| stack.extend(entry(child));
+        self.visit_fields(&mut push);
+        stack[from..].reverse();
     }
 
     /// Walks this node and its descendants in depth-first preorder.

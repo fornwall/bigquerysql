@@ -62,7 +62,8 @@ use column_walk::ColumnWalk;
 use declared_field::{DeclaredField, declared_fields};
 use option_values::OptionValueChecker;
 use walk::{
-    Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
+    Contents, is_option, nodes_except_options, nodes_through_called_bodies,
+    push_children_except_options,
 };
 
 /// The constructs a statement uses that rules here check but its tree does not show.
