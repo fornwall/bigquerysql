@@ -61,6 +61,8 @@ experimental: any release may change its API.
 - `CALL` takes the arguments of a stored procedure by name, in any order, as it takes those of a
   system procedure.
 - The error of an argument of a `CALL` that does not analyze starts with `Query error: `.
+- `VECTOR_SEARCH` names the column that is missing or has no type to search as BigQuery now does,
+  and refuses an empty name of a column.
 - The connections in a `CONNECTION (key = value, ...)` argument of a table-valued function are
   looked up.
 - `GRAPH_EXPAND` takes a graph with several node tables and no edge that it can follow, if

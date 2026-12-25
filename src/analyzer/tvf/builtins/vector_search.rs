@@ -108,6 +108,14 @@ fn is_vector(ty: &Type) -> bool {
     matches!(ty, Type::Array(element) if **element == Type::Float64)
 }
 
+/// Whether this is the type of a generated embedding with its status.
+fn is_vector_with_status(ty: &Type) -> bool {
+    let Type::Struct(fields) = ty else {
+        return false;
+    };
+    matches!(&fields[..], [vector, status] if is_vector(&vector.ty) && status.ty == Type::String)
+}
+
 /// Whether a query of this type can search a column, which generates its embeddings from the
 /// source values or not.
 fn is_query_input(ty: &Type, generated: bool) -> bool {
@@ -164,21 +172,30 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     let searched = call.string(COLUMN_TO_SEARCH);
     let mut generated = false;
     if let Some(name) = searched {
+        if name.is_empty() {
+            reject!("column_to_search argument of VECTOR_SEARCH cannot be empty.");
+        }
         if name.contains('.') {
             reject!("Nested column_to_search argument of VECTOR_SEARCH is not supported.");
         }
         let Some(column) = column_named(base, name) else {
-            reject!("{name} should exist in 1st argument of VECTOR_SEARCH.");
+            reject!("Column {name} should exist in the 1st argument of VECTOR_SEARCH.");
         };
         generated = is_generated_embedding(&column.ty);
         let mut embedded = table.table.embedded_columns.iter();
         if generated && !embedded.any(|embedded| embedded.eq_ignore_case(name)) {
             reject!("No generation expression found for the column_to_search: {name}.");
         }
+        if is_vector_with_status(&column.ty) {
+            return Err(Error::unsupported(
+                "VECTOR_SEARCH in a column of type STRUCT<ARRAY<FLOAT64>, STRING>",
+            ));
+        }
         if !generated && !is_vector(&column.ty) {
             reject!(
-                "column_to_search argument of VECTOR_SEARCH: {name} should be of type \
-                 ARRAY<FLOAT64>, STRING, or ObjectRef."
+                "column_to_search argument of VECTOR_SEARCH: {} should be of type ARRAY<FLOAT64>, \
+                 STRING, ObjectRef, or STRUCT<ARRAY<FLOAT64>, STRING>.",
+                column.name
             );
         }
     }
@@ -193,7 +210,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     ] {
         call.check_literal_or_parameter(index, name)?;
         match (index, call.string(index)) {
-            (LEXICAL_VALUE | DISTANCE_TYPE, Some("")) => {
+            (QUERY_COLUMN | LEXICAL_VALUE | DISTANCE_TYPE | OPTIONS, Some("")) => {
                 reject!("{name} argument of VECTOR_SEARCH cannot be empty.");
             }
             (DISTANCE_TYPE, Some(distance))
@@ -365,9 +382,6 @@ fn check_base_query(mut scan: &r::Scan) -> Result<&r::TableScan> {
 }
 
 fn check_options(options: &str) -> Result<()> {
-    if options.is_empty() {
-        reject!("options argument of VECTOR_SEARCH cannot be empty.");
-    }
     let malformed = || invalid!("Malformated options: {options}");
     let mut brute_force = false;
     let mut fraction = None;

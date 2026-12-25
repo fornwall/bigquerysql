@@ -354,6 +354,21 @@ SELECT 1 FROM VECTOR_SEARCH((SELECT text FROM (SELECT * FROM documents)), 'text'
 SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'Value', query_value => 'hello')
   No generation expression found for the column_to_search: Value.
 
+# VECTOR_SEARCH names the column that it cannot search
+# Dry runs over a table of bigquerytest-503519, there and in smallquery-primary-ondemand, on 2026-12-25.
+SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'No`such', query_value => [1.0])
+  Column No`such should exist in the 1st argument of VECTOR_SEARCH.
+SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'KEY', query_value => [1.0])
+  column_to_search argument of VECTOR_SEARCH: Key should be of type ARRAY<FLOAT64>, STRING, ObjectRef, or STRUCT<ARRAY<FLOAT64>, STRING>.
+SELECT 1 FROM VECTOR_SEARCH(TABLE documents, 'embedding', query_value => [1.0])
+  unsupported: VECTOR_SEARCH in a column of type STRUCT<ARRAY<FLOAT64>, STRING>
+SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, '', query_value => 1, distance_type => 'bad')
+  column_to_search argument of VECTOR_SEARCH cannot be empty.
+SELECT 1 FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'a' AS e), query_column_to_search => '')
+  query_column_to_search argument of VECTOR_SEARCH cannot be empty.
+SELECT 1 FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'a', options => '')
+  options argument of VECTOR_SEARCH cannot be empty.
+
 # VECTOR_SEARCH checks the form and then the value of each argument in their declared order
 SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => 0.5)
 SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => 0.5 + 1)
