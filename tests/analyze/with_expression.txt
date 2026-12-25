@@ -138,3 +138,15 @@ SELECT WITH(v AS 1, (SELECT v + q)) + COUNT(*) FROM UNNEST([1]) AS q
 SELECT SUM(WITH(v AS q, (SELECT v + 1))) + WITH(v AS COUNT(*), (SELECT v)) FROM UNNEST([1]) AS q
 SELECT WITH(v AS MAX(q), (SELECT v)) AS x FROM UNNEST([1]) AS q ORDER BY x + MAX(q)
 SELECT WITH(v AS MAX(q), (SELECT v)) AS x FROM UNNEST([1]) AS q GROUP BY ALL HAVING x > 0
+
+# An aggregating subquery reads the grouping keys of the list that it is in
+SELECT (SELECT COUNT(*) + a + (SELECT MAX(p) + b FROM UNNEST([1]) AS p) FROM UNNEST([1]) AS q) AS x FROM (SELECT 1 AS a, 2 AS b) GROUP BY b, a
+  tree: x
+SELECT (SELECT COUNT(*) + (SELECT MAX(p) + k + q FROM UNNEST([1]) AS p) FROM UNNEST([1]) AS q GROUP BY q) FROM UNNEST([1]) AS k GROUP BY ROLLUP(k)
+SELECT (SELECT COUNT(*) + (SELECT MAX(p) + s.a FROM UNNEST([1]) AS p) FROM UNNEST([1]) AS q) FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s) GROUP BY s.a
+SELECT (SELECT COUNT(*) + (SELECT MAX(p) + s.b FROM UNNEST([1]) AS p) FROM UNNEST([1]) AS q) FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s) GROUP BY s.a
+  SELECT expression references s.b which is neither grouped nor aggregated at [1:44]
+SELECT (SELECT COUNT(*) + (SELECT MAX(p) + k + j FROM UNNEST([1]) AS p) FROM UNNEST([1]) AS q) FROM (SELECT 1 AS k, 2 AS j) GROUP BY k
+  SELECT expression references column j which is neither grouped nor aggregated at [1:48]
+SELECT k + 1 AS j, (SELECT COUNT(*) + (SELECT MAX(p) + k FROM UNNEST([1]) AS p) FROM UNNEST([1]) AS q) FROM UNNEST([1]) AS k GROUP BY j
+  SELECT expression references table alias k which is neither grouped nor aggregated at [1:56]

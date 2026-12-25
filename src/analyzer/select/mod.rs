@@ -722,13 +722,15 @@ impl Analyzer<'_> {
         if resolve_again {
             // As in GoogleSQL, the analytic scan computes the calls of the second pass.
             self.reset_analytic();
-            let retained = self.block.aggregation.iter();
+            let grouping = self.block.aggregation.as_ref();
+            let retained = grouping.into_iter();
             let projects = &mut self.block.projects;
             let computed = projects.before_aggregation.iter();
             let retained = retained
                 .flat_map(super::aggregate::Aggregation::retained_expressions)
                 .chain(computed.map(|computed| &computed.expr));
-            projects.subqueries.replay(retained, !aggregating);
+            let grouping = grouping.filter(|_| aggregating);
+            projects.subqueries.replay(retained, grouping);
         }
         let mut columns = if kind.keeps_input_columns() {
             scope.columns.to_vec()

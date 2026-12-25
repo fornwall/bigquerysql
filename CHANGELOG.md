@@ -64,7 +64,8 @@ experimental: any release may change its API.
   round, and that of an `INOUT` parameter in both directions.
 - The second argument of `CONTAINS_SUBSTR` has to be a constant expression.
 - The time to resolve aggregating subqueries that nest, where each reads a variable of a `WITH(...)`
-  expression or a column from outside the query around it, no longer doubles with each level.
+  expression, a grouping key of the query around it or a column from further outside, no longer
+  doubles with each level.
 - An option that BigQuery sets before analysis, such as `kms_key_name`, does not find `MAX_BY`,
   `MIN_BY`, `AI.AGG`, `TF_IDF` or the analytic functions of `ML`, and suggests the functions that
   BigQuery does for one that is not found.

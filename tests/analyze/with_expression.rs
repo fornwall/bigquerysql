@@ -93,3 +93,23 @@ fn nested_aggregating_lists_resolve_a_subquery_that_reads_none_of_their_columns_
         assert!(highest < 12 * LEVELS, "{highest} columns: {item}");
     }
 }
+
+#[test]
+fn nested_aggregating_lists_resolve_a_subquery_that_reads_their_grouping_key_once() {
+    const LEVELS: usize = 20;
+    for item in [
+        "COUNT(*) + k{outer} + {inner}",
+        "MAX(k{level}) + k{level} + k{outer} + {inner}",
+        "WITH(v AS MAX(k{level}) + k{level}, (SELECT v + k{outer} + {inner}))",
+    ] {
+        let nested = (1..LEVELS).rev().fold("0".to_owned(), |inner, level| {
+            let item = (item.replace("{level}", &level.to_string()))
+                .replace("{outer}", &(level - 1).to_string())
+                .replace("{inner}", &inner);
+            format!("(SELECT {item} FROM UNNEST([1]) AS k{level} GROUP BY k{level})")
+        });
+        let query = format!("SELECT {nested} FROM UNNEST([1]) AS k0 GROUP BY k0");
+        let highest = highest_column(&query);
+        assert!(highest < 12 * LEVELS, "{highest} columns: {item}");
+    }
+}

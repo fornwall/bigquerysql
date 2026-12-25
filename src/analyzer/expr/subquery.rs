@@ -24,8 +24,8 @@ const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 ///
 /// Resolving them again would make the work exponential in how deeply such SELECTs nest. An
 /// analytic second pass resolves in the first pass's scope and reuses them all. An aggregating
-/// one resolves a subquery again if it reads a column of the SELECT itself, which grouping may
-/// replace, and, for GoogleSQL's column numbers, a correlated one that is cheap to resolve. Where
+/// one resolves a subquery again if it reads a column of the SELECT itself that is not a grouping
+/// key, and, for GoogleSQL's column numbers, a correlated one that is cheap to resolve. Where
 /// a reused subquery reads a variable, that has the column of the first pass. A subquery and the
 /// value of a variable are known by their addresses: the analyzer neither builds nor copies parse
 /// nodes, so both passes resolve nodes of the borrowed parse tree, where each keeps one address.
@@ -47,10 +47,50 @@ struct ResolvedSubquery {
 }
 
 impl ResolvedSubquery {
-    /// Whether a SELECT list in the subquery resolved twice.
+    /// Whether more than one SELECT list in the subquery may have resolved twice.
     fn is_costly(&self) -> bool {
-        let mut scans = self.scan.descendants().filter_map(Node::as_scan);
-        scans.any(|scan| scan.aggregate_base().is_some() || matches!(scan, r::Scan::Analytic(_)))
+        let scans = self.scan.descendants().filter_map(Node::as_scan);
+        let mut twice = scans
+            .filter(|scan| scan.aggregate_base().is_some() || matches!(scan, r::Scan::Analytic(_)));
+        twice.nth(1).is_some()
+    }
+
+    /// Makes the subquery read the columns of `grouping` instead of those that they replace, or
+    /// returns `false` if it reads another column of the SELECT that is not in `variables`.
+    fn read_grouped(&mut self, variables: &ColumnIdSet, grouping: &Aggregation) -> bool {
+        let mut replaced = FastMap::default();
+        for id in &mut self.reads {
+            if variables.contains(*id) {
+                continue;
+            }
+            let Some(grouped) = grouping.grouped_column(*id) else {
+                return false;
+            };
+            replaced.insert(*id, grouped);
+            *id = grouped.id;
+        }
+        if replaced.is_empty() {
+            return true;
+        }
+        self.scan.for_each_node_mut(|node| match node {
+            NodeMut::Expr(r::Expr::ColumnRef { column, .. }) => {
+                if let Some(grouped) = replaced.get(&column.id) {
+                    column.clone_from(grouped);
+                }
+            }
+            NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
+                for parameter in &mut nested.parameter_list {
+                    if let Some(grouped) = replaced.get(&parameter.column.id) {
+                        parameter.column.clone_from(grouped);
+                    }
+                }
+                stable_sort::sort_by_key(&mut nested.parameter_list, |read| read.column.id);
+                nested.parameter_list.dedup_by_key(|read| read.column.id);
+            }
+            _ => {}
+        });
+        let mut left = free_columns(self.scan.as_node()).into_iter();
+        !left.any(|column| replaced.contains_key(&column.id))
     }
 }
 
@@ -67,12 +107,12 @@ impl SelectSubqueries {
     }
 
     /// Starts reusing the recorded subqueries and variables, except those `retained` first-pass
-    /// expressions still hold and, unless the second pass resolves in the first pass's scope,
-    /// subqueries that read more of the SELECT than those variables.
+    /// expressions still hold and, if the second pass resolves after a `grouping`, subqueries
+    /// that read more of the SELECT than those variables and the grouping keys.
     pub(crate) fn replay<'a>(
         &mut self,
         retained: impl Iterator<Item = &'a r::Expr>,
-        same_scope: bool,
+        grouping: Option<&Aggregation>,
     ) {
         if self.queries.is_empty() {
             return;
@@ -91,22 +131,25 @@ impl SelectSubqueries {
                 }
             }
         }
-        if !same_scope {
+        if grouping.is_some() {
             self.variables
                 .retain(|_, column| !produced.contains(column.id));
         }
         let variables = self.variables.values().map(|column| column.id);
         let variables = variables.collect::<ColumnIdSet>();
         self.queries.retain(|_, resolved| {
-            let reads_variables_only = || resolved.reads.iter().all(|id| variables.contains(*id));
-            (same_scope || !resolved.correlated || reads_variables_only() && resolved.is_costly())
-                && !resolved
-                    .scan
-                    .column_list()
-                    .iter()
-                    .any(|column| produced.contains(column.id))
+            let mut columns = resolved.scan.column_list().iter();
+            if columns.any(|column| produced.contains(column.id)) {
+                return false;
+            }
+            match grouping {
+                Some(grouping) if resolved.correlated => {
+                    resolved.is_costly() && resolved.read_grouped(&variables, grouping)
+                }
+                _ => true,
+            }
         });
-        if !same_scope {
+        if grouping.is_some() {
             let queries = &self.queries;
             self.variables.retain(|_, column| {
                 let mut read = queries.values().flat_map(|query| &query.reads);
@@ -116,13 +159,13 @@ impl SelectSubqueries {
         self.replaying = true;
     }
 
-    fn take(&mut self, query: &ast::Query) -> Option<(r::Scan, SharedNames)> {
+    fn take(&mut self, query: &ast::Query) -> Option<ResolvedSubquery> {
         if !self.replaying {
             return None;
         }
         let resolved = self.queries.remove(&std::ptr::from_ref(query).addr())?;
         debug_assert_eq!(resolved.span, query.span, "one address holds one subquery");
-        Some((resolved.scan, resolved.names))
+        Some(resolved)
     }
 
     /// The first pass's column for the variable that `value` defines.
@@ -256,7 +299,8 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<(r::Scan, SharedNames)> {
         if let Some(resolved) = self.block.projects.subqueries.take(query) {
-            return Ok(resolved);
+            self.recorded_column_access.extend(resolved.reads);
+            return Ok((resolved.scan, resolved.names));
         }
         let outer_correlation = self.enter_subquery(scope);
         let resolved = self.in_context(ExprContext::default(), |analyzer| {

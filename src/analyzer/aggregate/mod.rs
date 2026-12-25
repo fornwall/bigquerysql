@@ -206,6 +206,11 @@ impl Aggregation {
         self.column_ids.contains(id)
     }
 
+    /// The grouping key that takes the place of the column `id`.
+    pub(super) fn grouped_column(&self, id: usize) -> Option<&r::ResolvedColumn> {
+        self.grouped.get(&id)
+    }
+
     fn grouped_path_prefix(
         &self,
         id: usize,
