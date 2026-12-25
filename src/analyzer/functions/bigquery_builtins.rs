@@ -614,6 +614,7 @@ pub(super) fn result(builtin: B, matched: &Matched, args: &[r::Expr], span: Span
     let named = |name: &str| matched.named(args, name);
     let ty = match builtin {
         B::MlFeatureCross | B::MlPolynomialExpand => return expansion(builtin, args, span),
+        B::RegexpExtractGroups => return super::regexp_groups::result(args, span),
         B::MlNormalizer => {
             let written = input_argument_type(&args[0]);
             match vector_kind(written) {

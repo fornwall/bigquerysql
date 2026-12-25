@@ -10,7 +10,8 @@ use crate::lexer::c_escape;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
-/// The STRUCT of the texts of the groups, before [`with_named_types`].
+/// The STRUCT with a field for each group of the pattern. The type of a field is that of the text,
+/// or the one that the name of its group ends in, as in `n__INT64`.
 pub(super) fn result(args: &[r::Expr], span: Span) -> Result<Type> {
     let pattern = pattern(&args[1]);
     let names = match capturing_groups(&pattern) {
@@ -29,9 +30,10 @@ pub(super) fn result(args: &[r::Expr], span: Span) -> Result<Type> {
             "Regular expression does not contain any capturing groups"
         );
     }
+    let text = args[1].ty();
     let mut seen = NameSet::default();
     let mut fields = Vec::with_capacity(names.len());
-    for name in names {
+    for name in &names {
         let (field, _) = field_and_type_name(name);
         if !field.is_empty() && !seen.insert(field) {
             reject!(
@@ -41,23 +43,10 @@ pub(super) fn result(args: &[r::Expr], span: Span) -> Result<Type> {
         }
         fields.push(StructField {
             name: (!field.is_empty()).then(|| field.to_owned()),
-            ty: args[1].ty().clone(),
+            ty: text.clone(),
         });
     }
-    Ok(Type::Struct(fields.into()))
-}
-
-/// `call` with the text of each group whose name ends in the name of a type, as `n__INT64` does,
-/// cast to that type.
-pub(crate) fn with_named_types(call: r::Expr, span: Span) -> Result<r::Expr> {
-    let r::Expr::FunctionCall { args, ty, .. } = &call else {
-        unreachable!("the call that `result` was asked for");
-    };
-    let pattern = pattern(&args[1]);
-    let names = capturing_groups(&pattern).expect("`result` read the same pattern");
-    let text = args[1].ty();
-    let mut fields = ty.struct_fields().expect("the type of `result`").to_vec();
-    for (field, name) in fields.iter_mut().zip(&names) {
+    for (field, name) in fields.iter_mut().zip(names) {
         let (_, type_name) = field_and_type_name(name);
         if type_name.is_empty() {
             continue;
@@ -72,9 +61,6 @@ pub(crate) fn with_named_types(call: r::Expr, span: Span) -> Result<r::Expr> {
         };
         field.ty = ty;
     }
-    if fields.iter().all(|field| field.ty.equals(text)) {
-        return Ok(call);
-    }
     for (index, field) in fields.iter().enumerate() {
         if !field.ty.equals(text) && !explicit_cast_allowed(text, &field.ty) {
             let group = match &field.name {
@@ -88,7 +74,25 @@ pub(crate) fn with_named_types(call: r::Expr, span: Span) -> Result<r::Expr> {
             );
         }
     }
-    Ok(r::Expr::cast(call, Type::Struct(fields.into())))
+    Ok(Type::Struct(fields.into()))
+}
+
+/// `call`, which has the type [`result`], as the call that gives texts, cast to that type if it
+/// has other fields too.
+pub(crate) fn of_texts(mut call: r::Expr) -> r::Expr {
+    let r::Expr::FunctionCall { args, ty, .. } = &mut call else {
+        unreachable!("the call that `result` was asked for");
+    };
+    let text = args[1].ty();
+    let mut fields = ty.struct_fields().expect("the type of `result`").to_vec();
+    if fields.iter().all(|field| field.ty.equals(text)) {
+        return call;
+    }
+    for field in &mut fields {
+        field.ty = text.clone();
+    }
+    let named = std::mem::replace(ty, Type::Struct(fields.into()));
+    r::Expr::cast(call, named)
 }
 
 /// The pattern, with each byte of a BYTES one as the character that RE2 takes it for.
@@ -194,9 +198,14 @@ impl<'a> PerlGroup<'a> {
             .strip_prefix("(?P<")
             .or_else(|| text.strip_prefix("(?<"))
         {
+            let invalid = |group: &str| format!("invalid named capture group: {group}");
             let Some((name, after)) = name.split_once('>') else {
-                return Err(format!("invalid named capture group: {text}"));
+                return Err(invalid(text));
             };
+            let in_a_name = |c: char| c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii();
+            if name.is_empty() || !name.chars().all(in_a_name) {
+                return Err(invalid(&text[..text.len() - after.len()]));
+            }
             return Ok(PerlGroup {
                 name: Some(name),
                 opens: true,

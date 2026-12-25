@@ -115,6 +115,12 @@ SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P=a)')
   Cannot parse regular expression: invalid perl operator: (?P; Invalid regexp at [1:8]
 SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<a')
   Cannot parse regular expression: invalid named capture group: (?P<a; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<>x)')
+  Cannot parse regular expression: invalid named capture group: (?P<>; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a', r'(?P<a-b>x)')
+  Cannot parse regular expression: invalid named capture group: (?P<a-b>; Invalid regexp at [1:8]
+SELECT REGEXP_EXTRACT_GROUPS('a1', r'(?<n__INT64(3)>1)')
+  Cannot parse regular expression: invalid named capture group: (?<n__INT64(3)>; Invalid regexp at [1:8]
 
 # The pattern is a literal
 SELECT REGEXP_EXTRACT_GROUPS('a', x) FROM UNNEST(['a']) x

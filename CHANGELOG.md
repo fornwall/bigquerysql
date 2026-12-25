@@ -26,6 +26,11 @@ experimental: any release may change its API.
   `Arc<str>`, which the syntax tree and the resolved tree share.
 - `components` of `ast::Expr::StringLiteral` and `BytesLiteral` is `LiteralComponents`, the first
   piece and a list of those after it, in place of one list.
+- `CallArgument::expr` of an `OUT` parameter is the caller's variable with its own type, no longer
+  coerced to the type of the parameter. Whoever runs the call has to coerce the value of an `OUT`
+  or `INOUT` parameter to the type of the variable that gets it when the procedure ends.
+- A `STRUCT` made in a grouping key is refused after the query has resolved, so that an error with a
+  position comes first.
 
 ### Fixed
 
@@ -39,7 +44,8 @@ experimental: any release may change its API.
   in BigQuery. The time of `UNDROP SCHEMA` refuses to call a user-defined function.
 - A subquery that reads a variable of a `WITH(...)` expression refers to the column of that variable
   in a select list that calls window functions, not to one that nothing computes.
-- `GROUP BY ALL` refuses a struct constructor in one of its keys, as `GROUP BY` does.
+- `GROUP BY ALL` refuses a struct constructor in one of its keys, as `GROUP BY` does, and both
+  refuse one in the SQL functions that a key calls.
 - The error for two like names in the list of a graph query quotes the first of them.
 - The type of an `OUT` parameter has to coerce to that of the caller's variable, not the other way
   round, and that of an `INOUT` parameter in both directions.

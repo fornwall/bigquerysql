@@ -584,10 +584,9 @@ pub(super) fn result_type(
         ArgumentKind::Lambda(_) => {
             unreachable!("no builtin returns a lambda")
         }
-        ArgumentKind::ComputedResult => match builtin {
-            BuiltinFunction::RegexpExtractGroups => super::regexp_groups::result(coerced, span)?,
-            _ => super::bigquery_builtins::result(builtin, matched, coerced, span)?,
-        },
+        ArgumentKind::ComputedResult => {
+            super::bigquery_builtins::result(builtin, matched, coerced, span)?
+        }
         ArgumentKind::GraphResult => crate::analyzer::graph::result_type(builtin, coerced),
         ArgumentKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),
         ArgumentKind::GraphPath => {
