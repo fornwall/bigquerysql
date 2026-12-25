@@ -260,6 +260,15 @@ despite: disallow_duplicate_options
 + CREATE INDEX is not supported [at *]
 
 [configuration]
+BigQuery replaces no search index and no AI index, and knows no option y of an AI index, which
+covers columns of type STRING (dry runs, 2026-12-25).
+file: create_index.test
+sql: *AI INDEX*
++ *OR REPLACE clause is not supported when creating ai index [at *]
++ Column Key of type INT64 is not supported by AI INDEX.
++ Unknown option: y [at *]
+
+[configuration]
 BigQuery reports a quantified comparison before both operands (dry runs, 2026-10-24).
 + Quantified comparisons (*) are not supported [at *]
 
@@ -347,10 +356,6 @@ BigQuery has no differential privacy form of these aggregates (dry runs, 2026-10
 BigQuery has its own set of object types, where the corpus names one per case.
 + * is not a supported object type [at *]
 + * is not a supported nested object type [at *]
-
-[configuration]
-GoogleSQL d48c569 reworded the error, and BigQuery has not (dry runs, 2026-11-07).
-~ in UNPIVOT IN clause is not allowed => in UNPIVOT IN clause are not allowed
 
 [configuration]
 BigQuery requires a base table of a materialized view.

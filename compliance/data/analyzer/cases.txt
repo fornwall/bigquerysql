@@ -7027,23 +7027,23 @@ create_index.test :: # Create search index ALL COLUMNS with multiple OPTIONS on 
 create_index.test :: # Create search index single option on columns.\ncreate search index i1 on ComplexTypes (key OPTIONS(k1="v1"), TestStruct OPTIONS(k2="v2"))\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table ComplexTypes
 create_index.test :: # Create search index with multiple options on columns.\ncreate search index i1 on ComplexTypes (KitchenSink OPTIONS(k1="v1", k2="v2"), TestStruct OPTIONS(k3="v3"))\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table ComplexTypes
 create_index.test :: # Proto field with OPTIONS.\ncreate index i1 on TestTable(KitchenSink.timestamp_seconds OPTIONS(k1="v1"));\n	passing(override)	
-create_index.test :: CREATE  AI INDEX  index1 ON KeyValue(Value);\n :: {{}}	failing	tree expected, we errored: got ERROR: CREATE AI INDEX is not supported (want CreateIndexStmt ⏎ +-name_path=index1 ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | +-TableScan(column_list=[KeyValue.Val…
-create_index.test :: CREATE  AI INDEX IF NOT EXISTS index1 ON KeyValue(Value);\n :: {{IF NOT EXISTS}}	failing	tree expected, we errored: got ERROR: CREATE AI INDEX is not supported (want CreateIndexStmt ⏎ +-name_path=index1 ⏎ +-create_mode=CREATE_IF_NOT_EXISTS ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | …
+create_index.test :: CREATE  AI INDEX  index1 ON KeyValue(Value);\n :: {{}}	passing	
+create_index.test :: CREATE  AI INDEX IF NOT EXISTS index1 ON KeyValue(Value);\n :: {{IF NOT EXISTS}}	passing	
 create_index.test :: CREATE  INDEX i1 ON KeyValue(ALL COLUMNS);\n :: {{}}	passing(override)	
 create_index.test :: CREATE  INDEX i1 ON KeyValue(AUTO COLUMNS);\n :: {{}}	passing(override)	
 create_index.test :: CREATE  INDEX i1 ON KeyValue(Value) PARTITION BY Key;\n :: {{}}	passing(override)	
 create_index.test :: CREATE  INDEX i1 ON KeyValue(Value) WITH CONNECTION c1;\n :: {{}}	passing(override)	
-create_index.test :: CREATE AI INDEX i1 ON KeyValue(ALL COLUMNS);\n :: {{AI}}	failing	wrong error (message and position): got ERROR: CREATE AI INDEX is not supported (want ERROR: 'ALL COLUMNS' is not a supported index key expression for CREATE AI INDEX statement [at 1:31])
-create_index.test :: CREATE AI INDEX i1 ON KeyValue(Value) PARTITION BY Key;\n :: {{AI}}	failing	wrong error (message and position): got ERROR: CREATE AI INDEX is not supported (want ERROR: PARTITION BY is not supported for CREATE AI INDEX. [at 1:39])
-create_index.test :: CREATE AI INDEX index2 ON KeyValue(AUTO COLUMNS);\n	failing	tree expected, we errored: got ERROR: CREATE AI INDEX is not supported (want CreateIndexStmt ⏎ +-name_path=index2 ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | +-TableScan(table=KeyValue) ⏎ +-is_un…
-create_index.test :: CREATE AI INDEX index3 ON KeyValue(Key, Value) WITH CONNECTION DEFAULT;\n :: {{DEFAULT}}	failing	tree expected, we errored: got ERROR: CREATE AI INDEX is not supported (want CreateIndexStmt ⏎ +-name_path=index3 ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | +-TableScan(column_list=KeyValue.[Key…
-create_index.test :: CREATE AI INDEX index3 ON KeyValue(Key, Value) WITH CONNECTION connection1;\n :: {{connection1}}	failing	tree expected, we errored: got ERROR: CREATE AI INDEX is not supported (want CreateIndexStmt ⏎ +-name_path=index3 ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | +-TableScan(column_list=KeyValue.[Key…
-create_index.test :: CREATE AI INDEX index4 ON KeyValue(AUTO COLUMNS)\nWITH CONNECTION connection1\nOPTIONS(y=2);\n	failing	tree expected, we errored: got ERROR: CREATE AI INDEX is not supported (want CreateIndexStmt ⏎ +-name_path=index4 ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | +-TableScan(table=KeyValue) ⏎ +-is_un…
-create_index.test :: CREATE AI INDEX index5 ON KeyValue(Key DESC);\n	failing	wrong error (message and position): got ERROR: CREATE AI INDEX is not supported (want ERROR: Key expression with ASC or DESC option for CREATE AI INDEX is not allowed [at 1:36])
+create_index.test :: CREATE AI INDEX i1 ON KeyValue(ALL COLUMNS);\n :: {{AI}}	passing	
+create_index.test :: CREATE AI INDEX i1 ON KeyValue(Value) PARTITION BY Key;\n :: {{AI}}	passing	
+create_index.test :: CREATE AI INDEX index2 ON KeyValue(AUTO COLUMNS);\n	passing	
+create_index.test :: CREATE AI INDEX index3 ON KeyValue(Key, Value) WITH CONNECTION DEFAULT;\n :: {{DEFAULT}}	passing(override)	
+create_index.test :: CREATE AI INDEX index3 ON KeyValue(Key, Value) WITH CONNECTION connection1;\n :: {{connection1}}	passing(override)	
+create_index.test :: CREATE AI INDEX index4 ON KeyValue(AUTO COLUMNS)\nWITH CONNECTION connection1\nOPTIONS(y=2);\n	passing(override)	
+create_index.test :: CREATE AI INDEX index5 ON KeyValue(Key DESC);\n	passing	
 create_index.test :: CREATE AI INDEX index_multi_auto ON KeyValue(AUTO COLUMNS, Value);\n	passing	
 create_index.test :: CREATE INDEX index0 ON KeyValue(key) PARTITION BY value options()\n	passing(override)	
-create_index.test :: CREATE OR REPLACE AI INDEX  index1 ON KeyValue(Value);\n :: {{OR REPLACE,}}	failing	tree expected, we errored: got ERROR: CREATE AI INDEX is not supported (want CreateIndexStmt ⏎ +-name_path=index1 ⏎ +-create_mode=CREATE_OR_REPLACE ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | +-T…
-create_index.test :: CREATE OR REPLACE AI INDEX IF NOT EXISTS index1 ON KeyValue(Value);\n :: {{OR REPLACE,IF NOT EXISTS}}	failing	wrong error (message and position): got ERROR: CREATE AI INDEX is not supported (want ERROR: CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS [at 1:1])
+create_index.test :: CREATE OR REPLACE AI INDEX  index1 ON KeyValue(Value);\n :: {{OR REPLACE,}}	passing(override)	
+create_index.test :: CREATE OR REPLACE AI INDEX IF NOT EXISTS index1 ON KeyValue(Value);\n :: {{OR REPLACE,IF NOT EXISTS}}	passing(override)	
 create_index.test :: CREATE SEARCH INDEX i1 ON KeyValue(AUTO COLUMNS);\n :: {{SEARCH}}	passing	
 create_index.test :: CREATE SEARCH INDEX i1 ON KeyValue(Value) PARTITION BY Key;\n :: {{SEARCH}}	passing	
 create_index.test :: CREATE SEARCH INDEX i1 ON KeyValue(Value) WITH CONNECTION c1;\n :: {{SEARCH}}	passing	
@@ -7071,7 +7071,7 @@ create_index.test :: create  unique search index  i1 on KeyValue(Key)\noptions()
 create_index.test :: create  unique search index if not exists i1 on KeyValue(Key)\noptions()\n :: {{unique,search,if not exists}}	failing	tree expected, we errored: got ERROR:  UNIQUE is not supported when creating search index [at 1:1] (want CreateIndexStmt ⏎ +-name_path=i1 ⏎ +-create_mode=CREATE_IF_NOT_EXISTS ⏎ +-table_name_path=KeyVa…
 create_index.test :: create  unique vector index  i1 on KeyValue(Key)\noptions()\n :: {{unique,vector,}}	failing	tree expected, we errored: got ERROR:  UNIQUE is not supported when creating vector index [at 1:1] (want CreateIndexStmt ⏎ +-name_path=i1 ⏎ +-table_name_path=KeyValue ⏎ +-table_scan= ⏎ | +-TableScan(c…
 create_index.test :: create  unique vector index if not exists i1 on KeyValue(Key)\noptions()\n :: {{unique,vector,if not exists}}	failing	tree expected, we errored: got ERROR:  UNIQUE is not supported when creating vector index [at 1:1] (want CreateIndexStmt ⏎ +-name_path=i1 ⏎ +-create_mode=CREATE_IF_NOT_EXISTS ⏎ +-table_name_path=KeyVa…
-create_index.test :: create ai index i1 on ComplexTypes (TestStruct.c);\n	failing	wrong error (message and position): got ERROR: CREATE AI INDEX is not supported (want ERROR: CREATE AI INDEX does not yet support nested fields, only column name is supported [at 1:37])
+create_index.test :: create ai index i1 on ComplexTypes (TestStruct.c);\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table ComplexTypes
 create_index.test :: create index KeyValueByValue on KeyValue(Value) STORING (Key);\n	passing(override)	
 create_index.test :: create index KeyValueByValueDuplicate on KeyValue(Key) STORING (Value, Value);\n	passing(override)	
 create_index.test :: create index KeyValueByValueDuplicate on KeyValue(Value) STORING (Value);\n	passing(override)	
@@ -10985,7 +10985,7 @@ generic_ddl.test :: ALTER PROJECT SET OPTIONS (foo='bar'), SET OPTIONS (baz='bat
 generic_ddl.test :: ALTER PROJECT SET OPTIONS (foo='bar')\n :: {{+ALLOW_MISSING_PATH_EXPRESSION_IN_ALTER_DDL}}	passing	
 generic_ddl.test :: ALTER PROJECT SET OPTIONS (foo='bar')\n :: {{}}	passing(override)	
 generic_ddl.test :: ALTER RESERVATION myProject.myReservation SET AS JSON '{"key": "value"}';\n	failing	tree expected, we errored: got ERROR: ALTER RESERVATION only supports SET OPTIONS operation [at 1:43] (want AlterEntityStmt ⏎ +-name_path=myProject.myReservation ⏎ +-alter_action_list= ⏎ | +-SetAsActi…
-generic_ddl.test :: ALTER RESERVATION myProject.myReservation SET OPTIONS (a="b")\n	failing	tree expected, we errored: got ERROR: Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id> (want AlterEntityStmt ⏎ +-name_path=myProject.myReservation ⏎ +-alter_ac…
+generic_ddl.test :: ALTER RESERVATION myProject.myReservation SET OPTIONS (a="b")\n	passing(override)	
 generic_ddl.test :: ALTER RESERVATION myProject.myReservation\n  SET AS JSON '{key: "value"}';\n	failing	wrong error (message and position): got ERROR: ALTER RESERVATION only supports SET OPTIONS operation [at 2:3] (want ERROR: Invalid JSON literal: syntax error while parsing object key - invalid literal…
 generic_ddl.test :: ALTER RESERVATION myProject.myReservation\n  SET OPTIONS (a="b"),\n  SET AS JSON_QUERY(JSON '{"config": {"key": "value"}}', '$.config');\n	passing	
 generic_ddl.test :: ALTER SCHEMA schema_name\nADD REPLICA  replica_name\nOPTIONS (a=b)\n :: {{OPTIONS (a=b)}}	passing(override)	
@@ -11015,14 +11015,14 @@ generic_ddl.test :: ALTER TABLE a.T\nALTER REPLICA r SET OPTIONS(c='a'),\nSET OP
 generic_ddl.test :: ALTER TABLE myProject.myReservation\n  SET AS JSON '{"key": "value"}';\n :: {{TABLE}}	failing	wrong error message (position matches): got ERROR: ALTER TABLE SET AS is not supported [at 2:3] (want ERROR: ALTER TABLE does not support SET AS [at 2:3])
 generic_ddl.test :: ALTER VIEW myProject.myReservation\n  SET AS JSON '{"key": "value"}';\n :: {{VIEW}}	failing	wrong error message (position matches): got ERROR: ALTER VIEW SET AS is not supported [at 2:3] (want ERROR: ALTER VIEW does not support SET AS [at 2:3])
 generic_ddl.test :: CREATE OR REPLACE EXPLORE myProject.myExplore\nOPTIONS(a=b, c=d)\nAS """ explore: test_explore { } """\n	failing	tree expected, we errored: got ERROR: EXPLORE DDL is not supported (want CreateEntityStmt ⏎ +-name_path=myProject.myExplore ⏎ +-create_mode=CREATE_OR_REPLACE ⏎ +-entity_type="EXPLORE" ⏎ +-entity_body_…
-generic_ddl.test :: CREATE OR REPLACE RESERVATION myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON '{"key": "value"}'\n	failing	tree expected, we errored: got ERROR: CREATE OR REPLACE RESERVATION is not supported (want CreateEntityStmt ⏎ +-name_path=myProject.myReservation ⏎ +-create_mode=CREATE_OR_REPLACE ⏎ +-entity_type="RES…
+generic_ddl.test :: CREATE OR REPLACE RESERVATION myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON '{"key": "value"}'\n	passing(override)	
 generic_ddl.test :: CREATE OR REPLACE RESERVATION myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON '{key: "value"}'\n	passing	
 generic_ddl.test :: CREATE OR REPLACE SEMANTIC_MODEL myProject.mySemanticModel\nOPTIONS(model_proto = 'custom_proto_value')\n	passing(override)	
 generic_ddl.test :: CREATE PRIVATE SEMANTIC_MODEL myProject.myPrivateSemanticModel\n	passing(override)	
 generic_ddl.test :: CREATE PUBLIC SEMANTIC_MODEL myProject.myPublicSemanticModel\n	passing(override)	
 generic_ddl.test :: CREATE RESERVATION IF NOT EXISTS myProject.myReservation\nAS JSON\n"""\n{\n  key: "value"\n}\n"""\n	passing	
-generic_ddl.test :: CREATE RESERVATION IF NOT EXISTS myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON\n"""\n{\n  "key": "value"\n}\n"""\n	failing	tree expected, we errored: got ERROR: Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id> (want CreateEntityStmt ⏎ +-name_path=myProject.myReservation ⏎ +-create_…
-generic_ddl.test :: CREATE RESERVATION IF NOT EXISTS myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON\n"""\n{\n  "key": "value"\n}\n"""\n :: #2	failing	tree expected, we errored: got ERROR: Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id> (want CreateEntityStmt ⏎ +-name_path=myProject.myReservation ⏎ +-create_…
+generic_ddl.test :: CREATE RESERVATION IF NOT EXISTS myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON\n"""\n{\n  "key": "value"\n}\n"""\n	passing(override)	
+generic_ddl.test :: CREATE RESERVATION IF NOT EXISTS myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON\n"""\n{\n  "key": "value"\n}\n"""\n :: #2	passing(override)	
 generic_ddl.test :: CREATE RESERVATION myProject.myReservation\n	failing	tree expected, we errored: got ERROR: Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id> (want CreateEntityStmt(name_path=myProject.myReservation, entity_type="R…
 generic_ddl.test :: CREATE SEMANTIC_MODEL IF NOT EXISTS myProject.mySemanticModel\nOPTIONS(model_proto = 'custom_proto_value')\n	passing(override)	
 generic_ddl.test :: CREATE TEMP RESERVATION myProject.myReservation\nOPTIONS(a=b, c=d)\nAS JSON '{"key": "value"}'\n	passing	
@@ -24348,8 +24348,8 @@ unpivot.test :: SELECT a , int_a FROM MultipleColumns UNPIVOT((a , b) for c in (
 unpivot.test :: SELECT int_c FROM MultipleColumns UNPIVOT((a , b) for c in ((int_c, int_d)));\n	passing	
 unpivot.test :: SELECT string_ci FROM CollatedTable\nUNPIVOT(val FOR k IN (string_binary AS 'bin'));\n	passing	
 unpivot.test :: SELECT x from MultipleColumns UNPIVOT((x,x) FOR y IN ((int_a, int_b)));\n	passing	
-unpivot.test :: SELECT\n    (SELECT Count(*) FROM KeyValue UNPIVOT(a for b IN (Key, input.x)))\n    FROM (\n      SELECT 1 AS x\n    ) AS input;\n :: {{input.x}}	passing(override)	
-unpivot.test :: SELECT\n    (SELECT Count(*) FROM KeyValue UNPIVOT(a for b IN (Key, x)))\n    FROM (\n      SELECT 1 AS x\n    ) AS input;\n :: {{x}}	passing(override)	
+unpivot.test :: SELECT\n    (SELECT Count(*) FROM KeyValue UNPIVOT(a for b IN (Key, input.x)))\n    FROM (\n      SELECT 1 AS x\n    ) AS input;\n :: {{input.x}}	passing	
+unpivot.test :: SELECT\n    (SELECT Count(*) FROM KeyValue UNPIVOT(a for b IN (Key, x)))\n    FROM (\n      SELECT 1 AS x\n    ) AS input;\n :: {{x}}	passing	
 unpivot.test :: WITH Produce AS (\n  SELECT 'Kale' as product, 51 as Q1, 23 as Q2, 45 as Q3, 3 as Q4 UNION ALL\n  SELECT 'Apple', 77, 0, 25, 2),\n  T AS (SELECT 1 AS a)\nSELECT * FROM Produce, T\nUNPIVOT(sales FOR quarter IN (Q1, Q2, Q3, Q4))\n	passing	
 unpivot.test :: WITH t AS (\n  SELECT CAST(\n    1 AS INT64) AS s1,\n  CAST(\n    2 AS INT32) AS s2\n) SELECT * FROM t UNPIVOT(x FOR y IN(s1,s2));\n	passing(override)	
 unpivot.test :: WITH t AS (\n  SELECT STRUCT(\n    1 AS a,\n    2 as b\n  ) AS s1,\n  STRUCT(\n    3 as a,\n    4 as b\n  ) AS s2\n) SELECT * FROM t UNPIVOT(x FOR y IN(s1,s2));\n :: {{s1,s2}}	passing	

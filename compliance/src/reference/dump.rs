@@ -592,9 +592,12 @@ impl Tree for r::Statement {
                 is_unique = &false,
                 is_search? = &(s.index_type == r::IndexType::Search),
                 is_vector? = &(s.index_type == r::IndexType::Vector),
+                is_ai? = &(s.index_type == r::IndexType::Ai),
                 index_all_columns?,
+                index_auto_columns?,
                 index_item_list,
                 storing_expression_list,
+                connection?,
                 option_list,
             ),
             r::Statement::AlterIndex(s) => fields!(
