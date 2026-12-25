@@ -121,7 +121,7 @@ fn case_files_have_their_recorded_outcomes() {
             "default_time_zone" => default_time_zone::tree(sql),
             "in_a_script" => cluster_by::tree_in_a_script(sql),
             "in_a_script_request" => cluster_by::request_tree_in_a_script(sql),
-            "nesting_depth" => tree(&catalog, &nested(sql)),
+            "nesting_depth" | "type_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
             "column_default_call" => tree(&catalog, &column_default::calling(sql)),
             "query_parameter" => query_parameter::tree(sql),
@@ -129,6 +129,7 @@ fn case_files_have_their_recorded_outcomes() {
             "script_nesting" => script::validated(&nested(sql)),
             "script_validation" => script::validated(sql),
             "script_variable" => script::variables(sql),
+            "script_variable_depth" => script::variables(&nested(sql)),
             _ => tree(&catalog, sql),
         }
     });

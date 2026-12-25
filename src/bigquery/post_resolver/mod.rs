@@ -203,7 +203,8 @@ fn rules(
     }
     option_values::export_data_option_values(stmt, values)?;
     value_table::value_table_of_a_non_struct(stmt)?;
-    fields::query_output_names(stmt)?;
+    let is_queried = context.root == AnalysisRoot::Statement || contents.subquery;
+    fields::query_output_schema(stmt, is_queried)?;
     fields::published_names_repeating_in_another_case(stmt)?;
     labels::labels(stmt, values)?;
     option_values::kms_key_name(stmt, values)?;
@@ -222,10 +223,12 @@ fn rules(
         S::CreateFunction(function) if !function.is_temp => {
             name(&function.name_path, object_name::created_routine_error)?;
             routine::python_types(function)?;
-            routine::empty_body(function)
+            routine::empty_body(function)?;
+            routine::function_depth(function)
         }
         S::CreateTableFunction(function) => {
-            name(&function.name_path, object_name::created_routine_error)
+            name(&function.name_path, object_name::created_routine_error)?;
+            routine::table_function_depth(function)
         }
         S::CreateSchema(schema) => name(&schema.name_path, object_name::changed_dataset_error),
         S::Drop(drop) if ["SCHEMA", "EXTERNAL SCHEMA"].contains(&&*drop.object_type) => {
@@ -239,7 +242,7 @@ fn rules(
         {
             name(&alter.name_path, object_name::changed_dataset_error)
         }
-        _ => Ok(()),
+        _ => fields::declared_depth(stmt),
     }
 }
 

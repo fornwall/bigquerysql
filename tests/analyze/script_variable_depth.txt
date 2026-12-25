@@ -1,0 +1,21 @@
+# Each line starts with how often its `«…»` repeat, see `nest`. Measured by dry runs, 2026-12-25.
+
+# A variable has room for 15 nested STRUCTs, and an ARRAY or a RANGE takes none
+15 DECLARE v «STRUCT<f »INT64«>»
+16 DECLARE v «STRUCT<f »INT64«>»
+  Unsupported variable type: STRUCT exceeds maximum nesting depth of 15 at [1:11]
+40 DECLARE v «STRUCT<f »INT64«>»
+  Unsupported variable type: STRUCT exceeds maximum nesting depth of 15 at [1:11]
+15 DECLARE v ARRAY<«STRUCT<f »INT64«>»>
+16 DECLARE v ARRAY<«STRUCT<f »INT64«>»>
+  Unsupported variable type: STRUCT exceeds maximum nesting depth of 15 at [1:11]
+15 DECLARE v «STRUCT<f »RANGE<DATE>«>»
+16 DECLARE a, b «STRUCT<f »INT64«>»
+  Unsupported variable type: STRUCT exceeds maximum nesting depth of 15 at [1:14]
+
+# A script computes a value as deep as a variable, but a query in it has the limit of a result
+15 DECLARE v «STRUCT<f »INT64«>»; SET v = «STRUCT(»1« AS f)»
+15 DECLARE v «STRUCT<f »INT64«>»; SET v = «STRUCT(»CAST(RAND() AS INT64)« AS f)»
+14 DECLARE v «STRUCT<f »INT64«>»; SET v = (SELECT «STRUCT(»1« AS f)»)
+15 DECLARE v «STRUCT<f »INT64«>»; SET v = (SELECT «STRUCT(»1« AS f)»)
+  InvalidValue: Schema nested too deeply for field f0_.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.

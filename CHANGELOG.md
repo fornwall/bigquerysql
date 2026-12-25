@@ -28,6 +28,10 @@ experimental: any release may change its API.
   128 is the most without it. `stack_size` returns what is set.
 - `service::object_name::project_id_error` gives BigQuery's error for a text that is not the ID of a
   project.
+- `service::script::variable_type_error` gives BigQuery's error for a variable whose type nests more
+  than 15 `STRUCT`s, for a variable that a script declares without a type.
+  `procedure_type_error` gives that for a stored procedure with too deep a parameter, which comes
+  after the errors in its body.
 
 ### Changed
 
@@ -40,6 +44,10 @@ experimental: any release may change its API.
   or `INOUT` parameter to the type of the variable that gets it when the procedure ends.
 - `SystemProcedure::signature` returns `None` for a number of arguments that the procedure does not
   accept.
+- `SystemProcedure` has the four procedures named above as new variants, which a `match` on it has to
+  handle.
+- A column of a result, a table or a view may nest 14 `STRUCT`s, a variable 15, and the type of an
+  argument or of the result of a stored routine 15 levels of any kind, as in BigQuery.
 - A `STRUCT` made in a grouping key is refused after the query has resolved, so that an error with a
   position comes first.
 
@@ -64,10 +72,10 @@ experimental: any release may change its API.
   round, and that of an `INOUT` parameter in both directions.
 - The second argument of `CONTAINS_SUBSTR` has to be a constant expression.
 - The time to resolve aggregating subqueries that nest, where each reads a variable of a `WITH(...)`
-  expression, a grouping key of the query around it or a column from further outside, no longer
-  doubles with each level.
+  expression, a column by which the query around it groups or a column from further outside, no
+  longer doubles with each level. It still does if the grouping key is a field, such as `s.a`.
 - A label after `BEGIN` may be named `READ`, `TRANSACTION` or `ISOLATION`.
-- The `library` option of a temporary SQL function is not read.
+- The `library` option of a temporary SQL function is not read, whatever its value.
 - `description` is an unknown option of a temporary function, and unknown options are reported in the
   order in which they are written.
 - `partition_expiration_days` and `require_partition_filter` may be expressions that evaluate to

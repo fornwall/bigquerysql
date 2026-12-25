@@ -6,7 +6,9 @@ use crate::bigquery::field_name::{
     GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
     published_column_name, published_field_names, reserved_column_name_error, too_long_name_error,
 };
+use crate::bigquery::nesting_depth::{path_to_struct, schema_error};
 use crate::bigquery::unicode::flexible_field_characters;
+use crate::types::StructField;
 
 pub(super) fn ddl_field_names(columns: &[r::ColumnDefinition]) -> Result<()> {
     let first = |error: fn(&str, &Type) -> Option<String>| {
@@ -20,26 +22,45 @@ pub(super) fn declared_field_error(column: &str, ty: &Type) -> Option<String> {
 }
 
 fn empty_struct_error(column: &str, ty: &Type) -> Option<String> {
-    let path = path_to_empty_struct(ty, |fields, at| field_name_of(&fields[at]).into())?;
+    let path = path_to_empty_struct(ty, declared_name)?;
     Some(format!(
         "Cannot store struct '{column}{path}' with no fields"
     ))
 }
 
 /// The path from a column of type `ty` to its first STRUCT without fields.
-fn path_to_empty_struct(
-    ty: &Type,
-    name: fn(&[crate::types::StructField], usize) -> String,
-) -> Option<String> {
-    match ty {
-        Type::Array(element) => path_to_empty_struct(element, name),
-        Type::Struct(fields) if fields.is_empty() => Some(String::new()),
-        Type::Struct(fields) => fields.iter().enumerate().find_map(|(at, field)| {
-            let path = path_to_empty_struct(&field.ty, name)?;
-            Some(format!(".{}{path}", name(fields, at)))
-        }),
-        _ => None,
-    }
+fn path_to_empty_struct(ty: &Type, name: fn(&[StructField], usize) -> String) -> Option<String> {
+    path_to_struct(ty, 1, |_, fields| fields.is_empty(), name)
+}
+
+fn declared_name(fields: &[StructField], at: usize) -> String {
+    field_name_of(&fields[at]).into()
+}
+
+/// The name of a field in the schema of a result.
+fn published_name(fields: &[StructField], at: usize) -> String {
+    let names: Vec<&str> = fields.iter().map(field_name_of).collect();
+    published_field_names(&names).swap_remove(at).into_owned()
+}
+
+/// Checks the depth of the columns that a statement gives a table or a view.
+pub(super) fn declared_depth(stmt: &r::Statement) -> Result<()> {
+    let columns = match stmt {
+        S::AlterObject(alter) => {
+            let actions = alter.alter_action_list.iter();
+            let added = actions.filter_map(|action| match action {
+                r::AlterAction::AddColumn(add) => Some(&add.column_definition),
+                _ => None,
+            });
+            added.collect()
+        }
+        _ => Vec::from_iter(declared_columns(stmt).unwrap_or_default()),
+    };
+    let error = columns.iter().find_map(|column| {
+        let name = || Cow::Borrowed(&*column.name);
+        schema_error(name, &column.ty, declared_name)
+    });
+    reject_value_if(error)
 }
 
 fn field_name_error(column: &str, ty: &Type) -> Option<String> {
@@ -128,7 +149,9 @@ fn already_exists(path: &str) -> String {
     format!("Field {path} already exists in schema")
 }
 
-pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
+/// Checks the names of the columns that a query returns and, unless a script computes the value
+/// without a query, the depth of their types.
+pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Result<()> {
     let Some((columns, is_value_table)) = value_table::result_columns(stmt) else {
         return Ok(());
     };
@@ -136,7 +159,7 @@ pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
         [output] if is_value_table => match &output.column.ty {
             Type::Struct(fields) => {
                 let names = fields.iter().map(|field| (field_name_of(field), &field.ty));
-                output_names(names, |name| {
+                output_schema(names, is_queried, |name| {
                     !name.is_empty() && flexible_field_characters(name)
                 })
             }
@@ -144,36 +167,46 @@ pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
         },
         _ => {
             let names = (columns.iter()).map(|output| (&*output.name, &output.column.ty));
-            output_names(names, |name| {
+            output_schema(names, is_queried, |name| {
                 name.starts_with('$') || flexible_field_characters(name)
             })
         }
     }
 }
 
-fn output_names<'a>(
-    mut names: impl Iterator<Item = (&'a str, &'a Type)> + Clone,
+fn output_schema<'a>(
+    names: impl Iterator<Item = (&'a str, &'a Type)> + Clone,
+    is_queried: bool,
     is_valid: fn(&str) -> bool,
 ) -> Result<()> {
     if let Some((name, _)) = names.clone().find(|(name, _)| !is_valid(name)) {
         reject!("{}", invalid_query_field_name(name));
     }
     let empty = names.clone().enumerate().find_map(|(at, (name, ty))| {
-        let path = path_to_empty_struct(ty, |fields, at| {
-            let names: Vec<&str> = fields.iter().map(field_name_of).collect();
-            published_field_names(&names).swap_remove(at).into_owned()
-        })?;
-        let column = if name.starts_with('$') {
-            Cow::Owned(format!("f{at}_"))
-        } else {
-            published_column_name(name, at)
-        };
+        let path = path_to_empty_struct(ty, published_name)?;
+        let column = published_column(name, at);
         Some(format!(
             "Unsupported empty struct type for field '{column}{path}'"
         ))
     });
     reject_if(empty)?;
-    reject_if(names.find_map(|(name, ty)| too_long_name_error(name, ty)))
+    for (at, (name, ty)) in names.enumerate() {
+        reject_if(too_long_name_error(name, &Type::Int64))?;
+        if is_queried {
+            let column = || published_column(name, at);
+            reject_value_if(schema_error(column, ty, published_name))?;
+        }
+        reject_if(too_long_name_error("", ty))?;
+    }
+    Ok(())
+}
+
+fn published_column(name: &str, at: usize) -> Cow<'_, str> {
+    if name.starts_with('$') {
+        Cow::Owned(format!("f{at}_"))
+    } else {
+        published_column_name(name, at)
+    }
 }
 
 /// Rejects a query that returns two columns under the same internal name, such as `$col1`. Columns

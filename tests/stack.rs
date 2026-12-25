@@ -96,7 +96,7 @@ fn expressions_resolve_on_the_required_stack() {
             ("SELECT «COALESCE(»1«, 0)»", 126),
             ("SELECT «STRUCT(»1« AS f).f»", 74),
             ("SELECT «STRUCT<f INT64>(»1«).f»", 74),
-            ("SELECT «(»1«, 2)»", 126),
+            ("SELECT «(»1«, 2)» IS NULL", 126),
             ("SELECT «STRUCT(CAST(»1« AS INT64) AS f).f»", 49),
             ("SELECT «1 + (SELECT »1«)»", 42),
             ("SELECT «ABS(1) @{h=COALESCE(»1«, 0)}»", 63),

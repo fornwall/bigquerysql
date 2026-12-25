@@ -100,6 +100,9 @@ pub(crate) fn resolve_variable_type(t: &ast::Type, src: &str) -> Result<Analyzed
     if contains_max(&resolved.type_parameters) {
         reject!(t.span, "Unsupported variable type: {}", t.span.text(src));
     }
+    if let Some(error) = crate::bigquery::nesting_depth::variable_type_error(&resolved.ty) {
+        reject!(t.span, "{error}");
+    }
     Ok(resolved)
 }
 

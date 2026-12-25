@@ -9,6 +9,7 @@ pub(crate) mod file_options;
 pub(crate) mod index;
 pub(crate) mod materialized_view_sources;
 pub(crate) mod model;
+pub(crate) mod nesting_depth;
 pub(crate) mod object_name;
 pub(crate) mod option_setting;
 pub(crate) mod post_resolver;

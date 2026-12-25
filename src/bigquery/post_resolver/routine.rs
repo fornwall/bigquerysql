@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use super::option_values::unevaluated;
 use super::*;
 use crate::ascii::NameSet;
+use crate::bigquery::nesting_depth::routine_error;
 use crate::bigquery::option_setting::invalid_option_value;
 use crate::bigquery::routine_language::{
     JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language, unsupported_language,
@@ -415,5 +416,37 @@ fn unnamed_or_repeated_column(columns: &[Column]) -> Result<()> {
             "TABLE has multiple columns named \"{}\"",
             column.name
         )),
+    }
+}
+
+pub(super) fn function_depth(function: &r::CreateFunctionStmt) -> Result<()> {
+    let signature = &function.signature;
+    let arguments = signature.arguments.iter();
+    let arguments = arguments.filter_map(|argument| argument.ty.as_ref());
+    reject_value_if(routine_error("argument", arguments))?;
+    let result = signature.result.as_ref();
+    let declared = result.filter(|_| function.has_explicit_return_type);
+    reject_value_if(routine_error("return", declared))
+}
+
+pub(super) fn table_function_depth(function: &r::CreateTableFunctionStmt) -> Result<()> {
+    let signature = &function.signature;
+    let arguments = signature.arguments.iter().flat_map(|argument| {
+        let (scalar, columns) = match &argument.kind {
+            TableValuedFunctionArgumentKind::Scalar(ty) => (Some(ty), &[][..]),
+            TableValuedFunctionArgumentKind::RelationWithSchema(columns) => (None, &columns[..]),
+            _ => (None, &[][..]),
+        };
+        (scalar.into_iter()).chain(columns.iter().map(|column| &column.ty))
+    });
+    reject_value_if(routine_error("argument", arguments))?;
+    match &signature.result {
+        TableValuedFunctionResult::RelationWithSchema(columns)
+            if function.has_explicit_return_schema =>
+        {
+            let columns = columns.iter().map(|column| &column.ty);
+            reject_value_if(routine_error("return table", columns))
+        }
+        _ => Ok(()),
     }
 }

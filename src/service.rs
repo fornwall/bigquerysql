@@ -131,6 +131,7 @@ pub mod script {
         resolved,
     };
 
+    pub use crate::bigquery::nesting_depth::{procedure_type_error, variable_type_error};
     pub use crate::bigquery::procedure_strict_mode_is_off;
     pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::bigquery::statement_check::{StatementCheck, statement_check};

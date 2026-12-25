@@ -1,0 +1,138 @@
+# Each line starts with how often its `«…»` repeat, see `nest`. Measured by dry runs, 2026-12-25.
+
+# A result has room for 14 nested STRUCTs in a column, and an ARRAY or a RANGE takes none
+14 SELECT «STRUCT(»1« AS f)» AS x
+15 SELECT «STRUCT(»1« AS f)» AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+40 SELECT «STRUCT(»1« AS f)» AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 SELECT [«STRUCT(»1« AS f)»] AS x
+15 SELECT [«STRUCT(»1« AS f)»] AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 SELECT «[STRUCT(»1« AS f)]» AS x
+15 SELECT «[STRUCT(»1« AS f)]» AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 SELECT «STRUCT(»RANGE<DATE> '[2020-01-01, 2020-01-02)'« AS f)» AS x
+14 EXPORT DATA OPTIONS (uri = 'gs://b/a-*.json', format = 'JSON') AS SELECT «STRUCT(»1« AS f)» AS x
+15 EXPORT DATA OPTIONS (uri = 'gs://b/a-*.json', format = 'JSON') AS SELECT «STRUCT(»1« AS f)» AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+
+# The error names the first of the STRUCTs that are too deep as the result publishes them
+15 SELECT 1, «STRUCT(»1« AS f)»
+  InvalidValue: Schema nested too deeply for field f1_.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+15 SELECT 1 AS a, «STRUCT(»1«)» AS x
+  InvalidValue: Schema nested too deeply for field x._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1, maximum allowed depth is 15.
+14 SELECT STRUCT(1 AS a, 2 AS b, «STRUCT(»1« AS f)» AS c, «STRUCT(»1« AS f)» AS d) AS x
+  InvalidValue: Schema nested too deeply for field x.c.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 SELECT STRUCT(1 AS a, 2 AS A, «STRUCT(»1« AS f)» AS a) AS x
+  InvalidValue: Schema nested too deeply for field x._field_3.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+15 SELECT «STRUCT(»1« AS `a!b`)» AS x
+  InvalidValue: Schema nested too deeply for field x._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1._field_1, maximum allowed depth is 15.
+15 SELECT «STRUCT(»1« AS Fx)» AS Xy
+  InvalidValue: Schema nested too deeply for field Xy.Fx.Fx.Fx.Fx.Fx.Fx.Fx.Fx.Fx.Fx.Fx.Fx.Fx.Fx, maximum allowed depth is 15.
+
+# The fields of a value table's STRUCT are the columns
+15 SELECT AS VALUE «STRUCT(»1« AS f)»
+16 SELECT AS VALUE «STRUCT(»1« AS f)»
+  InvalidValue: Schema nested too deeply for field f.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 SELECT AS STRUCT «STRUCT(»1« AS f)» AS x
+15 SELECT AS STRUCT «STRUCT(»1« AS f)» AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+
+# A value that the result does not have may nest deeper
+40 SELECT TO_JSON(«STRUCT(»1« AS f)»)
+40 SELECT «STRUCT(»1« AS f)» IS NULL
+40 SELECT x IS NULL FROM (SELECT «STRUCT(»1« AS f)» AS x)
+40 WITH q AS (SELECT «STRUCT(»1« AS f)» AS x) SELECT 1 FROM q
+
+# Errors in the names of columns come first
+15 SELECT nosuch, «STRUCT(»1« AS f)» AS x
+  Unrecognized name: nosuch at [1:8]
+15 SELECT «STRUCT(»1« AS f)» AS x, 1 AS `a!b`
+  Invalid field name "a!b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+15 SELECT «STRUCT(»1« AS f)» AS x, STRUCT() AS a
+  Unsupported empty struct type for field 'a'
+15 SELECT «STRUCT(»1« AS f)» AS x, 1 AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+
+# Tables and views have the same limit
+14 CREATE TABLE d.zq (x «STRUCT<f »INT64«>»)
+15 CREATE TABLE d.zq (x «STRUCT<f »INT64«>»)
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 CREATE TABLE d.zq (x ARRAY<«STRUCT<f »INT64«>»>)
+15 CREATE TABLE d.zq (x ARRAY<«STRUCT<f »INT64«>»>)
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 CREATE TABLE d.zq AS SELECT «STRUCT(»1« AS f)» AS x
+15 CREATE TABLE d.zq AS SELECT «STRUCT(»1« AS f)» AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 CREATE VIEW d.zq AS SELECT «STRUCT(»1« AS f)» AS x
+15 CREATE VIEW d.zq AS SELECT «STRUCT(»1« AS f)» AS x
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 CREATE VIEW d.zq (x) AS SELECT «STRUCT(»1« AS f)»
+15 CREATE VIEW d.zq (x) AS SELECT «STRUCT(»1« AS f)»
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 CREATE EXTERNAL TABLE d.zq (x «STRUCT<f »INT64«>») OPTIONS (format = 'JSON', uris = ['gs://b/x.json'])
+15 CREATE EXTERNAL TABLE d.zq (x «STRUCT<f »INT64«>») OPTIONS (format = 'JSON', uris = ['gs://b/x.json'])
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 CREATE MATERIALIZED VIEW d.zq AS SELECT «STRUCT(»Key« AS f)» AS x FROM KeyValue
+15 CREATE MATERIALIZED VIEW d.zq AS SELECT «STRUCT(»Key« AS f)» AS x FROM KeyValue
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 ALTER TABLE KeyValue ADD COLUMN x «STRUCT<f »INT64«>»
+15 ALTER TABLE KeyValue ADD COLUMN x «STRUCT<f »INT64«>»
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+14 CREATE TABLE d.zq (a INT64, Bc STRUCT<g INT64, H «STRUCT<f »INT64«>»>)
+  InvalidValue: Schema nested too deeply for field Bc.H.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+15 ALTER TABLE KeyValue ADD COLUMN a INT64, ADD COLUMN x «STRUCT<f »INT64«>»
+  InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+
+# Errors in the clauses and the other columns of a table come first
+15 CREATE TABLE d.zq (x «STRUCT<f »INT64«>», x INT64)
+  Duplicate column name x in CREATE TABLE at [1:179]
+15 CREATE TABLE d.zq (x «STRUCT<f »INT64«>») OPTIONS (nope = 1)
+  Unknown option: nope at [1:188]
+15 CREATE TABLE d.zq (x «STRUCT<f »INT64«>») PARTITION BY nosuch
+  Unrecognized name: nosuch at [1:192]
+15 CREATE TABLE d.zq (x «STRUCT<f »INT64«>», `a!b` INT64)
+  Illegal field name: a!b
+15 CREATE TABLE d.zq AS SELECT «STRUCT(»1«)» AS x
+  Illegal field name: field 1 of path `x` has no name
+15 ALTER TABLE KeyValue ADD COLUMN x «STRUCT<f »INT64«>» NOT NULL
+  Cannot add required fields to an existing schema. (field: x)
+
+# A stored routine has room for 15 levels of ARRAY, STRUCT and other types
+14 CREATE FUNCTION d.zq(x «STRUCT<f »INT64«>») AS (1)
+15 CREATE FUNCTION d.zq(x «STRUCT<f »INT64«>») AS (1)
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+14 CREATE AGGREGATE FUNCTION d.zq(x «STRUCT<f »INT64«>») AS (COUNT(x))
+15 CREATE AGGREGATE FUNCTION d.zq(x «STRUCT<f »INT64«>») AS (COUNT(x))
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+14 CREATE FUNCTION d.zq(x «STRUCT<f »INT64«>») RETURNS INT64 LANGUAGE js AS 'return 1'
+15 CREATE FUNCTION d.zq(x «STRUCT<f »INT64«>») RETURNS INT64 LANGUAGE js AS 'return 1'
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+14 CREATE TABLE FUNCTION d.zq(x «STRUCT<f »INT64«>») AS SELECT 1 AS y
+15 CREATE TABLE FUNCTION d.zq(x «STRUCT<f »INT64«>») AS SELECT 1 AS y
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+14 CREATE TABLE FUNCTION d.zq(q TABLE<a INT64, x «STRUCT<f »INT64«>»>) AS SELECT 1 AS y
+15 CREATE TABLE FUNCTION d.zq(q TABLE<a INT64, x «STRUCT<f »INT64«>»>) AS SELECT 1 AS y
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+13 CREATE FUNCTION d.zq(x ARRAY<«STRUCT<f »INT64«>»>) AS (1)
+14 CREATE FUNCTION d.zq(x ARRAY<«STRUCT<f »INT64«>»>) AS (1)
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+14 CREATE FUNCTION d.zq(x «STRUCT<f »RANGE<DATE>«>») AS (1)
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+14 CREATE FUNCTION d.zq() RETURNS «STRUCT<f »INT64«>» AS (NULL)
+15 CREATE FUNCTION d.zq() RETURNS «STRUCT<f »INT64«>» AS (NULL)
+  InvalidValue: Routine return type nested too deeply; max allowed depth: 15
+15 CREATE FUNCTION d.zq() RETURNS «STRUCT<f »INT64«>» LANGUAGE js AS 'return 1'
+  InvalidValue: Routine return type nested too deeply; max allowed depth: 15
+14 CREATE TABLE FUNCTION d.zq() RETURNS TABLE<y «STRUCT<f »INT64«>»> AS SELECT «STRUCT(»1« AS f)» AS y
+15 CREATE TABLE FUNCTION d.zq() RETURNS TABLE<y «STRUCT<f »INT64«>»> AS SELECT «STRUCT(»1« AS f)» AS y
+  InvalidValue: Routine return table type nested too deeply; max allowed depth: 15
+15 CREATE FUNCTION d.zq(x «STRUCT<f »INT64«>») RETURNS «STRUCT<f »INT64«>» AS (x)
+  InvalidValue: Routine argument type nested too deeply; max allowed depth: 15
+15 CREATE FUNCTION d.zq(x «STRUCT<f »INT64«>») AS (nosuch)
+  Unrecognized name: nosuch at [1:185]
+
+# A type that no declaration names may nest deeper
+40 CREATE FUNCTION d.zq() AS («STRUCT(»1« AS f)»)
+40 CREATE TABLE FUNCTION d.zq() AS SELECT «STRUCT(»1« AS f)» AS y
