@@ -4,6 +4,13 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The crate is
 experimental: any release may change its API.
 
+## Unreleased
+
+### Changed
+
+- `ast::Identifier::name` and the `alias` of the resolved `TableScan` and `TvfScan` are
+  `Arc<str>`, which the syntax tree and the resolved tree share.
+
 ## 0.3.0 - 2026-12-23
 
 ### Changed

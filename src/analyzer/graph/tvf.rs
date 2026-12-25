@@ -147,8 +147,8 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
             [_, ..] => return Err(super::ambiguous_name(item.name.span, &item.name.name)),
         };
         let (name, location) = match &item.alias {
-            Some(alias) => (alias.name.name.as_str(), alias.span),
-            None => (item.name.name.as_str(), item.name.span),
+            Some(alias) => (alias.name.as_str(), alias.span),
+            None => (item.name.as_str(), item.name.span),
         };
         if yielded
             .iter()

@@ -205,7 +205,7 @@ impl<'a> Analyzer<'a> {
         let clause = self.window_clauses.find(clause);
         for definition in &clause.definitions {
             let window = self.flatten_window(&definition.window)?;
-            let name = definition.name.name.as_str();
+            let name = definition.name.as_str();
             if self.named_window(name).is_some() {
                 reject!(definition.name.span, "Duplicate window alias {name}");
             }
@@ -650,7 +650,7 @@ impl<'a> Analyzer<'a> {
         }
         let alias = match &resolved {
             r::Expr::ColumnRef { .. } => None,
-            _ => implicit_field_name(expr).map(str::to_owned),
+            _ => implicit_field_name(expr).map(|name| name.name.to_string()),
         };
         Ok(WindowKey {
             expr: resolved,

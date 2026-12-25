@@ -243,9 +243,8 @@ impl Analyzer<'_> {
                 }
                 None => inferred_fields.push(crate::types::StructField {
                     name: alias
-                        .map(|alias| alias.name.as_str())
                         .or_else(|| implicit_field_name(arg).filter(|_| named))
-                        .map(str::to_owned),
+                        .map(|name| name.name.to_string()),
                     ty: e.ty().clone(),
                 }),
             }
@@ -524,5 +523,5 @@ fn subscript_call(position: &ast::Expr) -> Option<(&str, &[ast::Expr])> {
     {
         return None;
     }
-    Some((name.names[0].name.as_str(), args.as_slice()))
+    Some((name.names[0].as_str(), args.as_slice()))
 }

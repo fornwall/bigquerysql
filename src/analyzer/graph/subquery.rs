@@ -118,7 +118,7 @@ impl Analyzer<'_> {
                     None => reject!(name.span, "Not a column: {}", identifier()),
                 },
             };
-            let name = name.name.as_str();
+            let name = name.as_str();
             captures.push(NamedColumn::as_explicit_as(
                 captured,
                 name,

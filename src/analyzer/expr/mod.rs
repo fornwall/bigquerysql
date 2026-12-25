@@ -308,7 +308,7 @@ impl Analyzer<'_> {
                 Err(Error::unsupported("`COLUMNS(...)` resolution"))
             }
             ast::Expr::NamedParameter { name, span } => {
-                self.resolve_parameter(r::ParameterBinding::Name(name.name.clone()), *span)
+                self.resolve_parameter(r::ParameterBinding::Name(name.name.to_string()), *span)
             }
             ast::Expr::PositionalParameter { position, span } => {
                 self.resolve_parameter(r::ParameterBinding::Position(*position), *span)

@@ -35,7 +35,7 @@ impl Parser<'_> {
         self.bump();
         let value = if let Some(span) = self.eat_span(kw::PROTO) {
             Expr::Path(path_of(Identifier {
-                name: "PROTO".to_string(),
+                name: "PROTO".into(),
                 span,
             }))
         } else {

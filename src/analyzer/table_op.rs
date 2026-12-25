@@ -180,7 +180,7 @@ impl Analyzer<'_> {
                     // The grammar takes only a path or a `**` here.
                     return Err(unpack_is_not_supported(expr.span()));
                 };
-                column_names.extend(path.names.last().map(|name| name.name.as_str()));
+                column_names.extend(path.names.last().map(ast::Identifier::as_str));
                 let resolved = self.resolve_expr_in("IN clause", expr, &input_scope)?;
                 let r::Expr::ColumnRef {
                     column,

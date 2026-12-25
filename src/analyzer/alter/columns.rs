@@ -173,7 +173,7 @@ impl Analyzer<'_> {
         )?;
 
         let is_if_exists = action.is_if_exists;
-        let column = action.name.name.clone();
+        let column = action.name.name.to_string();
         match &action.kind {
             ast::AlterColumnKind::SetOptions(options) => {
                 let target = match alter.object {
@@ -298,7 +298,7 @@ impl Analyzer<'_> {
         Ok(r::AlterAction::AlterColumnSetDataType(Box::new(
             r::AlterColumnSetDataTypeAction {
                 is_if_exists: action.is_if_exists,
-                column: action.name.name.clone(),
+                column: action.name.name.to_string(),
                 existing_type: existing.map(|column| column.ty.clone()),
                 existing_collation_names: existing
                     .map_or_default(|column| column.collation_names.clone()),
@@ -379,7 +379,7 @@ impl<'a> Alter<'a> {
         )?;
         Ok(r::AlterAction::DropColumn {
             is_if_exists,
-            name: name.name.clone(),
+            name: name.name.to_string(),
         })
     }
 
@@ -430,8 +430,8 @@ impl<'a> Alter<'a> {
         }
         Ok(r::AlterAction::RenameColumn {
             is_if_exists,
-            name: name.name.clone(),
-            new_name: new_name.name.clone(),
+            name: name.name.to_string(),
+            new_name: new_name.name.to_string(),
         })
     }
 

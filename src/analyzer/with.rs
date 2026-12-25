@@ -8,6 +8,7 @@ use crate::bigquery::with_recursive::top_level_query;
 use crate::error::Result;
 use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
+use std::sync::Arc;
 
 /// The path a WITH entry or recursive view is read by.
 #[derive(Clone)]
@@ -215,7 +216,7 @@ impl Analyzer<'_> {
     pub(super) fn with_ref_scan(
         &mut self,
         index: usize,
-        range_var: String,
+        range_var: Arc<str>,
         span: crate::Span,
     ) -> Result<(r::Scan, Scope)> {
         let subquery = &self.with_clauses.subqueries[index];
@@ -319,11 +320,9 @@ fn sort_recursive_entries<'a>(
                     continue;
                 }
                 if state[index] == 1 {
-                    let mut names: Vec<&str> = chain
-                        .iter()
-                        .map(|&at| entries[at].name.name.as_str())
-                        .collect();
-                    names.push(entries[index].name.name.as_str());
+                    let mut names: Vec<&str> =
+                        chain.iter().map(|&at| entries[at].name.as_str()).collect();
+                    names.push(entries[index].name.as_str());
                     reject!(
                         span,
                         "Unsupported WITH entry dependency cycle: {}",

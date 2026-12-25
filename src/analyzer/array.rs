@@ -157,7 +157,7 @@ impl Analyzer<'_> {
                     .clone(),
                 tp.span,
             ),
-            (None, ArraySource::Unnest(_)) => (self.new_unnest_alias(), tp.span),
+            (None, ArraySource::Unnest(_)) => (self.new_unnest_alias().into(), tp.span),
         };
         let element = self.new_column_with_collation(
             "$array",
@@ -169,7 +169,7 @@ impl Analyzer<'_> {
         let offset = tp.with_offset.as_ref().map(|wo| {
             let (name, at) = match &wo.alias {
                 Some(alias) => (alias.name.name.clone(), alias.span),
-                None => ("offset".to_string(), wo.span),
+                None => ("offset".into(), wo.span),
             };
             (
                 self.new_column("$array_offset", name.clone(), Type::Int64),
@@ -289,7 +289,7 @@ pub(super) fn add_value_table_column(
     if !super::is_internal_alias(name) {
         let columns = shared_names([named]);
         Rc::make_mut(&mut scope.range_vars).push(RangeVariable {
-            name: name.to_string(),
+            name: name.into(),
             columns,
             pseudo_columns: no_columns(),
             value_table: true,

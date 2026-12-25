@@ -356,10 +356,10 @@ pub(super) fn output_name(
     expr: &ast::Expr,
     index: usize,
 ) -> Arc<str> {
-    alias
-        .map(|a| a.name.as_str())
-        .or_else(|| implicit_field_name(expr))
-        .map_or_else(|| format!("$col{}", index + 1).into(), Arc::from)
+    alias.or_else(|| implicit_field_name(expr)).map_or_else(
+        || format!("$col{}", index + 1).into(),
+        |name| Arc::clone(&name.name),
+    )
 }
 
 /// Whether a GQL output column without an alias takes its name from its expression: only a

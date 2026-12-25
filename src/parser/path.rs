@@ -22,8 +22,9 @@ impl Parser<'_> {
         let name = if source.starts_with('`') {
             String::from_utf8(literal_value(source))
                 .expect("an escape in an identifier denotes a character")
+                .into()
         } else {
-            source.to_string()
+            source.into()
         };
         Identifier { name, span }
     }
@@ -111,7 +112,7 @@ impl Parser<'_> {
         if !self.at(TokenKind::Minus) {
             return Ok((path_of(first), false));
         }
-        let mut names = vec![first.name];
+        let mut names = vec![first.name.to_string()];
         let mut span = first.span;
         while self.at(TokenKind::Minus) {
             let dash = self.bump();
@@ -129,7 +130,7 @@ impl Parser<'_> {
             let name = names.last_mut().expect("seeded with one name");
             name.push('-');
             name.push_str(self.text(word));
-            names.extend(next_name.map(|id| id.name));
+            names.extend(next_name.map(|id| id.name.to_string()));
             span = span.to(self.prev_span());
         }
         let names = names
@@ -138,7 +139,10 @@ impl Parser<'_> {
                 if name.ends_with('.') {
                     name.pop();
                 }
-                Identifier { name, span }
+                Identifier {
+                    name: name.into(),
+                    span,
+                }
             })
             .collect();
         Ok((PathExpression { names, span }, true))

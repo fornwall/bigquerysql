@@ -39,7 +39,7 @@ impl<'a> NamedLabels<'a> {
             && let Some(name) = &filler.name
         {
             let label = super::element::resolve_label_expr(graph, filler.label.as_ref(), kind)?;
-            labels.insert(CaseInsensitiveName(name.name.as_str()), label);
+            labels.insert(CaseInsensitiveName(name.as_str()), label);
         }
         Ok(Self(labels))
     }

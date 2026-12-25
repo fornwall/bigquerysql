@@ -83,7 +83,7 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
              'AS (expression)'"
         );
     }
-    Ok(language.name.clone())
+    Ok(language.name.to_string())
 }
 
 /// The language a CREATE TABLE FUNCTION is written in, rejecting a body and
@@ -122,7 +122,7 @@ fn table_function_language(
             language.name
         );
     }
-    Ok(language.name.clone())
+    Ok(language.name.to_string())
 }
 
 impl FunctionArgument {
@@ -691,7 +691,7 @@ impl Analyzer<'_> {
                 },
             };
             arguments.push(FunctionArgument {
-                name: name.name.clone(),
+                name: name.name.to_string(),
                 kind: argument_kind,
                 mode: parameter.mode,
                 argument_kind: match (is_aggregate, parameter.is_not_aggregate) {

@@ -29,7 +29,7 @@ impl Analyzer<'_> {
         let element_type = (**element_type).clone();
         self.reject_graph_capture_redeclaration(&for_op.name.name, for_op.name.span)?;
 
-        let element_name: Arc<str> = for_op.name.name.as_str().into();
+        let element_name = Arc::clone(&for_op.name.name);
         let element = self.new_column_with_collation(
             GRAPH_TABLE_PRODUCER,
             Arc::clone(&element_name),

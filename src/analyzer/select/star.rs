@@ -215,7 +215,7 @@ impl Analyzer<'_> {
 
         for item in &modifiers.replace_items {
             let literal = to_identifier_literal(&item.name.name);
-            let name: Arc<str> = item.name.name.as_str().into();
+            let name = Arc::clone(&item.name.name);
             let context = ExprContext {
                 select_item: Some((item.expr.span(), Arc::clone(&name))),
                 ..kind.expr_context()

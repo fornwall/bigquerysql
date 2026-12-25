@@ -336,10 +336,10 @@ impl Analyzer<'_> {
             ast::TableClauseSource::Path(path) => {
                 let path_names = path.name_strs();
                 if let Some(index) = self.find_named_subquery(&path_names) {
-                    let range_var = path_names
+                    let range_var = (*path_names
                         .last()
-                        .expect("a path expression always has a last name")
-                        .to_string();
+                        .expect("a path expression always has a last name"))
+                    .into();
                     let (scan, scope) = self.with_ref_scan(index, range_var, path.span)?;
                     (scan, scope.columns)
                 } else if let Some((scan, names)) = self.scan_relation_argument(&path_names) {

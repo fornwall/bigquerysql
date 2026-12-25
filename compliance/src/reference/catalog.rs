@@ -188,7 +188,7 @@ fn resolve_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType, Error> {
             let mut resolve_field = |field: &ast::StructField| {
                 let resolved = resolve_type(&field.ty, sql)?;
                 collations.push(resolved.collation);
-                let name = field.name.as_ref().map(|name| name.name.clone());
+                let name = field.name.as_ref().map(|name| name.name.to_string());
                 Ok(StructField {
                     name,
                     ty: resolved.ty,

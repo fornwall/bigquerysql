@@ -106,7 +106,7 @@ impl Analyzer<'_> {
             None => None,
             Some(weight) => {
                 let (alias, at) = match &weight.alias {
-                    Some(alias) => (alias.name.name.as_str(), alias.span),
+                    Some(alias) => (alias.name.as_str(), alias.span),
                     None => (WEIGHT_ALIAS, weight.span),
                 };
                 let column = self.new_column(WEIGHT_PRODUCER, alias, Type::Float64);

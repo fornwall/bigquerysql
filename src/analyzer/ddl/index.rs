@@ -296,7 +296,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::DropIndex(r::DropIndexStmt {
             hint_list: Vec::new(),
             is_if_exists: stmt.is_if_exists,
-            name: name.name.clone(),
+            name: name.name.to_string(),
             table_name_path: identifier_vector(target),
             index_type: kind,
         }))

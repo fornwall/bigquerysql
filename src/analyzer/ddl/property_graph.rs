@@ -164,7 +164,7 @@ impl Analyzer<'_> {
             None => (ast_table.name.names.last())
                 .expect("a path expression names at least one identifier"),
         };
-        let alias = alias.name.clone();
+        let alias = alias.name.to_string();
 
         let key_list = match (&ast_table.key, &input_scan.table.primary_key[..]) {
             (Some(key), _) => named_column_refs(key, &input_scan)?,
@@ -264,7 +264,7 @@ impl Analyzer<'_> {
         for item in &ast_table.label_properties.items {
             // Those written after the key of the table are the options of its default label.
             let (name, options) = match (&item.label, &item.options, &ast_table.options) {
-                (Some(label), ..) => (label.name.clone(), None),
+                (Some(label), ..) => (label.name.to_string(), None),
                 (None, Some(options), Some(_)) => reject!(
                     options.span,
                     "OPTIONS clause for the default label '{alias}' is defined more than once, \
@@ -599,9 +599,9 @@ fn resolve_node_table_reference(
 
 fn property_name(property: &ast::GraphDerivedProperty) -> Result<String> {
     match &property.alias {
-        Some(alias) => Ok(alias.name.name.clone()),
+        Some(alias) => Ok(alias.name.name.to_string()),
         None => match property.expr.unparenthesized() {
-            ast::Expr::Path(path) if path.names.len() == 1 => Ok(path.names[0].name.clone()),
+            ast::Expr::Path(path) if path.names.len() == 1 => Ok(path.names[0].name.to_string()),
             _ => Err(invalid!(
                 property.expr.span(),
                 "Without `AS` alias, the property expression must be a simple reference to a \

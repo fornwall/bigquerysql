@@ -32,7 +32,7 @@ tree_types! {
         pub result_schema: Vec<Column>,
         /// For each entry of `column_list`, its index in `result_schema`.
         pub column_index_list: Vec<usize>,
-        pub alias: Option<String>,
+        pub alias: Option<Arc<str>>,
         pub node_source: Option<NodeSource>,
         pub column_list: Vec<ResolvedColumn>,
     }

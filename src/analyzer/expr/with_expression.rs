@@ -32,7 +32,7 @@ impl Analyzer<'_> {
                 else {
                     unreachable!("the parser reads each variable as `name AS value`")
                 };
-                let alias = alias.name.name.as_str();
+                let alias = alias.name.as_str();
                 let expr = analyzer.resolve_expr(expr, &visible)?;
                 let column = analyzer.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
                 let variables = Rc::make_mut(&mut visible.variables);

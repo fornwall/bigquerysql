@@ -22,7 +22,7 @@ impl Analyzer<'_> {
             node_type: element(GraphElementKind::Node),
             edge_type: element(GraphElementKind::Edge),
         }));
-        let column = self.new_column(GRAPH_TABLE_PRODUCER, name.name.as_str(), ty);
+        let column = self.new_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name.name), ty);
         self.recorded_column_access.insert(column.id);
         NamedColumn::explicit_of(column)
     }

@@ -559,7 +559,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
             ast::ColumnSchemaKind::Struct(fields) => {
                 let mut output = Vec::new();
                 for field in fields {
-                    let name = field.name.as_ref().map_or("", |name| name.name.as_str());
+                    let name = field.name.as_ref().map_or("", |name| name.as_str());
                     if name.is_empty() {
                         reject!(
                             span,
@@ -600,7 +600,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
             reject!(span, "{PARSE_MESSAGE}");
         };
         fields.push(StructField::named(
-            column.name.name,
+            column.name.name.to_string(),
             convert(&column.schema, 0, span)?,
         ));
     }

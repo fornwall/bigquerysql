@@ -9,6 +9,7 @@ use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::{Span, ast::JoinType as AstJoinType};
 use std::rc::Rc;
+use std::sync::Arc;
 
 const JOIN_ON_CLAUSE: &str = "JOIN ON clause";
 
@@ -116,7 +117,7 @@ impl Analyzer<'_> {
         let alias = ts.alias.as_ref().map(|a| a.name.name.clone());
         let query_alias = alias
             .clone()
-            .unwrap_or_else(|| self.new_subquery_producer());
+            .unwrap_or_else(|| self.new_subquery_producer().into());
         let (scan, scope) = self.resolve_query(&ts.query, &query_alias)?;
         self.finish_table_subquery(ts, alias, scan, scope.columns)
     }
@@ -124,7 +125,7 @@ impl Analyzer<'_> {
     fn finish_table_subquery(
         &mut self,
         ts: &ast::TableSubquery,
-        alias: Option<String>,
+        alias: Option<Arc<str>>,
         scan: r::Scan,
         columns: SharedNames,
     ) -> Result<(r::Scan, Scope)> {
@@ -248,7 +249,7 @@ impl Analyzer<'_> {
             if seen.iter().any(|n| n.eq_ignore_case(&name.name)) {
                 continue;
             }
-            seen.push(name.name.clone());
+            seen.push(name.name.to_string());
 
             let joined = match right_operand {
                 UsingRight::Array | UsingRight::Scan(r::JoinType::Inner | r::JoinType::Left) => lhs,

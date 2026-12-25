@@ -92,7 +92,7 @@ impl Analyzer<'_> {
         parameter: &r::ProcedureSignatureArgument,
     ) -> Result<r::CallArgument> {
         let variable = match expr.unparenthesized() {
-            ast::Expr::Path(path) if path.names.len() == 1 => Some(path.names[0].name.clone()),
+            ast::Expr::Path(path) if path.names.len() == 1 => Some(path.names[0].name.to_string()),
             _ => None,
         };
         let is_output = matches!(

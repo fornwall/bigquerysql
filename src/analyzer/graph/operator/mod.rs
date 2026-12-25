@@ -257,7 +257,7 @@ impl Analyzer<'_> {
                 let expr = analyzer.resolve_expr(&definition.value, &scope)?;
                 let ast::Identifier { name, span } = &definition.name;
                 analyzer.reject_graph_capture_redeclaration(name, *span)?;
-                let name: Arc<str> = name.as_str().into();
+                let name = Arc::clone(name);
                 let column =
                     analyzer.new_column_for_expr(GRAPH_TABLE_PRODUCER, Arc::clone(&name), &expr);
                 column_list.push(column.clone());
@@ -301,7 +301,7 @@ impl Analyzer<'_> {
         let weights: Vec<_> = weights
             .filter(|weight| !is_internal_alias(&weight.name))
             .map(|weight| RangeVariable {
-                name: weight.name.to_string(),
+                name: Arc::clone(&weight.name),
                 columns: shared_names([weight.clone()]),
                 pseudo_columns: no_columns(),
                 value_table: true,

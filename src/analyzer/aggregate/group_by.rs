@@ -65,13 +65,13 @@ impl Analyzer<'_> {
                         scope,
                         select_list,
                         false,
-                        item.alias.as_ref().map(|alias| alias.name.name.as_str()),
+                        item.alias.as_ref().map(|alias| &alias.name),
                     )?;
                     if pipe_aggregate {
                         reject_null_order_without_direction(item.order.as_ref(), and_order_by)?;
                         let name = item.alias.as_ref().map_or_else(
                             || column.name.clone(),
-                            |alias| alias.name.name.clone().into(),
+                            |alias| Arc::clone(&alias.name.name),
                         );
                         self.block
                             .projects
@@ -275,7 +275,7 @@ impl Analyzer<'_> {
         scope: &Scope,
         select_list: Option<&SelectList<'_>>,
         from_grouping_set: bool,
-        output_alias: Option<&str>,
+        output_alias: Option<&ast::Identifier>,
     ) -> Result<r::ResolvedColumn> {
         let node = expr.unparenthesized();
         let at = node.span();
@@ -327,7 +327,7 @@ impl Analyzer<'_> {
                 .or_else(|| implicit_field_name(expr))
                 .map_or_else(
                     || format!("$groupbycol{}", aggregation.group_by_list.len() + 1).into(),
-                    Arc::from,
+                    |name| Arc::clone(&name.name),
                 );
             let column = aggregation.precomputed_column_of(&value).cloned();
             (column.map_or(value, r::Expr::local_column_ref), name)

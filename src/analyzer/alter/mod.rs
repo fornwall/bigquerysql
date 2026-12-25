@@ -224,7 +224,7 @@ impl Analyzer<'_> {
                 alter.constraint_table()?;
                 Ok(r::AlterAction::DropConstraint {
                     is_if_exists: *is_if_exists,
-                    name: name.name.clone(),
+                    name: name.name.to_string(),
                 })
             }
             ast::AlterAction::DropPrimaryKey { is_if_exists, .. } => {
@@ -329,7 +329,7 @@ impl Analyzer<'_> {
             ast::AlterAction::AddSubEntity(add) => {
                 let added = r::AlterAction::AddReplica {
                     is_if_not_exists: add.is_if_not_exists,
-                    name: add.name.name.clone(),
+                    name: add.name.name.to_string(),
                     option_list: self.resolve_options_list(add.options.as_ref(), Some(target))?,
                 };
                 (Some(added), "AddSubEntityAction")
@@ -339,7 +339,7 @@ impl Analyzer<'_> {
             } => {
                 let dropped = r::AlterAction::DropReplica {
                     is_if_exists: *is_if_exists,
-                    name: name.name.clone(),
+                    name: name.name.to_string(),
                 };
                 (Some(dropped), "DropSubEntityAction")
             }

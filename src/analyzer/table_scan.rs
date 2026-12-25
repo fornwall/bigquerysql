@@ -194,7 +194,7 @@ impl Analyzer<'_> {
         let alias = alias.map(|a| a.name.name.clone());
         let range_var = range_variable_name(
             alias.clone(),
-            path.names.last().map(|name| name.name.as_str()),
+            path.names.last().map(ast::Identifier::as_str),
         );
         let (scan, names) = self.scan_table(path, alias)?;
         Ok((scan, self.operand_scope(Some(range_var), names)))
@@ -203,7 +203,7 @@ impl Analyzer<'_> {
     pub(super) fn scan_table(
         &mut self,
         path: &ast::PathExpression,
-        alias: Option<String>,
+        alias: Option<Arc<str>>,
     ) -> Result<(r::TableScan, TableNames)> {
         let table = self.find_table(path)?;
         self.uses.stored_body |= table.kind == crate::catalog::TableKind::View;

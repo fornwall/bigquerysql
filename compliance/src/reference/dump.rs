@@ -3,6 +3,7 @@
 //! `fields!` lists what a node prints, in upstream's order.
 
 use std::fmt::Write;
+use std::sync::Arc;
 
 use bigquerysql::ast;
 use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to_string_literal};
@@ -336,6 +337,7 @@ text_values! {
     i64: |number| number.to_string();
     str: |string| to_string_literal(string), unset if string.is_empty();
     String: |string| to_string_literal(string), unset if string.is_empty();
+    Arc<str>: |string| to_string_literal(string), unset if string.is_empty();
     Vec<String>: |path| joined(".", path, |name| to_identifier_literal(name)), unset if path.is_empty();
     Vec<usize>: |numbers| format!("[{}]", joined(", ", numbers, usize::to_string)),
         unset if numbers.is_empty();
