@@ -1,12 +1,12 @@
 use super::{Analyzer, name_parts};
-use crate::ascii;
+use crate::ascii::{self, EqIgnoreCase as _};
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::{TableLookup, tables_looked_up_before_analysis};
 use crate::bigquery::temporary_table::path_pieces;
 use crate::catalog::{SnapshotChecks, StoredBodyRead, Table, TableKind};
-use crate::error::{AnalysisKind, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction;
 use crate::stable_sort;
 use std::sync::Arc;
@@ -43,8 +43,26 @@ impl Analyzer<'_> {
         for (path, clause) in snapshots.into_iter().flatten() {
             self.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
         }
-        let views = self.find_views_among(tables, &reads.named)?;
+        let views = (self.find_views_among(tables, &reads.named))
+            .map_err(|error| self.unqualified_table(reads).unwrap_or(error))?;
         self.read_stored_bodies(views, reads.reader)
+    }
+
+    /// The error of the first table without a dataset that the catalog refuses for that, which
+    /// BigQuery gives before it finds that any table is missing.
+    fn unqualified_table(&self, reads: &TableLookup<'_>) -> Option<Error> {
+        let mut tables = catalog_tables_read_first(reads);
+        tables.extend(&reads.named);
+        tables.retain(|table| {
+            let mut pieces = path_pieces(table.path);
+            let is_view =
+                (pieces.next()).is_some_and(|name| name.eq_ignore_case("INFORMATION_SCHEMA"));
+            is_view || pieces.next().is_none()
+        });
+        sort_tables_in_path_order(&mut tables);
+        (tables.iter())
+            .filter_map(|table| self.find_table(table.path).err())
+            .find(|error| error.analysis_kind() == Some(AnalysisKind::CatalogFailure))
     }
 
     /// Finds all of `tables`, which queries read, and of `named`, and returns the views among those

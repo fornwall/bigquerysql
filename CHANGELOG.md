@@ -77,6 +77,8 @@ experimental: any release may change its API.
 - `GRAPH_EXPAND` takes a graph with several node tables and no edge that it can follow, if
   `start_node` says where to start.
 - `JSON_FLATTEN` folds in the dry run of a script.
+- Of several tables that a catalog does not find, the first without a dataset whose name it refuses
+  is reported, and only then the first in the order of their paths.
 - A query may return a column or a field with a slash in its name. A dry run refuses it, which
   `service::check_dry_run_names` checks.
 - `SAFE.` no longer lets a call of `AEAD.ENVELOPE_ENCRYPT` or `AEAD.ENVELOPE_DECRYPT_*` through.
