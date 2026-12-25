@@ -63,6 +63,7 @@ experimental: any release may change its API.
 - The error of an argument of a `CALL` that does not analyze starts with `Query error: `.
 - `VECTOR_SEARCH` names the column that is missing or has no type to search as BigQuery now does,
   and refuses an empty name of a column.
+- An array constructor analyzes all its elements before it refuses one that is an array.
 - The connections in a `CONNECTION (key = value, ...)` argument of a table-valued function are
   looked up.
 - `GRAPH_EXPAND` takes a graph with several node tables and no edge that it can follow, if

@@ -132,7 +132,15 @@ SELECT [CAST(NULL AS INT64), 1, 'a']
 SELECT [arr] FROM nested
   Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
 SELECT [[1], nosuch]
-  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
+  Unrecognized name: nosuch at [1:14]
+SELECT ARRAY<INT64>[1, [2], nosuch]
+  Unrecognized name: nosuch at [1:29]
+SELECT [[1], [[2]]]
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:15]
+SELECT [1, 'a', [2], DATE '2020-01-01']
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:17]
+SELECT ARRAY<INT64>['a', [2]]
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:26]
 SELECT [CAST(1 AS NUMERIC), 2] AS a
   tree: Literal(Array([Decimal("1"), Decimal("2")]), ARRAY<NUMERIC>, has_explicit_type)
 

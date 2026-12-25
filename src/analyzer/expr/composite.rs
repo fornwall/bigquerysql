@@ -50,20 +50,21 @@ impl Analyzer<'_> {
         let mut resolved: Vec<r::Expr> = Vec::with_capacity(elements.len());
         for element in elements {
             let e = self.resolve_expr(element, scope)?;
-            if matches!(e.ty(), Type::Array(_)) {
-                return Err(Error::type_mismatch(
-                    element.span(),
-                    format!(
-                        "Cannot construct array with element type {} because nested arrays are \
-                         not supported",
-                        e.ty().short_type_name()
-                    ),
-                ));
-            }
             if literal_is_explicit(&e) {
                 has_explicit_type = true;
             }
             resolved.push(e);
+        }
+        let is_array = |element: &r::Expr| matches!(element.ty(), Type::Array(_));
+        if let Some(at) = resolved.iter().position(is_array) {
+            return Err(Error::type_mismatch(
+                elements[at].span(),
+                format!(
+                    "Cannot construct array with element type {} because nested arrays are not \
+                     supported",
+                    resolved[at].ty().short_type_name()
+                ),
+            ));
         }
 
         let element_ty = match declared_element {
