@@ -3,7 +3,7 @@ use super::expr::call::{CalledName, UnresolvedCall};
 use super::expr::name::implicit_field_name;
 use super::types;
 use super::value;
-use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, Scope, order_by_item};
+use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scope, order_by_item};
 use crate::analysis::DeprecationKind;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -130,21 +130,18 @@ impl<'a> Analyzer<'a> {
         )
     }
 
-    pub(super) fn retain_select_analytics(&mut self, items: &[super::select::SelectOutput]) {
+    /// Drops the calls that neither the `columns` of the select list read nor what computes them.
+    pub(super) fn retain_select_analytics(
+        &mut self,
+        columns: &[NamedColumn],
+        computed: &[r::ComputedColumn],
+    ) {
         if !self.has_analytic() {
             return;
         }
-        let mut referenced = super::prune::ColumnIdSet::default();
-        for item in items {
-            referenced.insert(item.named.column.id);
-            if let Some(computed) = &item.computed {
-                super::prune::referenced_column_ids(
-                    r::visit::Node::Expr(&computed.expr),
-                    &mut referenced,
-                );
-            }
-        }
-        for computed in &self.block.projects.after_analytic {
+        let mut referenced: super::prune::ColumnIdSet =
+            columns.iter().map(|named| named.column.id).collect();
+        for computed in computed.iter().chain(&self.block.projects.after_analytic) {
             super::prune::referenced_column_ids(
                 r::visit::Node::Expr(&computed.expr),
                 &mut referenced,

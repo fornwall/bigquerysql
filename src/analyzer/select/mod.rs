@@ -64,10 +64,12 @@ impl CallKinds {
     }
 }
 
-pub(super) struct SelectOutput {
-    pub(super) named: NamedColumn,
-    pub(super) computed: Option<r::ComputedColumn>,
-    source_span: Span,
+/// A resolved select list.
+struct SelectOutput<'a> {
+    items: Vec<SelectItem<'a>>,
+    /// The column of each item, after the columns that stay ahead of the list's own.
+    columns: Vec<NamedColumn>,
+    computed: Vec<r::ComputedColumn>,
 }
 
 /// The query or operator a select list belongs to.
@@ -473,9 +475,9 @@ impl Analyzer<'_> {
         if let Some(window_clause) = &select.window_clause {
             self.set_window_clause(window_clause)?;
         }
-        let items = self.resolve_select_list(select, order_by, &input)?;
+        let output = self.resolve_select_list(select, order_by, &input)?;
         if input.kind == SelectKind::ModelTransform {
-            self.check_model_columns(select, &items)?;
+            self.check_model_columns(select, &output)?;
         }
         input.scan = wrap_in_project(
             input.scan,
@@ -484,31 +486,31 @@ impl Analyzer<'_> {
         if let Some(mode) = privacy_mode {
             reject_privacy_query_without_grouping(select, mode, self.aggregates())?;
         }
-        let selected = self.finish_select(select, order_by, input, items)?;
+        let selected = self.finish_select(select, order_by, input, output)?;
         self.block = QueryBlock::default();
         Ok(selected)
     }
 
-    fn check_model_columns(&self, select: &ast::Select, columns: &[SelectOutput]) -> Result<()> {
+    fn check_model_columns(&self, select: &ast::Select, output: &SelectOutput<'_>) -> Result<()> {
         let has_partitions = Node::Select(select).descendants().any(
             |node| matches!(node, Node::WindowSpecification(window) if window.partition_by.is_some()),
         );
         let mut names = NameSet::default();
-        for column in columns {
-            let at = column.source_span;
-            if is_internal_alias(&column.named.name) {
+        for (item, named) in output.items.iter().zip(&output.columns) {
+            let at = item.span();
+            if is_internal_alias(&named.name) {
                 reject!(
                     at,
                     "Anonymous columns are disallowed in TRANSFORM clause. Please provide a column name"
                 );
             }
-            if !names.insert(&column.named.name) {
+            if !names.insert(&named.name) {
                 reject!(
                     at,
                     "Duplicate column aliases are disallowed in TRANSFORM clause"
                 );
             }
-            if has_partitions && self.column_calls(&column.named.column).analytic {
+            if has_partitions && self.column_calls(&named.column).analytic {
                 reject!(
                     at,
                     "Analytic functions with a non-empty OVER() clause are disallowed in the \
@@ -525,7 +527,7 @@ impl Analyzer<'_> {
         expr: r::Expr,
         query_alias: &str,
         force_output_column: bool,
-    ) -> SelectOutput {
+    ) -> (NamedColumn, Option<r::ComputedColumn>) {
         let calls = self.expr_calls(&expr);
         let name = Arc::clone(&item.name);
         let (column, computed) = if force_output_column {
@@ -539,7 +541,6 @@ impl Analyzer<'_> {
             self.passthrough_or_compute(expr, query_alias, Arc::clone(&name))
         };
         self.note_column_calls(&column, calls);
-        let source_span = item.span();
         let is_explicit = match item.kind {
             SelectItemKind::Expr { .. } => true,
             SelectItemKind::Star { is_explicit, .. } => is_explicit,
@@ -547,17 +548,14 @@ impl Analyzer<'_> {
         if let Some(computed) = &computed
             && matches!(computed.expr, r::Expr::Literal { .. })
         {
-            self.literal_column_spans.insert(column.id, source_span);
+            self.literal_column_spans.insert(column.id, item.span());
         }
-        SelectOutput {
-            named: if is_explicit {
-                NamedColumn::explicit(name, column)
-            } else {
-                NamedColumn::implicit(name, column)
-            },
-            computed,
-            source_span,
-        }
+        let named = if is_explicit {
+            NamedColumn::explicit(name, column)
+        } else {
+            NamedColumn::implicit(name, column)
+        };
+        (named, computed)
     }
 
     /// Computes over `scan` the select columns in `exprs` that read no analytic call.
@@ -579,12 +577,12 @@ impl Analyzer<'_> {
         project_scan(scan, below, column_list)
     }
 
-    fn resolve_select_list(
+    fn resolve_select_list<'s>(
         &mut self,
-        select: &ast::Select,
+        select: &'s ast::Select,
         order_by: Option<&ast::OrderBy>,
         input: &SelectInput<'_>,
-    ) -> Result<Vec<SelectOutput>> {
+    ) -> Result<SelectOutput<'s>> {
         self.block.projects.subqueries =
             SelectSubqueries::recording(select_may_resolve_twice(select, input.kind));
         let mut items = Vec::new();
@@ -596,9 +594,9 @@ impl Analyzer<'_> {
             }
         }
         self.block.projects.subqueries.pause();
-        let outputs = self.resolve_select_list_after_first_pass(select, order_by, input, items)?;
+        let output = self.resolve_select_list_after_first_pass(select, order_by, input, items)?;
         self.block.projects.subqueries = SelectSubqueries::default();
-        Ok(outputs)
+        Ok(output)
     }
 
     fn resolve_select_column<'a>(
@@ -661,13 +659,13 @@ impl Analyzer<'_> {
         }
     }
 
-    fn resolve_select_list_after_first_pass(
+    fn resolve_select_list_after_first_pass<'s>(
         &mut self,
         select: &ast::Select,
         order_by: Option<&ast::OrderBy>,
         input: &SelectInput<'_>,
-        mut items: Vec<SelectItem<'_>>,
-    ) -> Result<Vec<SelectOutput>> {
+        mut items: Vec<SelectItem<'s>>,
+    ) -> Result<SelectOutput<'s>> {
         let &SelectInput {
             kind,
             scope,
@@ -720,7 +718,13 @@ impl Analyzer<'_> {
                 .chain(computed.map(|computed| &computed.expr));
             projects.subqueries.replay(retained, !aggregating);
         }
-        let mut outputs = Vec::with_capacity(items.len());
+        let mut columns = if kind.keeps_input_columns() {
+            scope.columns.to_vec()
+        } else {
+            std::mem::take(&mut self.block.projects.pipe_aggregate_group_columns)
+        };
+        columns.reserve_exact(items.len());
+        let mut computed = Vec::with_capacity(items.len());
         for (index, item) in items.iter_mut().enumerate() {
             let expr = if resolve_again {
                 let mut context = kind.item_context(&item.name, item.ast());
@@ -736,15 +740,22 @@ impl Analyzer<'_> {
                 )
             };
             let force_output_column = force_output_columns && !resolve_again;
-            outputs.push(self.finalize_select_item(item, expr, query_alias, force_output_column));
+            let (named, computation) =
+                self.finalize_select_item(item, expr, query_alias, force_output_column);
+            columns.push(named);
+            computed.extend(computation);
         }
         if aggregating {
             self.aggregate_argument_scope(&items);
         } else {
-            self.retain_select_analytics(&outputs);
+            self.retain_select_analytics(&columns, &computed);
         }
         self.reject_window_without_surviving_calls(kind)?;
-        Ok(outputs)
+        Ok(SelectOutput {
+            items,
+            columns,
+            computed,
+        })
     }
 
     fn reject_window_without_surviving_calls(&self, kind: SelectKind) -> Result<()> {
@@ -803,33 +814,22 @@ impl Analyzer<'_> {
         resolved.map(|_| ())
     }
 
-    /// Adds the scans of the clauses after the select list, whose `items` are resolved.
+    /// Adds the scans of the clauses after the select list, which resolved to `output`.
     fn finish_select(
         &mut self,
         select: &ast::Select,
         order_by: Option<&ast::OrderBy>,
         input: SelectInput<'_>,
-        items: Vec<SelectOutput>,
+        output: SelectOutput<'_>,
     ) -> Result<(r::Scan, SharedNames)> {
         let SelectInput {
             kind, scan, scope, ..
         } = input;
-        let mut exprs = Vec::with_capacity(items.len());
-        // The columns that stay ahead of the list's own.
-        let mut columns = if kind.keeps_input_columns() {
-            scope.columns.to_vec()
-        } else {
-            std::mem::take(&mut self.block.projects.pipe_aggregate_group_columns)
-        };
-        columns.reserve_exact(items.len());
-        let mut item_spans = Vec::new();
-        for item in items {
-            if select.distinct {
-                item_spans.push(item.source_span);
-            }
-            exprs.extend(item.computed);
-            columns.push(item.named);
-        }
+        let SelectOutput {
+            items,
+            columns,
+            computed: mut exprs,
+        } = output;
         self.recorded_column_access
             .extend(columns.iter().map(|named| named.column.id));
         let mut columns = shared_names(columns);
@@ -868,7 +868,7 @@ impl Analyzer<'_> {
             scan = wrap_in_project(scan, std::mem::take(&mut exprs));
             let (producer, problem) = kind.distinct();
             let (distinct, distinct_columns) =
-                self.distinct_aggregate(scan, &columns, producer, problem, |at| item_spans[at])?;
+                self.distinct_aggregate(scan, &columns, producer, problem, |at| items[at].span())?;
             scan = distinct;
             columns = distinct_columns;
             order = order_by
