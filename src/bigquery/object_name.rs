@@ -2,7 +2,7 @@
 //! reports for a name that no object can have, before it looks any object up.
 
 use super::clauses::{clause_error, missing_connection};
-use super::temporary_table::{is_empty_path, is_temporary_table_path, path_segments};
+use super::temporary_table::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
 use super::unicode::valid_table_id_char;
 use crate::TemporaryTableHolder;
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
@@ -262,9 +262,7 @@ pub fn name_error(node: Node<'_>, holder: TemporaryTableHolder) -> Option<Error>
 
 /// Whether BigQuery reads the name of a called function as that of a stored routine at all.
 fn is_checked_call(name: &PathExpression) -> bool {
-    let names = name.names.iter().map(Identifier::as_str);
-    let pieces = super::temporary_table::dotted_pieces(names).count();
-    pieces <= 3 && !name.names[0].as_str().eq_ignore_case("SAFE")
+    path_pieces(name).count() <= 3 && !name.names[0].as_str().eq_ignore_case("SAFE")
 }
 
 /// The error that [`name_error`] gives for the object that `statement` works on, which BigQuery

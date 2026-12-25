@@ -52,21 +52,9 @@ pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: C
 }
 
 pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
-    let mut columns = Vec::new();
-    let mut walk = root.descendants();
-    while let Some(node) = walk.next() {
-        if grouping_set_repeats_group_by_keys(node) {
-            walk.skip_children();
-            continue;
-        }
-        columns.clear();
-        node.referenced_columns(&mut columns);
-        out.extend(columns.iter().map(|column| column.id));
-    }
-}
-
-fn grouping_set_repeats_group_by_keys(node: Node<'_>) -> bool {
-    matches!(node, Node::GroupingSet(_))
+    root.for_each_column_read(|column| {
+        out.insert(column.id);
+    });
 }
 
 fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet) {

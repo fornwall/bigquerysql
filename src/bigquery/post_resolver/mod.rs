@@ -62,7 +62,8 @@ use column_walk::ColumnWalk;
 use declared_field::{DeclaredField, declared_fields};
 use option_values::OptionValueChecker;
 use walk::{
-    Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
+    Contents, is_option, nodes_except_options, nodes_through_called_bodies,
+    push_children_except_options,
 };
 
 /// The constructs a statement uses that rules here check but its tree does not show.
@@ -111,8 +112,7 @@ fn rules(
     let checking = Checking::of(stmt, context.options.stored_bodies);
     let checks_body = !checking.defers_body();
     let contents = Contents::of(stmt);
-    // an option's value can hold a WITH of its own
-    if contents.with || contents.option_or_hint {
+    if contents.recursive_query {
         with_recursive::with_recursive_nesting_then_set_operation(stmt, checking, context.root)?;
     }
     if contents.sample {

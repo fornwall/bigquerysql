@@ -244,6 +244,13 @@ impl<'a> Visitor<'a> for Vec<Node<'a>> {
     }
 }
 
+/// Passes on the child nodes. One closure type for all, as each takes 20 kB of code.
+impl<'a> Visitor<'a> for &mut dyn FnMut(Node<'a>) {
+    fn node(&mut self, node: Node<'a>) {
+        self(node);
+    }
+}
+
 /// Collects the child nodes.
 impl<'a> VisitorMut<'a> for Vec<NodeMut<'a>> {
     #[inline(never)]
@@ -261,6 +268,26 @@ impl<'a> VisitorMut<'a> for Vec<NodeMut<'a>> {
 impl<'a> Visitor<'a> for Vec<&'a ResolvedColumn> {
     fn read_column(&mut self, column: &'a ResolvedColumn) {
         self.push(column);
+    }
+}
+
+/// Collects the child nodes and passes on the columns read.
+struct ReadColumns<'a, F> {
+    nodes: Vec<Node<'a>>,
+    read: F,
+}
+
+impl<'a, F: FnMut(&'a ResolvedColumn)> Visitor<'a> for ReadColumns<'a, F> {
+    fn node(&mut self, node: Node<'a>) {
+        self.nodes.node(node);
+    }
+
+    fn nodes(&mut self, nodes: impl Iterator<Item = Node<'a>>) {
+        self.nodes.nodes(nodes);
+    }
+
+    fn read_column(&mut self, column: &'a ResolvedColumn) {
+        (self.read)(column);
     }
 }
 
@@ -283,6 +310,18 @@ impl<'a> Node<'a> {
     /// Appends this node's direct children to `out`, in field order.
     pub fn children(self, out: &mut Vec<Node<'a>>) {
         self.visit_fields(out);
+    }
+
+    /// Pushes what `entry` makes of this node's direct children, so that the first is on top.
+    pub(crate) fn push_children<T>(
+        self,
+        stack: &mut Vec<T>,
+        mut entry: impl FnMut(Node<'a>) -> Option<T>,
+    ) {
+        let from = stack.len();
+        let mut push: &mut dyn FnMut(Node<'a>) = &mut |child| stack.extend(entry(child));
+        self.visit_fields(&mut push);
+        stack[from..].reverse();
     }
 
     /// Walks this node and its descendants in depth-first preorder.
@@ -322,6 +361,19 @@ impl<'a> Node<'a> {
     /// collect every column the tree reads.
     pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
         self.visit_fields(out);
+    }
+
+    /// Calls `read` with each column this node and its descendants read, in no particular order.
+    pub(crate) fn for_each_column_read(self, read: impl FnMut(&'a ResolvedColumn)) {
+        let nodes = Vec::with_capacity(16);
+        let mut visitor = ReadColumns { nodes, read };
+        visitor.nodes.push(self);
+        while let Some(node) = visitor.nodes.pop() {
+            // A grouping set repeats columns that the keys of its GROUP BY read.
+            if !matches!(node, Node::GroupingSet(_)) {
+                node.visit_fields(&mut visitor);
+            }
+        }
     }
 }
 

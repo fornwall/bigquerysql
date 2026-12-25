@@ -104,6 +104,9 @@ pub(crate) fn constant_value_set_before_analysis(option: &str, value: &r::Expr) 
 
 /// Why `value` is no constant expression that `evaluator` evaluates.
 pub(crate) fn not_constant(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String> {
+    if value.as_literal().is_some() {
+        return None;
+    }
     unsupported_part(value, evaluator).or_else(|| failing_call(value, evaluator))
 }
 
@@ -140,12 +143,10 @@ fn unsupported_part(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<Str
 /// The first call that fails when `evaluator` evaluates `value`, arguments first.
 fn failing_call(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String> {
     let mut stack = vec![(r::visit::Node::Expr(value), false)];
-    let mut children = Vec::new();
     while let Some((node, leaving)) = stack.pop() {
         if !leaving {
             stack.push((node, true));
-            node.children(&mut children);
-            stack.extend(children.drain(..).rev().map(|child| (child, false)));
+            node.push_children(&mut stack, |child| Some((child, false)));
             continue;
         }
         let Some(r::Expr::FunctionCall {

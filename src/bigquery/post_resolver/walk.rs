@@ -14,7 +14,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(super) struct Contents {
     pub(super) option_or_hint: bool,
-    pub(super) with: bool,
+    /// A recursive query, or an option with a computed value, which can hold one.
+    pub(super) recursive_query: bool,
     pub(super) sample: bool,
     pub(super) pivot: bool,
     pub(super) match_recognize: bool,
@@ -33,12 +34,14 @@ impl Contents {
         let mut nodes = stmt.descendants();
         while let Some(node) = nodes.next() {
             match node {
-                Node::ResolvedOption(_) => {
+                Node::ResolvedOption(option) => {
                     contents.option_or_hint = true;
+                    contents.recursive_query |= option.value.as_literal().is_none();
                     nodes.skip_children();
                 }
                 Node::Scan(scan) => match scan {
-                    r::Scan::With(_) | r::Scan::Recursive(_) => contents.with = true,
+                    r::Scan::With(with) => contents.recursive_query |= with.recursive,
+                    r::Scan::Recursive(_) => contents.recursive_query = true,
                     r::Scan::Sample(_) => contents.sample = true,
                     r::Scan::Pivot(_) => contents.pivot = true,
                     r::Scan::MatchRecognize(_) => contents.match_recognize = true,
@@ -73,8 +76,13 @@ impl Contents {
 pub(super) fn push_children_except_options<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) {
     let from = out.len();
     node.children(out);
-    out.extract_if(from.., |node| matches!(node, Node::ResolvedOption(_)))
+    out.extract_if(from.., |node| is_option(*node))
         .for_each(drop);
+}
+
+/// Whether `node` is an option or a hint.
+pub(super) fn is_option(node: Node<'_>) -> bool {
+    matches!(node, Node::ResolvedOption(_))
 }
 
 pub(super) fn nodes_except_options(root: Node<'_>) -> Descendants<Node<'_>> {
@@ -87,17 +95,12 @@ pub(super) fn nodes_through_called_bodies(
     stmt: &r::Statement,
 ) -> impl Iterator<Item = (Node<'_>, bool)> {
     let mut stack = vec![(Node::Statement(stmt), false)];
-    let mut children = Vec::new();
     let mut functions = CalledFunctions::new();
     std::iter::from_fn(move || {
         let (node, in_a_called_body) = stack.pop()?;
-        push_children_except_options(node, &mut children);
-        stack.extend(
-            children
-                .drain(..)
-                .rev()
-                .map(|child| (child, in_a_called_body)),
-        );
+        node.push_children(&mut stack, |child| {
+            (!is_option(child)).then_some((child, in_a_called_body))
+        });
         if let Some(expr) = node.as_expr()
             && let Some(body) = called_body(expr, &mut functions)
         {

@@ -4,6 +4,7 @@ use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::{TableLookup, tables_looked_up_before_analysis};
+use crate::bigquery::temporary_table::path_pieces;
 use crate::catalog::{SnapshotChecks, StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
@@ -175,7 +176,7 @@ impl Analyzer<'_> {
         if !is_skipped
             || roots.any(|&root| {
                 prefetched_paths(root)
-                    .any(|prefetched| dotted_components(prefetched).eq(dotted_components(path)))
+                    .any(|prefetched| path_pieces(prefetched).eq(path_pieces(path)))
             })
         {
             return Ok(());
@@ -216,7 +217,7 @@ fn policy_predicate_names_unqualified_table(root: Node<'_>) -> bool {
     Node::Expr(&policy.filter_using.predicate)
         .descendants()
         .filter_map(Node::as_table_path)
-        .any(|path| dotted_components(path).count() < 3)
+        .any(|path| path_pieces(path).count() < 3)
 }
 
 fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression> {
@@ -255,9 +256,5 @@ pub(super) fn sort_tables_in_path_order(tables: &mut [CatalogTablePath<'_>]) {
 // of kilobytes of code for a few short, cold sorts.
 #[inline(never)]
 fn path_order(a: &ast::PathExpression, b: &ast::PathExpression) -> std::cmp::Ordering {
-    dotted_components(a).cmp(dotted_components(b))
-}
-
-fn dotted_components(path: &ast::PathExpression) -> impl Iterator<Item = &str> {
-    crate::bigquery::temporary_table::dotted_pieces(name_parts(path))
+    path_pieces(a).cmp(path_pieces(b))
 }
