@@ -72,7 +72,7 @@ pub(crate) struct Builtin {
     pub(super) coerced_argument_check: Option<ArgumentCheck>,
     pub(super) collation: CollationUse,
     volatile: bool,
-    /// Whether "Did you mean" may name the function; it never names an internal one.
+    /// Whether "Did you mean" of a query may name the function; it never names an internal one.
     pub(super) suggestible: bool,
 }
 
@@ -162,6 +162,7 @@ impl Builtin {
     };
 
     const ML_ANALYTIC: Self = Builtin {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         ..Self::ANALYTIC
@@ -1243,6 +1244,7 @@ builtin_functions! {
         collation: Operates,
     },
     MaxBy => "max_by" = AGGREGATE(BY_EXTREME) {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         collation: PropagatesFirst,
         distinct: false,
@@ -1255,6 +1257,7 @@ builtin_functions! {
         collation: Operates,
     },
     MinBy => "min_by" = AGGREGATE(BY_EXTREME) {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         collation: PropagatesFirst,
         distinct: false,
@@ -1635,6 +1638,7 @@ builtin_functions! {
         opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> ArrayIndexValue) {
+        constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
     },
@@ -1766,7 +1770,7 @@ builtin_functions! {
             named_literal(Float64, "max_error_ratio"),
             named_literal(String, "output_schema"),
         ] -> ComputedResult
-    ) { sql: &BIGQUERY_CALL, window: None },
+    ) { constant_expression: Unavailable, sql: &BIGQUERY_CALL, window: None },
     AiClassify => "ai.classify" = REMOTE_SCALAR(
         [
             pos_or_named(Any1, "input").required(),

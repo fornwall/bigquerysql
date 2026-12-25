@@ -34,6 +34,7 @@ pub(crate) use signature::{CallInput, SpecialArgument, accepts_at_most, requires
 pub(crate) const SAFE_PREFIX: &str = "SAFE";
 
 use crate::analyzer::expr::call::UnresolvedCall;
+use crate::analyzer::expr::suggestion::{closest_function_name, closest_name};
 use crate::analyzer::value::FoldEnv;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -82,24 +83,48 @@ pub(super) fn is_builtin_table_function(name: &str) -> bool {
     r::BuiltinTableValuedFunction::lookup(name).is_some() || name.eq_ignore_case("graph_expand")
 }
 
+fn names_of_builtins(
+    is_suggested: impl Fn(BuiltinFunction) -> bool,
+) -> impl Iterator<Item = &'static str> {
+    BuiltinFunction::ALL
+        .iter()
+        .filter(move |function| !function.is_internal() && is_suggested(**function))
+        .flat_map(|function| {
+            std::iter::once(function.name()).chain(function.definition().aliases.iter().copied())
+        })
+}
+
+/// What an expression that is evaluated before the analysis suggests for `path`. It looks only
+/// among the names with the same qualifier, but in all of these, and allows other distances than
+/// a query does.
+fn closest_name_before_analysis(path: &ast::PathExpression) -> Option<&'static str> {
+    let written = path.name_strs();
+    let (last, qualifier) = written.split_last()?;
+    let last = last.to_ascii_lowercase();
+    let qualifier = qualifier.join(".");
+    let split = |name: &'static str| name.rsplit_once('.').unwrap_or(("", name));
+    let names = || {
+        names_of_builtins(BuiltinFunction::is_found_before_analysis)
+            .filter(|name| split(name).0.eq_ignore_case(&qualifier))
+    };
+    let closest = closest_name(&last, names().map(|name| split(name).1))?;
+    names().find(|name| split(name).1 == closest)
+}
+
 pub(super) fn function_not_found(
     path: &ast::PathExpression,
     safe_qualifier: Option<&str>,
     span: Span,
     before_analysis: bool,
 ) -> Error {
-    let name = path.names.join(".").to_ascii_lowercase();
-    let suggestion = crate::analyzer::expr::suggestion::closest_function_name(
-        &name,
-        BuiltinFunction::ALL
-            .iter()
-            .filter(|function| function.definition().suggestible && !function.is_internal())
-            .filter(|function| !before_analysis || function.is_found_before_analysis())
-            .flat_map(|function| {
-                std::iter::once(function.name())
-                    .chain(function.definition().aliases.iter().copied())
-            }),
-    );
+    let suggestion = if before_analysis {
+        closest_name_before_analysis(path)
+    } else {
+        closest_function_name(
+            &path.names.join(".").to_ascii_lowercase(),
+            names_of_builtins(|function| function.definition().suggestible),
+        )
+    };
     let mut message = format!("Function not found: {}", path.to_sql());
     if let Some(suggestion) = suggestion {
         let _ = match safe_qualifier {
