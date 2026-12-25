@@ -209,7 +209,7 @@ impl Analyzer<'_> {
         matches: Option<Vec<RelationColumnMatch>>,
     ) -> Result<r::TvfArgument> {
         let span = argument.span;
-        let reject_collation = |collation: &Collation, of_column: String| {
+        let reject_collation = |collation: &Collation, of_column: &dyn std::fmt::Display| {
             if !collation.is_specified() {
                 return Ok(());
             }
@@ -222,7 +222,7 @@ impl Analyzer<'_> {
         Ok(match argument.value {
             PassedValue::Omitted => r::TvfArgument::Omitted,
             PassedValue::Expr(expr) => {
-                reject_collation(&expr.value_collation(), String::new())?;
+                reject_collation(&expr.value_collation(), &"")?;
                 let ty = expected.kind.scalar_type().unwrap_or_else(|| expr.ty());
                 let ty = ty.clone();
                 r::TvfArgument::Expr(types::add_cast_or_convert_literal(
@@ -234,8 +234,8 @@ impl Analyzer<'_> {
             }
             PassedValue::Relation(scan, names) => {
                 for named in names.iter() {
-                    let of_column = format!("column {} of ", named.name);
-                    reject_collation(&named.column.collation, of_column)?;
+                    let of_column = format_args!("column {} of ", named.name);
+                    reject_collation(&named.column.collation, &of_column)?;
                 }
                 let (scan, names) = match matches {
                     Some(matches) => self.fit_relation_to_schema(scan, names, &matches),

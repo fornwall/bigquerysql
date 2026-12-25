@@ -195,12 +195,12 @@ impl crate::analyzer::Analyzer<'_> {
                 } else {
                     (DecimalKind::BigNumeric, Type::BigNumeric)
                 };
-                let spelling = prefixed_literal_type_name(self.src, span);
                 match decimal::from_string_strict(text, decimal) {
                     Some(image) => Ok(r::Expr::typed_literal(r::Value::Decimal(image), ty)),
                     None => Err(invalid!(
                         span,
-                        "Invalid {spelling} literal: {}",
+                        "Invalid {} literal: {}",
+                        prefixed_literal_type_name(self.src, span),
                         crate::encoding::literal::to_string_literal(text)
                     )),
                 }

@@ -8,6 +8,7 @@ use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::error::{Error, Result};
 use crate::resolved::Value;
 use crate::{TimeZoneOffsets, ZoneOffset};
+use std::fmt;
 
 const FORMATS: [&str; 10] = [
     "AVRO",
@@ -284,28 +285,28 @@ impl FileOptions {
         if let Some(zone) = self.string("time_zone") {
             reject_if(
                 time_zones.is_some_and(|zones| !is_time_zone_name(zone, zones)),
-                format!("time_zone {zone} is not valid."),
+                format_args!("time_zone {zone} is not valid."),
             )?;
             reject_if(
                 !is_text,
-                format!("option 'time_zone' is not supported for format {format}"),
+                format_args!("option 'time_zone' is not supported for format {format}"),
             )?;
         }
         let sets_date_format = TIME_FORMATS.iter().any(|option| self.is_set(option));
         reject_if(
             !is_text && sets_date_format,
-            format!("Option 'date_format' not supported for format {format}"),
+            format_args!("Option 'date_format' not supported for format {format}"),
         )?;
         for (option, formats) in FORMAT_OPTIONS {
             reject_if(
                 !formats.contains(&format) && self.is_set(option),
-                format!("{option} option not valid for format {format}."),
+                format_args!("{option} option not valid for format {format}."),
             )?;
         }
         if self.target != OptionTarget::ExternalTable {
             return reject_if(
                 NOT_LOADED.contains(&format),
-                format!("Unknown storage format: {format}"),
+                format_args!("Unknown storage format: {format}"),
             );
         }
         reject_if(
@@ -352,9 +353,9 @@ impl FileOptions {
     }
 }
 
-fn reject_if(is_rejected: bool, message: impl Into<String>) -> std::result::Result<(), String> {
+fn reject_if(is_rejected: bool, message: impl fmt::Display) -> std::result::Result<(), String> {
     if is_rejected {
-        return Err(message.into());
+        return Err(message.to_string());
     }
     Ok(())
 }
