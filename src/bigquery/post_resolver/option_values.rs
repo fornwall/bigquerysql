@@ -5,6 +5,7 @@ use crate::bigquery::ddl_option::{OptionTarget, lookup};
 use crate::bigquery::option_setting::{
     PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
     invalid_option_value, not_constant, null_elements, options_for_field, specified_more_than_once,
+    unevaluated_option,
 };
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::routine_language::{SQL, library_type_error};
@@ -24,18 +25,12 @@ impl<'c> OptionValueChecker<'c> {
         }
     }
 
-    /// `outcome`, or that analysis cannot tell the error once it has skipped a value, which
-    /// BigQuery may report first.
-    pub(super) fn unsupported_after_a_skipped_value<T>(&self, outcome: Result<T>) -> Result<T> {
-        match outcome {
-            Err(error)
-                if self.skipped_a_value
-                    && error.kind() != ErrorKind::Unsupported
-                    && error.analysis_kind() != Some(AnalysisKind::CatalogFailure) =>
-            {
-                Err(unevaluated())
-            }
-            outcome => outcome,
+    /// Keep catalog failures and explicit refusals even if an earlier option was skipped.
+    pub(super) fn check_error(&self, error: Error) -> Error {
+        match error.kind() {
+            ErrorKind::Unsupported | ErrorKind::Analysis(AnalysisKind::CatalogFailure) => error,
+            _ if self.skipped_a_value => unevaluated_option(),
+            _ => error,
         }
     }
 
@@ -44,23 +39,18 @@ impl<'c> OptionValueChecker<'c> {
         option: &'v r::ResolvedOption,
         list: &OptionsClause<'_>,
     ) -> Result<Option<Cow<'v, r::Value>>> {
-        self.evaluated(&option.value, |error| {
-            match list.error_suffix(&option.name) {
-                Some(suffix) => Err(invalid!("{error}; {suffix}")),
-                None => Ok(None),
-            }
-        })
+        self.evaluated(&option.value, || list.error_suffix(&option.name))
     }
 
     /// The value of a constant, or `None` where the catalog does not evaluate it or it fails.
     pub(super) fn constant<'v>(&mut self, expr: &'v r::Expr) -> Result<Option<Cow<'v, r::Value>>> {
-        self.evaluated(expr, |_| Ok(None))
+        self.evaluated(expr, || None)
     }
 
     fn evaluated<'v>(
         &mut self,
         expr: &'v r::Expr,
-        failure: impl FnOnce(String) -> Result<Option<Cow<'v, r::Value>>>,
+        error_suffix: impl FnOnce() -> Option<String>,
     ) -> Result<Option<Cow<'v, r::Value>>> {
         if let Some(value) = expr.as_literal() {
             return Ok(Some(Cow::Borrowed(value)));
@@ -73,21 +63,16 @@ impl<'c> OptionValueChecker<'c> {
         };
         match evaluation {
             ConstantEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
-            ConstantEvaluation::EvaluationError(error) => failure(error),
+            ConstantEvaluation::EvaluationError(error) => match error_suffix() {
+                Some(suffix) => Err(invalid!("{error}; {suffix}")),
+                None => Ok(None),
+            },
             ConstantEvaluation::NotEvaluated => {
                 self.skipped_a_value = true;
                 Ok(None)
             }
         }
     }
-}
-
-/// The answer where only the value of an option that the catalog left alone can tell the outcome.
-pub(super) fn unevaluated() -> Error {
-    Error::unsupported(
-        "a rejection that depends on an option value computed by an expression the catalog did not \
-         evaluate",
-    )
 }
 
 pub(super) fn rounding_mode_value(

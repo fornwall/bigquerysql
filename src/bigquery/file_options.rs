@@ -3,7 +3,7 @@
 
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::ddl_option::{OptionTarget, lookup};
-use crate::bigquery::option_setting::{invalid_option_value, null_elements};
+use crate::bigquery::option_setting::{invalid_option_value, null_elements, unevaluated_option};
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::error::{Error, Result};
 use crate::resolved::Value;
@@ -184,7 +184,7 @@ impl FileOptions {
             Some(value) => {
                 let list = self.target.list_name();
                 if let Some(message) = value_error(self.target, option, &value, name, list) {
-                    return self.unless_skipped(invalid!("{message}"));
+                    return Err(self.option_error(message));
                 }
                 self.values.push((option, value));
             }
@@ -200,20 +200,15 @@ impl FileOptions {
         time_zones: Option<&dyn TimeZoneOffsets>,
     ) -> Result<()> {
         self.check_in_order(declares_columns, has_partition_columns, time_zones)
-            .or_else(|message| self.unless_skipped(invalid!("{message}")))
+            .map_err(|message| self.option_error(message))
     }
 
-    /// `error`, or that analysis cannot tell the error once it has skipped a value, which
-    /// BigQuery may report first.
-    fn unless_skipped(&self, error: Error) -> Result<()> {
-        Err(if self.unknown.is_empty() {
-            error
+    fn option_error(&self, message: String) -> Error {
+        if self.unknown.is_empty() {
+            invalid!("{message}")
         } else {
-            Error::unsupported(
-                "a rejection that depends on an option value computed by an expression the \
-                 catalog did not evaluate",
-            )
-        })
+            unevaluated_option()
+        }
     }
 
     /// The rules in the order BigQuery applies them, each with its message.

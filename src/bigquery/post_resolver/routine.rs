@@ -2,11 +2,10 @@
 
 use std::borrow::Cow;
 
-use super::option_values::unevaluated;
 use super::*;
 use crate::ascii::{NameSet, has_identifier_spelling};
 use crate::bigquery::nesting_depth::routine_error;
-use crate::bigquery::option_setting::invalid_option_value;
+use crate::bigquery::option_setting::{invalid_option_value, unevaluated_option};
 use crate::bigquery::routine_language::{
     JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language, unsupported_language,
 };
@@ -129,7 +128,7 @@ impl GivenOptions<'_> {
         match self.value(name) {
             None => Ok(()),
             Some(Some(_)) => Err(invalid!("{}", message())),
-            Some(None) => Err(unevaluated()),
+            Some(None) => Err(unevaluated_option()),
         }
     }
 }
@@ -145,7 +144,7 @@ pub(super) fn option_value(
     match (name, value) {
         ("library", _) if language != SQL => Ok(()),
         ("library", Some(_)) => Err(invalid!("Invalid library option for language SQL")),
-        ("library" | "data_governance_type" | "engine", None) => Err(unevaluated()),
+        ("library" | "data_governance_type" | "engine", None) => Err(unevaluated_option()),
         ("data_governance_type" | "engine", Some(r::Value::String(value)))
             if name == "engine" || !value.eq_ignore_case("DATA_MASKING") =>
         {

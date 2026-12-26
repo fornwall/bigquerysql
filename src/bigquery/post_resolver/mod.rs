@@ -101,8 +101,7 @@ pub(crate) fn validate(
     mut deferred: DeferredErrors,
 ) -> Result<()> {
     let mut values = OptionValueChecker::new(context.request_catalog);
-    let outcome = rules(stmt, context, &mut deferred, &mut values);
-    values.unsupported_after_a_skipped_value(outcome)
+    rules(stmt, context, &mut deferred, &mut values).map_err(|error| values.check_error(error))
 }
 
 fn rules(

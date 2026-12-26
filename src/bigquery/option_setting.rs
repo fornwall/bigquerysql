@@ -35,6 +35,14 @@ pub(crate) fn is_storage_billing_model(written: &str) -> bool {
         .any(|model| model.eq_ignore_case(written))
 }
 
+/// A skipped value may change the first error BigQuery reports.
+pub(crate) fn unevaluated_option() -> Error {
+    Error::unsupported(
+        "a rejection that depends on an option value computed by an expression the catalog did not \
+         evaluate",
+    )
+}
+
 /// The error BigQuery reports when option `option` is set to the invalid `value`. `list` names
 /// the options it is set in, such as `table OPTIONS` or what [`options_for_field`] returns.
 pub(crate) fn invalid_option_value(value: &str, option: &str, list: &str) -> String {
