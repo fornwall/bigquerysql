@@ -114,8 +114,8 @@ fn rules(
     let checking = Checking::of(stmt, context.options.stored_bodies);
     let checks_body = !checking.defers_body();
     let contents = Contents::of(stmt);
-    if contents.recursive_query {
-        with_recursive::with_recursive_nesting_then_set_operation(stmt, checking, context.root)?;
+    if contents.recursive_query && checking != Checking::ViewBodyOnRead {
+        with_recursive::validate(stmt, context.root)?;
     }
     if contents.sample {
         tablesample::reservoir_method(stmt)?;

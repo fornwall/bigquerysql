@@ -19,11 +19,7 @@ WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM (SELECT n FROM (SELEC
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM (SELECT n FROM (SELECT n FROM t ORDER BY n) LIMIT 10)) SELECT * FROM t
   A subquery containing a recursive reference must not contain an ORDER BY clause at [1:90]
 
-# A recursive union distinct is rejected
-# GoogleSQL resolves a recursive UNION DISTINCT; BigQuery rejects it unpositioned. A term that
-# never references itself and a UNION DISTINCT inside the seed build no RecursiveScan; a stored
-# view body is exempt where a CTAS is not; the nesting error outranks this one, and this one
-# outranks the TABLESAMPLE, SAFE-aggregate and null-order rules.
+# A recursive UNION DISTINCT is rejected after placement checks and before query rules.
 WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
   Only UNION ALL is supported for WITH RECURSIVE.
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
@@ -48,6 +44,26 @@ WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 
   Only UNION ALL is supported for WITH RECURSIVE.
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT ARRAY_AGG(n ORDER BY n NULLS LAST) FROM t
   NULLS LAST not supported with ascending sort order in aggregate functions.
+
+# A WITH inside a recursive entry is rejected, but the outer query may contain one.
+WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed) SELECT * FROM t
+  WITH is not allowed inside WITH RECURSIVE.
+WITH RECURSIVE t AS (SELECT 1 AS n) SELECT * FROM (WITH x AS (SELECT n FROM t) SELECT n FROM x)
+
+# The outer operator in the entry is checked first. A view defers both checks.
+WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
+  WITH is not allowed inside WITH RECURSIVE.
+WITH RECURSIVE t AS ((WITH seed AS (SELECT 1 AS n) SELECT * FROM seed) UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
+  Only UNION ALL is supported for WITH RECURSIVE.
+CREATE VIEW sq_scratch.zz_wr_view AS WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
+
+# Independent entries are checked last to first. Dependencies come before their readers.
+WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3), u AS (WITH seed AS (SELECT 2 AS n) SELECT * FROM seed) SELECT * FROM t
+  WITH is not allowed inside WITH RECURSIVE.
+WITH RECURSIVE u AS (WITH seed AS (SELECT 2 AS n) SELECT * FROM seed), t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
+  Only UNION ALL is supported for WITH RECURSIVE.
+WITH RECURSIVE u AS (WITH seed AS (SELECT 2 AS n) SELECT * FROM seed), t AS (SELECT n FROM u UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
+  WITH is not allowed inside WITH RECURSIVE.
 
 # With recursive is accepted at the top of a statement
 WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r ORDER BY n LIMIT 3

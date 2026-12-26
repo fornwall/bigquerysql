@@ -1,47 +1,32 @@
 use super::*;
+use crate::resolved::visit::Node;
 
-pub(super) fn with_recursive_nesting_then_set_operation(
-    stmt: &r::Statement,
-    checking: Checking,
-    root: AnalysisRoot,
-) -> Result<()> {
-    let mut a_recursive_union_distinct = false;
-    let mut a_with_inside_a_recursive_entry = false;
-    let mut stack = vec![r::visit::Node::Statement(stmt)];
-    let mut recursive_entry_boundary = None;
-    while let Some(node) = stack.pop() {
-        if recursive_entry_boundary.is_some_and(|boundary| stack.len() < boundary) {
-            recursive_entry_boundary = None;
-        }
-        let inside_recursive_entry = recursive_entry_boundary.is_some();
-        match node.as_scan() {
-            Some(r::Scan::With(with)) => {
+/// BigQuery checks each scan before its children, in resolved entry order. The
+/// restriction on nested WITH applies to the entries, not the query that reads them.
+pub(super) fn validate(stmt: &r::Statement, root: AnalysisRoot) -> Result<()> {
+    let mut stack = vec![(Node::Statement(stmt), false)];
+    while let Some((node, in_recursive_entry)) = stack.pop() {
+        let recursive_with = match node {
+            Node::Scan(r::Scan::With(with)) => {
                 if with.recursive && root != AnalysisRoot::Statement {
                     reject!("{}", crate::bigquery::with_recursive::NESTED_WITH_RECURSIVE);
                 }
-                a_with_inside_a_recursive_entry |= inside_recursive_entry;
-                stack.push(r::visit::Node::Scan(&with.query));
-                if with.recursive && !inside_recursive_entry && !with.entries.is_empty() {
-                    recursive_entry_boundary = Some(stack.len());
+                if in_recursive_entry {
+                    reject!("WITH is not allowed inside WITH RECURSIVE.");
                 }
-                stack.extend(with.entries.iter().rev().map(r::visit::Node::WithEntry));
-                continue;
+                with.recursive
             }
-            Some(r::Scan::Recursive(recursive)) => {
-                a_recursive_union_distinct |=
-                    recursive.op_type == r::RecursiveSetOperationType::UnionDistinct;
+            Node::Scan(r::Scan::Recursive(scan))
+                if scan.op_type == r::RecursiveSetOperationType::UnionDistinct =>
+            {
+                reject!("Only UNION ALL is supported for WITH RECURSIVE.");
             }
-            _ => {}
-        }
-        let children_start = stack.len();
-        node.children(&mut stack);
-        stack[children_start..].reverse();
-    }
-    if a_recursive_union_distinct && checking != Checking::ViewBodyOnRead {
-        reject!("Only UNION ALL is supported for WITH RECURSIVE.");
-    }
-    if a_with_inside_a_recursive_entry && checking != Checking::ViewBodyOnRead {
-        reject!("WITH is not allowed inside WITH RECURSIVE.");
+            _ => false,
+        };
+        node.push_children(&mut stack, |child| {
+            let enters_entry = recursive_with && matches!(child, Node::WithEntry(_));
+            Some((child, in_recursive_entry || enters_entry))
+        });
     }
     Ok(())
 }
