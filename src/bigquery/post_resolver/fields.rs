@@ -60,7 +60,9 @@ pub(super) fn declared_depth(stmt: &r::Statement) -> Result<()> {
     reject_value_if(error)
 }
 
-fn added_columns(alter: &r::AlterObjectStmt) -> impl Iterator<Item = &r::ColumnDefinition> {
+pub(super) fn added_columns(
+    alter: &r::AlterObjectStmt,
+) -> impl Iterator<Item = &r::ColumnDefinition> {
     alter
         .alter_action_list
         .iter()
@@ -103,12 +105,8 @@ fn nested_field_error(path: &str, ty: &Type) -> Option<String> {
     None
 }
 
-pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> {
-    if let S::AlterObject(alter) = stmt {
-        let error = added_columns(alter).find_map(|column| repeated_field_error(None, &column.ty));
-        return reject_value_if(error);
-    }
-    declared_field_repeated_in_another_case(declared_columns(stmt).unwrap_or_default())
+pub(super) fn added_field_repeated_in_another_case(alter: &r::AlterObjectStmt) -> Result<()> {
+    reject_value_if(added_columns(alter).find_map(|column| repeated_field_error(None, &column.ty)))
 }
 
 pub(super) fn declared_field_repeated_in_another_case(

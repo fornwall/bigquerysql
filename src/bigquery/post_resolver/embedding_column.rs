@@ -68,21 +68,11 @@ fn embedding_column_error(column: &r::ColumnDefinition, field: &DeclaredField<'_
 
 /// The rules on the generated embedding columns that an `ALTER TABLE` adds.
 pub(super) fn added_embedding_columns(
-    stmt: &r::Statement,
+    alter: &r::AlterObjectStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let S::AlterObject(alter) = stmt else {
-        return Ok(());
-    };
-    let added = || {
-        let actions = alter.alter_action_list.iter();
-        actions.filter_map(|action| match action {
-            r::AlterAction::AddColumn(add) => Some(&add.column_definition),
-            _ => None,
-        })
-    };
     let mut names = Vec::new();
-    for field in added().filter_map(DeclaredField::of) {
+    for field in fields::added_columns(alter).filter_map(DeclaredField::of) {
         if is_embedding(&field, values)? {
             names.push(format!("`{}`", field.name));
         }
@@ -96,7 +86,7 @@ pub(super) fn added_embedding_columns(
             names.join(", ")
         ));
     }
-    for column in added() {
+    for column in fields::added_columns(alter) {
         for field in declared_fields(column) {
             embedding_column(column, &field, values)?;
         }

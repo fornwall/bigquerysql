@@ -2,7 +2,7 @@ use super::*;
 use crate::resolved::visit::Node;
 
 /// BigQuery checks each scan before its children, in resolved entry order. The
-/// restriction on nested WITH applies to the entries, not the query that reads them.
+/// restriction on nested WITH applies only inside the entries.
 pub(super) fn validate(stmt: &r::Statement, root: AnalysisRoot) -> Result<()> {
     let mut stack = vec![(Node::Statement(stmt), false)];
     while let Some((node, in_recursive_entry)) = stack.pop() {

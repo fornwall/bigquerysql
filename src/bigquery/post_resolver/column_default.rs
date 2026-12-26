@@ -40,10 +40,7 @@ fn first_overlong_value(field: &DeclaredField<'_>, value: &r::Value) -> Option<S
         })
 }
 
-pub(super) fn first_altered_column_default(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::AlterObject(alter) = stmt else {
-        return Ok(());
-    };
+pub(super) fn altered_column_defaults(alter: &r::AlterObjectStmt) -> Result<()> {
     for action in &alter.alter_action_list {
         if let r::AlterAction::AlterColumnSetDefault(set) = action {
             unsupported_call(&set.column, &set.default_value)?;
@@ -71,11 +68,7 @@ fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
     let written = crate::parser::parse_expression(&default.sql).ok()?;
     written.as_node().descendants().find_map(|node| match node {
         Node::Expr(crate::ast::Expr::FunctionCall { name, .. }) => {
-            let names: Vec<_> = name
-                .names
-                .iter()
-                .map(crate::ast::Identifier::as_str)
-                .collect();
+            let names = name.name_strs();
             let called = match names.as_slice() {
                 [safe, called @ ..] if safe.eq_ignore_case("SAFE") && !called.is_empty() => called,
                 names => names,

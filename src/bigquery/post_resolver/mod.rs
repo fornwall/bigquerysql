@@ -1,4 +1,3 @@
-use crate::ascii::EqIgnoreCase as _;
 mod aggregate;
 mod alter;
 mod analytic;
@@ -50,6 +49,7 @@ pub(crate) use fields::result_name_with_slash;
 
 use std::borrow::Cow;
 
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
@@ -154,7 +154,12 @@ fn rules(
             materialized_view::evaluate_options(view, catalog)?;
         }
     }
-    fields::ddl_field_names(declared_columns(stmt).unwrap_or_default())?;
+    let stmt = &*stmt;
+    // External tables check names, duplicates and defaults earlier in declared_schema.
+    let columns = declared_columns(stmt).filter(|_| !matches!(stmt, S::CreateExternalTable(_)));
+    if let Some(columns) = columns {
+        fields::ddl_field_names(columns)?;
+    }
     graph_measure::definitions(stmt)?;
     if contents.pivot {
         pivot::pivot_expression_restrictions(stmt)?;
@@ -165,7 +170,6 @@ fn rules(
     if contents.match_recognize && checks_body {
         match_recognize::nested(stmt)?;
     }
-    let stmt = &*stmt;
     let created = Created::of(stmt);
     let later = query_rules::first_query_violation(stmt, checking, context)?;
     if contents.option_or_hint && checking == Checking::Ordinary {
@@ -178,14 +182,10 @@ fn rules(
     if contents.join_condition && (contents.subquery || contents.user_defined_call) && checks_body {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
-    let materialized_view = match stmt {
-        S::CreateMaterializedView(view) => Some(view),
-        _ => None,
-    };
-    match materialized_view {
-        Some(view) => materialized_view::query(view, context.catalog, values)?,
-        None if contents.sample && checks_body => tablesample::sampled_table_read_again(stmt)?,
-        None => {}
+    match stmt {
+        S::CreateMaterializedView(view) => materialized_view::query(view, context.catalog, values)?,
+        _ if contents.sample && checks_body => tablesample::sampled_table_read_again(stmt)?,
+        _ => {}
     }
     option_values::export_data_option_values(stmt, values)?;
     let after_filters = |outcome: Result<()>| {
@@ -204,21 +204,19 @@ fn rules(
     if later.encryption {
         after_filters(encryption::validate(stmt, &context))?;
     }
-    fields::field_repeated_in_another_case(stmt)?;
-    match declared_columns(stmt) {
-        Some(columns) => fields::declared_columns_in_order(columns, created, values)?,
-        None => {
-            column_default::first_altered_column_default(stmt)?;
-            embedding_column::added_embedding_columns(stmt, values)?;
-        }
+    if let Some(columns) = columns {
+        fields::declared_field_repeated_in_another_case(columns)?;
+        fields::declared_columns_in_order(columns, created, values)?;
+    } else if let S::AlterObject(alter) = stmt {
+        fields::added_field_repeated_in_another_case(alter)?;
+        column_default::altered_column_defaults(alter)?;
+        embedding_column::added_embedding_columns(alter, values)?;
     }
     let is_queried = context.root == AnalysisRoot::Statement || contents.subquery;
-    after_filters(
-        value_table::value_table_of_a_non_struct(stmt)
-            .and_then(|()| fields::query_output_schema(stmt, is_queried))
-            .and_then(|()| fields::published_names_repeating_in_another_case(stmt))
-            .and_then(|()| labels::labels(stmt, values)),
-    )?;
+    after_filters(value_table::value_table_of_a_non_struct(stmt))?;
+    after_filters(fields::query_output_schema(stmt, is_queried))?;
+    after_filters(fields::published_names_repeating_in_another_case(stmt))?;
+    after_filters(labels::labels(stmt, values))?;
     option_values::kms_key_name(stmt, values)?;
     if let Some(created) = created {
         after_filters(cluster_by::clustering_field_count_and_names(created))?;
@@ -243,7 +241,7 @@ fn rules(
             routine::table_function_depth(function)
         }
         S::CreateSchema(schema) => name(&schema.name_path, object_name::changed_dataset_error),
-        S::Drop(drop) if ["SCHEMA", "EXTERNAL SCHEMA"].contains(&&*drop.object_type) => {
+        S::Drop(drop) if matches!(drop.object_type.as_str(), "SCHEMA" | "EXTERNAL SCHEMA") => {
             name(&drop.name_path, object_name::changed_dataset_error)
         }
         S::AlterObject(alter)
