@@ -5,7 +5,7 @@ use crate::ascii::NameSet;
 use crate::bigquery::field_name::{
     GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
     name_with_slash, published_column_name, published_field_names, reserved_column_name_error,
-    too_long_name_error,
+    too_long_name_error, too_long_nested_name_error,
 };
 use crate::bigquery::nesting_depth::{path_to_struct, schema_error};
 use crate::bigquery::unicode::result_field_characters;
@@ -46,22 +46,28 @@ fn published_name(fields: &[StructField], at: usize) -> String {
 
 /// Checks the depth of the columns that a statement gives a table or a view.
 pub(super) fn declared_depth(stmt: &r::Statement) -> Result<()> {
-    let columns = match stmt {
-        S::AlterObject(alter) => {
-            let actions = alter.alter_action_list.iter();
-            let added = actions.filter_map(|action| match action {
-                r::AlterAction::AddColumn(add) => Some(&add.column_definition),
-                _ => None,
-            });
-            added.collect()
-        }
-        _ => Vec::from_iter(declared_columns(stmt).unwrap_or_default()),
-    };
-    let error = columns.iter().find_map(|column| {
+    let depth_error = |column: &r::ColumnDefinition| {
         let name = || Cow::Borrowed(&*column.name);
         schema_error(name, &column.ty, declared_name)
-    });
+    };
+    let error = match stmt {
+        S::AlterObject(alter) => added_columns(alter).find_map(depth_error),
+        _ => declared_columns(stmt)
+            .unwrap_or_default()
+            .iter()
+            .find_map(depth_error),
+    };
     reject_value_if(error)
+}
+
+fn added_columns(alter: &r::AlterObjectStmt) -> impl Iterator<Item = &r::ColumnDefinition> {
+    alter
+        .alter_action_list
+        .iter()
+        .filter_map(|action| match action {
+            r::AlterAction::AddColumn(add) => Some(&add.column_definition),
+            _ => None,
+        })
 }
 
 fn field_name_error(column: &str, ty: &Type) -> Option<String> {
@@ -98,12 +104,9 @@ fn nested_field_error(path: &str, ty: &Type) -> Option<String> {
 }
 
 pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> {
-    if let r::Statement::AlterObject(alter) = stmt {
-        let mut actions = alter.alter_action_list.iter();
-        return reject_value_if(actions.find_map(|action| match action {
-            r::AlterAction::AddColumn(add) => repeated_field_error(None, &add.column_definition.ty),
-            _ => None,
-        }));
+    if let S::AlterObject(alter) = stmt {
+        let error = added_columns(alter).find_map(|column| repeated_field_error(None, &column.ty));
+        return reject_value_if(error);
     }
     declared_field_repeated_in_another_case(declared_columns(stmt).unwrap_or_default())
 }
@@ -199,12 +202,12 @@ fn output_schema<'a>(
     });
     reject_if(empty)?;
     for (at, (name, ty)) in names.enumerate() {
-        reject_if(too_long_name_error(name, &Type::Int64))?;
+        reject_if(too_long_name_error(name))?;
         if is_queried {
             let column = || published_column(name, at);
             reject_value_if(schema_error(column, ty, published_name))?;
         }
-        reject_if(too_long_name_error("", ty))?;
+        reject_if(too_long_nested_name_error(ty))?;
     }
     Ok(())
 }

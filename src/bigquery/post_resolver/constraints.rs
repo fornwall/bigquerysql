@@ -40,7 +40,7 @@ pub(super) fn columns_of_keys(stmt: &r::Statement) -> Result<()> {
             let columns = table.map_or(&[][..], |table| &table.columns);
             (added_keys(alter).collect(), columns)
         }
-        (_, Some(table)) => {
+        (_, Some(table)) if table.primary_key.is_some() || !table.foreign_key_list.is_empty() => {
             created = created_columns(table);
             (declared_keys(table).collect(), &created[..])
         }

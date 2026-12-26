@@ -171,14 +171,14 @@ pub(crate) fn strictly_invalid_field_name(name: &str) -> String {
     )
 }
 
-/// The error for the name of a column of type `ty`, or else for the first published field name in
-/// `ty`, that is too long.
-pub(crate) fn too_long_name_error(name: &str, ty: &Type) -> Option<String> {
-    if name.len() > 300 && name.chars().count() > 300 {
-        return Some(strictly_invalid_field_name(name));
-    }
+pub(crate) fn too_long_name_error(name: &str) -> Option<String> {
+    (name.len() > 300 && name.chars().count() > 300).then(|| strictly_invalid_field_name(name))
+}
+
+/// The first published field name in `ty` that is too long.
+pub(crate) fn too_long_nested_name_error(ty: &Type) -> Option<String> {
     match ty {
-        Type::Array(element) => too_long_name_error("", element),
+        Type::Array(element) => too_long_nested_name_error(element),
         Type::Struct(fields) => fields.iter().find_map(|field| {
             // the length first, as it settles almost every name
             let name = field.name.as_deref().filter(|name| {
@@ -186,7 +186,8 @@ pub(crate) fn too_long_name_error(name: &str, ty: &Type) -> Option<String> {
                     && !name.starts_with(GENERATED_FIELD_PREFIX)
                     && flexible_field_characters(name)
             });
-            too_long_name_error(name.unwrap_or_default(), &field.ty)
+            name.and_then(too_long_name_error)
+                .or_else(|| too_long_nested_name_error(&field.ty))
         }),
         _ => None,
     }
@@ -196,7 +197,7 @@ pub(crate) fn renamed_column_error(new_name: &str) -> Option<String> {
     if !flexible_field_characters(new_name) {
         return Some(invalid_query_field_name(new_name));
     }
-    too_long_name_error(new_name, &Type::Int64).or_else(|| reserved_field_name_error(new_name))
+    too_long_name_error(new_name).or_else(|| reserved_field_name_error(new_name))
 }
 
 #[cfg(test)]
