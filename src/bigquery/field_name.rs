@@ -1,9 +1,8 @@
-use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
-use crate::ascii::CaseInsensitiveName;
+use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _};
 use crate::bigquery::unicode::{
     flexible_field_characters, result_field_characters, valid_declared_field_name,
 };
@@ -57,15 +56,19 @@ pub fn reserved_field_name_error(name: &str) -> Option<String> {
 /// Like [`reserved_field_name_error`], but also checks the field names nested in `ty`'s
 /// structs and arrays, reporting the first reserved one.
 pub fn reserved_column_name_error(name: &str, ty: &Type) -> Option<String> {
-    reserved_field_name_error(name).or_else(|| first_reserved_nested_field_name(ty))
+    reserved_field_name_error(name).or_else(|| find_nested_name(ty, reserved_field_name_error))
 }
 
-fn first_reserved_nested_field_name(ty: &Type) -> Option<String> {
+/// Visit named fields in declaration order, descending through unnamed fields and arrays.
+fn find_nested_name<'a, T>(ty: &'a Type, check: impl Fn(&'a str) -> Option<T> + Copy) -> Option<T> {
     match ty {
-        Type::Array(element) => first_reserved_nested_field_name(element),
-        Type::Struct(fields) => fields.iter().find_map(|field| match &field.name {
-            Some(name) => reserved_column_name_error(name, &field.ty),
-            None => first_reserved_nested_field_name(&field.ty),
+        Type::Array(element) => find_nested_name(element, check),
+        Type::Struct(fields) => fields.iter().find_map(|field| {
+            field
+                .name
+                .as_deref()
+                .and_then(check)
+                .or_else(|| find_nested_name(&field.ty, check))
         }),
         _ => None,
     }
@@ -119,16 +122,9 @@ pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
 /// does not replace that name by a generated one. A query that runs returns the column or field
 /// under this name; a dry run refuses it.
 pub fn name_with_slash<'a>(name: &'a str, ty: &'a Type) -> Option<&'a str> {
-    if name.contains('/') && result_field_characters(name) {
-        return Some(name);
-    }
-    match ty {
-        Type::Array(element) => name_with_slash("", element),
-        Type::Struct(fields) => (fields.iter()).find_map(|field| {
-            name_with_slash(field.name.as_deref().unwrap_or_default(), &field.ty)
-        }),
-        _ => None,
-    }
+    let with_slash =
+        |name: &'a str| (name.contains('/') && result_field_characters(name)).then_some(name);
+    with_slash(name).or_else(|| find_nested_name(ty, with_slash))
 }
 
 /// The name BigQuery reports in a result schema for the column at 0-based position
@@ -171,26 +167,22 @@ pub(crate) fn strictly_invalid_field_name(name: &str) -> String {
     )
 }
 
+fn exceeds_name_limit(name: &str) -> bool {
+    name.len() > 300 && name.chars().count() > 300
+}
+
 pub(crate) fn too_long_name_error(name: &str) -> Option<String> {
-    (name.len() > 300 && name.chars().count() > 300).then(|| strictly_invalid_field_name(name))
+    exceeds_name_limit(name).then(|| strictly_invalid_field_name(name))
 }
 
 /// The first published field name in `ty` that is too long.
 pub(crate) fn too_long_nested_name_error(ty: &Type) -> Option<String> {
-    match ty {
-        Type::Array(element) => too_long_nested_name_error(element),
-        Type::Struct(fields) => fields.iter().find_map(|field| {
-            // the length first, as it settles almost every name
-            let name = field.name.as_deref().filter(|name| {
-                name.len() > 300
-                    && !name.starts_with(GENERATED_FIELD_PREFIX)
-                    && flexible_field_characters(name)
-            });
-            name.and_then(too_long_name_error)
-                .or_else(|| too_long_nested_name_error(&field.ty))
-        }),
-        _ => None,
-    }
+    find_nested_name(ty, |name| {
+        (exceeds_name_limit(name)
+            && !name.starts_with(GENERATED_FIELD_PREFIX)
+            && flexible_field_characters(name))
+        .then(|| strictly_invalid_field_name(name))
+    })
 }
 
 pub(crate) fn renamed_column_error(new_name: &str) -> Option<String> {
