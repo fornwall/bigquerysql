@@ -5,7 +5,6 @@ use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use std::ops::ControlFlow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TableNameBase {
@@ -83,10 +82,10 @@ impl Parser<'_> {
 
     fn parse_table_primary_without_postfix(&mut self) -> Result<TableExpr> {
         if self.at(TokenKind::LParen) {
-            return if self.paren_opens_join() {
-                self.recurse(Self::parse_parenthesized_join)
-            } else {
+            return if self.paren_opens_query_if(0, |after| !self.query_is_join_operand(after)) {
                 Ok(TableExpr::Subquery(Box::new(self.parse_table_subquery()?)))
+            } else {
+                self.recurse(Self::parse_parenthesized_join)
             };
         }
         match self.kind().keyword() {
@@ -165,20 +164,8 @@ impl Parser<'_> {
         })))
     }
 
-    fn paren_opens_join(&self) -> bool {
-        self.resolve_nested_parens(
-            0,
-            |inner| !(self.peek_query_head(inner) || self.at_table_clause_open(inner)),
-            |opens_join, after_group| {
-                if opens_join {
-                    return ControlFlow::Break(true);
-                }
-                ControlFlow::Continue(self.operand_reading_committed_at(after_group))
-            },
-        )
-    }
-
-    fn operand_reading_committed_at(&self, offset: usize) -> bool {
+    /// An alias can belong to the query itself, as in `((SELECT 1) AS x UNION ALL SELECT 2)`.
+    fn query_is_join_operand(&self, offset: usize) -> bool {
         if self.identifier_at(offset) {
             return true;
         }
@@ -186,16 +173,10 @@ impl Parser<'_> {
             if !self.identifier_at(offset + 1) {
                 return false;
             }
-            return !self.query_continues_past_alias_at(offset + 2);
+            let after_alias = offset + 2;
+            return !self.lock_mode_for_at(after_alias) && !self.query_continues_at(after_alias);
         }
         self.join_starts_at(offset) || self.at_nth(offset, [kw::TABLESAMPLE, kw::MATCH_RECOGNIZE])
-    }
-
-    fn query_continues_past_alias_at(&self, offset: usize) -> bool {
-        self.lock_mode_for_at(offset)
-            || self.set_operation_starts_at(offset)
-            || self.at_nth(offset, [TokenKind::RParen, TokenKind::PipeOperator])
-            || self.at_nth(offset, [kw::ORDER, kw::LIMIT])
     }
 
     fn reject_table_name_suffix(&mut self, base: TableNameBase) -> Result<()> {

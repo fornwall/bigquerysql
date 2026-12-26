@@ -2,7 +2,6 @@ use super::Parser;
 use crate::error::{Error, Result};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use std::ops::ControlFlow;
 
 /// How GoogleSQL's lexer reads a `TABLE` behind one or more `(`, which depends on the token
 /// before the parentheses: as opening a `TABLE name` query, or as a plain word no query
@@ -27,79 +26,61 @@ impl Parser<'_> {
         if !self.at_nth(offset, TokenKind::LParen) {
             return offset;
         }
+        let close = self.find_rparen(offset + 1);
+        close + usize::from(self.at_nth(close, TokenKind::RParen))
+    }
+
+    /// From inside a group, find its closing `)` or the end of input.
+    fn find_rparen(&self, mut offset: usize) -> usize {
         let mut depth = 0usize;
-        let mut i = offset;
         loop {
-            match self.peek_kind(i) {
+            match self.peek_kind(offset) {
                 TokenKind::LParen => depth += 1,
-                TokenKind::RParen => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return i + 1;
-                    }
-                }
-                TokenKind::Eof => return i,
+                TokenKind::RParen if depth == 0 => return offset,
+                TokenKind::RParen => depth -= 1,
+                TokenKind::Eof => return offset,
                 _ => {}
             }
-            i += 1;
+            offset += 1;
         }
     }
 
-    /// Decides what the stack of `(` at `offset` opens, innermost first: `seed` judges the
-    /// offset past the last `(`, and `step` revises the decision at each enclosing level,
-    /// given the offset after that level's `)`, until it breaks or the levels run out.
-    pub(super) fn resolve_nested_parens<T>(
+    /// A nested query stays a query only if the tokens after each inner `)` allow it.
+    /// In `FROM` the alternative is a join, and in an expression it is a scalar subquery.
+    pub(super) fn paren_opens_query_if(
         &self,
         offset: usize,
-        seed: impl FnOnce(usize) -> T,
-        mut step: impl FnMut(T, usize) -> ControlFlow<T, T>,
-    ) -> T {
-        debug_assert!(
-            self.at_nth(offset, TokenKind::LParen),
-            "resolve_nested_parens starts on a `(`"
-        );
+        continues: impl Fn(usize) -> bool,
+    ) -> bool {
         let depth = self.leading_lparens_at(offset);
-        let mut decision = seed(offset + depth);
-
-        let mut i = offset + depth;
-        let mut nesting = depth;
-        for level in (1..depth).rev() {
-            while nesting > level {
-                match self.peek_kind(i) {
-                    TokenKind::LParen => nesting += 1,
-                    TokenKind::RParen => nesting -= 1,
-                    TokenKind::Eof => return decision,
-                    _ => {}
-                }
-                i += 1;
+        debug_assert!(depth > 0);
+        let mut inner = offset + depth;
+        if !self.peek_query_head(inner) && !self.at_table_clause_open(inner) {
+            return false;
+        }
+        for _ in 1..depth {
+            let close = self.find_rparen(inner);
+            if self.at_nth(close, TokenKind::Eof) {
+                break;
             }
-            match step(decision, i) {
-                ControlFlow::Continue(next) => decision = next,
-                ControlFlow::Break(last) => return last,
+            inner = close + 1;
+            if !continues(inner) {
+                return false;
             }
         }
-        decision
+        true
     }
 
     pub(super) fn paren_opens_query(&self, offset: usize) -> bool {
-        self.resolve_nested_parens(
-            offset,
-            |inner| self.peek_query_head(inner) || self.at_table_clause_open(inner),
-            |inner_is_query, after_group| {
-                if !inner_is_query {
-                    return ControlFlow::Break(false);
-                }
-                ControlFlow::Continue(
-                    self.set_operation_starts_at(after_group)
-                        || self.query_continues_at(after_group),
-                )
-            },
-        )
+        self.paren_opens_query_if(offset, |after| {
+            self.query_continues_at(after) || self.at_nth(after, [kw::AS, kw::FOR])
+        })
     }
 
-    fn query_continues_at(&self, offset: usize) -> bool {
-        self.at_nth(offset, [TokenKind::RParen, TokenKind::PipeOperator])
-            || self.at_nth(offset, [kw::AS, kw::ORDER, kw::LIMIT, kw::FOR])
+    pub(super) fn query_continues_at(&self, offset: usize) -> bool {
+        self.set_operation_starts_at(offset)
+            || self.at_nth(offset, [TokenKind::RParen, TokenKind::PipeOperator])
+            || self.at_nth(offset, [kw::ORDER, kw::LIMIT])
     }
 
     pub(super) fn peek_query_head(&self, offset: usize) -> bool {
