@@ -24,7 +24,6 @@ pub(super) fn option_entries(list: Option<&ast::OptionsList>) -> &[ast::OptionsE
 }
 
 impl Analyzer<'_> {
-    /// Resolves the options of a list, rejecting a name that `target` does not have.
     pub(super) fn resolve_options_list(
         &mut self,
         list: Option<&ast::OptionsList>,
@@ -32,12 +31,7 @@ impl Analyzer<'_> {
     ) -> Result<Vec<r::ResolvedOption>> {
         option_entries(list)
             .iter()
-            .map(|entry| {
-                if target.is_some_and(|target| lookup(target, &entry.name.name).is_none()) {
-                    reject!(entry.name.span, "{}", unknown_option_message(&entry.name));
-                }
-                self.resolve_option(entry, target)
-            })
+            .map(|entry| self.resolve_option(entry, target))
             .collect()
     }
 
@@ -52,35 +46,14 @@ impl Analyzer<'_> {
         )
     }
 
-    /// Resolves the options of a routine, whose unknown names BigQuery reports after resolution.
-    pub(super) fn resolve_routine_options_list(
-        &mut self,
-        list: Option<&ast::OptionsList>,
-        target: OptionTarget,
-    ) -> Result<Vec<r::ResolvedOption>> {
-        option_entries(list)
-            .iter()
-            .map(|entry| {
-                if lookup(target, &entry.name.name).is_none() {
-                    self.deferred_errors.defer(
-                        Before::Declaration,
-                        invalid!(entry.name.span, "{}", unknown_option_message(&entry.name)),
-                    );
-                }
-                self.resolve_option(entry, Some(target))
-            })
-            .collect()
-    }
-
     /// Resolves an option that BigQuery [sets before analysis](DdlOption::is_set_before_analysis),
     /// where no name is in scope, and evaluates its value: `None` if the catalog does not.
     pub(super) fn set_option(
         &mut self,
         entry: &ast::OptionsEntry,
-        target: OptionTarget,
         option: &DdlOption,
     ) -> Result<(r::Expr, Option<r::Value>)> {
-        if target == OptionTarget::CreateModel
+        if option.target == OptionTarget::CreateModel
             && let Some(space) = self.resolve_search_space(entry)?
         {
             return Ok((space, None));
@@ -103,7 +76,8 @@ impl Analyzer<'_> {
             name => self.evaluated_option(name, &resolved)?,
         };
         if let Some(value) = &value
-            && let Some(message) = value_error(target, option.name, value, option.name, "OPTIONS()")
+            && let Some(message) =
+                value_error(option.target, option.name, value, option.name, "OPTIONS()")
         {
             reject!(entry.name.span, "{message}");
         }
@@ -124,19 +98,31 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves one option, coerced to the type that `target` declares for it.
+    /// Resolves an option and coerces it to its declared type. For functions and table
+    /// functions BigQuery reports unknown names only after resolving the values.
     pub(super) fn resolve_option(
         &mut self,
         entry: &ast::OptionsEntry,
         target: Option<OptionTarget>,
     ) -> Result<r::ResolvedOption> {
         let name = &entry.name;
-        let option = target.and_then(|target| Some((target, lookup(target, &name.name)?)));
-        let value = match &option {
-            Some((target, option)) if option.is_set_before_analysis => {
-                self.set_option(entry, *target, option)?.0
+        let option = target.and_then(|target| lookup(target, &name.name));
+        if let Some(target) = target
+            && option.is_none()
+        {
+            let error = invalid!(name.span, "{}", unknown_option_message(name));
+            match target {
+                OptionTarget::Function
+                | OptionTarget::TemporaryFunction
+                | OptionTarget::TableFunction => {
+                    self.deferred_errors.defer(Before::Declaration, error);
+                }
+                _ => return Err(error),
             }
-            Some((_, option)) => {
+        }
+        let value = match &option {
+            Some(option) if option.is_set_before_analysis => self.set_option(entry, option)?.0,
+            Some(option) => {
                 let value = self.resolve_option_value(&entry.value, OPTION_CLAUSE)?;
                 self.coerce_option_value(value, name, &entry.value, option)?
             }

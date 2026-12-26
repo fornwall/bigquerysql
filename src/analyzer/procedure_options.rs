@@ -49,9 +49,9 @@ impl Analyzer<'_> {
         entry: &ast::OptionsEntry,
         runs_sql: bool,
     ) -> Result<r::Expr> {
-        let target = OptionTarget::Procedure;
-        let option = ddl_option::lookup(target, STRICT_MODE).expect("a procedure has strict_mode");
-        let (value, _) = self.set_option(entry, target, &option)?;
+        let option = ddl_option::lookup(OptionTarget::Procedure, STRICT_MODE)
+            .expect("a procedure has strict_mode");
+        let (value, _) = self.set_option(entry, &option)?;
         if runs_sql {
             let written = entry.value.unparenthesized();
             let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });

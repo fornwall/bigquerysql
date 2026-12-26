@@ -93,7 +93,7 @@ impl<'a> Request<'a> {
             reject_unpositioned_option_names(target, entries)?;
             for entry in entries {
                 if let Some(option) = set_before_analysis(target, entry) {
-                    analyzer.set_option(entry, target, &option)?;
+                    analyzer.set_option(entry, &option)?;
                 }
             }
         }

@@ -261,6 +261,7 @@ impl OptionType {
 
 /// An option that an [`OptionTarget`] declares.
 pub(crate) struct DdlOption {
+    pub(crate) target: OptionTarget,
     pub(crate) name: &'static str,
     pub(crate) ty: OptionType,
     /// Whether BigQuery sets it before it analyzes the statement, with no name in scope, and
@@ -272,6 +273,7 @@ pub(crate) fn lookup(target: OptionTarget, name: &str) -> Option<DdlOption> {
     let (_, options, set_before_analysis) = target.definition();
     let (ty, name) = declared(options).find(|(_, declared)| declared.eq_ignore_case(name))?;
     Some(DdlOption {
+        target,
         name,
         ty,
         is_set_before_analysis: target.is_set_before_analysis()

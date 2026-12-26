@@ -39,7 +39,7 @@ impl Analyzer<'_> {
         let mut uri = Some(r::Value::Null);
         for entry in entries {
             if let Some(option) = set_before_analysis(OptionTarget::ExportData, entry) {
-                (_, uri) = self.set_option(entry, OptionTarget::ExportData, &option)?;
+                (_, uri) = self.set_option(entry, &option)?;
             }
         }
         reject_connection(
