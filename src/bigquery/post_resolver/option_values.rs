@@ -259,79 +259,78 @@ pub(super) fn routine_options<'o>(
     Ok(routine::GivenOptions(given))
 }
 
-/// The codecs, besides `NONE`, of each file format that `EXPORT DATA` writes.
-const EXPORTED_FILES: [(&str, &[&str]); 4] = [
+/// Each file format accepts `NONE` and the listed compression codecs. Services that
+/// receive rows directly have no file codecs and skip the file checks.
+const EXPORT_FORMATS: [(&str, &[&str]); 8] = [
     ("avro", &["deflate", "snappy"]),
     ("csv", &["gzip"]),
     ("json", &["gzip"]),
     ("parquet", &["gzip", "snappy", "zstd"]),
+    ("alloydb", &[]),
+    ("cloud_bigtable", &[]),
+    ("cloud_pubsub", &[]),
+    ("cloud_spanner", &[]),
 ];
 
-/// The formats of `EXPORT DATA` for the services that store rows.
-const EXPORTED_ROWS: [&str; 4] = ["alloydb", "cloud_bigtable", "cloud_pubsub", "cloud_spanner"];
-
-/// The options of `EXPORT DATA` that only one format has, and what the error calls them.
-const OPTIONS_OF_ONE_FORMAT: [(&str, &str, &str); 3] = [
-    ("field_delimiter", "csv", "Delimiter"),
-    ("header", "csv", "Header flag"),
-    (
-        "use_avro_logical_types",
-        "avro",
-        "use_avro_logical_types flag",
-    ),
-];
-
+/// Validate individual values in SQL order before checking the URI and format restrictions.
 pub(super) fn export_data_option_values(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let r::Statement::ExportData(export) = stmt else {
+    let S::ExportData(export) = stmt else {
         return Ok(());
     };
     let list = OptionsClause::from(OptionTarget::ExportData);
-    let mut given = Vec::new();
+    let mut format = None;
+    let mut compression = None;
+    let mut uri = None;
+    let (mut delimiter, mut header, mut logical_types) = (false, false, false);
     check_options(&export.option_list, &list, |name, option| {
         let Some(value) = values.value(option, &list)? else {
             return Ok(());
         };
-        let text = match &*value {
-            r::Value::Null => return Ok(()),
-            r::Value::String(text) => text.to_ascii_lowercase(),
-            _ => String::new(),
-        };
-        let is_known = match name {
-            "format" => {
-                EXPORTED_FILES.iter().any(|(format, _)| *format == text)
-                    || EXPORTED_ROWS.contains(&&*text)
+        match (name, value.as_ref()) {
+            (_, r::Value::Null) => {}
+            ("format", r::Value::String(text)) => {
+                format = EXPORT_FORMATS
+                    .into_iter()
+                    .find(|(file, _)| file.eq_ignore_case(text));
+                if format.is_none() {
+                    reject!("{}", invalid_option_value(text, name, &list.name));
+                }
             }
-            "compression" => {
-                text == "none"
-                    || EXPORTED_FILES
-                        .iter()
-                        .any(|(_, codecs)| codecs.contains(&&*text))
+            ("compression", r::Value::String(text)) if !text.eq_ignore_case("none") => {
+                compression = EXPORT_FORMATS
+                    .into_iter()
+                    .flat_map(|(_, codecs)| codecs.iter().copied())
+                    .find(|codec| codec.eq_ignore_case(text));
+                if compression.is_none() {
+                    reject!("{}", invalid_option_value(text, name, &list.name));
+                }
             }
-            _ => true,
-        };
-        if let (false, r::Value::String(written)) = (is_known, &*value) {
-            reject!("{}", invalid_option_value(written, name, &list.name));
+            ("uri", _) => uri = Some(value),
+            ("field_delimiter", _) => delimiter = true,
+            ("header", _) => header = true,
+            ("use_avro_logical_types", _) => logical_types = true,
+            _ => {}
         }
-        given.push((name, text));
         Ok(())
     })?;
     if values.skipped_a_value {
         return Ok(());
     }
-    let given =
-        |name: &str| (given.iter()).find_map(|(other, text)| (*other == name).then_some(text));
-    let Some(format) = given("format") else {
+    let Some((format, codecs)) = format else {
         reject!("Option 'format' is missing or empty.");
     };
-    let (Some((_, codecs)), Some(path)) = (
-        EXPORTED_FILES.iter().find(|(file, _)| file == format),
-        given("uri").and_then(|uri| uri.strip_prefix("gs://")),
-    ) else {
+    let Some(r::Value::String(uri)) = uri.as_deref() else {
         return Ok(());
     };
+    let Some((scheme, path)) = uri.split_once("://") else {
+        return Ok(());
+    };
+    if codecs.is_empty() || !scheme.eq_ignore_case("gs") {
+        return Ok(());
+    }
     match path.split_once('*') {
         None => {
             reject!("Invalid uri specification. Option 'uri' value must be a wild card URI.");
@@ -341,16 +340,19 @@ pub(super) fn export_data_option_values(
         }
         Some(_) => {}
     }
-    if let Some(codec) = given("compression")
-        && codec != "none"
-        && !codecs.contains(&&**codec)
+    if let Some(codec) = compression
+        && !codecs.contains(&codec)
     {
         reject!(
             "option 'compression' has unsupported value: '{codec}' for 'format' option: '{format}'"
         );
     }
-    for (option, only_format, noun) in OPTIONS_OF_ONE_FORMAT {
-        if format != only_format && given(option).is_some() {
+    for (given, only_format, noun) in [
+        (delimiter, "csv", "Delimiter"),
+        (header, "csv", "Header flag"),
+        (logical_types, "avro", "use_avro_logical_types flag"),
+    ] {
+        if given && format != only_format {
             reject!("{noun} cannot be specified for format '{format}'.");
         }
     }
