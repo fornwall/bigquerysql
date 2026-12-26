@@ -14,8 +14,8 @@ const EXPIRATIONS: [&str; 2] = [
     "default_partition_expiration_days",
 ];
 
-pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
-    let names_a_value: fn(&str) -> bool = match crate::ascii::lower(&option.name).as_str() {
+pub(super) fn option_value(name: &str, option: &r::ResolvedOption) -> Result<()> {
+    let names_a_value: fn(&str) -> bool = match name {
         "default_rounding_mode" => {
             |written| crate::column_schema::RoundingMode::from_name(written).is_some()
         }
@@ -27,7 +27,7 @@ pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
         Some(r::Value::String(written)) if names_a_value(written) => Ok(()),
         Some(r::Value::String(written)) => Err(invalid!(
             "{}",
-            invalid_option_value(written, &option.name, OptionTarget::Schema.list_name(),)
+            invalid_option_value(written, &option.name, OptionTarget::Schema.list_name())
         )),
         _ => Err(unevaluated(&option.name)),
     }
@@ -97,13 +97,15 @@ fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<
     if options.is_empty() {
         reject!("Invalid REPLICA location ''");
     }
-    let list = OptionTarget::Replica.into();
-    check_options(options, &list, |_| Ok(()))?;
+    let target = OptionTarget::Replica;
+    option_values::constant_options(options, target)?;
     let is_empty = match named_option(options, "location") {
-        Some(location) => values.value(location, &list)?.is_some_and(|location| {
-            matches!(&*location, r::Value::Null)
-                || matches!(&*location, r::Value::String(location) if location.is_empty())
-        }),
+        Some(location) => values
+            .value(location, &target.into())?
+            .is_some_and(|location| {
+                matches!(&*location, r::Value::Null)
+                    || matches!(&*location, r::Value::String(location) if location.is_empty())
+            }),
         None => true,
     };
     if is_empty {

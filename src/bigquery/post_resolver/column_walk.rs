@@ -126,29 +126,19 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             return Ok(());
         }
         let list = OptionsClause::of_field(self.target, path);
-        check_options(options, &list, |option| {
+        check_options(options, &list, |name, option| {
             let value = self.values.value(option, &list)?;
-            if option.name.eq_ignore_case("rounding_mode")
-                && let Some(value) = &value
-            {
-                rounding_mode_value(value, &option.name, &list)?;
+            match (name, value.as_deref()) {
+                ("rounding_mode", Some(value)) => rounding_mode_value(value, &option.name, &list),
+                ("asynchronous", None) => Err(Error::unsupported(
+                    "a column's `asynchronous` option whose value the catalog did not evaluate",
+                )),
+                ("asynchronous", Some(r::Value::Bool(true))) => Err(invalid!(
+                    "asynchronous option is only supported for generated columns."
+                )),
+                // `embedding_column` checks FALSE.
+                _ => Ok(()),
             }
-            if option.name.eq_ignore_case("asynchronous") {
-                match value.as_deref() {
-                    None => {
-                        return Err(Error::unsupported(
-                            "a column's `asynchronous` option whose value the catalog did not \
-                             evaluate",
-                        ));
-                    }
-                    Some(r::Value::Bool(true)) => {
-                        reject!("asynchronous option is only supported for generated columns.");
-                    }
-                    // `embedding_column` reads FALSE
-                    _ => {}
-                }
-            }
-            Ok(())
         })
     }
 }

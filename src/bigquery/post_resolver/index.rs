@@ -117,9 +117,8 @@ fn search_index_options(
 ) -> Result<Option<Vec<Type>>> {
     let list = OptionsClause::from(target);
     let mut types = Some(Vec::new());
-    check_options(options, &list, |option| {
-        let name = crate::ascii::lower(&option.name);
-        let valid = match name.as_str() {
+    check_options(options, &list, |name, option| {
+        let valid = match name {
             "analyzer" => &ANALYZERS[..],
             "default_index_column_granularity" | "index_granularity" => &GRANULARITIES,
             "data_types" => {
@@ -135,10 +134,7 @@ fn search_index_options(
         match values.value(option, &list)?.as_deref() {
             Some(r::Value::String(written)) if !is_in(valid, written) => {
                 let list = target.list_name();
-                Err(invalid!(
-                    "{}",
-                    invalid_option_value(written, name.as_str(), list)
-                ))
+                Err(invalid!("{}", invalid_option_value(written, name, list)))
             }
             _ => Ok(()),
         }

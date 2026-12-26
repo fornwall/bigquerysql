@@ -116,12 +116,12 @@ pub(super) fn templated_aggregate_argument(function: &r::CreateFunctionStmt) -> 
 
 /// The options of a function that are neither `NULL` nor an empty array, each with its value, or
 /// `None` if that is an expression which the catalog did not evaluate.
-pub(super) struct GivenOptions<'o>(pub(super) Vec<(&'o str, Option<Cow<'o, r::Value>>)>);
+pub(super) struct GivenOptions<'o>(pub(super) Vec<(&'static str, Option<Cow<'o, r::Value>>)>);
 
 impl GivenOptions<'_> {
     fn value(&self, name: &str) -> Option<Option<&r::Value>> {
         let mut options = self.0.iter();
-        let (_, value) = options.find(|(given, _)| given.eq_ignore_case(name))?;
+        let (_, value) = options.find(|(given, _)| *given == name)?;
         Some(value.as_deref())
     }
 
@@ -135,24 +135,22 @@ impl GivenOptions<'_> {
     }
 }
 
-/// Checks `value` of `option` in `list`, which is not `NULL`.
+/// Checks a non-null option named `name`, spelled `written` in the SQL.
 pub(super) fn option_value(
     language: &str,
-    option: &r::ResolvedOption,
+    name: &str,
+    written: &str,
     value: Option<&r::Value>,
     list: &str,
 ) -> Result<()> {
-    match (crate::ascii::lower(&option.name).as_str(), value) {
+    match (name, value) {
         ("library", _) if language != SQL => Ok(()),
         ("library", Some(_)) => Err(invalid!("Invalid library option for language SQL")),
         ("library" | "data_governance_type" | "engine", None) => Err(unevaluated()),
-        (name @ ("data_governance_type" | "engine"), Some(r::Value::String(value)))
+        ("data_governance_type" | "engine", Some(r::Value::String(value)))
             if name == "engine" || !value.eq_ignore_case("DATA_MASKING") =>
         {
-            Err(invalid!(
-                "{}",
-                invalid_option_value(value, &option.name, list)
-            ))
+            Err(invalid!("{}", invalid_option_value(value, written, list)))
         }
         _ => Ok(()),
     }

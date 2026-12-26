@@ -154,11 +154,11 @@ fn table_options(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<Option<r::Value>> {
     let mut expiration_days = None;
-    check_options(options, list, |option| {
+    check_options(options, list, |name, option| {
         let Some(value) = values.value(option, list)? else {
             return Ok(());
         };
-        match crate::ascii::lower(&option.name).as_str() {
+        match name {
             "rounding_mode" | "default_rounding_mode" => {
                 rounding_mode_value(&value, &option.name, list)?;
             }
@@ -202,7 +202,7 @@ pub(super) fn property_graph_option_values(
 ) -> Result<()> {
     let mut check = |options, target| {
         let list = OptionsClause::from(target);
-        check_options(options, &list, |option| {
+        check_options(options, &list, |_, option| {
             match values.value(option, &list)?.as_deref() {
                 Some(r::Value::Array(elements)) if elements.contains(&r::Value::Null) => {
                     Err(invalid!("{}", null_elements(&option.name, &list.name)))
@@ -235,8 +235,8 @@ pub(super) fn routine_options<'o>(
         ..target.into()
     };
     let mut given = Vec::new();
-    check_options(options, &list, |option| {
-        if option.name.eq_ignore_case("library") {
+    check_options(options, &list, |name, option| {
+        if name == "library" {
             if target == OptionTarget::TemporaryFunction && language == SQL {
                 return Ok(());
             }
@@ -251,8 +251,8 @@ pub(super) fn routine_options<'o>(
             _ => false,
         };
         if !is_empty {
-            routine::option_value(language, option, value.as_deref(), &list.name)?;
-            given.push((&*option.name, value));
+            routine::option_value(language, name, &option.name, value.as_deref(), &list.name)?;
+            given.push((name, value));
         }
         Ok(())
     })?;
@@ -290,17 +290,16 @@ pub(super) fn export_data_option_values(
     };
     let list = OptionsClause::from(OptionTarget::ExportData);
     let mut given = Vec::new();
-    check_options(&export.option_list, &list, |option| {
+    check_options(&export.option_list, &list, |name, option| {
         let Some(value) = values.value(option, &list)? else {
             return Ok(());
         };
-        let name = option.name.to_ascii_lowercase();
         let text = match &*value {
             r::Value::Null => return Ok(()),
             r::Value::String(text) => text.to_ascii_lowercase(),
             _ => String::new(),
         };
-        let is_known = match name.as_str() {
+        let is_known = match name {
             "format" => {
                 EXPORTED_FILES.iter().any(|(format, _)| *format == text)
                     || EXPORTED_ROWS.contains(&&*text)
@@ -314,7 +313,7 @@ pub(super) fn export_data_option_values(
             _ => true,
         };
         if let (false, r::Value::String(written)) = (is_known, &*value) {
-            reject!("{}", invalid_option_value(written, &name, &list.name));
+            reject!("{}", invalid_option_value(written, name, &list.name));
         }
         given.push((name, text));
         Ok(())
@@ -323,7 +322,7 @@ pub(super) fn export_data_option_values(
         return Ok(());
     }
     let given =
-        |name: &str| (given.iter()).find_map(|(other, text)| (other == name).then_some(text));
+        |name: &str| (given.iter()).find_map(|(other, text)| (*other == name).then_some(text));
     let Some(format) = given("format") else {
         reject!("Option 'format' is missing or empty.");
     };
@@ -426,7 +425,8 @@ impl OptionsClause<'_> {
             | OptionTarget::AlterTableSetOptions
             | OptionTarget::LoadDataTable => {
                 matches!(name, "asynchronous" | "use_longest_match")
-                    || lookup(OptionTarget::Table, name).is_none()
+                    || self.target == OptionTarget::LoadDataTable
+                        && lookup(OptionTarget::Table, name).is_none()
             }
             OptionTarget::Replica => !matches!(name, "location" | "replica_kms_key"),
             OptionTarget::SearchIndex => name == "index_granularity",
@@ -471,35 +471,32 @@ impl OptionsClause<'_> {
     }
 }
 
-fn unsupported_option(name: &str, list: &str) -> String {
-    format!("Unsupported option '{name}' in {list}")
-}
-
 pub(super) fn constant_options(options: &[r::ResolvedOption], target: OptionTarget) -> Result<()> {
-    check_options(options, &target.into(), |_| Ok(()))
+    check_options(options, &target.into(), |_, _| Ok(()))
 }
 
-/// Checks each option's name and that its value is constant, then the value with `check_value`.
+/// Checks each option's name and constancy, then passes its declared name and the
+/// original option to `check_value`. Some diagnostics use the spelling in the SQL.
 pub(super) fn check_options<'o>(
     options: &'o [r::ResolvedOption],
     list: &OptionsClause<'_>,
-    mut check_value: impl FnMut(&'o r::ResolvedOption) -> Result<()>,
+    mut check_value: impl FnMut(&'static str, &'o r::ResolvedOption) -> Result<()>,
 ) -> Result<()> {
-    let mut seen = crate::ascii::NameSet::default();
+    let mut seen = crate::hash::FastSet::default();
     for option in options {
-        if lookup(list.target, &option.name).is_none() {
+        let Some(declared) = lookup(list.target, &option.name) else {
             continue;
+        };
+        let name = declared.name;
+        if list.is_unsupported(name) {
+            reject!("Unsupported option '{}' in {}", option.name, list.name);
         }
-        let name = crate::ascii::lower(&option.name);
-        if list.is_unsupported(name.as_str()) {
-            reject!("{}", unsupported_option(&option.name, &list.name));
-        }
-        let may_repeat = list.target == OptionTarget::UndropSchema || name.as_str() == "library";
-        if !seen.insert(&option.name) && !may_repeat {
-            reject!("{}", specified_more_than_once(name.as_str(), &list.name));
+        let may_repeat = list.target == OptionTarget::UndropSchema || name == "library";
+        if !may_repeat && !seen.insert(name) {
+            reject!("{}", specified_more_than_once(name, &list.name));
         }
         list.constant_value(option)?;
-        check_value(option)?;
+        check_value(name, option)?;
     }
     Ok(())
 }
