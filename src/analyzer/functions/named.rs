@@ -138,14 +138,6 @@ pub(crate) fn misplaced_argument<'a>(names: &[Option<ArgumentName<'a>>]) -> Opti
         .map(|last_named| Misplaced::PositionalAfterNamed { last_named })
 }
 
-pub(crate) fn not_found_in_signature(function_name: &str, name: ArgumentName<'_>) -> Error {
-    invalid!(
-        name.span,
-        "Named argument {} not found in signature for call to function {function_name}",
-        name.name
-    )
-}
-
 pub(crate) fn does_not_exist_in_signature(name: &str) -> String {
     format!("Named argument `{name}` does not exist in signature")
 }
@@ -211,43 +203,35 @@ pub(crate) fn tvf_argument_name(argument: &ast::TvfArgument) -> Option<ArgumentN
     }
 }
 
-pub(crate) fn declared_tvf_slot(
+/// Finds the parameter before resolving its argument, even when the call has the wrong arity.
+pub(crate) fn tvf_argument_slot(
     arguments: &[TableValuedFunctionArgument],
-    name: &str,
-) -> Option<usize> {
-    position_of_name(
-        arguments.iter().map(|argument| argument.name.as_deref()),
-        name,
-    )
+    function_name: &str,
+    position: usize,
+    name: Option<ArgumentName<'_>>,
+) -> Result<usize> {
+    let Some(name) = name else {
+        return Ok(position);
+    };
+    let declared = arguments.iter().map(|argument| argument.name.as_deref());
+    position_of_name(declared, name.name).ok_or_else(|| {
+        invalid!(
+            name.span,
+            "Named argument {} not found in signature for call to function {function_name}",
+            name.name
+        )
+    })
 }
 
-pub(crate) fn tvf_argument_slots(
+pub(crate) fn check_tvf_argument_slots(
     arguments: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
-) -> Vec<usize> {
-    names
-        .iter()
-        .enumerate()
-        .map(|(position, name)| {
-            name.and_then(|name| declared_tvf_slot(arguments, name.name))
-                .unwrap_or(position)
-        })
-        .collect()
-}
-
-pub(crate) fn bind_tvf_arguments(
-    arguments: &[TableValuedFunctionArgument],
-    names: &[Option<ArgumentName<'_>>],
-) -> std::result::Result<Vec<usize>, String> {
-    let undeclared = |name: &&ArgumentName<'_>| declared_tvf_slot(arguments, name.name).is_none();
-    if let Some(name) = names.iter().flatten().find(undeclared) {
-        return Err(does_not_exist_in_signature(name.name));
-    }
-    let slots = tvf_argument_slots(arguments, names);
+    slots: &[usize],
+) -> std::result::Result<(), String> {
     let mut filled = vec![false; arguments.len()];
     // A slot filled twice is reported before an argument given the wrong way.
     let mut wrong_way = None;
-    for (name, &slot) in names.iter().zip(&slots) {
+    for (name, &slot) in names.iter().zip(slots) {
         let argument = &arguments[slot];
         let declared = argument.name.as_deref();
         if let Some(name) = name {
@@ -275,5 +259,5 @@ pub(crate) fn bind_tvf_arguments(
             slot,
         ));
     }
-    Ok(slots)
+    Ok(())
 }

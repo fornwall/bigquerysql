@@ -97,7 +97,10 @@ impl Analyzer<'_> {
         }
         let mut written = tvf.args.iter();
         let mut passed = Vec::with_capacity(names.len());
-        for (name, slot) in names.iter().zip(tvf_argument_slots(declared, &names)) {
+        let mut slots = Vec::with_capacity(names.len());
+        for (position, &name) in names.iter().enumerate() {
+            let slot = tvf_argument_slot(declared, sql_name, position, name)?;
+            slots.push(slot);
             if let Some((scan, columns)) = input.take_if(|_| Some(slot) == input_slot) {
                 passed.push(PassedArgument {
                     value: PassedValue::Relation(scan, columns),
@@ -105,25 +108,16 @@ impl Analyzer<'_> {
                 });
                 continue;
             }
-            if let Some(name) = name
-                && declared_tvf_slot(declared, name.name).is_none()
-            {
-                return Err(not_found_in_signature(sql_name, *name));
-            }
             let argument = written.next().expect("a name for each argument");
             let expected = declared.get(slot);
             passed.push(self.resolve_tvf_argument(argument, scope, expected, sql_name, slot)?);
-        }
-        if arity_mismatch(declared, names.len(), input_slot).is_none()
-            && let Some(misplaced) = misplaced_argument(&names)
-        {
-            return Err(misplaced.error(sql_name));
         }
         let call = Call {
             tvf,
             declared,
             sql_name,
             names: &names,
+            slots: &slots,
             input_slot,
         };
         let filled = match_signature(&call, passed)?;
@@ -138,11 +132,14 @@ impl Analyzer<'_> {
 
 /// The argument in each slot of the signature, with the defaults of those the call leaves out.
 fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Vec<PassedArgument>> {
-    let slots = match arity_mismatch(call.declared, arguments.len(), call.input_slot) {
-        Some(reason) => Err(reason),
-        None => bind_tvf_arguments(call.declared, call.names),
-    };
-    let slots = slots.map_err(|reason| tvf_signature_error(call, &reason, &arguments))?;
+    if let Some(reason) = arity_mismatch(call.declared, arguments.len(), call.input_slot) {
+        return Err(tvf_signature_error(call, &reason, &arguments));
+    }
+    if let Some(misplaced) = misplaced_argument(call.names) {
+        return Err(misplaced.error(call.sql_name));
+    }
+    check_tvf_argument_slots(call.declared, call.names, call.slots)
+        .map_err(|reason| tvf_signature_error(call, &reason, &arguments))?;
     let default = |argument: &TableValuedFunctionArgument| PassedArgument {
         value: match &argument.default_value {
             Some(value) => {
@@ -156,7 +153,7 @@ fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Ve
         span: call.tvf.span,
     };
     let mut filled: Vec<_> = call.declared.iter().map(default).collect();
-    for (slot, argument) in slots.into_iter().zip(arguments) {
+    for (&slot, argument) in call.slots.iter().zip(arguments) {
         filled[slot] = argument;
     }
     Ok(filled)

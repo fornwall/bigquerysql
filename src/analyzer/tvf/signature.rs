@@ -1,4 +1,5 @@
 use super::*;
+use crate::analyzer::functions::{accepts_at_most, requires_at_least};
 use crate::analyzer::is_internal_alias;
 use crate::catalog::TableValuedFunctionArgumentKind as Kind;
 
@@ -21,32 +22,23 @@ pub(super) fn arity_mismatch(
     found: usize,
     input_slot: Option<usize>,
 ) -> Option<String> {
-    let wanted = declared.iter().filter(|argument| !argument.optional);
-    let wanted = wanted.count();
+    let wanted = declared
+        .iter()
+        .filter(|argument| !argument.optional)
+        .count();
     let maximum = declared.len();
-    if (wanted..=maximum).contains(&found) {
-        return None;
-    }
     let counted = if input_slot == Some(0) {
         " (including pipe input table)"
     } else {
         ""
     };
-    let bound = if wanted > found {
-        format!(
-            "Signature requires at least {wanted} argument{}",
-            plural(wanted)
-        )
+    if wanted > found {
+        Some(requires_at_least(wanted, found, counted))
+    } else if found > maximum {
+        Some(accepts_at_most(maximum, found, counted))
     } else {
-        format!(
-            "Signature accepts at most {maximum} argument{}",
-            plural(maximum)
-        )
-    };
-    Some(format!(
-        "{bound}, found {found} argument{}{counted}",
-        plural(found)
-    ))
+        None
+    }
 }
 
 /// Checks each argument against the declared one. Returns how the columns of a table supply those
@@ -80,7 +72,8 @@ pub(super) fn check_arguments(
                 format!("expected {}, found {}", kind_name(kind), value_name(value))
             }
         };
-        let named = tvf_argument_slots(call.declared, call.names)
+        let named = call
+            .slots
             .iter()
             .zip(call.names)
             .any(|(slot, name)| *slot == index && name.is_some());
@@ -154,6 +147,8 @@ pub(super) struct Call<'a> {
     pub(super) sql_name: &'a str,
     /// The name that each argument is given by, none for the input table of a pipe `CALL`.
     pub(super) names: &'a [Option<ArgumentName<'a>>],
+    /// The parameter index of each argument in source order, including a pipe input.
+    pub(super) slots: &'a [usize],
     /// The slot that the input table of a pipe `CALL` fills.
     pub(super) input_slot: Option<usize>,
 }

@@ -94,7 +94,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("window_w50_computed", 413),
     ("subquery_nest_10", 347),
     ("correlated_last_refs_w4000", 4_689),
-    ("pipe_300_call_tvf", 1_309),
+    ("pipe_300_call_tvf", 1_266),
     ("err_unresolved_name", 25),
     ("err_no_matching_signature", 63),
 ];

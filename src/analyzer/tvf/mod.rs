@@ -19,10 +19,10 @@ use super::array::FROM_CLAUSE;
 use super::ddl::function::is_value_table_schema;
 use super::functions::message::{argument_user_facing_name, unable_to_coerce};
 use super::functions::named::{
-    at_argument, bind_tvf_arguments, declared_tvf_slot, named_argument_value, tvf_argument_name,
-    tvf_argument_slots,
+    at_argument, check_tvf_argument_slots, named_argument_value, tvf_argument_name,
+    tvf_argument_slot,
 };
-use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
+use super::functions::{ArgumentName, misplaced_argument};
 use super::{
     Analyzer, NamedColumn, POSITIONAL_PARAMETERS, Scope, SharedNames, columns_of,
     range_variable_name, shared_names, types,
@@ -440,7 +440,7 @@ fn pipe_input_slot(
     declared: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
 ) -> Result<usize> {
-    let supported = signature_text(sql_name, declared, true);
+    let supported = || signature_text(sql_name, declared, true);
     let Some(table) = declared
         .iter()
         .position(|argument| argument.kind.is_relation())
@@ -448,7 +448,8 @@ fn pipe_input_slot(
         reject!(
             tvf.span,
             "Table-valued function cannot be called with pipe CALL syntax because its signature \
-             does not include a table-typed argument; Supported signature: {supported}"
+             does not include a table-typed argument; Supported signature: {}",
+            supported()
         );
     };
     if names.len() < table {
@@ -461,9 +462,10 @@ fn pipe_input_slot(
             tvf.span,
             "Table-valued function call in pipe CALL requires at least {table} positional \
              argument{} because its first table argument is in position {}, but the call has \
-             {has}; Supported signature: {supported}",
+             {has}; Supported signature: {}",
             plural(table),
-            table + 1
+            table + 1,
+            supported()
         );
     }
     let positional_prefix = names
@@ -476,9 +478,10 @@ fn pipe_input_slot(
             at.span,
             "Table-valued function call in pipe CALL requires at least {table} positional \
              argument{} before any named arguments because its first table argument is in \
-             position {}; Supported signature: {supported}",
+             position {}; Supported signature: {}",
             plural(table),
-            table + 1
+            table + 1,
+            supported()
         );
     }
     Ok(table)
