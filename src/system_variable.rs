@@ -199,7 +199,7 @@ pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static Sys
 
 /// Whether `text` is 1 to 1024 ASCII letters, digits and underscores.
 fn is_dataset_id(text: &str) -> bool {
-    (1..=1024).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    (1..=1024).contains(&text.len()) && text.bytes().all(crate::ascii::is_identifier_byte)
 }
 
 /// An error about an assignment, at its variable or its value.

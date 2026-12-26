@@ -1,4 +1,4 @@
-use crate::ascii::{EqIgnoreCase as _, is_identifier_byte, is_identifier_start};
+use crate::ascii::{EqIgnoreCase as _, has_identifier_spelling};
 use crate::encoding::literal::escape_backquoted;
 
 macro_rules! keywords {
@@ -203,10 +203,9 @@ const BACKQUOTED_NAMES: &[&str] = &[
 ];
 
 fn needs_backquotes(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    !bytes.first().is_some_and(|&b| is_identifier_start(b))
-        || !bytes.iter().all(|&b| is_identifier_byte(b))
-        || lookup(bytes).is_some_and(|keyword| (keyword as usize) < Keyword::RESERVED_COUNT)
+    !has_identifier_spelling(name)
+        || lookup(name.as_bytes())
+            .is_some_and(|keyword| (keyword as usize) < Keyword::RESERVED_COUNT)
         || RESERVABLE_KEYWORDS
             .iter()
             .chain(BACKQUOTED_NAMES)

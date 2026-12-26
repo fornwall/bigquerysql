@@ -1,3 +1,5 @@
+use crate::ascii::has_identifier_spelling;
+use crate::bigquery::field_name::strictly_invalid_field_name;
 use crate::bigquery::unicode::is_lowercase_or_other_letter;
 
 /// Checks integer-range partitioning from `start` to `end` in steps of `interval`, which may
@@ -23,19 +25,11 @@ pub fn validate_range_partitions(start: i64, end: i64, interval: i64) -> Result<
 /// Checks a primary or foreign key constraint name: at most 300 ASCII letters, digits
 /// and underscores, not starting with a digit. `Err` holds BigQuery's error message.
 pub fn validate_constraint_name(name: &str) -> Result<(), String> {
-    let invalid = crate::bigquery::field_name::strictly_invalid_field_name(name);
-    if name.len() > 300 || !name.is_ascii() {
-        return Err(invalid);
+    if name.len() <= 300 && has_identifier_spelling(name) {
+        Ok(())
+    } else {
+        Err(strictly_invalid_field_name(name))
     }
-    let mut characters = name.chars();
-    match characters.next() {
-        Some(first) if first.is_ascii_alphabetic() || first == '_' => {}
-        _ => return Err(invalid),
-    }
-    if characters.any(|c| !c.is_ascii_alphanumeric() && c != '_') {
-        return Err(invalid);
-    }
-    Ok(())
 }
 
 /// The number `N` in a generated foreign key name `fk$N`; `None` for any other name.

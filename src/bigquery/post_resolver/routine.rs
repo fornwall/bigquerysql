@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::option_values::unevaluated;
 use super::*;
-use crate::ascii::NameSet;
+use crate::ascii::{NameSet, has_identifier_spelling};
 use crate::bigquery::nesting_depth::routine_error;
 use crate::bigquery::option_setting::invalid_option_value;
 use crate::bigquery::routine_language::{
@@ -34,8 +34,7 @@ fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
         first_option(options, &LANGUAGE_OPTIONS).map(|name| format!("Unknown option: {name}")),
     )?;
     let name = function.name_path.join(".");
-    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-    if name.starts_with(|first: char| first.is_ascii_digit()) || !name.bytes().all(is_word) {
+    if !name.is_empty() && !has_identifier_spelling(&name) {
         reject!(
             "Unsupported characters in temp function name \"{name}\". Supported characters are \
              (a-z|A-Z|0-9|_)"

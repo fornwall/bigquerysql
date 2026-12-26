@@ -5,7 +5,9 @@ use super::clauses::{clause_error, missing_connection};
 use super::temporary_table::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
 use super::unicode::valid_table_id_char;
 use crate::TemporaryTableHolder;
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::{
+    AsciiCase as _, EqIgnoreCase as _, has_identifier_spelling, is_identifier_byte,
+};
 use crate::ast::visit::Node;
 use crate::ast::{
     AlterObject, CreateScope, Expr, Identifier, IndexType, PathExpression, SchemaObjectKind,
@@ -405,11 +407,18 @@ pub fn project_id_error(project: &str) -> Option<String> {
     })
 }
 
+/// Jobs and dataset qualifiers allow dashes. A statement that changes the dataset
+/// checks for dashes separately after resolution.
+fn valid_job_or_dataset_id(id: &str) -> bool {
+    id.len() <= 1024
+        && id
+            .bytes()
+            .all(|byte| byte == b'-' || is_identifier_byte(byte))
+}
+
 /// BigQuery's error for `job_id` if no job can have it.
 pub fn job_id_error(job_id: &str) -> Option<String> {
-    let is_job_id = job_id.len() <= 1024
-        && (job_id.bytes()).all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte));
-    (!is_job_id).then(|| {
+    (!valid_job_or_dataset_id(job_id)).then(|| {
         format!(
             "Invalid job ID \"{job_id}\". Job IDs must be alphanumeric (plus underscores and \
              dashes) and must be at most 1024 characters long."
@@ -451,9 +460,7 @@ pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
     {
         return Some(error);
     }
-    let is_id_byte = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
-    let is_dataset_id = |id: &&str| id.len() <= 1024 && id.bytes().all(is_id_byte);
-    (!dataset.iter().all(is_dataset_id)).then(|| {
+    (!dataset.iter().copied().all(valid_job_or_dataset_id)).then(|| {
         format!(
             "Invalid dataset ID \"{}\". Dataset IDs must be alphanumeric (plus underscores and \
              dashes) and must be at most 1024 characters long.",
@@ -524,10 +531,7 @@ pub fn table_id_error(id: &str) -> Option<String> {
 pub(crate) fn created_routine_error(name_path: &[&str]) -> Option<String> {
     let segments = path_segments(name_path);
     let name = *segments.last()?;
-    let is_name_byte = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-    let is_valid = name.len() <= 256
-        && !name.starts_with(|first: char| first.is_ascii_digit())
-        && name.bytes().all(is_name_byte);
+    let is_valid = name.len() <= 256 && (name.is_empty() || has_identifier_spelling(name));
     (!is_valid).then(|| {
         format!(
             "Invalid routine name \"{name}\". Routine names must contain only letters, numbers, \

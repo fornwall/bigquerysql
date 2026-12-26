@@ -146,6 +146,12 @@ pub(crate) fn is_identifier_byte(byte: u8) -> bool {
     IDENTIFIER_BYTES[byte as usize]
 }
 
+/// Whether `name` has the spelling of an unquoted identifier, including keywords.
+pub(crate) fn has_identifier_spelling(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(is_identifier_start) && bytes.all(is_identifier_byte)
+}
+
 pub(crate) fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
