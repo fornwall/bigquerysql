@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 mod by_name;
 mod recursive;
 

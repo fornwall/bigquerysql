@@ -1,7 +1,7 @@
 use crate::analyzer::expr::flatten::FlattenedArrays;
 use crate::analyzer::expr::suggestion::closest_name;
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;

@@ -1,6 +1,6 @@
 use super::Parser;
 use super::create::CreateHead;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast::*;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;

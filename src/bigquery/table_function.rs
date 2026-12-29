@@ -1,6 +1,6 @@
 //! The table functions BigQuery has that this crate does not support.
 
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 
 /// Their datasets and names, separated by spaces, as BigQuery named them in dry runs of 2026-12-22.
 const UNSUPPORTED: [(&str, &str); 4] = [

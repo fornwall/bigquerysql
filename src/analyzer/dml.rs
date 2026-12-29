@@ -1,6 +1,6 @@
 use super::ddl::AssignedColumn;
 use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, types};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;

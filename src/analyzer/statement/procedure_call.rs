@@ -1,7 +1,7 @@
 use crate::analyzer::functions::named::{argument_name, argument_value};
 use crate::analyzer::types::type_is_assignable;
 use crate::analyzer::{Analyzer, Scope};
-use crate::ascii::{EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast::{self, ProcedureParameterMode};
 use crate::bigquery::path::is_empty_path;
 use crate::error::{AnalysisKind, Error, Result, Span};

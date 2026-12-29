@@ -3,7 +3,7 @@ use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::index::Names;
 use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
 use crate::analyzer::{Analyzer, NamedColumn, Scope};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;

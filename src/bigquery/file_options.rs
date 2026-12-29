@@ -2,7 +2,7 @@
 //! FILES` and `CREATE EXTERNAL TABLE`.
 
 use crate::TimeZoneOffsets;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::bigquery::ddl_option::{FILE_FORMATS, OptionTarget, lookup};
 use crate::bigquery::option_setting::unevaluated_option;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::ascii::{EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;

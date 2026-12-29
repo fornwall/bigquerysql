@@ -4,7 +4,7 @@ use super::expr::name::implicit_field_name;
 use super::types;
 use super::value;
 use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scope, order_by_item};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::error::{Error, Result, Span};

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::ascii::{EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::bigquery::unicode::{
     flexible_field_characters, result_field_characters, valid_declared_field_name,
 };

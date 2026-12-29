@@ -1,6 +1,6 @@
 use super::{Analyzer, POSITIONAL_PARAMETERS, Scope, types};
 use crate::AnalyzeOptions;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::{DdlOption, OptionTarget, lookup};

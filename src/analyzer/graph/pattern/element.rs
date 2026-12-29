@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::stable_sort;
 use std::sync::Arc;
 

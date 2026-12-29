@@ -6,7 +6,7 @@
 //! [`StoredForeignKey`] describe the table. These types hold data only;
 //! [`ColumnType::to_type`] produces the [`Type`] a catalog hands to analysis.
 
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::catalog::Column;
 use std::sync::Arc;
 

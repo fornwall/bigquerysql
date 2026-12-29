@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::encoding::temporal::{
     self, MICROS, MICROS_PER_DAY, MICROS_PER_SECOND, civil_seconds, normalized_zone_offset,
     render_date, render_datetime, render_time, render_timestamp,

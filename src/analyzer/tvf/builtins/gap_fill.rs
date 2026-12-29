@@ -1,7 +1,7 @@
 use super::Arguments;
 use super::range::column_index;
 use crate::analyzer::types;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,

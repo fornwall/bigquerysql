@@ -1,7 +1,7 @@
 //! `RANGE` values: their endpoints, text and parser.
 
 use super::{temporal, trim_ascii_space};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use std::cmp::Ordering;
 use std::fmt;
 

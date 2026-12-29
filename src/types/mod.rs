@@ -18,7 +18,7 @@
 //! [`Collation`]; [`AnalyzedType`] holds all three. The module also defines the enum, graph
 //! and measure types that [`Type`] refers to.
 
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::lexer::keyword::to_identifier_literal;
 use std::borrow::Cow;
 use std::fmt;

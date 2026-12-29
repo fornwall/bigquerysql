@@ -2,7 +2,7 @@ mod columns;
 
 use super::ddl::{ColumnIndex, identifier_vector, resolve_default_collation};
 use super::{Analyzer, NamedColumn};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;

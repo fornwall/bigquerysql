@@ -1,4 +1,4 @@
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::AsciiCase as _;
 use crate::catalog::ConstantEvaluator;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;

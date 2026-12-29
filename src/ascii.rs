@@ -2,29 +2,13 @@ use crate::hash::{HashSet, words};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
-/// ASCII case-insensitive equality of names, compiled once.
+/// Comparison and conversion of names without ASCII case, each compiled once.
 ///
-/// `str::eq_ignore_ascii_case` inlines its byte loop wherever it is called, and LLVM
-/// unrolls searches of constant name lists into one inlined loop per name. Names are
-/// compared this way in hundreds of places, so calling one shared copy keeps them small.
-pub(crate) trait EqIgnoreCase {
+/// The methods of `str` inline their loops wherever they are called, and LLVM unrolls searches of
+/// constant name lists into one loop per name. Hundreds of places do this to names and keywords.
+pub(crate) trait AsciiCase {
     /// Whether `self` and `other` are equal when ASCII letters are compared without case.
     fn eq_ignore_case(&self, other: &str) -> bool;
-}
-
-impl EqIgnoreCase for str {
-    #[inline(never)]
-    fn eq_ignore_case(&self, other: &str) -> bool {
-        self.eq_ignore_ascii_case(other)
-    }
-}
-
-/// ASCII case conversion of names into new strings, compiled once.
-///
-/// `str::to_ascii_lowercase` and `str::to_ascii_uppercase` inline their allocation, copy and
-/// conversion loop wherever they are called, which is in about seventy places that normalize
-/// names and keywords for lookups and messages.
-pub(crate) trait AsciiCase {
     /// A copy of `self` with ASCII letters lowercased.
     fn to_lower(&self) -> String;
     /// A copy of `self` with ASCII letters uppercased.
@@ -32,6 +16,11 @@ pub(crate) trait AsciiCase {
 }
 
 impl AsciiCase for str {
+    #[inline(never)]
+    fn eq_ignore_case(&self, other: &str) -> bool {
+        self.eq_ignore_ascii_case(other)
+    }
+
     #[inline(never)]
     fn to_lower(&self) -> String {
         self.to_ascii_lowercase()

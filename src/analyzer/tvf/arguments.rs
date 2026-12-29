@@ -1,5 +1,4 @@
 use super::*;
-use crate::ascii::AsciiCase as _;
 
 impl Analyzer<'_> {
     /// Checks the first argument of `EXTERNAL_QUERY` and `GRAPH_EXPAND`, which must be a STRING

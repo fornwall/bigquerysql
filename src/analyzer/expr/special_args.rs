@@ -4,7 +4,6 @@ use crate::analyzer::functions::{self, ArgumentSpans, SpecialArgument, argument_
 use crate::analyzer::types::{NORMALIZE_MODE, add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;

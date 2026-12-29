@@ -6,7 +6,6 @@ use crate::analyzer::functions::{ArgumentName, CallInput};
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Navigation, Scope, functions};
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::table_function::is_unsupported_table_function;
 use crate::encoding::literal::to_identifier_literal;

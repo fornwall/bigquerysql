@@ -48,7 +48,7 @@ pub(crate) use fields::result_name_with_slash;
 
 use std::borrow::Cow;
 
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast::{self, SchemaObjectKind};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;

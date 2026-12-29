@@ -9,7 +9,7 @@ use super::{
     PipeOperatorKind, QueryBody, Statement, StatementKind, TableClauseSource, TablePathBase,
     WithClause,
 };
-use crate::ascii::{self, EqIgnoreCase as _};
+use crate::ascii::{self, AsciiCase as _};
 use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::error::Error;
 use crate::stable_sort;

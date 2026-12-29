@@ -7,7 +7,7 @@ use super::limit::is_int64_literal_or_parameter;
 use super::prune::ColumnIdSet;
 use super::scope::{Lookup, RangeVariable, no_columns};
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, Stage, shared_names};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};

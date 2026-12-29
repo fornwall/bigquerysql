@@ -7,7 +7,7 @@ use super::{
     HorizontalAggregationContext, Scope, SelectItem, SelectItemKind, Stage, functions,
     is_internal_alias,
 };
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::starts_with_names;
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;

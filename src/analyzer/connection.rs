@@ -1,5 +1,5 @@
 use super::Analyzer;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::clauses::connection_name;
 use crate::error::{AnalysisKind, Error, Result, Span};

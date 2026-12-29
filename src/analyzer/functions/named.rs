@@ -1,6 +1,6 @@
 use crate::analyzer::expr::CallArguments;
 use crate::ascii;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;

@@ -1,5 +1,4 @@
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;

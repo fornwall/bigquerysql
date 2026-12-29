@@ -1,5 +1,5 @@
 use super::{Analyzer, NamedColumn, Scope};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{AnalysisKind, Error, Result, Span};

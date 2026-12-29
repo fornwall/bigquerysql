@@ -2,7 +2,7 @@ use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
 };
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};

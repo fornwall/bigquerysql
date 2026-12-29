@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast::{self, StatementKind as S};
 use crate::bigquery::statement_type::StatementType;
 use crate::error::{AnalysisKind, Error, Result, Span};

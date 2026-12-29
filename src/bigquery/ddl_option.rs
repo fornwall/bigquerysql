@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast::{self, OptionsEntry};
 use crate::resolved::Value;
 use crate::types::{StructField, Type};

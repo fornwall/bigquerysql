@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _, same_names};
+use crate::ascii::{AsciiCase as _, CaseInsensitiveName, same_names};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::stable_sort;
 

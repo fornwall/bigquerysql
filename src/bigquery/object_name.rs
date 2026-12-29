@@ -5,9 +5,7 @@ use super::clauses::{clause_error, missing_connection};
 use super::path::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
 use super::statement_type::{StatementType, grant_and_revoke_types};
 use super::unicode::valid_table_id_char;
-use crate::ascii::{
-    AsciiCase as _, EqIgnoreCase as _, has_identifier_spelling, is_identifier_byte,
-};
+use crate::ascii::{AsciiCase as _, has_identifier_spelling, is_identifier_byte};
 use crate::ast::visit::Node;
 use crate::ast::{
     AlterObject, CreateScope, Expr, Identifier, IndexType, PathExpression, SchemaObjectKind,

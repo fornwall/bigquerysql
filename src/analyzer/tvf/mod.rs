@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::bigquery::table_function::is_unsupported_table_function;
 use std::borrow::Cow;
 use std::sync::Arc;

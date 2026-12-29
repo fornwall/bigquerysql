@@ -1,4 +1,4 @@
-use crate::ascii::{EqIgnoreCase as _, has_identifier_spelling};
+use crate::ascii::{AsciiCase as _, has_identifier_spelling};
 use crate::encoding::literal::escape_backquoted;
 
 macro_rules! keywords {

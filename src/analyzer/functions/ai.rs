@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::argument_check::{Arguments, literal, string};
 use super::argument_type::BuiltinArgumentType as A;
 use crate::analyzer::types::is_literal;
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashSet;

@@ -5,7 +5,7 @@
 
 use super::double::format_g;
 use super::trim_ascii_space;
-use crate::ascii::{EqIgnoreCase as _, is_space_char};
+use crate::ascii::{AsciiCase as _, is_space_char};
 
 mod polygon;
 

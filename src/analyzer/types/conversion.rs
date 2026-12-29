@@ -5,7 +5,7 @@ use super::literal::{
 use crate::analyzer::value::{
     CastFailure, FoldEnv, cast_needs_zone_offsets, decimal_value, fold_cast, literal_debug_string,
 };
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::AsciiCase as _;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{EnumType, Type};

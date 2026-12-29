@@ -5,7 +5,7 @@ use crate::analyzer::types::{
     resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
 };
 use crate::analyzer::{Analyzer, Scope, functions};
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;

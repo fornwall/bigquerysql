@@ -1,6 +1,6 @@
 use super::Parser;
 use super::expr::ExprContext;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Span;

@@ -3,7 +3,7 @@
 //! Types share their parts behind `Arc`s, so one type can hold another at exponentially many
 //! paths. The walks here visit each `STRUCT` once.
 
-use crate::ascii::{EqIgnoreCase as _, same_names};
+use crate::ascii::{AsciiCase as _, same_names};
 use crate::hash::HashSet;
 use std::mem::discriminant;
 use std::sync::Arc;

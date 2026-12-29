@@ -2,7 +2,7 @@
 //! the statement.
 
 use super::model;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast::{
     ConnectionClause, CreateTableStatement, Expr, OptionsEntry, Statement, StatementKind,
     WithConnectionClause,

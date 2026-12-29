@@ -1,4 +1,4 @@
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::error::{Error, Result};

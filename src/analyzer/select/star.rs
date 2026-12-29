@@ -3,7 +3,7 @@ use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
     is_internal_alias,
 };
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;

@@ -2,7 +2,7 @@ use super::Analyzer;
 use super::index::{Named, Names};
 use super::match_recognize::MatchList;
 use super::prune::ColumnIdSet;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::resolved as r;
 use crate::types::Type;
 use std::borrow::Cow;

@@ -1,6 +1,6 @@
 use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::{Analyzer, ExprContext, Scope};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::{NameSet, same_names};
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;

@@ -7,7 +7,7 @@
 //! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
 //! as its documentation shows.
 
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::column_schema::PartitionKind;
 use crate::resolved::{Expr, ProcedureSignature, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};

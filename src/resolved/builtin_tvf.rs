@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 /// A table-valued function BigQuery provides, such as `VECTOR_SEARCH`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinTableValuedFunction {

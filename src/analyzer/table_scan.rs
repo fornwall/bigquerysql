@@ -5,7 +5,7 @@ use super::{
     Analyzer, EnclosingQuery, NamedColumn, Scope, TableNames, catalog_hit, ddl, no_columns,
     range_variable_name, shared_names,
 };
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::unsupported_table;

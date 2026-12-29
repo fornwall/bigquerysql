@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast::*;
 use crate::error::Span;
 use crate::lexer::keyword::{Keyword, kw};

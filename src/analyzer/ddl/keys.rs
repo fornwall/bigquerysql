@@ -1,6 +1,6 @@
 use super::columns::column_attributes;
 use crate::analyzer::{Analyzer, types};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;

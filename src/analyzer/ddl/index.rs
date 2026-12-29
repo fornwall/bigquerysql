@@ -3,7 +3,7 @@ use crate::analyzer::alter::{action_name, unsupported_action_error};
 use crate::analyzer::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use crate::analyzer::scope::Scope;
 use crate::analyzer::{Analyzer, ColumnIdSet};
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::DdlVerb;
 use crate::bigquery::ddl_option::OptionTarget;

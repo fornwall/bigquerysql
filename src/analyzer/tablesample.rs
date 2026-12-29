@@ -1,6 +1,5 @@
 use super::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;

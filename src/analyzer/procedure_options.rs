@@ -1,7 +1,7 @@
 use super::Analyzer;
 use super::expr::{binary_operator_function, unary_operator_function};
 use super::hint_or_option::{OPTION_CLAUSE, option_entries, unknown_option_message};
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::bigquery::object_name::{ObjectKind, created_routine_error, qualifier_error};

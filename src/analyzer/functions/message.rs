@@ -3,7 +3,6 @@ use crate::analyzer::types::{
     is_untyped_null_argument,
 };
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::stable_sort;

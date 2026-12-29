@@ -27,7 +27,7 @@ pub(crate) mod type_name;
 pub(crate) mod unicode;
 pub(crate) mod with_recursive;
 
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::AsciiCase as _;
 use crate::ast::NotSupportedStatement;
 use crate::error::Error;
 use crate::function::BuiltinFunction;

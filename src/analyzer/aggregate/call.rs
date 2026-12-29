@@ -2,7 +2,6 @@ use super::*;
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::expr::special_args;
-use crate::ascii::AsciiCase as _;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_aggregate_call(

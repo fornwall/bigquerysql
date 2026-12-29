@@ -1,4 +1,4 @@
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::post_resolver::has_option;
 use crate::error::{Error, Span};

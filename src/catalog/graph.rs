@@ -1,5 +1,5 @@
 use super::Table;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::AsciiCase as _;
 use crate::resolved::Expr;
 use crate::types::Type;
 use std::sync::Arc;
