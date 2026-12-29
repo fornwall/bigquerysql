@@ -34,6 +34,9 @@ experimental: any release may change its API.
 
 - `deprecation_warnings()` and `DeprecationWarning`: BigQuery reports no warnings.
 - `QueryParameters::None`, `NamedParameters` and `ZoneOffset`.
+- `encoding::decimal::NumericFromDoubleError`; `numeric_coefficient_from_double` returns `None`.
+  `encoding::unicode_version`, `encoding::interval::parse_range_from_string` and
+  `encoding::temporal::seconds_of_day` are private.
 
 ## 0.4.0 - 2026-12-29
 

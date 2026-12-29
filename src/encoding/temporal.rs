@@ -259,7 +259,7 @@ pub const MICROS: std::ops::RangeInclusive<i64> =
 
 /// Whole seconds since midnight; a leap second counts as the next minute's
 /// first.
-pub fn seconds_of_day(time: TimeParts) -> i64 {
+fn seconds_of_day(time: TimeParts) -> i64 {
     time.hour * 3600 + time.minute * 60 + time.second
 }
 

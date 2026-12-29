@@ -18,7 +18,6 @@ pub mod literal;
 pub mod project;
 pub mod range;
 pub mod temporal;
-pub mod unicode_version;
 
 use crate::ascii::is_space_char;
 

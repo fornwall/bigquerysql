@@ -260,7 +260,7 @@ pub fn from_ymdhms(
 ///
 /// When `from TO to` is not a supported pair, the text does not match it, or
 /// the result is out of range.
-pub fn parse_range_from_string(
+pub(crate) fn parse_range_from_string(
     input: &str,
     from: DateTimestampPart,
     to: DateTimestampPart,

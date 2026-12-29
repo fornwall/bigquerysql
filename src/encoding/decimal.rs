@@ -21,15 +21,6 @@ pub enum DecimalKind {
     BigNumeric,
 }
 
-/// Why a `FLOAT64` has no `NUMERIC` counterpart.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum NumericFromDoubleError {
-    /// The double is NaN or infinite.
-    NonFinite,
-    /// The double's magnitude exceeds `NUMERIC`'s range.
-    OutOfRange,
-}
-
 /// The width of a packed `BIGNUMERIC` coefficient: the value times 10^38 as a
 /// big-endian two's complement 256-bit integer.
 pub const BIGNUMERIC_COEFFICIENT_BYTES: usize = 32;
@@ -284,11 +275,14 @@ fn parse_plain(text: &str, kind: DecimalKind) -> Option<(bool, U256)> {
     parse(text, kind, ExcessDigits::MustBeZero)
 }
 
-/// The magnitude of the finite `value`'s `BIGNUMERIC` coefficient.
-fn bignumeric_magnitude(value: f64) -> Option<U256> {
+/// The sign and the magnitude of the coefficient of `value`.
+fn double_coefficient(value: f64, kind: DecimalKind) -> Option<(bool, U256)> {
+    if !value.is_finite() {
+        return None;
+    }
     let (mantissa, exponent) = decompose(value);
     let mut magnitude = U256([mantissa, 0, 0, 0]);
-    magnitude.multiply_by_power_of_ten(DecimalKind::BigNumeric.scale())?;
+    magnitude.multiply_by_power_of_ten(kind.scale())?;
     let mut shift = exponent.unsigned_abs();
     if exponent >= 0 {
         while shift > 0 && magnitude != U256::ZERO {
@@ -304,7 +298,7 @@ fn bignumeric_magnitude(value: f64) -> Option<U256> {
         }
         magnitude.divide_rounding(2);
     }
-    Some(magnitude)
+    kind.in_range(value.is_sign_negative(), magnitude)
 }
 
 /// The text of `CAST(value AS NUMERIC)` or `CAST(value AS BIGNUMERIC)`:
@@ -312,17 +306,8 @@ fn bignumeric_magnitude(value: f64) -> Option<U256> {
 ///
 /// `None` means `value` is NaN, infinite or out of range.
 pub fn from_double(value: f64, kind: DecimalKind) -> Option<String> {
-    match kind {
-        DecimalKind::Numeric => numeric_coefficient_from_double(value)
-            .ok()
-            .map(numeric_coefficient_to_string),
-        DecimalKind::BigNumeric if value.is_finite() => {
-            let magnitude = bignumeric_magnitude(value)?;
-            let (negative, magnitude) = kind.in_range(value.is_sign_negative(), magnitude)?;
-            Some(render(negative, magnitude, kind))
-        }
-        DecimalKind::BigNumeric => None,
-    }
+    let (negative, magnitude) = double_coefficient(value, kind)?;
+    Some(render(negative, magnitude, kind))
 }
 
 /// The packed coefficient of a `BIGNUMERIC` decimal string: an optional `-`,
@@ -402,34 +387,10 @@ pub fn numeric_coefficient_from_string(text: &str) -> Option<i128> {
     numeric_coefficient(negative, magnitude)
 }
 
-/// The coefficient of `CAST(value AS NUMERIC)`: the double's exact binary
-/// value rounded half away from zero to 9 decimal places.
-///
-/// # Errors
-///
-/// When `value` is NaN, infinite, or out of `NUMERIC`'s range.
-pub fn numeric_coefficient_from_double(value: f64) -> Result<i128, NumericFromDoubleError> {
-    if !value.is_finite() {
-        return Err(NumericFromDoubleError::NonFinite);
-    }
-    let (mantissa, exponent) = decompose(value);
-    let scaled = u128::from(mantissa) * NUMERIC_SCALING_FACTOR;
-    // `scaled` is below 2^83, so neither the shift nor the rounding overflows.
-    let magnitude = match exponent {
-        0..=44 => scaled << exponent,
-        45.. => u128::MAX,
-        -127..0 => (scaled + (1 << (-exponent - 1))) >> -exponent,
-        _ => 0,
-    };
-    if magnitude > NUMERIC_MAX_COEFFICIENT as u128 {
-        return Err(NumericFromDoubleError::OutOfRange);
-    }
-    let coefficient = magnitude as i128;
-    Ok(if value < 0.0 {
-        -coefficient
-    } else {
-        coefficient
-    })
+/// The coefficient of `CAST(value AS NUMERIC)`, rounding as [`from_double`] does.
+pub fn numeric_coefficient_from_double(value: f64) -> Option<i128> {
+    let (negative, magnitude) = double_coefficient(value, DecimalKind::Numeric)?;
+    numeric_coefficient(negative, magnitude)
 }
 
 /// A `NUMERIC` coefficient rounded half away from zero to an integer; `None`
@@ -803,15 +764,9 @@ mod tests {
                     "{input:e}"
                 );
             }
-            let coefficient = numeric_coefficient_from_string(&exact);
-            let error = if input.is_finite() {
-                NumericFromDoubleError::OutOfRange
-            } else {
-                NumericFromDoubleError::NonFinite
-            };
             assert_eq!(
                 numeric_coefficient_from_double(input),
-                coefficient.ok_or(error),
+                numeric_coefficient_from_string(&exact),
                 "{input:e}"
             );
         }
