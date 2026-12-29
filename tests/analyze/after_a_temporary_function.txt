@@ -1,0 +1,18 @@
+# No view or persistent function is created beside a temporary function
+# Whether the statement calls the temporary function makes no difference.
+CREATE VIEW d.v AS SELECT 1 x
+  Creating views with temporary user-defined functions is not supported
+CREATE MATERIALIZED VIEW d.v AS SELECT key x, RAND() y FROM KeyValue
+  Creating views with temporary user-defined functions is not supported
+CREATE VIEW d.v OPTIONS (labels = [('A', 'b')]) AS SELECT 1 x
+  Creating views with temporary user-defined functions is not supported
+CREATE VIEW d.v AS SELECT nope(1) x
+  Function not found: nope at [1:27]
+CREATE FUNCTION d.f() AS (1)
+  CREATE FUNCTION statement cannot be combined with CREATE TEMP FUNCTION statements at [1:1]
+CREATE FUNCTION d.f() AS (nope(1))
+  CREATE FUNCTION statement cannot be combined with CREATE TEMP FUNCTION statements at [1:1]
+CREATE AGGREGATE FUNCTION d.f(x INT64) AS (SUM(x))
+  CREATE FUNCTION statement cannot be combined with CREATE TEMP FUNCTION statements at [1:1]
+CREATE TABLE FUNCTION d.f() AS SELECT nope(1) x
+  CREATE TABLE FUNCTION statement cannot be combined with CREATE TEMP FUNCTION statements at [1:1]

@@ -116,6 +116,12 @@ impl Analyzer<'_> {
         base.is_value_table = is_value_table;
         base.column_definition_list = column_definition_list;
         self.defer_value_table_error(object_type, is_value_table);
+        if self.analyze_options.follows_temporary_function {
+            self.deferred_errors.defer(
+                Before::Declaration,
+                invalid!("Creating views with temporary user-defined functions is not supported"),
+            );
+        }
         self.deferred_errors.defer(
             Before::Declaration,
             if stmt.recursive {

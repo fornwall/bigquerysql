@@ -118,6 +118,13 @@ fn case_files_have_their_recorded_outcomes() {
         };
         let topic = topic.to_string();
         move |sql: &str| match topic.as_str() {
+            "after_a_temporary_function" => {
+                let options = AnalyzeOptions {
+                    follows_temporary_function: true,
+                    ..AnalyzeOptions::default()
+                };
+                tree_with(&catalog, &options, sql)
+            }
             "called_body" => called_body::tree(sql),
             "default_time_zone" => default_time_zone::tree(sql),
             "in_a_dry_run" => cluster_by::dry_run_tree(sql),

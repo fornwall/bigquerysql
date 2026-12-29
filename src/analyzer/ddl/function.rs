@@ -165,6 +165,8 @@ impl Analyzer<'_> {
                     "CREATE TEMPORARY FUNCTION statements must be followed by an actual query."
                 );
             }
+        } else {
+            self.reject_beside_temporary_function(stmt.span, "CREATE FUNCTION")?;
         }
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE FUNCTION")?;
@@ -295,6 +297,16 @@ impl Analyzer<'_> {
         }))
     }
 
+    fn reject_beside_temporary_function(&self, span: Span, statement: &str) -> Result<()> {
+        if self.analyze_options.follows_temporary_function {
+            reject!(
+                span,
+                "{statement} statement cannot be combined with CREATE TEMP FUNCTION statements"
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) fn resolve_create_table_function(
         &mut self,
         stmt: &ast::CreateTableFunctionStatement,
@@ -302,6 +314,7 @@ impl Analyzer<'_> {
         if is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")? {
             reject!("CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.");
         }
+        self.reject_beside_temporary_function(stmt.span, "CREATE TABLE FUNCTION")?;
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection

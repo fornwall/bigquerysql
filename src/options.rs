@@ -40,6 +40,9 @@ pub struct AnalyzeOptions {
     /// Whether the statement runs in a multi-statement script or in a session, where
     /// `CREATE TEMP TABLE` and `CREATE TEMP FUNCTION` are allowed.
     pub in_script_or_session: bool,
+    /// Whether the request creates a temporary function before the statement. BigQuery then creates
+    /// neither a view nor a function that stays, whether it calls the temporary one or not.
+    pub follows_temporary_function: bool,
     /// Whether the statement is the stored definition of a view, function or property graph that
     /// another statement reads or calls, rather than a statement that creates one.
     ///
