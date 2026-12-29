@@ -1,5 +1,5 @@
 use crate::analyzer::types::{
-    Arg, Untyped, ValueSource, is_literal, is_untyped_argument, is_untyped_empty_array,
+    Arg, Untyped, ValueSource, is_literal, is_untyped, is_untyped_empty_array,
     is_untyped_null_argument,
 };
 use crate::ascii::AsciiCase as _;
@@ -366,7 +366,7 @@ fn case_without_operand(args: &[r::Expr]) -> String {
             .skip(1)
             .step_by(2)
             .chain([otherwise])
-            .filter(|result| !is_untyped_argument(result) && !is_untyped_empty_array(result)),
+            .filter(|result| !is_untyped(result)),
     );
     if results.len() > 1 {
         message

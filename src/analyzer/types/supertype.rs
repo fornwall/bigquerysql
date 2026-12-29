@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 pub(crate) fn common_supertype(a: &Type, b: &Type) -> Option<Type> {
-    unify_args([a, b].map(|ty| Arg::Typed(Operand::plain(ty))).into_iter())
+    unify_args([a, b].map(|ty| Arg::Typed(Operand::plain(ty))).into())
 }
 
 /// Where a typed argument's value comes from, which decides the coercions it takes.
@@ -161,41 +161,37 @@ impl<'a> Arg<'a> {
     }
 }
 
-#[derive(Default)]
 struct ArgSet<'a> {
     args: Vec<Arg<'a>>,
+    /// The one whose type is tried first.
     dominant: Option<Arg<'a>>,
 }
 
 impl<'a> ArgSet<'a> {
-    fn insert(&mut self, arg: Arg<'a>) {
-        let displaces_a_simple_dominant = self.dominant.is_some_and(Arg::type_is_simple)
-            && !arg.type_is_simple()
-            && !matches!(arg, Arg::Untyped(Untyped::EmptyArray));
-        let first_typed = self.dominant.is_none() && !arg.is_untyped();
-        if displaces_a_simple_dominant || first_typed {
-            self.dominant = Some(arg);
-        }
-        self.args.push(arg);
+    fn new(args: Vec<Arg<'a>>) -> Self {
+        let mut typed = args.iter().copied().filter(|arg| !arg.is_untyped());
+        let dominant = typed.clone().find(|arg| !arg.type_is_simple());
+        let dominant = dominant.or_else(|| typed.next());
+        ArgSet { args, dominant }
     }
 
-    fn of_plain(types: impl IntoIterator<Item = &'a Type>) -> Self {
-        let types = types.into_iter();
-        types.map(|ty| Arg::Typed(Operand::plain(ty))).collect()
+    /// `args`, the first of which is the dominant one unless its type is simple and that of
+    /// another is not.
+    fn led_by_first(args: Vec<Arg<'a>>) -> Self {
+        let mut set = ArgSet::new(args);
+        if set.dominant.is_none_or(Arg::type_is_simple) || !set.args[0].type_is_simple() {
+            set.dominant = Some(set.args[0]);
+        }
+        set
+    }
+
+    fn of_plain(types: Vec<&'a Type>) -> Self {
+        let args = types.into_iter();
+        ArgSet::new(args.map(|ty| Arg::Typed(Operand::plain(ty))).collect())
     }
 
     fn typed(&self) -> impl Iterator<Item = Operand<'a>> + Clone {
         self.args.iter().copied().filter_map(Arg::typed)
-    }
-}
-
-impl<'a> FromIterator<Arg<'a>> for ArgSet<'a> {
-    fn from_iter<T: IntoIterator<Item = Arg<'a>>>(args: T) -> Self {
-        let mut set = ArgSet::default();
-        for arg in args {
-            set.insert(arg);
-        }
-        set
     }
 }
 
@@ -283,11 +279,8 @@ fn unify_set_pass(
     };
     let Some(first) = typed.clone().find(|o| !by_value(*o)) else {
         let types = std::iter::once(&dominant).chain(typed.map(|o| o.ty));
-        return unify_set_pass(
-            &ArgSet::of_plain(types),
-            treat_parameters_as_literals,
-            known,
-        );
+        let set = ArgSet::of_plain(types.collect());
+        return unify_set_pass(&set, treat_parameters_as_literals, known);
     };
     std::iter::once(first.ty)
         .chain(supertypes(first.ty))
@@ -329,26 +322,17 @@ fn struct_supertype(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Option<Ty
     }
 
     let arity = dominant_fields.len();
-    let field_set = |index| ArgSet {
-        args: vec![dominant.field(index)],
-        dominant: Some(dominant.field(index)),
-    };
-    let mut field_sets: Vec<ArgSet<'_>> = (0..arity).map(field_set).collect();
-    for operand in set.typed() {
-        let Type::Struct(fields) = operand.ty else {
-            return None;
-        };
-        if fields.len() != arity {
-            return None;
-        }
-        for (index, field_set) in field_sets.iter_mut().enumerate() {
-            field_set.insert(operand.field(index));
-        }
+    let same_arity =
+        |operand: Operand<'_>| matches!(operand.ty, Type::Struct(fields) if fields.len() == arity);
+    if !set.typed().all(same_arity) {
+        return None;
     }
 
     let mut supertyped: Vec<StructField> = Vec::with_capacity(arity);
-    for (index, field_set) in field_sets.iter().enumerate() {
-        let mut field_ty = unify_set(field_set, known)?;
+    for index in 0..arity {
+        let operands = std::iter::once(dominant).chain(set.typed());
+        let fields = operands.map(|operand| operand.field(index)).collect();
+        let mut field_ty = unify_set(&ArgSet::led_by_first(fields), known)?;
         if matches!(field_ty, Type::Struct(_)) && dominant.field(index).is_untyped() {
             field_ty = without_field_names(&field_ty, &mut HashMap::default());
         }
@@ -447,7 +431,7 @@ pub(crate) fn set_operation_column_supertype(
     op_type: r::SetOperationType,
     at: Span,
 ) -> Result<Type> {
-    let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e))) else {
+    let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e)).collect()) else {
         reject!(
             at,
             "Column {} in {} has incompatible types: {}",
@@ -476,17 +460,9 @@ pub(crate) fn set_operation_column_supertype(
 }
 
 /// The type `args` have in common; `INT64` when there are none.
-pub(crate) fn unify_args<'a>(args: impl Iterator<Item = Arg<'a>> + Clone) -> Option<Type> {
-    let mut typed = args.clone().filter_map(Arg::typed);
-    if let Some(first) = typed.next()
-        && first.ty.is_simple_type()
-        && typed.all(|o| o.ty == first.ty)
-    {
-        return Some(first.ty.clone());
-    }
-    let set: ArgSet<'_> = args.collect();
-    if set.args.is_empty() {
+pub(crate) fn unify_args(args: Vec<Arg<'_>>) -> Option<Type> {
+    if args.is_empty() {
         return Some(Type::Int64);
     }
-    unify_set(&set, &mut StructSupertypes::default())
+    unify_set(&ArgSet::new(args), &mut StructSupertypes::default())
 }

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::analyzer::types::{
     Arg, Operand, Untyped, add_cast_or_convert_literal, coerces_by_value, coerces_implicitly,
-    coercion_cost, implicitly_coerces_to, is_literal, is_untyped_argument, is_untyped_empty_array,
-    unify_args,
+    coercion_cost, implicitly_coerces_to, is_literal, is_untyped, is_untyped_argument,
+    is_untyped_empty_array, unify_args,
 };
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
@@ -27,7 +27,7 @@ fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: &CallInput<'_>) -
         _ => param.ty.user_facing_name(),
     };
     let found = argument_user_facing_name(arg);
-    let untyped = is_untyped_argument(arg) || is_untyped_empty_array(arg);
+    let untyped = is_untyped(arg);
     let text = match kind {
         ArgumentKind::StructAny if is_untyped_argument(arg) => {
             return "Unable to determine type for untyped null for argument kind <struct>".into();
@@ -153,7 +153,7 @@ fn try_signature(
         if actual.equals(target) {
             continue;
         }
-        if is_untyped_argument(arg) || is_untyped_empty_array(arg) {
+        if is_untyped(arg) {
             cost.charge(true, NULL_LITERAL_COERCION_COST);
         } else {
             cost.charge(is_literal(arg), coercion_cost(actual, target));
@@ -187,9 +187,7 @@ fn fits(param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
             return match kind {
                 Templated::Any(_) => true,
                 Templated::Array(_) => untyped || matches!(actual, Type::Array(_)),
-                Templated::Range => {
-                    untyped || is_untyped_empty_array(arg) || matches!(actual, Type::Range(_))
-                }
+                Templated::Range => is_untyped(arg) || matches!(actual, Type::Range(_)),
                 Templated::Measure => matches!(actual, Type::Measure(_)),
                 Templated::GraphElement(kind) => matches!(actual, Type::GraphElement(element)
                     if kind.is_none_or(|kind| element.kind == kind)),
@@ -197,7 +195,7 @@ fn fits(param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
         }
         ArgumentKind::Computed(_) => unreachable!("only a result is computed"),
     };
-    if untyped || is_untyped_empty_array(arg) {
+    if is_untyped(arg) {
         if input_argument_type(arg) != expected {
             cost.charge(true, NULL_LITERAL_COERCION_COST);
         }
@@ -249,7 +247,7 @@ fn evidence(param: Templated, arg: &r::Expr, kind: Templated) -> Option<Arg<'_>>
     if param.element() != Some(kind) {
         return None;
     }
-    if is_untyped_argument(arg) || is_untyped_empty_array(arg) {
+    if is_untyped(arg) {
         return matches!(param, Templated::Array(_)).then_some(Arg::Untyped(Untyped::Null));
     }
     let element = match arg.ty() {
@@ -266,23 +264,22 @@ fn unify<'a>(
     args: impl Iterator<Item = Arg<'a>> + Clone,
     explain: Explain,
 ) -> std::result::Result<Option<Type>, String> {
-    if args.clone().next().is_none() {
+    // An untyped argument has a say only where no typed one does.
+    let mut typed = args.clone().filter(|arg| matches!(arg, Arg::Typed(_)));
+    let mut deciding: Vec<Arg<'_>> = typed.clone().collect();
+    if deciding.is_empty() {
+        deciding = args.collect();
+    }
+    if deciding.is_empty() {
         return Ok(None);
     }
-    // An untyped argument has a say only where no typed one does.
-    let typed = args.clone().filter(|arg| matches!(arg, Arg::Typed(_)));
-    let unified = if typed.clone().next().is_none() {
-        unify_args(args)
-    } else {
-        unify_args(typed.clone())
-    };
-    unified.map(Some).ok_or_else(|| {
+    unify_args(deciding).map(Some).ok_or_else(|| {
         explain.say(|| {
             let kind = kind.kind_string();
             format!(
                 "Unable to find common supertype for templated argument {kind}\n  \
                  Input types for {kind}: {}",
-                argument_type_set(&mut typed.clone())
+                argument_type_set(&mut typed)
             )
         })
     })
@@ -520,7 +517,7 @@ pub(super) fn apply(
         let Some(target) = matched.parameter_type(param) else {
             continue;
         };
-        let untyped = is_untyped_argument(arg) || is_untyped_empty_array(arg);
+        let untyped = is_untyped(arg);
         if !untyped && arg.ty().equals(target) {
             continue;
         }

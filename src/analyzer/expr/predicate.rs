@@ -143,11 +143,11 @@ impl Analyzer<'_> {
         let whens = arms.iter().step_by(2);
         let results = arms.iter().skip(1).step_by(2).chain(args.last());
 
-        let result_ty = unify_args(results.map(Arg::of)).ok_or_else(no_match)?;
+        let result_ty = unify_args(results.map(Arg::of).collect()).ok_or_else(no_match)?;
         let when_ty = match operand {
             Some(operand) => {
                 let compared = args.first().into_iter().chain(whens);
-                let ty = unify_args(compared.map(Arg::of)).ok_or_else(no_match)?;
+                let ty = unify_args(compared.map(Arg::of).collect()).ok_or_else(no_match)?;
                 if !supports_equality(&ty) {
                     return Err(Error::type_mismatch(
                         operand.span(),

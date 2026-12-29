@@ -17,8 +17,9 @@ pub(super) use conversion::{
     add_cast_or_convert_literal, add_cast_or_convert_literal_with_collation, coerce_null,
 };
 pub(super) use literal::{
-    collapse_explicit_literal_struct, is_error_call, is_untyped_argument, is_untyped_empty_array,
-    is_untyped_null, is_untyped_null_argument, is_untyped_parameter, retype_error_call,
+    collapse_explicit_literal_struct, is_error_call, is_untyped, is_untyped_argument,
+    is_untyped_empty_array, is_untyped_null, is_untyped_null_argument, is_untyped_parameter,
+    retype_error_call,
 };
 pub(crate) use literal::{is_literal, is_string_literal};
 pub(super) use properties::{

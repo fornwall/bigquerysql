@@ -71,7 +71,7 @@ impl Analyzer<'_> {
         let element_ty = match declared_element {
             Some(ty) => ty,
             None => {
-                let Some(ty) = unify_args(resolved.iter().map(Arg::of)) else {
+                let Some(ty) = unify_args(resolved.iter().map(Arg::of).collect()) else {
                     let explanation = if resolved
                         .iter()
                         .any(|operand| matches!(operand.ty(), Type::Measure(_)))

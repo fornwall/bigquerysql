@@ -52,6 +52,11 @@ pub(crate) fn is_untyped_argument(e: &r::Expr) -> bool {
     is_untyped_null_argument(e) || is_untyped_parameter(e)
 }
 
+/// Whether something other than `e` decides its type.
+pub(crate) fn is_untyped(e: &r::Expr) -> bool {
+    is_untyped_argument(e) || is_untyped_empty_array(e)
+}
+
 pub(crate) fn retype_error_call(
     mut e: r::Expr,
     target: &Type,
