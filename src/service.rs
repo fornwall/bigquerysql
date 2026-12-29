@@ -156,7 +156,7 @@ pub mod script {
     };
 
     pub use crate::bigquery::nesting_depth::{procedure_type_error, variable_type_error};
-    pub use crate::bigquery::procedure_strict_mode_is_off;
+    pub use crate::bigquery::routine_language::procedure_strict_mode_is_off;
     pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::bigquery::statement_check::{StatementCheck, statement_check};
     pub use crate::script::{
@@ -219,16 +219,17 @@ pub mod resource {
         name_with_slash, published_column_name, published_field_names, reserved_column_name_error,
         reserved_field_name_error,
     };
+    pub use crate::bigquery::path::{
+        SESSION_NOT_ALLOWED, SessionPath, session_path, temporary_table_name,
+    };
     pub use crate::bigquery::resource::{
-        derived_name_index, validate_constraint_name, validate_default_kms_key_name,
-        validate_labels, validate_range_partitions,
+        validate_constraint_name, validate_default_kms_key_name, validate_labels,
+        validate_range_partitions,
     };
     pub use crate::bigquery::table_schema::{
-        ForeignKeyColumn, allocate_derived_names, clusters_by, foreign_key_types, key_columns,
-        repeated_clustering_field, too_many_clustering_fields, value_over_maximum_length,
-    };
-    pub use crate::bigquery::temporary_table::{
-        SESSION_NOT_ALLOWED, SessionPath, session_path, temporary_table_name,
+        ForeignKeyColumn, allocate_derived_names, clusters_by, derived_name_index,
+        foreign_key_types, key_columns, repeated_clustering_field, too_many_clustering_fields,
+        value_over_maximum_length,
     };
     pub use crate::bigquery::time_travel::{
         table_snapshot_failed_to_evaluate, table_snapshot_invalid_timestamp, table_snapshot_is_null,

@@ -207,63 +207,23 @@ fn assignment_error(at: &ast::Expr, sql: &str, message: impl std::fmt::Display) 
     invalid!(at.span(), "{message}").with_source(sql)
 }
 
-const MULTI_REGION_LOCATIONS: &[&str] = &["EU", "US"];
-
-const REGION_LOCATIONS: &[&str] = &[
-    "africa-south1",
-    "asia-east1",
-    "asia-east2",
-    "asia-northeast1",
-    "asia-northeast2",
-    "asia-northeast3",
-    "asia-south1",
-    "asia-south2",
-    "asia-southeast1",
-    "asia-southeast2",
-    "asia-southeast3",
-    "australia-southeast1",
-    "australia-southeast2",
-    "europe-central2",
-    "europe-north1",
-    "europe-north2",
-    "europe-southwest1",
-    "europe-west1",
-    "europe-west10",
-    "europe-west12",
-    "europe-west2",
-    "europe-west3",
-    "europe-west4",
-    "europe-west6",
-    "europe-west8",
-    "europe-west9",
-    "me-central1",
-    "me-central2",
-    "me-west1",
-    "northamerica-northeast1",
-    "northamerica-northeast2",
-    "northamerica-south1",
-    "southamerica-east1",
-    "southamerica-west1",
-    "us-central1",
-    "us-central2",
-    "us-east1",
-    "us-east4",
-    "us-east5",
-    "us-south1",
-    "us-west1",
-    "us-west2",
-    "us-west3",
-    "us-west4",
-];
+/// The multi-regions and regions, separated by spaces.
+const LOCATIONS: &str = "EU US africa-south1 asia-east1 asia-east2 asia-northeast1 asia-northeast2 \
+     asia-northeast3 asia-south1 asia-south2 asia-southeast1 asia-southeast2 \
+     asia-southeast3 australia-southeast1 australia-southeast2 europe-central2 \
+     europe-north1 europe-north2 europe-southwest1 europe-west1 europe-west10 \
+     europe-west12 europe-west2 europe-west3 europe-west4 europe-west6 europe-west8 \
+     europe-west9 me-central1 me-central2 me-west1 northamerica-northeast1 \
+     northamerica-northeast2 northamerica-south1 southamerica-east1 southamerica-west1 \
+     us-central1 us-central2 us-east1 us-east4 us-east5 us-south1 us-west1 us-west2 \
+     us-west3 us-west4";
 
 /// The canonical spelling of a BigQuery location, such as `US` or `europe-west1`,
 /// matched case-insensitively; `None` for an unknown location.
 pub fn canonical_location(text: &str) -> Option<&'static str> {
-    MULTI_REGION_LOCATIONS
-        .iter()
-        .chain(REGION_LOCATIONS)
+    LOCATIONS
+        .split(' ')
         .find(|known| known.eq_ignore_case(text))
-        .copied()
 }
 
 const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs and \

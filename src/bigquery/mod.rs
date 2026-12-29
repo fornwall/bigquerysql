@@ -11,6 +11,7 @@ pub(crate) mod model;
 pub(crate) mod nesting_depth;
 pub(crate) mod object_name;
 pub(crate) mod option_setting;
+pub(crate) mod path;
 pub(crate) mod post_resolver;
 pub(crate) mod privacy_option;
 pub(crate) mod resource;
@@ -22,7 +23,6 @@ pub(crate) mod system_procedure;
 pub(crate) mod table_function;
 pub(crate) mod table_schema;
 pub(crate) mod tables_before_analysis;
-pub(crate) mod temporary_table;
 pub(crate) mod time_travel;
 pub(crate) mod type_name;
 pub(crate) mod unicode;
@@ -33,7 +33,6 @@ use crate::ast::NotSupportedStatement;
 use crate::error::Error;
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
-use crate::resolved as r;
 
 /// Whether BigQuery reserves `lower`, a lower-case keyword that GoogleSQL leaves to
 /// each product to reserve: BigQuery reserves `GRAPH_TABLE`, `MATCH_RECOGNIZE` and
@@ -48,11 +47,6 @@ pub const fn reserves_keyword(lower: &str) -> bool {
 /// [`reserves_keyword`] for BigQuery's choice.
 pub fn reservable_keyword_names() -> &'static [&'static str] {
     RESERVABLE_KEYWORDS
-}
-
-/// The pieces between the dots of a resolved name path's identifiers.
-pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
-    temporary_table::dotted_pieces(name_path.iter().map(String::as_str)).collect()
 }
 
 /// The error, without a position, for a call to a builtin function BigQuery names but has not
@@ -125,12 +119,4 @@ pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
     GENERIC_SUB_ENTITY_TYPES
         .iter()
         .any(|known| name.eq_ignore_case(known))
-}
-
-/// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case
-/// BigQuery does not check the body's statements when the procedure is created.
-pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
-    options.iter().any(|option| {
-        option.name == "strict_mode" && option.value.as_literal() == Some(&r::Value::Bool(false))
-    })
 }

@@ -32,11 +32,6 @@ pub fn validate_constraint_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// The number `N` in a generated foreign key name `fk$N`; `None` for any other name.
-pub fn derived_name_index(name: &str) -> Option<u64> {
-    name.strip_prefix("fk$")?.parse().ok()
-}
-
 /// Checks a resource's labels: at most 64 of them, with unique keys that start with a
 /// lower-case or uncased letter, and keys and values of at most 63 such letters,
 /// digits, `_` and `-`. `Err` holds BigQuery's error message for the first violation.

@@ -3,7 +3,7 @@ use crate::analyzer::types::type_is_assignable;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::{EqIgnoreCase as _, NameSet};
 use crate::ast::{self, ProcedureParameterMode};
-use crate::bigquery::temporary_table::is_empty_path;
+use crate::bigquery::path::is_empty_path;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;

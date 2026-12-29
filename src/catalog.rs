@@ -52,7 +52,7 @@ pub use tvf::{
     TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 
-pub use crate::bigquery::temporary_table::path_segments;
+pub use crate::bigquery::path::path_segments;
 pub use crate::function::{
     CatalogFunctionOptions, ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction,
     WindowOrdering, WindowSupport,
@@ -769,8 +769,8 @@ fn find_by_name_path<T: Clone>(
 
 fn path_matches(registered: &[String], written: &[&str]) -> bool {
     crate::ascii::same_names(
-        crate::bigquery::temporary_table::dotted_pieces(registered.iter().map(String::as_str)),
-        crate::bigquery::temporary_table::dotted_pieces(written.iter().copied()),
+        crate::bigquery::path::dotted_pieces(registered.iter().map(String::as_str)),
+        crate::bigquery::path::dotted_pieces(written.iter().copied()),
     )
 }
 

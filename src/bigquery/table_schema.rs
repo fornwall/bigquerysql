@@ -1,6 +1,5 @@
 use std::fmt::Display;
 
-use crate::bigquery::resource::derived_name_index;
 use crate::catalog::Column;
 use crate::column_schema::{ScalarType, StoredForeignKey};
 use crate::types::Type;
@@ -122,6 +121,11 @@ fn identifies_a_row(ty: &Type) -> bool {
             | Type::Time
             | Type::Timestamp
     )
+}
+
+/// The number `N` in a generated foreign key name `fk$N`; `None` for any other name.
+pub fn derived_name_index(name: &str) -> Option<u64> {
+    name.strip_prefix("fk$")?.parse().ok()
 }
 
 /// Names each foreign key in `added` that was declared without a name `fk$N`, numbering

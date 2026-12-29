@@ -12,7 +12,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::clauses::missing_connection;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::temporary_table::{
+use crate::bigquery::path::{
     SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
 };
 use crate::error::{Result, Span};

@@ -1,3 +1,6 @@
+//! How BigQuery divides the paths that a statement writes, and which of them name a temporary
+//! table.
+
 use crate::ast;
 use std::borrow::Cow;
 
@@ -14,6 +17,11 @@ pub(crate) fn dotted_pieces<'a>(
     names: impl IntoIterator<Item = &'a str>,
 ) -> impl Iterator<Item = &'a str> {
     names.into_iter().flat_map(|name| name.split('.'))
+}
+
+/// The [`dotted_pieces`] of a resolved name path.
+pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
+    dotted_pieces(name_path.iter().map(String::as_str)).collect()
 }
 
 /// The [`dotted_pieces`] of a written path.

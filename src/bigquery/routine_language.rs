@@ -142,3 +142,11 @@ pub(crate) fn unsupported_language(language: &str) -> String {
 pub(crate) fn unsupported_aggregate_language(language: &str) -> String {
     format!("CREATE AGGREGATE FUNCTION with language {language} is not supported")
 }
+
+/// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case
+/// BigQuery does not check the body's statements when the procedure is created.
+pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
+    options.iter().any(|option| {
+        option.name == "strict_mode" && option.value.as_literal() == Some(&r::Value::Bool(false))
+    })
+}

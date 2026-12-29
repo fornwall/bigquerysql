@@ -2,7 +2,8 @@
 //! reports for a name that no object can have, before it looks any object up.
 
 use super::clauses::{clause_error, missing_connection};
-use super::temporary_table::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
+use super::path::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
+use super::statement_type::{StatementType, grant_and_revoke_types};
 use super::unicode::valid_table_id_char;
 use crate::TemporaryTableHolder;
 use crate::ascii::{
@@ -186,15 +187,11 @@ fn granted<'a>(
     object_type: &[Identifier],
     target: &'a PathExpression,
 ) -> Option<(&'a PathExpression, ObjectKind, PathRole)> {
-    let words: Vec<_> = object_type
-        .iter()
-        .map(|word| word.as_str().to_lower())
-        .collect();
-    match words.join(" ").as_str() {
-        "table" | "view" | "materialized view" => {
+    match grant_and_revoke_types(object_type)?.0 {
+        StatementType::GrantOnTable | StatementType::GrantOnView => {
             Some((target, ObjectKind::Table, PathRole::Changed))
         }
-        "schema" => Some((target, ObjectKind::Dataset, PathRole::Read)),
+        StatementType::GrantOnSchema => Some((target, ObjectKind::Dataset, PathRole::Read)),
         _ => None,
     }
 }

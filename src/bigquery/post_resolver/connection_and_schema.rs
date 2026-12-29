@@ -18,7 +18,7 @@ pub(super) fn created_connection(create: &r::CreateConnectionStmt) -> Result<()>
 }
 
 pub(super) fn connection_name(name_path: &[String]) -> Result<()> {
-    match crate::bigquery::name_parts(name_path).as_slice() {
+    match crate::bigquery::path::name_parts(name_path).as_slice() {
         [only] => reject!(
             "connection name \"{only}\" cannot be resolved: cannot determine project name or \
              location."

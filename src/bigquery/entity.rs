@@ -1,7 +1,8 @@
 use crate::ascii::EqIgnoreCase as _;
+use crate::bigquery::DdlVerb;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::path::name_parts;
 use crate::bigquery::statement_type::StatementType;
-use crate::bigquery::{DdlVerb, name_parts};
 use crate::error::{Result, Span};
 use crate::resolved::CreateMode;
 
