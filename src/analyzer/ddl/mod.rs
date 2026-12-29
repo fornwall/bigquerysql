@@ -44,7 +44,7 @@ macro_rules! create_mode_of {
 }
 use create_mode_of;
 
-pub(super) fn create_mode(
+fn create_mode(
     span: Span,
     is_or_replace: bool,
     is_if_not_exists: bool,

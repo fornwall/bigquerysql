@@ -5,7 +5,7 @@ use super::columns::{
 };
 use super::keys::ColumnIndex;
 use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, QueryProducer};
-use super::{create_mode, create_mode_of, identifier_vector, is_temp};
+use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::option_entries;
 use crate::ascii::AsciiCase as _;
@@ -181,12 +181,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateSnapshotTableStatement,
     ) -> Result<r::Statement> {
         reject_replacing_a_snapshot(stmt)?;
-        let create_mode = create_mode(
-            stmt.span,
-            false,
-            stmt.is_if_not_exists,
-            "CREATE SNAPSHOT TABLE",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE SNAPSHOT TABLE")?;
         let source = CloneOrCopySource::from(&stmt.clone_from);
         let snapshot = self.source_snapshot(source)?;
         self.report_lookup_failure(&stmt.name)?;

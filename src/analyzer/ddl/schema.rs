@@ -1,4 +1,4 @@
-use super::{create_mode, create_mode_of, identifier_vector, is_temp, resolve_default_collation};
+use super::{create_mode_of, identifier_vector, is_temp, resolve_default_collation};
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -13,7 +13,7 @@ impl Analyzer<'_> {
         if stmt.is_or_replace {
             reject!(stmt.span, "OR REPLACE is not allowed with CREATE SCHEMA.");
         }
-        let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, "CREATE SCHEMA")?;
+        let create_mode = create_mode_of!(stmt, "CREATE SCHEMA")?;
         Ok(r::Statement::CreateSchema(r::CreateSchemaStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
@@ -60,7 +60,7 @@ impl Analyzer<'_> {
             );
         }
         let statement = "CREATE EXTERNAL SCHEMA";
-        let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, statement)?;
+        let create_mode = create_mode_of!(stmt, statement)?;
         let is_temp = is_temp(stmt.span, stmt.scope, statement)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         let option_list =
