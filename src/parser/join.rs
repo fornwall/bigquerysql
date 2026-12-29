@@ -1,6 +1,6 @@
 use super::Parser;
 use crate::ast::{Hint, Join, JoinCondition, JoinHint, JoinType, Location, Spine, TableExpr};
-use crate::error::Span;
+use crate::error::{Error, Span};
 use crate::lexer::keyword::kw;
 
 struct JoinOp {
@@ -69,11 +69,6 @@ enum JoinItem {
     Condition(JoinCondition),
 }
 
-struct DeferredError {
-    at: Span,
-    message: String,
-}
-
 pub(super) struct JoinChain {
     first: TableExpr,
     /// The operators after `first`, each with its operand and conditions.
@@ -82,7 +77,8 @@ pub(super) struct JoinChain {
     unmatched: i64,
     contains_comma: bool,
     rewrite_needed: bool,
-    deferred: Option<DeferredError>,
+    /// The error of a condition too many, which counts only once a join has several conditions.
+    deferred: Option<Error>,
 }
 
 impl JoinChain {
@@ -264,13 +260,13 @@ impl Parser<'_> {
             usize::try_from(unmatched)
                 .ok()
                 .and_then(|i| clauses.get(i))
-                .map(|clause| DeferredError {
-                    at: clause.span(),
-                    message: format!(
+                .map(|clause| {
+                    let message = format_args!(
                         "The number of join conditions is {clause_count} but the number of joins \
                          that require a join condition is only {unmatched}. {}",
                         unexpected(clause)
-                    ),
+                    );
+                    self.error(clause.span(), message)
                 })
         } else {
             None
@@ -290,7 +286,7 @@ impl Parser<'_> {
 
         if let Some(pending) = chain.deferred.take().or(surplus) {
             if clause_count >= 2 {
-                self.fail(pending.at, pending.message);
+                self.fail_with(pending);
             } else {
                 chain.deferred = Some(pending);
             }

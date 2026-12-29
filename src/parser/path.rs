@@ -191,12 +191,18 @@ impl Parser<'_> {
         }
     }
 
+    /// Parses the `(path.of.extension)` of a field access, and returns the span of the `)`.
+    pub(super) fn parse_extension_path(&mut self) -> (PathExpression, Span) {
+        self.expect(TokenKind::LParen);
+        let path = self.parse_path_expression();
+        (path, self.expect_or(TokenKind::RParen, &["."]))
+    }
+
     /// Parses `.name` or `.(path.of.extension)` after `base`.
     fn parse_field_access(&mut self, mut base: Expr) -> Expr {
         self.bump();
-        if self.eat(TokenKind::LParen) {
-            let path = self.parse_path_expression();
-            let close = self.expect_or(TokenKind::RParen, &["."]);
+        if self.at(TokenKind::LParen) {
+            let (path, close) = self.parse_extension_path();
             return Expr::DotGeneralizedField {
                 span: base.span_with_parentheses().to(close),
                 expr: Spine::new(base),
@@ -221,9 +227,8 @@ impl Parser<'_> {
         if !self.at(TokenKind::LParen) {
             return self.parse_generalized_path_expression();
         }
-        let open = self.bump();
-        let extension = self.parse_path_expression();
-        let close = self.expect_or(TokenKind::RParen, &["."]);
+        let open = self.span();
+        let (extension, close) = self.parse_extension_path();
         let mut path = Expr::Parenthesized {
             inner: Box::new(Expr::Path(extension)),
             span: open.to(close),

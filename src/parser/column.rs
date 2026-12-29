@@ -357,8 +357,7 @@ impl Parser<'_> {
         if self.eat_all(&[kw::BY, kw::DEFAULT, kw::AS]) {
             return GeneratedMode::ByDefault;
         }
-        if self.eat_all(&[kw::ALWAYS, kw::AS]) {
-        } else {
+        if !self.eat_all(&[kw::ALWAYS, kw::AS]) {
             self.expect_or(kw::AS, &["ALWAYS", "BY"]);
         }
         GeneratedMode::Always

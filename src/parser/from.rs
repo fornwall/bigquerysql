@@ -92,7 +92,7 @@ impl Parser<'_> {
             Some(kw::LATERAL) => self.parse_lateral_operand(),
             Some(kw::GRAPH_TABLE) => self.parse_graph_table_query(),
             Some(kw::GROUP) => self.parse_group_rows_operand(),
-            Some(kw::IF) => self.parse_if_tvf_operand(),
+            Some(kw::IF) => TableExpr::Tvf(Box::new(self.parse_tvf(TvfSuffix::AliasAndPivot))),
             _ => self.parse_table_name_or_literal(true),
         }
     }
@@ -265,11 +265,6 @@ impl Parser<'_> {
             postfix: Vec::new(),
             span: start.to(self.prev_span()),
         }))
-    }
-
-    fn parse_if_tvf_operand(&mut self) -> TableExpr {
-        let tvf = self.parse_tvf(TvfSuffix::AliasAndPivot);
-        TableExpr::Tvf(Box::new(tvf))
     }
 }
 

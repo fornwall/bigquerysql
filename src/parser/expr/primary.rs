@@ -105,9 +105,8 @@ impl Parser<'_> {
                                 name,
                             }
                         };
-                    } else if self.eat(TokenKind::LParen) {
-                        let path = self.parse_path_expression();
-                        let close = self.expect_or(TokenKind::RParen, &["."]);
+                    } else if self.at(TokenKind::LParen) {
+                        let (path, close) = self.parse_extension_path();
                         expr = if self.at_chained_call(&expr) {
                             self.finish_call(path, Some(expr))
                         } else {
