@@ -582,6 +582,15 @@ CREATE TABLE sq_scratch.t (a INT64) OPTIONS(file_format = 'parquet', managed_tab
 EXPORT MODEL sq_scratch.m OPTIONS(uri = 'gs://b/m', format = 'CSV')
   'CSV' is not a valid value; failed to set 'format' in OPTIONS() at [1:53]
 
+# An array of strings holds no NULL, unless each string is a name (measured 2026-12-29)
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(data_policies = ['x', NULL])
+  NULL elements are not allowed; failed to set 'data_policies' in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(data_policies = ['x', NULL]))
+  NULL elements are not allowed; failed to set 'data_policies' in OPTIONS for field a
+CREATE FUNCTION sq_scratch.opt_probe_zz() RETURNS INT64 LANGUAGE js OPTIONS(packages = ['x', NULL]) AS 'return 1'
+  NULL elements are not allowed; failed to set 'packages' in function OPTIONS
+CREATE FUNCTION sq_scratch.opt_probe_zz() RETURNS INT64 LANGUAGE js OPTIONS(library = ['x', NULL]) AS 'return 1'
+
 # Options are set in written order ahead of the rest of the statement
 CREATE TABLE sq_scratch.t OPTIONS(storage_uri = nosuch, kms_key_name = 1) AS SELECT 1 a
   Unrecognized name: nosuch; failed to set 'storage_uri' in OPTIONS() at [1:49]

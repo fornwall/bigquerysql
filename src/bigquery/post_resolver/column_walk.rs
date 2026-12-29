@@ -2,7 +2,9 @@ use super::collation::{
     unsupported_collate_specs, unsupported_collation, unsupported_spec_of_column,
 };
 use super::column_default::added_column_default;
-use super::option_values::{OptionValueChecker, OptionsClause, check_options, rounding_mode_value};
+use super::option_values::{
+    OptionValueChecker, OptionsClause, check_options, no_null_elements, rounding_mode_value,
+};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 
@@ -130,6 +132,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             let value = self.values.value(option, &list)?;
             match (name, value.as_deref()) {
                 ("rounding_mode", Some(value)) => rounding_mode_value(value, &option.name, &list),
+                ("data_policies", Some(value)) => no_null_elements(value, &option.name, &list),
                 ("asynchronous", None) => Err(Error::unsupported(
                     "a column's `asynchronous` option whose value the catalog did not evaluate",
                 )),

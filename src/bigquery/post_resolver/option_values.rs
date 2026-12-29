@@ -93,6 +93,19 @@ pub(super) fn rounding_mode_value(
     }
 }
 
+pub(super) fn no_null_elements(
+    value: &r::Value,
+    option: &str,
+    list: &OptionsClause<'_>,
+) -> Result<()> {
+    match value {
+        r::Value::Array(elements) if elements.contains(&r::Value::Null) => {
+            Err(invalid!("{}", null_elements(option, &list.name)))
+        }
+        _ => Ok(()),
+    }
+}
+
 fn positive_partition_expiration(days: &r::Value) -> Result<()> {
     match days {
         r::Value::Null => Ok(()),
@@ -147,6 +160,7 @@ fn table_options(
             "rounding_mode" | "default_rounding_mode" => {
                 rounding_mode_value(&value, &option.name, list)?;
             }
+            "data_policies" => no_null_elements(&value, &option.name, list)?,
             "partition_expiration_days" => expiration_days = Some(value.into_owned()),
             _ => {}
         }
@@ -188,11 +202,9 @@ pub(super) fn property_graph_option_values(
     let mut check = |options, target| {
         let list = OptionsClause::from(target);
         check_options(options, &list, |_, option| {
-            match values.value(option, &list)?.as_deref() {
-                Some(r::Value::Array(elements)) if elements.contains(&r::Value::Null) => {
-                    Err(invalid!("{}", null_elements(&option.name, &list.name)))
-                }
-                _ => Ok(()),
+            match values.value(option, &list)? {
+                Some(value) => no_null_elements(&value, &option.name, &list),
+                None => Ok(()),
             }
         })
     };
@@ -230,6 +242,9 @@ pub(super) fn routine_options<'o>(
             }
         }
         let value = values.value(option, &list)?;
+        if let ("packages", Some(value)) = (name, &value) {
+            no_null_elements(value, &option.name, &list)?;
+        }
         let is_empty = match value.as_deref() {
             Some(r::Value::Null) => true,
             Some(r::Value::Array(elements)) => elements.is_empty(),

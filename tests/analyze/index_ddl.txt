@@ -138,6 +138,7 @@ CREATE SEARCH INDEX i ON sweep(c_int64) OPTIONS(analyzer = 'LOG_ANALYZER', analy
   'analyzer' is specified more than once in SEARCH INDEX OPTIONS
 CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(data_types = ['DATE', 'INTEGER'])
   'INTEGER' is not a valid value; failed to set 'data_types' in SEARCH INDEX OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(data_types = ['STRING', NULL])
 CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(data_types = ['STRING', 'string'])
   'data_types' contains duplicates; failed to set 'data_types' in SEARCH INDEX OPTIONS.
 CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(data_types = ['DATE'])
