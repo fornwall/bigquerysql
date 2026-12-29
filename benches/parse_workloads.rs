@@ -18,11 +18,7 @@ pub(crate) fn statements() -> Vec<Workload> {
         ),
         ("select_typical", select_typical()),
         ("corpus_analytic", corpus_analytic()),
-        ("analytic_large", analytic_select("")),
-        (
-            "analytic_qualify",
-            analytic_select("QUALIFY COUNT(*) OVER () > 1\n"),
-        ),
+        ("analytic_large", analytic_large()),
         ("ddl_heavy", ddl_heavy(200)),
         (
             "nested_paren_30",
@@ -92,7 +88,7 @@ fn corpus_analytic() -> String {
         .into()
 }
 
-fn analytic_select(qualify_clause: &str) -> String {
+fn analytic_large() -> String {
     let mut sql = String::from(
         "WITH base AS (\n  SELECT\n    user_id,\n    event_name,\n    event_ts,\n    \
          device.category AS device,\n    SAFE_CAST(params.value AS INT64) AS v\n  \
@@ -116,10 +112,8 @@ fn analytic_select(qualify_clause: &str) -> String {
     }
     sql.push_str(
         "  ANY_VALUE(device) AS device\nFROM ranked\nWHERE rn <= 10\n\
-         GROUP BY ROLLUP(1, 2)\n",
+         GROUP BY ROLLUP(1, 2)\nORDER BY col_0\nLIMIT 1000",
     );
-    sql.push_str(qualify_clause);
-    sql.push_str("ORDER BY col_0\nLIMIT 1000");
     sql
 }
 

@@ -110,11 +110,6 @@ pub(crate) fn runnable(catalog: &SimpleCatalog) -> Vec<Workload> {
         let joins = repeat(1..n + 1, |i| format!(" JOIN j{i} ON j{i}.k = j{}.k", i - 1));
         format!("SELECT j0.k FROM j0{joins}")
     };
-    let union = |n| {
-        let rest = repeat(1..n, |i| format!(" UNION ALL SELECT {i} AS x"));
-        format!("SELECT 1 AS x{rest}")
-    };
-    let nested = |n| format!("SELECT {}TRUE", "NOT ".repeat(n));
     let group_by = |keys: Range<usize>, key: fn(usize) -> String| {
         let select_list = list(0..800, |i| format!("a + {i} AS a{i}"));
         format!("SELECT {select_list} FROM t GROUP BY {}", list(keys, key))
@@ -133,7 +128,6 @@ pub(crate) fn runnable(catalog: &SimpleCatalog) -> Vec<Workload> {
     let workloads = [
         ("select_1", "SELECT 1".into()),
         ("select_1_from_t", "SELECT 1 FROM t".into()),
-        ("star_50", "SELECT * FROM w50".into()),
         ("star_200", "SELECT * FROM w200".into()),
         ("star_200_array", "SELECT * FROM a200".into()),
         ("star_200_struct", "SELECT * FROM s200".into()),
@@ -157,11 +151,15 @@ pub(crate) fn runnable(catalog: &SimpleCatalog) -> Vec<Workload> {
                 repeat(1..200, |i| format!(" AND c3999 = {i}"))
             ),
         ),
-        ("join_2", joins(2)),
         ("join_8", joins(8)),
         ("join_32", joins(32)),
-        ("union_2", union(2)),
-        ("union_32", union(32)),
+        (
+            "union_32",
+            format!(
+                "SELECT 1 AS x{}",
+                repeat(1..32, |i| format!(" UNION ALL SELECT {i} AS x"))
+            ),
+        ),
         (
             "calls_100",
             format!("SELECT {}", list(0..100, |i| format!("ABS({i}) AS r{i}"))),
@@ -180,8 +178,7 @@ pub(crate) fn runnable(catalog: &SimpleCatalog) -> Vec<Workload> {
                 list(0..100, |i| format!("CODE_POINTS_TO_BYTES([65]) AS r{i}"))
             ),
         ),
-        ("nested_30", nested(30)),
-        ("nested_126", nested(126)),
+        ("nested_126", format!("SELECT {}TRUE", "NOT ".repeat(126))),
         (
             "concat_126",
             format!(
