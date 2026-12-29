@@ -47,15 +47,11 @@ pub(super) fn first_query_violation(
         is_first_count: false,
         later: LaterChecks::default(),
     };
-    walk.stack.push(Visit {
-        node: Node::Statement(stmt),
-        location: match context.root {
-            AnalysisRoot::FoldedExpression => Location::FoldedScript,
-            AnalysisRoot::Statement | AnalysisRoot::Expression => Location::Statement,
-        },
-        is_grouping_key: false,
-        has_read_children: false,
-    });
+    let location = match context.root {
+        AnalysisRoot::FoldedExpression => Location::FoldedScript,
+        AnalysisRoot::Statement | AnalysisRoot::Expression => Location::Statement,
+    };
+    walk.stack.push(Visit::new(Node::Statement(stmt), location));
     walk.run()?;
     walk.rewrites.raise()?;
     if walk.is_first_count {
@@ -93,12 +89,7 @@ struct Visit<'a> {
 }
 
 impl<'a> Visit<'a> {
-    fn child(self, node: Node<'a>) -> Visit<'a> {
-        let location = match (self.location, node) {
-            (Location::Statement, Node::Scan(r::Scan::GraphTable(_))) => Location::GraphTable,
-            (_, Node::ColumnDefaultValue(_)) => Location::ColumnDefault,
-            (location, _) => location,
-        };
+    fn new(node: Node<'a>, location: Location) -> Visit<'a> {
         Visit {
             node,
             location,
@@ -202,9 +193,14 @@ impl<'a> Walk<'a, '_> {
         (visit.node).push_children(&mut self.stack, |child| {
             let is_grouping_key = matches!(child, Node::ComputedColumn(column)
                 if keys.as_ptr_range().contains(&std::ptr::from_ref(column)));
+            let location = match (visit.location, child) {
+                (Location::Statement, Node::Scan(r::Scan::GraphTable(_))) => Location::GraphTable,
+                (_, Node::ColumnDefaultValue(_)) => Location::ColumnDefault,
+                (location, _) => location,
+            };
             is_read(child).then(|| Visit {
                 is_grouping_key,
-                ..visit.child(child)
+                ..Visit::new(child, location)
             })
         });
         Ok(())
@@ -218,15 +214,11 @@ impl<'a> Walk<'a, '_> {
                 if visit.location != Location::ColumnDefault
                     && let Some(body) = called_body(expr, &mut self.functions)
                 {
-                    self.stack.extend(body.rev().map(|node| Visit {
-                        node,
-                        location: match visit.location {
-                            Location::FoldedScript => Location::FoldedScript,
-                            _ => Location::CalledBody,
-                        },
-                        is_grouping_key: false,
-                        has_read_children: false,
-                    }));
+                    let location = match visit.location {
+                        Location::FoldedScript => Location::FoldedScript,
+                        _ => Location::CalledBody,
+                    };
+                    (self.stack).extend(body.rev().map(|node| Visit::new(node, location)));
                 }
             }
             Node::Scan(scan) => {

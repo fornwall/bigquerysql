@@ -207,9 +207,12 @@ pub(super) fn repeated_internal_names(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     }
     let (mut seen, mut listed) = (NameSet::default(), NameSet::default());
-    let repeated: Vec<_> = internal
-        .filter(|name| !seen.insert(name) && listed.insert(name))
-        .collect();
+    let mut repeated = Vec::new();
+    for name in internal {
+        if !seen.insert(name) && listed.insert(name) {
+            repeated.push(name);
+        }
+    }
     if !repeated.is_empty() {
         reject!(
             "Duplicate column names in the result are not supported. Found duplicate(s): {}",

@@ -3,7 +3,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use crate::resolved::FunctionSignature;
+use crate::resolved::{FunctionSignature, visit::Node};
 
 pub use crate::analyzer::functions::builtins::BuiltinFunction;
 
@@ -93,13 +93,10 @@ pub struct TemplatedFunctionBody<'a> {
 }
 
 impl<'a> ResolvedFunctionBody<'a> {
-    /// The body's expression and any aggregate expressions it computes.
-    pub fn nodes(self) -> impl DoubleEndedIterator<Item = crate::resolved::visit::Node<'a>> {
-        std::iter::once(crate::resolved::visit::Node::Expr(self.expr)).chain(
-            self.aggregate_expression_list
-                .iter()
-                .map(crate::resolved::visit::Node::ComputedColumn),
-        )
+    /// The aggregate expressions that the body computes, then its expression, which reads them.
+    pub fn nodes(self) -> impl DoubleEndedIterator<Item = Node<'a>> {
+        let aggregates = self.aggregate_expression_list.iter();
+        (aggregates.map(Node::ComputedColumn)).chain(std::iter::once(Node::Expr(self.expr)))
     }
 }
 

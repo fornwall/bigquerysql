@@ -123,8 +123,7 @@ pub(super) fn entry_read<'a>(
 /// The user-defined functions whose bodies a walk has read, each read once.
 pub(super) type CalledFunctions = Vec<*const dyn UserDefinedFunction>;
 
-/// The body of the user-defined function `expr` calls, unless it is one of `functions`: the
-/// aggregates an aggregate function computes, then the body expression.
+/// The body of the user-defined function `expr` calls, unless it is one of `functions`.
 pub(super) fn called_body<'a>(
     expr: &'a r::Expr,
     functions: &mut CalledFunctions,
@@ -138,11 +137,5 @@ pub(super) fn called_body<'a>(
         return None;
     }
     functions.push(address);
-    let body = function.resolved_body()?;
-    Some(
-        body.aggregate_expression_list
-            .iter()
-            .map(Node::ComputedColumn)
-            .chain(std::iter::once(Node::Expr(body.expr))),
-    )
+    Some(function.resolved_body()?.nodes())
 }

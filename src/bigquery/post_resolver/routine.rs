@@ -389,49 +389,53 @@ pub(super) fn declared_table_columns(function: &r::CreateTableFunctionStmt) -> R
 
 fn unnamed_or_repeated_column(columns: &[Column]) -> Result<()> {
     let mut seen = crate::hash::HashSet::default();
-    match columns
-        .iter()
-        .find(|column| column.name.is_empty() || !seen.insert(&*column.name))
-    {
-        None => Ok(()),
-        Some(column) if column.name.is_empty() => {
-            Err(invalid!("TABLE column name cannot be empty"))
+    for column in columns {
+        let name = &*column.name;
+        if name.is_empty() {
+            reject!("TABLE column name cannot be empty");
         }
-        Some(column) => Err(invalid!(
-            "TABLE has multiple columns named \"{}\"",
-            column.name
-        )),
+        if !seen.insert(name) {
+            reject!("TABLE has multiple columns named \"{name}\"");
+        }
     }
+    Ok(())
 }
 
 pub(super) fn function_depth(function: &r::CreateFunctionStmt) -> Result<()> {
     let signature = &function.signature;
-    let arguments = signature.arguments.iter();
-    let arguments = arguments.filter_map(|argument| argument.ty.as_ref());
-    reject_value_if(routine_error("argument", arguments))?;
+    for argument in &signature.arguments {
+        reject_if_too_deep("argument", argument.ty.as_ref())?;
+    }
     let result = signature.result.as_ref();
-    let declared = result.filter(|_| function.has_explicit_return_type);
-    reject_value_if(routine_error("return", declared))
+    reject_if_too_deep(
+        "return",
+        result.filter(|_| function.has_explicit_return_type),
+    )
 }
 
 pub(super) fn table_function_depth(function: &r::CreateTableFunctionStmt) -> Result<()> {
     let signature = &function.signature;
-    let arguments = signature.arguments.iter().flat_map(|argument| {
-        let (scalar, columns) = match &argument.kind {
-            TableValuedFunctionArgumentKind::Scalar(ty) => (Some(ty), &[][..]),
-            TableValuedFunctionArgumentKind::RelationWithSchema(columns) => (None, &columns[..]),
-            _ => (None, &[][..]),
-        };
-        (scalar.into_iter()).chain(columns.iter().map(|column| &column.ty))
-    });
-    reject_value_if(routine_error("argument", arguments))?;
-    match &signature.result {
-        TableValuedFunctionResult::RelationWithSchema(columns)
-            if function.has_explicit_return_schema =>
-        {
-            let columns = columns.iter().map(|column| &column.ty);
-            reject_value_if(routine_error("return table", columns))
+    for argument in &signature.arguments {
+        match &argument.kind {
+            TableValuedFunctionArgumentKind::Scalar(ty) => reject_if_too_deep("argument", ty)?,
+            TableValuedFunctionArgumentKind::RelationWithSchema(columns) => {
+                for column in columns {
+                    reject_if_too_deep("argument", &column.ty)?;
+                }
+            }
+            _ => {}
         }
-        _ => Ok(()),
     }
+    if let TableValuedFunctionResult::RelationWithSchema(columns) = &signature.result
+        && function.has_explicit_return_schema
+    {
+        for column in columns {
+            reject_if_too_deep("return table", &column.ty)?;
+        }
+    }
+    Ok(())
+}
+
+fn reject_if_too_deep<'t>(part: &str, ty: impl Into<Option<&'t Type>>) -> Result<()> {
+    reject_value_if(ty.into().and_then(|ty| routine_error(part, ty)))
 }

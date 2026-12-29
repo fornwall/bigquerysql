@@ -52,19 +52,13 @@ pub fn variable_type_error(ty: &Type) -> Option<String> {
 /// it after the errors in the procedure's body, which it checks in strict mode, and after that for
 /// a missing dataset, so analysis leaves it to whoever makes those checks.
 pub fn procedure_type_error(signature: &ProcedureSignature) -> Option<String> {
-    let parameters = signature.arguments.iter();
-    routine_error(
-        "argument",
-        parameters.filter_map(|parameter| parameter.ty.as_ref()),
-    )
+    let mut parameters = signature.arguments.iter();
+    parameters.find_map(|parameter| routine_error("argument", parameter.ty.as_ref()?))
 }
 
-/// The error for a stored routine whose `part` has one of `types`. Unlike in a schema, an `ARRAY`
+/// The error for a stored routine whose `part` has the type `ty`. Unlike in a schema, an `ARRAY`
 /// and a `RANGE` count.
-pub(crate) fn routine_error<'c>(
-    part: &str,
-    types: impl IntoIterator<Item = &'c Type>,
-) -> Option<String> {
+pub(crate) fn routine_error(part: &str, ty: &Type) -> Option<String> {
     fn exceeds(ty: &Type, levels: usize) -> bool {
         match ty {
             _ if levels == 0 => true,
@@ -73,8 +67,6 @@ pub(crate) fn routine_error<'c>(
             _ => false,
         }
     }
-    let mut types = types.into_iter();
-    types
-        .any(|ty| exceeds(ty, DEEPEST))
+    exceeds(ty, DEEPEST)
         .then(|| format!("Routine {part} type nested too deeply; max allowed depth: {DEEPEST}"))
 }
