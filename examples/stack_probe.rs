@@ -24,11 +24,10 @@ mod sink;
 use nestings::{Nesting, nesting, nestings};
 use sink::Sink;
 
-const PHASES: [&str; 13] = [
+const PHASES: [&str; 12] = [
     "parse",
     "parse_error",
     "drop",
-    "clone",
     "debug",
     "render",
     "resolve",
@@ -55,7 +54,6 @@ fn prepare(phase: &str, nesting: Nesting) -> Phase {
         "parse" => Box::new(move || forget(nesting.parse(&sql))),
         "parse_error" => Box::new(move || drop(nesting.parse(&(sql + " )")).unwrap_err())),
         "drop" => Box::new(move || drop(tree)),
-        "clone" => Box::new(move || forget((tree.clone(), tree))),
         "debug" => Box::new(move || forget((write!(Sink(0), "{tree:?}"), tree))),
         "render" => Box::new(move || forget((tree.debug_string(&sql), tree))),
         _ => panic!("{phase} is not one of {PHASES:?}"),

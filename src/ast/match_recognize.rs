@@ -9,7 +9,6 @@ node! {
         definitions: SelectList, alias: Option<Alias>,
     },
     /// `AFTER MATCH SKIP {PAST LAST ROW | TO NEXT ROW}`.
-    #[derive(Copy)]
     AfterMatchSkipClause { -target: AfterMatchSkipTarget },
 }
 

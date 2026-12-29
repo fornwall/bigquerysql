@@ -19,9 +19,6 @@
 //!
 //! `kind Name { variants }` defines a part of the node that holds it, whose fields count as that
 //! node's own. Its [`name`](Kind::name) is the variant's name or label.
-//!
-//! Every node is `Clone` for the callers of this crate. The crate itself clones no node that holds
-//! an expression or a query: one such call links the `Clone` of nearly every node, about 200 KB.
 
 use super::visit::Node;
 use super::{
@@ -53,7 +50,7 @@ macro_rules! define_node {
         $(as $variant_label:expr)?
     ),+ $(,)? }) => {
         $(#[$attr])*
-        #[derive(Debug, Clone)]
+        #[derive(Debug)]
         pub enum $name {$(
             $(#[$doc])*
             #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
@@ -123,7 +120,7 @@ macro_rules! define_node {
         $(as $label:literal)?
     ),+ $(,)? }) => {
         $(#[$attr])*
-        #[derive(Debug, Clone)]
+        #[derive(Debug)]
         pub enum $name {$(
             $(#[$doc])*
             #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
@@ -163,7 +160,7 @@ macro_rules! define_node {
         $(-$data:ident)? $(+$modifier:ident)? $($child:ident)? : $field_ty:ty
     ),* $(,)? }) => {
         $(#[$attr])*
-        #[derive(Debug, Clone)]
+        #[derive(Debug)]
         pub struct $name {
             $(
                 $(#[$doc])*

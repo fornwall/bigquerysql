@@ -164,9 +164,8 @@ fn nestings_need_no_more_stack_per_level_on_a_larger_stack() {
                 eprintln!("parse {}", nesting.name);
                 let sql = nesting.sql(TIMES * nesting.depth);
                 let tree = nesting.parse(&sql).unwrap();
-                let copy = tree.clone();
-                debug_to_sink(&copy);
-                drop((copy, tree));
+                debug_to_sink(&tree);
+                drop(tree);
                 let error = nesting.parse(&nesting.sql(20_000)).unwrap_err();
                 let message = "Syntax error: input nests deeper than 1024 levels";
                 assert_eq!(error.message(), message);
@@ -222,10 +221,9 @@ fn check_parsing(nesting: &Nesting) {
     eprintln!("parse {} at {} levels", nesting.name, nesting.depth);
     let sql = nesting.sql(nesting.depth);
     let tree = nesting.parse(&sql).unwrap();
-    let copy = tree.clone();
-    debug_to_sink(&copy);
-    assert_eq!(tree.debug_string(&sql), copy.debug_string(&sql));
-    drop((copy, tree));
+    debug_to_sink(&tree);
+    assert!(!tree.debug_string(&sql).is_empty());
+    drop(tree);
 
     let deeper = nesting.sql(nesting.depth + 1);
     let error = nesting.parse(&deeper).unwrap_err();

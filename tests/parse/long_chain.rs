@@ -44,8 +44,7 @@ fn a_long_chain_needs_no_more_stack_than_a_short_one() {
 
 fn check_chain(root: &str, template: &'static str) {
     let parse = |links| parse_as(root, &nest(template, links)).unwrap();
-    let tree = parse(50_000);
-    drop((tree.clone(), tree));
+    drop(parse(50_000));
     let (plain, dumped, pretty) = (parse(10_000), parse(2_000), parse(300));
     let render = move || {
         let mut sink = Sink(0);

@@ -211,7 +211,6 @@ node! {
         SystemVariable { path: PathExpression } as "SystemVariableExpr",
     },
     /// The byte range of an operator or punctuation token that errors point to.
-    #[derive(Copy)]
     Location {},
 }
 

@@ -186,7 +186,7 @@ impl Analyzer<'_> {
         if let Some(offset) = &limit_offset.offset {
             return Err(aggregate.modifier_in_arguments("OFFSET", offset.span()));
         }
-        if let Some(all) = limit_offset.limit.all {
+        if let Some(all) = &limit_offset.limit.all {
             reject!(
                 all.span,
                 "LIMIT ALL in aggregate function arguments is not supported"

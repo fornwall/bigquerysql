@@ -24,7 +24,7 @@ node! {
 
 /// The select list of a [`TransformClause`], as a `SELECT` without other clauses. Like GoogleSQL's,
 /// the syntax tree shows only the list.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct TransformList(pub Select);
 
 impl Nodes for TransformList {

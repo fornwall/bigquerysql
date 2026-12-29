@@ -181,7 +181,6 @@ labelled_enum! {
 
 node! {
     /// The `ON UPDATE` and `ON DELETE` actions of a foreign key reference.
-    #[derive(Copy)]
     ForeignKeyActions { -update: ForeignKeyAction, -delete: ForeignKeyAction } as format!(
         "ForeignKeyActions(ON UPDATE {} ON DELETE {})",
         update.label(),

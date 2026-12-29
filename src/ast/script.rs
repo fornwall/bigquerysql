@@ -57,7 +57,6 @@ node! {
     /// `CONTINUE [label]` or `ITERATE [label]`.
     ContinueStatement { -keyword: ContinueKeyword, label: Option<Label> },
     /// `RETURN`.
-    #[derive(Copy)]
     ReturnStatement { },
     /// `RAISE [USING MESSAGE = message]`.
     RaiseStatement { message: Option<Expr> },

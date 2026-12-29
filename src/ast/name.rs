@@ -37,6 +37,7 @@ impl fmt::Display for PathExpression {
 
 node! {
     /// A single name, quoted or not; `name` holds it unescaped.
+    #[derive(Clone)]
     Identifier { -name: Arc<str> } as format!("Identifier({})", to_identifier_literal(name)),
 }
 

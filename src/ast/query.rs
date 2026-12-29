@@ -219,7 +219,6 @@ node! {
     /// The count of a `LIMIT`, or `ALL`.
     Limit { expr: Option<Expr>, all: Option<LimitAll> },
     /// `LIMIT ALL`.
-    #[derive(Copy)]
     LimitAll {},
     /// `ORDER BY item, ...`.
     OrderBy { hint: Option<Hint>, items: Vec<OrderingExpression> },
@@ -245,7 +244,7 @@ labelled_enum! {
 
 node! {
     /// `NULLS FIRST` or `NULLS LAST`.
-    #[derive(Copy)]
+    #[derive(Clone, Copy)]
     NullOrder { -nulls_first: bool } as if *nulls_first {
         "NullOrder(NULLS FIRST)"
     } else {

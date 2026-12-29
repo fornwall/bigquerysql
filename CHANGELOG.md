@@ -9,7 +9,7 @@ experimental: any release may change its API.
 ### Changed
 
 - `ast::Script::parameters` holds a `QueryParameter`, a name and a span, for each query parameter,
-  and `ast::TransformClause` a `TransformList`.
+  and `ast::TransformClause` a `TransformList`. The nodes of the syntax tree are not `Clone`.
 - A `CatalogTablePath` says whether it is the argument `TABLE t` of a table function, in
   `is_argument`. `CreateViewBase::recursive` is gone, as BigQuery refuses every recursive view.
 - `Statement::Drop` also drops table functions, materialized views and snapshot tables, and

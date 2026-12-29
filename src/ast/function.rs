@@ -146,7 +146,6 @@ node! {
         Templated(TemplatedParameterType),
     },
     /// A templated parameter type such as `ANY TYPE` or `ANY TABLE`.
-    #[derive(Copy)]
     TemplatedParameterType { -kind: TemplatedTypeKind },
 }
 

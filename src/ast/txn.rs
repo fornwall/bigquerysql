@@ -5,10 +5,8 @@ node! {
     /// `BEGIN [TRANSACTION] [mode, ...]`.
     BeginStatement { modes: Option<TransactionModeList> },
     /// `COMMIT [TRANSACTION]`.
-    #[derive(Copy)]
     CommitStatement { },
     /// `ROLLBACK [TRANSACTION]`.
-    #[derive(Copy)]
     RollbackStatement { },
     /// The modes of a `BEGIN` or `SET TRANSACTION` statement.
     list TransactionModeList { TransactionMode },
