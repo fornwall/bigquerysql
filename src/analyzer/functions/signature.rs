@@ -187,7 +187,7 @@ pub(super) const fn pos_or_named(ty: BuiltinArgumentType, name: &'static str) ->
 #[derive(Clone, Copy)]
 pub(super) struct Signature {
     pub(super) params: &'static [Param],
-    pub(super) constraint: Option<Constraint>,
+    pub(super) constraint: Option<SignatureConstraint>,
     /// The templated types the parameters and result name, one bit each.
     templates: u16,
     pub(super) ret: BuiltinArgumentType,
@@ -235,7 +235,7 @@ impl Signature {
         signature
     }
 
-    pub(super) const fn constrained(self, constraint: Constraint) -> Self {
+    pub(super) const fn constrained(self, constraint: SignatureConstraint) -> Self {
         Signature {
             constraint: Some(constraint),
             ..self
@@ -286,8 +286,9 @@ impl Signature {
     }
 }
 
+/// What a signature requires of its arguments together, besides their types.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Constraint {
+pub(super) enum SignatureConstraint {
     FloatingPoint,
     Numeric,
     BigNumeric,
@@ -299,7 +300,7 @@ pub(super) enum Constraint {
     NoStringCoercion,
 }
 
-impl Constraint {
+impl SignatureConstraint {
     /// Checks the arguments; the error is why they do not match the signature.
     pub(super) fn check(
         self,
@@ -319,34 +320,34 @@ impl Constraint {
                 }
             };
         let (holds, reason) = match self {
-            Constraint::FloatingPoint => (
+            SignatureConstraint::FloatingPoint => (
                 any(Type::Float64),
                 "At least one argument must have a floating point type",
             ),
-            Constraint::Numeric => (
+            SignatureConstraint::Numeric => (
                 any(Type::Numeric),
                 "At least one argument must have NUMERIC type",
             ),
-            Constraint::BigNumeric => (
+            SignatureConstraint::BigNumeric => (
                 any(Type::BigNumeric),
                 "At least one argument must have BigNumeric type",
             ),
-            Constraint::AllArgumentsNumericOrBigNumeric => (
+            SignatureConstraint::AllArgumentsNumericOrBigNumeric => (
                 args.iter().all(is_decimal),
                 "All arguments must have NUMERIC or BIGNUMERIC type",
             ),
-            Constraint::LastArgumentNumericOrBigNumeric => (
+            SignatureConstraint::LastArgumentNumericOrBigNumeric => (
                 args.last().is_some_and(is_decimal),
                 "Last argument must have NUMERIC or BIGNUMERIC type",
             ),
-            Constraint::Interval => (
+            SignatureConstraint::Interval => (
                 any(Type::Interval),
                 "At least one argument must have INTERVAL type",
             ),
-            Constraint::NoStringLiterals => {
+            SignatureConstraint::NoStringLiterals => {
                 return no_string("string literal", &|_, arg| is_string_literal(arg));
             }
-            Constraint::NoStringCoercion => {
+            SignatureConstraint::NoStringCoercion => {
                 return no_string("literal or query parameter string", &|param, arg| {
                     let is_parameter = matches!(arg, r::Expr::Parameter { .. });
                     param.ty != BuiltinArgumentType::String
@@ -780,7 +781,7 @@ impl Sql {
 
 /// Signatures, as in `signatures!([String, opt(Int64)] -> String; [Bytes] -> Bytes)`: a type
 /// alone is a required parameter, and any other parameter calls a function that makes a [`Param`].
-/// A [`Constraint`] may follow the result type. A name stands for a list of signatures.
+/// A [`SignatureConstraint`] may follow the result type. A name stands for a list of signatures.
 macro_rules! signatures {
     ($shared:ident) => { $shared };
     ($params:ident -> $ret:ident) => { &[Signature::new($params, BuiltinArgumentType::$ret)] };
@@ -796,7 +797,7 @@ macro_rules! signatures {
                 )),*] },
                 $ret,
             )
-            $(.constrained($crate::analyzer::functions::signature::Constraint::$constraint))?
+            $(.constrained($crate::analyzer::functions::signature::SignatureConstraint::$constraint))?
         ),*]
     }};
     (@param $ty:ident) => { req($ty) };
