@@ -152,16 +152,14 @@ impl Analyzer<'_> {
     fn reject_hidden_table(&self, path: &ast::PathExpression) -> Result<()> {
         let starts_in_scope = path_starts_from_preceding_scan(path, &self.scope_of(no_columns()));
         let may_be_hidden = path.names.len() > 1 && (starts_in_scope || self.dropped_an_alias);
-        let mut hidden = if may_be_hidden {
-            let hidden = || self.root.hidden_table_paths();
-            self.hidden_tables.get_or_init(hidden).iter()
-        } else {
-            [].iter()
+        let is_hidden = || {
+            let hidden = (self.hidden_tables).get_or_init(|| self.root.hidden_table_paths());
+            hidden.iter().any(|hidden| std::ptr::eq(*hidden, path))
         };
-        if !self.enclosing.evaluated_before_analysis
-            && !self.enclosing.finds_no_table
-            && !hidden.any(|hidden| std::ptr::eq(*hidden, path))
-        {
+        let finds_no_table = self.enclosing.evaluated_before_analysis
+            || self.enclosing.finds_no_table
+            || may_be_hidden && is_hidden();
+        if !finds_no_table {
             return Ok(());
         }
         let mut message = self.table_not_found_sentence(path);
