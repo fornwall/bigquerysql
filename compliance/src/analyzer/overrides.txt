@@ -595,3 +595,10 @@ undeclared one has its position.
 file: match_recognize.test
 + *Parameter(parse_location=*, type=BOOL, name="test_param_bool")*
 - *Parameter(type=BOOL, name="test_param_bool")*
+
+[configuration]
+BigQuery does not have EXPLAIN (recorded dry runs of EXPLAIN SELECT 1), so a sequence of statements
+ends there.
+file: multi_statement.test
+despite: use_shared_column_id_sequence_number
++ *ERROR: Statement not supported: ExplainStatement [at 2:1]

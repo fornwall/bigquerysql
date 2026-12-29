@@ -210,8 +210,6 @@ fn missing_table(case: &Case) -> Option<(Reason, String)> {
     })
 }
 
-const TREE_DIFFERENCES: &[Reason] = &[Reason::WrongTree, Reason::SharedColumnIdSequence];
-
 /// Driver options with a bounded effect on an answer, and the differences each can explain.
 /// `DebugStringConfig`'s two only change how run_analyzer_test.cc renders a resolved tree.
 /// parse_location_record_type also adds resolved_node.cc's `parse_location` field, and the
@@ -220,16 +218,13 @@ const TREE_DIFFERENCES: &[Reason] = &[Reason::WrongTree, Reason::SharedColumnIdS
 /// and a subscript's call error (resolver_expr.cc:8164-8169) are placed by it. No resolver read
 /// of it decides a verdict or a message.
 const BOUNDED_OPTIONS: &[(&str, &[Reason])] = &[
-    ("debug_string_linear_mode", TREE_DIFFERENCES),
-    ("debug_string_use_box_glyphs", TREE_DIFFERENCES),
+    ("debug_string_linear_mode", &[Reason::WrongTree]),
+    ("debug_string_use_box_glyphs", &[Reason::WrongTree]),
     (
         "parse_location_record_type",
-        &[
-            Reason::WrongTree,
-            Reason::SharedColumnIdSequence,
-            Reason::WrongErrorPosition,
-        ],
+        &[Reason::WrongTree, Reason::WrongErrorPosition],
     ),
+    ("use_shared_column_id_sequence_number", &[Reason::WrongTree]),
 ];
 
 /// The options the case is recorded under, which this crate does not reproduce, that could be why
@@ -263,11 +258,6 @@ pub(super) fn evaluate_against_recording(case: &Case, catalog: &dyn Catalog) -> 
     if let Some(what) = config.other_context.first() {
         return skipped(Reason::UnmodelledContext, format!("needs {what}"));
     }
-    if config.ddl_pseudo_column_callback {
-        let why = "recorded under ddl_pseudo_column_mode=callback (run_analyzer_test.cc:808-829); \
-                   the front end declares BigQuery's two and takes no callback";
-        return skipped(Reason::DdlPseudoColumns, why.to_owned());
-    }
 
     let has_other_types = Some(&typed) != expected;
     let recorded = catalog::with_declared_names(typed);
@@ -285,12 +275,7 @@ pub(super) fn evaluate_against_recording(case: &Case, catalog: &dyn Catalog) -> 
         return evaluation;
     }
     let ours = &evaluation.actual;
-    if evaluation.reason == Some(Reason::WrongTree)
-        && config.shared_column_id_sequence
-        && erase_column_ids(recorded.text()) == erase_column_ids(ours)
-    {
-        evaluation.reason = Some(Reason::SharedColumnIdSequence);
-    } else if evaluation.reason.is_some()
+    if evaluation.reason.is_some()
         && let Some(missing) = name_not_found(ours)
     {
         if missing.is_listed() && missing.is_found_in(&recorded, &case.sql) {
@@ -398,17 +383,6 @@ fn unqualified_uses(sql: &str, name: &str) -> usize {
                 && !after.is_some_and(is_name_byte)
         })
         .count()
-}
-
-/// `tree` without the number of every column, as in `Key#13`.
-fn erase_column_ids(tree: &str) -> String {
-    let mut parts = tree.split('#');
-    let mut out = parts.next().unwrap_or_default().to_owned();
-    for part in parts {
-        out.push('#');
-        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
-    }
-    out
 }
 
 #[test]

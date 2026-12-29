@@ -61,8 +61,6 @@ reasons! {
          counterpart for";
 
     UnmodelledContext: Harness, "needs analyzer context we cannot set";
-    DdlPseudoColumns: Harness, "recorded with a DDL pseudo-column callback";
-    SharedColumnIdSequence: Harness, "recorded with a shared column-id sequence";
     CatalogGap: Harness, "catalog fixture does not model the table";
     PropertyGraphGap: Harness, "catalog fixture does not model the property graph";
     TableValuedFunctionGap: Harness, "catalog fixture does not model the table-valued function";
@@ -95,13 +93,7 @@ impl Reason {
         use Reason::*;
         matches!(
             self,
-            WrongTree
-                | SharedColumnIdSequence
-                | NoTree
-                | NoError
-                | WrongErrorMessage
-                | WrongErrorPosition
-                | WrongError
+            WrongTree | NoTree | NoError | WrongErrorMessage | WrongErrorPosition | WrongError
         )
     }
 

@@ -3175,8 +3175,8 @@ basics.test :: select kv.kv from KeyValue AS kv\n	passing
 basics.test :: select kv1.xxx from KeyValue kv1, KeyValue kv2\n	passing	
 basics.test :: select nc.x from NoColumns nc\n	passing	
 basics.test :: select value, key+1 AS a from KeyValue\n :: {{a}}	passing	
-basics.test :: select value, key+1 AS b from KeyValue\n :: {{b}}	failing	recorded with a shared column-id sequence: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Value#2 AS value [STRING] ⏎ | +-$query.b#3 AS b [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list…
-basics.test :: select value, key+1 AS c from KeyValue\n :: {{c}}	failing	recorded with a shared column-id sequence: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Value#2 AS value [STRING] ⏎ | +-$query.c#3 AS c [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list…
+basics.test :: select value, key+1 AS b from KeyValue\n :: {{b}}	failing	needs analyzer context we cannot set: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Value#2 AS value [STRING] ⏎ | +-$query.b#3 AS b [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[Key…
+basics.test :: select value, key+1 AS c from KeyValue\n :: {{c}}	failing	needs analyzer context we cannot set: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Value#2 AS value [STRING] ⏎ | +-$query.c#3 AS c [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[Key…
 basics.test :: select value, key.value from KeyValue as key\n	passing	
 basics.test :: select x from NoColumns\n	passing	
 batch.test :: ABORT BATCH\n	passing(override)	
@@ -8157,7 +8157,7 @@ create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)
 create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by c1, c3, sum(c2)\n	passing(override)	
 create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by c3, date(pseudo_column_timestamp),\n  pseudo_column_KitchenSink.int64_key_1 + pseudo_column_int32 + c2\n	passing(override)	
 create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by concat(c3, @test_param_string)\n	passing(override)	
-create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_table_int64\n	failing	recorded with a DDL pseudo-column callback: got recorded under ddl_pseudo_column_mode=callback (run_analyzer_test.cc:808-829); the front end declares BigQuery's two and takes no callback (want ERROR: …
+create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_table_int64\n	failing	needs analyzer context we cannot set: got needs a DDL pseudo-column callback (want ERROR: Unrecognized name: extra_pseudo_column_table_int64 [at 6:14])
 create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by pseudo_column_int32, c2\n	passing(override)	
 create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by pseudo_column_timestamp\ncluster by c3, pseudo_column_KitchenSink.int64_key_1 + pseudo_column_int32 + c2\n	passing(override)	
 create_table.test :: create table t1 (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by\n	passing	
@@ -8247,9 +8247,9 @@ create_table.test :: create table t1\nCOPY KeyValue\nWHERE key = 1 AND value = '
 create_table.test :: create table t2 (a int64, a int64, b string);\n	passing	
 create_table.test :: create table t2 (aaA int64, Aaa int64, b string);\n	passing	
 create_table.test :: create table t;\n	passing	
-create_table.test :: create table table_with_extra_pseudo_column (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_option_string\noptions (option1=1, option2=true)\n	failing	recorded with a DDL pseudo-column callback: got recorded under ddl_pseudo_column_mode=callback (run_analyzer_test.cc:808-829); the front end declares BigQuery's two and takes no callback (want ERROR: …
-create_table.test :: create table table_with_extra_pseudo_column (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_option_string\noptions (option1=1, pseudo_column_option=true)\n	failing	recorded with a DDL pseudo-column callback: got recorded under ddl_pseudo_column_mode=callback (run_analyzer_test.cc:808-829); the front end declares BigQuery's two and takes no callback (want CreateT…
-create_table.test :: create table table_with_extra_pseudo_column (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_table_int64\n	failing	recorded with a DDL pseudo-column callback: got recorded under ddl_pseudo_column_mode=callback (run_analyzer_test.cc:808-829); the front end declares BigQuery's two and takes no callback (want CreateT…
+create_table.test :: create table table_with_extra_pseudo_column (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_option_string\noptions (option1=1, option2=true)\n	failing	needs analyzer context we cannot set: got needs a DDL pseudo-column callback (want ERROR: Unrecognized name: extra_pseudo_column_option_string [at 6:14])
+create_table.test :: create table table_with_extra_pseudo_column (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_option_string\noptions (option1=1, pseudo_column_option=true)\n	failing	needs analyzer context we cannot set: got needs a DDL pseudo-column callback (want CreateTableStmt ⏎ +-name_path=table_with_extra_pseudo_column ⏎ +-option_list= ⏎ | +-option1 := Literal(type=INT64, va…
+create_table.test :: create table table_with_extra_pseudo_column (\n  c1 int32,\n  c2 int64,\n  c3 string\n)\npartition by extra_pseudo_column_table_int64\n	failing	needs analyzer context we cannot set: got needs a DDL pseudo-column callback (want CreateTableStmt ⏎ +-name_path=table_with_extra_pseudo_column ⏎ +-column_definition_list= ⏎ | +-ColumnDefinition(name=…
 create_table.test :: create temp table T (a range<date>) options ()\n :: {{temp}}	passing	
 create_table.test :: create temp table t (a int64, b string) default collate 'und:ci';\n :: {{+COLLATION_SUPPORT,+ANNOTATION_FRAMEWORK,temp}}	passing	
 create_table.test :: create temp table t (a int64, b string) default collate 'und:ci';\n :: {{temp}}	passing(override)	
@@ -15534,7 +15534,7 @@ multi_level_aggregation_udas_complex.test :: CREATE AGGREGATE FUNCTION ComplexUd
 multi_level_aggregation_udas_complex.test :: CREATE AGGREGATE FUNCTION ComplexUda(value1 INT64, value2 INT64, key ANY TYPE, struct_arg STRUCT<e INT32, f STRUCT<c INT32, d STRUCT<a INT32, b STRING>>>) AS (\n  CORR(\n    key + CORR(key, value2 + MAX(value1) GROUP BY value2) + struct_arg.f.c +\n      (SELECT key),\n    AVG(\n      value2 + MIN(value1) + (SELECT key + value2) + struct_arg.f.c + struct_arg.f.d.a\n      GROUP BY value2, struct_arg.f.d\n    )\n    GROUP BY key, struct_arg.f\n  )\n);\n :: {{INT64,INT64,ANY TYPE}}	passing(override)	
 multi_level_aggregation_udas_complex.test :: CREATE AGGREGATE FUNCTION ComplexUda(value1 INT64, value2 INT64, key INT64, struct_arg STRUCT<e INT32, f STRUCT<c INT32, d STRUCT<a INT32, b STRING>>>) AS (\n  CORR(\n    key + CORR(key, value2 + MAX(value1) GROUP BY value2) + struct_arg.f.c +\n      (SELECT key),\n    AVG(\n      value2 + MIN(value1) + (SELECT key + value2) + struct_arg.f.c + struct_arg.f.d.a\n      GROUP BY value2, struct_arg.f.d\n    )\n    GROUP BY key, struct_arg.f\n  )\n);\n :: {{INT64,INT64,INT64}}	passing(override)	
 multi_statement.test :: /* comment */\n	passing	
-multi_statement.test :: select 1;\nexplain select 2;\ncreate table t as select 3 c\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.$col1#1 AS `$col1` [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[$query.$col1#1] ⏎     +-expr_list= ⏎     | +-$col1#1 := Lite…
+multi_statement.test :: select 1;\nexplain select 2;\ncreate table t as select 3 c\n	passing(override)	
 multi_statement.test :: select 1;\nselect 2; /* comment */\n\n# comment\n	passing	
 multi_statement.test :: select 1;\nselect 2;\n	passing	
 multi_statement.test :: select 1;\nselect 2;\nselect key from KeyValue;\n	passing	

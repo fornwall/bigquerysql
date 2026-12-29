@@ -40,8 +40,6 @@ pub struct Config {
     pub parameter_mode: ParameterMode,
     pub positional_parameter_types: Vec<bigquerysql::Type>,
     pub allow_undeclared_parameters: bool,
-    pub ddl_pseudo_column_callback: bool,
-    pub shared_column_id_sequence: bool,
     pub use_database: String,
     pub prepares_database: bool,
     pub parse_multiple: bool,
@@ -59,8 +57,6 @@ impl Default for Config {
             parameter_mode: ParameterMode::Named,
             positional_parameter_types: Vec::new(),
             allow_undeclared_parameters: false,
-            ddl_pseudo_column_callback: false,
-            shared_column_id_sequence: false,
             use_database: "SampleCatalog".to_string(),
             prepares_database: false,
             parse_multiple: false,
@@ -111,6 +107,7 @@ const UNREPRODUCIBLE_OPTIONS: &[(&str, &str)] = &[
     ("table_for_measure_expr_analysis", "off"),
     ("use_constant_evaluator", "off"),
     ("use_hints_allowlist", "off"),
+    ("use_shared_column_id_sequence_number", "off"),
 ];
 
 /// Directives that leave the recorded analysis result alone, or whose effect on it is the
@@ -148,7 +145,6 @@ impl CaseConfig for Config {
             ("mode", "measure_expression") => self.mode = Mode::MeasureExpression,
             ("mode", "type") => self.mode = Mode::Type,
             ("language_features", _) => self.features = FeatureSet::parse(value),
-            ("use_shared_column_id_sequence_number", _) => self.shared_column_id_sequence = true,
             ("use_database", _) => self.use_database = value.to_string(),
             ("prepare_database", _) => self.prepares_database = true,
             ("parse_multiple", _) => self.parse_multiple = true,
@@ -178,9 +174,11 @@ impl CaseConfig for Config {
             ("coerced_query_output_types", _) => {
                 self.other_context.insert("coerced_query_output_types");
             }
-            ("ddl_pseudo_column_mode", "callback") => self.ddl_pseudo_column_callback = true,
+            ("ddl_pseudo_column_mode", "callback") => {
+                self.other_context.insert("a DDL pseudo-column callback");
+            }
             ("ddl_pseudo_column_mode", "" | "list" | "none") => {
-                self.ddl_pseudo_column_callback = false;
+                self.other_context.remove("a DDL pseudo-column callback");
             }
             _ => self.apply_option(name, value),
         }
