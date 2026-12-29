@@ -7,12 +7,6 @@ use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
 
-const MODEL_TYPES: &str = "arima arima_plus arima_plus_xreg autoencoder automl_classifier \
-     automl_regressor boosted_tree_classifier boosted_tree_regressor contribution_analysis \
-     dnn_classifier dnn_linear_combined_classifier dnn_linear_combined_regressor dnn_regressor \
-     kmeans linear_reg logistic_reg matrix_factorization onnx pca random_forest_classifier \
-     random_forest_regressor tensorflow tensorflow_lite transform_only xgboost";
-
 /// The options that tell what a model is; all but the first make it a remote one.
 const TYPE_OPTIONS: [&str; 5] = [
     "model_type",
@@ -21,11 +15,6 @@ const TYPE_OPTIONS: [&str; 5] = [
     "model_garden_model_name",
     "remote_service_type",
 ];
-
-pub(crate) fn is_model_type(written: &str) -> bool {
-    let mut types = MODEL_TYPES.split(' ');
-    types.any(|model_type| model_type.eq_ignore_case(written))
-}
 
 /// What hyperparameter tuning tries for an option.
 #[derive(Clone, Copy)]

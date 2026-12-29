@@ -1,7 +1,6 @@
 use super::option_values::{OptionValueChecker, check_options};
 use super::*;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::option_setting::{invalid_option_value, is_storage_billing_model};
+use crate::bigquery::ddl_option::{DdlOption, OptionTarget, OptionType};
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
@@ -14,22 +13,14 @@ const EXPIRATIONS: [&str; 2] = [
     "default_partition_expiration_days",
 ];
 
-pub(super) fn option_value(name: &str, option: &r::ResolvedOption) -> Result<()> {
-    let names_a_value: fn(&str) -> bool = match name {
-        "default_rounding_mode" => {
-            |written| crate::column_schema::RoundingMode::from_name(written).is_some()
-        }
-        "storage_billing_model" => is_storage_billing_model,
-        _ => return Ok(()),
-    };
+pub(super) fn option_value(declared: &DdlOption, option: &r::ResolvedOption) -> Result<()> {
     match option.value.as_literal() {
-        Some(r::Value::Null) => Ok(()),
-        Some(r::Value::String(written)) if names_a_value(written) => Ok(()),
-        Some(r::Value::String(written)) => Err(invalid!(
-            "{}",
-            invalid_option_value(written, &option.name, OptionTarget::Schema.list_name())
-        )),
-        _ => Err(unevaluated(&option.name)),
+        Some(value) => {
+            let list = OptionTarget::Schema.list_name();
+            reject_if(declared.value_error(value, &option.name, list))
+        }
+        None if matches!(declared.ty, OptionType::Name(_)) => Err(unevaluated(&option.name)),
+        None => Ok(()),
     }
 }
 

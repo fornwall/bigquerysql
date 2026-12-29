@@ -5,7 +5,6 @@ use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::{DdlOption, OptionTarget, lookup};
 use crate::bigquery::deferred_errors::Before;
-use crate::bigquery::file_options::value_error;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::bigquery::routine_language::library_type_error;
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
@@ -76,8 +75,7 @@ impl Analyzer<'_> {
             name => self.evaluated_option(name, &resolved)?,
         };
         if let Some(value) = &value
-            && let Some(message) =
-                value_error(option.target, option.name, value, option.name, "OPTIONS()")
+            && let Some(message) = option.value_error(value, option.name, "OPTIONS()")
         {
             reject!(entry.name.span, "{message}");
         }

@@ -1,4 +1,4 @@
-use super::option_values::{OptionValueChecker, incompatible_value};
+use super::option_values::OptionValueChecker;
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 
@@ -27,37 +27,32 @@ pub(super) fn label_values(
             continue;
         }
         if let Some(value) = values.value(option, &target.into())? {
-            crate::bigquery::resource::validate_labels(label_pairs(&value)?)
+            crate::bigquery::resource::validate_labels(label_pairs(&value))
                 .map_err(|error| Error::analysis(AnalysisKind::InvalidValue, error))?;
         }
     }
     Ok(())
 }
 
-fn label_pairs(labels: &r::Value) -> Result<Vec<(&str, &str)>> {
-    let elements = match labels {
-        r::Value::Null => return Ok(Vec::new()),
-        r::Value::Array(elements) => elements,
-        _ => return Err(incompatible_value()),
+fn label_pairs(labels: &r::Value) -> Vec<(&str, &str)> {
+    let labels = match labels {
+        r::Value::Array(labels) => &labels[..],
+        _ => &[],
     };
-    elements
-        .iter()
-        .filter(|element| **element != r::Value::Null)
-        .map(|element| match element {
-            r::Value::Struct(fields) => match &fields[..] {
-                [key, value] => Ok((label_text(key)?, label_text(value)?)),
-                _ => Err(incompatible_value()),
-            },
-            _ => Err(incompatible_value()),
-        })
-        .collect()
+    let pairs = labels.iter().filter_map(|label| match label {
+        r::Value::Struct(fields) => match &fields[..] {
+            [key, value] => Some((label_text(key), label_text(value))),
+            _ => None,
+        },
+        _ => None,
+    });
+    pairs.collect()
 }
 
-fn label_text(text: &r::Value) -> Result<&str> {
+fn label_text(text: &r::Value) -> &str {
     match text {
-        r::Value::String(text) => Ok(text),
-        r::Value::Null => Ok(""),
-        _ => Err(incompatible_value()),
+        r::Value::String(text) => text,
+        _ => "",
     }
 }
 

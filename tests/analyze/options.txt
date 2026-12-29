@@ -582,14 +582,30 @@ CREATE TABLE sq_scratch.t (a INT64) OPTIONS(file_format = 'parquet', managed_tab
 EXPORT MODEL sq_scratch.m OPTIONS(uri = 'gs://b/m', format = 'CSV')
   'CSV' is not a valid value; failed to set 'format' in OPTIONS() at [1:53]
 
-# An array of strings holds no NULL, unless each string is a name (measured 2026-12-29)
+# An option holds no NULL in an array, but for labels, a library and names (measured 2026-12-29)
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(data_policies = ['x', NULL])
   NULL elements are not allowed; failed to set 'data_policies' in table OPTIONS
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(data_policies = ['x', NULL]))
   NULL elements are not allowed; failed to set 'data_policies' in OPTIONS for field a
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(tags = [('a/b', 'c'), NULL])
+  NULL elements are not allowed; failed to set 'tags' in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(data_governance_tags = [('a/b', 'c'), NULL])
+  NULL elements are not allowed; failed to set 'data_governance_tags' in table OPTIONS
+CREATE PROCEDURE sq_scratch.opt_probe_zz() OPTIONS(engine = 'SPARK', jar_uris = ['x', NULL]) LANGUAGE python AS 'x'
+  Query error: NULL elements are not allowed; failed to set 'jar_uris' in procedure OPTIONS at [1:1]
 CREATE FUNCTION sq_scratch.opt_probe_zz() RETURNS INT64 LANGUAGE js OPTIONS(packages = ['x', NULL]) AS 'return 1'
   NULL elements are not allowed; failed to set 'packages' in function OPTIONS
 CREATE FUNCTION sq_scratch.opt_probe_zz() RETURNS INT64 LANGUAGE js OPTIONS(library = ['x', NULL]) AS 'return 1'
+
+# The error of a value repeats the option as written (measured 2026-12-29)
+CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(ANALYZER = 'x')
+  'x' is not a valid value; failed to set 'ANALYZER' in SEARCH INDEX OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(INDEX_GRANULARITY = 'x'))
+  'x' is not a valid value; failed to set 'INDEX_GRANULARITY' in SEARCH INDEX COLLUMN OPTIONS
+EXPORT DATA OPTIONS(URI = 'gs://b/*.csv', FORMAT = 'x') AS SELECT 1 a
+  'x' is not a valid value; failed to set 'FORMAT' in EXPORT DATA OPTIONS
+EXPORT DATA OPTIONS(URI = 'gs://b/*.csv', FORMAT = 'csv', Compression = 'x') AS SELECT 1 a
+  'x' is not a valid value; failed to set 'Compression' in EXPORT DATA OPTIONS
 
 # Options are set in written order ahead of the rest of the statement
 CREATE TABLE sq_scratch.t OPTIONS(storage_uri = nosuch, kms_key_name = 1) AS SELECT 1 a

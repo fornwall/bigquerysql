@@ -27,26 +27,12 @@ pub(crate) enum OptionConstantExpressionSupport {
     ArrayLiteralOnly,
 }
 
-const STORAGE_BILLING_MODELS: [&str; 2] = ["LOGICAL", "PHYSICAL"];
-
-pub(crate) fn is_storage_billing_model(written: &str) -> bool {
-    STORAGE_BILLING_MODELS
-        .iter()
-        .any(|model| model.eq_ignore_case(written))
-}
-
 /// A skipped value may change the first error BigQuery reports.
 pub(crate) fn unevaluated_option() -> Error {
     Error::unsupported(
         "a rejection that depends on an option value computed by an expression the catalog did not \
          evaluate",
     )
-}
-
-/// The error BigQuery reports when option `option` is set to the invalid `value`. `list` names
-/// the options it is set in, such as `table OPTIONS` or what [`options_for_field`] returns.
-pub(crate) fn invalid_option_value(value: &str, option: &str, list: &str) -> String {
-    format!("'{value}' is not a valid value; failed to set '{option}' in {list}")
 }
 
 /// The error for a table's `partition_expiration_days` option set to zero or less.
@@ -182,10 +168,6 @@ fn is_built_from_literals(expr: &r::Expr) -> bool {
             Some(r::Expr::Literal { .. } | r::Expr::Cast { .. } | r::Expr::MakeStruct { .. })
         )
     })
-}
-
-pub(crate) fn null_elements(option: &str, list: &str) -> String {
-    format!("NULL elements are not allowed; failed to set '{option}' in {list}")
 }
 
 pub(crate) fn specified_more_than_once(option: &str, list: &str) -> String {

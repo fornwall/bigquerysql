@@ -115,10 +115,8 @@ impl Analyzer<'_> {
         let from_files_option_list =
             self.resolve_options_list(Some(from_files), OptionTarget::LoadDataFromFiles)?;
         for option in &from_files_option_list {
-            files.push(
-                &option.name,
-                self.evaluated_option(&option.name, &option.value)?,
-            )?;
+            let value = self.evaluated_option(&option.name, &option.value)?;
+            files.push(&option.name, value);
         }
         if stmt.is_temp {
             return Err(match self.analyze_options.temporary_table_holder {

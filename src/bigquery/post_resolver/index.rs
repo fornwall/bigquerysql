@@ -2,11 +2,7 @@ use super::option_values::{OptionValueChecker, OptionsClause, check_options, con
 use super::partition_by::partition_by;
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::option_setting::invalid_option_value;
 use crate::bigquery::table_schema::schema_type_name;
-
-const ANALYZERS: [&str; 3] = ["LOG_ANALYZER", "NO_OP_ANALYZER", "PATTERN_ANALYZER"];
-const GRANULARITIES: [&str; 2] = ["COLUMN", "GLOBAL"];
 
 /// The rules of the columns and the options of a created index.
 pub(super) fn created_index(
@@ -117,36 +113,21 @@ fn search_index_options(
 ) -> Result<Option<Vec<Type>>> {
     let list = OptionsClause::from(target);
     let mut types = Some(Vec::new());
-    check_options(options, &list, |name, option| {
-        let valid = match name {
-            "analyzer" => &ANALYZERS[..],
-            "default_index_column_granularity" | "index_granularity" => &GRANULARITIES,
-            "data_types" => {
-                types = match values.value(option, &list)?.as_deref() {
-                    None => None,
-                    Some(r::Value::Array(names)) => Some(indexed_types(names, target)?),
-                    Some(_) => return Ok(()),
-                };
-                return Ok(());
+    check_options(options, &list, |declared, option| {
+        let value = values.valid_value(declared, option, &list)?;
+        if declared.name == "data_types" {
+            match value.as_deref() {
+                None => types = None,
+                Some(r::Value::Array(names)) => types = Some(indexed_types(names)?),
+                Some(_) => {}
             }
-            _ => return Ok(()),
-        };
-        match values.value(option, &list)?.as_deref() {
-            Some(r::Value::String(written)) if !is_in(valid, written) => {
-                let list = target.list_name();
-                Err(invalid!("{}", invalid_option_value(written, name, list)))
-            }
-            _ => Ok(()),
         }
+        Ok(())
     })?;
     Ok(types)
 }
 
-fn is_in(names: &[&str], name: &str) -> bool {
-    names.iter().any(|known| known.eq_ignore_case(name))
-}
-
-fn indexed_types(names: &[r::Value], target: OptionTarget) -> Result<Vec<Type>> {
+fn indexed_types(names: &[r::Value]) -> Result<Vec<Type>> {
     let mut types = Vec::with_capacity(names.len());
     let mut seen = crate::ascii::NameSet::default();
     let mut repeats = false;
@@ -154,13 +135,7 @@ fn indexed_types(names: &[r::Value], target: OptionTarget) -> Result<Vec<Type>> 
         let r::Value::String(name) = name else {
             continue;
         };
-        let Some(ty) = indexed_type(name) else {
-            reject!(
-                "{}",
-                invalid_option_value(name, "data_types", target.list_name())
-            );
-        };
-        types.push(ty);
+        types.push(indexed_type(name));
         repeats |= !seen.insert(name);
     }
     let types = if repeats {
@@ -175,22 +150,19 @@ fn indexed_types(names: &[r::Value], target: OptionTarget) -> Result<Vec<Type>> 
     })
 }
 
-/// The type called `name`, or why a search index does not take it; `None` if there is no such type.
-fn indexed_type(name: &str) -> Option<std::result::Result<Type, String>> {
+/// The type that `name`, one that `data_types` takes, stands for, or why a search index does not
+/// take it.
+fn indexed_type(name: &str) -> std::result::Result<Type, String> {
     let name = name.to_ascii_uppercase();
-    Some(match name.as_str() {
+    match name.as_str() {
         "STRING" => Ok(Type::String),
         "INT64" => Ok(Type::Int64),
         "TIMESTAMP" => Ok(Type::Timestamp),
         "ARRAY" | "JSON" | "STRUCT" => Err(format!(
             "Data types of subfields for '{name}' columns need to be specified"
         )),
-        "BIGNUMERIC" | "BOOL" | "BYTES" | "DATE" | "DATETIME" | "FLOAT64" | "GEOGRAPHY"
-        | "INTERVAL" | "NUMERIC" | "RANGE" | "TIME" => {
-            Err(format!("'{name}' is not supported in search indexes"))
-        }
-        _ => return None,
-    })
+        _ => Err(format!("'{name}' is not supported in search indexes")),
+    }
 }
 
 /// Checks that each column holds a type that it names itself or, if it names none, one of the

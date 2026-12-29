@@ -1,5 +1,6 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::{self, OptionsEntry};
+use crate::resolved::Value;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
@@ -234,7 +235,10 @@ pub(crate) enum OptionType {
     Timestamp,
     Interval,
     String,
+    /// A string that is one of these names, in any case.
+    Name(Names),
     StringArray,
+    NameArray(Names),
     StringOrStringArray,
     StringPairArray,
     Int64Array,
@@ -256,8 +260,10 @@ impl OptionType {
             OptionType::Float64 => Type::Float64,
             OptionType::Timestamp => Type::Timestamp,
             OptionType::Interval => Type::Interval,
-            OptionType::String => Type::String,
-            OptionType::StringArray => Type::Array(Arc::new(Type::String)),
+            OptionType::String | OptionType::Name(_) => Type::String,
+            OptionType::StringArray | OptionType::NameArray(_) => {
+                Type::Array(Arc::new(Type::String))
+            }
             OptionType::StringOrStringArray | OptionType::Polymorphic => return None,
             OptionType::Int64Array => Type::Array(Arc::new(Type::Int64)),
             OptionType::Json => Type::Json,
@@ -279,6 +285,7 @@ impl OptionType {
 }
 
 /// An option that an [`OptionTarget`] declares.
+#[derive(Clone, Copy)]
 pub(crate) struct DdlOption {
     pub(crate) target: OptionTarget,
     pub(crate) name: &'static str,
@@ -286,6 +293,34 @@ pub(crate) struct DdlOption {
     /// Whether BigQuery sets it before it analyzes the statement, with no name in scope, and
     /// reports a failure as `failed to set '<name>' in OPTIONS()`.
     pub(crate) is_set_before_analysis: bool,
+}
+
+impl DdlOption {
+    /// What is wrong with `value`, whatever the other options are. The error calls the option
+    /// `written` and the options it is set in `list`.
+    pub(crate) fn value_error(&self, value: &Value, written: &str, list: &str) -> Option<String> {
+        let elements = match value {
+            Value::Array(elements) => &elements[..],
+            _ => std::slice::from_ref(value),
+        };
+        if let OptionType::Name(names) | OptionType::NameArray(names) = self.ty {
+            return elements.iter().find_map(|element| match element {
+                Value::String(name) if !is_one_of(names, name) => Some(format!(
+                    "'{name}' is not a valid value; failed to set '{written}' in {list}"
+                )),
+                _ => None,
+            });
+        }
+        let holds_null = matches!(value, Value::Array(_)) && elements.contains(&Value::Null);
+        let takes_null = self.name == "labels" || self.ty == OptionType::StringOrStringArray;
+        (holds_null && !takes_null)
+            .then(|| format!("NULL elements are not allowed; failed to set '{written}' in {list}"))
+    }
+}
+
+fn is_one_of(names: Names, name: &str) -> bool {
+    let mut names = names.split_ascii_whitespace();
+    names.any(|known| known.eq_ignore_case(name))
 }
 
 pub(crate) fn lookup(target: OptionTarget, name: &str) -> Option<DdlOption> {
@@ -314,7 +349,12 @@ fn declared(options: &[Options]) -> impl Iterator<Item = (OptionType, &'static s
 /// The names of options, separated by spaces, under the type of their values.
 type Options = &'static [(OptionType, &'static str)];
 
+/// What an option may name, separated by spaces.
+type Names = &'static str;
+
 use OptionType as T;
+
+const ROUNDING_MODES: Names = "ROUND_HALF_AWAY_FROM_ZERO ROUND_HALF_EVEN";
 
 /// What most resources take.
 const RESOURCE: Options = &[
@@ -332,14 +372,17 @@ const TABLE: Options = &[
     (T::Timestamp, "expiration_timestamp"),
     (T::Interval, "max_staleness"),
     (
-        T::String,
-        "default_rounding_mode file_format kms_key_name rounding_mode storage_uri table_format",
+        T::Name(ROUNDING_MODES),
+        "default_rounding_mode rounding_mode",
     ),
+    (T::Name("PARQUET"), "file_format"),
+    (T::Name("ICEBERG"), "table_format"),
+    (T::String, "kms_key_name storage_uri"),
     (T::StringArray, "data_policies"),
     (T::StringPairArray, "data_governance_tags"),
 ];
 
-const CREATE_TABLE: Options = &[(T::String, "managed_table_type")];
+const CREATE_TABLE: Options = &[(T::Name("BIGLAKE NATIVE"), "managed_table_type")];
 
 const SNAPSHOT_TABLE: Options = &[(T::Timestamp, "expiration_timestamp")];
 
@@ -357,6 +400,14 @@ const MODEL: Options = &[
     ),
     (T::StringPairArray, "labels"),
 ];
+
+const DISTANCE_TYPES: Names = "COSINE DOT_PRODUCT EUCLIDEAN";
+
+const MODEL_TYPES: Names = "ARIMA ARIMA_PLUS ARIMA_PLUS_XREG AUTOENCODER AUTOML_CLASSIFIER \
+     AUTOML_REGRESSOR BOOSTED_TREE_CLASSIFIER BOOSTED_TREE_REGRESSOR CONTRIBUTION_ANALYSIS \
+     DNN_CLASSIFIER DNN_LINEAR_COMBINED_CLASSIFIER DNN_LINEAR_COMBINED_REGRESSOR DNN_REGRESSOR \
+     KMEANS LINEAR_REG LOGISTIC_REG MATRIX_FACTORIZATION ONNX PCA RANDOM_FOREST_CLASSIFIER \
+     RANDOM_FOREST_REGRESSOR TENSORFLOW TENSORFLOW_LITE TRANSFORM_ONLY XGBOOST";
 
 /// What `CREATE MODEL` takes, whatever the type of the model.
 const CREATE_MODEL: Options = &[
@@ -390,15 +441,17 @@ const CREATE_MODEL: Options = &[
         T::String,
         "accelerator_type activation_fn booster_type category_encoding_method \
          contribution_metric dart_normalize_type data_frequency data_split_col \
-         data_split_method distance_type document_processor endpoint evaluation_task \
+         data_split_method document_processor endpoint evaluation_task \
          feedback_type hparam_tuning_algorithm hugging_face_model_id hugging_face_token \
          instance_weight_col is_test_col item_col kmeans_init_col kmeans_init_method \
          kms_key_name learn_rate_strategy machine_type metric_col model_garden_model_name \
-         model_path model_registry model_type objective optimize_strategy pca_solver \
+         model_path model_registry objective optimize_strategy pca_solver \
          prompt_col pruning_method rating_col remote_service_type reservation_affinity_key \
          reservation_affinity_type speech_recognizer tf_version time_series_data_col \
          time_series_timestamp_col tree_method user_col vertex_ai_model_id xgboost_version",
     ),
+    (T::Name(DISTANCE_TYPES), "distance_type"),
+    (T::Name(MODEL_TYPES), "model_type"),
     (T::Int64Array, "hidden_units"),
     (
         T::StringArray,
@@ -436,9 +489,10 @@ const SCHEMA: Options = &[
     ),
     (
         T::String,
-        "default_kms_key_name default_rounding_mode failover_reservation location primary_replica \
-         replica_kms_key storage_billing_model",
+        "default_kms_key_name failover_reservation location primary_replica replica_kms_key",
     ),
+    (T::Name(ROUNDING_MODES), "default_rounding_mode"),
+    (T::Name("LOGICAL PHYSICAL"), "storage_billing_model"),
 ];
 
 const EXTERNAL_SCHEMA: Options = &[(T::String, "external_source location")];
@@ -457,14 +511,20 @@ const STORED_ROUTINE: Options = &[(T::String, "description")];
 
 const FUNCTION: Options = &[(T::Int64, "container_request_concurrency max_batching_rows")];
 
-const STORED_FUNCTION: Options = &[(T::String, "container_image data_governance_type engine")];
+const STORED_FUNCTION: Options = &[
+    (T::String, "container_image"),
+    (T::Name("DATA_MASKING"), "data_governance_type"),
+    // A function takes no engine.
+    (T::Name(""), "engine"),
+];
 
 const PROCEDURE: Options = &[
     (T::Bool, "strict_mode"),
     (
         T::String,
-        "container_image description engine main_class main_file_uri runtime_version",
+        "container_image description main_class main_file_uri runtime_version",
     ),
+    (T::Name("SPARK"), "engine"),
     (
         T::StringArray,
         "archive_uris file_uris jar_uris py_file_uris",
@@ -475,27 +535,51 @@ const PROCEDURE: Options = &[
 const MATCH_RECOGNIZE: Options = &[(T::Bool, "use_longest_match")];
 
 const SEARCH_INDEX: Options = &[
+    (T::String, "analyzer_options"),
     (
-        T::String,
-        "analyzer analyzer_options default_index_column_granularity index_granularity",
+        T::Name("LOG_ANALYZER NO_OP_ANALYZER PATTERN_ANALYZER"),
+        "analyzer",
     ),
-    (T::StringArray, "data_types"),
+    (
+        T::Name("COLUMN GLOBAL"),
+        "default_index_column_granularity index_granularity",
+    ),
+    (
+        T::NameArray(
+            "ARRAY BIGNUMERIC BOOL BYTES DATE DATETIME FLOAT64 GEOGRAPHY INT64 INTERVAL JSON \
+             NUMERIC RANGE STRING STRUCT TIME TIMESTAMP",
+        ),
+        "data_types",
+    ),
 ];
 
 /// BigQuery ignores the option on a column of a vector or an AI index.
 const INDEX_COLUMN: Options = &[(T::Bool, "use_longest_match")];
 
-const VECTOR_INDEX: Options = &[(
-    T::String,
-    "distance_type index_type ivf_options tree_ah_options",
-)];
+const VECTOR_INDEX: Options = &[
+    (T::Name(DISTANCE_TYPES), "distance_type"),
+    (T::Name("IVF TREE_AH"), "index_type"),
+    (T::String, "ivf_options tree_ah_options"),
+];
 
 const EXPORT_DATA: Options = &[
     (T::Bool, "header overwrite use_avro_logical_types"),
-    (T::String, "compression field_delimiter format uri"),
+    (T::Name("DEFLATE GZIP NONE SNAPPY ZSTD"), "compression"),
+    (
+        T::Name("ALLOYDB AVRO CLOUD_BIGTABLE CLOUD_PUBSUB CLOUD_SPANNER CSV JSON PARQUET"),
+        "format",
+    ),
+    (T::String, "field_delimiter uri"),
 ];
 
-const EXPORT_MODEL: Options = &[(T::Int64, "trial_id"), (T::String, "format uri")];
+const EXPORT_MODEL: Options = &[
+    (T::Int64, "trial_id"),
+    (T::Name("ML_TF_SAVED_MODEL ML_XGBOOST_BOOSTER"), "format"),
+    (T::String, "uri"),
+];
+
+pub(crate) const FILE_FORMATS: Names = "AVRO CLOUD_BIGTABLE CSV DATASTORE_BACKUP DELTA_LAKE \
+     GOOGLE_SHEETS ICEBERG JSON NEWLINE_DELIMITED_JSON ORC PARQUET";
 
 /// How `CREATE EXTERNAL TABLE` and `LOAD DATA` read files.
 const FILES: Options = &[
@@ -507,14 +591,25 @@ const FILES: Options = &[
     (T::Int64, "max_bad_records skip_leading_rows"),
     (
         T::String,
-        "column_name_character_map compression date_format datetime_format encoding \
-         field_delimiter format hive_partition_uri_prefix json_extension null_marker quote \
-         reference_file_schema_uri sheet_range source_column_match time_format time_zone \
-         timestamp_format",
+        "date_format datetime_format field_delimiter hive_partition_uri_prefix null_marker quote \
+         reference_file_schema_uri sheet_range time_format time_zone timestamp_format",
     ),
+    (T::Name("STRICT V1 V2"), "column_name_character_map"),
+    (T::Name("GZIP"), "compression"),
     (
-        T::StringArray,
-        "decimal_target_types null_markers projection_fields uris",
+        T::Name(
+            "ISO-8859-1 ISO_8859_1 UTF-16BE UTF-16LE UTF-32BE UTF-32LE UTF-8 UTF16BE UTF16LE \
+             UTF32BE UTF32LE UTF8",
+        ),
+        "encoding",
+    ),
+    (T::Name(FILE_FORMATS), "format"),
+    (T::Name("GEOJSON"), "json_extension"),
+    (T::Name("NAME POSITION"), "source_column_match"),
+    (T::StringArray, "null_markers projection_fields uris"),
+    (
+        T::NameArray("BIGNUMERIC NUMERIC STRING"),
+        "decimal_target_types",
     ),
 ];
 
@@ -526,9 +621,12 @@ const EXTERNAL_TABLE: Options = &[
     (T::Timestamp, "expiration_timestamp"),
     (T::Interval, "max_staleness"),
     (
-        T::String,
-        "bigtable_options description file_set_spec_type metadata_cache_mode object_metadata",
+        T::Name("FILE_SYSTEM_MATCH NEW_LINE_DELIMITED_MANIFEST"),
+        "file_set_spec_type",
     ),
+    (T::Name("AUTOMATIC MANUAL"), "metadata_cache_mode"),
+    (T::Name("DIRECTORY SIMPLE"), "object_metadata"),
+    (T::String, "bigtable_options description"),
     (T::StringPairArray, "tags"),
 ];
 

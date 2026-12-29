@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use super::*;
 use crate::ascii::{NameSet, has_identifier_spelling};
 use crate::bigquery::nesting_depth::routine_error;
-use crate::bigquery::option_setting::{invalid_option_value, unevaluated_option};
+use crate::bigquery::option_setting::unevaluated_option;
 use crate::bigquery::routine_language::{
     JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language, unsupported_language,
 };
@@ -133,23 +133,12 @@ impl GivenOptions<'_> {
     }
 }
 
-/// Checks a non-null option named `name`, spelled `written` in the SQL.
-pub(super) fn option_value(
-    language: &str,
-    name: &str,
-    written: &str,
-    value: Option<&r::Value>,
-    list: &str,
-) -> Result<()> {
-    match (name, value) {
-        ("library", _) if language != SQL => Ok(()),
-        ("library", Some(_)) => Err(invalid!("Invalid library option for language SQL")),
-        ("library" | "data_governance_type" | "engine", None) => Err(unevaluated_option()),
-        ("data_governance_type" | "engine", Some(r::Value::String(value)))
-            if name == "engine" || !value.eq_ignore_case("DATA_MASKING") =>
-        {
-            Err(invalid!("{}", invalid_option_value(value, written, list)))
-        }
+/// Checks the option `name`, whose value is not `NULL` but may not have been evaluated.
+pub(super) fn option_value(language: &str, name: &str, is_evaluated: bool) -> Result<()> {
+    match name {
+        "library" if language != SQL => Ok(()),
+        "library" | "data_governance_type" | "engine" if !is_evaluated => Err(unevaluated_option()),
+        "library" => Err(invalid!("Invalid library option for language SQL")),
         _ => Ok(()),
     }
 }

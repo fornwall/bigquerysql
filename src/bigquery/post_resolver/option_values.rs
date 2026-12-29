@@ -1,11 +1,10 @@
 use std::borrow::Cow;
 
 use super::*;
-use crate::bigquery::ddl_option::{OptionTarget, lookup};
+use crate::bigquery::ddl_option::{DdlOption, OptionTarget, lookup};
 use crate::bigquery::option_setting::{
-    PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
-    invalid_option_value, not_constant, null_elements, options_for_field, specified_more_than_once,
-    unevaluated_option,
+    PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set, not_constant,
+    options_for_field, specified_more_than_once, unevaluated_option,
 };
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::routine_language::{SQL, library_type_error};
@@ -42,6 +41,22 @@ impl<'c> OptionValueChecker<'c> {
         self.evaluated(&option.value, || list.error_suffix(&option.name))
     }
 
+    /// As [`Self::value`], for a value that must be one that the option `declared` takes.
+    pub(super) fn valid_value<'v>(
+        &mut self,
+        declared: &DdlOption,
+        option: &'v r::ResolvedOption,
+        list: &OptionsClause<'_>,
+    ) -> Result<Option<Cow<'v, r::Value>>> {
+        let value = self.value(option, list)?;
+        reject_if(
+            value
+                .as_deref()
+                .and_then(|value| declared.value_error(value, &option.name, &list.name)),
+        )?;
+        Ok(value)
+    }
+
     /// The value of a constant, or `None` where the catalog does not evaluate it or it fails.
     pub(super) fn constant<'v>(&mut self, expr: &'v r::Expr) -> Result<Option<Cow<'v, r::Value>>> {
         self.evaluated(expr, || None)
@@ -75,51 +90,12 @@ impl<'c> OptionValueChecker<'c> {
     }
 }
 
-pub(super) fn rounding_mode_value(
-    value: &r::Value,
-    option: &str,
-    list: &OptionsClause<'_>,
-) -> Result<()> {
-    match value {
-        r::Value::Null => Ok(()),
-        r::Value::String(written) => match crate::column_schema::RoundingMode::from_name(written) {
-            Some(_) => Ok(()),
-            None => Err(invalid!(
-                "{}",
-                invalid_option_value(written, option, &list.name)
-            )),
-        },
-        _ => Err(incompatible_value()),
-    }
-}
-
-pub(super) fn no_null_elements(
-    value: &r::Value,
-    option: &str,
-    list: &OptionsClause<'_>,
-) -> Result<()> {
-    match value {
-        r::Value::Array(elements) if elements.contains(&r::Value::Null) => {
-            Err(invalid!("{}", null_elements(option, &list.name)))
-        }
-        _ => Ok(()),
-    }
-}
-
 fn positive_partition_expiration(days: &r::Value) -> Result<()> {
     match days {
-        r::Value::Null => Ok(()),
         r::Value::Float64(days) if *days > 0.0 => Ok(()),
         r::Value::Float64(_) => Err(invalid!("{PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE}")),
-        _ => Err(incompatible_value()),
+        _ => Ok(()),
     }
-}
-
-pub(super) fn incompatible_value() -> Error {
-    Error::analysis(
-        AnalysisKind::CatalogFailure,
-        "The DDL option evaluator returned a value with an incompatible type",
-    )
 }
 
 pub(super) fn table_option_values(
@@ -152,17 +128,10 @@ fn table_options(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<Option<r::Value>> {
     let mut expiration_days = None;
-    check_options(options, list, |name, option| {
-        let Some(value) = values.value(option, list)? else {
-            return Ok(());
-        };
-        match name {
-            "rounding_mode" | "default_rounding_mode" => {
-                rounding_mode_value(&value, &option.name, list)?;
-            }
-            "data_policies" => no_null_elements(&value, &option.name, list)?,
-            "partition_expiration_days" => expiration_days = Some(value.into_owned()),
-            _ => {}
+    check_options(options, list, |declared, option| {
+        let value = values.valid_value(declared, option, list)?;
+        if declared.name == "partition_expiration_days" {
+            expiration_days = value.map(Cow::into_owned);
         }
         Ok(())
     })?;
@@ -201,11 +170,8 @@ pub(super) fn property_graph_option_values(
 ) -> Result<()> {
     let mut check = |options, target| {
         let list = OptionsClause::from(target);
-        check_options(options, &list, |_, option| {
-            match values.value(option, &list)? {
-                Some(value) => no_null_elements(&value, &option.name, &list),
-                None => Ok(()),
-            }
+        check_options(options, &list, |declared, option| {
+            values.valid_value(declared, option, &list).map(|_| ())
         })
     };
     for label in &graph.label_list {
@@ -232,7 +198,8 @@ pub(super) fn routine_options<'o>(
         ..target.into()
     };
     let mut given = Vec::new();
-    check_options(options, &list, |name, option| {
+    check_options(options, &list, |declared, option| {
+        let name = declared.name;
         if name == "library" {
             if target == OptionTarget::TemporaryFunction && language == SQL {
                 return Ok(());
@@ -241,17 +208,14 @@ pub(super) fn routine_options<'o>(
                 reject!("{error}; failed to set 'library' in {}", list.name);
             }
         }
-        let value = values.value(option, &list)?;
-        if let ("packages", Some(value)) = (name, &value) {
-            no_null_elements(value, &option.name, &list)?;
-        }
+        let value = values.valid_value(declared, option, &list)?;
         let is_empty = match value.as_deref() {
             Some(r::Value::Null) => true,
             Some(r::Value::Array(elements)) => elements.is_empty(),
             _ => false,
         };
         if !is_empty {
-            routine::option_value(language, name, &option.name, value.as_deref(), &list.name)?;
+            routine::option_value(language, name, value.is_some())?;
             given.push((name, value));
         }
         Ok(())
@@ -259,20 +223,8 @@ pub(super) fn routine_options<'o>(
     Ok(routine::GivenOptions(given))
 }
 
-/// Each file format accepts `NONE` and the listed compression codecs. Services that
-/// receive rows directly have no file codecs and skip the file checks.
-const EXPORT_FORMATS: [(&str, &[&str]); 8] = [
-    ("avro", &["deflate", "snappy"]),
-    ("csv", &["gzip"]),
-    ("json", &["gzip"]),
-    ("parquet", &["gzip", "snappy", "zstd"]),
-    ("alloydb", &[]),
-    ("cloud_bigtable", &[]),
-    ("cloud_pubsub", &[]),
-    ("cloud_spanner", &[]),
-];
-
-/// Validate individual values in SQL order before checking the URI and format restrictions.
+/// Validate individual values in SQL order before checking the URI and format restrictions, which
+/// are those of files: a service that receives the rows itself has none.
 pub(super) fn export_data_option_values(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
@@ -285,28 +237,15 @@ pub(super) fn export_data_option_values(
     let mut compression = None;
     let mut uri = None;
     let (mut delimiter, mut header, mut logical_types) = (false, false, false);
-    check_options(&export.option_list, &list, |name, option| {
-        let Some(value) = values.value(option, &list)? else {
+    check_options(&export.option_list, &list, |declared, option| {
+        let Some(value) = values.valid_value(declared, option, &list)? else {
             return Ok(());
         };
-        match (name, value.as_ref()) {
+        match (declared.name, value.as_ref()) {
             (_, r::Value::Null) => {}
-            ("format", r::Value::String(text)) => {
-                format = EXPORT_FORMATS
-                    .into_iter()
-                    .find(|(file, _)| file.eq_ignore_case(text));
-                if format.is_none() {
-                    reject!("{}", invalid_option_value(text, name, &list.name));
-                }
-            }
+            ("format", r::Value::String(text)) => format = Some(text.to_ascii_lowercase()),
             ("compression", r::Value::String(text)) if !text.eq_ignore_case("none") => {
-                compression = EXPORT_FORMATS
-                    .into_iter()
-                    .flat_map(|(_, codecs)| codecs.iter().copied())
-                    .find(|codec| codec.eq_ignore_case(text));
-                if compression.is_none() {
-                    reject!("{}", invalid_option_value(text, name, &list.name));
-                }
+                compression = Some(text.to_ascii_lowercase());
             }
             ("uri", _) => uri = Some(value),
             ("field_delimiter", _) => delimiter = true,
@@ -319,8 +258,14 @@ pub(super) fn export_data_option_values(
     if values.skipped_a_value {
         return Ok(());
     }
-    let Some((format, codecs)) = format else {
+    let Some(format) = format else {
         reject!("Option 'format' is missing or empty.");
+    };
+    let codecs: &[&str] = match &*format {
+        "avro" => &["deflate", "snappy"],
+        "csv" | "json" => &["gzip"],
+        "parquet" => &["gzip", "snappy", "zstd"],
+        _ => return Ok(()),
     };
     let Some(r::Value::String(uri)) = uri.as_deref() else {
         return Ok(());
@@ -328,7 +273,7 @@ pub(super) fn export_data_option_values(
     let Some((scheme, path)) = uri.split_once("://") else {
         return Ok(());
     };
-    if codecs.is_empty() || !scheme.eq_ignore_case("gs") {
+    if !scheme.eq_ignore_case("gs") {
         return Ok(());
     }
     match path.split_once('*') {
@@ -341,7 +286,7 @@ pub(super) fn export_data_option_values(
         Some(_) => {}
     }
     if let Some(codec) = compression
-        && !codecs.contains(&codec)
+        && !codecs.contains(&&*codec)
     {
         reject!(
             "option 'compression' has unsupported value: '{codec}' for 'format' option: '{format}'"
@@ -477,12 +422,12 @@ pub(super) fn constant_options(options: &[r::ResolvedOption], target: OptionTarg
     check_options(options, &target.into(), |_, _| Ok(()))
 }
 
-/// Checks each option's name and constancy, then passes its declared name and the
-/// original option to `check_value`. Some diagnostics use the spelling in the SQL.
+/// Checks each option's name and constancy, then passes its declaration and the option itself to
+/// `check_value`.
 pub(super) fn check_options<'o>(
     options: &'o [r::ResolvedOption],
     list: &OptionsClause<'_>,
-    mut check_value: impl FnMut(&'static str, &'o r::ResolvedOption) -> Result<()>,
+    mut check_value: impl FnMut(&DdlOption, &'o r::ResolvedOption) -> Result<()>,
 ) -> Result<()> {
     let mut seen = crate::hash::HashSet::default();
     for option in options {
@@ -499,7 +444,7 @@ pub(super) fn check_options<'o>(
             reject!("{}", specified_more_than_once(name, &list.name));
         }
         list.constant_value(option)?;
-        check_value(name, option)?;
+        check_value(&declared, option)?;
     }
     Ok(())
 }
