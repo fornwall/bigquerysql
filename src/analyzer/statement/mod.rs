@@ -64,7 +64,6 @@ pub(super) fn finish_analysis(
         .map_err(|e| e.with_source(src))?;
     Ok(Analysis {
         statement: resolved,
-        deprecation_warnings: analyzer.warnings,
         undeclared_parameters,
     })
 }

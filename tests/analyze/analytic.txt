@@ -1000,11 +1000,17 @@ SELECT ROW_NUMBER() OVER (PARTITION BY COUNT(*)) FROM (SELECT 1 AS x, 2 AS y)
   tree: partition_by_list=[($aggregate.$agg1#3 INT64)]
   tree: aggregate_list: column=$aggregate.$agg1#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
 
-# The window ordinal warning is the one upstream records
+# An ordinal in the ORDER BY of a window is a constant
 select row_number() over ( ORDER BY 2)⏎from KeyValue⏎
-  tree: warning: Ordinals in the order clause are deprecated at [1:37]
-select row_number() over (PARTITION BY 1 ORDER BY 2)⏎from KeyValue⏎
-  tree: warning: Ordinals in the order clause are deprecated at [1:40]
+  tree: QueryStmt
+    output_columns: name=$col1 column=$analytic.$analytic1#4 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#4]
+      input: AnalyticScan column_list=[$analytic.$analytic1#4]
+        function_group_list: order_by=(order_by_item_list=[($orderby.$orderbycol1#5 INT64)])
+          analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+        input: ProjectScan column_list=[$orderby.$orderbycol1#5]
+          exprs: column=$orderby.$orderbycol1#5 INT64 expr=Literal(Int64(2), INT64)
+          input: TableScan table=KeyValue path=KeyValue
 select row_number() over (ORDER BY CAST(2 AS INT64)) from KeyValue
   tree: QueryStmt
     output_columns: name=$col1 column=$analytic.$analytic1#4 INT64

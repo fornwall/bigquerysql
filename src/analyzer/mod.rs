@@ -1,9 +1,8 @@
-use crate::analysis::{DeprecationKind, DeprecationWarning};
 use crate::ast;
 use crate::bigquery::deferred_errors;
 use crate::bigquery::post_resolver::StatementUses;
 use crate::catalog::{Catalog, CatalogError};
-use crate::error::{Error, Position, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
@@ -200,7 +199,6 @@ struct Analyzer<'a> {
     privacy_policy: privacy::PrivacyPolicyReads,
     function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_functions: templated_function::TemplatedFunctions<'a>,
-    warnings: Vec<DeprecationWarning>,
     undeclared: undeclared::UndeclaredParameterLog,
     float_literals: float_literals::FloatLiterals,
     struct_field_spans: HashMap<usize, Vec<Span>>,
@@ -246,7 +244,6 @@ impl<'a> Analyzer<'a> {
             privacy_policy: privacy::PrivacyPolicyReads::default(),
             function_arguments: Vec::new(),
             templated_functions: templated_function::TemplatedFunctions::default(),
-            warnings: Vec::new(),
             undeclared: undeclared::UndeclaredParameterLog::default(),
             float_literals: float_literals::FloatLiterals::default(),
             struct_field_spans: HashMap::default(),
@@ -404,20 +401,6 @@ impl Analyzer<'_> {
         T: r::visit::Visitable + r::visit::VisitableMut,
     {
         prune::prune(root, std::mem::take(&mut self.recorded_column_access));
-    }
-
-    /// Warns of the first use of each deprecated construct.
-    fn add_deprecation_warning(&mut self, span: Span, kind: DeprecationKind, message: &str) {
-        let is_same =
-            |warning: &DeprecationWarning| (warning.kind, &*warning.message) == (kind, message);
-        if !self.warnings.iter().any(is_same) {
-            self.warnings.push(DeprecationWarning {
-                kind,
-                span,
-                position: Position::in_source(self.src, span.start),
-                message: message.to_owned(),
-            });
-        }
     }
 
     fn fold_env(&self) -> value::FoldEnv<'_> {

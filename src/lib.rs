@@ -69,9 +69,7 @@ mod stack;
 mod system_variable;
 pub mod types;
 
-pub use analysis::{
-    Analysis, DeprecationKind, DeprecationWarning, ExpressionAnalysis, UndeclaredParameters,
-};
+pub use analysis::{Analysis, ExpressionAnalysis, UndeclaredParameters};
 pub use catalog::{Catalog, Column, SimpleCatalog, SimpleTable};
 pub use error::{AnalysisKind, Error, ErrorKind, Position, Result, Span};
 pub use options::{

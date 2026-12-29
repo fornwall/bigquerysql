@@ -16,6 +16,10 @@ experimental: any release may change its API.
 - What a `Type` holds, `TypeParameterTree`, `Collation` and `OperationCollation` no longer implement
   `Hash`; a `Type` hashes its kind alone.
 
+### Removed
+
+- `deprecation_warnings()` and `DeprecationWarning`: BigQuery reports no warnings.
+
 ## 0.4.0 - 2026-12-29
 
 ### Added

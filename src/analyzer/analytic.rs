@@ -4,7 +4,6 @@ use super::expr::name::implicit_field_name;
 use super::types;
 use super::value;
 use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scope, order_by_item};
-use crate::analysis::DeprecationKind;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
@@ -605,20 +604,14 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<WindowKey> {
         let resolved = self.resolve_expr_in(self.window_operand_context(clause), expr, scope)?;
-        if let r::Expr::Literal {
-            value: r::Value::Int64(_),
-            has_explicit_type: false,
-            ..
-        } = resolved
+        if !allow_ordinals
+            && let r::Expr::Literal {
+                value: r::Value::Int64(_),
+                has_explicit_type: false,
+                ..
+            } = resolved
         {
-            if !allow_ordinals {
-                reject!(expr.span(), "Ordinals are not allowed in {clause}");
-            }
-            self.add_deprecation_warning(
-                expr.span(),
-                DeprecationKind::OrdinalsInOverClause,
-                "Ordinals in the order clause are deprecated",
-            );
+            reject!(expr.span(), "Ordinals are not allowed in {clause}");
         }
         let alias = match &resolved {
             r::Expr::ColumnRef { .. } => None,

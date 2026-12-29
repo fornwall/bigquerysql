@@ -278,7 +278,6 @@ FROM t |> WINDOW SUM(x) OVER (ORDER BY label) AS running
       function_group_list: order_by=(order_by_item_list=[(t.label#2 STRING)])
         analytic_function_list: column=$analytic.running#4 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
       input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
-    warning: The pipe WINDOW operator is deprecated; Use EXTEND instead at [1:8]
 FROM t |> WINDOW SUM(x) OVER () + 1 AS s
   tree: QueryStmt
     output_columns: name=x column=t.x#1 INT64
@@ -290,7 +289,6 @@ FROM t |> WINDOW SUM(x) OVER () + 1 AS s
         function_group_list:
           analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
-    warning: The pipe WINDOW operator is deprecated; Use EXTEND instead at [1:8]
 
 # Pipe drop rename and as rewrite the namelist and add no scan
 FROM t |> DROP label
@@ -439,10 +437,6 @@ FROM t |> UNION ALL BY NAME (SELECT 'b' AS label, 2 AS x), (SELECT 3 AS x, 'c' A
 FROM t |> EXTEND SUM(x) OVER (ORDER BY label) AS running
   tree: name=running column=$analytic.running#4 INT64
   tree: running#4 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
-
-# Pipe window warns once of its deprecation at the operator
-select 1 x⏎|> window sum(x) OVER (), count(*) OVER () AS c⏎
-  tree: warning: The pipe WINDOW operator is deprecated; Use EXTEND instead at [2:1]
 
 # Pipe aggregate resolves group aliases ordering and rollup
 FROM t |> AGGREGATE COUNT(*) AS c GROUP BY MOD(x, 2) AS parity

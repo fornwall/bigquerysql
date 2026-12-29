@@ -4,7 +4,7 @@ use crate::harness::outcome::{Evaluation, Kind, Reason};
 use crate::harness::word::uses_word;
 use crate::reference::catalog::{self, MissingObject, missing_object};
 use crate::reference::dump::{
-    upstream_debug_string, upstream_error, upstream_expression_debug_string, upstream_warning,
+    upstream_debug_string, upstream_error, upstream_expression_debug_string,
 };
 use bigquerysql as fe;
 use bigquerysql::ast::{CreateScope, StatementKind, visit::Node};
@@ -49,16 +49,12 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
     match case.config.mode {
         Mode::Statement if case.config.parse_multiple => analyze_multi(case, catalog),
         Mode::Statement => fe::analyze_with(&case.sql, catalog, &options_for(case))
-            .map(|analysis| render(&analysis, &case.sql)),
+            .map(|analysis| upstream_debug_string(analysis.statement())),
         Mode::Expression => {
             let expression = fe::parse_expression(&case.sql)?;
             let analysis =
                 fe::analyze_expression(&expression, &case.sql, catalog, &options_for(case), None)?;
-            Ok(with_deprecation_warnings(
-                upstream_expression_debug_string(analysis.expression()),
-                analysis.deprecation_warnings(),
-                &case.sql,
-            ))
+            Ok(upstream_expression_debug_string(analysis.expression()))
         }
         Mode::Type => {
             let ty = fe::parse_type(&case.sql)?;
@@ -79,9 +75,8 @@ fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
     let options = options_for(case);
     let mut rendered: Vec<String> = Vec::new();
     for analysis in fe::analyze_statements(&case.sql, catalog, &options) {
-        let answer = analysis.map(|analysis| render(&analysis, &case.sql));
-        match answer {
-            Ok(dump) => rendered.push(dump.trim_end_matches('\n').to_string()),
+        match analysis.map(|analysis| upstream_debug_string(analysis.statement())) {
+            Ok(tree) => rendered.push(tree.trim_end_matches('\n').to_string()),
             Err(e) if e.kind() == ErrorKind::Unsupported => return Err(e),
             Err(e) if rendered.is_empty() => return Err(e),
             Err(e) => {
@@ -91,33 +86,6 @@ fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
         }
     }
     Ok(rendered.join(corpus::SECTION_SEPARATOR))
-}
-
-fn render(analysis: &bigquerysql::Analysis, sql: &str) -> String {
-    with_deprecation_warnings(
-        upstream_debug_string(analysis.statement()),
-        analysis.deprecation_warnings(),
-        sql,
-    )
-}
-
-/// The tree followed by each warning, as the reference test driver writes them: it strips the
-/// tree's trailing whitespace before appending warnings (run_analyzer_test.cc:1583), so one
-/// blank line separates them.
-fn with_deprecation_warnings(
-    mut tree: String,
-    warnings: &[fe::DeprecationWarning],
-    sql: &str,
-) -> String {
-    if warnings.is_empty() {
-        return tree;
-    }
-    tree.truncate(tree.trim_end().len());
-    for warning in warnings {
-        tree.push_str("\n\nDEPRECATION WARNING:\n");
-        tree.push_str(&upstream_warning(warning, sql));
-    }
-    tree
 }
 
 /// A type with its parameters and collations.

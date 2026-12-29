@@ -1,8 +1,6 @@
-use crate::error::{Position, Span, with_caret_line};
 use crate::resolved as r;
 use crate::types::Type;
 use std::collections::BTreeMap;
-use std::fmt;
 
 /// The types analysis inferred for query parameters the options leave undeclared; see
 /// [`QueryParameters`](crate::QueryParameters).
@@ -38,7 +36,7 @@ impl<T> UndeclaredParameters<T> {
 }
 
 /// The result of analyzing a statement: its resolved tree, with the types inferred for
-/// undeclared query parameters and any deprecation warnings.
+/// undeclared query parameters.
 ///
 /// [`output_columns`](Self::output_columns) and [`table_scans`](Self::table_scans) answer the
 /// common questions directly; [`statement`](Self::statement) is the root of the tree that the
@@ -46,7 +44,6 @@ impl<T> UndeclaredParameters<T> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Analysis {
     pub(crate) statement: r::Statement,
-    pub(crate) deprecation_warnings: Vec<DeprecationWarning>,
     pub(crate) undeclared_parameters: Option<UndeclaredParameters>,
 }
 
@@ -60,7 +57,7 @@ pub(crate) enum ExpressionContext {
 }
 
 /// The result of [`analyze_expression`](crate::analyze_expression): the resolved expression,
-/// with the types inferred for undeclared query parameters and any deprecation warnings.
+/// with the types inferred for undeclared query parameters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpressionAnalysis(pub(crate) Analysis);
 
@@ -82,13 +79,8 @@ impl ExpressionAnalysis {
         self.0.undeclared_parameters()
     }
 
-    /// The deprecated constructs the expression uses.
-    pub fn deprecation_warnings(&self) -> &[DeprecationWarning] {
-        self.0.deprecation_warnings()
-    }
-
     /// The analysis of `SELECT expression`: a query with one column, computed over one row,
-    /// keeping the warnings and inferred parameter types.
+    /// keeping the inferred parameter types.
     pub fn into_query(self) -> Analysis {
         self.0
     }
@@ -157,72 +149,8 @@ impl Analysis {
             .filter_map(r::visit::Node::base_table)
     }
 
-    /// The root of the resolved tree, discarding the warnings and inferred parameter types.
+    /// The root of the resolved tree, discarding the inferred parameter types.
     pub fn into_statement(self) -> r::Statement {
         self.statement
     }
-
-    /// The deprecated constructs the statement uses.
-    pub fn deprecation_warnings(&self) -> &[DeprecationWarning] {
-        &self.deprecation_warnings
-    }
-}
-
-/// A construct the statement uses that BigQuery accepts but has deprecated, such as an
-/// ordinal in a window's `ORDER BY`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeprecationWarning {
-    pub(crate) kind: DeprecationKind,
-    pub(crate) span: Span,
-    pub(crate) position: Position,
-    pub(crate) message: String,
-}
-
-impl DeprecationWarning {
-    /// What is deprecated.
-    pub fn kind(&self) -> DeprecationKind {
-        self.kind
-    }
-
-    /// The warning's message, without the position.
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-
-    /// The byte range of the deprecated construct in the analyzed SQL.
-    pub fn span(&self) -> Span {
-        self.span
-    }
-
-    /// The line and column of the deprecated construct.
-    pub fn position(&self) -> Position {
-        self.position
-    }
-
-    /// The warning as [`Display`](fmt::Display) renders it, followed by the line of `sql` the
-    /// warning is on and a caret under its column. `sql` must be the text that was analyzed.
-    #[must_use]
-    pub fn caret_string(&self, sql: &str) -> String {
-        with_caret_line(self.to_string(), self.position.column, self.span, sql)
-    }
-}
-
-/// Renders the warning as a positioned [`Error`](crate::Error) renders: its message followed
-/// by ` at [line:column]`.
-impl fmt::Display for DeprecationWarning {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} at [{}]", self.message, self.position)
-    }
-}
-
-/// The deprecated construct responsible for a warning.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DeprecationKind {
-    /// An ordinal such as `1` in a window's `ORDER BY`.
-    OrdinalsInOverClause,
-    /// The pipe `WINDOW` operator, superseded by `EXTEND`.
-    PipeWindow,
-    /// A `PIVOT` or `UNPIVOT` on an `UNNEST` or array path joined to earlier tables,
-    /// which BigQuery ignores.
-    PivotOrUnpivotOnArrayScan,
 }

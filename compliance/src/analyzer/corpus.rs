@@ -232,7 +232,9 @@ impl Config {
     }
 }
 
+/// What follows a tree in a section. BigQuery reports no deprecation warnings.
 const FRAMING_TAGS: &[&str] = &[
+    "DEPRECATION WARNING",
     "[SQLBUILDER_OUTPUT]",
     "[SQLBUILDER_TARGET_SYNTAX_MODE",
     "[REWRITTEN AST]",

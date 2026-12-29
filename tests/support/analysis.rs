@@ -19,11 +19,7 @@ pub(crate) fn tree_with(
 ) -> Result<String, Error> {
     let analysis = analyze_with(sql, catalog, options)?;
     assert_well_formed(sql, analysis.statement());
-    let mut tree = analysis.statement().debug_string();
-    for warning in analysis.deprecation_warnings() {
-        tree += &format!("  warning: {warning}\n");
-    }
-    Ok(tree)
+    Ok(analysis.statement().debug_string())
 }
 
 /// Resolves `sql` against the suite's catalog into a well-formed tree.

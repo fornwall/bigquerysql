@@ -55,12 +55,7 @@ fn run() {
         println!("-- parse tree --\n{}", statement.debug_string(&sql));
         // Analyzing the parsed statement spares parsing it again, as `analyze` would.
         match analyze_parsed(&statement, &sql, &catalog, &AnalyzeOptions::default()) {
-            Ok(analysis) => {
-                println!("-- resolved --\n{}", analysis.statement().debug_string());
-                for warning in analysis.deprecation_warnings() {
-                    println!("-- deprecation warning --\n{}", warning.caret_string(&sql));
-                }
-            }
+            Ok(analysis) => println!("-- resolved --\n{}", analysis.statement().debug_string()),
             Err(error) => println!("{}", error.caret_string(&sql)),
         }
         println!();

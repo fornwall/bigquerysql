@@ -119,8 +119,7 @@ of relational scans (`TableScan`, `FilterScan`, `AggregateScan`, ...)
 computing typed expressions over numbered columns. Node and field names follow
 GoogleSQL's resolved AST. [`resolved::visit`] walks a tree, [`debug_string`]
 prints one, and [`resolved::validate`] checks a tree's invariants. An
-[`Analysis`] also carries deprecation warnings and the inferred types of
-undeclared query parameters.
+[`Analysis`] also carries the inferred types of undeclared query parameters.
 
 **Errors** are one [`Error`] type whose [`ErrorKind`] says what went wrong:
 

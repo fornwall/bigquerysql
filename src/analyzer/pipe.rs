@@ -7,7 +7,6 @@ use super::{
     Analyzer, ExprContext, SelectInput, SelectItem, SelectKind, order_by_item, wrap_in_filter,
     wrap_in_order_by, wrap_in_project, wrap_in_with,
 };
-use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -107,11 +106,6 @@ impl Analyzer<'_> {
                 self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeAggregate)
             }
             ast::PipeOperatorKind::Window(select) => {
-                self.add_deprecation_warning(
-                    at,
-                    DeprecationKind::PipeWindow,
-                    "The pipe WINDOW operator is deprecated; Use EXTEND instead",
-                );
                 self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeWindow)
             }
             ast::PipeOperatorKind::Join(join) => self.add_join(join, scan, scope),

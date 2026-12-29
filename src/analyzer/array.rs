@@ -1,4 +1,3 @@
-use crate::analysis::DeprecationKind;
 use crate::analyzer::join::UsingRight;
 use crate::analyzer::scope::{no_columns, shared_names};
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, RangeVariable, Scope};
@@ -124,22 +123,16 @@ impl Analyzer<'_> {
                 }
             );
         }
-        if let Some(clause) = tp.pivot.as_deref() {
+        // BigQuery, like upstream without DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS, drops the
+        // clause, alias included, from an array scan joined to earlier tables without resolving it.
+        if input.is_none()
+            && let Some(clause) = tp.pivot.as_deref()
+        {
             let name = match clause {
                 ast::PivotOrUnpivot::Pivot(_) => "PIVOT",
                 ast::PivotOrUnpivot::Unpivot(_) => "UNPIVOT",
             };
-            if input.is_none() {
-                reject!(clause.span(), "{name} is not allowed with array scans");
-            }
-            // BigQuery, like upstream without DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS,
-            // drops the clause, alias included, from an array scan joined to earlier tables
-            // without resolving it.
-            self.add_deprecation_warning(
-                clause.span(),
-                DeprecationKind::PivotOrUnpivotOnArrayScan,
-                &format!("{name} is not allowed with array scans. This will become an error"),
-            );
+            reject!(clause.span(), "{name} is not allowed with array scans");
         }
         if let Some(op) = tp.postfix.first() {
             let name = match op {
