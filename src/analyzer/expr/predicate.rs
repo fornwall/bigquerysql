@@ -1,4 +1,5 @@
-use crate::analyzer::functions;
+use crate::analyzer::expr::CallArguments;
+use crate::analyzer::functions::{self, ArgumentSpans};
 use crate::analyzer::types::{
     Arg, add_cast_or_convert_literal, is_untyped_argument, is_untyped_parameter, supports_equality,
     unify_args,
@@ -21,11 +22,14 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let operands = [operand, low, high];
-        let args = self.resolve_exprs(operands, scope)?;
+        let mut args = Vec::with_capacity(operands.len());
+        for operand in operands {
+            args.push(self.resolve_expr(operand, scope)?);
+        }
         let inner = self.resolve_operator(
             BuiltinFunction::InternalBetween,
             args,
-            operands,
+            ArgumentSpans::Each(operands.map(|operand| Some(operand.span())).into()),
             between_loc,
         )?;
         self.negate_if(negated, inner, between_loc)
@@ -49,9 +53,10 @@ impl Analyzer<'_> {
                 return self.resolve_in_unnest(operand, unnest, negated, in_loc, scope);
             }
         };
-        let operands = std::iter::once(operand).chain(list.iter());
-        let args = self.resolve_exprs(operands.clone(), scope)?;
-        let inner = self.resolve_operator(BuiltinFunction::InternalIn, args, operands, in_loc)?;
+        let operands = CallArguments::new(Some(operand), list);
+        let args = self.resolve_arguments(operands, scope)?;
+        let inner =
+            self.resolve_operator(BuiltinFunction::InternalIn, args, operands.into(), in_loc)?;
         self.negate_if(negated, inner, in_loc)
     }
 
@@ -64,8 +69,8 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         self.validate_unnest_single_expression(unnest, "IN operator")?;
-        let operands = [operand, &unnest.args[0].expr];
-        let args = self.resolve_operand_and_array(operands, scope)?;
+        let array = &unnest.args[0].expr;
+        let args = self.resolve_operand_and_array(operand, array, scope)?;
         let element = match args[1].ty() {
             _ if is_untyped_parameter(&args[1]) => None,
             Type::Array(element) => Some(element),
@@ -94,6 +99,7 @@ impl Analyzer<'_> {
                 functions::argument_debug_string(&args[1])
             );
         }
+        let operands = CallArguments::pair(operand, array).into();
         let inner =
             self.resolve_operator(BuiltinFunction::InternalInArray, args, operands, in_loc)?;
         self.negate_if(negated, inner, in_loc)
@@ -107,8 +113,14 @@ impl Analyzer<'_> {
         span: crate::Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let arms = when_thens.iter().flat_map(|(when, then)| [when, then]);
-        let mut args = self.resolve_exprs(operand.into_iter().chain(arms), scope)?;
+        let mut args = Vec::with_capacity(2 * when_thens.len() + 2);
+        if let Some(operand) = operand {
+            args.push(self.resolve_expr(operand, scope)?);
+        }
+        for (when, then) in when_thens {
+            args.push(self.resolve_expr(when, scope)?);
+            args.push(self.resolve_expr(then, scope)?);
+        }
         args.push(match else_result {
             Some(result) => self.resolve_expr(result, scope)?,
             None => r::Expr::literal(r::Value::Null, Type::Int64),

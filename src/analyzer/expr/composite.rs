@@ -1,4 +1,5 @@
 use crate::analyzer::expr::name::implicit_field_name;
+use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::types::{
     Arg, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
     resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
@@ -431,10 +432,10 @@ impl Analyzer<'_> {
                 base.ty().short_type_name()
             );
         }
-        self.resolve_operator_at(
+        self.resolve_operator(
             BuiltinFunction::InternalSubscript,
             vec![base, pos],
-            &|index| (index == 1).then(|| arg.span()),
+            ArgumentSpans::Each(vec![None, Some(arg.span())]),
             span,
         )
     }

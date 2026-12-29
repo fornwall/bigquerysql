@@ -18,6 +18,7 @@ pub(crate) mod with_expression;
 
 pub(crate) use call::{CallArguments, call_error_span};
 
+use crate::analyzer::functions::{ArgumentSpans, argument_value};
 use crate::analyzer::select::star::unpack_is_not_supported;
 use crate::analyzer::types::resolve_constructor_type;
 use crate::analyzer::{Analyzer, Scope, functions};
@@ -33,43 +34,37 @@ impl Analyzer<'_> {
         if !negated {
             return Ok(inner);
         }
-        self.resolve_operator(BuiltinFunction::InternalNot, vec![inner], [], at)
+        self.resolve_operator(
+            BuiltinFunction::InternalNot,
+            vec![inner],
+            ArgumentSpans::UNKNOWN,
+            at,
+        )
     }
 
-    /// Resolves a call of `function` with `args`, whose errors point at the `operands` they were
-    /// resolved from, or at `span` where there are none.
-    pub(super) fn resolve_operator<'e>(
+    /// Resolves a call of `function` that the SQL writes as an operator at `span`.
+    pub(super) fn resolve_operator(
         &self,
         function: BuiltinFunction,
         args: Vec<r::Expr>,
-        operands: impl IntoIterator<Item = &'e ast::Expr, IntoIter: Clone>,
+        arg_spans: ArgumentSpans<'_>,
         span: crate::Span,
     ) -> Result<r::Expr> {
-        let operands = operands.into_iter();
-        let arg_span = |index| operands.clone().nth(index).map(ast::Expr::span);
-        self.resolve_operator_at(function, args, &arg_span, span)
-    }
-
-    /// [`Self::resolve_operator`] for operands `arg_span` gives the places of.
-    pub(super) fn resolve_operator_at(
-        &self,
-        function: BuiltinFunction,
-        args: Vec<r::Expr>,
-        arg_span: &dyn Fn(usize) -> Option<crate::Span>,
-        span: crate::Span,
-    ) -> Result<r::Expr> {
-        let call = functions::Call::new(function, args, arg_span, span, self.fold_env());
+        let call = functions::Call::new(function, args, arg_spans, span, self.fold_env());
         let resolved = functions::resolve_call(call, false)?;
         Ok(resolved.into_scalar(r::ErrorMode::DefaultErrorMode, Vec::new()))
     }
 
-    pub(super) fn resolve_exprs<'e>(
+    pub(super) fn resolve_arguments(
         &mut self,
-        exprs: impl IntoIterator<Item = &'e ast::Expr>,
+        args: CallArguments<'_>,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
-        let exprs = exprs.into_iter();
-        exprs.map(|expr| self.resolve_expr(expr, scope)).collect()
+        let mut resolved = Vec::with_capacity(args.len());
+        for arg in args.iter() {
+            resolved.push(self.resolve_expr(argument_value(arg), scope)?);
+        }
+        Ok(resolved)
     }
 
     fn reject_typed_braced_constructor(

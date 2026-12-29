@@ -152,7 +152,7 @@ impl<'a> Call<'a> {
     pub(super) fn new(
         function: BuiltinFunction,
         args: Vec<r::Expr>,
-        arg_span: &'a dyn Fn(usize) -> Option<Span>,
+        arg_spans: ArgumentSpans<'a>,
         span: Span,
         env: FoldEnv<'a>,
     ) -> Self {
@@ -160,7 +160,7 @@ impl<'a> Call<'a> {
             function,
             source_name: function.name(),
             args,
-            arg_spans: ArgumentSpans::With(arg_span),
+            arg_spans,
             input: CallInput::default(),
             span,
             env,

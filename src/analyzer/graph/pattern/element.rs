@@ -2,6 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::stable_sort;
 use std::sync::Arc;
 
+use crate::analyzer::functions::ArgumentSpans;
 use crate::ast;
 use crate::catalog::{
     GraphElementLabel, GraphElementTable, GraphPropertyDeclaration, PropertyGraph,
@@ -168,15 +169,14 @@ impl Analyzer<'_> {
                 property.name.span,
             )?;
             let value = self.resolve_expr_in("Property value expr", &property.value, scope)?;
-            let value_span = property.value.span();
-            equalities.push(Some(self.resolve_operator_at(
+            equalities.push(self.resolve_operator(
                 BuiltinFunction::InternalEqual,
                 vec![access, value],
-                &|index| (index == 1).then_some(value_span),
+                ArgumentSpans::Each(vec![None, Some(property.value.span())]),
                 property.span,
-            )?));
+            )?);
         }
-        self.and_of_graph_filters(equalities, specification.span)
+        self.conjunction(equalities, specification.span)
     }
 
     fn resolve_element_filter(

@@ -1,6 +1,7 @@
 use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 
+use crate::analyzer::functions::ArgumentSpans;
 use crate::ast;
 use crate::error::{Result, Span};
 use crate::function::BuiltinFunction;
@@ -128,7 +129,7 @@ impl Analyzer<'_> {
                     named.name
                 );
             }
-            equalities.push(Some(self.resolve_operator(
+            equalities.push(self.resolve_operator(
                 BuiltinFunction::InternalEqual,
                 vec![
                     r::Expr::ColumnRef {
@@ -140,25 +141,17 @@ impl Analyzer<'_> {
                         is_correlated,
                     },
                 ],
-                [],
+                ArgumentSpans::UNKNOWN,
                 span,
-            )?));
+            )?);
         }
-        let filter = self.and_of_graph_filters(equalities, span)?;
+        let filter = self.conjunction(equalities, span)?;
         let names = unique
             .into_iter()
             .filter(|(_, is_correlated)| !is_correlated)
             .map(|(named, _)| named.clone())
             .collect();
         Ok((names, filter))
-    }
-
-    pub(super) fn and_of_graph_filters(
-        &self,
-        filters: impl IntoIterator<Item = Option<r::Expr>>,
-        span: Span,
-    ) -> Result<Option<r::Expr>> {
-        self.conjunction(filters.into_iter().flatten().collect(), span)
     }
 }
 

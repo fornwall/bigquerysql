@@ -120,13 +120,12 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
         let scope = &scope.arguments_scope(scope.clone());
-        let args = args.iter().map(super::functions::argument_value);
         self.in_context(
             ExprContext {
                 analytic: AnalyticContext::InAnalyticArgument(span),
                 ..self.expr_context.clone()
             },
-            |a| a.resolve_exprs(args, scope),
+            |a| a.resolve_arguments(args, scope),
         )
     }
 

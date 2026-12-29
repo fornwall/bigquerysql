@@ -45,7 +45,10 @@ impl<'a> NamedLabels<'a> {
     fn joined(labels: Vec<(&'a str, r::GraphLabelExpr)>) -> Self {
         let mut joined: Vec<(&str, Vec<r::GraphLabelExpr>)> = Vec::new();
         for (name, label) in labels {
-            match joined.iter_mut().find(|(seen, _)| seen.eq_ignore_case(name)) {
+            match joined
+                .iter_mut()
+                .find(|(seen, _)| seen.eq_ignore_case(name))
+            {
                 Some((_, labels)) => labels.push(label),
                 None => joined.push((name, vec![label])),
             }

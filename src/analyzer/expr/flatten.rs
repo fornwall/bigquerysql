@@ -18,7 +18,8 @@ pub(crate) type FlattenedArrays = Vec<(r::Expr, r::ResolvedColumn)>;
 impl Analyzer<'_> {
     pub(super) fn resolve_operand_and_array(
         &mut self,
-        [operand, array]: [&ast::Expr; 2],
+        operand: &ast::Expr,
+        array: &ast::Expr,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
         let operand = self.resolve_expr(operand, scope)?;

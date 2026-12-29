@@ -1,3 +1,4 @@
+use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::types::{range_element, resolve_constructor_type};
 use crate::analyzer::value;
 use crate::ascii::AsciiCase as _;
@@ -100,7 +101,7 @@ impl crate::analyzer::Analyzer<'_> {
             return self.resolve_operator(
                 BuiltinFunction::InternalInterval,
                 vec![resolved_value, date_part],
-                [],
+                ArgumentSpans::UNKNOWN,
                 span,
             );
         }

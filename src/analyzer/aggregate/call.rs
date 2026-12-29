@@ -2,7 +2,6 @@ use super::*;
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::expr::special_args;
-use crate::analyzer::functions::argument_value;
 use crate::ascii::AsciiCase as _;
 
 impl Analyzer<'_> {
@@ -96,7 +95,7 @@ impl Analyzer<'_> {
             before: self.resolved_call_counts(),
         };
         let args = self.in_aggregate_level(multi_level, |analyzer| {
-            analyzer.resolve_exprs(call.args.iter().map(argument_value), aggregate.scope)
+            analyzer.resolve_arguments(call.args, aggregate.scope)
         })?;
         if multi_level {
             self.reject_nested_grouping(call.span)?;

@@ -1,4 +1,5 @@
 use crate::analyzer::array::{ArrayInput, ArraySource};
+use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
 use crate::analyzer::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
@@ -258,7 +259,7 @@ impl Analyzer<'_> {
                     let coalesce = self.resolve_operator(
                         BuiltinFunction::Coalesce,
                         vec![lhs, rhs],
-                        [],
+                        ArgumentSpans::UNKNOWN,
                         name.span,
                     )?;
                     let column =
@@ -298,7 +299,8 @@ impl Analyzer<'_> {
         if predicates.len() < 2 {
             return Ok(predicates.pop());
         }
-        self.resolve_operator(BuiltinFunction::InternalAnd, predicates, [], at)
+        let spans = ArgumentSpans::UNKNOWN;
+        self.resolve_operator(BuiltinFunction::InternalAnd, predicates, spans, at)
             .map(Some)
     }
 
@@ -388,7 +390,7 @@ impl Analyzer<'_> {
         match self.resolve_operator(
             BuiltinFunction::InternalEqual,
             vec![lhs, rhs],
-            [],
+            ArgumentSpans::UNKNOWN,
             name.span,
         ) {
             Ok(equal) => Ok(equal),

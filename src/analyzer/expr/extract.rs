@@ -1,3 +1,4 @@
+use crate::analyzer::expr::CallArguments;
 use crate::analyzer::{Analyzer, Scope, types};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -69,7 +70,8 @@ impl Analyzer<'_> {
             ));
         }
 
-        let call = self.resolve_operator(function, args, [source], span)?;
+        let source_argument = CallArguments::new(Some(source), &[]);
+        let call = self.resolve_operator(function, args, source_argument.into(), span)?;
         if !supported {
             return Err(unsupported_date_part(&source_ty, date_part, span));
         }

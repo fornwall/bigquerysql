@@ -52,15 +52,22 @@ pub(super) fn check_named_arguments(
 pub(crate) enum ArgumentSpans<'a> {
     Source(CallArguments<'a>),
     Each(Vec<Option<Span>>),
-    With(&'a dyn Fn(usize) -> Option<Span>),
+}
+
+impl<'a> From<CallArguments<'a>> for ArgumentSpans<'a> {
+    fn from(args: CallArguments<'a>) -> Self {
+        ArgumentSpans::Source(args)
+    }
 }
 
 impl ArgumentSpans<'_> {
+    /// Of arguments that the SQL does not write: errors point at the whole call.
+    pub(crate) const UNKNOWN: Self = ArgumentSpans::Each(Vec::new());
+
     pub(crate) fn at(&self, index: usize) -> Option<Span> {
         match self {
             ArgumentSpans::Source(args) => args.get(index).map(ast::Expr::span),
             ArgumentSpans::Each(spans) => *spans.get(index)?,
-            ArgumentSpans::With(span) => span(index),
         }
     }
 }

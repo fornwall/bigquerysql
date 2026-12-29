@@ -90,7 +90,8 @@ impl Analyzer<'_> {
             HorizontalAggregationContext::Allowed,
         )?;
         let filters = [path_filter, working_filter, where_filter];
-        let filter_expr = self.and_of_graph_filters(filters, pattern.span)?;
+        let filters = filters.into_iter().flatten().collect();
+        let filter_expr = self.conjunction(filters, pattern.span)?;
         let column_list = input_scan_list
             .iter()
             .flat_map(|scan| scan.column_list().iter().cloned())
@@ -192,8 +193,9 @@ impl Analyzer<'_> {
             &self.graph_pattern_filter_scope(&names, context.working_names),
             HorizontalAggregationContext::Allowed,
         )?;
-        let filter_expr =
-            self.and_of_graph_filters([multiply_declared_filter, where_filter], path.span)?;
+        let filters = [multiply_declared_filter, where_filter];
+        let filters = filters.into_iter().flatten().collect();
+        let filter_expr = self.conjunction(filters, path.span)?;
         let path_cost = self.normalize_graph_path_costs(&mut input_scan_list)?;
         let mut column_list = element_columns;
         let mut group_variable_list = Vec::new();

@@ -1,3 +1,4 @@
+use crate::analyzer::expr::CallArguments;
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -40,10 +41,10 @@ impl Analyzer<'_> {
         let op_type = quantifier.keyword();
         match rhs {
             ast::PredicateRhs::List(list) => {
-                let operands = std::iter::once(left).chain(list.iter());
-                let args = self.resolve_exprs(operands.clone(), scope)?;
+                let operands = CallArguments::new(Some(left), list);
+                let args = self.resolve_arguments(operands, scope)?;
                 let function = like_function(quantifier, negated, false);
-                self.resolve_operator(function, args, operands, like_loc)
+                self.resolve_operator(function, args, operands.into(), like_loc)
             }
             ast::PredicateRhs::Subquery(query) => Err(invalid!(
                 query.span,
@@ -53,8 +54,8 @@ impl Analyzer<'_> {
             )),
             ast::PredicateRhs::Unnest(unnest) => {
                 self.validate_unnest_single_expression(unnest, &format!("LIKE {op_type}"))?;
-                let operands = [left, &unnest.args[0].expr];
-                let args = self.resolve_operand_and_array(operands, scope)?;
+                let array = &unnest.args[0].expr;
+                let args = self.resolve_operand_and_array(left, array, scope)?;
                 if !matches!(args[1].ty(), Type::Array(_))
                     && !crate::analyzer::types::is_untyped_parameter(&args[1])
                 {
@@ -68,7 +69,8 @@ impl Analyzer<'_> {
                     ));
                 }
                 let function = like_function(quantifier, negated, true);
-                self.resolve_operator(function, args, operands, like_loc)
+                let operands = CallArguments::pair(left, array);
+                self.resolve_operator(function, args, operands.into(), like_loc)
             }
         }
     }

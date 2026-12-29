@@ -1,6 +1,6 @@
 use super::special_args;
 use crate::analyzer::aggregate::{PrivacyMode, differential_privacy_form};
-use crate::analyzer::functions::{ArgumentName, CallInput, argument_value};
+use crate::analyzer::functions::{ArgumentName, CallInput};
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Navigation, Scope, functions};
 use crate::ascii;
@@ -15,7 +15,8 @@ use crate::resolved as r;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-/// A call's arguments as the SQL gives them, a chained call's input first.
+/// The arguments of a call, or the operands of an operator, as the SQL gives them: the input of a
+/// chained call, or the operand before a list, comes first.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CallArguments<'a> {
     chained_base: Option<&'a ast::Expr>,
@@ -31,6 +32,11 @@ impl<'a> CallArguments<'a> {
             chained_base,
             in_parentheses,
         }
+    }
+
+    /// The operands of a binary operator.
+    pub(crate) fn pair(left: &'a ast::Expr, right: &'a ast::Expr) -> Self {
+        CallArguments::new(Some(left), std::slice::from_ref(right))
     }
 
     pub(crate) fn len(self) -> usize {
@@ -533,7 +539,7 @@ impl Analyzer<'_> {
                 functions::resolve_call(resolved, false)?
             }
             Function::UserDefined(function) => {
-                let args = self.resolve_exprs(call.args.iter().map(argument_value), scope)?;
+                let args = self.resolve_arguments(call.args, scope)?;
                 self.match_user_defined_call(function, &call, args)?
             }
         };

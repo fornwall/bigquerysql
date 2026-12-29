@@ -1,4 +1,5 @@
 use super::cast::cast_operators_are_not_supported;
+use crate::analyzer::expr::CallArguments;
 use crate::analyzer::functions;
 use crate::analyzer::types::{coerce_null, is_untyped_null};
 use crate::analyzer::{Analyzer, Scope};
@@ -41,10 +42,11 @@ impl Analyzer<'_> {
         span: Span,
     ) -> Result<r::Expr> {
         let is_unknown = matches!(op, UnaryOp::IsUnknown | UnaryOp::IsNotUnknown);
+        let operands = CallArguments::new(Some(operand), &[]);
         let null_operand = if is_unknown {
             Ok(())
         } else {
-            check_no_null_operand(op.symbol(), [(&inner, operand)])
+            check_no_null_operand(op.symbol(), std::slice::from_ref(&inner), operands)
         };
         let Some(function) = unary_operator_function(op) else {
             null_operand?;
@@ -74,7 +76,7 @@ impl Analyzer<'_> {
         } else {
             inner
         };
-        let call = self.resolve_operator(function, vec![inner], [operand], span)?;
+        let call = self.resolve_operator(function, vec![inner], operands.into(), span)?;
         null_operand?;
         self.negate_if(matches!(op, UnaryOp::IsNotUnknown), call, span)
     }
@@ -129,18 +131,19 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         use BinaryOp::*;
         let function = binary_operator_function(op, operands[1]);
+        let operands = CallArguments::pair(operands[0], operands[1]);
         if matches!(op, BitAnd | BitOr | BitXor) {
             functions::check_bitwise_same_type(op.symbol(), &args[0], &args[1], span)?;
         }
         let null_operands = match op {
             Is | IsNot | IsDistinctFrom | IsNotDistinctFrom => Ok(()),
-            _ => check_no_null_operand(op.symbol(), args.iter().zip(operands)),
+            _ => check_no_null_operand(op.symbol(), &args, operands),
         };
         let mut args = Vec::from(args);
         if matches!(op, Is | IsNot) {
             args.pop();
         }
-        let call = self.resolve_operator(function, args, operands, span)?;
+        let call = self.resolve_operator(function, args, operands.into(), span)?;
         null_operands?;
         let negated = matches!(op, IsNot | NotLike | IsNotSourceOf | IsNotDestinationOf);
         self.negate_if(negated, call, span)
@@ -152,7 +155,8 @@ impl Analyzer<'_> {
         operands: &[ast::Expr],
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let args = self.resolve_exprs(operands, scope)?;
+        let arguments = CallArguments::new(None, operands);
+        let args = self.resolve_arguments(arguments, scope)?;
         let env = self.fold_env();
         let args = args
             .into_iter()
@@ -163,7 +167,7 @@ impl Analyzer<'_> {
         let span = operands[0]
             .span_with_parentheses()
             .to(last.span_with_parentheses());
-        self.resolve_operator(function, args, operands, span)
+        self.resolve_operator(function, args, arguments.into(), span)
     }
 
     pub(super) fn resolve_shift_expr(
@@ -179,7 +183,8 @@ impl Analyzer<'_> {
         let args = [value, amount].map(|arg| coerce_null(arg, &Type::Int64, self.fold_env()));
         functions::check_shift_first_argument(op.symbol(), &args[0], shift_loc)?;
         let function = binary_operator_function(op, right);
-        self.resolve_operator(function, args.into(), [left, right], shift_loc)
+        let operands = CallArguments::pair(left, right);
+        self.resolve_operator(function, args.into(), operands.into(), shift_loc)
     }
 
     pub(super) fn resolve_concat_expr(
@@ -188,10 +193,15 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let args = self.resolve_exprs(operands, scope)?;
-        let null_operands = check_no_null_operand("||", args.iter().zip(operands));
-        let mut call =
-            self.resolve_operator(BuiltinFunction::InternalConcatOp, args, operands, span)?;
+        let operands = CallArguments::new(None, operands);
+        let args = self.resolve_arguments(operands, scope)?;
+        let null_operands = check_no_null_operand("||", &args, operands);
+        let mut call = self.resolve_operator(
+            BuiltinFunction::InternalConcatOp,
+            args,
+            operands.into(),
+            span,
+        )?;
         null_operands?;
         let r::Expr::FunctionCall { function, ty, .. } = &mut call else {
             unreachable!("`resolve_operator` builds a FunctionCall");
@@ -205,12 +215,14 @@ impl Analyzer<'_> {
     }
 }
 
-fn check_no_null_operand<'e>(
+fn check_no_null_operand(
     op_sql: &str,
-    operands: impl IntoIterator<Item = (&'e r::Expr, &'e ast::Expr)>,
+    args: &[r::Expr],
+    operands: CallArguments<'_>,
 ) -> Result<()> {
-    match operands.into_iter().find(|(arg, _)| is_untyped_null(arg)) {
-        Some((_, operand)) => Err(Error::type_mismatch(
+    let null = args.iter().position(is_untyped_null);
+    match null.and_then(|index| operands.get(index)) {
+        Some(operand) => Err(Error::type_mismatch(
             operand.span(),
             format!("Operands of {op_sql} cannot be literal NULL"),
         )),
