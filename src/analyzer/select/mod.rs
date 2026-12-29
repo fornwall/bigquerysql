@@ -894,7 +894,7 @@ impl Analyzer<'_> {
             scan = wrap_in_project(scan, std::mem::take(&mut exprs));
             let (producer, problem) = kind.distinct();
             let (distinct, distinct_columns) =
-                self.distinct_aggregate(scan, &columns, producer, problem, |at| items[at].span())?;
+                self.distinct_aggregate(scan, &columns, producer, problem, &|at| items[at].span())?;
             scan = distinct;
             columns = distinct_columns;
             order = order_by
@@ -972,7 +972,7 @@ impl Analyzer<'_> {
         names: &[NamedColumn],
         producer: &'static str,
         problem: &str,
-        at: impl Fn(usize) -> Span,
+        at: &dyn Fn(usize) -> Span,
     ) -> Result<(r::Scan, SharedNames)> {
         let mut group_by_list: Vec<r::ComputedColumn> = Vec::new();
         let mut remapped = Vec::with_capacity(names.len());

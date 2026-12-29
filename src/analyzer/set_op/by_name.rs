@@ -208,7 +208,7 @@ fn names_from_list(
     let preposition = if is_by_name(operator) { "ON" } else { "BY" };
 
     let mut listed = NameSet::default();
-    let mut names: Vec<(Arc<str>, crate::Span)> = Vec::with_capacity(list.len());
+    let mut names: Vec<&ast::Identifier> = Vec::with_capacity(list.len());
     for element in list {
         let identifier = listed_identifier(element)?;
         if !listed.insert(&identifier.name) {
@@ -218,7 +218,7 @@ fn names_from_list(
                 identifier.name
             );
         }
-        names.push((Arc::clone(&identifier.name), identifier.span));
+        names.push(identifier);
     }
 
     for branch in branches {
@@ -234,38 +234,42 @@ fn names_from_list(
         }
     }
 
-    let missing_in = |branch: &BranchNames<'_>| names.iter().find(|(name, _)| !branch.has(name));
+    let missing_in = |branch: &BranchNames<'_>| names.iter().find(|name| !branch.has(&name.name));
     let missing = match propagation_mode(operator) {
         P::Inner => branches.iter().find_map(|branch| {
-            let (name, span) = missing_in(branch)?;
+            let name = missing_in(branch)?;
             let mode_name = mode_name(operator);
             let message = format!(
-                "The column name {name} from the {list_name} list does not appear in {}. All \
+                "The column name {} from the {list_name} list does not appear in {}. All \
                  columns in the {preposition} list must appear in each input query unless FULL \
                  {mode_name} or LEFT {mode_name} is specified",
+                name.name,
                 syntax.branch_label(branch.branch),
             );
-            Some((span, message))
+            Some((name.span, message))
         }),
         P::Full => names
             .iter()
-            .find(|(name, _)| !branches.iter().any(|branch| branch.has(name)))
-            .map(|(name, span)| {
+            .find(|name| !branches.iter().any(|branch| branch.has(&name.name)))
+            .map(|name| {
                 let message = format!(
-                    "The column name {name} from the {list_name} list does not appear in any \
-                     input queries."
+                    "The column name {} from the {list_name} list does not appear in any input \
+                     queries.",
+                    name.name
                 );
-                (span, message)
+                (name.span, message)
             }),
-        P::Left => missing_in(&branches[0]).map(|(name, span)| {
+        P::Left => missing_in(&branches[0]).map(|name| {
             let message = format!(
-                "The column name '{name}' from the LEFT {list_name} list must appear in {}",
+                "The column name '{}' from the LEFT {list_name} list must appear in {}",
+                name.name,
                 syntax.branch_label(0),
             );
-            (span, message)
+            (name.span, message)
         }),
         P::Strict => {
-            let differs = |b: &&BranchNames<'_>| !b.has_exactly(names.iter().map(|(name, _)| name));
+            let differs =
+                |b: &&BranchNames<'_>| !b.has_exactly(names.iter().map(|name| &name.name));
             if let Some(branch) = branches.iter().find(differs) {
                 reject!(
                     syntax.branch_span(branch.branch),
@@ -279,7 +283,7 @@ fn names_from_list(
         }
     };
     match missing {
-        None => Ok(names.into_iter().map(|(name, _)| name).collect()),
-        Some((span, message)) => Err(Error::name_not_found(*span, message)),
+        None => Ok(names.iter().map(|name| Arc::clone(&name.name)).collect()),
+        Some((span, message)) => Err(Error::name_not_found(span, message)),
     }
 }

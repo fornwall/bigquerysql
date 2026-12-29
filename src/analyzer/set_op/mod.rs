@@ -248,25 +248,24 @@ impl Analyzer<'_> {
             .extend(column_list.iter().map(|c| c.id));
 
         // Every branch is cast before one is padded, which the column ids show.
-        let mut cast = Vec::with_capacity(branches.len());
-        for (index, branch) in branches.into_iter().enumerate() {
-            cast.push(self.cast_branch(branch, &column_list, (producer, index))?);
+        let mut items = Vec::with_capacity(branches.len());
+        for (index, branch) in branches.iter_mut().enumerate() {
+            items.push(self.cast_branch(branch, &column_list, (producer, index))?);
         }
-        let items = cast
-            .into_iter()
-            .map(|branch| self.finish_item(branch, &column_list))
-            .collect();
+        for (item, branch) in items.iter_mut().zip(&branches) {
+            self.pad_and_reorder(item, branch, &column_list);
+        }
         Ok((items, column_list, namelist))
     }
 
     /// Casts the columns `branch` gives the set operation to the types of `column_list`, keeping
-    /// the others. Returns the branch's own columns and their positions, if they match by name.
+    /// the others. The item takes the branch's scan and has the branch's own columns.
     fn cast_branch(
         &mut self,
-        branch: Branch,
+        branch: &mut Branch,
         column_list: &[r::ResolvedColumn],
         producer: (&str, usize),
-    ) -> Result<(r::SetOperationItem, Option<Vec<Option<usize>>>)> {
+    ) -> Result<r::SetOperationItem> {
         let mut targets: Vec<&Type> = branch.namelist.iter().map(|nc| &nc.column.ty).collect();
         for (index, column) in column_list.iter().enumerate() {
             if let Some(at) = branch.position(index) {
@@ -275,33 +274,32 @@ impl Analyzer<'_> {
         }
         let (exprs, columns) =
             self.cast_columns(&branch.scan, &branch.namelist, &targets, producer)?;
-        let scan = if exprs.is_empty() {
-            branch.scan
-        } else {
-            project_scan(branch.scan, exprs, columns.clone())
-        };
-        let item = r::SetOperationItem {
+        let mut scan = std::mem::replace(&mut branch.scan, r::Scan::SingleRow);
+        if !exprs.is_empty() {
+            scan = project_scan(scan, exprs, columns.clone());
+        }
+        Ok(r::SetOperationItem {
             scan: r::Spine::new(scan),
             output_column_list: columns,
-        };
-        Ok((item, branch.positions))
+        })
     }
 
-    /// Pads and reorders the columns of a cast branch that matches by name.
-    fn finish_item(
+    /// Pads and reorders the columns of the `item` cast from `branch`, if it matches by name.
+    fn pad_and_reorder(
         &mut self,
-        (item, positions): (r::SetOperationItem, Option<Vec<Option<usize>>>),
+        item: &mut r::SetOperationItem,
+        branch: &Branch,
         column_list: &[r::ResolvedColumn],
-    ) -> r::SetOperationItem {
-        let Some(positions) = positions else {
-            return item;
+    ) {
+        let Some(positions) = &branch.positions else {
+            return;
         };
         let mut exprs = Vec::new();
         let output_column_list: Vec<r::ResolvedColumn> = column_list
             .iter()
             .zip(positions)
             .map(|(column, at)| {
-                if let Some(at) = at {
+                if let Some(at) = *at {
                     return item.output_column_list[at].clone();
                 }
                 let null = self.new_column(
@@ -317,24 +315,19 @@ impl Analyzer<'_> {
                 null
             })
             .collect();
+        item.output_column_list.clone_from(&output_column_list);
         if output_column_list == item.scan.column_list() {
             debug_assert!(exprs.is_empty(), "a padded branch cannot already match");
-            return r::SetOperationItem {
-                output_column_list,
-                ..item
-            };
+            return;
         }
-        let scan = r::Scan::Project(r::ProjectScan {
+        let input = std::mem::replace(&mut *item.scan, r::Scan::SingleRow);
+        *item.scan = r::Scan::Project(r::ProjectScan {
             hint_list: Vec::new(),
-            input: item.scan,
+            input: r::Spine::new(input),
             exprs,
-            column_list: output_column_list.clone(),
+            column_list: output_column_list,
             node_source: Some(r::NodeSource::SetOperationCorresponding),
         });
-        r::SetOperationItem {
-            scan: r::Spine::new(scan),
-            output_column_list,
-        }
     }
 
     /// Computes a cast for each of a branch's columns that is not of its target type, returning
