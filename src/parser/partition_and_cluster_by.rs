@@ -4,24 +4,16 @@ use crate::error::Span;
 use crate::lexer::keyword::kw;
 
 impl Parser<'_> {
-    pub(super) fn parse_optional_partition_by(&mut self) -> Option<PartitionBy> {
+    pub(super) fn parse_optional_partition_by(&mut self, takes_hint: bool) -> Option<PartitionBy> {
         self.at(kw::PARTITION).then(|| {
             let start = self.bump();
-            let hint = self.parse_optional_hint_before_by();
+            let hint = if takes_hint {
+                self.parse_optional_hint_before_by()
+            } else {
+                None
+            };
             let (exprs, span) = self.parse_by_expressions(start);
             PartitionBy { hint, exprs, span }
-        })
-    }
-
-    pub(super) fn parse_optional_partition_by_without_hint(&mut self) -> Option<PartitionBy> {
-        self.at(kw::PARTITION).then(|| {
-            let start = self.bump();
-            let (exprs, span) = self.parse_by_expressions(start);
-            PartitionBy {
-                hint: None,
-                exprs,
-                span,
-            }
         })
     }
 
@@ -37,7 +29,7 @@ impl Parser<'_> {
         &mut self,
     ) -> (Option<PartitionBy>, Option<ClusterBy>) {
         (
-            self.parse_optional_partition_by_without_hint(),
+            self.parse_optional_partition_by(false),
             self.parse_optional_cluster_by(),
         )
     }

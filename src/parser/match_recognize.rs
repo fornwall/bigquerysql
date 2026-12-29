@@ -16,7 +16,7 @@ impl Parser<'_> {
     pub(super) fn parse_match_recognize_clause(&mut self) -> MatchRecognizeClause {
         let start = self.expect(kw::MATCH_RECOGNIZE);
         self.expect(TokenKind::LParen);
-        let partition_by = self.parse_optional_partition_by();
+        let partition_by = self.parse_optional_partition_by(true);
         let order_by = self.parse_order_by_clause();
         self.expect(kw::MEASURES);
         let measures = self.comma_separated(Self::parse_measure);

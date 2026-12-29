@@ -163,9 +163,7 @@ impl Parser<'_> {
     /// at `start`.
     fn parse_graph_select_items(&mut self, select: &mut Select, start: Span) {
         select.select_list = self.comma_separated(Self::parse_graph_return_item).into();
-        select.group_by = self
-            .at(kw::GROUP)
-            .then(|| self.parse_group_by_or_all_clause());
+        select.group_by = self.at(kw::GROUP).then(|| self.parse_group_by_clause(true));
         select.span = start.to(self.prev_span());
     }
 

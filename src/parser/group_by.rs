@@ -5,11 +5,11 @@ use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
-    /// Parses a `GROUP BY` clause, or `GROUP BY ALL`.
-    pub(super) fn parse_group_by_or_all_clause(&mut self) -> GroupBy {
+    /// Parses a `GROUP BY` clause, which may be `GROUP BY ALL` if it `takes_all`.
+    pub(super) fn parse_group_by_clause(&mut self, takes_all: bool) -> GroupBy {
         let (start, hint, _) = self.parse_group_by_preamble(false);
-        let kind = if let Some(span) = self.eat_span(kw::ALL) {
-            GroupByKind::All(GroupByAll { span })
+        let kind = if takes_all && self.at(kw::ALL) {
+            GroupByKind::All(GroupByAll { span: self.bump() })
         } else {
             GroupByKind::Items(self.comma_separated(|p| p.parse_grouping_item(false)))
         };
@@ -17,16 +17,6 @@ impl Parser<'_> {
             hint,
             and_order_by: false,
             kind,
-            span: start.to(self.prev_span()),
-        }
-    }
-
-    pub(super) fn parse_group_by_clause(&mut self) -> GroupBy {
-        let (start, hint, _) = self.parse_group_by_preamble(false);
-        GroupBy {
-            hint,
-            and_order_by: false,
-            kind: GroupByKind::Items(self.comma_separated(|p| p.parse_grouping_item(false))),
             span: start.to(self.prev_span()),
         }
     }

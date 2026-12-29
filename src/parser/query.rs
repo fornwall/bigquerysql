@@ -341,15 +341,10 @@ impl Parser<'_> {
         let start = self.expect(kw::ORDER);
         let hint = self.parse_optional_hint_before_by();
         self.expect(kw::BY);
-        let items = if trailing_comma {
-            let (items, _) = self.comma_separated_with_trailing_comma(
-                |p| p.parse_ordering_expression(kind),
-                Self::at_expression_start,
-            );
-            items
-        } else {
-            self.comma_separated(|p| p.parse_ordering_expression(kind))
-        };
+        let (items, _) = self.comma_separated_with_trailing_comma(
+            |p| p.parse_ordering_expression(kind),
+            |p| !trailing_comma || p.at_expression_start(),
+        );
         OrderBy {
             hint,
             items,

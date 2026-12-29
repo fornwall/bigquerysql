@@ -175,7 +175,7 @@ impl Parser<'_> {
             } else {
                 self.parse_table_clause_source()
             };
-            partition_by = self.parse_optional_partition_by().map(Box::new);
+            partition_by = self.parse_optional_partition_by(true).map(Box::new);
             order_by = self
                 .at(kw::ORDER)
                 .then(|| self.parse_order_by_clause())

@@ -146,7 +146,7 @@ impl Parser<'_> {
                 p.bump();
                 Kind::Call {
                     tvf: Box::new(p.parse_tvf(TvfSuffix::Alias)),
-                    partition_by: p.parse_optional_partition_by().map(Box::new),
+                    partition_by: p.parse_optional_partition_by(true).map(Box::new),
                     order_by: p
                         .at(kw::ORDER)
                         .then(|| p.parse_order_by_clause())

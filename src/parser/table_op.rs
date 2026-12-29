@@ -67,7 +67,7 @@ impl Parser<'_> {
                 (kw::PERCENT, SampleUnit::Percent),
                 (kw::ROWS, SampleUnit::Rows),
             ]),
-            partition_by: self.parse_optional_partition_by_without_hint(),
+            partition_by: self.parse_optional_partition_by(false),
             span: start.to(self.prev_span()),
         }
     }

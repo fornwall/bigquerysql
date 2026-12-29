@@ -48,9 +48,7 @@ impl Parser<'_> {
         let mut select = self.parse_select_clause();
         select.from = self.at(kw::FROM).then(|| self.parse_from_clause());
         select.where_clause = self.at(kw::WHERE).then(|| self.parse_where_clause());
-        select.group_by = self
-            .at(kw::GROUP)
-            .then(|| self.parse_group_by_or_all_clause());
+        select.group_by = self.at(kw::GROUP).then(|| self.parse_group_by_clause(true));
         select.having = self.at(kw::HAVING).then(|| self.parse_having_clause());
         select.qualify = self.at(kw::QUALIFY).then(|| {
             let (expr, span) = self.parse_condition_after(kw::QUALIFY);

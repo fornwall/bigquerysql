@@ -179,7 +179,7 @@ impl Parser<'_> {
         m.where_clause = self.at(kw::WHERE).then(|| self.parse_where_clause());
         m.having_modifier = self.at(kw::HAVING).then(|| self.parse_having_modifier());
         if self.at(kw::GROUP) {
-            m.group_by = Some(self.parse_group_by_clause());
+            m.group_by = Some(self.parse_group_by_clause(false));
             m.having = self.at(kw::HAVING).then(|| self.parse_having_clause());
         }
         m.clamped_between =

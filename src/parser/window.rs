@@ -23,7 +23,7 @@ impl Parser<'_> {
         }
         let start = self.bump();
         let name = self.at_identifier().then(|| self.parse_identifier());
-        let partition_by = self.parse_optional_partition_by();
+        let partition_by = self.parse_optional_partition_by(true);
         let order_by = self.at(kw::ORDER).then(|| self.parse_order_by_clause());
         let frame = self
             .at([kw::ROWS, kw::RANGE])
@@ -90,14 +90,10 @@ impl Parser<'_> {
 
     pub(super) fn parse_window_clause(&mut self, trailing_comma: bool) -> WindowClause {
         let start = self.expect(kw::WINDOW);
-        let (definitions, comma) = if trailing_comma {
-            self.comma_separated_with_trailing_comma(
-                Self::parse_window_definition,
-                Self::at_identifier,
-            )
-        } else {
-            (self.comma_separated(Self::parse_window_definition), None)
-        };
+        let (definitions, comma) = self
+            .comma_separated_with_trailing_comma(Self::parse_window_definition, |p| {
+                !trailing_comma || p.at_identifier()
+            });
         WindowClause {
             span: start.to(list_span(&definitions)).to_opt(comma),
             definitions,

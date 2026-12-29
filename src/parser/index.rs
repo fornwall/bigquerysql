@@ -25,7 +25,7 @@ impl Parser<'_> {
         let items = self.parse_index_order_by_and_options();
         let storing = self.parse_index_storing_list();
 
-        let partition_by = self.parse_optional_partition_by_without_hint();
+        let partition_by = self.parse_optional_partition_by(false);
         let with_connection = self.parse_optional_with_connection_clause();
         let options = self.parse_optional_options_list();
 
