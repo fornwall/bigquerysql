@@ -145,32 +145,41 @@ pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Resu
     let Some((columns, is_value_table)) = value_table::result_columns(stmt) else {
         return Ok(());
     };
-    let (columns, fields) = match columns {
-        [output] if is_value_table => {
-            let fields = output.column.ty.struct_fields();
-            (&[][..], fields.unwrap_or_default())
-        }
-        _ => (columns, &[][..]),
+    let fields = match columns {
+        [output] if is_value_table => Some(output.column.ty.struct_fields().unwrap_or_default()),
+        _ => None,
     };
-    let columns = columns
-        .iter()
-        .map(|output| (&*output.name, &output.column.ty));
-    let columns = columns.chain(fields.iter().map(|field| (field_name_of(field), &field.ty)));
+    let column = |at: usize| match fields {
+        Some(fields) => (field_name_of(&fields[at]), &fields[at].ty),
+        None => (&*columns[at].name, &columns[at].column.ty),
+    };
+    let positions = 0..fields.map_or(columns.len(), <[_]>::len);
     let is_valid = |name: &str| match name {
         "" => !is_value_table,
         _ => name.starts_with('$') && !is_value_table || result_field_characters(name),
     };
-    if let Some((name, _)) = columns.clone().find(|(name, _)| !is_valid(name)) {
-        return reject_value(invalid_query_field_name(name));
+    for at in positions.clone() {
+        let (name, _) = column(at);
+        if !is_valid(name) {
+            return reject_value(invalid_query_field_name(name));
+        }
     }
-    for (at, (name, ty)) in columns.clone().enumerate() {
+    for at in positions.clone() {
+        let (name, ty) = column(at);
+        if !ty.nests_fields() {
+            continue;
+        }
         reject_if(path_to_empty_struct(ty, published_name).map(|path| {
             let column = published_column(name, at);
             format!("Unsupported empty struct type for field '{column}{path}'")
         }))?;
     }
-    for (at, (name, ty)) in columns.enumerate() {
+    for at in positions {
+        let (name, ty) = column(at);
         reject_if(too_long_name_error(name))?;
+        if !ty.nests_fields() {
+            continue;
+        }
         if is_queried {
             let column = || published_column(name, at);
             reject_value_if(schema_error(column, ty, published_name))?;
