@@ -1,4 +1,4 @@
-use super::group_key::{GroupKeyMatch, compare_for_group_by};
+use super::group_key::{GroupKeyMismatch, compare_for_group_by};
 use super::*;
 use crate::analyzer::scope::NamedColumn;
 use crate::stable_sort;
@@ -442,7 +442,9 @@ impl Aggregation {
         let existing = self.expression_key(key);
         let mut keys = self.group_by_list.iter();
         if existing.is_none()
-            && keys.any(|other| compare_for_group_by(key, &other.expr) == GroupKeyMatch::Unknown)
+            && keys.any(|other| {
+                compare_for_group_by(key, &other.expr) == Err(GroupKeyMismatch::Incomparable)
+            })
         {
             reject!(
                 at,

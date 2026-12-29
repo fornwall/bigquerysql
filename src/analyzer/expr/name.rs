@@ -35,7 +35,6 @@ impl Analyzer<'_> {
             return self.resolve_fields(property, &path.names[1..], arrays);
         }
         let first = &first.name;
-        let path_string = || path.to_sql();
         let (mut expr, consumed) = match scope.lookup(first) {
             Lookup::Range(range_var) if let Some(value_table) = range_var.value_table() => {
                 if let Some(field) = path.names.get(1)
@@ -48,14 +47,8 @@ impl Analyzer<'_> {
                         field.name
                     );
                 }
-                let column = value_table.column.clone();
-                let (column, extra) = self.post_grouping(
-                    &column,
-                    &path.names[1..],
-                    || grouping_path_or_table_alias(path),
-                    path.span,
-                )?;
-                (self.column_ref(&column), 1 + extra)
+                let column = &value_table.column;
+                self.column_or_group_key(column, path, 1, "table alias ", path.span)?
             }
             Lookup::Range(range_var) => {
                 if range_var.pattern_variable && range_var.columns.is_empty() {
@@ -80,14 +73,8 @@ impl Analyzer<'_> {
                     return Ok(self.make_struct_from_namelist(&range_var.columns).expr);
                 };
                 match range_var.lookup(&field.name) {
-                    Lookup::Column(NamedColumn { column: col, .. }) => {
-                        let (col, extra) = self.post_grouping(
-                            col,
-                            &path.names[2..],
-                            path_string,
-                            path.names[0].span,
-                        )?;
-                        (self.column_ref(&col), 2 + extra)
+                    Lookup::Column(NamedColumn { column, .. }) => {
+                        self.column_or_group_key(column, path, 2, "", path.names[0].span)?
                     }
                     Lookup::Variable(_)
                     | Lookup::Alias(_)
@@ -118,23 +105,17 @@ impl Analyzer<'_> {
                     path.names[0].span,
                 )?;
                 if self.multi_level_argument_grouping().is_some() {
-                    let (column, extra) =
-                        self.post_grouping(col, &path.names[1..], path_string, path.span)?;
-                    (self.column_ref(&column), 1 + extra)
+                    self.column_or_group_key(col, path, 1, "", path.span)?
                 } else {
                     (self.column_ref(col), 1)
                 }
             }
             Lookup::Variable(named) | Lookup::Alias(named) => (self.column_ref(&named.column), 1),
-            Lookup::Column(NamedColumn { column: col, .. }) => {
-                let (col, extra) =
-                    self.post_grouping(col, &path.names[1..], || grouping_path(path), path.span)?;
-                (self.column_ref(&col), 1 + extra)
+            Lookup::Column(NamedColumn { column, .. }) => {
+                self.column_or_group_key(column, path, 1, "column ", path.span)?
             }
             Lookup::FieldOf(column) => {
-                let (column, consumed) =
-                    self.post_grouping(column, &path.names, || grouping_path(path), path.span)?;
-                (self.column_ref(&column), consumed)
+                self.column_or_group_key(column, path, 0, "column ", path.span)?
             }
             Lookup::AccessError(message) => {
                 reject!(path.names[0].span, "{message}");
@@ -253,21 +234,6 @@ impl Analyzer<'_> {
         let found = self.catalog.find_constant(&path.names[0].name);
         let constant = crate::analyzer::catalog_hit(found, Some(path.span))?;
         Ok(constant.map(|constant| r::Expr::Constant { constant }))
-    }
-}
-
-fn grouping_path_or_table_alias(path: &ast::PathExpression) -> String {
-    if path.names.len() == 1 {
-        return format!("table alias {}", to_identifier_literal(&path.names[0].name));
-    }
-    grouping_path(path)
-}
-
-fn grouping_path(path: &ast::PathExpression) -> String {
-    if path.names.len() == 1 {
-        format!("column {}", to_identifier_literal(&path.names[0].name))
-    } else {
-        path.to_sql()
     }
 }
 

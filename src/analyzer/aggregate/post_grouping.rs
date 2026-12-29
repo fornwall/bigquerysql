@@ -268,34 +268,37 @@ impl Analyzer<'_> {
                 .any(|named| self.grouping_rewrite_of(&named.column).is_some())
     }
 
-    pub(crate) fn post_grouping(
+    /// What the first `read` names of `path` stand for, and how many names that takes: `column`
+    /// or, after a grouping, the key that is the column or a field of it that `path` reads. An
+    /// error puts `noun` before a path of one name.
+    pub(crate) fn column_or_group_key(
         &self,
         column: &r::ResolvedColumn,
-        rest: &[ast::Identifier],
-        source_text: impl FnOnce() -> String,
-        span: Span,
-    ) -> Result<(r::ResolvedColumn, usize)> {
-        let Some(agg) = self.grouping_rewrite_of(column) else {
-            return Ok((column.clone(), 0));
+        path: &ast::PathExpression,
+        read: usize,
+        noun: &str,
+        at: Span,
+    ) -> Result<(r::Expr, usize)> {
+        let grouping = self.grouping_rewrite_of(column);
+        let Some(grouping) = grouping.filter(|grouping| !grouping.produces(column.id)) else {
+            return Ok((self.column_ref(column), read));
         };
-        if agg.produces(column.id) {
-            return Ok((column.clone(), 0));
+        if let Some(key) = grouping.grouped.get(&column.id) {
+            return Ok((self.column_ref(key), read));
         }
-        if let Some(post) = agg.grouped.get(&column.id) {
-            return Ok((post.clone(), 0));
+        if let Some((key, fields)) = grouping.grouped_path_prefix(column.id, &path.names[read..]) {
+            return Ok((self.column_ref(key), read + fields));
         }
-        match agg.grouped_path_prefix(column.id, rest) {
-            Some((post, consumed)) => Ok((post.clone(), consumed)),
-            None if self.discards_ungrouped_reference_error => {
-                Err(invalid!(span, "{}", String::new()))
-            }
-            None => Err(invalid!(
-                span,
-                "{} expression references {} which is {}",
-                self.expr_context.clause,
-                source_text(),
-                self.expr_context.ungrouped_reference_problem()
-            )),
+        if self.discards_ungrouped_reference_error {
+            reject!(at, "");
         }
+        Err(invalid!(
+            at,
+            "{} expression references {}{} which is {}",
+            self.expr_context.clause,
+            if path.names.len() == 1 { noun } else { "" },
+            path.to_sql(),
+            self.expr_context.ungrouped_reference_problem()
+        ))
     }
 }

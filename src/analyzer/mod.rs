@@ -189,6 +189,7 @@ struct Analyzer<'a> {
     deferred_errors: deferred_errors::DeferredErrors,
     correlation: Option<Rc<CorrelationScope>>,
     /// Whether an ungrouped column reference fails without a message, which nobody would read.
+    /// Writing it takes a seventh of the time of a long list of grouped expressions.
     discards_ungrouped_reference_error: bool,
     graph_measure: Option<ddl::property_graph::GraphMeasureContext>,
     graph: graph::GraphQuery,

@@ -159,54 +159,42 @@ pub(super) fn field_path(expr: &r::Expr) -> Option<(&r::ResolvedColumn, Vec<Stri
 }
 
 pub(crate) fn same_expression_for_group_by(a: &r::Expr, b: &r::Expr) -> bool {
-    compare_for_group_by(a, b) == GroupKeyMatch::Equal
+    compare_for_group_by(a, b).is_ok()
 }
 
+/// Why two expressions are not known to be equal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum GroupKeyMatch {
-    Equal,
-    NotEqual,
-    Unknown,
+pub(super) enum GroupKeyMismatch {
+    Different,
+    Incomparable,
 }
 
-impl GroupKeyMatch {
-    fn of(equal: bool) -> Self {
-        if equal {
-            GroupKeyMatch::Equal
-        } else {
-            GroupKeyMatch::NotEqual
-        }
-    }
+type Comparison = std::result::Result<(), GroupKeyMismatch>;
 
-    fn and_then(self, next: impl FnOnce() -> GroupKeyMatch) -> GroupKeyMatch {
-        match self {
-            GroupKeyMatch::Equal => next(),
-            GroupKeyMatch::NotEqual | GroupKeyMatch::Unknown => self,
-        }
-    }
+fn equal(equal: bool) -> Comparison {
+    equal.then_some(()).ok_or(GroupKeyMismatch::Different)
 }
 
-fn compare_optional_for_group_by(a: Option<&r::Expr>, b: Option<&r::Expr>) -> GroupKeyMatch {
+fn compare_optional_for_group_by(a: Option<&r::Expr>, b: Option<&r::Expr>) -> Comparison {
     match (a, b) {
-        (None, None) => GroupKeyMatch::Equal,
+        (None, None) => Ok(()),
         (Some(a), Some(b)) => compare_for_group_by(a, b),
-        _ => GroupKeyMatch::NotEqual,
+        _ => Err(GroupKeyMismatch::Different),
     }
 }
 
-pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
-    if std::mem::discriminant(a) != std::mem::discriminant(b) || a.ty() != b.ty() {
-        return GroupKeyMatch::NotEqual;
-    }
+/// Whether `a` and `b` are equal as grouping keys, by the first part in which they are not.
+pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> Comparison {
+    equal(std::mem::discriminant(a) == std::mem::discriminant(b) && a.ty() == b.ty())?;
     match (a, b) {
         (r::Expr::Literal { value: x, .. }, r::Expr::Literal { value: y, .. }) => {
-            GroupKeyMatch::of(x.equals(y))
+            equal(x.equals(y))
         }
         (r::Expr::Parameter { binding: x, .. }, r::Expr::Parameter { binding: y, .. }) => {
-            GroupKeyMatch::of(x == y)
+            equal(x == y)
         }
         (r::Expr::ColumnRef { column: x, .. }, r::Expr::ColumnRef { column: y, .. }) => {
-            GroupKeyMatch::of(x.id == y.id)
+            equal(x.id == y.id)
         }
         (
             r::Expr::GetStructField { .. }
@@ -219,7 +207,8 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
             else {
                 unreachable!("both are the same kind of field access")
             };
-            compare_for_group_by(x, y).and_then(|| GroupKeyMatch::of(i == j))
+            compare_for_group_by(x, y)?;
+            equal(i == j)
         }
         (
             r::Expr::Cast {
@@ -238,18 +227,17 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
                 format: fy,
                 ..
             },
-        ) => compare_for_group_by(x, y)
-            .and_then(|| GroupKeyMatch::of(nx == ny && px == py))
-            .and_then(|| {
-                let (x, y) = (fx.as_deref(), fy.as_deref());
-                compare_optional_for_group_by(x.map(|f| &f.format), y.map(|f| &f.format))
-            })
-            .and_then(|| {
-                let x = fx.as_ref().and_then(|f| f.time_zone.as_ref());
-                let y = fy.as_ref().and_then(|f| f.time_zone.as_ref());
-                compare_optional_for_group_by(x, y)
-            })
-            .and_then(|| GroupKeyMatch::of(cx == cy)),
+        ) => {
+            compare_for_group_by(x, y)?;
+            equal(nx == ny && px == py)?;
+            let (fx, fy) = (fx.as_deref(), fy.as_deref());
+            compare_optional_for_group_by(fx.map(|f| &f.format), fy.map(|f| &f.format))?;
+            compare_optional_for_group_by(
+                fx.and_then(|f| f.time_zone.as_ref()),
+                fy.and_then(|f| f.time_zone.as_ref()),
+            )?;
+            equal(cx == cy)
+        }
         (
             r::Expr::FunctionCall {
                 function: nx,
@@ -265,14 +253,13 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
                 collation_list: cy,
                 ..
             },
-        ) => GroupKeyMatch::of(nx == ny && ex == ey && !nx.is_volatile() && ax.len() == ay.len())
-            .and_then(|| {
-                std::iter::zip(ax, ay)
-                    .map(|(x, y)| compare_for_group_by(x, y))
-                    .find(|&outcome| outcome != GroupKeyMatch::Equal)
-                    .unwrap_or(GroupKeyMatch::Equal)
-            })
-            .and_then(|| GroupKeyMatch::of(cx == cy)),
+        ) => {
+            equal(nx == ny && ex == ey && !nx.is_volatile() && ax.len() == ay.len())?;
+            for (x, y) in std::iter::zip(ax, ay) {
+                compare_for_group_by(x, y)?;
+            }
+            equal(cx == cy)
+        }
         (
             r::Expr::Literal { .. }
             | r::Expr::Parameter { .. }
@@ -280,7 +267,7 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
             | r::Expr::Cast { .. }
             | r::Expr::FunctionCall { .. },
             _,
-        ) => GroupKeyMatch::NotEqual,
+        ) => Err(GroupKeyMismatch::Different),
         (
             r::Expr::CatalogColumnRef { .. }
             | r::Expr::ArgumentRef { .. }
@@ -293,6 +280,6 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
             | r::Expr::SubqueryExpr(_)
             | r::Expr::WithExpr(_),
             _,
-        ) => GroupKeyMatch::Unknown,
+        ) => Err(GroupKeyMismatch::Incomparable),
     }
 }
