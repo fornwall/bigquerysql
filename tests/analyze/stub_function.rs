@@ -1,5 +1,5 @@
 use bigquerysql::catalog::{
-    CatalogFunctionOptions, ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction,
+    ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction, WindowSupport,
 };
 use bigquerysql::resolved::{
     ComputedColumn, Expr, FunctionKind, FunctionSignature, FunctionSignatureArgument,
@@ -13,8 +13,7 @@ pub(crate) struct StubFunction {
     pub(crate) name_path: Vec<String>,
     pub(crate) kind: FunctionKind,
     pub(crate) signature: FunctionSignature,
-    pub(crate) is_volatile: bool,
-    pub(crate) options: Option<CatalogFunctionOptions>,
+    pub(crate) window: Option<WindowSupport>,
     pub(crate) group: Option<&'static str>,
     pub(crate) is_sql: bool,
     /// The body with the aggregate calls it reads.
@@ -41,8 +40,7 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
             arguments: arguments.iter().map(argument).collect(),
             result: Some(columns(&format!("r {result_type}"))[0].ty.clone()),
         },
-        is_volatile: false,
-        options: None,
+        window: None,
         group: None,
         is_sql: false,
         body: OnceLock::new(),
@@ -72,12 +70,8 @@ impl UserDefinedFunction for StubFunction {
         &self.signature
     }
 
-    fn is_volatile(&self) -> bool {
-        self.is_volatile
-    }
-
-    fn catalog_function_options(&self) -> Option<CatalogFunctionOptions> {
-        self.options
+    fn window(&self) -> Option<WindowSupport> {
+        self.window
     }
 
     fn group(&self) -> Option<&str> {

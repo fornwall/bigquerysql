@@ -54,8 +54,7 @@ pub use tvf::{
 
 pub use crate::bigquery::path::path_segments;
 pub use crate::function::{
-    CatalogFunctionOptions, ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction,
-    WindowOrdering, WindowSupport,
+    ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction, WindowOrdering, WindowSupport,
 };
 
 /// The objects a statement may name, as analysis looks them up.

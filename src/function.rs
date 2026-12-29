@@ -56,17 +56,6 @@ pub struct WindowSupport {
     pub null_handling: bool,
 }
 
-/// The clauses that calls to a function which is not a routine may use, though BigQuery
-/// rejects them in calls to every routine; see
-/// [`UserDefinedFunction::catalog_function_options`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CatalogFunctionOptions {
-    /// The `OVER` clause a call may have; `None` rejects `OVER`.
-    pub window: Option<WindowSupport>,
-    /// Whether an aggregate call takes `ORDER BY` and `LIMIT` inside its argument list.
-    pub order_by_and_limit: bool,
-}
-
 /// The analyzed body of a SQL function.
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedFunctionBody<'a> {
@@ -103,9 +92,9 @@ impl<'a> ResolvedFunctionBody<'a> {
 /// A function the catalog provides, such as a SQL or JavaScript UDF: its name, its kind, the
 /// signature that calls are matched against, and for a SQL function, optionally its body.
 ///
-/// Only the last four methods are required. Analysis checks a call to the function as
+/// Only the last three methods are required. Analysis checks a call to the function as
 /// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
-/// [`catalog_function_options`](Self::catalog_function_options) says otherwise.
+/// [`window`](Self::window) says otherwise.
 pub trait UserDefinedFunction: std::any::Any + Send + Sync {
     /// The group that BigQuery writes before the function's name in an error about a repeated or
     /// misplaced named argument, as in `js:dataset.f` for a JavaScript function. Analysis knows
@@ -115,10 +104,9 @@ pub trait UserDefinedFunction: std::any::Any + Send + Sync {
         None
     }
 
-    /// The clauses calls to the function may use that BigQuery rejects in calls to a routine.
-    /// `None`, the default, makes the function a routine, so calls to it reject `OVER`, and an
-    /// aggregate's `ORDER BY` and `LIMIT` inside its argument list.
-    fn catalog_function_options(&self) -> Option<CatalogFunctionOptions> {
+    /// The `OVER` clause that a call may have. `None`, the default, makes the function a routine,
+    /// for which BigQuery rejects `OVER`.
+    fn window(&self) -> Option<WindowSupport> {
         None
     }
 
@@ -157,14 +145,6 @@ pub trait UserDefinedFunction: std::any::Any + Send + Sync {
     /// [`templated_body`](Self::templated_body).
     fn is_sql_function(&self) -> bool {
         self.resolved_body().is_some() || self.templated_body().is_some()
-    }
-
-    /// Whether calls can return different results for the same arguments, like `RAND()`:
-    /// such calls never match one another, as in `GROUP BY`, and are never constant. BigQuery
-    /// treats no SQL or JavaScript function as volatile, whatever its body; the default is
-    /// `false`.
-    fn is_volatile(&self) -> bool {
-        false
     }
 
     /// The function's name, one element per dotted part.
@@ -220,12 +200,11 @@ impl Function {
         }
     }
 
-    /// Whether calls can return different results for the same arguments.
+    /// Whether calls can return different results for the same arguments, like `RAND()`: such
+    /// calls never match one another, as in `GROUP BY`, and are never constant. BigQuery treats no
+    /// SQL or JavaScript function as volatile, whatever its body.
     pub fn is_volatile(&self) -> bool {
-        match self {
-            Function::Builtin(function) => function.is_volatile(),
-            Function::UserDefined(function) => function.is_volatile(),
-        }
+        matches!(self, Function::Builtin(function) if function.is_volatile())
     }
 }
 

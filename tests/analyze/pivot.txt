@@ -53,6 +53,8 @@ SELECT * FROM t PIVOT(SUM(x), COUNT(x) FOR label IN ('a'))
   PIVOT expression must specify an alias unless it is the only pivot expression in the PIVOT clause at [1:23]
 SELECT * FROM t PIVOT(SUM(x) FOR label IN (label))
   IN expression in PIVOT clause must be constant at [1:44]
+SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SUM(v) FOR k IN (CAST(RAND() AS INT64) AS x))
+  IN expression in PIVOT clause must be constant at [1:62]
 
 # A pivot in list item reaches its type check through the fold
 SELECT * FROM t PIVOT(SUM(x) FOR label IN (CAST(DATE '2020-01-01' AS TIMESTAMP)))

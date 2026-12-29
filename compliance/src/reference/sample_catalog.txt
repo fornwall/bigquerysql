@@ -341,8 +341,6 @@ aggregate function fn_agg_string_string_collation(STRING, STRING) -> INT64
 analytic function afn_order() -> INT64
 analytic function afn_no_order_no_frame() -> INT64
 aggregate function afn_agg() -> INT64
-aggregate function afn_null_handling() -> INT64
-volatile function volatile_function(INT64) -> INT64
 
 # Functions with a SQL body.
 sql function NullaryPi() -> DOUBLE
@@ -677,6 +675,10 @@ missing name (BigQuery lacks the type): JSON_ENUM PROTO_ENUM TestConstantProto
 # also a table.
 missing name (BigQuery lacks the feature): name_conflict_table nested_catalog
     nested_catalog_with_constant
+
+# An aggregate function that takes IGNORE NULLS, ORDER BY and LIMIT, which BigQuery refuses in calls
+# of its routines, and one whose calls vary, which BigQuery takes no routine for.
+missing function (BigQuery lacks the feature): afn_null_handling volatile_function
 
 # Functions with several signatures. A BigQuery function has one: "BigQuery functions don't support
 # overloading", as its error for DROP FUNCTION says.

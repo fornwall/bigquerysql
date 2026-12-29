@@ -217,25 +217,17 @@ pub(super) fn grouping_or_filter_modifier(modifiers: &ast::CallModifiers) -> Opt
 impl ModifiedAggregate<'_> {
     /// Whether the function is a routine, whose calls BigQuery inlines.
     pub(super) fn is_routine(&self) -> bool {
-        matches!(self.function, Function::UserDefined(function)
-            if function.catalog_function_options().is_none())
+        matches!(self.function, Function::UserDefined(function) if function.window().is_none())
     }
 
     pub(super) fn supports_order_by_arguments(&self) -> bool {
-        match self.function {
-            Function::Builtin(function) => function.supports_order_by_arguments(),
-            Function::UserDefined(function) => {
-                (function.catalog_function_options()).is_some_and(|it| it.order_by_and_limit)
-            }
-        }
+        matches!(self.function, Function::Builtin(function) if function.supports_order_by_arguments())
     }
 
     pub(super) fn supports_null_handling(&self) -> bool {
         let window = match self.function {
             Function::Builtin(function) => function.window(),
-            Function::UserDefined(function) => {
-                function.catalog_function_options().and_then(|it| it.window)
-            }
+            Function::UserDefined(function) => function.window(),
         };
         window.is_some_and(|window| window.null_handling)
     }

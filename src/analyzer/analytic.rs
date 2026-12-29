@@ -377,10 +377,7 @@ impl<'a> Analyzer<'a> {
         let builtin = match function {
             Function::Builtin(builtin) => builtin,
             Function::UserDefined(function) => {
-                let Some(support) = function
-                    .catalog_function_options()
-                    .and_then(|options| options.window)
-                else {
+                let Some(support) = function.window() else {
                     return Err(super::functions::over_clause_not_supported(
                         &Function::UserDefined(function),
                         &call.name,

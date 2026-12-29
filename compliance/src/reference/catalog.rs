@@ -4,9 +4,9 @@ use crate::corpus::format::Expected;
 use crate::harness::outcome::Reason;
 use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
-    CatalogFunctionOptions, GraphEdgeTable, GraphElementLabel, GraphElementTable,
-    GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue,
-    PropertyGraph, SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
+    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
+    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
+    SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
     TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
     UserDefinedFunction, WindowOrdering, WindowSupport,
 };
@@ -451,22 +451,17 @@ impl UserDefinedFunction for SampleFunction {
         Some(self.group())
     }
 
-    fn catalog_function_options(&self) -> Option<CatalogFunctionOptions> {
-        use WindowOrdering::{Optional, Required, Unsupported};
-        let (ordering, framing, null_handling) = match self.name_path[0].as_str() {
-            "afn_order" => (Required, false, false),
-            "afn_no_order_no_frame" => (Unsupported, false, false),
-            "afn_agg" => (Optional, true, false),
-            "afn_null_handling" => (Optional, false, true),
+    fn window(&self) -> Option<WindowSupport> {
+        let (ordering, framing) = match self.name_path[0].as_str() {
+            "afn_order" => (WindowOrdering::Required, false),
+            "afn_no_order_no_frame" => (WindowOrdering::Unsupported, false),
+            "afn_agg" => (WindowOrdering::Optional, true),
             _ => return None,
         };
-        Some(CatalogFunctionOptions {
-            window: Some(WindowSupport {
-                ordering,
-                framing,
-                null_handling,
-            }),
-            order_by_and_limit: null_handling,
+        Some(WindowSupport {
+            ordering,
+            framing,
+            null_handling: false,
         })
     }
 
@@ -488,10 +483,6 @@ impl UserDefinedFunction for SampleFunction {
 
     fn signature(&self) -> &FunctionSignature {
         &self.signature
-    }
-
-    fn is_volatile(&self) -> bool {
-        self.description == "volatile function"
     }
 }
 

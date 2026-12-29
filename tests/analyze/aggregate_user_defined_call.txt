@@ -76,9 +76,8 @@ CREATE FUNCTION d.f(x ANY TYPE) AS (x)
 # A NOT AGGREGATE argument takes a constant
 SELECT h(x, 10), h(x, NULL), h(x, CAST(1 AS INT64)) FROM t
 
-# A function that is no routine takes what a routine is refused
+# A function that is no routine takes an OVER clause
 SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
-SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t
 SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
   Aggregate function f does not support an OVER clause at [1:8]
 SELECT nullary_analytic(x) OVER () AS r FROM t

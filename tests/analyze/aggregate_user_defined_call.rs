@@ -1,17 +1,14 @@
 use crate::schema::table;
 use crate::stub_function::{StubFunction, function};
 use bigquerysql::SimpleCatalog;
-use bigquerysql::catalog::{CatalogFunctionOptions, PropertyGraph, WindowOrdering, WindowSupport};
+use bigquerysql::catalog::{PropertyGraph, WindowOrdering, WindowSupport};
 use bigquerysql::resolved::FunctionKind;
 
-const WINDOWED: CatalogFunctionOptions = CatalogFunctionOptions {
-    window: Some(WindowSupport {
-        ordering: WindowOrdering::Optional,
-        framing: true,
-        null_handling: true,
-    }),
-    order_by_and_limit: true,
-};
+const WINDOW: Option<WindowSupport> = Some(WindowSupport {
+    ordering: WindowOrdering::Optional,
+    framing: true,
+    null_handling: false,
+});
 
 fn aggregate(declaration: &str) -> StubFunction {
     StubFunction {
@@ -35,12 +32,12 @@ pub(crate) fn catalog() -> SimpleCatalog {
         function("scalar(x INT64) INT64"),
         with_a_constant,
         StubFunction {
-            options: Some(WINDOWED),
+            window: WINDOW,
             ..aggregate("g(x INT64, y INT64) INT64")
         },
         StubFunction {
             kind: FunctionKind::Analytic,
-            options: Some(WINDOWED),
+            window: WINDOW,
             ..function("nullary_analytic() INT64")
         },
         aggregate("text(x STRING) INT64"),

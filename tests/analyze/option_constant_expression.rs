@@ -1,25 +1,18 @@
 use super::{assert_cases, catalog, tree};
-use crate::stub_function::{StubFunction, function};
+use crate::stub_function::function;
 use bigquerysql::SimpleCatalog;
 
 #[test]
-fn a_udf_call_is_refused_by_name_whatever_its_volatility() {
-    let catalog = SimpleCatalog::new()
-        .with_function(function("sq_option_deterministic() STRING"))
-        .with_function(StubFunction {
-            is_volatile: true,
-            ..function("sq_option_volatile() STRING")
-        });
+fn a_udf_call_is_refused_by_name() {
+    let catalog = SimpleCatalog::new().with_function(function("sq_option() STRING"));
 
     assert_cases(
         |sql| tree(&catalog, sql),
         "
-        CREATE TABLE opt_udf (a INT64) OPTIONS(description = sq_option_deterministic())
-          Found unsupported function call 'sq_option_deterministic'; failed to evaluate 'description' in table OPTIONS
-        CREATE TABLE opt_udf (a INT64) OPTIONS(description = sq_option_volatile())
-          Found unsupported function call 'sq_option_volatile'; failed to evaluate 'description' in table OPTIONS
-        CREATE TABLE opt_udf (a INT64) OPTIONS(kms_key_name = sq_option_deterministic())
-          Function not found: sq_option_deterministic; failed to set 'kms_key_name' in OPTIONS() at [1:55]
+        CREATE TABLE opt_udf (a INT64) OPTIONS(description = sq_option())
+          Found unsupported function call 'sq_option'; failed to evaluate 'description' in table OPTIONS
+        CREATE TABLE opt_udf (a INT64) OPTIONS(kms_key_name = sq_option())
+          Function not found: sq_option; failed to set 'kms_key_name' in OPTIONS() at [1:55]
         ",
     );
 }
