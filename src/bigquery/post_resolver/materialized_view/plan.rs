@@ -17,8 +17,8 @@ pub(super) struct Step<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Place {
     parent: Option<usize>,
-    /// The view in whose query it is, 0 for the materialized view itself.
-    view: usize,
+    /// The view or function in whose body it is, 0 for the materialized view itself.
+    body: usize,
     /// How many scans that compute something are above it.
     level: usize,
     pub(super) in_subquery: bool,
@@ -56,8 +56,8 @@ pub(super) struct Plan<'a> {
     pub(super) exprs: Vec<&'a r::Expr>,
     /// The number of each column that is a copy, with that of the column it copies.
     copies: Vec<(usize, usize)>,
-    /// How many views may have columns, the materialized view itself included.
-    views: usize,
+    /// How many bodies may have columns, that of the materialized view included.
+    bodies: usize,
 }
 
 impl<'a> Plan<'a> {
@@ -70,7 +70,7 @@ impl<'a> Plan<'a> {
             steps: Vec::new(),
             exprs: Vec::new(),
             copies: Vec::new(),
-            views: sources.body_count() + 1,
+            bodies: sources.body_count() + 1,
         };
         let mut with_entries = Vec::new();
         // Two visits show that a body repeats its tables, and a third would find nothing else.
@@ -86,7 +86,7 @@ impl<'a> Plan<'a> {
             match node {
                 Node::Scan(r::Scan::With(with)) => {
                     let entries = with.entries.iter();
-                    with_entries.extend(entries.map(|entry| (place.view, entry)));
+                    with_entries.extend(entries.map(|entry| (place.body, entry)));
                     pending.push((Node::Scan(&with.query), place));
                     continue;
                 }
@@ -101,8 +101,8 @@ impl<'a> Plan<'a> {
                     match scan {
                         r::Scan::WithRef(reference) => {
                             let mut entries = with_entries.iter().rev();
-                            if let Some((_, entry)) = entries.find(|(view, entry)| {
-                                *view == place.view && entry.name == reference.with_query_name
+                            if let Some((_, entry)) = entries.find(|(body, entry)| {
+                                *body == place.body && entry.name == reference.with_query_name
                             }) {
                                 let read = entry.subquery.column_list();
                                 plan.copy(place, place, reference.column_list.iter().zip(read));
@@ -120,7 +120,7 @@ impl<'a> Plan<'a> {
                                     ));
                                 };
                                 let inside = Place {
-                                    view: at + 1,
+                                    body: at + 1,
                                     ..place
                                 };
                                 let columns =
@@ -181,9 +181,14 @@ impl<'a> Plan<'a> {
                     }
                     if let Some(function) = expr.user_defined_function()
                         && let Some(body) = function.resolved_body()
+                        && let Some(at) = sources.function(function)
                         && enters(std::ptr::from_ref(body.expr) as usize)
                     {
-                        pending.extend(body.nodes().rev().map(|node| (node, place)));
+                        let inside = Place {
+                            body: at + 1,
+                            ..place
+                        };
+                        pending.extend(body.nodes().rev().map(|node| (node, inside)));
                     }
                 }
                 _ => {}
@@ -212,9 +217,9 @@ impl<'a> Plan<'a> {
         }
     }
 
-    /// The number of the column `id` at `place` among the columns of all views.
+    /// The number of the column `id` at `place` among the columns of all bodies.
     pub(super) fn column(&self, place: Place, id: usize) -> usize {
-        id * self.views + place.view
+        id * self.bodies + place.body
     }
 
     pub(super) fn has(&self, is: fn(&r::Scan) -> bool) -> bool {

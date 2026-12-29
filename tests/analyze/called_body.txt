@@ -72,3 +72,9 @@ CREATE FUNCTION f(x INT64) AS (STRUCT(x AS a)); SELECT 1 FROM UNNEST([1, 2]) x G
 CREATE FUNCTION f(x INT64) AS (STRUCT(x AS a)); SELECT DISTINCT f(x) FROM UNNEST([1, 2]) x
 CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM UNNEST([1]) z GROUP BY STRUCT(z AS a))); SELECT SAFE.LENGTH('a'), f()
   SAFE with function length is not supported.
+
+# A materialized view and a function that it calls may each have a WITH query of the same name
+# dry runs against bigquerytest-503519, 2026-12-29
+CREATE FUNCTION f() AS ((WITH a AS (SELECT DATE '2020-01-01' AS d) SELECT d FROM a)); CREATE MATERIALIZED VIEW mv OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 HOUR) AS WITH a AS (SELECT x FROM t) SELECT x, f() AS y FROM a
+CREATE FUNCTION f() AS ((WITH a AS (SELECT DATE '2020-01-01' AS d) SELECT d FROM a)); CREATE MATERIALIZED VIEW mv AS WITH a AS (SELECT x FROM t) SELECT x, f() AS y FROM a
+  The query contains an feature that is not supported in incremental materialized views (possibly a subquery or UDF).

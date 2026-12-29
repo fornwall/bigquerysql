@@ -1,4 +1,5 @@
 use super::{analyzed_against, assert_well_formed};
+use crate::schema::table;
 use crate::stub_function::{StubFunction, function};
 use bigquerysql::resolved::visit::Visitable as _;
 use bigquerysql::resolved::{FunctionKind, Statement};
@@ -13,7 +14,7 @@ pub(crate) fn tree(script: &str) -> Result<String, Error> {
     let [creations @ .., call] = &statements[..] else {
         panic!("no statement")
     };
-    let mut catalog = SimpleCatalog::new();
+    let mut catalog = SimpleCatalog::new().with_table(table("t", "x INT64"));
     let options = AnalyzeOptions::default();
     for creation in creations {
         let analysis = analyze_parsed(creation, script, &catalog, &options).expect("is accepted");

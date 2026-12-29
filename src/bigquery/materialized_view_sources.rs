@@ -55,6 +55,10 @@ pub(crate) fn source_name(catalog: &dyn Catalog, table: &dyn Table) -> String {
     canonical.unwrap_or_else(|| table.name.clone())
 }
 
+fn function_name(function: &Arc<dyn UserDefinedFunction>) -> String {
+    format!("function:{:p}", Arc::as_ptr(function))
+}
+
 /// What a query reads through its stored bodies.
 pub(crate) struct Sources<'c> {
     catalog: &'c dyn Catalog,
@@ -87,8 +91,17 @@ impl<'c> Sources<'c> {
 
     /// The body of the view `name`, with its place among the bodies.
     pub(crate) fn view(&self, name: &str) -> Option<(usize, &Analysis)> {
-        let at = self.bodies.iter().position(|body| body.name == name)?;
+        let at = self.position(name)?;
         Some((at, self.bodies[at].view.as_deref()?))
+    }
+
+    /// The place of the body of `function` among the bodies.
+    pub(crate) fn function(&self, function: &Arc<dyn UserDefinedFunction>) -> Option<usize> {
+        self.position(&function_name(function))
+    }
+
+    fn position(&self, name: &str) -> Option<usize> {
+        self.bodies.iter().position(|body| body.name == name)
     }
 
     fn read_view(&mut self, table: &dyn Table, written: &str, depth: usize) -> Result<()> {
@@ -123,8 +136,7 @@ impl<'c> Sources<'c> {
         };
         self.catalog
             .read_stored_body(crate::catalog::StoredBodyRead::Function(&**function))?;
-        let name = format!("function:{:p}", Arc::as_ptr(function));
-        if self.reaches(name, depth)?.is_some() {
+        if self.reaches(function_name(function), depth)?.is_some() {
             for node in body.nodes() {
                 self.read_node(node, depth + 1)?;
             }
@@ -189,7 +201,7 @@ impl<'c> Sources<'c> {
         if depth >= MAX_NESTING_DEPTH {
             reject!("{TOO_MANY_NESTED_STORED_BODIES}");
         }
-        let known = self.bodies.iter().position(|body| body.name == name);
+        let known = self.position(&name);
         let at = known.unwrap_or(self.bodies.len());
         if known.is_none() {
             let view = None;
