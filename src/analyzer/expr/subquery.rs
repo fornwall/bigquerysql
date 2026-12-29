@@ -1,5 +1,6 @@
 use crate::analyzer::aggregate::Aggregation;
 use crate::analyzer::ddl::AssignedColumn;
+use crate::analyzer::prune::referenced_column_ids;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
@@ -11,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::hash::HashMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut as _, for_each_column_mut};
+use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut as _};
 use crate::stable_sort;
 use crate::types::Type;
 use std::rc::Rc;
@@ -58,7 +59,7 @@ impl ResolvedSubquery {
     /// Makes the subquery read the columns of `grouping` instead of those that they replace, or
     /// returns `false` if it reads another column of the SELECT that is not in `variables`.
     fn read_grouped(&mut self, variables: &ColumnIdSet, grouping: &Aggregation) -> bool {
-        let mut replaced = HashMap::default();
+        let mut replaced = Vec::new();
         for id in &mut self.reads {
             if variables.contains(*id) {
                 continue;
@@ -66,32 +67,27 @@ impl ResolvedSubquery {
             let Some(grouped) = grouping.grouped_column(*id) else {
                 return false;
             };
-            replaced.insert(*id, grouped);
+            replaced.push((*id, grouped));
             *id = grouped.id;
         }
         if replaced.is_empty() {
             return true;
         }
-        // The subquery produces none of these columns, so that each place that has one reads it.
-        for_each_column_mut(self.scan.as_node_mut(), |column| {
-            if let Some(grouped) = replaced.get(&column.id) {
+        for_each_column_reference(&mut self.scan, &mut |column, _| {
+            if let Some((_, grouped)) = replaced.iter().find(|(id, _)| *id == column.id) {
                 column.clone_from(grouped);
             }
         });
-        self.scan.for_each_node_mut(|node| {
-            let parameters = match node {
-                NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => &mut nested.parameter_list,
-                NodeMut::Scan(r::Scan::GraphCall(call)) => &mut call.parameter_list,
-                _ => return,
-            };
-            stable_sort::sort_by_key(parameters, |read| read.column.id);
-            parameters.dedup_by_key(|read| read.column.id);
+        self.scan.for_each_node_mut(|node| match node {
+            NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
+                sort_parameters(&mut nested.parameter_list);
+            }
+            NodeMut::Scan(r::Scan::GraphCall(call)) => sort_parameters(&mut call.parameter_list),
+            _ => {}
         });
-        let mut reads_replaced = false;
-        self.scan.as_node().for_each_column_read(|column| {
-            reads_replaced |= replaced.contains_key(&column.id);
-        });
-        !reads_replaced
+        let mut read = ColumnIdSet::default();
+        referenced_column_ids(self.scan.as_node(), &mut read);
+        !replaced.iter().any(|(id, _)| read.contains(*id))
     }
 }
 
@@ -489,6 +485,12 @@ pub(crate) fn free_columns(root: Node<'_>) -> Vec<&r::ResolvedColumn> {
     read
 }
 
+/// Puts the columns that a subquery reads from outside in the order of their ids, each once.
+pub(crate) fn sort_parameters(parameters: &mut Vec<r::KeyColumnRef>) {
+    stable_sort::sort_by_key(parameters, |parameter| parameter.column.id);
+    parameters.dedup_by_key(|parameter| parameter.column.id);
+}
+
 /// Marks the reads of `parameters` in `subquery` as reads of an enclosing query.
 pub(crate) fn mark_parameter_references_correlated(
     subquery: &mut r::Scan,
@@ -498,17 +500,35 @@ pub(crate) fn mark_parameter_references_correlated(
         .iter()
         .map(|parameter| parameter.column.id)
         .collect();
-    subquery.for_each_node_mut(|node| match node {
-        NodeMut::Expr(r::Expr::ColumnRef {
-            column,
-            is_correlated,
-        }) => *is_correlated |= ids.contains(column.id),
-        NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
-            for parameter in &mut nested.parameter_list {
-                parameter.is_correlated |= ids.contains(parameter.column.id);
-            }
+    for_each_column_reference(subquery, &mut |column, is_correlated| {
+        *is_correlated |= ids.contains(column.id);
+    });
+}
+
+/// Calls `change` with the column of each column expression and each key in `scan`, and whether it
+/// is correlated. No other field holds a column from outside `scan`.
+fn for_each_column_reference(
+    scan: &mut r::Scan,
+    change: &mut dyn FnMut(&mut r::ResolvedColumn, &mut bool),
+) {
+    scan.for_each_node_mut(|node| {
+        let keys = match node {
+            NodeMut::Expr(r::Expr::ColumnRef {
+                column,
+                is_correlated,
+            }) => return change(column, is_correlated),
+            NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => &mut nested.parameter_list[..],
+            NodeMut::Scan(r::Scan::GraphCall(call)) => &mut call.parameter_list,
+            NodeMut::OrderByItem(item) => std::slice::from_mut(&mut item.column_ref),
+            NodeMut::AnalyticFunctionGroup(group) => match &mut group.partition_by {
+                Some(partition) => &mut partition.partition_by_list,
+                None => return,
+            },
+            _ => return,
+        };
+        for key in keys {
+            change(&mut key.column, &mut key.is_correlated);
         }
-        _ => {}
     });
 }
 
