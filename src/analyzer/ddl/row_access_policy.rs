@@ -34,7 +34,6 @@ impl Analyzer<'_> {
 
         Ok(r::Statement::CreateRowAccessPolicy(
             r::CreateRowAccessPolicyStmt {
-                hint_list: Vec::new(),
                 create_mode,
                 name: stmt.name.as_ref().map_or_default(policy_name),
                 target_name_path: identifier_vector(&stmt.target),
@@ -52,7 +51,6 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         Ok(r::Statement::DropRowAccessPolicy(
             r::DropRowAccessPolicyStmt {
-                hint_list: Vec::new(),
                 is_drop_all: false,
                 is_if_exists: stmt.is_if_exists,
                 name: policy_name(&stmt.name),
@@ -70,7 +68,6 @@ impl Analyzer<'_> {
         }
         Ok(r::Statement::DropRowAccessPolicy(
             r::DropRowAccessPolicyStmt {
-                hint_list: Vec::new(),
                 is_drop_all: true,
                 is_if_exists: false,
                 name: String::new(),

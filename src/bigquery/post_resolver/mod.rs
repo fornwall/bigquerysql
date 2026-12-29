@@ -93,6 +93,8 @@ pub(crate) struct Context<'a> {
     pub(crate) request_catalog: Option<&'a dyn crate::Catalog>,
     pub(crate) root: AnalysisRoot,
     pub(crate) uses: StatementUses,
+    /// The hints ahead of the statement.
+    pub(crate) hints: &'a [r::ResolvedOption],
 }
 
 pub(crate) fn validate(
@@ -132,7 +134,9 @@ fn rules(
     if context.uses.stored_body && checks_body {
         stored_body::read_stored_bodies(stmt, context.catalog)?;
     }
-    hints::ddl_statement_hint(stmt)?;
+    if !context.hints.is_empty() {
+        hints::ddl_statement_hint(stmt)?;
+    }
     body_variable::stored_body_variable(stmt)?;
     if context.uses.measure_aggregate {
         measure_rewriter::unsupported_measure_use(stmt)?;
@@ -175,8 +179,8 @@ fn rules(
     } else {
         LaterChecks::default()
     };
-    if contents.option_or_hint && checks_body {
-        hints::query_plan_hint(stmt)?;
+    if (contents.option_or_hint || !context.hints.is_empty()) && checks_body {
+        hints::query_plan_hint(stmt, context.hints)?;
     }
     if let Some(created) = created.filter(|created| created.writes_rows()) {
         cluster_by::repeated_write_column(created)?;

@@ -5,7 +5,6 @@ use crate::types::Type;
 tree_types! {
     /// A `CREATE PROPERTY GRAPH` statement.
     pub struct CreatePropertyGraphStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub is_temp: bool,
         pub create_mode: CreateMode,

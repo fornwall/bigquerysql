@@ -59,6 +59,7 @@ pub(super) fn finish_analysis(
         request_catalog,
         root,
         uses: analyzer.uses,
+        hints: &analyzer.statement_hints,
     };
     post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
         .map_err(|e| e.with_source(src))?;
@@ -70,8 +71,8 @@ pub(super) fn finish_analysis(
 
 pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<r::Statement> {
     if let ast::StatementKind::Hinted(hinted) = &stmt.kind {
-        let mut resolved = resolve(analyzer, &hinted.statement)?;
-        resolved.set_hint_list(analyzer.resolve_hint(Some(&hinted.hint))?);
+        let resolved = resolve(analyzer, &hinted.statement)?;
+        analyzer.statement_hints = analyzer.resolve_hint(Some(&hinted.hint))?;
         return Ok(resolved);
     }
 
@@ -91,15 +92,15 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     };
 
     let unsupported = |construct: &str| Err(Error::unsupported(format!("resolving {construct}")));
+    let transaction = |command| Ok(r::Statement::Transaction(r::TransactionStmt { command }));
     let mut resolved = match &stmt.kind {
         ast::StatementKind::Hinted(_) => {
-            unreachable!("a hinted statement returned above, with its hints attached")
+            unreachable!("a hinted statement returned above")
         }
         ast::StatementKind::Query(qs) => {
             let (query, Scope { columns, .. }) =
                 analyzer.resolve_query(&qs.query, QUERY_PRODUCER)?;
             let query = r::QueryStmt {
-                hint_list: Vec::new(),
                 output_columns: output_columns(&columns),
                 is_value_table: columns.is_value_table(),
                 query,
@@ -157,18 +158,12 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Begin(b) if b.modes.is_some() => {
             Err(invalid!(b.span, "Transaction modes are not supported."))
         }
-        ast::StatementKind::Begin(_) => Ok(r::Statement::Begin(r::BeginStmt {
-            hint_list: Vec::new(),
-        })),
+        ast::StatementKind::Begin(_) => transaction(r::TransactionCommand::Begin),
         ast::StatementKind::SingleAssignment(_)
         | ast::StatementKind::SystemVariableAssignment(_)
         | ast::StatementKind::AssignmentFromStruct(_) => unsupported("SET"),
-        ast::StatementKind::Commit(_) => Ok(r::Statement::Commit(r::CommitStmt {
-            hint_list: Vec::new(),
-        })),
-        ast::StatementKind::Rollback(_) => Ok(r::Statement::Rollback(r::RollbackStmt {
-            hint_list: Vec::new(),
-        })),
+        ast::StatementKind::Commit(_) => transaction(r::TransactionCommand::Commit),
+        ast::StatementKind::Rollback(_) => transaction(r::TransactionCommand::Rollback),
         ast::StatementKind::Assert(a) => analyzer.resolve_assert(a),
         ast::StatementKind::Call(c) => analyzer.resolve_call(c),
         ast::StatementKind::ExecuteImmediate(_) => unsupported("EXECUTE IMMEDIATE"),
@@ -215,7 +210,6 @@ impl Analyzer<'_> {
             }
         };
         Ok(r::Statement::Assert(r::AssertStmt {
-            hint_list: Vec::new(),
             expression,
             description,
         }))

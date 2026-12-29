@@ -17,7 +17,6 @@ impl Analyzer<'_> {
         }
         let create_mode = create_mode_of!(stmt, "CREATE SCHEMA")?;
         Ok(r::Statement::CreateSchema(r::CreateSchemaStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
             option_list: self.resolve_options_list(stmt.options.as_ref(), OptionTarget::Schema)?,
@@ -44,7 +43,6 @@ impl Analyzer<'_> {
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::Connection)?;
         Ok(r::Statement::CreateConnection(r::CreateConnectionStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
             option_list,
@@ -69,7 +67,6 @@ impl Analyzer<'_> {
             self.resolve_options_list(Some(&stmt.options), OptionTarget::ExternalSchema)?;
         Ok(r::Statement::CreateExternalSchema(
             r::CreateExternalSchemaStmt {
-                hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.name),
                 is_temp,
                 create_mode,
@@ -88,7 +85,6 @@ impl Analyzer<'_> {
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::UndropSchema)?;
         Ok(r::Statement::Undrop(r::UndropStmt {
-            hint_list: Vec::new(),
             schema_object_kind: ast::SchemaObjectKind::Schema.name().to_string(),
             name_path: identifier_vector(&stmt.name),
             is_if_not_exists: stmt.is_if_not_exists,

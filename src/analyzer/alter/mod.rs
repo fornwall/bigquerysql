@@ -159,7 +159,6 @@ impl Analyzer<'_> {
             }
         }
         Ok(r::Statement::AlterObject(r::AlterObjectStmt {
-            hint_list: Vec::new(),
             object,
             name_path: identifier_vector(&stmt.name),
             alter_action_list,

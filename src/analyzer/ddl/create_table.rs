@@ -92,7 +92,6 @@ impl Analyzer<'_> {
                 self.defer_value_table_error("TABLE", is_value_table);
                 Ok(r::Statement::CreateTableAsSelect(
                     r::CreateTableAsSelectStmt {
-                        hint_list: Vec::new(),
                         base,
                         partition_by_list,
                         cluster_by_list,
@@ -128,7 +127,6 @@ impl Analyzer<'_> {
                     None => (None, scan),
                 };
                 Ok(r::Statement::CreateTable(r::CreateTableStmt {
-                    hint_list: Vec::new(),
                     base,
                     clone_from,
                     copy_from,
@@ -174,7 +172,6 @@ impl Analyzer<'_> {
         })?;
         Ok(r::Statement::CreateExternalTable(
             r::CreateExternalTableStmt {
-                hint_list: Vec::new(),
                 base,
                 with_partition_columns,
             },
@@ -195,7 +192,6 @@ impl Analyzer<'_> {
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::SnapshotTable)?;
         Ok(r::Statement::CreateSnapshotTable(
             r::CreateSnapshotTableStmt {
-                hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.name),
                 create_mode,
                 clone_from,

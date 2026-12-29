@@ -54,7 +54,6 @@ pub(crate) fn analyze_expression(
     let computed = analyzer.compute_column("$query", "$col1".into(), resolved);
     let column = computed.column.clone();
     let mut projected = r::Statement::Query(r::QueryStmt {
-        hint_list: Vec::new(),
         output_columns: vec![r::OutputColumn {
             name: column.name.clone(),
             column: column.clone(),

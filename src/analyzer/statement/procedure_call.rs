@@ -40,7 +40,6 @@ impl Analyzer<'_> {
         }
         let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {
-            hint_list: Vec::new(),
             system_procedure: None,
             procedure_name_path: procedure.name_path,
             signature,
@@ -59,7 +58,6 @@ impl Analyzer<'_> {
         let arguments = bind_arguments(&ast.args, &signature.arguments)?;
         let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {
-            hint_list: Vec::new(),
             system_procedure: Some(procedure),
             procedure_name_path: procedure
                 .name_path()

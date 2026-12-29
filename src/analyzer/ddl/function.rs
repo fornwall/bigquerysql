@@ -269,7 +269,6 @@ impl Analyzer<'_> {
         let option_list = self.resolve_options_list(stmt.options.as_ref(), target)?;
 
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.declaration.name),
             is_temp,
             create_mode,
@@ -374,7 +373,6 @@ impl Analyzer<'_> {
             .is_some_and(|schema| is_value_table_schema(schema));
         Ok(r::Statement::CreateTableFunction(
             r::CreateTableFunctionStmt {
-                hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.declaration.name),
                 create_mode,
                 signature: TableValuedFunctionSignature {
@@ -537,7 +535,6 @@ impl Analyzer<'_> {
         self.reject_procedure_options(stmt, &mut option_list)?;
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
             signature: r::ProcedureSignature {
@@ -712,7 +709,6 @@ impl Analyzer<'_> {
             })
             .transpose()?;
         Ok(r::Statement::DropFunction(r::DropFunctionStmt {
-            hint_list: Vec::new(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
             argument_types,

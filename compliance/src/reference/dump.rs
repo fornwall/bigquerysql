@@ -429,6 +429,11 @@ fn statement_name(statement: &r::Statement) -> &'static str {
             AlterObject::Connection => "AlterConnectionStmt",
             AlterObject::Model => "AlterModelStmt",
         },
+        r::Statement::Transaction(transaction) => match transaction.command {
+            r::TransactionCommand::Begin => "BeginStmt",
+            r::TransactionCommand::Commit => "CommitStmt",
+            r::TransactionCommand::Rollback => "RollbackStmt",
+        },
         _ => statement.node_name(),
     }
 }
@@ -436,7 +441,7 @@ fn statement_name(statement: &r::Statement) -> &'static str {
 impl Tree for r::Statement {
     fn node(&self) -> Node {
         let name = statement_name(self);
-        let node = node!(name; hint_list = self.hint_list());
+        let node = Node::new(name);
         match self {
             r::Statement::Call(s) => {
                 let arguments = s.argument_list.iter().map(|argument| argument.expr.node());
@@ -656,7 +661,7 @@ impl Tree for r::Statement {
                 option_list,
             ),
             r::Statement::Assert(s) => fields!(node, s; expression, description?),
-            r::Statement::Begin(_) | r::Statement::Commit(_) | r::Statement::Rollback(_) => node,
+            r::Statement::Transaction(_) => node,
         }
     }
 }

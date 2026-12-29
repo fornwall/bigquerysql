@@ -63,7 +63,6 @@ impl Analyzer<'_> {
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportData)?;
 
         Ok(r::Statement::ExportData(r::ExportDataStmt {
-            hint_list: Vec::new(),
             option_list,
             output_column_list,
             is_value_table,
@@ -85,7 +84,6 @@ impl Analyzer<'_> {
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportModel)?;
         self.find_model(&stmt.name)?;
         Ok(r::Statement::ExportModel(r::ExportModelStmt {
-            hint_list: Vec::new(),
             model_name_path: identifier_vector(&stmt.name),
             option_list,
         }))
@@ -161,7 +159,6 @@ impl Analyzer<'_> {
         })?;
 
         Ok(r::Statement::LoadData(r::LoadDataStmt {
-            hint_list: Vec::new(),
             insertion_mode: stmt.insertion_mode,
             base,
             partition_by_list,

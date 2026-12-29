@@ -116,7 +116,6 @@ impl Analyzer<'_> {
         }
 
         Ok(r::Statement::CreateIndex(r::CreateIndexStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
             table_name_path: identifier_vector(&stmt.target),
@@ -285,7 +284,6 @@ impl Analyzer<'_> {
             });
         }
         Ok(r::Statement::AlterIndex(r::AlterIndexStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             table_name_path: identifier_vector(table_name),
             index_type: kind,

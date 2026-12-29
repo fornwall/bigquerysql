@@ -14,7 +14,6 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         match stmt.kind {
             ast::ViewKind::View => Ok(r::Statement::CreateView(r::CreateViewStmt {
-                hint_list: Vec::new(),
                 base: self.resolve_create_view_base(stmt, "VIEW", OptionTarget::View)?,
             })),
             ast::ViewKind::Materialized => self.resolve_create_materialized_view(stmt),
@@ -49,7 +48,6 @@ impl Analyzer<'_> {
         )?;
         Ok(r::Statement::CreateMaterializedView(
             r::CreateMaterializedViewStmt {
-                hint_list: Vec::new(),
                 base,
                 partition_by_list,
                 cluster_by_list,

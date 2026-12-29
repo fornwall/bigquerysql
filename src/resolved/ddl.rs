@@ -102,7 +102,6 @@ tree_types! {
 
     /// A `CREATE TABLE` statement without `AS SELECT`.
     pub struct CreateTableStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub base: CreateTableBase,
         /// The source of `CREATE TABLE ... CLONE`.
         pub clone_from: Option<Box<Scan>>,
@@ -114,7 +113,6 @@ tree_types! {
 
     /// A `CREATE TABLE ... AS SELECT` statement.
     pub struct CreateTableAsSelectStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub base: CreateTableBase,
         pub partition_by_list: Vec<Expr>,
         pub cluster_by_list: Vec<Expr>,
@@ -125,14 +123,12 @@ tree_types! {
 
     /// A `CREATE EXTERNAL TABLE` statement.
     pub struct CreateExternalTableStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub base: CreateTableBase,
         pub with_partition_columns: Option<WithPartitionColumns>,
     }
 
     /// A `CREATE MODEL` statement.
     pub struct CreateModelStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub is_temp: bool,
         pub create_mode: CreateMode,
@@ -180,13 +176,11 @@ tree_types! {
 
     /// A `CREATE VIEW` statement.
     pub struct CreateViewStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub base: CreateViewBase,
     }
 
     /// A `CREATE MATERIALIZED VIEW` statement.
     pub struct CreateMaterializedViewStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub base: CreateViewBase,
         pub partition_by_list: Vec<Expr>,
         pub cluster_by_list: Vec<Expr>,
@@ -196,7 +190,6 @@ tree_types! {
 
     /// A `CREATE SNAPSHOT TABLE` statement.
     pub struct CreateSnapshotTableStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         /// The table the snapshot clones.
@@ -206,7 +199,6 @@ tree_types! {
 
     /// A `CREATE SCHEMA` statement.
     pub struct CreateSchemaStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         /// The `DEFAULT COLLATE` of the schema.
@@ -216,7 +208,6 @@ tree_types! {
 
     /// A `CREATE FUNCTION` statement.
     pub struct CreateFunctionStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub is_temp: bool,
         pub create_mode: CreateMode,
@@ -241,7 +232,6 @@ tree_types! {
 
     /// A `CREATE TABLE FUNCTION` statement.
     pub struct CreateTableFunctionStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         pub signature: crate::catalog::TableValuedFunctionSignature,
@@ -262,7 +252,6 @@ tree_types! {
 
     /// A `CREATE PROCEDURE` statement.
     pub struct CreateProcedureStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         pub signature: ProcedureSignature,
@@ -273,7 +262,6 @@ tree_types! {
 
     /// A `CREATE ROW ACCESS POLICY` statement.
     pub struct CreateRowAccessPolicyStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub create_mode: CreateMode,
         pub name: String,
         pub target_name_path: Vec<String>,
@@ -289,7 +277,6 @@ tree_types! {
 
     /// A `DROP ROW ACCESS POLICY` or `DROP ALL ROW ACCESS POLICIES` statement.
     pub struct DropRowAccessPolicyStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub is_drop_all: bool,
         pub is_if_exists: bool,
         pub name: String,
@@ -298,7 +285,6 @@ tree_types! {
 
     /// A `DROP` of any object but a function, an index or a row access policy.
     pub struct DropStmt {
-        pub hint_list: Vec<ResolvedOption>,
         /// The object kind, such as `TABLE` or `SCHEMA`.
         pub object_type: String,
         pub is_if_exists: bool,
@@ -308,7 +294,6 @@ tree_types! {
 
     /// A `DROP FUNCTION` statement.
     pub struct DropFunctionStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub is_if_exists: bool,
         pub name_path: Vec<String>,
         /// The parameter types the statement lists to pick an overload.
@@ -318,7 +303,6 @@ tree_types! {
     /// A `CREATE` of an object kind without a dedicated statement, such as a
     /// reservation.
     pub struct CreateEntityStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         /// The object kind as written.
@@ -334,7 +318,6 @@ tree_types! {
 
     /// An `ALTER` of an object kind without a dedicated statement.
     pub struct AlterEntityStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub alter_action_list: Vec<AlterAction>,
         /// The object kind as written.
@@ -344,7 +327,6 @@ tree_types! {
 
     /// A `CREATE SEARCH INDEX`, `CREATE VECTOR INDEX` or `CREATE AI INDEX` statement.
     pub struct CreateIndexStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         pub table_name_path: Vec<String>,
@@ -370,7 +352,6 @@ tree_types! {
 
     /// An `ALTER SEARCH INDEX` or `ALTER VECTOR INDEX` statement.
     pub struct AlterIndexStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub table_name_path: Vec<String>,
         pub index_type: IndexType,
@@ -381,7 +362,6 @@ tree_types! {
 
     /// A `DROP SEARCH INDEX`, `DROP VECTOR INDEX` or `DROP AI INDEX` statement.
     pub struct DropIndexStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub is_if_exists: bool,
         pub name: String,
         pub table_name_path: Vec<String>,
@@ -390,7 +370,6 @@ tree_types! {
 
     /// A `CREATE CONNECTION` statement.
     pub struct CreateConnectionStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         pub option_list: Vec<ResolvedOption>,
@@ -398,7 +377,6 @@ tree_types! {
 
     /// A `CREATE EXTERNAL SCHEMA` statement.
     pub struct CreateExternalSchemaStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub is_temp: bool,
         pub create_mode: CreateMode,
@@ -408,7 +386,6 @@ tree_types! {
 
     /// An `UNDROP SCHEMA` statement.
     pub struct UndropStmt {
-        pub hint_list: Vec<ResolvedOption>,
         /// The object kind as written, such as `SCHEMA`.
         pub schema_object_kind: String,
         pub name_path: Vec<String>,
@@ -420,7 +397,6 @@ tree_types! {
     /// An `ALTER` of a table, view, materialized view, schema, external schema,
     /// connection or model.
     pub struct AlterObjectStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub object: AlterObject,
         pub name_path: Vec<String>,
         pub alter_action_list: Vec<AlterAction>,

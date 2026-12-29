@@ -16,7 +16,6 @@ impl Analyzer<'_> {
             );
         }
         Ok(r::Statement::Drop(r::DropStmt {
-            hint_list: Vec::new(),
             object_type: stmt.object_kind.name().to_string(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
@@ -35,7 +34,6 @@ impl Analyzer<'_> {
             return self.resolve_drop_function(stmt);
         }
         Ok(r::Statement::Drop(r::DropStmt {
-            hint_list: Vec::new(),
             object_type: stmt.kind.name().to_string(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
@@ -60,7 +58,6 @@ fn resolve_drop_index(
         );
     };
     Ok(r::Statement::DropIndex(r::DropIndexStmt {
-        hint_list: Vec::new(),
         is_if_exists: stmt.is_if_exists,
         name: name.name.to_string(),
         table_name_path: identifier_vector(target),

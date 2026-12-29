@@ -64,7 +64,6 @@ impl Analyzer<'_> {
             None => (None, None),
         };
         Ok(r::Statement::CreateEntity(r::CreateEntityStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
             entity_type: stmt.entity_type.name.to_string(),
@@ -176,7 +175,6 @@ impl Analyzer<'_> {
             })
             .collect::<Result<_>>()?;
         Ok(r::Statement::AlterEntity(r::AlterEntityStmt {
-            hint_list: Vec::new(),
             name_path: stmt.name.as_ref().map_or_default(identifier_vector),
             alter_action_list,
             entity_type: stmt.entity_type.name.to_string(),
@@ -191,7 +189,6 @@ impl Analyzer<'_> {
         let entity = entity_of(&stmt.entity_type);
         entity.check_statement(DdlVerb::Drop, stmt.span)?;
         Ok(r::Statement::Drop(r::DropStmt {
-            hint_list: Vec::new(),
             object_type: stmt.entity_type.name.to_string(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),

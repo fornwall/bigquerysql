@@ -7,7 +7,6 @@ use std::sync::Arc;
 tree_types! {
     /// A query statement.
     pub struct QueryStmt {
-        pub hint_list: Vec<ResolvedOption>,
         /// The result columns, in order, with their output names.
         pub output_columns: Vec<OutputColumn>,
         /// Whether the result is a value table, as `SELECT AS STRUCT` and
@@ -37,7 +36,6 @@ tree_types! {
 
     /// An `INSERT` statement.
     pub struct InsertStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
         /// The target columns, in the order the source supplies their values.
         pub insert_column_list: Vec<ResolvedColumn> as read,
@@ -57,14 +55,12 @@ tree_types! {
 
     /// A `DELETE` statement.
     pub struct DeleteStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
         pub where_expr: Expr,
     }
 
     /// An `UPDATE` statement.
     pub struct UpdateStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
         pub where_expr: Expr,
         pub update_item_list: Vec<UpdateItem>,
@@ -74,13 +70,11 @@ tree_types! {
 
     /// A `TRUNCATE TABLE` statement.
     pub struct TruncateStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
     }
 
     /// A `MERGE` statement.
     pub struct MergeStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
         /// The `USING` source.
         pub from_scan: Scan,
@@ -134,7 +128,6 @@ tree_types! {
 
     /// A `CALL` of a stored or system procedure.
     pub struct CallStmt {
-        pub hint_list: Vec<ResolvedOption>,
         /// The system procedure called, such as `BQ.ABORT_SESSION`; `None` for a
         /// catalog procedure.
         pub system_procedure: Option<super::SystemProcedure>,
@@ -145,7 +138,6 @@ tree_types! {
 
     /// A `GRANT` or `REVOKE` statement.
     pub struct GrantOrRevokeStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub privilege_list: Vec<Privilege>,
         /// The words of the object type, such as `["MATERIALIZED", "VIEW"]`.
         pub object_type_list: Vec<String>,
@@ -167,7 +159,6 @@ tree_types! {
 
     /// An `EXPORT DATA` statement.
     pub struct ExportDataStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub option_list: Vec<ResolvedOption>,
         pub output_column_list: Vec<OutputColumn>,
         pub is_value_table: bool,
@@ -176,14 +167,12 @@ tree_types! {
 
     /// An `EXPORT MODEL` statement.
     pub struct ExportModelStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub model_name_path: Vec<String>,
         pub option_list: Vec<ResolvedOption>,
     }
 
     /// A `LOAD DATA` statement; `base` describes the target table.
     pub struct LoadDataStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub insertion_mode: LoadInsertionMode,
         pub base: CreateTableBase,
         pub partition_by_list: Vec<Expr>,
@@ -194,25 +183,14 @@ tree_types! {
 
     /// An `ASSERT` statement.
     pub struct AssertStmt {
-        pub hint_list: Vec<ResolvedOption>,
         pub expression: Expr,
         /// The `AS` description; empty when absent.
         pub description: String,
     }
 
-    /// A `BEGIN [TRANSACTION]` statement.
-    pub struct BeginStmt {
-        pub hint_list: Vec<ResolvedOption>,
-    }
-
-    /// A `COMMIT [TRANSACTION]` statement.
-    pub struct CommitStmt {
-        pub hint_list: Vec<ResolvedOption>,
-    }
-
-    /// A `ROLLBACK [TRANSACTION]` statement.
-    pub struct RollbackStmt {
-        pub hint_list: Vec<ResolvedOption>,
+    /// A `BEGIN`, `COMMIT` or `ROLLBACK` of a transaction.
+    pub struct TransactionStmt {
+        pub command: TransactionCommand,
     }
 }
 
@@ -233,20 +211,6 @@ macro_rules! statements {
         }
 
         impl Statement {
-            /// The statement-level hints, `@{...}` before the statement.
-            pub fn hint_list(&self) -> &[ResolvedOption] {
-                match self {
-                    $(Statement::$variant(s) => &s.hint_list,)+
-                }
-            }
-
-            pub(crate) fn set_hint_list(&mut self, hints: Vec<ResolvedOption>) {
-                let slot = match self {
-                    $(Statement::$variant(s) => &mut s.hint_list,)+
-                };
-                *slot = hints;
-            }
-
             /// The columns of the query result the statement returns or stores.
             pub(crate) fn output_columns(&self) -> &[OutputColumn] {
                 match self {
@@ -316,9 +280,7 @@ statements! {
         Undrop(UndropStmt): Ddl,
         Assert(AssertStmt): Assert,
         Call(CallStmt): Call,
-        Begin(BeginStmt): Transaction,
-        Commit(CommitStmt): Transaction,
-        Rollback(RollbackStmt): Transaction,
+        Transaction(TransactionStmt): Transaction,
     }
 }
 
@@ -348,6 +310,15 @@ impl InsertSource {
             InsertSource::Rows(row_list) => row_list,
         }
     }
+}
+
+/// What a statement does with a transaction.
+#[allow(missing_docs, reason = "the keywords of the statements")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransactionCommand {
+    Begin,
+    Commit,
+    Rollback,
 }
 
 labelled_enum! {

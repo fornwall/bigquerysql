@@ -111,7 +111,6 @@ impl Analyzer<'_> {
         reject_on_conflict(&stmt.on_conflict)?;
 
         Ok(r::Statement::Insert(r::InsertStmt {
-            hint_list: Vec::new(),
             table_scan,
             insert_column_list,
             source,
@@ -214,7 +213,6 @@ impl Analyzer<'_> {
         self.check_assert_and_returning("DELETE", &stmt.assert_rows_modified, &stmt.returning)?;
 
         Ok(r::Statement::Delete(r::DeleteStmt {
-            hint_list: Vec::new(),
             table_scan,
             where_expr,
         }))
@@ -250,10 +248,7 @@ impl Analyzer<'_> {
         stmt: &ast::TruncateStatement,
     ) -> Result<r::Statement> {
         let (table_scan, _) = self.scan_table(&stmt.target, None)?;
-        Ok(r::Statement::Truncate(r::TruncateStmt {
-            hint_list: Vec::new(),
-            table_scan,
-        }))
+        Ok(r::Statement::Truncate(r::TruncateStmt { table_scan }))
     }
 
     pub(super) fn resolve_update(&mut self, stmt: &ast::UpdateStatement) -> Result<r::Statement> {
@@ -293,7 +288,6 @@ impl Analyzer<'_> {
         )?;
 
         Ok(r::Statement::Update(r::UpdateStmt {
-            hint_list: Vec::new(),
             table_scan,
             where_expr,
             update_item_list,
@@ -502,7 +496,6 @@ impl Analyzer<'_> {
         }
 
         Ok(r::Statement::Merge(r::MergeStmt {
-            hint_list: Vec::new(),
             table_scan,
             from_scan,
             merge_expr,

@@ -43,11 +43,11 @@ ASSERT (SELECT COUNT(*) FROM t) > 0
 
 # A transaction boundary resolves to its own statement
 BEGIN TRANSACTION
-  tree: BeginStmt
+  tree: TransactionStmt command=Begin
 COMMIT TRANSACTION
-  tree: CommitStmt
+  tree: TransactionStmt command=Commit
 ROLLBACK TRANSACTION
-  tree: RollbackStmt
+  tree: TransactionStmt command=Rollback
 
 # A transaction mode is refused at its begin statement
 START TRANSACTION READ ONLY, ISOLATION LEVEL READ uncommited

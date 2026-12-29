@@ -3439,16 +3439,6 @@ QueryStmt
               +-ColumnRef(type=MEASURE<INT64>, column=MeasureTable_SingleKey.measure_sum_quantity#9)
 ==
 # Hints
-@{h1=4} DELETE FROM KeyValue WHERE true
---
-DeleteStmt
-+-hint_list=
-| +-h1 := Literal(type=INT64, value=4)
-+-table_scan=
-| +-TableScan(table=KeyValue)
-+-where_expr=
-  +-Literal(type=BOOL, value=true)
-==
 CREATE VIEW v AS SELECT @{ key=1, db1.key='x', `db2`.key=y } 123 AS x
 --
 CreateViewStmt

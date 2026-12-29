@@ -236,7 +236,6 @@ impl<'stmt> Validator<'stmt> {
                     pending.push([&merge.merge_expr], &both);
                     pending.push([&merge.from_scan], &scope);
                     pending.push([&merge.table_scan], &scope);
-                    pending.push_hints(&merge.hint_list, &scope);
                 }
                 Node::Scan(Scan::Aggregate(s)) => {
                     pending.push_aggregate(&s.input, &s.base, &[], &scope);

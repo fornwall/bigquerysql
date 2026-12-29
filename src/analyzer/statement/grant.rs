@@ -53,7 +53,6 @@ impl Analyzer<'_> {
         }
         let privilege_list = resolve_privileges(privileges, verb)?;
         Ok(r::GrantOrRevokeStmt {
-            hint_list: Vec::new(),
             privilege_list,
             object_type_list,
             name_path: identifier_vector(target),

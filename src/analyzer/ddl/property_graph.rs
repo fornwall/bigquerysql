@@ -129,7 +129,6 @@ impl Analyzer<'_> {
 
         Ok(r::Statement::CreatePropertyGraph(
             r::CreatePropertyGraphStmt {
-                hint_list: Vec::new(),
                 name_path,
                 is_temp,
                 create_mode,

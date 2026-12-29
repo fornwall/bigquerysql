@@ -80,7 +80,6 @@ impl Analyzer<'_> {
         }
 
         Ok(r::Statement::CreateModel(r::CreateModelStmt {
-            hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             is_temp,
             create_mode,

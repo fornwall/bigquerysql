@@ -15,6 +15,8 @@ experimental: any release may change its API.
 - `Statement::Drop` also drops table functions, materialized views and snapshot tables, and
   `Statement::AlterObject` is every `ALTER TABLE`, one that only sets options too. The statements
   that stood for these are gone.
+- `Statement::Transaction` with its `TransactionCommand` replaces `Begin`, `Commit` and `Rollback`.
+- A resolved statement no longer holds the hints ahead of it. BigQuery refuses or ignores them.
 - A system variable has one dotted name, such as `error.message`: `SystemVariable::name()`, which
   replaces `name_path()`, and `name` of `resolved::Expr::SystemVariable`.
 - What a `Type` holds, `TypeParameterTree`, `Collation` and `OperationCollation` no longer implement

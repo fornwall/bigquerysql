@@ -201,6 +201,8 @@ struct Analyzer<'a> {
     privacy_policy: privacy::PrivacyPolicyReads,
     function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_functions: templated_function::TemplatedFunctions<'a>,
+    /// The hints ahead of the statement.
+    statement_hints: Vec<r::ResolvedOption>,
     undeclared: undeclared::UndeclaredParameterLog,
     float_literals: float_literals::FloatLiterals,
     struct_field_spans: HashMap<usize, Vec<Span>>,
@@ -246,6 +248,7 @@ impl<'a> Analyzer<'a> {
             privacy_policy: privacy::PrivacyPolicyReads::default(),
             function_arguments: Vec::new(),
             templated_functions: templated_function::TemplatedFunctions::default(),
+            statement_hints: Vec::new(),
             undeclared: undeclared::UndeclaredParameterLog::default(),
             float_literals: float_literals::FloatLiterals::default(),
             struct_field_spans: HashMap::default(),
