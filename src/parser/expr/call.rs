@@ -59,7 +59,6 @@ impl Parser<'_> {
         self.finish_whole_call(start, path, base, call_args)
     }
 
-    #[inline(never)]
     fn finish_whole_call(
         &mut self,
         start: Span,
@@ -166,7 +165,6 @@ impl Parser<'_> {
         ]) || self.at_with_outside_expression()
     }
 
-    #[inline(never)]
     fn parse_call_modifiers(&mut self, has_args: bool) -> Option<Box<CallModifiers>> {
         let mut m = CallModifiers {
             null_handling: self.eat_choice(&[

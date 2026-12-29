@@ -273,7 +273,6 @@ impl Parser<'_> {
     }
 
     /// Parses a `RENAME`, whose span leaves out a trailing comma.
-    #[inline(never)]
     fn parse_pipe_rename(&mut self, start: Span) -> PipeOperator {
         self.bump();
         let (items, _) = self.comma_separated_with_trailing_comma(
@@ -371,7 +370,6 @@ impl Parser<'_> {
     }
 
     /// Parses a set operation, whose span leaves out a trailing comma.
-    #[inline(never)]
     fn parse_pipe_set_operation(&mut self, start: Span) -> PipeOperator {
         let metadata = self.parse_set_operation_metadata();
         let mut inputs = vec![self.parse_pipe_set_input(metadata.paren_lookback())];

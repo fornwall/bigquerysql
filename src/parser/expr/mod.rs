@@ -147,7 +147,6 @@ impl Parser<'_> {
         })
     }
 
-    #[inline(never)]
     fn parse_infix_operators(&mut self, mut left: Expr, context: ExprContext, min_bp: u8) -> Expr {
         let mut state = PredicateState {
             left: NonassocLeft::None,

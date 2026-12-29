@@ -21,7 +21,6 @@ impl Parser<'_> {
         Query::bare(subquery::graph_query_body(Some(graph), block, span), span)
     }
 
-    #[inline(never)]
     pub(super) fn parse_graph_table_query(&mut self) -> TableExpr {
         let start = self.bump();
         self.expect(TokenKind::LParen);

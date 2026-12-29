@@ -202,7 +202,6 @@ impl Parser<'_> {
         })
     }
 
-    #[inline(never)]
     pub(super) fn parse_graph_page(&mut self) -> Option<GqlPage> {
         if !self.at([kw::OFFSET, kw::SKIP, kw::LIMIT]) {
             return None;

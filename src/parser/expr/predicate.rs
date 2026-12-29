@@ -105,7 +105,6 @@ impl Parser<'_> {
         binary(op, left, right)
     }
 
-    #[inline(never)]
     fn parse_is_predicate(
         &mut self,
         left: Expr,
@@ -182,7 +181,6 @@ impl Parser<'_> {
         binary(op, left, right)
     }
 
-    #[inline(never)]
     fn parse_between(
         &mut self,
         left: Expr,
@@ -235,7 +233,6 @@ impl Parser<'_> {
         }
     }
 
-    #[inline(never)]
     fn parse_in(&mut self, left: Expr, deferred: Option<Error>) -> Expr {
         let negated = self.eat(kw::NOT);
         let in_loc = self.expect(kw::IN);
@@ -320,7 +317,6 @@ impl Parser<'_> {
         PredicateRhs::List(Box::new(list.into()))
     }
 
-    #[inline(never)]
     fn parse_like(
         &mut self,
         left: Expr,
@@ -353,7 +349,6 @@ impl Parser<'_> {
         }
     }
 
-    #[inline(never)]
     fn parse_quantified(
         &mut self,
         left: Expr,

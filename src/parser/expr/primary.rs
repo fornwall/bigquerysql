@@ -330,7 +330,6 @@ impl Parser<'_> {
         }
     }
 
-    #[inline(never)]
     fn parse_array_expression(&mut self, start: Span) -> Expr {
         match self.peek_kind(1) {
             TokenKind::LBracket => {
@@ -351,13 +350,11 @@ impl Parser<'_> {
         }
     }
 
-    #[inline(never)]
     fn parse_typed_array_constructor(&mut self, start: Span) -> Expr {
         let ty = Box::new(self.parse_type_without_suffixes());
         self.parse_array_constructor(start, Some(ty))
     }
 
-    #[inline(never)]
     fn parse_array_graph_subquery(&mut self, start: Span) -> Expr {
         self.bump();
         let query = Box::new(self.parse_braced_graph_subquery());

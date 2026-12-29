@@ -67,7 +67,6 @@ impl Parser<'_> {
         table
     }
 
-    #[inline(never)]
     fn parse_postfix_table_operator(&mut self) -> Option<PostfixTableOperator> {
         if self.at(kw::MATCH_RECOGNIZE) {
             let clause = Box::new(self.parse_match_recognize_clause());
@@ -129,7 +128,6 @@ impl Parser<'_> {
         self.finish_table_path(TablePathBase::Path(path))
     }
 
-    #[inline(never)]
     fn parse_lateral_operand(&mut self) -> TableExpr {
         let start = self.bump();
         if self.at(TokenKind::LParen) {
@@ -257,7 +255,6 @@ impl Parser<'_> {
         }
     }
 
-    #[inline(never)]
     fn parse_group_rows_operand(&mut self) -> TableExpr {
         let start = self.bump();
         self.expect(kw::ROWS);
@@ -270,7 +267,6 @@ impl Parser<'_> {
         }))
     }
 
-    #[inline(never)]
     fn parse_if_tvf_operand(&mut self) -> TableExpr {
         let tvf = self.parse_tvf(TvfSuffix::AliasAndPivot);
         TableExpr::Tvf(Box::new(tvf))
