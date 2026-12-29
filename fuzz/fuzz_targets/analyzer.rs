@@ -51,11 +51,12 @@ fn catalog() -> &'static SimpleCatalog {
 
 fn options() -> &'static AnalyzeOptions {
     static OPTIONS: OnceLock<AnalyzeOptions> = OnceLock::new();
-    OPTIONS.get_or_init(|| {
-        AnalyzeOptions { query_parameters: QueryParameters::named([
+    OPTIONS.get_or_init(|| AnalyzeOptions {
+        query_parameters: QueryParameters::named([
             ("cutoff", Type::Int64),
             ("needle", Type::String),
-        ]), ..AnalyzeOptions::default() }
+        ]),
+        ..AnalyzeOptions::default()
     })
 }
 
