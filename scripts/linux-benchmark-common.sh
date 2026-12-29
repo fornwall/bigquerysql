@@ -4,11 +4,9 @@
 # Avoid cpu0; select a cache die deliberately on asymmetric CPUs.
 BENCH_CPU="${BENCH_CPU:-2}"
 
-# Volatile record used to restore the machine exactly. The names come from
-# smallquery, a sibling project that runs the same harness, so one setup serves
-# both.
+# Volatile record used to restore the machine exactly.
 # shellcheck disable=SC2034  # used by the scripts that source this file
-STATE_FILE="${SMALLQUERY_BENCH_STATE:-/run/smallquery-benchmark-env.state}"
+STATE_FILE="/run/bigquerysql-benchmark-env.state"
 
 SYS_CPU="/sys/devices/system/cpu"
 
@@ -113,25 +111,6 @@ cpus_all_in() {
         printf '%s\n' "${haystack}" | grep -qx "${cpu}" || return 1
     done
 }
-
-all_cpus() {
-    local list
-    list=$(cat "${SYS_CPU}/possible") || die "cannot read ${SYS_CPU}/possible"
-    expand_cpu_list "${list}"
-}
-
-other_cpus_csv() {
-    local cpu=$1 excluded
-    excluded=$( (printf '%s\n' "${cpu}"; siblings_of "${cpu}") | sort -u)
-    all_cpus | grep -vxF -f <(printf '%s\n' "${excluded}") | paste -sd,
-}
-
-# shellcheck disable=SC2034  # used by the scripts that source this file
-BENCH_SLICES=(user.slice system.slice init.scope)
-
-# A root child because cgroup v2 cannot expand a parent's CPU set.
-# shellcheck disable=SC2034  # used by the scripts that source this file
-BENCH_SLICE="smallquery-benchmark.slice"
 
 # shellcheck disable=SC2034  # used by the scripts that source this file
 BOOT_ISOLATION_FILE="/etc/default/grub.d/99-benchmark-isolation.cfg"

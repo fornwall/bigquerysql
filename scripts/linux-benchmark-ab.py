@@ -17,8 +17,6 @@ RUN = Path(__file__).resolve().parent / "linux-benchmark-run.sh"
 
 ROW = re.compile(r"^(\w+)\s+(\d+)\s+(\d+)\s+(\d+)\s+")
 
-CORPUS = re.compile(r"^corpus: [\d.]+ ms/pass, (\d+) ns/input")
-
 MIGRATIONS = re.compile(r"^\s*([\d,]+)\s+cpu-migrations", re.M)
 
 
@@ -27,8 +25,7 @@ def measure(binary, extra):
     proc = subprocess.run(
         [str(RUN), binary, *extra], capture_output=True, text=True, check=True
     )
-    # systemd-run's pty moves perf output to stdout.
-    found = MIGRATIONS.search(proc.stderr) or MIGRATIONS.search(proc.stdout)
+    found = MIGRATIONS.search(proc.stderr)
     if found is None:
         sys.exit(
             f"error: no cpu-migrations counter in perf's output for {binary}.\n"
@@ -49,9 +46,6 @@ def measure(binary, extra):
         row = ROW.match(line)
         if row:
             results[row.group(1)] = float(row.group(4))
-        corpus = CORPUS.match(line)
-        if corpus:
-            results["corpus"] = float(corpus.group(1))
     if not results:
         sys.exit(
             f"error: parsed no workload rows from {binary}. Is it a benchmark\n"
@@ -134,11 +128,7 @@ def main(argv=None):
                     f"expected {sorted(workloads)}, got {sorted(result)}"
                 )
             data[name].append(result)
-            corpus = result.get("corpus")
-            shown = f"corpus={corpus:.0f}" if corpus else next(iter(result))
-            print(
-                f"round {round_index + 1}/{args.rounds} {name:10} {shown}", flush=True
-            )
+            print(f"round {round_index + 1}/{args.rounds} {name}", flush=True)
         Path(args.output).write_text(json.dumps(data))
     print(f"wrote {args.output} — report with linux-benchmark-report.py")
 

@@ -67,7 +67,6 @@ done
 need_tool setarch util-linux
 need_tool taskset util-linux
 need_tool perf linux-perf
-need_tool systemctl systemd
 check_tools
 
 [[ -e ${STATE_FILE} ]] ||
@@ -87,9 +86,8 @@ for sib in $(siblings_of "${BENCH_CPU}"); do
     fi
 done
 
-if [[ $(grep -m1 '^CONFINED=' "${STATE_FILE}" | cut -d= -f2-) == "0" ]] &&
-    ! grep -qx "${BENCH_CPU}" <<<"$(isolated_cpus)"; then
-    problems+=("setup relied on boot isolation, but cpu${BENCH_CPU} is no longer in ${SYS_CPU}/isolated")
+if ! grep -qx "${BENCH_CPU}" <<<"$(isolated_cpus)"; then
+    problems+=("cpu${BENCH_CPU} is no longer in ${SYS_CPU}/isolated")
 fi
 
 gov_file="${SYS_CPU}/cpu${BENCH_CPU}/cpufreq/scaling_governor"
@@ -113,19 +111,4 @@ if [[ ${#problems[@]} -gt 0 ]]; then
     exit 1
 fi
 
-if taskset -c "${BENCH_CPU}" true 2>/dev/null; then
-    exec setarch -R taskset -c "${BENCH_CPU}" \
-        perf stat -e "${events}" -- "$@"
-fi
-
-# Use a sibling slice because cgroup v2 cannot expand a parent's CPU set.
-require_root
-exec run_root systemd-run \
-    --quiet --pty --wait --collect \
-    --slice="${BENCH_SLICE}" \
-    --unit="smallquery-bench-$$" \
-    -p "AllowedCPUs=${BENCH_CPU}" \
-    -p "User=$(id -un)" \
-    -p "Group=$(id -gn)" \
-    -p "WorkingDirectory=${PWD}" \
-    -- setarch -R taskset -c "${BENCH_CPU}" perf stat -e "${events}" -- "$@"
+exec setarch -R taskset -c "${BENCH_CPU}" perf stat -e "${events}" -- "$@"

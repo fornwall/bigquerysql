@@ -22,10 +22,9 @@ Reverses linux-benchmark-setup.sh. Needs root (via sudo).
             survive, and teardown is not needed between individual runs.
 
   --force   Undo without a state file: re-online every offline CPU, restore the
-            'powersave' governor and re-enable boost, and revert the systemd
-            slice properties. Use only if ${STATE_FILE} was lost, and check the
-            result — this restores common defaults, not necessarily *your*
-            previous settings.
+            'powersave' governor and re-enable boost. Use only if
+            ${STATE_FILE} was lost, and check the result — this restores
+            common defaults, not necessarily *your* previous settings.
 
 Rebooting clears runtime settings. Boot-time CPU isolation persists until
 removed with --revert-isolation-at-boot and another reboot.
@@ -53,7 +52,6 @@ while [[ $# -gt 0 ]]; do
 done
 
 need_tool cpupower linux-tools-common
-need_tool systemctl systemd
 check_tools
 
 if [[ ${revert_boot} -eq 1 ]]; then
@@ -82,24 +80,7 @@ fi
 
 require_root
 
-restore_slices() {
-    local slices=("$@")
-    for slice in "${slices[@]}"; do
-        # `revert` drops the runtime drop-in set by `set-property --runtime`.
-        run_root systemctl revert "${slice}" >/dev/null 2>&1 ||
-            warn "could not revert properties on ${slice}"
-    done
-    info "restored ${slices[*]} to unrestricted CPUs"
-}
-
 if [[ -e ${STATE_FILE} ]]; then
-    # Slices first, so a later failure still leaves the machine un-confined.
-    slices_line=$(grep -m1 '^SLICES=' "${STATE_FILE}" | cut -d= -f2- || true)
-    if [[ -n ${slices_line} ]]; then
-        # shellcheck disable=SC2086  # deliberate split into separate unit names
-        restore_slices ${slices_line}
-    fi
-
     boost_file=$(grep -m1 '^BOOST_FILE=' "${STATE_FILE}" | cut -d= -f2- || true)
     boost_prev=$(grep -m1 '^BOOST_PREV=' "${STATE_FILE}" | cut -d= -f2- || true)
     if [[ -n ${boost_file} ]] && [[ -n ${boost_prev} ]] && [[ -e ${boost_file} ]]; then
@@ -143,8 +124,6 @@ if [[ -e ${STATE_FILE} ]]; then
 else
     # --force: no record, so restore common defaults and say so loudly.
     warn "no state file — restoring defaults, which may not match your previous settings"
-    restore_slices "${BENCH_SLICES[@]}"
-
     for online_file in "${SYS_CPU}"/cpu*/online; do
         [[ -e ${online_file} ]] || continue
         [[ $(cat "${online_file}") == "0" ]] || continue
@@ -161,8 +140,6 @@ else
         warn "could not restore the powersave governor"
     info "restored defaults: boost on, powersave governor, all CPUs online"
 fi
-
-run_root systemctl stop "${BENCH_SLICE}" >/dev/null 2>&1 || true
 
 info ""
 info "Teardown complete."
