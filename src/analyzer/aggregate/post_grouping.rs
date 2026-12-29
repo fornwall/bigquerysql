@@ -118,18 +118,18 @@ impl Analyzer<'_> {
         expr: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let post_group_by_error = match self.resolve_expr(expr, scope) {
+        let error = match self.resolve_expr(expr, scope) {
             Ok(resolved) => return Ok(resolved),
-            Err(err) => err,
+            Err(error) => error,
         };
         if self.expr_context.stage == Stage::AfterDistinct {
-            return Err(post_group_by_error);
+            return Err(error);
         }
         let Some(pre_scope) = self.block.aggregation.as_ref().map(|a| a.pre_scope.clone()) else {
-            return Err(post_group_by_error);
+            return Err(error);
         };
         let Ok(pre) = self.resolve_expr_in("ORDER BY", expr, &pre_scope) else {
-            return Err(post_group_by_error);
+            return Err(error);
         };
         self.block
             .aggregation
@@ -137,7 +137,7 @@ impl Analyzer<'_> {
             .and_then(|agg| agg.definition_key(&pre))
             .cloned()
             .map(r::Expr::local_column_ref)
-            .ok_or(post_group_by_error)
+            .ok_or(error)
     }
 
     pub(crate) fn resolve_order_by_after_distinct(

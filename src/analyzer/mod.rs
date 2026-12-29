@@ -152,14 +152,15 @@ struct EnclosingQuery<'a> {
     /// What the subquery can read.
     scope: Rc<CorrelationScope>,
     block: QueryBlock<'a>,
-    post_group_by: bool,
+    /// The stage at which the subquery is computed.
+    stage: Stage,
 }
 
 impl EnclosingQuery<'_> {
     /// The query's aggregation, for a subquery after its GROUP BY.
     fn grouping(&self) -> Option<&Aggregation> {
         let aggregation = self.block.aggregation.as_deref();
-        aggregation.filter(|_| self.post_group_by)
+        aggregation.filter(|_| self.stage != Stage::BeforeGrouping)
     }
 }
 

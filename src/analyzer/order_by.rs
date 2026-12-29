@@ -18,9 +18,8 @@ pub(super) enum SortKey {
 }
 
 /// Whether an ORDER BY integer literal names a select-list column by position.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub(super) enum OrderByOrdinals {
-    #[default]
     Allowed,
     /// GQL sorts only by expressions.
     RejectedInGql,
