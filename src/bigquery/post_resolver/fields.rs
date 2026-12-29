@@ -1,32 +1,25 @@
 use super::*;
-use crate::hash::{HashMap, HashSet};
-
 use crate::ascii::NameSet;
 use crate::bigquery::field_name::{
-    GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
-    name_with_slash, published_column_name, published_field_names, reserved_column_name_error,
-    too_long_name_error, too_long_nested_name_error,
+    GENERATED_FIELD_PREFIX, illegal_declared_field_name, invalid_query_field_name, name_with_slash,
+    published_column_name, published_field_names, reserved_column_name_error, too_long_name_error,
+    too_long_nested_name_error,
 };
 use crate::bigquery::nesting_depth::{path_to_struct, schema_error};
 use crate::bigquery::unicode::result_field_characters;
+use crate::hash::HashSet;
 use crate::types::StructField;
 
 pub(super) fn ddl_field_names(columns: &[r::ColumnDefinition]) -> Result<()> {
-    let first = |error: fn(&str, &Type) -> Option<String>| {
-        (columns.iter()).find_map(|column| error(&column.name, &column.ty))
-    };
-    reject_if(first(empty_struct_error).or_else(|| first(field_name_error)))
+    (columns.iter()).try_for_each(empty_struct)?;
+    (columns.iter()).try_for_each(illegal_field_name)
 }
 
-pub(super) fn declared_field_error(column: &str, ty: &Type) -> Option<String> {
-    empty_struct_error(column, ty).or_else(|| field_name_error(column, ty))
-}
-
-fn empty_struct_error(column: &str, ty: &Type) -> Option<String> {
-    let path = path_to_empty_struct(ty, declared_name)?;
-    Some(format!(
-        "Cannot store struct '{column}{path}' with no fields"
-    ))
+pub(super) fn empty_struct(column: &r::ColumnDefinition) -> Result<()> {
+    reject_if(
+        path_to_empty_struct(&column.ty, declared_name)
+            .map(|path| format!("Cannot store struct '{}{path}' with no fields", column.name)),
+    )
 }
 
 /// The path from a column of type `ty` to its first STRUCT without fields.
@@ -72,41 +65,38 @@ pub(super) fn added_columns(
         })
 }
 
-fn field_name_error(column: &str, ty: &Type) -> Option<String> {
-    illegal_declared_field_name(column).or_else(|| nested_field_error(column, ty))
+pub(super) fn illegal_field_name(column: &r::ColumnDefinition) -> Result<()> {
+    reject_if(illegal_declared_field_name(&column.name))?;
+    illegal_nested_field_name(&column.name, &column.ty)
 }
 
-fn nested_field_error(path: &str, ty: &Type) -> Option<String> {
+fn illegal_nested_field_name(path: &str, ty: &Type) -> Result<()> {
     let fields = match ty {
-        Type::Array(element) => return nested_field_error(path, element),
+        Type::Array(element) => return illegal_nested_field_name(path, element),
         Type::Struct(fields) => fields,
-        _ => return None,
+        _ => return Ok(()),
     };
     let mut earlier = HashSet::default();
     for (at, field) in fields.iter().enumerate() {
         let Some(name) = field.name.as_deref().filter(|name| !name.is_empty()) else {
-            return Some(format!(
+            reject!(
                 "Illegal field name: field {} of path `{path}` has no name",
                 at + 1
-            ));
+            );
         };
-        if let Some(message) = illegal_declared_field_name(name) {
-            return Some(message);
-        }
+        reject_if(illegal_declared_field_name(name))?;
         if !earlier.insert(name) {
-            return Some(format!("Duplicate field name = {name}"));
+            reject!("Duplicate field name = {name}");
         }
-        if field.ty.nests_fields()
-            && let Some(message) = nested_field_error(&format!("{path}.{name}"), &field.ty)
-        {
-            return Some(message);
+        if field.ty.nests_fields() {
+            illegal_nested_field_name(&format!("{path}.{name}"), &field.ty)?;
         }
     }
-    None
+    Ok(())
 }
 
 pub(super) fn added_field_repeated_in_another_case(alter: &r::AlterObjectStmt) -> Result<()> {
-    reject_value_if(added_columns(alter).find_map(|column| repeated_field_error(None, &column.ty)))
+    added_columns(alter).try_for_each(|column| field_repeated_in_another_case("", &column.ty))
 }
 
 pub(super) fn declared_field_repeated_in_another_case(
@@ -114,41 +104,39 @@ pub(super) fn declared_field_repeated_in_another_case(
 ) -> Result<()> {
     let mut earlier = HashSet::default();
     for column in columns {
-        if !earlier.insert(UpperCaseless(&column.name)) {
-            return reject_value(already_exists(&column.name));
+        let name = &column.name;
+        if !earlier.insert(upper_case(name)) {
+            return reject_value(format!("Field {name} already exists in schema"));
         }
-        reject_value_if(repeated_field_error(Some(&column.name), &column.ty))?;
+        if column.ty.nests_fields() {
+            field_repeated_in_another_case(&format!("{name}."), &column.ty)?;
+        }
     }
     Ok(())
 }
 
-fn repeated_field_error(parent: Option<&str>, ty: &Type) -> Option<String> {
+fn upper_case(name: &str) -> String {
+    name.chars().flat_map(char::to_uppercase).collect()
+}
+
+/// `path` is what precedes the name of a field in its path.
+fn field_repeated_in_another_case(path: &str, ty: &Type) -> Result<()> {
     let fields = match ty {
-        Type::Array(element) => return repeated_field_error(parent, element),
+        Type::Array(element) => return field_repeated_in_another_case(path, element),
         Type::Struct(fields) => fields,
-        _ => return None,
+        _ => return Ok(()),
     };
     let mut earlier = HashSet::default();
     for field in fields.iter() {
         let name = field_name_of(field);
-        let path = || match parent {
-            Some(parent) => format!("{parent}.{name}"),
-            None => name.to_string(),
-        };
-        if !earlier.insert(UpperCaseless(name)) {
-            return Some(already_exists(&path()));
+        if !earlier.insert(upper_case(name)) {
+            return reject_value(format!("Field {path}{name} already exists in schema"));
         }
-        if field.ty.nests_fields()
-            && let Some(message) = repeated_field_error(Some(&path()), &field.ty)
-        {
-            return Some(message);
+        if field.ty.nests_fields() {
+            field_repeated_in_another_case(&format!("{path}{name}."), &field.ty)?;
         }
     }
-    None
-}
-
-fn already_exists(path: &str) -> String {
-    format!("Field {path} already exists in schema")
+    Ok(())
 }
 
 /// Checks the names of the columns that a query returns and, unless a script computes the value
@@ -242,100 +230,69 @@ pub(super) fn repeated_internal_names(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
+/// Refuses published names that are equal in upper case, with which BigQuery fails.
 pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> Result<()> {
     let r::Statement::Query(query) = stmt else {
         return Ok(());
     };
     let columns = &query.output_columns;
-    if query.is_value_table
-        && let [output] = &columns[..]
-        && let Type::Struct(fields) = &output.column.ty
-    {
-        return repeated_published_field(fields).map_or(Ok(()), unsupported);
+    if (columns.iter()).any(|output| may_equal_another(&output.name)) {
+        let names: Vec<&str> = columns.iter().map(|output| &*output.name).collect();
+        let published = names.iter().enumerate();
+        let published = published.map(|(at, name)| published_column_name(name, at));
+        // Columns may repeat a name, also in another case.
+        names_repeating_in_another_case(&names, &published.collect::<Vec<_>>(), true)?;
     }
-    repeated_published_column(columns)
-        .or_else(|| {
-            columns
-                .iter()
-                .find_map(|output| repeated_nested_published_name(&output.column.ty))
-        })
-        .map_or(Ok(()), unsupported)
+    (columns.iter()).try_for_each(|output| published_fields_repeating(&output.column.ty))
 }
 
-fn repeated_published_column(columns: &[r::OutputColumn]) -> Option<String> {
-    let could_repeat = columns
-        .iter()
-        .any(|output| !output.name.is_ascii() || output.name.starts_with(GENERATED_FIELD_PREFIX));
-    if !could_repeat {
-        return None;
-    }
-    let published: Vec<(&str, Cow<'_, str>)> = columns
-        .iter()
-        .enumerate()
-        .filter(|(_, output)| !output.name.is_empty() && !output.name.starts_with('$'))
-        .map(|(at, output)| (&*output.name, published_column_name(&output.name, at)))
-        .collect();
-    let mut first: HashMap<UpperCaseless<'_>, usize> = HashMap::default();
-    for (at, (declared, name)) in published.iter().enumerate() {
-        let earlier = *first.entry(UpperCaseless(name)).or_insert(at);
-        let (earlier_declared, earlier_name) = &published[earlier];
-        if !lower_case_equal(earlier_declared, declared) {
-            return Some(repeated_published_name(earlier_name, name));
-        }
-    }
-    None
-}
-
-fn lower_case_equal(left: &str, right: &str) -> bool {
-    left.chars()
-        .flat_map(char::to_lowercase)
-        .eq(right.chars().flat_map(char::to_lowercase))
-}
-
-pub(super) fn field_name_of(field: &crate::types::StructField) -> &str {
-    field.name.as_deref().unwrap_or_default()
-}
-
-fn repeated_published_field(fields: &[crate::types::StructField]) -> Option<String> {
-    let could_repeat = fields.iter().map(field_name_of).any(|name| {
-        !name.is_ascii()
-            || name
-                .get(..GENERATED_FIELD_PREFIX.len())
-                .is_some_and(|head| head.eq_ignore_case(GENERATED_FIELD_PREFIX))
-    });
-    if could_repeat {
+fn published_fields_repeating(ty: &Type) -> Result<()> {
+    let fields = match ty {
+        Type::Array(element) => return published_fields_repeating(element),
+        Type::Struct(fields) => fields,
+        _ => return Ok(()),
+    };
+    if (fields.iter()).any(|field| may_equal_another(field_name_of(field))) {
         let names: Vec<&str> = fields.iter().map(field_name_of).collect();
-        let published = published_field_names(&names);
-        let mut earlier = HashSet::default();
-        for name in &published {
-            if let Some(UpperCaseless(first)) = earlier.get(&UpperCaseless(name)) {
-                return Some(repeated_published_name(first, name));
-            }
-            earlier.insert(UpperCaseless(name));
+        names_repeating_in_another_case(&names, &published_field_names(&names), false)?;
+    }
+    (fields.iter()).try_for_each(|field| published_fields_repeating(&field.ty))
+}
+
+/// Whether `name` may be published under another name or equal another one only in upper case.
+fn may_equal_another(name: &str) -> bool {
+    let start = name.get(..GENERATED_FIELD_PREFIX.len());
+    !name.is_ascii() || start.is_some_and(|start| start.eq_ignore_case(GENERATED_FIELD_PREFIX))
+}
+
+fn names_repeating_in_another_case(
+    names: &[&str],
+    published: &[Cow<'_, str>],
+    may_equal_in_lower_case: bool,
+) -> Result<()> {
+    let lower = |at: usize| names[at].chars().flat_map(char::to_lowercase);
+    let mut earlier = HashSet::default();
+    for (at, name) in published.iter().enumerate() {
+        let upper = upper_case(name);
+        if name.starts_with('$') || !earlier.contains(&upper) {
+            earlier.insert(upper);
+            continue;
+        }
+        let first = published.iter().position(|it| upper_case(it) == upper);
+        let first = first.expect("an earlier name is the same in upper case");
+        if !may_equal_in_lower_case || !lower(first).eq(lower(at)) {
+            return Err(Error::unsupported(format!(
+                "a query result whose published names `{}` and `{name}` repeat each other in \
+                 another case, which BigQuery answers with an internal error",
+                published[first]
+            )));
         }
     }
-    fields
-        .iter()
-        .find_map(|field| repeated_nested_published_name(&field.ty))
+    Ok(())
 }
 
-fn repeated_nested_published_name(ty: &Type) -> Option<String> {
-    match ty {
-        Type::Array(element) => repeated_nested_published_name(element),
-        Type::Struct(fields) => repeated_published_field(fields),
-        _ => None,
-    }
-}
-
-fn repeated_published_name(earlier: &str, later: &str) -> String {
-    format!(
-        "a query result whose published names `{earlier}` and `{later}` repeat each other in \
-         another case, which BigQuery answers with an internal error"
-    )
-}
-
-fn unsupported(message: String) -> Result<()> {
-    Err(Error::unsupported(message))
+pub(super) fn field_name_of(field: &StructField) -> &str {
+    field.name.as_deref().unwrap_or_default()
 }
 
 /// The rules that BigQuery applies to one column after the other.

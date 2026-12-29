@@ -1,8 +1,6 @@
-use crate::hash::HashSet;
 use std::borrow::Cow;
-use std::hash::{Hash, Hasher};
 
-use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _};
+use crate::ascii::{EqIgnoreCase as _, NameSet};
 use crate::bigquery::unicode::{
     flexible_field_characters, result_field_characters, valid_declared_field_name,
 };
@@ -74,37 +72,16 @@ fn find_nested_name<'a, T>(ty: &'a Type, check: impl Fn(&'a str) -> Option<T> + 
     }
 }
 
-pub(crate) struct UpperCaseless<'a>(pub(crate) &'a str);
-
-impl Hash for UpperCaseless<'_> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        for ch in self.0.chars().flat_map(char::to_uppercase) {
-            state.write_u32(u32::from(ch));
-        }
-    }
-}
-
-impl PartialEq for UpperCaseless<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.0
-            .chars()
-            .flat_map(char::to_uppercase)
-            .eq(other.0.chars().flat_map(char::to_uppercase))
-    }
-}
-
-impl Eq for UpperCaseless<'_> {}
-
 /// The field names BigQuery reports in a result schema for struct fields named
 /// `names`: a repeated (case-insensitively), empty, `_field_`-prefixed or otherwise
 /// unpublishable name becomes `_field_N`, where `N` is its 1-based position.
 pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
-    let mut earlier = HashSet::default();
+    let mut earlier = NameSet::default();
     names
         .iter()
         .enumerate()
         .map(|(at, &name)| {
-            let repeated = !earlier.insert(CaseInsensitiveName(name));
+            let repeated = !earlier.insert(name);
             let generated = repeated
                 || name.is_empty()
                 || has_generated_prefix(name)

@@ -2,7 +2,6 @@ use super::collation::{
     unsupported_collate_specs, unsupported_collation, unsupported_spec_of_column,
 };
 use super::column_default::added_column_default;
-use super::fields::declared_field_error;
 use super::option_values::{OptionValueChecker, OptionsClause, check_options, rounding_mode_value};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -82,7 +81,8 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
 
     fn added_column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
         self.column(column)?;
-        reject_if(declared_field_error(&column.name, &column.ty))?;
+        fields::empty_struct(column)?;
+        fields::illegal_field_name(column)?;
         if column
             .annotations
             .as_ref()

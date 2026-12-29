@@ -26,7 +26,7 @@ pub(crate) fn schema_error<'c>(
 pub(crate) fn path_to_struct(
     ty: &Type,
     level: usize,
-    wanted: impl Fn(usize, &[StructField]) -> bool + Copy,
+    wanted: fn(usize, &[StructField]) -> bool,
     field_name: fn(&[StructField], usize) -> String,
 ) -> Option<String> {
     match ty {
