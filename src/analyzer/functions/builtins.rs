@@ -2369,4 +2369,17 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn the_sql_of_every_type_in_a_signature_resolves() {
+        for signature in BuiltinFunction::ALL
+            .iter()
+            .flat_map(|f| f.definition().signatures)
+        {
+            let params = signature.params.iter().map(|param| param.ty);
+            for ty in params.chain([signature.ret]) {
+                assert!(!ty.user_facing_name().is_empty());
+            }
+        }
+    }
 }

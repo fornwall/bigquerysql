@@ -1,24 +1,28 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::OnceLock;
 
 use crate::analyzer::types::{
     BITWISE_AGG_MODE, DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY,
     NORMALIZE_MODE, ROUNDING_MODE,
 };
-use crate::types::{GraphElementKind, StructField, Type};
+use crate::types::{GraphElementKind, Type};
+use crate::{analyze_type, parse_type};
 
 /// Declares every argument and result type a builtin signature names, with how the matcher
 /// treats it.
 macro_rules! builtin_argument_types {
     (
         scalars { $($scalar:ident)* }
-        composites { $($composite:ident = $ty:expr;)* }
+        composites { $($composite:ident = $sql:expr;)* }
+        enums { $($enum:ident = $definition:expr;)* }
         templated { $($templated:ident = $template:expr;)* }
         others { $($(#[$doc:meta])* $other:ident => $kind:expr;)* }
     ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub(crate) enum BuiltinArgumentType {
-            $($scalar,)*
+            // The composite types are first, so that their numbers index the types made from SQL.
             $($composite,)*
+            $($scalar,)*
+            $($enum,)*
             $($templated,)*
             $($(#[$doc])* $other,)*
         }
@@ -27,13 +31,22 @@ macro_rules! builtin_argument_types {
             pub(super) fn kind(self) -> ArgumentKind {
                 match self {
                     $(Self::$scalar => ArgumentKind::Concrete(&Type::$scalar),)*
-                    $(Self::$composite => {
-                        static TYPE: LazyLock<Type> = LazyLock::new(|| $ty);
-                        ArgumentKind::Concrete(&TYPE)
-                    })*
+                    $(Self::$composite)|* => ArgumentKind::Concrete(self.composite()),
+                    $(Self::$enum => ArgumentKind::Concrete(const { &Type::Enum(&$definition) }),)*
                     $(Self::$templated => ArgumentKind::Templated($template),)*
                     $(Self::$other => $kind,)*
                 }
+            }
+
+            /// The composite type of this name, resolved from its SQL on first use.
+            fn composite(self) -> &'static Type {
+                const SQL: &[&str] = &[$($sql),*];
+                static TYPES: [OnceLock<Type>; SQL.len()] = [const { OnceLock::new() }; SQL.len()];
+                let index = self as usize;
+                TYPES[index].get_or_init(|| {
+                    let ty = parse_type(SQL[index]).and_then(|ty| analyze_type(&ty, SQL[index]));
+                    ty.expect("the SQL of a builtin's type is valid").ty
+                })
             }
 
             const fn templated(self) -> Option<Templated> {
@@ -52,73 +65,59 @@ builtin_argument_types! {
         Date Timestamp Time Datetime DatePart
     }
     composites {
-        RangeDate = range(Type::Date);
-        RangeTimestamp = range(Type::Timestamp);
-        RangeDatetime = range(Type::Datetime);
-        ArrayString = array(Type::String);
-        ArrayBytes = array(Type::Bytes);
-        ArrayInt64 = array(Type::Int64);
-        ArrayFloat64 = array(Type::Float64);
-        ArrayNumeric = array(Type::Numeric);
-        ArrayBigNumeric = array(Type::BigNumeric);
-        ArrayJson = array(Type::Json);
-        ArrayGeography = array(Type::Geography);
-        ArrayDate = array(Type::Date);
-        ArrayTimestamp = array(Type::Timestamp);
-        ArrayInterval = array(Type::Interval);
-        ArrayRangeDate = array(range(Type::Date));
-        ArrayRangeTimestamp = array(range(Type::Timestamp));
-        ArrayRangeDatetime = array(range(Type::Datetime));
-        ArraySparseInt64 = array(record([("key", Type::Int64), ("value", Type::Float64)]));
-        ArraySparseString = array(record([("key", Type::String), ("value", Type::Float64)]));
-        StructInt64Pair = unnamed_pair(Type::Int64);
-        StructFloat64Pair = unnamed_pair(Type::Float64);
-        StructNumericPair = unnamed_pair(Type::Numeric);
-        GeographyBoundingBox = record(["xmin", "ymin", "xmax", "ymax"].map(|name| (name, Type::Float64)));
-        GeographyRegionStats = record([
-            ("count", Type::Int64),
-            ("min", Type::Float64),
-            ("max", Type::Float64),
-            ("stdDev", Type::Float64),
-            ("sum", Type::Float64),
-            ("mean", Type::Float64),
-            ("area", Type::Float64),
-        ]);
-        StructKeysetChain = record([
-            ("kms_resource_name", Type::String),
-            ("first_level_keyset", Type::Bytes),
-            ("second_level_keyset", Type::Bytes),
-        ]);
-        StructDlpKeyChain =
-            record([("kms_resource_name", Type::String), ("wrapped_key", Type::Bytes)]);
-        ArrayTermCount = array(record([("term", Type::String), ("count", Type::Int64)]));
-        ArrayIndexValue = array(record([("index", Type::String), ("value", Type::Float64)]));
-        MlImageFloat64 =
-            record([("dimensions", array(Type::Int64)), ("values", array(Type::Float64))]);
-        MlImageInt64 = record([("dimensions", array(Type::Int64)), ("values", array(Type::Int64))]);
-        ObjectRef = object_ref();
-        ArrayObjectRef = array(object_ref());
-        ArrayTfdvThreshold =
-            array(record([("col_name", Type::String), ("threshold", Type::Float64)]));
-        MlSparse = array(record([("index", Type::Int64), ("value", Type::Float64)]));
-        AiGenerateString = ai_generate_result(Type::String);
-        AiGenerateBool = ai_generate_result(Type::Bool);
-        AiGenerateFloat64 = ai_generate_result(Type::Float64);
-        AiGenerateInt64 = ai_generate_result(Type::Int64);
-        AiTokenCount = record([("result", Type::Int64), ("full_response", Type::Json)]);
-        ObjectReadUrl = object_read_url();
-        ArrayObjectReadUrl = array(object_read_url());
-        AiEmbedding = record([("result", array(Type::Float64)), ("status", Type::String)]);
-        AiTranslateDetails = record([
-            ("result", Type::String),
-            ("status", Type::String),
-            ("details", Type::Json),
-        ]);
-        NormalizeMode = Type::Enum(&NORMALIZE_MODE);
-        RoundingMode = Type::Enum(&ROUNDING_MODE);
-        BitwiseAggMode = Type::Enum(&BITWISE_AGG_MODE);
+        RangeDate = "RANGE<DATE>";
+        RangeTimestamp = "RANGE<TIMESTAMP>";
+        RangeDatetime = "RANGE<DATETIME>";
+        ArrayString = "ARRAY<STRING>";
+        ArrayBytes = "ARRAY<BYTES>";
+        ArrayInt64 = "ARRAY<INT64>";
+        ArrayFloat64 = "ARRAY<FLOAT64>";
+        ArrayNumeric = "ARRAY<NUMERIC>";
+        ArrayBigNumeric = "ARRAY<BIGNUMERIC>";
+        ArrayJson = "ARRAY<JSON>";
+        ArrayGeography = "ARRAY<GEOGRAPHY>";
+        ArrayDate = "ARRAY<DATE>";
+        ArrayTimestamp = "ARRAY<TIMESTAMP>";
+        ArrayInterval = "ARRAY<INTERVAL>";
+        ArrayRangeDate = "ARRAY<RANGE<DATE>>";
+        ArrayRangeTimestamp = "ARRAY<RANGE<TIMESTAMP>>";
+        ArrayRangeDatetime = "ARRAY<RANGE<DATETIME>>";
+        ArraySparseInt64 = "ARRAY<STRUCT<key INT64, value FLOAT64>>";
+        ArraySparseString = "ARRAY<STRUCT<key STRING, value FLOAT64>>";
+        StructInt64Pair = "STRUCT<INT64, INT64>";
+        StructFloat64Pair = "STRUCT<FLOAT64, FLOAT64>";
+        StructNumericPair = "STRUCT<NUMERIC, NUMERIC>";
+        GeographyBoundingBox = "STRUCT<xmin FLOAT64, ymin FLOAT64, xmax FLOAT64, ymax FLOAT64>";
+        GeographyRegionStats = "STRUCT<count INT64, min FLOAT64, max FLOAT64, stdDev FLOAT64, \
+                                sum FLOAT64, mean FLOAT64, area FLOAT64>";
+        StructKeysetChain = "STRUCT<kms_resource_name STRING, first_level_keyset BYTES, \
+                             second_level_keyset BYTES>";
+        StructDlpKeyChain = "STRUCT<kms_resource_name STRING, wrapped_key BYTES>";
+        ArrayTermCount = "ARRAY<STRUCT<term STRING, count INT64>>";
+        ArrayIndexValue = "ARRAY<STRUCT<index STRING, value FLOAT64>>";
+        MlImageFloat64 = "STRUCT<dimensions ARRAY<INT64>, `values` ARRAY<FLOAT64>>";
+        MlImageInt64 = "STRUCT<dimensions ARRAY<INT64>, `values` ARRAY<INT64>>";
+        ObjectRef = "STRUCT<uri STRING, version STRING, authorizer STRING, details JSON>";
+        ArrayObjectRef = "ARRAY<STRUCT<uri STRING, version STRING, authorizer STRING, \
+                          details JSON>>";
+        ArrayTfdvThreshold = "ARRAY<STRUCT<col_name STRING, threshold FLOAT64>>";
+        MlSparse = "ARRAY<STRUCT<index INT64, value FLOAT64>>";
+        AiGenerateString = "STRUCT<result STRING, full_response JSON, status STRING>";
+        AiGenerateBool = "STRUCT<result BOOL, full_response JSON, status STRING>";
+        AiGenerateFloat64 = "STRUCT<result FLOAT64, full_response JSON, status STRING>";
+        AiGenerateInt64 = "STRUCT<result INT64, full_response JSON, status STRING>";
+        AiTokenCount = "STRUCT<result INT64, full_response JSON>";
+        ObjectReadUrl = "STRUCT<url STRING, status STRING>";
+        ArrayObjectReadUrl = "ARRAY<STRUCT<url STRING, status STRING>>";
+        AiEmbedding = "STRUCT<result ARRAY<FLOAT64>, status STRING>";
+        AiTranslateDetails = "STRUCT<result STRING, status STRING, details JSON>";
+    }
+    enums {
+        NormalizeMode = NORMALIZE_MODE;
+        RoundingMode = ROUNDING_MODE;
+        BitwiseAggMode = BITWISE_AGG_MODE;
         DifferentialPrivacyCountDistinctContributionBoundingStrategy =
-            Type::Enum(&DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY);
+            DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY;
     }
     templated {
         Any1 = Templated::Any(1);
@@ -192,48 +191,6 @@ impl TopStructField {
             Self::Distance => Type::Float64,
         }
     }
-}
-
-fn array(element: Type) -> Type {
-    Type::Array(Arc::new(element))
-}
-
-fn range(element: Type) -> Type {
-    Type::Range(Arc::new(element))
-}
-
-fn record<const N: usize>(fields: [(&str, Type); N]) -> Type {
-    Type::Struct(Arc::new(
-        fields.map(|(name, ty)| StructField::named(name, ty)).into(),
-    ))
-}
-
-fn unnamed_pair(ty: Type) -> Type {
-    Type::Struct(Arc::new(vec![
-        StructField::unnamed(ty.clone()),
-        StructField::unnamed(ty),
-    ]))
-}
-
-fn object_ref() -> Type {
-    record([
-        ("uri", Type::String),
-        ("version", Type::String),
-        ("authorizer", Type::String),
-        ("details", Type::Json),
-    ])
-}
-
-fn object_read_url() -> Type {
-    record([("url", Type::String), ("status", Type::String)])
-}
-
-fn ai_generate_result(result: Type) -> Type {
-    record([
-        ("result", result),
-        ("full_response", Type::Json),
-        ("status", Type::String),
-    ])
 }
 
 impl BuiltinArgumentType {
