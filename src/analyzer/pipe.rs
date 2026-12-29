@@ -134,7 +134,7 @@ impl Analyzer<'_> {
                 let input = Some((scan, scope.columns));
                 let arguments = self.scope_of(no_columns());
                 let (scan, names) = self.resolve_tvf(tvf, &arguments, input)?;
-                Ok((scan, self.operand_scope(alias, names)))
+                Ok((scan, self.operand_scope(alias, names.into())))
             }
             ast::PipeOperatorKind::With(with) => {
                 super::with::reject_pipe_with_group_rows(with)?;

@@ -372,15 +372,11 @@ impl Analyzer<'_> {
     }
 
     /// The scope of a FROM operand without an alias that names it.
-    pub(super) fn operand_scope(
-        &self,
-        name: Option<Arc<str>>,
-        names: impl Into<TableNames>,
-    ) -> Scope {
+    pub(super) fn operand_scope(&self, name: Option<Arc<str>>, names: TableNames) -> Scope {
         let TableNames {
             mut columns,
             pseudo_columns,
-        } = names.into();
+        } = names;
         let Some(name) = name else {
             return self.scope_of(columns);
         };

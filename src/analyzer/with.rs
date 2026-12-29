@@ -272,7 +272,7 @@ impl Analyzer<'_> {
                 node_source: None,
             })
         };
-        Ok((scan, self.operand_scope(Some(range_var), namelist)))
+        Ok((scan, self.operand_scope(Some(range_var), namelist.into())))
     }
 }
 

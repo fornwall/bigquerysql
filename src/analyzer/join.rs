@@ -98,7 +98,7 @@ impl Analyzer<'_> {
             );
         }
         let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
-        let scope = self.operand_scope(alias, names);
+        let scope = self.operand_scope(alias, names.into());
         self.resolve_postfix_table_operators(tvf.pivot.as_deref(), &tvf.postfix, scan, scope)
     }
 
@@ -110,7 +110,7 @@ impl Analyzer<'_> {
         self.check_postfix_table_operators(false, &graph.postfix)?;
         let alias = graph.alias.as_ref().map(|alias| alias.name.name.clone());
         let (scan, scope) = self.resolve_graph_table(graph)?;
-        let scope = self.operand_scope(alias, scope.columns);
+        let scope = self.operand_scope(alias, scope.columns.into());
         self.resolve_postfix_table_operators(None, &graph.postfix, scan, scope)
     }
 
@@ -131,7 +131,7 @@ impl Analyzer<'_> {
         scan: r::Scan,
         columns: SharedNames,
     ) -> Result<(r::Scan, Scope)> {
-        let scope = self.operand_scope(alias, columns);
+        let scope = self.operand_scope(alias, columns.into());
         self.resolve_postfix_table_operators(ts.pivot.as_deref(), &ts.postfix, scan, scope)
     }
 
