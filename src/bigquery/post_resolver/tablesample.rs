@@ -1,7 +1,6 @@
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::resolved::visit::Node;
-use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 /// BigQuery checks for this method before the rules on the query.
@@ -61,33 +60,33 @@ fn sampled_table(sample: &r::SampleScan) -> Option<&r::TableScan> {
 /// It reads the scans level by level, and names the reference that makes a table both sampled
 /// and read twice.
 pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
-    let mut entries: HashMap<&str, (&r::Scan, usize)> = HashMap::default();
+    // The `WITH` entries, each with the number of its readings.
+    let mut entries: Vec<(&r::WithEntry, usize)> = Vec::new();
     let mut read: Vec<&r::TableScan> = Vec::new();
     let mut sampled: Vec<&r::TableScan> = Vec::new();
-    let mut level = VecDeque::from([Node::Statement(stmt)]);
-    let mut children = Vec::new();
-    while let Some(mut node) = level.pop_front() {
+    let mut nodes = vec![Node::Statement(stmt)];
+    let mut at = 0;
+    while let Some(&(mut node)) = nodes.get(at) {
+        at += 1;
         while let Node::Scan(r::Scan::Sample(sample)) = node {
             sampled.extend(sampled_table(sample));
             node = Node::Scan(&sample.input_scan);
         }
         match node {
             Node::Scan(r::Scan::With(with)) => {
-                entries.extend(
-                    with.entries
-                        .iter()
-                        .map(|entry| (entry.name.as_str(), (&entry.subquery, 0))),
-                );
-                level.push_back(Node::Scan(&with.query));
+                entries.extend(with.entries.iter().map(|entry| (entry, 0)));
+                nodes.push(Node::Scan(&with.query));
                 continue;
             }
             Node::Scan(r::Scan::WithRef(reference)) => {
                 // Two readings already repeat every table of the entry.
-                if let Some((query, readings)) = entries.get_mut(reference.with_query_name.as_str())
+                let mut entries = entries.iter_mut();
+                if let Some((entry, readings)) =
+                    entries.find(|(entry, _)| entry.name == reference.with_query_name)
                     && *readings < 2
                 {
                     *readings += 1;
-                    level.push_back(Node::Scan(query));
+                    nodes.push(Node::Scan(&entry.subquery));
                 }
                 continue;
             }
@@ -96,8 +95,7 @@ pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
                 read.push(target);
             }
             _ => {
-                push_children_except_options(node, &mut children);
-                level.extend(children.drain(..));
+                push_children_except_options(node, &mut nodes);
                 continue;
             }
         }

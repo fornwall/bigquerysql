@@ -1,209 +1,144 @@
-use super::walk::{CalledFunctions, called_body};
+use super::walk::{CalledFunctions, called_body, entry_read};
 use super::*;
 use crate::analyzer::free_columns;
-use crate::hash::HashMap;
+use crate::descendants::Descendants;
 use crate::resolved::visit::Node;
 
-pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
-    let mut walk = Walk::default();
-    let mut root = Node::Statement(stmt);
-    let mut at = 0;
-    loop {
-        walk.collect(root);
-        if let Some(message) = walk.error() {
-            reject!("{message}");
+/// The columns of the two inputs of a join.
+pub(super) type Sides<'a> = [&'a [r::ResolvedColumn]; 2];
+
+/// The condition of `node`, if that is a join with one or a `MERGE`.
+pub(super) fn join_condition(node: Node<'_>) -> Option<(&r::Expr, Sides<'_>)> {
+    match node {
+        Node::Scan(r::Scan::Join(join)) => {
+            let sides = [join.left.column_list(), join.right.column_list()];
+            Some((join.join_expr.as_ref()?, sides))
         }
-        let Some(next) = walk.queries.get(at) else {
-            return Ok(());
-        };
-        root = *next;
-        at += 1;
+        Node::MergeStmt(merge) => {
+            let sides = [&merge.table_scan.column_list, merge.from_scan.column_list()];
+            Some((&merge.merge_expr, sides))
+        }
+        _ => None,
     }
 }
 
-struct JoinPredicate<'a> {
-    expr: &'a r::Expr,
-    left: &'a [r::ResolvedColumn],
-    right: &'a [r::ResolvedColumn],
-}
-
-#[derive(Default)]
-struct Walk<'a> {
-    queries: Vec<Node<'a>>,
-    with_entries: HashMap<&'a str, Node<'a>>,
-    unread_entries: HashMap<&'a str, Node<'a>>,
-    predicates: Vec<JoinPredicate<'a>>,
-    stack: Vec<Node<'a>>,
-}
-
-impl<'a> Walk<'a> {
-    fn collect(&mut self, root: Node<'a>) {
-        self.predicates.clear();
-        self.stack.push(root);
-        while let Some(node) = self.stack.pop() {
+/// BigQuery checks the query of the statement and then those in it, each without the queries that
+/// it holds. In each it looks for `EXISTS` and `IN` before it checks the other subqueries.
+pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
+    let mut entries = Vec::new();
+    let mut queries = vec![Node::Statement(stmt)];
+    let mut at = 0;
+    while let Some(&query) = queries.get(at) {
+        at += 1;
+        let mut checked = Ok(());
+        for node in Descendants::new(query, push_children_except_queries) {
             match node {
                 Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
-                    self.queries.push(Node::Scan(&subquery.subquery));
-                    if let Some(in_expr) = &subquery.in_expr {
-                        self.stack.push(Node::Expr(in_expr));
-                    }
-                    continue;
+                    queries.push(Node::Scan(&subquery.subquery));
                 }
                 // BigQuery checks an entry where a query reads it, and a recursive one anyway.
                 Node::WithEntry(entry) => {
-                    let query = Node::Scan(&entry.subquery);
                     if matches!(entry.subquery, r::Scan::Recursive(_)) {
-                        self.queries.push(query);
-                    } else {
-                        self.unread_entries.insert(&entry.name, query);
+                        queries.push(Node::Scan(&entry.subquery));
                     }
-                    self.with_entries.insert(&entry.name, query);
-                    continue;
+                    entries.push(entry);
                 }
                 Node::Scan(r::Scan::WithRef(reference)) => {
-                    let name = reference.with_query_name.as_str();
-                    self.queries.extend(self.unread_entries.remove(name));
-                }
-                Node::Scan(r::Scan::Join(join)) => {
-                    if let Some(expr) = &join.join_expr {
-                        self.predicates.push(JoinPredicate {
-                            expr,
-                            left: join.left.column_list(),
-                            right: join.right.column_list(),
-                        });
+                    if let Some(entry) = entry_read(reference, &entries).map(Node::Scan)
+                        && (queries.iter()).all(|query| query.address() != entry.address())
+                    {
+                        queries.push(entry);
                     }
                 }
-                Node::MergeStmt(merge) => self.predicates.push(JoinPredicate {
-                    expr: &merge.merge_expr,
-                    left: &merge.table_scan.column_list,
-                    right: merge.from_scan.column_list(),
-                }),
                 _ => {}
             }
-            let from = self.stack.len();
-            push_children_except_options(node, &mut self.stack);
-            self.stack[from..].reverse();
+            let Some((condition, sides)) = join_condition(node) else {
+                continue;
+            };
+            let mut nodes = Descendants::new(Node::Expr(condition), push_children_except_queries);
+            while let Some(node) = nodes.next() {
+                match node.as_expr() {
+                    Some(r::Expr::SubqueryExpr(subquery)) => match subquery.subquery_type {
+                        r::SubqueryType::Exists => {
+                            reject!("EXISTS subquery is not supported inside join predicate.")
+                        }
+                        r::SubqueryType::In => {
+                            reject!("IN subquery is not supported inside join predicate.")
+                        }
+                        r::SubqueryType::Scalar | r::SubqueryType::Array => {}
+                    },
+                    Some(r::Expr::WithExpr(_)) => nodes.skip_children(),
+                    _ => {}
+                }
+                if checked.is_ok() {
+                    checked = subquery_of_one_side(node, sides, &entries);
+                }
+            }
         }
+        checked?;
     }
+    Ok(())
+}
 
-    fn error(&mut self) -> Option<String> {
-        let mut stack = std::mem::take(&mut self.stack);
-        let message = self
-            .predicates
-            .iter()
-            .find_map(|predicate| predicate.unsupported_kind(&mut stack))
-            .or_else(|| {
-                self.predicates.iter().find_map(|predicate| {
-                    predicate.unsupported_subquery(&self.with_entries, &mut stack)
-                })
-            });
-        self.stack = stack;
-        message
+fn push_children_except_queries<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) {
+    match node {
+        Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
+            out.extend(subquery.in_expr.as_deref().map(Node::Expr));
+        }
+        Node::WithEntry(_) => {}
+        _ => push_children_except_options(node, out),
     }
 }
 
-impl<'a> JoinPredicate<'a> {
-    fn unsupported_kind(&self, stack: &mut Vec<Node<'a>>) -> Option<String> {
-        self.first_error(stack, |node| {
-            let kind = match node.as_expr() {
-                Some(r::Expr::SubqueryExpr(subquery)) => match subquery.subquery_type {
-                    r::SubqueryType::Exists => "EXISTS",
-                    r::SubqueryType::In => "IN",
-                    r::SubqueryType::Scalar | r::SubqueryType::Array => return None,
-                },
-                _ => return None,
-            };
-            Some(format!(
-                "{kind} subquery is not supported inside join predicate."
-            ))
-        })
-    }
-
-    /// BigQuery reads a `WITH` expression as a subquery, and a call to a SQL function as one of the
-    /// function's body.
-    fn unsupported_subquery(
-        &self,
-        with_entries: &HashMap<&'a str, Node<'a>>,
-        stack: &mut Vec<Node<'a>>,
-    ) -> Option<String> {
-        self.first_error(stack, |node| {
-            let expr = node.as_expr()?;
-            let parameters = match expr {
-                r::Expr::SubqueryExpr(subquery) => {
-                    let parameters = subquery.parameter_list.iter();
-                    Some(parameters.map(|parameter| &parameter.column).collect())
-                }
-                r::Expr::WithExpr(_) => Some(free_columns(node)),
-                _ => {
-                    expr.user_defined_function()?;
-                    None
-                }
-            };
-            if reads_a_table(node, with_entries) {
-                return Some("Unsupported subquery with table in join predicate.".to_owned());
-            }
-            let parameters = parameters?;
-            if parameters.is_empty() {
-                return Some(
-                    "Subquery in join predicate should depend on one of join sides.".to_owned(),
-                );
-            }
-            let depends_only_on = |side: &[r::ResolvedColumn]| {
-                parameters
-                    .iter()
-                    .all(|parameter| side.iter().any(|column| column.id == parameter.id))
-            };
-            (!depends_only_on(self.left) && !depends_only_on(self.right)).then(|| {
-                "Subquery in join predicate should only depend on exactly one join side.".to_owned()
-            })
-        })
-    }
-
-    /// The first error of `error` on the predicate's nodes outside its subqueries.
-    fn first_error(
-        &self,
-        stack: &mut Vec<Node<'a>>,
-        mut error: impl FnMut(Node<'a>) -> Option<String>,
-    ) -> Option<String> {
-        stack.push(Node::Expr(self.expr));
-        while let Some(node) = stack.pop() {
-            if let Some(message) = error(node) {
-                stack.clear();
-                return Some(message);
-            }
-            match node {
-                Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
-                    stack.extend(subquery.in_expr.as_deref().map(Node::Expr));
-                }
-                Node::Expr(r::Expr::WithExpr(_)) => {}
-                _ => {
-                    let from = stack.len();
-                    push_children_except_options(node, stack);
-                    stack[from..].reverse();
-                }
-            }
+/// Checks a subquery in the condition that joins `sides`. BigQuery reads a `WITH` expression as a
+/// subquery, and a call to a SQL function as one of the function's body.
+fn subquery_of_one_side<'a>(
+    node: Node<'a>,
+    sides: Sides<'_>,
+    entries: &[&'a r::WithEntry],
+) -> Result<()> {
+    let outer_columns = match node.as_expr() {
+        Some(r::Expr::SubqueryExpr(subquery)) => {
+            let parameters = subquery.parameter_list.iter();
+            Some(parameters.map(|parameter| &parameter.column).collect())
         }
-        None
+        Some(r::Expr::WithExpr(_)) => Some(free_columns(node)),
+        Some(expr) if expr.user_defined_function().is_some() => None,
+        _ => return Ok(()),
+    };
+    if reads_a_table(node, entries) {
+        reject!("Unsupported subquery with table in join predicate.");
     }
+    let Some(outer_columns) = outer_columns else {
+        return Ok(());
+    };
+    if outer_columns.is_empty() {
+        reject!("Subquery in join predicate should depend on one of join sides.");
+    }
+    let is_of = |side: &[r::ResolvedColumn], id| side.iter().any(|column| column.id == id);
+    if !(sides.iter()).any(|side| outer_columns.iter().all(|column| is_of(side, column.id))) {
+        reject!("Subquery in join predicate should only depend on exactly one join side.");
+    }
+    Ok(())
 }
 
 /// Whether `node` reads a table, also through a `WITH` entry or the body of a function it calls.
-fn reads_a_table<'a>(node: Node<'a>, with_entries: &HashMap<&'a str, Node<'a>>) -> bool {
-    let mut with_entries = with_entries.clone();
-    let mut functions = CalledFunctions::default();
+fn reads_a_table<'a>(node: Node<'a>, entries: &[&'a r::WithEntry]) -> bool {
+    let mut unread_entries = entries.to_vec();
+    let mut functions = CalledFunctions::new();
     let mut stack = vec![node];
     while let Some(node) = stack.pop() {
         match node {
             Node::Scan(r::Scan::Table(_)) => return true,
             Node::Scan(r::Scan::With(with)) => {
-                for entry in &with.entries {
-                    with_entries.insert(&entry.name, Node::Scan(&entry.subquery));
-                }
+                unread_entries.extend(&with.entries);
                 stack.push(Node::Scan(&with.query));
                 continue;
             }
             Node::Scan(r::Scan::WithRef(reference)) => {
-                stack.extend(with_entries.remove(reference.with_query_name.as_str()));
+                let mut entries = unread_entries.iter();
+                let read = entries.rposition(|entry| entry.name == reference.with_query_name);
+                stack.extend(read.map(|at| Node::Scan(&unread_entries.remove(at).subquery)));
             }
             Node::Expr(expr) => {
                 stack.extend(called_body(expr, &mut functions).into_iter().flatten());

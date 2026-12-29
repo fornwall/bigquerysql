@@ -7,7 +7,6 @@ use crate::bigquery::materialized_view_sources::read_resolved;
 use crate::bigquery::option_setting::failed_to_evaluate;
 use crate::encoding::interval::Interval;
 use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
-use crate::hash::HashSet;
 use crate::resolved::visit::{Node, Visitable as _};
 use crate::stable_sort;
 use plan::{Plan, Step};
@@ -165,8 +164,8 @@ type Refusal = (u8, Cow<'static, str>);
 /// level by level (dry runs of 2026-12-22).
 fn repeated_table(mut tables: Vec<(usize, String)>) -> Option<Refusal> {
     stable_sort::sort_by_key(&mut tables, |(level, _)| *level);
-    let mut read = HashSet::default();
-    let (_, name) = tables.iter().find(|(_, name)| !read.insert(name))?;
+    let is_repeated = |at: usize| tables[..at].iter().any(|(_, name)| *name == tables[at].1);
+    let (_, name) = &tables[(0..tables.len()).find(|at| is_repeated(*at))?];
     let message = format!(
         "Incremental materialized view queries may not reference the same table more than once. \
          Table {name} was seen multiple times."

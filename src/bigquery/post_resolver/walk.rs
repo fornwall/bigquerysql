@@ -1,9 +1,9 @@
 //! Preorder walks over a resolved statement that leave out its options and hints.
 
+use super::join_predicate::join_condition;
 use super::simplified::is_a_full_join;
 use crate::descendants::Descendants;
 use crate::function::UserDefinedFunction;
-use crate::hash::HashSet;
 use crate::resolved::{
     self as r,
     visit::{Node, Visitable as _},
@@ -40,6 +40,10 @@ impl Contents {
                     contents.recursive_query |= option.value.as_literal().is_none();
                     nodes.skip_children();
                 }
+                Node::Scan(r::Scan::Join(_)) | Node::MergeStmt(_) => {
+                    contents.join_condition |= join_condition(node).is_some();
+                    contents.full_join |= is_a_full_join(node);
+                }
                 Node::Scan(scan) => match scan {
                     r::Scan::With(with) => contents.recursive_query |= with.recursive,
                     r::Scan::Recursive(_) => contents.recursive_query = true,
@@ -50,20 +54,12 @@ impl Contents {
                         contents.builtin_table_function |=
                             matches!(tvf.tvf, r::TableValuedFunctionIdentity::Builtin(_));
                     }
-                    r::Scan::Join(join) => {
-                        contents.join_condition |= join.join_expr.is_some();
-                        contents.full_join |= join.join_type == r::JoinType::Full;
-                    }
                     scan => {
                         contents.grouping_sets |= scan
                             .aggregate_base()
                             .is_some_and(|base| !base.grouping_set_list.is_empty());
                     }
                 },
-                Node::MergeStmt(merge) => {
-                    contents.join_condition = true;
-                    contents.full_join |= is_a_full_join(merge);
-                }
                 Node::Expr(r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_)) => {
                     contents.subquery = true;
                 }
@@ -114,8 +110,18 @@ pub(super) fn nodes_through_called_bodies(
     })
 }
 
+/// The query that `reference` reads, one of `entries`, whose names are unique in a statement.
+pub(super) fn entry_read<'a>(
+    reference: &r::WithRefScan,
+    entries: &[&'a r::WithEntry],
+) -> Option<&'a r::Scan> {
+    let mut entries = entries.iter();
+    let entry = entries.find(|entry| entry.name == reference.with_query_name)?;
+    Some(&entry.subquery)
+}
+
 /// The user-defined functions whose bodies a walk has read, each read once.
-pub(super) type CalledFunctions = HashSet<*const dyn UserDefinedFunction>;
+pub(super) type CalledFunctions = Vec<*const dyn UserDefinedFunction>;
 
 /// The body of the user-defined function `expr` calls, unless it is one of `functions`: the
 /// aggregates an aggregate function computes, then the body expression.
@@ -124,9 +130,14 @@ pub(super) fn called_body<'a>(
     functions: &mut CalledFunctions,
 ) -> Option<impl DoubleEndedIterator<Item = Node<'a>>> {
     let function = expr.user_defined_function()?;
-    if !functions.insert(Arc::as_ptr(function)) {
+    let address = Arc::as_ptr(function);
+    if functions
+        .iter()
+        .any(|read| std::ptr::addr_eq(*read, address))
+    {
         return None;
     }
+    functions.push(address);
     let body = function.resolved_body()?;
     Some(
         body.aggregate_expression_list

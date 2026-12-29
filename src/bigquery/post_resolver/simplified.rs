@@ -10,16 +10,16 @@
 //! the join, because nothing reads the result or because the query surely returns no rows. A query
 //! passes unless this module can tell that BigQuery refuses it.
 
+use super::join_predicate::{Sides, join_condition};
 use super::liveness::{Liveness, Location};
 use super::query_rules::LaterChecks;
 use super::unsupported_calls::{refused_ai_argument, unsupported_aggregate_form};
+use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
 use crate::catalog::TableKind;
 use crate::function::BuiltinFunction as B;
-use crate::hash::HashMap;
 use crate::resolved::visit::{Node, Visitable as _};
-use crate::stable_sort;
 
 /// The arguments of `call` that must be constant and are not literals, with their positions.
 pub(super) fn constant_arguments(
@@ -85,9 +85,7 @@ pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
                 Some((rule, error)) => (rule, Some(error)),
                 None => return,
             },
-            Node::Scan(r::Scan::Join(_)) | Node::MergeStmt(_)
-                if query.lacks_an_equality(node, ancestors) =>
-            {
+            _ if is_a_full_join(node) && query.lacks_an_equality(node, ancestors) => {
                 let error = "FULL OUTER JOIN cannot be used without a condition that is an \
                              equality of fields from both sides of the join.";
                 (Rule::FullJoin, Some(error.to_owned()))
@@ -124,8 +122,7 @@ pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
             });
         }
     }
-    stable_sort::sort_by_key(&mut findings, |finding| finding.rule);
-    let refused = findings.into_iter().find(|finding| {
+    findings.retain(|finding| {
         // BigQuery filters the rows of `SELECT 1 UNION ALL SELECT 2`, and may leave constants. A
         // reader may filter a WITH entry's rows.
         let filters_constants = query.narrows && query.unites_constant_rows;
@@ -141,7 +138,8 @@ pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
         };
         !finding.is_replaced && !may_be_without_rows && liveness.surely_reads(&finding.location)
     });
-    reject_if(refused.map(|finding| finding.error))
+    let first = findings.into_iter().min_by_key(|finding| finding.rule);
+    reject_if(first.map(|finding| finding.error))
 }
 
 /// What simplifying leaves of an expression.
@@ -189,23 +187,26 @@ impl Simplified<'_> {
     }
 }
 
-/// The columns of the two inputs of a join.
-type Sides<'a> = [&'a [r::ResolvedColumn]; 2];
-
-/// Whether `merge` acts on the rows that only its target has and on those that only its source
-/// has, whatever the conditions of its clauses.
-pub(super) fn is_a_full_join(merge: &r::MergeStmt) -> bool {
+/// Whether `node` is a FULL JOIN, or a `MERGE` that acts on the rows that only its target has and
+/// on those that only its source has, whatever the conditions of its clauses.
+pub(super) fn is_a_full_join(node: Node<'_>) -> bool {
     use crate::ast::MergeMatchType::{NotMatchedBySource, NotMatchedByTarget};
-    [NotMatchedBySource, NotMatchedByTarget]
-        .iter()
-        .all(|unmatched| (merge.when_clause_list.iter()).any(|when| when.match_type == *unmatched))
+    match node {
+        Node::Scan(r::Scan::Join(join)) => join.join_type == r::JoinType::Full,
+        Node::MergeStmt(merge) => [NotMatchedBySource, NotMatchedByTarget]
+            .iter()
+            .all(|type_| (merge.when_clause_list.iter()).any(|clause| clause.match_type == *type_)),
+        _ => false,
+    }
 }
 
 #[derive(Default)]
 struct Simplifier<'a> {
-    computed: HashMap<usize, Simplified<'a>>,
-    /// The columns of each `WITH` entry, and whether it may return one row.
-    with_entries: HashMap<&'a str, (&'a [r::ResolvedColumn], bool)>,
+    /// What is left of the expression of each computed column, by the id of the column.
+    computed: Vec<Option<Simplified<'a>>>,
+    with_entries: Vec<&'a r::WithEntry>,
+    /// The names of the `WITH` entries that may not return one row.
+    entries_of_many_rows: Vec<&'a str>,
     /// The scans that may leave no rows, for which BigQuery may drop a whole input or the calls
     /// that compute its columns.
     row_drops: usize,
@@ -229,21 +230,22 @@ impl<'a> Simplifier<'a> {
                 {
                     simplified = Simplified::Column;
                 }
-                self.computed.insert(column.id, simplified);
+                self.set_computed(column, simplified);
                 false
             }
             Node::WithEntry(entry) => {
-                let one_row = self.may_return_one_row(&entry.subquery);
-                let columns = entry.subquery.column_list();
-                self.with_entries.insert(&entry.name, (columns, one_row));
+                if !self.may_return_one_row(&entry.subquery) {
+                    self.entries_of_many_rows.push(&entry.name);
+                }
+                self.with_entries.push(entry);
                 false
             }
             Node::Scan(r::Scan::WithRef(with_ref)) => {
-                let entry = self.with_entries.get(with_ref.with_query_name.as_str());
-                let columns = entry.map_or(&[][..], |(columns, _)| columns);
+                let query = entry_read(with_ref, &self.with_entries);
+                let columns = query.map_or(&[][..], r::Scan::column_list);
                 for (outer, inner) in with_ref.column_list.iter().zip(columns) {
-                    if let Some(&simplified) = self.computed.get(&inner.id) {
-                        self.computed.insert(outer.id, simplified);
+                    if let Some(simplified) = self.computed(inner) {
+                        self.set_computed(outer, simplified);
                     }
                 }
                 false
@@ -317,24 +319,10 @@ impl<'a> Simplifier<'a> {
         condition.is_some_and(|condition| self.simplify(condition, true).as_bool() != Some(true))
     }
 
-    /// Whether `node`, a join or a `MERGE`, surely stays a FULL JOIN without an equality to join on.
+    /// Whether `node` surely stays the FULL JOIN that it is, without an equality to join on.
     fn lacks_an_equality(&self, node: Node<'_>, ancestors: &[Node<'_>]) -> bool {
-        let (on, sides) = match node {
-            Node::Scan(r::Scan::Join(join)) if join.join_type == r::JoinType::Full => (
-                join.join_expr.as_ref(),
-                [join.left.column_list(), join.right.column_list()],
-            ),
-            Node::MergeStmt(merge) if is_a_full_join(merge) => (
-                Some(&merge.merge_expr),
-                [
-                    &merge.table_scan.column_list[..],
-                    merge.from_scan.column_list(),
-                ],
-            ),
-            _ => return false,
-        };
         let mut query_block = (ancestors.iter().rev()).take_while(|node| node.as_expr().is_none());
-        on.is_some_and(|on| self.never_matches_rows_by_key(on, false, sides))
+        join_condition(node).is_some_and(|(on, sides)| self.never_matches_rows_by_key(on, false, sides))
             && !query_block.any(|&node| self.may_reject_nulls(node))
             // `x IN (subquery)` filters the rows of a FULL JOIN whose input is filtered.
             && !(self.narrows && ancestors.iter().any(|&node| is_an_in_subquery(node)))
@@ -360,7 +348,7 @@ impl<'a> Simplifier<'a> {
                 ..
             } => (function, args),
             r::Expr::Cast { .. } => return true,
-            r::Expr::ColumnRef { column, .. } => return !self.computed.contains_key(&column.id),
+            r::Expr::ColumnRef { column, .. } => return self.computed(column).is_none(),
             _ => return false,
         };
         match function {
@@ -427,11 +415,10 @@ impl<'a> Simplifier<'a> {
                 r::Scan::LimitOffset(limit) => inputs.push(&limit.input),
                 r::Scan::With(with) => inputs.push(&with.query),
                 r::Scan::Join(join) => inputs.extend([&*join.left, &*join.right]),
-                r::Scan::WithRef(with_ref) => {
-                    let entry = self.with_entries.get(with_ref.with_query_name.as_str());
-                    if entry.is_some_and(|(_, one_row)| !one_row) {
-                        return false;
-                    }
+                r::Scan::WithRef(with_ref)
+                    if (self.entries_of_many_rows).contains(&&*with_ref.with_query_name) =>
+                {
+                    return false;
                 }
                 r::Scan::Table(_)
                 | r::Scan::Array(_)
@@ -473,7 +460,7 @@ impl<'a> Simplifier<'a> {
             }
             r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => {
                 match &**expr {
-                    r::Expr::ColumnRef { column, .. } if self.computed.contains_key(&column.id) => {
+                    r::Expr::ColumnRef { column, .. } if self.computed(column).is_some() => {
                         Simplified::Unknown
                     }
                     r::Expr::ColumnRef { .. }
@@ -515,8 +502,18 @@ impl<'a> Simplifier<'a> {
     }
 
     fn column(&self, column: &r::ResolvedColumn) -> Simplified<'a> {
-        let computed = self.computed.get(&column.id).copied();
-        computed.unwrap_or(Simplified::Column)
+        self.computed(column).unwrap_or(Simplified::Column)
+    }
+
+    fn computed(&self, column: &r::ResolvedColumn) -> Option<Simplified<'a>> {
+        *self.computed.get(column.id)?
+    }
+
+    fn set_computed(&mut self, column: &r::ResolvedColumn, simplified: Simplified<'a>) {
+        if self.computed.len() <= column.id {
+            self.computed.resize(column.id + 1, None);
+        }
+        self.computed[column.id] = Some(simplified);
     }
 
     fn call<'e>(&self, function: B, args: &'e [r::Expr], inside_expression: bool) -> Simplified<'e>

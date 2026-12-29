@@ -1,6 +1,6 @@
+use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
-use crate::hash::{HashMap, HashSet};
 use crate::resolved::visit::Node;
 
 /// Where an expression is computed.
@@ -60,7 +60,7 @@ fn enclosing_with_entry<'a>(ancestors: &[Node<'a>]) -> Option<&'a str> {
 
 /// What the result of a statement reads, as far as that is known.
 pub(super) struct Liveness<'a> {
-    live_entries: HashSet<&'a str>,
+    live_entries: Vec<&'a str>,
     /// The columns read if the query they are in is.
     read: ColumnIdSet,
     maybe_read: ColumnIdSet,
@@ -77,13 +77,13 @@ impl<'a> Liveness<'a> {
         let mut read = ColumnIdSet::default();
         referenced_column_ids(Node::Statement(stmt), &mut read);
         let mut live = Liveness {
-            live_entries: HashSet::default(),
+            live_entries: Vec::new(),
             maybe_read: read.clone(),
             read,
             has_untracked_scan: false,
             has_analytic_scan: false,
         };
-        let mut entries = HashMap::default();
+        let mut entries = Vec::new();
         // Each `WITH` entry read, with the entry that reads it.
         let mut references = Vec::new();
         // Each column that copies another, with that one.
@@ -102,9 +102,7 @@ impl<'a> Liveness<'a> {
             ancestors.pop();
             on_exit(node, &ancestors);
             match node {
-                Node::WithEntry(entry) => {
-                    entries.insert(entry.name.as_str(), entry.subquery.column_list());
-                }
+                Node::WithEntry(entry) => entries.push(entry),
                 Node::Expr(r::Expr::SubqueryExpr(subquery))
                     if subquery.subquery_type != r::SubqueryType::Exists =>
                 {
@@ -113,7 +111,9 @@ impl<'a> Liveness<'a> {
                 Node::Scan(r::Scan::WithRef(reference)) => {
                     let name = reference.with_query_name.as_str();
                     references.push((name, enclosing_with_entry(&ancestors)));
-                    copies.extend(ids(&reference.column_list).zip(ids(entries[name])));
+                    let columns = entry_read(reference, &entries).map(r::Scan::column_list);
+                    copies
+                        .extend(ids(&reference.column_list).zip(ids(columns.unwrap_or_default())));
                 }
                 Node::Scan(r::Scan::SetOperation(set)) => {
                     for input in &set.input_item_list {
@@ -144,8 +144,8 @@ impl<'a> Liveness<'a> {
         }
         // A tree holds what is read before what reads it.
         for (name, reader) in references.into_iter().rev() {
-            if reader.is_none_or(|reader| live.live_entries.contains(reader)) {
-                live.live_entries.insert(name);
+            if reader.is_none_or(|reader| live.live_entries.contains(&reader)) {
+                live.live_entries.push(name);
             }
         }
         for (copy, column) in copies.into_iter().rev() {
@@ -159,7 +159,7 @@ impl<'a> Liveness<'a> {
     }
 
     fn reads_the_query_of(&self, location: &Location<'_>) -> bool {
-        (location.with_entry).is_none_or(|entry| self.live_entries.contains(entry))
+        (location.with_entry).is_none_or(|entry| self.live_entries.contains(&entry))
     }
 
     pub(super) fn surely_ignores(&self, location: &Location<'_>) -> bool {
