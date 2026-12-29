@@ -122,7 +122,7 @@ tree_types! {
         pub where_expr: Option<Box<Expr>>,
         /// The `HAVING MAX` or `HAVING MIN` modifier.
         pub having_modifier: Option<Box<AggregateHavingModifier>>,
-        pub order_by_item_list: Box<[OrderByItem]>,
+        pub order_by_item_list: Vec<OrderByItem>,
         pub limit: Option<Box<Expr>>,
         /// The `GROUP BY` of a multi-level aggregate call.
         pub multi_level: Option<Box<AggregateGrouping>>,

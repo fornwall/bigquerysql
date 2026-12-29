@@ -104,9 +104,7 @@ impl Analyzer<'_> {
             self.resolve_aggregate_modifiers(&aggregate, &mut resolved)?;
         }
         if let Some(order) = self.match_row_order(&aggregate, scope, &resolved.args) {
-            let mut items = std::mem::take(&mut resolved.order_by_item_list).into_vec();
-            items.push(order);
-            resolved.order_by_item_list = items.into();
+            resolved.order_by_item_list.push(order);
         }
         if let Function::Builtin(builtin) = function {
             if builtin == BuiltinFunction::Grouping {
@@ -239,8 +237,8 @@ impl Analyzer<'_> {
             );
         }
         if let Some(order_by) = &modifiers.order_by {
-            let items = self.resolve_aggregate_order_by(aggregate, order_by, resolved)?;
-            resolved.order_by_item_list = items.into_boxed_slice();
+            resolved.order_by_item_list =
+                self.resolve_aggregate_order_by(aggregate, order_by, resolved)?;
         }
         if let Some(limit_offset) = &modifiers.limit_offset {
             resolved.limit = Some(self.resolve_aggregate_limit(aggregate, limit_offset)?);

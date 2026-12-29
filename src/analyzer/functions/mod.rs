@@ -274,7 +274,7 @@ impl ResolvedCall {
             where_expr: None,
             having_modifier: None,
             multi_level: None,
-            order_by_item_list: Box::default(),
+            order_by_item_list: Vec::new(),
             limit: None,
             ty: self.ty,
             error_mode,
