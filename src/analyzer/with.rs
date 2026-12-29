@@ -224,7 +224,7 @@ impl Analyzer<'_> {
         }
         let mut names = HashMap::default();
         for named in subquery.namelist.iter() {
-            names.entry(named.column.id).or_insert(&named.name);
+            names.get_or_insert_with(named.column.id, || &named.name);
         }
         let first_id = self.next_column_id;
         self.next_column_id += subquery.column_list.len();

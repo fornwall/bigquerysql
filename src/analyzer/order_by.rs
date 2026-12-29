@@ -1,7 +1,7 @@
-use super::index::HashIndex;
 use super::{Analyzer, Scope, SharedNames, aggregate, types, wrap_in_project};
 use crate::ast;
 use crate::error::Result;
+use crate::hash::HashIndex;
 use crate::resolved as r;
 
 pub(super) struct OrderByPlan {

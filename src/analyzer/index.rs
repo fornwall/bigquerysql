@@ -1,46 +1,9 @@
-//! Finds the entries of a list by hash.
+//! Finds the entries of a list by name.
 
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _};
-use crate::hash::{FastHasher, HashMap};
+use crate::hash::{HashIndex, hash_of};
 use std::cell::OnceCell;
-use std::hash::{Hash as _, Hasher as _};
 use std::ops::Deref;
-
-/// Positions in a list, by the hash of what stands there. Lookups yield them in insertion
-/// order, and callers compare the entries, since different ones can share a hash.
-#[derive(Clone, Default)]
-pub(super) struct HashIndex {
-    /// The first and last link of each hash.
-    chains: HashMap<u64, (usize, usize)>,
-    /// A position and the next link of the same hash.
-    links: Vec<(usize, Option<usize>)>,
-}
-
-impl HashIndex {
-    fn with_capacity(capacity: usize) -> Self {
-        Self {
-            chains: HashMap::with_capacity_and_hasher(capacity, Default::default()),
-            links: Vec::with_capacity(capacity),
-        }
-    }
-
-    pub(super) fn insert(&mut self, hash: u64, position: usize) {
-        let link = self.links.len();
-        self.links.push((position, None));
-        self.chains
-            .entry(hash)
-            .and_modify(|(_, last)| {
-                self.links[*last].1 = Some(link);
-                *last = link;
-            })
-            .or_insert((link, link));
-    }
-
-    pub(super) fn positions(&self, hash: u64) -> impl Iterator<Item = usize> {
-        let first = self.chains.get(&hash).map(|&(first, _)| first);
-        std::iter::successors(first, |&link| self.links[link].1).map(|link| self.links[link].0)
-    }
-}
 
 pub(super) trait Named {
     fn name(&self) -> &str;
@@ -73,7 +36,7 @@ impl<T: Named, L: Deref<Target = [T]>> Names<L> {
 
     fn index(&self) -> &HashIndex {
         self.index.get_or_init(|| {
-            let mut index = HashIndex::with_capacity(self.list.len());
+            let mut index = HashIndex::default();
             for (at, entry) in self.list.iter().enumerate() {
                 index.insert(name_hash(entry.name()), at);
             }
@@ -142,30 +105,17 @@ fn last_letter(name: &str) -> Option<u8> {
 }
 
 fn name_hash(name: &str) -> u64 {
-    let mut hasher = FastHasher::default();
-    CaseInsensitiveName(name).hash(&mut hasher);
-    hasher.finish()
+    hash_of(&CaseInsensitiveName(name))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{HashIndex, INDEXED_LENGTH, Named, Names};
+    use super::{INDEXED_LENGTH, Named, Names};
 
     impl Named for String {
         fn name(&self) -> &str {
             self
         }
-    }
-
-    #[test]
-    fn positions_sharing_a_hash_are_found_in_insertion_order() {
-        let mut index = HashIndex::default();
-        for (hash, position) in [(7, 3), (8, 4), (7, 0), (7, 9)] {
-            index.insert(hash, position);
-        }
-        assert_eq!(index.positions(7).collect::<Vec<_>>(), [3, 0, 9]);
-        assert_eq!(index.positions(8).collect::<Vec<_>>(), [4]);
-        assert_eq!(index.positions(9).next(), None);
     }
 
     #[test]

@@ -7,9 +7,8 @@
 //! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
 //! as its documentation shows.
 
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::EqIgnoreCase as _;
 use crate::column_schema::PartitionKind;
-use crate::hash::HashMap;
 use crate::resolved::{Expr, ProcedureSignature, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use crate::{AnalysisKind, Error};
@@ -604,8 +603,7 @@ impl Column {
 #[derive(Debug, Clone, Default)]
 pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
-    table_indices: HashMap<String, usize>,
-    table_aliases: Vec<(Vec<String>, usize)>,
+    table_aliases: Vec<(Vec<String>, Arc<SimpleTable>)>,
     property_graphs: Vec<Arc<PropertyGraph>>,
     constants: Vec<Arc<Constant>>,
     functions: Vec<Arc<dyn UserDefinedFunction>>,
@@ -625,7 +623,7 @@ impl SimpleCatalog {
     /// To add tables in a loop, [`extend`](Extend::extend) the catalog instead.
     #[must_use]
     pub fn with_table(mut self, table: SimpleTable) -> Self {
-        self.push_table(table);
+        self.tables.push(Arc::new(table));
         self
     }
 
@@ -636,18 +634,17 @@ impl SimpleCatalog {
     /// Panics if no table of that name was added.
     #[must_use]
     pub fn with_table_alias(mut self, alias: &[&str], table: &str) -> Self {
-        let index = self.table_indices[&table.to_lower()];
+        let table = self.table(table).expect("an alias names an added table");
         let alias = alias.iter().map(|&name| name.to_owned()).collect();
-        self.table_aliases.push((alias, index));
+        self.table_aliases.push((alias, table));
         self
     }
 
-    fn push_table(&mut self, table: SimpleTable) {
-        let index = self.tables.len();
-        self.table_indices
-            .entry(table.name.to_lower())
-            .or_insert(index);
-        self.tables.push(Arc::new(table));
+    fn table(&self, name: &str) -> Option<Arc<SimpleTable>> {
+        let mut tables = self.tables.iter();
+        tables
+            .find(|table| table.name.eq_ignore_case(name))
+            .cloned()
     }
 
     /// Adds a user-defined function; the first function added wins among equal names.
@@ -711,13 +708,7 @@ impl SimpleCatalog {
 
 impl Extend<SimpleTable> for SimpleCatalog {
     fn extend<I: IntoIterator<Item = SimpleTable>>(&mut self, tables: I) {
-        let tables = tables.into_iter();
-        let (lower, _) = tables.size_hint();
-        self.tables.reserve(lower);
-        self.table_indices.reserve(lower);
-        for table in tables {
-            self.push_table(table);
-        }
+        self.tables.extend(tables.into_iter().map(Arc::new));
     }
 }
 
@@ -742,18 +733,13 @@ impl Catalog for SimpleCatalog {
     }
 
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-        self.table_aliases
-            .iter()
-            .find(|(alias, _)| {
-                crate::ascii::same_names(alias.iter().map(String::as_str), path.iter().copied())
-            })
-            .map(|(_, index)| index)
-            .or_else(|| {
-                let last = path.last()?;
-                self.table_indices.get(crate::ascii::lower(last).as_str())
-            })
-            .map(|&index| Arc::clone(&self.tables[index]) as Arc<dyn Table>)
-            .ok_or(CatalogError::NotFound)
+        let mut aliases = self.table_aliases.iter();
+        let table = aliases
+            .find(|(alias, _)| crate::ascii::same_names(alias, path))
+            .map(|(_, table)| Arc::clone(table))
+            .or_else(|| self.table(path.last()?))
+            .ok_or(CatalogError::NotFound)?;
+        Ok(table)
     }
 
     fn find_property_graph(&self, path: &[&str]) -> Result<Arc<PropertyGraph>, CatalogError> {

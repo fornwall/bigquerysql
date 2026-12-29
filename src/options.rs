@@ -1,5 +1,6 @@
 use crate::ascii::AsciiCase as _;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
+use crate::hash::HashMap;
 use crate::resolved::{ParameterBinding, Value};
 use crate::types::Type;
 use std::collections::BTreeMap;
@@ -24,7 +25,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone)]
 pub struct AnalyzeOptions {
     parameters: QueryParameters,
-    parameter_values: Option<Arc<BTreeMap<ParameterBinding, Value>>>,
+    parameter_values: Option<Arc<HashMap<ParameterBinding, Value>>>,
     default_time_zone: TimeZone,
     pub(crate) time_zone_offsets: Option<Arc<dyn TimeZoneOffsets>>,
     pub(crate) temporary_table_holder: TemporaryTableHolder,
@@ -108,7 +109,7 @@ impl AnalyzeOptions {
                 }
                 (binding, value)
             })
-            .collect::<BTreeMap<_, _>>();
+            .collect::<HashMap<_, _>>();
         self.parameter_values = (!values.is_empty()).then(|| Arc::new(values));
         self
     }

@@ -130,7 +130,7 @@ fn catalog_hit<T>(
 /// outside of them, so also while FROM and WHERE resolve.
 #[derive(Default)]
 struct QueryBlock<'a> {
-    aggregation: Option<Aggregation>,
+    aggregation: Option<Box<Aggregation>>,
     horizontal_input: Option<aggregate::HorizontalAggregateInput>,
     analytic: AnalyticState<'a>,
     /// The columns that the scan below the aggregation computes.
@@ -159,7 +159,7 @@ struct EnclosingQuery<'a> {
 impl EnclosingQuery<'_> {
     /// The query's aggregation, for a subquery after its GROUP BY.
     fn grouping(&self) -> Option<&Aggregation> {
-        let aggregation = self.block.aggregation.as_ref();
+        let aggregation = self.block.aggregation.as_deref();
         aggregation.filter(|_| self.post_group_by)
     }
 }
@@ -203,7 +203,7 @@ struct Analyzer<'a> {
     warnings: Vec<DeprecationWarning>,
     undeclared: undeclared::UndeclaredParameterLog,
     float_literals: float_literals::FloatLiterals,
-    struct_field_spans: std::collections::BTreeMap<usize, Vec<Span>>,
+    struct_field_spans: HashMap<usize, Vec<Span>>,
     /// Where the literal is written that computes a select-list column, by column id.
     literal_column_spans: HashMap<usize, Span>,
 }
@@ -249,7 +249,7 @@ impl<'a> Analyzer<'a> {
             warnings: Vec::new(),
             undeclared: undeclared::UndeclaredParameterLog::default(),
             float_literals: float_literals::FloatLiterals::default(),
-            struct_field_spans: std::collections::BTreeMap::new(),
+            struct_field_spans: HashMap::default(),
             literal_column_spans: HashMap::default(),
         }
     }

@@ -744,7 +744,7 @@ impl Analyzer<'_> {
         if resolve_again {
             // As in GoogleSQL, the analytic scan computes the calls of the second pass.
             self.reset_analytic();
-            let grouping = self.block.aggregation.as_ref();
+            let grouping = self.block.aggregation.as_deref();
             let retained = grouping.into_iter();
             let computed = self.block.before_aggregation.iter();
             let retained = retained
@@ -991,23 +991,20 @@ impl Analyzer<'_> {
                     format!("Column {name} of type {description} {problem}"),
                 ));
             }
-            let output = match by_input.entry(named.column.id) {
-                std::collections::hash_map::Entry::Occupied(known) => known.get().clone(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    let column = self.new_column_with_collation(
-                        producer,
-                        Arc::clone(&named.column.name),
-                        named.column.ty.clone(),
-                        named.column.collation.clone(),
-                    );
-                    group_by_list.push(r::ComputedColumn {
-                        column: column.clone(),
-                        expr: r::Expr::local_column_ref(named.column.clone()),
-                    });
-                    slot.insert(column).clone()
-                }
-            };
-            remapped.push(named.with_column(output));
+            let output = by_input.get_or_insert_with(named.column.id, || {
+                let column = self.new_column_with_collation(
+                    producer,
+                    Arc::clone(&named.column.name),
+                    named.column.ty.clone(),
+                    named.column.collation.clone(),
+                );
+                group_by_list.push(r::ComputedColumn {
+                    column: column.clone(),
+                    expr: r::Expr::local_column_ref(named.column.clone()),
+                });
+                column
+            });
+            remapped.push(named.with_column(output.clone()));
         }
 
         let column_list: Vec<_> = group_by_list.iter().map(|key| key.column.clone()).collect();

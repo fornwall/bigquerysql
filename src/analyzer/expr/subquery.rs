@@ -34,8 +34,9 @@ const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 pub(crate) struct SelectSubqueries {
     recording: bool,
     replaying: bool,
-    queries: HashMap<usize, ResolvedSubquery>,
-    variables: HashMap<usize, r::ResolvedColumn>,
+    /// `None` for what the second pass must resolve again or has taken.
+    queries: HashMap<usize, Option<ResolvedSubquery>>,
+    variables: HashMap<usize, Option<r::ResolvedColumn>>,
 }
 
 struct ResolvedSubquery {
@@ -129,29 +130,28 @@ impl SelectSubqueries {
             }
         }
         if grouping.is_some() {
-            self.variables
-                .retain(|_, column| !produced.contains(column.id));
+            for variable in self.variables.values_mut() {
+                variable.take_if(|column| produced.contains(column.id));
+            }
         }
-        let variables = self.variables.values().map(|column| column.id);
+        let variables = self.variables.values().flatten().map(|column| column.id);
         let variables = variables.collect::<ColumnIdSet>();
-        self.queries.retain(|_, resolved| {
-            let mut columns = resolved.scan.column_list().iter();
-            if columns.any(|column| produced.contains(column.id)) {
-                return false;
-            }
-            match grouping {
-                Some(grouping) if resolved.correlated => {
-                    resolved.is_costly() && resolved.read_grouped(&variables, grouping)
-                }
-                _ => true,
-            }
-        });
-        if grouping.is_some() {
-            let queries = &self.queries;
-            self.variables.retain(|_, column| {
-                let mut read = queries.values().flat_map(|query| &query.reads);
-                read.any(|id| *id == column.id)
+        for query in self.queries.values_mut() {
+            query.take_if(|resolved| {
+                let mut columns = resolved.scan.column_list().iter();
+                columns.any(|column| produced.contains(column.id))
+                    || resolved.correlated
+                        && grouping.is_some_and(|grouping| {
+                            !resolved.is_costly() || !resolved.read_grouped(&variables, grouping)
+                        })
             });
+        }
+        if grouping.is_some() {
+            let queries = self.queries.values().flatten();
+            let read: ColumnIdSet = queries.flat_map(|query| &query.reads).copied().collect();
+            for variable in self.variables.values_mut() {
+                variable.take_if(|column| !read.contains(column.id));
+            }
         }
         self.replaying = true;
     }
@@ -160,7 +160,10 @@ impl SelectSubqueries {
         if !self.replaying {
             return None;
         }
-        let resolved = self.queries.remove(&std::ptr::from_ref(query).addr())?;
+        let resolved = self
+            .queries
+            .get_mut(&std::ptr::from_ref(query).addr())?
+            .take()?;
         debug_assert_eq!(resolved.span, query.span, "one address holds one subquery");
         Some(resolved)
     }
@@ -170,13 +173,14 @@ impl SelectSubqueries {
         if !self.replaying {
             return None;
         }
-        self.variables.remove(&std::ptr::from_ref(value).addr())
+        let variable = self.variables.get_mut(&std::ptr::from_ref(value).addr())?;
+        variable.take()
     }
 
     pub(super) fn record_variable(&mut self, value: &ast::Expr, column: &r::ResolvedColumn) {
         if self.recording {
             let address = std::ptr::from_ref(value).addr();
-            self.variables.insert(address, column.clone());
+            self.variables.insert(address, Some(column.clone()));
         }
     }
 }
@@ -325,7 +329,7 @@ impl Analyzer<'_> {
             reads: own.map(|column| column.id).collect(),
         };
         let queries = &mut self.block.subqueries.queries;
-        queries.insert(std::ptr::from_ref(query).addr(), recorded);
+        queries.insert(std::ptr::from_ref(query).addr(), Some(recorded));
     }
 
     fn enter_subquery(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {

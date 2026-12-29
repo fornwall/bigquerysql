@@ -74,8 +74,9 @@ scripts/fuzz.sh [seconds]
 - Keep `src/column_schema.rs` the data-only stored column schema that smallquery's
   engine and API crates share.
 - Borrow SQL, carry byte spans, and never invent positions for synthesized nodes.
-- Take hash tables from `src/hash.rs` and sort through `src/stable_sort.rs`. Each new element
-  type of a table costs about 3 KB: scan a list that a statement cannot make long.
+- Take maps and sets from `src/hash.rs` and sort through `src/stable_sort.rs`, which compile their
+  algorithm once for all types; the standard library's maps, sets and sorts cost 2 to 8 KB for each.
+  Scan a list that a statement cannot make long.
 - Define parse nodes with `node!`, which derives their children and dump line from their
   fields, and list them in `ast/visit.rs`'s `nodes!`. Never hand-write a node or its dump.
 - Define resolved tree types with `tree_types!`, marking the columns a node reads `as read`,

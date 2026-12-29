@@ -31,10 +31,10 @@ impl Analyzer<'_> {
             );
         }
         assert!(self.block.horizontal_input.is_none());
-        let saved = self.block.aggregation.replace(Aggregation {
+        let saved = self.block.aggregation.replace(Box::new(Aggregation {
             pre_scope: scope.clone(),
             ..Aggregation::default()
-        });
+        }));
         let context = ExprContext {
             allows_aggregation: true,
             horizontal_aggregation: HorizontalAggregationContext::InAggregate,

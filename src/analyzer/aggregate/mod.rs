@@ -1,5 +1,5 @@
 use super::expr::name::implicit_field_name;
-use super::index::{HashIndex, Names};
+use super::index::Names;
 use super::prune::ColumnIdSet;
 use super::types;
 use super::{
@@ -12,7 +12,7 @@ use crate::ast;
 use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
-use crate::hash::HashMap;
+use crate::hash::{HashIndex, HashMap};
 use crate::resolved as r;
 pub(super) use crate::resolved::PrivacyMode;
 use crate::types::Type;
@@ -223,7 +223,7 @@ impl Aggregation {
         };
         let base = base.id;
         if names.is_empty() {
-            self.grouped.entry(base).or_insert(column);
+            self.grouped.get_or_insert_with(base, || column);
         } else if !self
             .grouped_paths
             .iter()
@@ -319,13 +319,13 @@ impl Analyzer<'_> {
         privacy_options: Vec<r::ResolvedOption>,
         graph_operator: Option<&'static str>,
     ) {
-        self.block.aggregation = Some(Aggregation {
+        self.block.aggregation = Some(Box::new(Aggregation {
             graph_operator,
             privacy_mode,
             privacy_options,
             pre_scope: from_scope.clone(),
             ..Aggregation::default()
-        });
+        }));
     }
 
     fn aggregation_column_producer(&self, default: &'static str) -> &'static str {
@@ -358,8 +358,7 @@ impl Analyzer<'_> {
         for column in columns {
             aggregation
                 .grouped
-                .entry(column.id)
-                .or_insert_with(|| column.clone());
+                .get_or_insert_with(column.id, || column.clone());
             let source = super::column_producing_expr_through_projects(input, column);
             if let Some(source) = source.filter(|source| !reads_correlated_column(source)) {
                 aggregation.record_grouped_path(source, column.clone());
@@ -371,7 +370,7 @@ impl Analyzer<'_> {
         self.block
             .aggregation
             .as_ref()
-            .is_some_and(Aggregation::aggregates)
+            .is_some_and(|aggregation| aggregation.aggregates())
     }
 
     fn has_grouping_call(&self) -> bool {
@@ -412,17 +411,17 @@ impl Analyzer<'_> {
         ast_expr: &ast::Expr,
         scope: &Scope,
     ) -> (Result<r::Expr>, Aggregation) {
-        let saved = self.block.aggregation.replace(Aggregation {
+        let saved = self.block.aggregation.replace(Box::new(Aggregation {
             pre_scope: scope.clone(),
             ..Aggregation::default()
-        });
+        }));
         let context = ExprContext {
             allows_aggregation: true,
             ..ExprContext::from(clause)
         };
         let resolved = self.resolve_expr_in(context, ast_expr, scope);
         let state = std::mem::replace(&mut self.block.aggregation, saved);
-        (resolved, state.expect("the fresh aggregation"))
+        (resolved, *state.expect("the fresh aggregation"))
     }
 
     pub(super) fn resolve_pivot_aggregate(

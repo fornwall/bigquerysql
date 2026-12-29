@@ -157,7 +157,7 @@ impl Analyzer<'_> {
             let column = named.column.clone();
             distinct.push_group_key(r::ComputedColumn { column, expr });
         }
-        let saved = self.block.aggregation.replace(distinct);
+        let saved = self.block.aggregation.replace(Box::new(distinct));
         let context = ExprContext {
             clause: "ORDER BY clause",
             post_group_by: true,
@@ -258,7 +258,7 @@ impl Analyzer<'_> {
         if !self.expr_context.post_group_by {
             return None;
         }
-        self.block.aggregation.as_ref()
+        self.block.aggregation.as_deref()
     }
 
     /// Whether `range_var` is a table alias whose columns a grouping replaced.

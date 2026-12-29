@@ -16,8 +16,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(crate) struct StarReplacements<'a> {
     excluded: NameSet<'a>,
-    /// The REPLACE items by lowercased name.
-    replaced: HashMap<String, SelectItem<'a>>,
+    /// The REPLACE items that no column has taken yet, by lowercased name.
+    replaced: HashMap<String, Option<SelectItem<'a>>>,
 }
 
 impl<'a> StarReplacements<'a> {
@@ -34,9 +34,13 @@ impl<'a> StarReplacements<'a> {
         if self.excluded.contains(&name) {
             return;
         }
-        let replacement =
-            (!self.replaced.is_empty()).then(|| self.replaced.remove(ascii::lower(&name).as_str()));
-        items.push(replacement.flatten().unwrap_or_else(|| SelectItem {
+        let replacement = if self.replaced.is_empty() {
+            None
+        } else {
+            let replaced = self.replaced.get_mut(ascii::lower(&name).as_str());
+            replaced.and_then(Option::take)
+        };
+        items.push(replacement.unwrap_or_else(|| SelectItem {
             name,
             resolved: resolved(),
             kind: SelectItemKind::Star {
@@ -258,7 +262,8 @@ impl Analyzer<'_> {
                 },
             };
             let key = item.name.name.to_lower();
-            if replacements.replaced.insert(key, replacement).is_some() {
+            let earlier = replacements.replaced.insert(key, Some(replacement));
+            if earlier.is_some() {
                 reject!(
                     item.name.span,
                     "Duplicate column {literal} in SELECT * REPLACE list"

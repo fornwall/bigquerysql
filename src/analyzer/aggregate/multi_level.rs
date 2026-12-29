@@ -87,7 +87,10 @@ impl Analyzer<'_> {
     /// which starts with the grouping keys it inherits.
     // Inlined, its temporaries would weigh on the frame that resolves the arguments.
     #[inline(never)]
-    pub(super) fn enter_multi_level_aggregation(&mut self, scope: &Scope) -> Option<Aggregation> {
+    pub(super) fn enter_multi_level_aggregation(
+        &mut self,
+        scope: &Scope,
+    ) -> Option<Box<Aggregation>> {
         let outer = self.block.aggregation.as_ref();
         let inherited: Vec<r::Expr> = outer
             .filter(|agg| agg.grouping_set_list.is_empty())
@@ -104,7 +107,7 @@ impl Analyzer<'_> {
             pre_scope: self.aggregate_arguments_scope(scope),
             ..Aggregation::default()
         };
-        let enclosing = self.block.aggregation.replace(local);
+        let enclosing = self.block.aggregation.replace(Box::new(local));
         for expr in inherited {
             if field_path_root(&expr).is_some() && !reads_correlated_column(&expr) {
                 self.add_aggregate_group_key(expr);
@@ -121,7 +124,7 @@ impl Analyzer<'_> {
     #[inline(never)]
     pub(super) fn leave_multi_level_aggregation(
         &mut self,
-        enclosing: Option<Aggregation>,
+        enclosing: Option<Box<Aggregation>>,
         call: Result<r::Expr>,
     ) -> Result<r::Expr> {
         let local = self
@@ -149,8 +152,8 @@ impl Analyzer<'_> {
     /// the aggregation in its place.
     pub(super) fn restore_enclosing_aggregation(
         &mut self,
-        enclosing: Option<Aggregation>,
-    ) -> Option<Aggregation> {
+        enclosing: Option<Box<Aggregation>>,
+    ) -> Option<Box<Aggregation>> {
         std::mem::replace(&mut self.block.aggregation, enclosing)
     }
 
@@ -259,7 +262,7 @@ impl Analyzer<'_> {
 
     /// The multi-level aggregation past whose GROUP BY the expression being resolved is.
     pub(crate) fn own_multi_level_grouping(&self) -> Option<&Aggregation> {
-        let local = self.block.aggregation.as_ref();
+        let local = self.block.aggregation.as_deref();
         local.filter(|agg| self.expr_context.post_group_by && agg.is_multi_level)
     }
 

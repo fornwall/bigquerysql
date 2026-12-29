@@ -379,7 +379,7 @@ labelled_enum! {
 }
 
 /// How a query parameter is referenced.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ParameterBinding {
     /// `@name`.
     Name(String),

@@ -86,7 +86,7 @@ pub(super) struct FoldEnv<'a> {
     time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
     undeclared: Option<&'a super::undeclared::UndeclaredParameterLog>,
     float_literals: Option<(&'a str, &'a super::float_literals::FloatLiterals)>,
-    struct_field_spans: Option<&'a std::collections::BTreeMap<usize, Vec<crate::Span>>>,
+    struct_field_spans: Option<&'a crate::hash::HashMap<usize, Vec<crate::Span>>>,
 }
 
 impl<'a> FoldEnv<'a> {
@@ -107,7 +107,7 @@ impl<'a> FoldEnv<'a> {
 
     pub(super) fn with_struct_field_spans(
         self,
-        spans: &'a std::collections::BTreeMap<usize, Vec<crate::Span>>,
+        spans: &'a crate::hash::HashMap<usize, Vec<crate::Span>>,
     ) -> Self {
         FoldEnv {
             struct_field_spans: Some(spans),

@@ -1,8 +1,8 @@
 //! `JSON` values: validating and normalizing JSON text as BigQuery stores it,
 //! and writing JSON strings and numbers as BigQuery prints them.
 
+use crate::hash::HashMap;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::ops::Range;
 
@@ -81,9 +81,9 @@ pub fn check_nesting(text: &str) -> Result<(), &'static str> {
 }
 
 /// The normalized value of each field of the JSON object `text`, the last of a repeated name.
-pub(crate) fn object_fields(text: &str) -> Result<BTreeMap<String, String>, String> {
+pub(crate) fn object_fields(text: &str) -> Result<HashMap<String, String>, String> {
     let mut parser = Parser::new(text, WideNumberMode::Round);
-    let mut fields = BTreeMap::new();
+    let mut fields = HashMap::default();
     if !parser.take('{') {
         return Err(parser.syntax_error("value", "; expected '{'"));
     }
@@ -744,13 +744,11 @@ mod tests {
 
     #[test]
     fn object_fields_keep_last_duplicate_and_normalize_nested_values() {
-        assert_eq!(
-            object_fields(r#"{"z":0,"a":{"b":2,"a":1},"z":[true,"é"]}"#),
-            Ok(BTreeMap::from([
-                ("a".to_string(), r#"{"a":1,"b":2}"#.to_string()),
-                ("z".to_string(), r#"[true,"é"]"#.to_string()),
-            ]))
-        );
+        let fields = object_fields(r#"{"z":0,"a":{"b":2,"a":1},"z":[true,"é"]}"#).unwrap();
+        assert!(fields.iter().eq(&[
+            ("z".to_string(), r#"[true,"é"]"#.to_string()),
+            ("a".to_string(), r#"{"a":1,"b":2}"#.to_string()),
+        ]));
         for other in ["[]", "{} 1", "{\"a\":1", "{\"a\"}"] {
             assert!(object_fields(other).is_err(), "{other}");
         }

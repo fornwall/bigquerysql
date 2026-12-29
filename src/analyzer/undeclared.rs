@@ -1,10 +1,12 @@
 use crate::analysis::UndeclaredParameters;
 use crate::error::{Error, Result, Span};
+use crate::hash::HashMap;
 use crate::options::QueryParameters;
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]
 pub(super) struct UndeclaredParameterLog {
@@ -13,7 +15,8 @@ pub(super) struct UndeclaredParameterLog {
 
 #[derive(Debug, Default)]
 struct Entries {
-    untyped: BTreeMap<usize, (r::ParameterBinding, Span)>,
+    /// The parameters that have no type yet, by where they start.
+    untyped: HashMap<usize, Option<(r::ParameterBinding, Span)>>,
     inferred: Vec<(r::ParameterBinding, Span, Type)>,
 }
 
@@ -22,7 +25,7 @@ impl UndeclaredParameterLog {
         self.entries
             .borrow_mut()
             .untyped
-            .insert(span.start, (binding.clone(), span));
+            .insert(span.start, Some((binding.clone(), span)));
     }
 
     pub(super) fn assign(&self, expr: &r::Expr, target: &Type) -> Option<r::Expr> {
@@ -35,7 +38,7 @@ impl UndeclaredParameterLog {
             return None;
         };
         let mut entries = self.entries.borrow_mut();
-        entries.untyped.remove(&span.start);
+        entries.untyped.insert(span.start, None);
         entries
             .inferred
             .push((binding.clone(), *span, target.clone()));
@@ -50,28 +53,32 @@ impl UndeclaredParameterLog {
         self,
         parameters: &QueryParameters,
     ) -> Result<Option<UndeclaredParameters>> {
-        let Entries { untyped, inferred } = self.entries.into_inner();
-        let inferred = inferred.into_iter().chain(
-            untyped
-                .into_values()
-                .map(|(binding, span)| (binding, span, Type::Int64)),
-        );
+        let Entries {
+            untyped,
+            mut inferred,
+        } = self.entries.into_inner();
+        let mut untyped: Vec<_> = untyped.into_iter().filter_map(|(_, entry)| entry).collect();
+        stable_sort::sort_by_key(&mut untyped, |(_, span)| span.start);
+        let default = |(binding, span)| (binding, span, Type::Int64);
+        inferred.extend(untyped.into_iter().map(default));
         match parameters {
             QueryParameters::UndeclaredNamed(_) => {
                 Ok(Some(UndeclaredParameters::Named(fold_named(inferred)?)))
             }
             QueryParameters::UndeclaredPositional => {
-                let mut by_position = BTreeMap::new();
+                let mut types = Vec::new();
                 for (binding, _, ty) in inferred {
                     let r::ParameterBinding::Position(position) = binding else {
                         unreachable!(
                             "positional parameter mode resolves every parameter to a position"
                         );
                     };
-                    by_position.insert(position, ty);
+                    let position = position as usize;
+                    types.resize(types.len().max(position), None);
+                    types[position - 1] = Some(ty);
                 }
                 Ok(Some(UndeclaredParameters::Positional(
-                    by_position.into_values().collect(),
+                    types.into_iter().flatten().collect(),
                 )))
             }
             QueryParameters::Named(_) | QueryParameters::Positional(_) | QueryParameters::None => {
@@ -81,41 +88,34 @@ impl UndeclaredParameterLog {
     }
 }
 
+/// The type of each parameter, or the first conflict by name and then in the order of inference.
 fn fold_named(
-    inferred: impl Iterator<Item = (r::ParameterBinding, Span, Type)>,
+    mut inferred: Vec<(r::ParameterBinding, Span, Type)>,
 ) -> Result<BTreeMap<String, Type>> {
-    let mut byname: BTreeMap<String, Result<Type>> = BTreeMap::new();
+    stable_sort::sort_by(&mut inferred, |(a, ..), (b, ..)| a.cmp(b));
+    let mut named: Vec<(String, Type)> = Vec::new();
     for (binding, span, ty) in inferred {
         let r::ParameterBinding::Name(name) = binding else {
             unreachable!("named parameter mode resolves every parameter to a name");
         };
-        match byname.entry(name) {
-            Entry::Vacant(entry) => {
-                entry.insert(Ok(ty));
-            }
-            Entry::Occupied(mut entry) => {
-                if let Ok(first) = entry.get()
-                    && !first.equals(&ty)
-                {
-                    let error = Error::type_mismatch(
+        match named.last() {
+            Some((last, first)) if *last == name => {
+                if !first.equals(&ty) {
+                    return Err(Error::type_mismatch(
                         span,
                         format!(
-                            "Undeclared parameter '{}' is used assuming different types ({} vs {})",
-                            entry.key(),
+                            "Undeclared parameter '{name}' is used assuming different types \
+                             ({} vs {})",
                             first.short_type_name(),
                             ty.short_type_name(),
                         ),
-                    );
-                    *entry.get_mut() = Err(error);
+                    ));
                 }
             }
+            _ => named.push((name, ty)),
         }
     }
-    let mut named = BTreeMap::new();
-    for (name, ty) in byname {
-        named.insert(name, ty?);
-    }
-    Ok(named)
+    Ok(named.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -140,7 +140,7 @@ mod tests {
             )
         });
         assert_eq!(
-            fold_named(inferred).expect_err("both names have conflicting inferences"),
+            fold_named(inferred.collect()).expect_err("both names have conflicting inferences"),
             Error::type_mismatch(
                 Span::new(3, 4),
                 "Undeclared parameter 'a' is used assuming different types (STRING vs BYTES)"
@@ -168,7 +168,7 @@ mod tests {
             )
         });
         assert_eq!(
-            fold_named(inferred).expect("field-name case does not change type equality"),
+            fold_named(inferred.collect()).expect("field-name case does not change type equality"),
             BTreeMap::from([("p".to_string(), first), ("q".to_string(), Type::Bool)]),
         );
     }
