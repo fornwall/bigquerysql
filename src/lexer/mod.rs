@@ -11,7 +11,7 @@ pub(crate) mod string;
 pub(crate) mod token;
 
 use crate::ascii::{is_identifier_byte, is_identifier_start};
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::string::LiteralPrefix;
 use std::fmt;
@@ -61,7 +61,8 @@ pub(crate) fn mark_script_label(tokens: &mut [Token], at: usize) {
 
 impl Lexer<'_> {
     fn error(&self, start: usize, end: usize, message: impl fmt::Display) -> Error {
-        Error::lex(self.text, Span::new(start, end), message)
+        let message = format!("Syntax error: {message}");
+        Error::in_source(ErrorKind::Lex, self.text, Span::new(start, end), message)
     }
 
     fn run(mut self) -> (Vec<Token>, Option<Error>) {

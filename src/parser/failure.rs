@@ -1,7 +1,7 @@
 use super::Parser;
 use crate::ascii::is_space_char;
 use crate::ast::{Expr, Statement};
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::stable_sort;
@@ -54,12 +54,16 @@ impl Parser<'_> {
     #[cold]
     pub(super) fn fail_unprefixed(&mut self, span: Span, message: impl Display) {
         if self.failure.is_none() {
-            self.fail_with(Error::parse_unprefixed(self.src(), span, message));
+            self.fail_with(self.error_unprefixed(span, message));
         }
     }
 
     pub(super) fn error(&self, span: Span, message: impl Display) -> Error {
-        Error::parse(self.src(), span, message)
+        self.error_unprefixed(span, format_args!("Syntax error: {message}"))
+    }
+
+    fn error_unprefixed(&self, span: Span, message: impl Display) -> Error {
+        Error::in_source(ErrorKind::Parse, self.src(), span, message.to_string())
     }
 
     /// Stands in for the expression of a production that failed.

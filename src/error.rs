@@ -377,6 +377,7 @@ impl Error {
 
     /// An unpositioned analysis error, for example for a [`Catalog`](crate::Catalog) hook to
     /// return.
+    #[cold]
     #[must_use]
     pub fn analysis(kind: AnalysisKind, message: impl Into<String>) -> Error {
         Error::analysis_of(kind, None, message)
@@ -384,7 +385,6 @@ impl Error {
 
     /// An error for valid SQL that a program cannot handle yet, described by `feature`.
     #[cold]
-    #[inline(never)]
     #[must_use]
     pub fn unsupported(feature: impl Into<String>) -> Error {
         Error::new(ErrorKind::Unsupported, feature.into(), None, None)
@@ -494,7 +494,6 @@ impl Error {
     }
 
     #[cold]
-    #[inline(never)]
     pub(crate) fn invalid(span: Option<Span>, message: fmt::Arguments<'_>) -> Error {
         Error::analysis_of(AnalysisKind::Invalid, span, fmt::format(message))
     }
@@ -514,41 +513,14 @@ impl Error {
         }))
     }
 
-    fn at(kind: ErrorKind, src: &str, span: Span, message: String) -> Error {
+    /// An error of the lexer or the parser at `span` of `src`.
+    #[cold]
+    pub(crate) fn in_source(kind: ErrorKind, src: &str, span: Span, message: String) -> Error {
         let position = Position::in_source(src, span.start);
         Error::new(kind, message, Some(span), Some(position))
     }
 
     #[cold]
-    #[inline(never)]
-    pub(crate) fn parse(src: &str, span: Span, message: impl fmt::Display) -> Error {
-        Error::at(
-            ErrorKind::Parse,
-            src,
-            span,
-            format!("Syntax error: {message}"),
-        )
-    }
-
-    #[cold]
-    #[inline(never)]
-    pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl fmt::Display) -> Error {
-        Error::at(ErrorKind::Parse, src, span, message.to_string())
-    }
-
-    #[cold]
-    #[inline(never)]
-    pub(crate) fn lex(src: &str, span: Span, message: impl fmt::Display) -> Error {
-        Error::at(
-            ErrorKind::Lex,
-            src,
-            span,
-            format!("Syntax error: {message}"),
-        )
-    }
-
-    #[cold]
-    #[inline(never)]
     pub(crate) fn analysis_of(
         kind: AnalysisKind,
         span: impl Into<Option<Span>>,
@@ -724,7 +696,7 @@ mod tests {
 
     #[test]
     fn with_source_only_fills_unlocated_analysis_errors() {
-        let err = Error::parse("SELECT 1", Span::new(7, 8), "boom");
+        let err = Error::in_source(ErrorKind::Parse, "SELECT 1", Span::new(7, 8), "boom".into());
         assert_eq!(err.clone().with_source("\n\n\nSELECT 1"), err);
 
         let filled = Error::type_mismatch(Span::new(7, 8), "boom").with_source("SELECT 1");
@@ -761,7 +733,12 @@ mod tests {
             ("SELECT 'é😀'", 0, "SELECT 'é😀'\n^"), ("SELECT '\\t'", 0, "SELECT '\\t'\n^"),
         ];
         for (src, offset, body) in cases {
-            let error = Error::parse(src, Span::new(offset, offset + 1), "boom");
+            let error = Error::in_source(
+                ErrorKind::Parse,
+                src,
+                Span::new(offset, offset + 1),
+                "boom".into(),
+            );
             let lines = caret_lines(&error, src);
             assert_eq!(lines, format!("\n{body}"), "{src:?} at byte {offset}");
         }
@@ -779,14 +756,12 @@ mod tests {
             ("", usize::MAX, 0, "\n^"),
             ("", usize::MAX, u32::MAX, "\n^"),
         ] {
-            let error = Error::lex("", Span::new(0, 0), "boom").with_location(
-                Some(Span::new(start, 0)),
-                Some(Position { line: 0, column }),
-            );
-            assert_eq!(
-                error.to_string(),
-                format!("Syntax error: boom at [0:{column}]")
-            );
+            let error = Error::in_source(ErrorKind::Lex, "", Span::new(0, 0), "boom".into())
+                .with_location(
+                    Some(Span::new(start, 0)),
+                    Some(Position { line: 0, column }),
+                );
+            assert_eq!(error.to_string(), format!("boom at [0:{column}]"));
             assert_eq!(caret_lines(&error, src), format!("\n{body}"), "{src:?}");
         }
     }
