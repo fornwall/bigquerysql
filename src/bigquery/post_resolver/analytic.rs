@@ -1,5 +1,4 @@
 use super::liveness::{Liveness, Location};
-use super::null_order::unsupported_null_order;
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
@@ -48,19 +47,13 @@ pub(super) fn range_null_order(
     call: &r::AnalyticCall,
     group: &r::AnalyticFunctionGroup,
 ) -> Result<()> {
-    if call
-        .window_frame
-        .as_ref()
-        .is_some_and(|frame| frame.unit == ast::FrameUnit::Range)
-        && let Some(ordering) = &group.order_by
-        && let Some(message) = unsupported_null_order(
-            &ordering.order_by_item_list,
-            "RANGE clauses of analytic functions",
-        )
-    {
-        reject!("{message}");
+    match (&call.window_frame, &group.order_by) {
+        (Some(frame), Some(ordering)) if frame.unit == ast::FrameUnit::Range => {
+            let clause = "RANGE clauses of analytic functions";
+            aggregate::null_order(&ordering.order_by_item_list, clause)
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Whether the count of an IS_FIRST call is valid, neither NULL nor negative; `None` if its

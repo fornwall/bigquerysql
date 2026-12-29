@@ -9,9 +9,7 @@ pub(super) fn unsupported_measure_use(stmt: &r::Statement) -> Result<()> {
     if !nodes_except_options(root).any(|node| is_agg(node.as_expr())) {
         return Ok(());
     }
-    Descendants::new(root, push_children_in_rewriter_order)
-        .find_map(unsupported)
-        .map_or(Ok(()), |message| reject!("{message}"))
+    reject_if(Descendants::new(root, push_children_in_rewriter_order).find_map(unsupported))
 }
 
 fn unsupported(node: Node<'_>) -> Option<&'static str> {
@@ -94,6 +92,6 @@ fn is_agg_call(call: &r::AggregateCall) -> bool {
 }
 
 fn repeats_a_column(columns: &[r::ResolvedColumn]) -> bool {
-    let mut seen = crate::hash::HashSet::default();
+    let mut seen = crate::analyzer::ColumnIdSet::default();
     columns.iter().any(|column| !seen.insert(column.id))
 }

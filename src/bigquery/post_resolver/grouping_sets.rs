@@ -1,5 +1,5 @@
 use super::*;
-use crate::stable_sort;
+use crate::analyzer::ColumnIdSet;
 
 const MOST_GROUPING_SETS: usize = 4096;
 const MOST_COLUMNS: usize = 50;
@@ -77,24 +77,23 @@ fn grouping_set_list(scan: &r::Scan) -> Option<&[r::GroupingSet]> {
 }
 
 fn distinct_grouping_columns(list: &[r::GroupingSet]) -> usize {
-    let mut ids: Vec<usize> = Vec::new();
-    let mut push = |exprs: &[r::Expr]| {
-        ids.extend(exprs.iter().filter_map(|expr| match expr {
-            r::Expr::ColumnRef { column, .. } => Some(column.id),
-            _ => None,
-        }));
+    let (mut seen, mut count) = (ColumnIdSet::default(), 0);
+    let mut read = |exprs: &[r::Expr]| {
+        for expr in exprs {
+            if let r::Expr::ColumnRef { column, .. } = expr {
+                count += usize::from(seen.insert(column.id));
+            }
+        }
     };
     for set in list {
         match set {
-            r::GroupingSet::Set(exprs) => push(exprs),
+            r::GroupingSet::Set(exprs) => read(exprs),
             r::GroupingSet::Rollup(batches) | r::GroupingSet::Cube(batches) => {
                 for batch in batches {
-                    push(&batch.column_list);
+                    read(&batch.column_list);
                 }
             }
         }
     }
-    stable_sort::sort_by(&mut ids, Ord::cmp);
-    ids.dedup();
-    ids.len()
+    count
 }

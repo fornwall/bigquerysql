@@ -31,9 +31,7 @@ impl Rewrites {
         if self.subquery {
             reject!("Subquery in unsupported location: GroupRowsScan.");
         }
-        if let Some(message) = self.rewrite {
-            reject!("{message}");
-        }
+        reject_if(self.rewrite)?;
         if self.grouping_sets {
             reject!(
                 "Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE."
@@ -50,26 +48,28 @@ impl Rewrites {
     }
 }
 
-pub(super) fn unsupported_form(call: &r::AggregateCall) -> Option<String> {
-    let grouping = call.multi_level.as_ref()?;
+pub(super) fn unsupported_form(call: &r::AggregateCall) -> Result<()> {
+    let Some(grouping) = &call.multi_level else {
+        return Ok(());
+    };
     let name = call.function.called_name(call.alias);
     if grouping.aggregate_list.is_empty() {
-        return Some(format!(
+        reject!(
             "Function {name} has empty aggregate function list. This is not supported in \
              multi-level aggregation."
-        ));
+        );
     }
     if grouping.having_expr.is_some() {
-        return Some(format!(
+        reject!(
             "Function {name} has both having expression and group by list. This is not supported \
              in multi-level aggregation."
-        ));
+        );
     }
-    grouping
-        .group_by_list
-        .iter()
-        .any(|key| key.column.collation.is_specified())
-        .then(|| "Multi-level aggregation does not support grouping key with collation.".into())
+    let mut keys = grouping.group_by_list.iter();
+    if keys.any(|key| key.column.collation.is_specified()) {
+        reject!("Multi-level aggregation does not support grouping key with collation.");
+    }
+    Ok(())
 }
 
 fn has_subquery(expr: &r::Expr) -> bool {

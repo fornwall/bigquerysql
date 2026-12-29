@@ -12,8 +12,6 @@
 
 use super::join_predicate::{Sides, join_condition};
 use super::liveness::{Liveness, Location};
-use super::query_rules::LaterChecks;
-use super::unsupported_calls::{refused_ai_argument, unsupported_aggregate_form};
 use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
@@ -45,6 +43,67 @@ pub(super) enum Rule {
     Aggregate,
 }
 
+/// Why BigQuery refuses a call, whatever simplifying leaves of its arguments: a value that an AI
+/// function does not take, or an aggregate function that BigQuery supports only as a scalar or
+/// analytic one, or only without DISTINCT.
+pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
+    let (function, signature, args) = match expr {
+        r::Expr::AggregateFunctionCall(call) => {
+            let Function::Builtin(function) = call.function else {
+                return None;
+            };
+            let error = match function {
+                B::ApproxTopSum if call.distinct => format!(
+                    "DISTINCT aggregator 'approx_top_sum' with {} arguments is not supported.",
+                    call.args.len()
+                ),
+                B::ElementwiseAvg
+                | B::ElementwiseSum
+                | B::PercentileCont
+                | B::PercentileDisc
+                | B::StNearestNeighbors => {
+                    format!("{} aggregate function is not supported.", function.name())
+                }
+                _ => return None,
+            };
+            return Some((Rule::Aggregate, error));
+        }
+        r::Expr::FunctionCall {
+            function: Function::Builtin(function @ (B::AiIf | B::AiScore | B::AiClassify)),
+            signature,
+            args,
+            ..
+        } => (function, signature, args),
+        _ => return None,
+    };
+    let parameters = signature.arguments(args);
+    let passed = parameters.iter().filter(|it| it.occurrences > 0).zip(args);
+    let literal = |name| {
+        let mut passed = passed.clone();
+        passed.find_map(|(parameter, arg)| {
+            arg.as_literal().filter(|_| parameter.name() == Some(name))
+        })
+    };
+    if let Some(r::Value::Float64(ratio)) = literal("max_error_ratio")
+        && !(0.0..=1.0).contains(ratio)
+    {
+        let name = function.name();
+        let error = format!("The max_error_ratio argument to {name} must be between 0.0 and 1.0.");
+        return Some((Rule::ErrorRatio, error));
+    }
+    let Some(r::Value::Array(categories)) = literal("categories") else {
+        return None;
+    };
+    let error = if !(2..=100).contains(&categories.len()) {
+        "categories must be an array containing at least 2 and at most 100 elements."
+    } else if categories.contains(&r::Value::Null) {
+        "The category list contains a null element."
+    } else {
+        return None;
+    };
+    Some((Rule::Categories, error.to_owned()))
+}
+
 struct Finding<'a> {
     rule: Rule,
     location: Location<'a>,
@@ -55,44 +114,37 @@ struct Finding<'a> {
     error: String,
 }
 
-/// Checks these rules in `stmt`, where `later` has the first error about an AI function and about
-/// an aggregate function, which may be in the body of a function that `stmt` calls.
-pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
+/// Checks these rules in `stmt`, which calls functions with the errors `in_called_bodies`.
+pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)>) -> Result<()> {
     let mut query = Simplifier::default();
     let mut findings = Vec::new();
     let liveness = Liveness::of(stmt, |node, ancestors| {
         query.read(node, ancestors);
-        let (rule, error) = match node {
+        let refused = match node {
             Node::Expr(r::Expr::AnalyticFunctionCall(call)) => {
-                let error = constant_arguments(call).find_map(|(position, arg)| {
+                constant_arguments(call).find_map(|(position, arg)| {
                     let found = match query.simplify(arg, inside_expression(ancestors)) {
                         Simplified::Column => "Deref",
                         Simplified::Call => "Function",
                         _ => return None,
                     };
-                    Some(format!(
+                    let error = format!(
                         "Argument {position} to analytic function '{}' has to be a constant. \
                          Found {found}.",
                         call.function.name()
-                    ))
-                });
-                (Rule::ConstantArgument, error)
+                    );
+                    Some((Rule::ConstantArgument, error))
+                })
             }
-            Node::Expr(r::Expr::AggregateFunctionCall(call)) => {
-                (Rule::Aggregate, unsupported_aggregate_form(call))
-            }
-            Node::Expr(expr) => match refused_ai_argument(expr) {
-                Some((rule, error)) => (rule, Some(error)),
-                None => return,
-            },
+            Node::Expr(expr) => refused_call(expr),
             _ if is_a_full_join(node) && query.lacks_an_equality(node, ancestors) => {
                 let error = "FULL OUTER JOIN cannot be used without a condition that is an \
                              equality of fields from both sides of the join.";
-                (Rule::FullJoin, Some(error.to_owned()))
+                Some((Rule::FullJoin, error.to_owned()))
             }
-            _ => return,
+            _ => None,
         };
-        if let Some(error) = error {
+        if let Some((rule, error)) = refused {
             let mut enclosing = ancestors.iter().filter_map(|node| node.as_expr());
             let scan = ancestors.iter().rev().find_map(|node| node.as_scan());
             let aggregation = scan.and_then(r::Scan::aggregate_base);
@@ -109,9 +161,7 @@ pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
     if query.may_drop_operands {
         return Ok(());
     }
-    let aggregate = later.unsupported_aggregate.as_ref();
-    let first = aggregate.map(|error| (Rule::Aggregate, error.clone()));
-    for (rule, error) in later.refused_ai_argument.iter().cloned().chain(first) {
+    for (rule, error) in in_called_bodies {
         if findings.iter().all(|finding| finding.rule != rule) {
             findings.push(Finding {
                 rule,

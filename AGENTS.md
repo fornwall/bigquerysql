@@ -53,8 +53,8 @@ scripts/fuzz.sh [seconds]
 - Keep analysis clock-free; carry time and table-age inputs for engine evaluation.
 - Keep fixed keywords, DDL object types, system variables, and dialect policy in
   `src/bigquery/`.
-- Sequence post-resolver checks in `post_resolver::validate`, gating rules skipped
-  by each `Checking` kind. Positioned rules belong in `analyzer/`; measured
+- Sequence post-resolver checks in `post_resolver::validate`, gating the rules on a body
+  that BigQuery checks only where it is read or called. Positioned rules belong in `analyzer/`; measured
   unpositioned rules belong in `src/bigquery/post_resolver/`.
 - After `evaluate_options`, rules walk with `nodes_except_options` or
   `nodes_through_called_bodies` of `src/bigquery/post_resolver/walk.rs`. Walk separately

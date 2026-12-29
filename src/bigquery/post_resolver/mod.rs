@@ -27,7 +27,6 @@ mod match_recognize;
 mod materialized_view;
 mod measure_rewriter;
 mod multilevel;
-mod null_order;
 mod option_values;
 mod partition_by;
 mod pivot;
@@ -63,6 +62,7 @@ use crate::bigquery::statement_type::StatementCategory;
 use column_walk::ColumnWalk;
 use declared_field::{DeclaredField, declared_fields};
 use option_values::OptionValueChecker;
+use query_rules::LaterChecks;
 use walk::{
     Contents, is_option, nodes_except_options, nodes_through_called_bodies,
     push_children_except_options,
@@ -110,10 +110,9 @@ fn rules(
     deferred: &mut DeferredErrors,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let checking = Checking::of(stmt, context.options.stored_bodies);
-    let checks_body = !checking.defers_body();
+    let checks_body = !defers_body(stmt, context.options.stored_bodies);
     let contents = Contents::of(stmt);
-    if contents.recursive_query && checking != Checking::ViewBodyOnRead {
+    if contents.recursive_query && (checks_body || !matches!(stmt, S::CreateView(_))) {
         with_recursive::validate(stmt, context.root)?;
     }
     if contents.sample {
@@ -171,8 +170,12 @@ fn rules(
         match_recognize::nested(stmt)?;
     }
     let created = Created::of(stmt);
-    let later = query_rules::first_query_violation(stmt, checking, context)?;
-    if contents.option_or_hint && checking == Checking::Ordinary {
+    let later = if checks_body {
+        query_rules::first_query_violation(stmt, context)?
+    } else {
+        LaterChecks::default()
+    };
+    if contents.option_or_hint && checks_body {
         hints::query_plan_hint(stmt)?;
     }
     if let Some(created) = created.filter(|created| created.writes_rows()) {
@@ -194,15 +197,12 @@ fn rules(
             Err(error)
         })
     };
-    let has_simplified_rules = later.constant_argument
-        || later.refused_ai_argument.is_some()
-        || later.unsupported_aggregate.is_some()
-        || contents.full_join && checks_body;
-    if has_simplified_rules {
-        after_filters(simplified::validate(stmt, &later))?;
+    if later.simplified || contents.full_join && checks_body {
+        after_filters(simplified::validate(stmt, later.in_called_bodies))?;
     }
-    if later.encryption {
-        after_filters(encryption::validate(stmt, &context))?;
+    after_filters(reject_if(later.keyset_argument))?;
+    if later.wrapped_keyset {
+        after_filters(encryption::wrapped_keysets(stmt, &context))?;
     }
     if let Some(columns) = columns {
         fields::declared_field_repeated_in_another_case(columns)?;
@@ -392,39 +392,15 @@ fn unsupported_format_option(options: &[r::ResolvedOption]) -> Result<()> {
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Checking {
-    Ordinary,
-    ViewBodyOnRead,
-    FunctionBodyOnCall,
-    Dml,
-    Dcl,
-}
-
-impl Checking {
-    fn of(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> Checking {
-        let as_created = stored_bodies == crate::StoredBodies::AsCreated;
-        match stmt {
-            r::Statement::CreateView(_) if as_created => Checking::ViewBodyOnRead,
-            r::Statement::CreateRowAccessPolicy(_) => Checking::FunctionBodyOnCall,
-            r::Statement::CreateFunction(_) | r::Statement::CreateTableFunction(_)
-                if as_created =>
-            {
-                Checking::FunctionBodyOnCall
-            }
-            _ => match stmt.category() {
-                StatementCategory::Dml => Checking::Dml,
-                StatementCategory::Dcl => Checking::Dcl,
-                _ => Checking::Ordinary,
-            },
+/// Whether BigQuery leaves the rules on the query in `stmt` to the statements that read or call what
+/// `stmt` creates.
+fn defers_body(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> bool {
+    match stmt {
+        S::CreateRowAccessPolicy(_) => true,
+        S::CreateView(_) | S::CreateFunction(_) | S::CreateTableFunction(_) => {
+            stored_bodies == crate::StoredBodies::AsCreated
         }
-    }
-
-    fn defers_body(self) -> bool {
-        matches!(
-            self,
-            Checking::ViewBodyOnRead | Checking::FunctionBodyOnCall
-        )
+        _ => false,
     }
 }
 

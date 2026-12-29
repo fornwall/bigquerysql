@@ -1,4 +1,3 @@
-use super::null_order::unsupported_null_order;
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
@@ -71,9 +70,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
             builtin.sql_name()
         );
     }
-    if let Some(message) = unsupported_null_order(order_by_item_list, "aggregate functions") {
-        reject!("{message}");
-    }
+    null_order(order_by_item_list, "aggregate functions")?;
     if *null_handling != r::NullHandlingModifier::DefaultNullHandling
         && let Function::Builtin(
             percentile @ (BuiltinFunction::PercentileCont | BuiltinFunction::PercentileDisc),
@@ -96,6 +93,21 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         && let Some(call) = call_and_unsupported_modifiers(call)
     {
         reject!("WHERE clause not supported in {call}");
+    }
+    Ok(())
+}
+
+/// Refuses NULLS LAST ascending and NULLS FIRST descending, which BigQuery does not support in
+/// `clause`.
+pub(super) fn null_order(items: &[r::OrderByItem], clause: &str) -> Result<()> {
+    for item in items {
+        let (null_order, direction) = match (item.is_descending, item.null_order) {
+            (false, r::NullOrderMode::NullsLast) => ("NULLS LAST", "ascending"),
+            (true, r::NullOrderMode::NullsFirst) => ("NULLS FIRST", "descending"),
+            (false, r::NullOrderMode::NullsFirst | r::NullOrderMode::Unspecified)
+            | (true, r::NullOrderMode::NullsLast | r::NullOrderMode::Unspecified) => continue,
+        };
+        reject!("{null_order} not supported with {direction} sort order in {clause}.");
     }
     Ok(())
 }

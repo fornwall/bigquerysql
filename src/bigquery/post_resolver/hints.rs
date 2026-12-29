@@ -13,10 +13,13 @@ pub(super) fn ddl_statement_hint(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn query_plan_hint(stmt: &r::Statement) -> Result<()> {
-    let Some(name) = last_kept_hint(stmt) else {
+    if matches!(
+        stmt.category(),
+        StatementCategory::Dml | StatementCategory::Dcl
+    ) {
         return Ok(());
-    };
-    Err(invalid!("Unexpected identifier \"{name}\""))
+    }
+    reject_if(last_kept_hint(stmt).map(|name| format!("Unexpected identifier \"{name}\"")))
 }
 
 fn last_kept_hint(stmt: &r::Statement) -> Option<&str> {

@@ -4,14 +4,7 @@ use crate::analyzer::FPE_KEY_TYPE;
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::function::{BuiltinFunction, Function};
 
-pub(super) fn has_checked_arguments(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
-    is_wrapped_keyset_function(builtin)
-        || args
-            .first()
-            .is_some_and(|first| required_keyset_constructor(builtin, first).is_some())
-}
-
-fn is_wrapped_keyset_function(builtin: BuiltinFunction) -> bool {
+pub(super) fn wraps_a_keyset(builtin: BuiltinFunction) -> bool {
     matches!(
         builtin,
         BuiltinFunction::KeysNewWrappedKeyset
@@ -20,28 +13,8 @@ fn is_wrapped_keyset_function(builtin: BuiltinFunction) -> bool {
     )
 }
 
-pub(super) fn validate(stmt: &r::Statement, context: &Context<'_>) -> Result<()> {
-    let mut has_wrapped_key_call = false;
-    for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
-        if let Some(r::Expr::FunctionCall {
-            function: Function::Builtin(builtin),
-            args,
-            ..
-        }) = node.as_expr()
-        {
-            has_wrapped_key_call |= is_wrapped_keyset_function(*builtin);
-            if let Some(message) = keyset_argument_error(*builtin, args) {
-                reject!("{message}");
-            }
-        }
-    }
-    if has_wrapped_key_call {
-        check_destination_kms_names(stmt, context)?;
-    }
-    Ok(())
-}
-
-fn check_destination_kms_names(stmt: &r::Statement, context: &Context<'_>) -> Result<()> {
+/// Checks the arguments of the calls that wrap a keyset.
+pub(super) fn wrapped_keysets(stmt: &r::Statement, context: &Context<'_>) -> Result<()> {
     let mut calls = Vec::new();
     let liveness = Liveness::of(stmt, |node, ancestors| {
         if let Some(r::Expr::FunctionCall {
@@ -49,7 +22,7 @@ fn check_destination_kms_names(stmt: &r::Statement, context: &Context<'_>) -> Re
             args,
             ..
         }) = node.as_expr()
-            && is_wrapped_keyset_function(*builtin)
+            && wraps_a_keyset(*builtin)
         {
             calls.push((*builtin, args, Location::of(ancestors)));
         }
@@ -80,58 +53,45 @@ fn check_destination_kms_names(stmt: &r::Statement, context: &Context<'_>) -> Re
     ))
 }
 
-fn required_keyset_constructor(
-    builtin: BuiltinFunction,
-    first: &r::Expr,
-) -> Option<(BuiltinFunction, &'static str)> {
-    match builtin {
-        BuiltinFunction::DlpDeterministicEncrypt | BuiltinFunction::DlpDeterministicDecrypt => {
-            Some((
-                BuiltinFunction::DlpKeyChain,
-                "The STRUCT input to dlp encryption functions must be the direct output of \
-                 DLP_KEY_CHAIN function without transformations.",
-            ))
-        }
-        BuiltinFunction::AeadEncrypt
-        | BuiltinFunction::AeadDecryptBytes
-        | BuiltinFunction::AeadDecryptString
-        | BuiltinFunction::DeterministicEncrypt
-        | BuiltinFunction::DeterministicDecryptBytes
-        | BuiltinFunction::DeterministicDecryptString
-        | BuiltinFunction::FpeEncrypt
-        | BuiltinFunction::FpeDecrypt
+/// Why BigQuery refuses the keyset that an encryption function gets as a STRUCT.
+pub(super) fn keyset_argument(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static str> {
+    use BuiltinFunction as B;
+    let first = args.first()?;
+    let (constructor, message) = match builtin {
+        B::DlpDeterministicEncrypt | B::DlpDeterministicDecrypt => (
+            B::DlpKeyChain,
+            "The STRUCT input to dlp encryption functions must be the direct output of \
+             DLP_KEY_CHAIN function without transformations.",
+        ),
+        B::AeadEncrypt
+        | B::AeadDecryptBytes
+        | B::AeadDecryptString
+        | B::DeterministicEncrypt
+        | B::DeterministicDecryptBytes
+        | B::DeterministicDecryptString
+        | B::FpeEncrypt
+        | B::FpeDecrypt
             if matches!(first.ty(), Type::Struct(_)) =>
         {
-            Some((
-                BuiltinFunction::KeysKeysetChain,
+            (
+                B::KeysKeysetChain,
                 "The STRUCT input to encryption functions must be the direct output of \
                  KEYS.KEYSET_CHAIN function without transformations.",
-            ))
+            )
         }
-        _ => None,
-    }
-}
-
-fn keyset_argument_error(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static str> {
-    let first = args.first()?;
-    let (constructor, message) = required_keyset_constructor(builtin, first)?;
-    let r::Expr::FunctionCall {
-        function: Function::Builtin(first_builtin),
-        args: first_args,
-        ..
-    } = first
-    else {
-        return Some(message);
+        _ => return None,
     };
-    if *first_builtin != constructor {
-        return Some(message);
+    match first {
+        r::Expr::FunctionCall {
+            function: Function::Builtin(function),
+            args,
+            ..
+        } if *function == constructor => (constructor == B::KeysKeysetChain && args.len() != 2)
+            .then_some(
+                "KEYS.KEYSET_CHAIN as an argument to an encryption function must have 2 arguments.",
+            ),
+        _ => Some(message),
     }
-    if constructor == BuiltinFunction::KeysKeysetChain && first_args.len() != 2 {
-        return Some(
-            "KEYS.KEYSET_CHAIN as an argument to an encryption function must have 2 arguments.",
-        );
-    }
-    None
 }
 
 /// Checks the key arguments of a call that wraps a keyset, and returns the name of the key that

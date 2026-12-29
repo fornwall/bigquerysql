@@ -23,27 +23,20 @@ use crate::resolved::visit::Node;
 /// What the walk found for checks BigQuery makes after its join predicates and samples.
 #[derive(Default)]
 pub(super) struct LaterChecks {
-    /// Whether an argument that must be constant needs its check.
-    pub(super) constant_argument: bool,
-    /// Whether an encryption call needs its arguments checked.
-    pub(super) encryption: bool,
-    /// The error of the first aggregate call of a form BigQuery does not support.
-    pub(super) unsupported_aggregate: Option<String>,
-    /// The error of the first call of an AI function with an argument that BigQuery refuses.
-    pub(super) refused_ai_argument: Option<(simplified::Rule, String)>,
+    /// Whether [`simplified`] has a call to check.
+    pub(super) simplified: bool,
+    /// Its errors in the bodies of the functions that the statement calls.
+    pub(super) in_called_bodies: Vec<(simplified::Rule, String)>,
+    /// The error of the first encryption call whose keyset is not made as it must be.
+    pub(super) keyset_argument: Option<&'static str>,
+    pub(super) wrapped_keyset: bool,
 }
 
-/// Walks `stmt` for the query rules `checking` applies, reporting the first violation in
-/// BigQuery's order.
+/// Walks `stmt` for the first violation in BigQuery's order.
 pub(super) fn first_query_violation(
     stmt: &r::Statement,
-    checking: Checking,
     context: Context<'_>,
 ) -> Result<LaterChecks> {
-    // A view or function body leaves every rule here to the statements that read or call it.
-    if checking.defers_body() {
-        return Ok(LaterChecks::default());
-    }
     let mut walk = Walk {
         stmt,
         folded_script: context.root == AnalysisRoot::FoldedExpression,
@@ -246,23 +239,17 @@ impl<'a> Walk<'a, '_> {
 
     fn after_arguments(&mut self, visit: Visit<'a>, expr: &'a r::Expr) -> Result<()> {
         let in_the_statement = visit.location != Location::CalledBody;
+        if !self.folded_script {
+            self.observe_later(expr, in_the_statement);
+        }
         match expr {
             r::Expr::FunctionCall {
                 function: Function::Builtin(builtin),
                 args,
                 ..
             } => {
-                if !self.folded_script {
-                    // the encryption checks read only the statement's own calls
-                    self.later.encryption |=
-                        in_the_statement && encryption::has_checked_arguments(*builtin, args);
-                    if self.in_a_column_default == 0 {
-                        unsupported_calls::unsupported_call(expr)?;
-                    }
-                    if self.later.refused_ai_argument.is_none() {
-                        self.later.refused_ai_argument =
-                            unsupported_calls::refused_ai_argument(expr);
-                    }
+                if !self.folded_script && self.in_a_column_default == 0 {
+                    unsupported_calls::unsupported_call(*builtin, args)?;
                 }
                 collation::collated_array_is_distinct(expr)?;
                 if !self.folded_script && visit.location != Location::GraphTable {
@@ -272,11 +259,7 @@ impl<'a> Walk<'a, '_> {
             r::Expr::AggregateFunctionCall(call) => {
                 aggregate::aggregate_call(call)?;
                 self.rewrites.observe_call(call);
-                if !self.folded_script && self.later.unsupported_aggregate.is_none() {
-                    self.later.unsupported_aggregate =
-                        unsupported_calls::unsupported_aggregate_form(call);
-                }
-                reject_if(multilevel::unsupported_form(call))?;
+                multilevel::unsupported_form(call)?;
             }
             r::Expr::AnalyticFunctionCall(call) => {
                 let group = *self
@@ -295,13 +278,32 @@ impl<'a> Walk<'a, '_> {
                 // replace with a liveness walk that follows called bodies.
                 self.is_first_count |= in_the_statement
                     && analytic::is_first_count_is_valid(call, self.options) != Some(true);
-                if !self.folded_script && in_the_statement {
-                    self.later.constant_argument |=
-                        simplified::constant_arguments(call).next().is_some();
-                }
             }
             _ => {}
         }
         Ok(())
+    }
+
+    fn observe_later(&mut self, expr: &r::Expr, in_the_statement: bool) {
+        let later = &mut self.later;
+        let refused = simplified::refused_call(expr);
+        if !in_the_statement {
+            later.simplified |= refused.is_some();
+            later.in_called_bodies.extend(refused);
+            return;
+        }
+        later.simplified |= refused.is_some()
+            || (expr.as_analytic_call())
+                .is_some_and(|call| simplified::constant_arguments(call).next().is_some());
+        if let r::Expr::FunctionCall {
+            function: Function::Builtin(builtin),
+            args,
+            ..
+        } = expr
+        {
+            later.wrapped_keyset |= encryption::wraps_a_keyset(*builtin);
+            later.keyset_argument =
+                (later.keyset_argument).or_else(|| encryption::keyset_argument(*builtin, args));
+        }
     }
 }

@@ -1,4 +1,3 @@
-use super::simplified::Rule;
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
@@ -42,16 +41,8 @@ pub(super) fn planned_builtin_table_functions(
 }
 
 /// The builtin calls BigQuery does not support, which it checks once it has read the arguments.
-pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
+pub(super) fn unsupported_call(builtin: BuiltinFunction, args: &[r::Expr]) -> Result<()> {
     use BuiltinFunction as B;
-    let r::Expr::FunctionCall {
-        function: Function::Builtin(builtin),
-        args,
-        ..
-    } = expr
-    else {
-        return Ok(());
-    };
     match builtin {
         B::AeadEnvelopeEncrypt | B::AeadEnvelopeDecryptString | B::AeadEnvelopeDecryptBytes => {
             Err(invalid!("Unsupported {} function.", builtin.sql_name()))
@@ -82,70 +73,6 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
         },
         _ => Ok(()),
     }
-}
-
-/// An aggregate call to a function BigQuery supports only as a scalar or analytic function, or
-/// only without DISTINCT.
-pub(super) fn unsupported_aggregate_form(call: &r::AggregateCall) -> Option<String> {
-    match call.function {
-        Function::Builtin(BuiltinFunction::ApproxTopSum) if call.distinct => Some(format!(
-            "DISTINCT aggregator 'approx_top_sum' with {} arguments is not supported.",
-            call.args.len()
-        )),
-        Function::Builtin(
-            builtin @ (BuiltinFunction::ElementwiseAvg
-            | BuiltinFunction::ElementwiseSum
-            | BuiltinFunction::PercentileCont
-            | BuiltinFunction::PercentileDisc
-            | BuiltinFunction::StNearestNeighbors),
-        ) => Some(format!(
-            "{} aggregate function is not supported.",
-            builtin.name()
-        )),
-        _ => None,
-    }
-}
-
-/// Why BigQuery refuses the value of an argument when it plans the call of an AI function.
-pub(super) fn refused_ai_argument(expr: &r::Expr) -> Option<(Rule, String)> {
-    use BuiltinFunction as B;
-    let r::Expr::FunctionCall {
-        function: Function::Builtin(function @ (B::AiIf | B::AiScore | B::AiClassify)),
-        signature,
-        args,
-        ..
-    } = expr
-    else {
-        return None;
-    };
-    let parameters = signature.arguments(args);
-    let passed = parameters.iter().filter(|it| it.occurrences > 0).zip(args);
-    let literal = |name| {
-        let mut passed = passed.clone();
-        passed.find_map(|(parameter, arg)| {
-            arg.as_literal().filter(|_| parameter.name() == Some(name))
-        })
-    };
-    if let Some(r::Value::Float64(ratio)) = literal("max_error_ratio")
-        && !(0.0..=1.0).contains(ratio)
-    {
-        let error = format!(
-            "The max_error_ratio argument to {} must be between 0.0 and 1.0.",
-            function.name()
-        );
-        return Some((Rule::ErrorRatio, error));
-    }
-    let Some(r::Value::Array(categories)) = literal("categories") else {
-        return None;
-    };
-    let error = if !(2..=100).contains(&categories.len()) {
-        "categories must be an array containing at least 2 and at most 100 elements."
-    } else if categories.contains(&r::Value::Null) {
-        "The category list contains a null element."
-    } else {
-        return None;
-    };
-    Some((Rule::Categories, error.to_owned()))
 }
 
 /// Whether BigQuery does not support `SAFE.` on the overload of `builtin` with this first
