@@ -15,8 +15,7 @@ use crate::bigquery::option_setting::failed_to_set;
 use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::tables_before_analysis::{
-    TableLookup, invalid_location, kms_keys_read_before_analysis, location_read_before_analysis,
-    tables_looked_up_before_analysis,
+    TableLookup, invalid_location, kms_keys_read_before_analysis, tables_looked_up_before_analysis,
 };
 use crate::catalog::{Catalog, SnapshotChecks, evaluated_request_option};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -247,7 +246,18 @@ impl<'a> Request<'a> {
     }
 
     fn check_location(&self) -> Result<()> {
-        let Some((entry, target)) = location_read_before_analysis(self.statement) else {
+        use ast::StatementKind as S;
+        let creates_a_dataset = matches!(
+            self.statement.kind,
+            S::CreateSchema(_) | S::CreateExternalSchema(_) | S::Undrop(_)
+        );
+        let lists = lists_set_before_analysis(self.statement);
+        let Some(&(target, entries)) = lists.first().filter(|_| creates_a_dataset) else {
+            return Ok(());
+        };
+        let is_location =
+            |entry: &&ast::OptionsEntry| entry.name.as_str().eq_ignore_case("location");
+        let Some(entry) = entries.iter().rfind(is_location) else {
             return Ok(());
         };
         let option = self.analyzer().resolve_option(entry, target)?;

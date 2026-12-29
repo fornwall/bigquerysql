@@ -3,7 +3,6 @@ use crate::ast;
 use crate::ast::catalog_paths::CatalogTablePath;
 use crate::ast::visit::Node;
 use crate::bigquery::clauses::{clause_error, missing_connection};
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::Error;
 
 /// The tables that BigQuery looks up before it analyzes a statement.
@@ -200,28 +199,6 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
         .flatten()
         .filter(|entry| entry.name.as_str().eq_ignore_case("kms_key_name"))
         .collect()
-}
-
-pub(crate) fn location_read_before_analysis(
-    stmt: &ast::Statement,
-) -> Option<(&ast::OptionsEntry, OptionTarget)> {
-    let (options, target) = match &stmt.kind {
-        ast::StatementKind::CreateSchema(create) if !create.is_or_replace => {
-            (create.options.as_ref()?, OptionTarget::Schema)
-        }
-        ast::StatementKind::CreateExternalSchema(create) if !create.is_or_replace => {
-            (&create.options, OptionTarget::ExternalSchema)
-        }
-        ast::StatementKind::Undrop(undrop) => {
-            (undrop.options.as_ref()?, OptionTarget::UndropSchema)
-        }
-        _ => return None,
-    };
-    let entry = options
-        .iter()
-        .rev()
-        .find(|entry| entry.name.as_str().eq_ignore_case("location"))?;
-    Some((entry, target))
 }
 
 pub(crate) fn invalid_location(text: &str) -> String {
