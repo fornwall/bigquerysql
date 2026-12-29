@@ -153,8 +153,9 @@ impl Analyzer<'_> {
             pre_scope: scope.with_select_aliases(columns),
             ..Aggregation::default()
         };
-        for (source, named) in sources.into_iter().zip(columns.iter()) {
-            distinct.push_group_key(named.column.clone(), source);
+        for (expr, named) in sources.into_iter().zip(columns.iter()) {
+            let column = named.column.clone();
+            distinct.push_group_key(r::ComputedColumn { column, expr });
         }
         let saved = self.block.aggregation.replace(distinct);
         let context = ExprContext {
@@ -182,13 +183,11 @@ impl Analyzer<'_> {
                 continue;
             }
             let name = Arc::clone(&item.name);
-            let column = self.new_column_for_expr(PRE_GROUP_BY_PRODUCER, name, &item.resolved);
-            let expr = std::mem::replace(
-                &mut item.resolved,
-                r::Expr::local_column_ref(column.clone()),
-            );
-            self.recorded_column_access.insert(column.id);
-            let computed = r::ComputedColumn { column, expr };
+            let null = r::Expr::literal(r::Value::Null, Type::Int64);
+            let expr = std::mem::replace(&mut item.resolved, null);
+            let computed = self.compute_column(PRE_GROUP_BY_PRODUCER, name, expr);
+            item.resolved = r::Expr::local_column_ref(computed.column.clone());
+            self.recorded_column_access.insert(computed.column.id);
             self.aggregation_mut().pre_aggregate_list.push(computed);
         }
     }

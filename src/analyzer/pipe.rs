@@ -9,10 +9,9 @@ use super::{
 };
 use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
-use crate::ascii::CaseInsensitiveName;
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::hash::{HashMap, HashSet};
+use crate::hash::HashMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use std::rc::Rc;
@@ -193,30 +192,32 @@ impl Analyzer<'_> {
         items: &[ast::PipeSetItem],
     ) -> Result<(r::Scan, Scope)> {
         let context = ExprContext::with_inline_windows("pipe SET clause");
-        let mut names: Vec<&str> = Vec::with_capacity(items.len());
-        let mut position_of: HashMap<CaseInsensitiveName<'_>, usize> = HashMap::default();
+        let mut names = Names::<Vec<&str>>::default();
         let mut computed: Vec<r::ComputedColumn> = Vec::with_capacity(items.len());
         for item in items {
             let name = item.name.as_str();
             reject_internal_alias(&item.name, "SET")?;
             let expr = self.resolve_expr_in(context.clone(), &item.value, &scope)?;
-            let column = self.new_column_for_expr(PIPE_SET_PRODUCER, name.to_string(), &expr);
-            self.recorded_column_access.insert(column.id);
-            let earlier = position_of.insert(CaseInsensitiveName(name), names.len());
-            reject_duplicate_pipe_column(earlier.is_some(), &item.name, "SET")?;
-            names.push(name);
-            computed.push(r::ComputedColumn { column, expr });
+            let set = self.compute_column(PIPE_SET_PRODUCER, name.into(), expr);
+            self.recorded_column_access.insert(set.column.id);
+            push_pipe_column(&mut names, &item.name, "SET")?;
+            computed.push(set);
         }
         let targets = items.iter().map(|item| &item.name);
         check_pipe_columns(&scope, targets, "SET", "update")?;
-        let replaced = shared_names(scope.columns.iter().map(|entry| {
-            match position_of.get(&CaseInsensitiveName(&entry.name)) {
-                None => entry.clone(),
-                Some(&index) => {
-                    NamedColumn::explicit(Arc::clone(&entry.name), computed[index].column.clone())
-                }
-            }
-        }));
+        let replaced =
+            shared_names(
+                scope
+                    .columns
+                    .iter()
+                    .map(|entry| match names.position(&entry.name) {
+                        None => entry.clone(),
+                        Some(at) => NamedColumn::explicit(
+                            Arc::clone(&entry.name),
+                            computed[at].column.clone(),
+                        ),
+                    }),
+            );
         let scan = self.finish_analytic(scan)?;
         let scan = wrap_in_project(scan, computed);
         Ok((scan, scope.with_columns_shadowing(&names, replaced)))
@@ -326,41 +327,35 @@ fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>
 }
 
 fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Result<Scope> {
-    let mut names: Vec<&ast::Identifier> = Vec::with_capacity(list.items.len());
-    let mut dropped: HashSet<CaseInsensitiveName<'_>> = HashSet::default();
+    let mut dropped: Vec<&ast::Identifier> = Vec::with_capacity(list.items.len());
+    let mut names = Names::<Vec<&str>>::default();
     for item in &list.items {
         let name = super::select::star::listed_identifier(item)?;
         reject_internal_alias(name, "DROP")?;
-        let is_new = dropped.insert(CaseInsensitiveName(&name.name));
-        reject_duplicate_pipe_column(!is_new, name, "DROP")?;
-        names.push(name);
+        push_pipe_column(&mut names, name, "DROP")?;
+        dropped.push(name);
     }
-    check_pipe_columns(&scope, names.iter().copied(), "DROP", "drop")?;
-    let is_kept = |entry: &&NamedColumn| !dropped.contains(&CaseInsensitiveName(&entry.name));
+    check_pipe_columns(&scope, dropped.iter().copied(), "DROP", "drop")?;
+    let is_kept = |entry: &&NamedColumn| names.first(&entry.name).is_none();
     let kept = shared_names(scope.columns.iter().filter(is_kept).cloned());
     if kept.is_empty() {
         reject!(at, "Pipe DROP dropped all columns in the input table");
     }
-    let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
     Ok(scope.with_columns_shadowing(&names, kept))
 }
 
 fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
-    let mut renames: HashMap<CaseInsensitiveName<'_>, &str> = HashMap::default();
+    let mut names = Names::<Vec<&str>>::default();
     for item in items {
         reject_internal_alias(&item.old_name, "RENAME")?;
         reject_internal_alias(&item.new_name, "RENAME")?;
-        let earlier = renames.insert(
-            CaseInsensitiveName(&item.old_name.name),
-            &item.new_name.name,
-        );
-        reject_duplicate_pipe_column(earlier.is_some(), &item.old_name, "RENAME")?;
+        push_pipe_column(&mut names, &item.old_name, "RENAME")?;
     }
     let old_names = items.iter().map(|item| &item.old_name);
     check_pipe_columns(&scope, old_names, "RENAME", "rename")?;
     let columns = shared_names(scope.columns.iter().cloned().map(|mut entry| {
-        if let Some(new) = renames.get(&CaseInsensitiveName(&entry.name)) {
-            entry.name = Arc::from(*new);
+        if let Some(at) = names.position(&entry.name) {
+            entry.name = Arc::clone(&items[at].new_name.name);
         }
         entry
     }));
@@ -441,15 +436,21 @@ fn pipe_order_by_item(
     Ok(order_by_item(column, direction, null_order))
 }
 
-fn reject_duplicate_pipe_column(seen: bool, name: &ast::Identifier, operator: &str) -> Result<()> {
-    if !seen {
-        return Ok(());
+/// Adds `name`, which an operator may list once, to the `names` that it lists.
+fn push_pipe_column<'a>(
+    names: &mut Names<Vec<&'a str>>,
+    name: &'a ast::Identifier,
+    operator: &str,
+) -> Result<()> {
+    if names.first(&name.name).is_some() {
+        reject!(
+            name.span,
+            "Duplicate column name in pipe {operator}: {}",
+            to_identifier_literal(&name.name)
+        );
     }
-    Err(invalid!(
-        name.span,
-        "Duplicate column name in pipe {operator}: {}",
-        to_identifier_literal(&name.name)
-    ))
+    names.push(&name.name);
+    Ok(())
 }
 
 fn reject_internal_alias(name: &ast::Identifier, operator: &str) -> Result<()> {

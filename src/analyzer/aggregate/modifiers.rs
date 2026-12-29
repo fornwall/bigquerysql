@@ -150,17 +150,10 @@ impl Analyzer<'_> {
                     match self.aggregation().precomputed_column_of(&expr).cloned() {
                         Some(column) => column,
                         None => {
-                            let column = self.new_column_for_expr(
-                                ORDER_BY_PRODUCER,
-                                format!("$orderbycol{}", index + 1),
-                                &expr,
-                            );
-                            self.aggregation_mut()
-                                .pre_aggregate_list
-                                .push(r::ComputedColumn {
-                                    column: column.clone(),
-                                    expr,
-                                });
+                            let name = format!("$orderbycol{}", index + 1).into();
+                            let computed = self.compute_column(ORDER_BY_PRODUCER, name, expr);
+                            let column = computed.column.clone();
+                            self.aggregation_mut().pre_aggregate_list.push(computed);
                             column
                         }
                     }

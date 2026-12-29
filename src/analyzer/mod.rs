@@ -461,20 +461,23 @@ impl Analyzer<'_> {
         r::ResolvedColumn::new_with_collation(self.new_column_id(), producer, name, ty, collation)
     }
 
-    fn new_column_for_expr(
+    /// `expr` as a new column.
+    fn compute_column(
         &mut self,
-        producer: impl Into<Arc<str>>,
-        name: impl Into<Arc<str>>,
-        expr: &r::Expr,
-    ) -> r::ResolvedColumn {
-        self.new_column_with_collation(producer, name, expr.ty().clone(), expr.value_collation())
+        producer: &str,
+        name: Arc<str>,
+        expr: r::Expr,
+    ) -> r::ComputedColumn {
+        let (ty, collation) = (expr.ty().clone(), expr.value_collation());
+        let column = self.new_column_with_collation(producer, name, ty, collation);
+        r::ComputedColumn { column, expr }
     }
 
     fn passthrough_or_compute(
         &mut self,
         expr: r::Expr,
-        producer: impl Into<Arc<str>>,
-        name: impl Into<Arc<str>>,
+        producer: &str,
+        name: Arc<str>,
     ) -> (r::ResolvedColumn, Option<r::ComputedColumn>) {
         match expr {
             r::Expr::ColumnRef {
@@ -482,12 +485,8 @@ impl Analyzer<'_> {
                 is_correlated: false,
             } => (column, None),
             expr => {
-                let column = self.new_column_for_expr(producer, name, &expr);
-                let computed = r::ComputedColumn {
-                    column: column.clone(),
-                    expr,
-                };
-                (column, Some(computed))
+                let computed = self.compute_column(producer, name, expr);
+                (computed.column.clone(), Some(computed))
             }
         }
     }

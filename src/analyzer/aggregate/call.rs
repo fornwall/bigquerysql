@@ -349,7 +349,8 @@ impl Analyzer<'_> {
             .expr_context
             .column_alias_for_top_level(span, || format!("$agg{ordinal}"));
         let producer = self.aggregation_column_producer(AGGREGATE_PRODUCER);
-        let column = self.new_column_for_expr(producer, alias, &call);
+        let computed = self.compute_column(producer, alias, call);
+        let column = computed.column.clone();
         self.note_aggregate_column(&column);
         let agg = self.aggregation_mut();
         agg.has_aggregation = true;
@@ -360,10 +361,7 @@ impl Analyzer<'_> {
         {
             agg.pattern_variables.push((column.id, variable));
         }
-        agg.aggregate_list.push(r::ComputedColumn {
-            column: column.clone(),
-            expr: call,
-        });
+        agg.aggregate_list.push(computed);
         Ok(r::Expr::local_column_ref(column))
     }
 

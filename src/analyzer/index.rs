@@ -46,6 +46,12 @@ pub(super) trait Named {
     fn name(&self) -> &str;
 }
 
+impl Named for &str {
+    fn name(&self) -> &str {
+        self
+    }
+}
+
 /// Shorter lists are scanned, which is faster than hashing into them.
 pub(super) const INDEXED_LENGTH: usize = 64;
 
@@ -93,9 +99,14 @@ impl<T: Named, L: Deref<Target = [T]>> Names<L> {
         })
     }
 
+    /// The position of the first entry named `name`.
+    pub(super) fn position(&self, name: &str) -> Option<usize> {
+        self.positions(name).next()
+    }
+
     /// The first entry named `name`.
     pub(super) fn first(&self, name: &str) -> Option<&T> {
-        self.positions(name).next().map(|at| &self.list[at])
+        self.position(name).map(|at| &self.list[at])
     }
 
     pub(super) fn into_list(self) -> L {

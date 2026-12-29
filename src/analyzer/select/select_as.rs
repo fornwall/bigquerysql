@@ -57,7 +57,7 @@ impl Analyzer<'_> {
     pub(crate) fn make_struct_from_namelist(
         &mut self,
         namelist: &[NamedColumn],
-    ) -> (r::Expr, r::ResolvedColumn) {
+    ) -> r::ComputedColumn {
         let fields: Vec<StructField> = namelist
             .iter()
             .map(|nc| StructField {
@@ -73,8 +73,7 @@ impl Analyzer<'_> {
             fields: field_exprs,
             ty: Type::Struct(Arc::new(fields)),
         };
-        let column = self.new_column_for_expr(MAKE_STRUCT_PRODUCER, STRUCT_COLUMN, &make_struct);
-        (make_struct, column)
+        self.compute_column(MAKE_STRUCT_PRODUCER, STRUCT_COLUMN.into(), make_struct)
     }
 
     fn convert_scan_to_struct(
@@ -82,11 +81,8 @@ impl Analyzer<'_> {
         scan: r::Scan,
         namelist: &[NamedColumn],
     ) -> (r::Scan, SharedNames) {
-        let (make_struct, column) = self.make_struct_from_namelist(namelist);
-        let computed = r::ComputedColumn {
-            column: column.clone(),
-            expr: make_struct,
-        };
+        let computed = self.make_struct_from_namelist(namelist);
+        let column = computed.column.clone();
         let scan = project_scan(scan, vec![computed], vec![column.clone()]);
         (
             scan,

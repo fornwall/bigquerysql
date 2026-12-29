@@ -78,9 +78,7 @@ impl Analyzer<'_> {
                             .expr_context
                             .ungrouped_table_alias(first, path.names[0].span));
                     }
-                    let (make_struct, _burned_column) =
-                        self.make_struct_from_namelist(&range_var.columns);
-                    return Ok(make_struct);
+                    return Ok(self.make_struct_from_namelist(&range_var.columns).expr);
                 };
                 match range_var.lookup(&field.name) {
                     Lookup::Column(NamedColumn { column: col, .. }) => {

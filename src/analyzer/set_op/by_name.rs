@@ -21,7 +21,7 @@ impl<'a> BranchNames<'a> {
 
     /// The position of the first column named `name`.
     pub(super) fn position(&self, name: &str) -> Option<usize> {
-        self.columns.positions(name).next()
+        self.columns.position(name)
     }
 
     fn has(&self, name: &str) -> bool {

@@ -322,7 +322,7 @@ fn struct_field_hits(ty: &Type, name: &str) -> usize {
         .count()
 }
 
-pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[String]) -> NamedColumn {
+pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[&str]) -> NamedColumn {
     let mut column = column.clone();
     if !column.is_value_table_column {
         return column;
@@ -334,7 +334,7 @@ pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[String]) -> Na
                 .iter()
                 .any(|old| old.eq_ignore_case(name))
         {
-            column.excluded_field_names.push(name.as_str().into());
+            column.excluded_field_names.push((*name).into());
         }
     }
     column
@@ -411,14 +411,10 @@ impl Scope {
     /// pseudo-columns that one of `names` shadows.
     pub(super) fn with_columns_shadowing(
         self,
-        names: &[impl AsRef<str>],
+        names: &Names<Vec<&str>>,
         columns: SharedNames,
     ) -> Scope {
-        let shadowed = |candidate: &str| {
-            names
-                .iter()
-                .any(|name| candidate.eq_ignore_case(name.as_ref()))
-        };
+        let shadowed = |candidate: &str| names.first(candidate).is_some();
         let range_vars = self
             .range_vars
             .iter()
@@ -560,8 +556,7 @@ mod tests {
                 .into(),
         );
         let column = r::ResolvedColumn::new(1, "t", "a", ty.clone());
-        let mut named =
-            exclude_using_fields(&NamedColumn::value_table("a", column), &["x".to_string()]);
+        let mut named = exclude_using_fields(&NamedColumn::value_table("a", column), &["x"]);
         assert!(matches!(named.lookup_field("y"), Lookup::FieldOf(_)));
 
         named.has_implicit_value_table_fields = false;
@@ -602,7 +597,7 @@ mod tests {
             (["x", "missing"], &["X"]),
             (["x", "Y"], &["X", "Y"]),
         ] {
-            column = exclude_using_fields(&column, &using.map(str::to_string));
+            column = exclude_using_fields(&column, &using);
             assert_eq!(
                 column.excluded_field_names,
                 hidden

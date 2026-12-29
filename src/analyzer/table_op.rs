@@ -311,10 +311,7 @@ impl Analyzer<'_> {
             .filter(|named| !referenced.contains(named.column.id))
             .map(|named| {
                 let expr = r::Expr::local_column_ref(named.column.clone());
-                r::ComputedColumn {
-                    column: self.new_column_for_expr(producer, Arc::clone(&named.name), &expr),
-                    expr,
-                }
+                self.compute_column(producer, Arc::clone(&named.name), expr)
             })
             .collect()
     }

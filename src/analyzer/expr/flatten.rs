@@ -99,7 +99,7 @@ impl Analyzer<'_> {
                     column_list,
                 })))
             });
-        let (column, computed) = self.passthrough_or_compute(expr, PRODUCER, "field");
+        let (column, computed) = self.passthrough_or_compute(expr, PRODUCER, "field".into());
         self.recorded_column_access.insert(column.id);
         let input = input.expect("a path that flattens reaches through an array");
         let mut subquery = project_scan(input, computed.into_iter().collect(), vec![column]);

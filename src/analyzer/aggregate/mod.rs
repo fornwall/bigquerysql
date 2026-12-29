@@ -160,16 +160,16 @@ impl Aggregation {
         Some(&self.group_by_list[at].column)
     }
 
-    fn push_group_key(&mut self, column: r::ResolvedColumn, expr: r::Expr) {
-        let definition = self.precomputed_definition(&expr).cloned();
-        for expr in [Some(&expr), definition.as_ref()].into_iter().flatten() {
-            self.record_grouped_path(expr, column.clone());
+    fn push_group_key(&mut self, key: r::ComputedColumn) {
+        let definition = self.precomputed_definition(&key.expr).cloned();
+        for expr in [Some(&key.expr), definition.as_ref()].into_iter().flatten() {
+            self.record_grouped_path(expr, key.column.clone());
             if let Some(hash) = group_key_hash(expr) {
                 self.group_key_index.insert(hash, self.group_by_list.len());
             }
         }
-        self.column_ids.insert(column.id);
-        self.group_by_list.push(r::ComputedColumn { column, expr });
+        self.column_ids.insert(key.column.id);
+        self.group_by_list.push(key);
     }
 
     fn precomputed(&self, id: usize) -> Option<&r::ComputedColumn> {
@@ -343,8 +343,9 @@ impl Analyzer<'_> {
         name: Arc<str>,
         key: r::Expr,
     ) -> r::ResolvedColumn {
-        let column = self.new_column_for_expr(producer, name, &key);
-        self.aggregation_mut().push_group_key(column.clone(), key);
+        let key = self.compute_column(producer, name, key);
+        let column = key.column.clone();
+        self.aggregation_mut().push_group_key(key);
         column
     }
 

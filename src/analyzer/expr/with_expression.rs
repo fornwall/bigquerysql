@@ -34,17 +34,19 @@ impl Analyzer<'_> {
                 };
                 let alias = alias.name.as_str();
                 let expr = analyzer.resolve_expr(value, &visible)?;
-                let subqueries = &mut analyzer.block.subqueries;
-                let column = subqueries.take_variable(value).unwrap_or_else(|| {
-                    let column = analyzer.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
-                    let subqueries = &mut analyzer.block.subqueries;
-                    subqueries.record_variable(value, &column);
-                    column
-                });
+                let computed = match analyzer.block.subqueries.take_variable(value) {
+                    Some(column) => r::ComputedColumn { column, expr },
+                    None => {
+                        let computed = analyzer.compute_column(WITH_EXPR_TABLE, alias.into(), expr);
+                        let subqueries = &mut analyzer.block.subqueries;
+                        subqueries.record_variable(value, &computed.column);
+                        computed
+                    }
+                };
                 let variables = Rc::make_mut(&mut visible.variables);
                 let variables = variables.last_mut().expect("pushed above");
-                Rc::make_mut(variables).push(NamedColumn::explicit(alias, column.clone()));
-                assignment_list.push(r::ComputedColumn { column, expr });
+                Rc::make_mut(variables).push(NamedColumn::explicit(alias, computed.column.clone()));
+                assignment_list.push(computed);
             }
             let expr = analyzer.resolve_expr(output, &visible)?;
             Ok(r::Expr::WithExpr(Box::new(r::WithExpr {

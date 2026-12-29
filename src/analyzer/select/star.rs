@@ -1,4 +1,4 @@
-use crate::analyzer::index::{Named, Names};
+use crate::analyzer::index::Names;
 use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
     is_internal_alias,
@@ -78,12 +78,6 @@ impl<'a> StarReplacements<'a> {
 
 /// The names of the columns or fields a star expands to, which its modifiers may list.
 pub(crate) type StarNames<'a> = Names<Vec<&'a str>>;
-
-impl Named for &str {
-    fn name(&self) -> &str {
-        self
-    }
-}
 
 impl<'a> StarNames<'a> {
     pub(crate) fn of_fields(fields: &'a [StructField]) -> Self {

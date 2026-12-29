@@ -344,20 +344,17 @@ impl<'a> Analyzer<'a> {
         let alias = self
             .expr_context
             .column_alias_for_top_level(span, || format!("$analytic{ordinal}"));
-        let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &expr);
+        let call = self.compute_column(ANALYTIC_PRODUCER, alias, expr);
+        let column = call.column.clone();
         let mut keys = [partition_by, order_by]
             .into_iter()
             .flat_map(|clause| self.block.analytic.keys(clause));
         let calls = CallKinds {
-            aggregate: self.expr_calls(&expr).aggregate
+            aggregate: self.expr_calls(&call.expr).aggregate
                 || keys.any(|key| self.expr_calls(&key.expr).aggregate),
             analytic: true,
         };
         self.note_column_calls(&column, calls);
-        let call = r::ComputedColumn {
-            column: column.clone(),
-            expr,
-        };
         let groups = &mut self.block.analytic.groups;
         match (groups.iter_mut()).find(|group| group.grouping == window.grouping) {
             Some(group) => group.calls.push(call),
@@ -867,12 +864,8 @@ impl<'a> Analyzer<'a> {
                                     format!("$orderbycol{num_keys}")
                                 }
                             });
-                            let column = self.new_column_for_expr(producer, name, &expr);
-                            computed.push(r::ComputedColumn {
-                                column: column.clone(),
-                                expr,
-                            });
-                            r::KeyColumnRef::local(column)
+                            computed.push(self.compute_column(producer, name.into(), expr));
+                            r::KeyColumnRef::local(computed[computed.len() - 1].column.clone())
                         }
                     });
                 }

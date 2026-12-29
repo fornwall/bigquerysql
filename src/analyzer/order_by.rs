@@ -159,7 +159,7 @@ impl Analyzer<'_> {
                     if let Some(at) = hash.and_then(|hash| index.positions(hash).find(equal)) {
                         plan.computed[at].column.clone()
                     } else {
-                        let name = format!("$orderbycol{}", idx + 1);
+                        let name = format!("$orderbycol{}", idx + 1).into();
                         let (column, computed) =
                             self.passthrough_or_compute(expr, ORDER_BY_PRODUCER, name);
                         if let (Some(hash), Some(_)) = (hash, &computed) {

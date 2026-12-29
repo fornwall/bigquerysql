@@ -122,15 +122,10 @@ impl Analyzer<'_> {
         call.function = Function::Builtin(analytic);
         let call = r::Expr::AnalyticFunctionCall(Box::new(call));
         let ordinal = self.block.analytic.navigation_calls.len() + 1;
-        let column =
-            self.new_column_for_expr(ANALYTIC_PRODUCER, format!("$analytic{ordinal}"), &call);
-        self.block
-            .analytic
-            .navigation_calls
-            .push(r::ComputedColumn {
-                column: column.clone(),
-                expr: call,
-            });
+        let name = format!("$analytic{ordinal}").into();
+        let computed = self.compute_column(ANALYTIC_PRODUCER, name, call);
+        let column = computed.column.clone();
+        self.block.analytic.navigation_calls.push(computed);
         r::Expr::local_column_ref(column)
     }
 
@@ -270,8 +265,7 @@ impl Analyzer<'_> {
         } else {
             super::wrap_in_project(input, computed)
         };
-        let overridden = |candidate: &str| names.iter().any(|name| name.eq_ignore_case(candidate));
-        let excluded: Vec<String> = names.iter().map(ToString::to_string).collect();
+        let listed = Names::new(Vec::from_iter(names.iter().map(|name| &**name)));
         let overriding = names
             .iter()
             .zip(&partition.partition_by_list)
@@ -279,10 +273,10 @@ impl Analyzer<'_> {
         let kept = scope
             .columns
             .iter()
-            .filter(|named| !overridden(&named.name))
-            .map(|named| super::scope::exclude_using_fields(named, &excluded));
+            .filter(|named| listed.first(&named.name).is_none())
+            .map(|named| super::scope::exclude_using_fields(named, &listed));
         let columns = shared_names(overriding.chain(kept));
-        (input, scope.with_columns_shadowing(names, columns))
+        (input, scope.with_columns_shadowing(&listed, columns))
     }
 
     pub(super) fn resolve_match_recognize(
@@ -491,15 +485,10 @@ impl Analyzer<'_> {
                 measures_scope,
             )?;
             let name = Arc::clone(&alias.name.name);
-            let column =
-                self.new_column_for_expr(MATCH_RECOGNIZE_PRODUCER, Arc::clone(&name), &resolved);
-            measures.push((
-                NamedColumn::explicit(name, column.clone()),
-                r::ComputedColumn {
-                    column,
-                    expr: resolved,
-                },
-            ));
+            let computed =
+                self.compute_column(MATCH_RECOGNIZE_PRODUCER, Arc::clone(&name), resolved);
+            let named = NamedColumn::explicit(name, computed.column.clone());
+            measures.push((named, computed));
         }
         Ok(measures)
     }

@@ -542,12 +542,8 @@ impl Analyzer<'_> {
         let calls = self.expr_calls(&expr);
         let name = Arc::clone(&item.name);
         let (column, computed) = if force_output_column {
-            let column = self.new_column_for_expr(query_alias, Arc::clone(&name), &expr);
-            let computed = r::ComputedColumn {
-                column: column.clone(),
-                expr,
-            };
-            (column, Some(computed))
+            let computed = self.compute_column(query_alias, Arc::clone(&name), expr);
+            (computed.column.clone(), Some(computed))
         } else {
             self.passthrough_or_compute(expr, query_alias, Arc::clone(&name))
         };

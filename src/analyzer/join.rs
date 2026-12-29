@@ -1,5 +1,6 @@
 use crate::analyzer::array::{ArrayInput, ArraySource};
 use crate::analyzer::functions::ArgumentSpans;
+use crate::analyzer::index::Names;
 use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
 use crate::analyzer::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
@@ -230,7 +231,7 @@ impl Analyzer<'_> {
         let mut left_fields = Vec::new();
         let mut right_fields = Vec::new();
         let mut predicates = Vec::with_capacity(names.len());
-        let mut seen = Vec::<String>::new();
+        let mut seen = Names::<Vec<&str>>::default();
 
         for name in names {
             let lhs = self.materialized_using_column(&left, name, "left", &mut left_fields)?;
@@ -242,15 +243,18 @@ impl Analyzer<'_> {
                     ),
                     UsingRight::Array => {
                         let (column, field) = self.using_column(&right, name, "right")?;
-                        field.unwrap_or_else(|| r::Expr::local_column_ref(column))
+                        match field {
+                            Some(field) => field.expr,
+                            None => r::Expr::local_column_ref(column),
+                        }
                     }
                 };
             predicates.push(self.using_equality(name, lhs.clone(), rhs.clone())?);
 
-            if seen.iter().any(|n| n.eq_ignore_case(&name.name)) {
+            if seen.first(&name.name).is_some() {
                 continue;
             }
-            seen.push(name.name.to_string());
+            seen.push(&name.name);
 
             let joined = match right_operand {
                 UsingRight::Array | UsingRight::Scan(r::JoinType::Inner | r::JoinType::Left) => lhs,
@@ -262,12 +266,9 @@ impl Analyzer<'_> {
                         ArgumentSpans::UNKNOWN,
                         name.span,
                     )?;
-                    let column =
-                        self.new_column_for_expr("$full_join", name.name.clone(), &coalesce);
-                    full_join_columns.push(r::ComputedColumn {
-                        column: column.clone(),
-                        expr: coalesce,
-                    });
+                    let computed = self.compute_column("$full_join", name.name.clone(), coalesce);
+                    let column = computed.column.clone();
+                    full_join_columns.push(computed);
                     r::Expr::local_column_ref(column)
                 }
             };
@@ -318,12 +319,7 @@ impl Analyzer<'_> {
             return Ok(field.column.clone());
         }
         let (column, field) = self.using_column(scope, name, side)?;
-        if let Some(expr) = field {
-            fields.push(r::ComputedColumn {
-                column: column.clone(),
-                expr,
-            });
-        }
+        fields.extend(field);
         Ok(column)
     }
 
@@ -332,7 +328,7 @@ impl Analyzer<'_> {
         scope: &Scope,
         name: &ast::Identifier,
         side: &'static str,
-    ) -> Result<(r::ResolvedColumn, Option<r::Expr>)> {
+    ) -> Result<(r::ResolvedColumn, Option<r::ComputedColumn>)> {
         if scope
             .range_vars
             .first(&name.name)
@@ -357,8 +353,8 @@ impl Analyzer<'_> {
                 } else {
                     "$join_right"
                 };
-                let column = self.new_column_for_expr(producer, name.name.clone(), &expr);
-                Ok((column, Some(expr)))
+                let field = self.compute_column(producer, name.name.clone(), expr);
+                Ok((field.column.clone(), Some(field)))
             }
             scope::Lookup::Ambiguous => Err(invalid!(
                 name.span,
@@ -524,12 +520,12 @@ fn is_lateral(te: &ast::TableExpr) -> bool {
 fn finish_using_scope(
     left: Scope,
     right: Scope,
-    seen: &[String],
+    seen: &Names<Vec<&str>>,
     mut output: Vec<NamedColumn>,
     using_at: Span,
 ) -> Result<Scope> {
     for column in left.columns.iter().chain(right.columns.iter()) {
-        if !seen.iter().any(|name| column.name.eq_ignore_case(name)) {
+        if seen.first(&column.name).is_none() {
             output.push(scope::exclude_using_fields(column, seen));
         }
     }

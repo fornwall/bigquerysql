@@ -962,13 +962,8 @@ impl Analyzer<'_> {
                     self.fold_env(),
                     None,
                 )?;
-                let output_column =
-                    self.new_column_for_expr(producer.clone(), renamed.clone(), &expr);
-                computed.push(r::ComputedColumn {
-                    column: output_column.clone(),
-                    expr,
-                });
-                output_column
+                computed.push(self.compute_column(&producer, renamed.clone(), expr));
+                computed[computed.len() - 1].column.clone()
             };
             let name = if required_is_value_table && !is_internal_alias(&output_column.name) {
                 "$value".into()

@@ -74,7 +74,7 @@ impl Analyzer<'_> {
             &mut self.recorded_column_access,
         );
         let (column, computed) =
-            self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct");
+            self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct".into());
         let mut replacements = match modifiers {
             Some(modifiers) => {
                 let names = StarNames::of_fields(&fields);

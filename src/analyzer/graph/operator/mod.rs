@@ -256,11 +256,12 @@ impl Analyzer<'_> {
                 let ast::Identifier { name, span } = &definition.name;
                 analyzer.reject_graph_capture_redeclaration(name, *span)?;
                 let name = Arc::clone(name);
-                let column =
-                    analyzer.new_column_for_expr(GRAPH_TABLE_PRODUCER, Arc::clone(&name), &expr);
+                let computed =
+                    analyzer.compute_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), expr);
+                let column = &computed.column;
                 column_list.push(column.clone());
                 Rc::make_mut(&mut names).push(NamedColumn::explicit(name, column.clone()));
-                exprs.push(r::ComputedColumn { column, expr });
+                exprs.push(computed);
             }
             Ok(exprs)
         })?;

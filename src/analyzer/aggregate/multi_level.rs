@@ -109,7 +109,7 @@ impl Analyzer<'_> {
             if field_path_root(&expr).is_some() && !reads_correlated_column(&expr) {
                 self.add_aggregate_group_key(expr);
             } else {
-                self.new_column_for_expr("$group_by_list", "$groupbymod", &expr);
+                self.new_column_id();
             }
         }
         enclosing
