@@ -108,7 +108,7 @@ fn pattern(arg: &r::Expr) -> Cow<'_, str> {
             value: r::Value::Bytes(pattern),
             ..
         } => pattern.iter().copied().map(char::from).collect(),
-        _ => unreachable!("`ArgumentCheck::RegexpGroups` requires a literal"),
+        _ => unreachable!("the function's check requires a literal"),
     }
 }
 

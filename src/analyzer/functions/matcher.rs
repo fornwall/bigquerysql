@@ -455,30 +455,17 @@ impl Matched {
         let mut out = Vec::with_capacity(signature.params.len());
         for (index, param) in signature.params.iter().enumerate() {
             let named = |argument: r::SignatureArgument| argument.named(param.name);
-            let (occurrences, first) = match param.cardinality {
-                ArgumentCardinality::Required => (1, Some(index)),
-                ArgumentCardinality::Repeated => {
-                    let repetitions = self.layout.repetitions;
-                    (repetitions, (repetitions > 0).then_some(index))
-                }
-                ArgumentCardinality::Optional => {
-                    let first = self.layout.first_place(index);
-                    (usize::from(first.is_some()), first)
-                }
-            };
-            if let (ArgumentCardinality::Repeated, ArgumentKind::Arbitrary, Some(first)) =
-                (param.cardinality, param.ty.kind(), first)
+            let args = self.layout.places_of(index).map(|place| &coerced[place]);
+            let occurrences = args.clone().count();
+            let is_arbitrary = matches!(param.ty.kind(), ArgumentKind::Arbitrary);
+            if occurrences > 0 && is_arbitrary && param.cardinality == ArgumentCardinality::Repeated
             {
-                out.extend((0..occurrences).map(|occurrence| {
-                    let arg = &coerced[first + occurrence * signature.repeated()];
-                    named(r::SignatureArgument::repeated(arg.ty().clone(), 1))
-                }));
+                let types = args.map(|arg| arg.ty().clone());
+                out.extend(types.map(|ty| named(r::SignatureArgument::repeated(ty, 1))));
                 continue;
             }
-            let ty = match first.and_then(|first| coerced.get(first)) {
-                Some(arg) => Some(arg.ty()),
-                None => self.parameter_type(param),
-            };
+            let given = args.map(r::Expr::ty).next();
+            let ty = given.or_else(|| self.parameter_type(param));
             out.push(named(match ty {
                 Some(ty) => r::SignatureArgument::typed(ty.clone(), param.cardinality, occurrences),
                 None => r::SignatureArgument::any_type(param.cardinality),

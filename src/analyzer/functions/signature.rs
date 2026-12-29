@@ -193,7 +193,6 @@ pub(super) struct Signature {
     pub(super) ret: BuiltinArgumentType,
     required: u8,
     repeated: u8,
-    has_named_only: bool,
 }
 
 impl Signature {
@@ -205,13 +204,11 @@ impl Signature {
             ret,
             required: 0,
             repeated: 0,
-            has_named_only: false,
         };
         let mut at = 0;
         while at < params.len() {
             let param = &params[at];
             signature.templates |= param.ty.templates();
-            signature.has_named_only |= param.named_only;
             match param.cardinality {
                 ArgumentCardinality::Required => signature.required += 1,
                 ArgumentCardinality::Repeated => signature.repeated += 1,
@@ -366,60 +363,28 @@ impl Constraint {
     }
 }
 
-/// What each parameter of a call takes, in the order of the parameters.
-#[derive(Clone)]
+/// What each parameter of a call takes.
 pub(super) struct ArgumentLayout {
     pub(super) signature: &'static Signature,
-    pub(super) repetitions: usize,
-    optionals: usize,
-    /// The parameter in each place, with the argument it takes or `None` for its default; without
-    /// it the arguments follow the parameters.
-    places: Option<Vec<(usize, Option<usize>)>>,
+    /// The parameter in each place, in the order of the parameters, with the position in the SQL
+    /// of the argument it takes; `None` is for its default.
+    places: Vec<(usize, Option<usize>)>,
 }
 
 impl ArgumentLayout {
-    fn len(&self) -> usize {
-        let laid_out = || self.repeated_end() + self.optionals;
-        self.places.as_ref().map_or_else(laid_out, Vec::len)
-    }
-
-    fn repeated_end(&self) -> usize {
-        self.signature.required() + self.signature.repeated() * self.repetitions
-    }
-
-    fn place(&self, place: usize) -> Option<(usize, Option<usize>)> {
-        if let Some(places) = &self.places {
-            return places.get(place).copied();
-        }
-        let (required, repeated) = (self.signature.required(), self.signature.repeated());
-        let param = if place < required {
-            place
-        } else if place < self.repeated_end() {
-            required + (place - required) % repeated
-        } else if place < self.len() {
-            required + repeated + place - self.repeated_end()
-        } else {
-            return None;
-        };
-        Some((param, Some(place)))
-    }
-
-    fn places(&self) -> impl Iterator<Item = (usize, Option<usize>)> + Clone + '_ {
-        (0..self.len()).map_while(|place| self.place(place))
-    }
-
     pub(super) fn param(&self, place: usize) -> Option<&'static Param> {
-        self.signature.params.get(self.place(place)?.0)
+        Some(&self.signature.params[self.places.get(place)?.0])
     }
 
     /// The position, in the SQL, of the argument in `place`; `None` for a default.
     pub(super) fn argument(&self, place: usize) -> Option<usize> {
-        self.place(place)?.1
+        self.places.get(place)?.1
     }
 
-    /// The first place of the parameter at `param`.
-    pub(super) fn first_place(&self, param: usize) -> Option<usize> {
-        self.places().position(|(filled, _)| filled == param)
+    /// The places of the parameter at `param`, of which one that repeats can have several.
+    pub(super) fn places_of(&self, param: usize) -> impl Iterator<Item = usize> + Clone {
+        let places = self.places.iter().enumerate();
+        places.filter_map(move |(place, (filled, _))| (*filled == param).then_some(place))
     }
 
     /// The arguments of `args` with their positions there and their parameters.
@@ -427,7 +392,7 @@ impl ArgumentLayout {
         &'a self,
         args: &'a [r::Expr],
     ) -> impl Iterator<Item = (usize, &'static Param, &'a r::Expr)> + Clone {
-        self.places().filter_map(|(param, argument)| {
+        self.places.iter().filter_map(|&(param, argument)| {
             let argument = argument?;
             Some((argument, &self.signature.params[param], &args[argument]))
         })
@@ -436,26 +401,22 @@ impl ArgumentLayout {
     /// Gives a place to each default of a parameter the call leaves out.
     pub(super) fn add_defaults(&mut self) {
         for (index, param) in self.signature.params.iter().enumerate() {
-            if param.default.is_some() && self.first_place(index).is_none() {
-                let mut places: Vec<_> = self.places().collect();
-                places.insert(
-                    places.partition_point(|(param, _)| *param < index),
-                    (index, None),
-                );
-                self.places = Some(places);
+            if param.default.is_some() && self.places_of(index).next().is_none() {
+                let place = self.places.partition_point(|(filled, _)| *filled < index);
+                self.places.insert(place, (index, None));
             }
         }
     }
 
     /// The expression in each place, `args` in the order of the SQL.
     pub(super) fn bind(&self, args: Vec<r::Expr>) -> Vec<r::Expr> {
-        let Some(places) = &self.places else {
+        let mut places = self.places.iter().enumerate();
+        if places.all(|(place, (_, argument))| *argument == Some(place)) {
             return args;
-        };
+        }
         let mut args: Vec<_> = args.into_iter().map(Some).collect();
         let default = |param: usize| self.signature.params[param].default;
-        places
-            .iter()
+        (self.places.iter())
             .map(|(param, argument)| match argument {
                 Some(argument) => args[*argument]
                     .take()
@@ -522,23 +483,14 @@ impl Signature {
                 )
             }));
         }
-        let mut layout = ArgumentLayout {
-            signature: self,
-            repetitions,
-            optionals,
-            places: None,
-        };
-        let positional = input.names.iter().position(Option::is_some);
-        if positional.is_none() && !self.has_named_only {
-            return Ok(layout);
-        }
-        let positional = positional.unwrap_or(n);
+        // Arguments before this position have no names, and those after it do.
+        let positional = input.names.iter().position(Option::is_some).unwrap_or(n);
+        let repeats = (0..repetitions).flat_map(|_| required..required + repeated);
+        let params = (0..required)
+            .chain(repeats)
+            .chain(required + repeated..self.params.len());
         let mut places = Vec::with_capacity(n);
-        let filled = (0..consumed).map(|place| layout.place(place).expect("the place is filled").0);
-        for (place, index) in filled
-            .chain(required + repeated..self.params.len())
-            .enumerate()
-        {
+        for (place, index) in params.enumerate() {
             let param = &self.params[index];
             let declared = param.callable_name();
             let by_name = declared.and_then(|declared| {
@@ -564,8 +516,10 @@ impl Signature {
             }
         }
         debug_assert_eq!(places.len(), n, "every argument has a place");
-        layout.places = Some(places);
-        Ok(layout)
+        Ok(ArgumentLayout {
+            signature: self,
+            places,
+        })
     }
 
     /// The first parameter that takes no expression.
