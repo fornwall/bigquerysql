@@ -1,13 +1,14 @@
 use crate::ascii::EqIgnoreCase as _;
+mod ai;
 mod argument_check;
 mod argument_type;
-mod bigquery_builtins;
 pub(crate) mod builtins;
 mod collation;
 mod constraint;
 mod format;
 mod matcher;
 pub(crate) mod message;
+mod ml;
 pub(crate) mod named;
 pub(super) mod regexp_groups;
 mod signature;
@@ -38,8 +39,9 @@ use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
-use crate::types::{Collation, Type};
+use crate::types::Type;
 
+use argument_check::Arguments;
 use collation::resolve_call_collations;
 use matcher::{Matched, apply, find_signature};
 use message::no_matching_signature;
@@ -58,7 +60,7 @@ pub(super) fn resolve_synthetic_call(
         function,
         &args,
         &ret,
-        || sql_name.to_string(),
+        &|| sql_name.to_string(),
         span,
         false,
         None,
@@ -326,37 +328,37 @@ pub(super) fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCal
         span,
         env,
     } = call;
+    let definition = b.definition();
     if b != BuiltinFunction::Agg {
         reject_measure_arguments(&args, &arg_spans, span)?;
     }
     named::check_named_arguments(b, &input.names, span)?;
-    if let Some(check) = b.definition().argument_check {
-        check.check(b, &args, span)?;
+    if let Some(check) = definition.argument_check {
+        check(&Arguments {
+            function: b,
+            args: &args,
+            matched: None,
+            span,
+        })?;
     }
     let matched = find_signature(b, &args, &input)
         .map_err(|reasons| no_matching_signature(b, source_name, &args, &reasons, span, &input))?;
     let arg_span: &dyn Fn(usize) -> Option<Span> = &|index| arg_spans.at(index);
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
-    if let Some(check) = b.definition().coerced_argument_check {
-        check.check(b, &coerced, span)?;
-    }
-    let sql_name = || b.sql_name_as(source_name);
-    check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, &input)?;
-    bigquery_builtins::check(b, &coerced, span)?;
-    bigquery_builtins::check_generative(b, &matched, &coerced, span)?;
-    let ret = matcher::result_type(b, &matched, &coerced, span)?;
-    let collation_list = if b == BuiltinFunction::Collate {
-        let r::Expr::Literal {
-            value: r::Value::String(spec),
-            ..
-        } = &coerced[1]
-        else {
-            unreachable!("`ArgumentCheck::Collate` requires a string literal");
-        };
-        r::OperationCollation::new(Collation::default(), Collation::named(spec))
-    } else {
-        resolve_call_collations(b, &coerced, &ret, sql_name, span, distinct, Some(&matched))?
+    let sql_name: &dyn Fn() -> String = &|| b.sql_name_as(source_name);
+    check_matched_argument_constraints(&matched, &coerced, arg_span, span, sql_name, env, &input)?;
+    let call = Arguments {
+        function: b,
+        args: &coerced,
+        matched: Some(&matched),
+        span,
     };
+    if let Some(check) = definition.coerced_argument_check {
+        check(&call)?;
+    }
+    let ret = matcher::result_type(&matched, &call)?;
+    let collation_list =
+        resolve_call_collations(b, &coerced, &ret, sql_name, span, distinct, Some(&matched))?;
     Ok(ResolvedCall {
         function: Function::Builtin(b),
         alias: b.alias_index(source_name),

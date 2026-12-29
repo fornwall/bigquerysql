@@ -8,8 +8,9 @@ use crate::analyzer::types::{
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::{StructField, Type};
+use crate::types::Type;
 
+use super::argument_check::Arguments;
 use super::argument_type::{ArgumentKind, BuiltinArgumentType, Templated};
 use super::message::{argument_type_set, argument_user_facing_name};
 use super::named::undeclared_name;
@@ -107,7 +108,7 @@ pub(super) fn find_signature(
 ) -> std::result::Result<Matched, Vec<String>> {
     let mut best: Option<Matched> = None;
     for signature in b.signatures() {
-        if let Ok(candidate) = try_signature(b, signature, args, Explain::No, input)
+        if let Ok(candidate) = try_signature(signature, args, Explain::No, input)
             && best.as_ref().is_none_or(|best| candidate.cost < best.cost)
         {
             let exact = candidate.cost == MatchCost::default();
@@ -118,7 +119,7 @@ pub(super) fn find_signature(
         }
     }
     let Some(mut best) = best else {
-        let reason = |signature| try_signature(b, signature, args, Explain::Yes, input).err();
+        let reason = |signature| try_signature(signature, args, Explain::Yes, input).err();
         return Err(b.signatures().iter().filter_map(reason).collect());
     };
     best.layout.add_defaults();
@@ -128,7 +129,6 @@ pub(super) fn find_signature(
 /// Matches `args` against one signature; the error is why it does not match, empty when not
 /// explaining.
 fn try_signature(
-    b: BuiltinFunction,
     signature: &'static Signature,
     args: &[r::Expr],
     explain: Explain,
@@ -140,7 +140,7 @@ fn try_signature(
     let layout = signature.lay_out(args.len(), explain, input)?;
     let mut cost = MatchCost::default();
     for (index, param, arg) in layout.arguments(args) {
-        if !fits(b, param, arg, &mut cost) {
+        if !fits(param, arg, &mut cost) {
             return Err(explain.say(|| mismatch(param, arg, index, input)));
         }
     }
@@ -171,7 +171,7 @@ fn try_signature(
 
 /// Whether `param` alone takes `arg`, charging the coercion a concrete type takes. How a
 /// templated argument coerces waits for the type the arguments together infer.
-fn fits(b: BuiltinFunction, param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
+fn fits(param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
     if holds_misplaced_measure(param, arg) {
         return false;
     }
@@ -195,9 +195,7 @@ fn fits(b: BuiltinFunction, param: &Param, arg: &r::Expr, cost: &mut MatchCost) 
                     if kind.is_none_or(|kind| element.kind == kind)),
             };
         }
-        ArgumentKind::TopStruct(_) | ArgumentKind::ComputedResult | ArgumentKind::GraphResult => {
-            unreachable!("a computed result type is never a parameter")
-        }
+        ArgumentKind::Computed(_) => unreachable!("only a result is computed"),
     };
     if untyped || is_untyped_empty_array(arg) {
         if input_argument_type(arg) != expected {
@@ -205,20 +203,16 @@ fn fits(b: BuiltinFunction, param: &Param, arg: &r::Expr, cost: &mut MatchCost) 
         }
         return true;
     }
-    let coercible = b.definition().coercible;
     let equal = actual.equals(expected)
         || match (actual, expected) {
             (Type::Struct(_), Type::Struct(_)) => {
-                actual.equivalent(expected) || coercible && implicitly_coerces_to(arg, expected)
+                actual.equivalent(expected) || implicitly_coerces_to(arg, expected)
             }
             (Type::Array(_), Type::Array(_)) => actual.equivalent(expected),
             _ => false,
         };
     if equal {
         return true;
-    }
-    if !coercible {
-        return false;
     }
     let literal = if coerces_implicitly(actual, expected) {
         is_literal(arg)
@@ -549,52 +543,20 @@ pub(super) fn apply(
     Ok((args, signature))
 }
 
-pub(super) fn result_type(
-    builtin: BuiltinFunction,
-    matched: &Matched,
-    coerced: &[r::Expr],
-    span: Span,
-) -> Result<Type> {
-    Ok(match matched.layout.signature.ret.kind() {
-        ArgumentKind::Concrete(ty) => ty.clone(),
-        ArgumentKind::Templated(kind) => matched
-            .templated
-            .get(kind)
-            .expect("inference decides the result type")
-            .clone(),
-        ArgumentKind::TopStruct(field) => {
-            let [value, second, ..] = coerced else {
-                unreachable!("a top-struct signature leads with the value and its count or weight");
-            };
-            Type::Array(Arc::new(Type::Struct(
-                vec![
-                    StructField::named(field.value_name(), value.ty().clone()),
-                    StructField::named(field.name(), field.second_type(second.ty())),
-                ]
-                .into(),
-            )))
+/// The type that `call` returns.
+pub(super) fn result_type(matched: &Matched, call: &Arguments<'_>) -> Result<Type> {
+    match matched.layout.signature.ret.kind() {
+        ArgumentKind::Concrete(ty) => Ok(ty.clone()),
+        ArgumentKind::Templated(kind) => {
+            let inferred = matched.templated.get(kind);
+            Ok(inferred.expect("inference decides the result type").clone())
         }
-        ArgumentKind::Lambda(_) => {
-            unreachable!("no builtin returns a lambda")
-        }
-        ArgumentKind::ComputedResult => {
-            super::bigquery_builtins::result(builtin, matched, coerced, span)?
-        }
-        ArgumentKind::GraphResult => crate::analyzer::graph::result_type(builtin, coerced),
-        ArgumentKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),
-        ArgumentKind::GraphPath => {
-            // BigQuery resolves a path concatenation, rejecting some by the paths' element
-            // properties, and then rejects every one as not yet implemented.
-            return Err(Error::unsupported(
-                "graph path concatenation (`||` on GRAPH_PATH arguments)",
-            ));
-        }
-        ArgumentKind::Arbitrary => {
-            return Err(Error::unsupported(
-                "a function with an ARBITRARY result type",
-            ));
-        }
-    })
+        ArgumentKind::Computed(result) => result(call),
+        ArgumentKind::Arbitrary
+        | ArgumentKind::StructAny
+        | ArgumentKind::GraphPath
+        | ArgumentKind::Lambda(_) => unreachable!("only a parameter is of this kind"),
+    }
 }
 
 fn coerce_argument(arg: r::Expr, target: &Type, env: FoldEnv<'_>) -> Result<r::Expr> {
@@ -622,6 +584,7 @@ fn coerce_argument(arg: r::Expr, target: &Type, env: FoldEnv<'_>) -> Result<r::E
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::StructField;
 
     #[test]
     fn templated_graph_supertypes_keep_every_element_table() {

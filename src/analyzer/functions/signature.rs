@@ -839,6 +839,7 @@ impl Sql {
 /// A [`Constraint`] may follow the result type. A name stands for a list of signatures.
 macro_rules! signatures {
     ($shared:ident) => { $shared };
+    ($params:ident -> $ret:ident) => { &[Signature::new($params, BuiltinArgumentType::$ret)] };
     ($([$(
         $param:ident $(($($arg:tt)*) $(.$modifier:ident($($value:tt)*))*)?
     ),* $(,)?] -> $ret:ident $(, $constraint:ident)?);*) => {{

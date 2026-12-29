@@ -1,13 +1,15 @@
+use super::argument_check::Arguments;
 use crate::encoding::literal::to_string_literal;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
 
 const MAX_OUTPUT_WIDTH: u64 = 1024 * 1024;
 
 /// Checks a literal pattern, and the number and types of the values it formats.
-pub(super) fn check(args: &[r::Expr], span: Span) -> Result<()> {
-    let [first, values @ ..] = args else {
+pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
+    let span = call.span;
+    let [first, values @ ..] = call.args else {
         return Ok(());
     };
     let r::Expr::Literal {

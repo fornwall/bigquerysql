@@ -3,7 +3,7 @@ use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
 use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
 use crate::lexer::keyword::str_lt;
 
-use super::argument_check::{ArgumentCheck, DatePartUse::*};
+use super::argument_check::{self as check, ArgumentCheck, DatePartUse::*};
 use super::argument_type::BuiltinArgumentType;
 use super::collation::CollationUse::{self, *};
 use super::constraint::{ArgConstraint, ArgForm};
@@ -12,7 +12,8 @@ use super::signature::{
     OPERATOR, Param, Render, Signature, SpecialArgument, Sql, named_opt, opt, pos_named,
     pos_or_named, rep, req, signatures,
 };
-use crate::analyzer::types::{supports_equality, supports_grouping, supports_ordering};
+use super::{ai, ml};
+use crate::analyzer::types::{supports_grouping, supports_ordering};
 use SafeErrorMode::{Allowed, RejectedByResolver};
 use ScriptEvaluation::{Deferred, Fold, Unsupported};
 
@@ -59,8 +60,6 @@ pub(crate) struct Builtin {
     /// `None` when `dispatch` and `constant_expression` decide it.
     script_evaluation: Option<ScriptEvaluation>,
     window: Option<WindowSupport>,
-    /// Whether arguments may be coerced to a parameter's type.
-    pub(super) coercible: bool,
     pub(crate) distinct: bool,
     order_by_arguments: bool,
     pub(crate) having_modifier: bool,
@@ -68,7 +67,7 @@ pub(crate) struct Builtin {
     pub(crate) clause_modifiers: bool,
     /// Checks the arguments before a signature is matched.
     pub(super) argument_check: Option<ArgumentCheck>,
-    /// Checks the coerced arguments before their parameters' constraints.
+    /// Checks the coerced arguments after their parameters' constraints.
     pub(super) coerced_argument_check: Option<ArgumentCheck>,
     pub(super) collation: CollationUse,
     volatile: bool,
@@ -89,7 +88,6 @@ impl Builtin {
         safe: SafeErrorMode::RejectedAfterResolution,
         script_evaluation: None,
         window: None,
-        coercible: true,
         distinct: true,
         order_by_arguments: false,
         having_modifier: true,
@@ -550,13 +548,13 @@ const FPE: &[Signature] = signatures!(
 const DLP_CRYPT: &[Signature] =
     signatures!([StructDlpKeyChain, String, String, opt(String)] -> String);
 
-const AI_GENERATE_SCALAR: &[Signature] = signatures!([
-    pos_or_named(Arbitrary, "prompt").required(),
-    named_literal(String, "connection_id"),
-    named_literal(String, "endpoint"),
-    named_literal(Json, "model_params"),
-    named_literal(String, "request_type"),
-] -> ComputedResult);
+const AI_GENERATE_SCALAR: &[Param] = &[
+    pos_or_named(BuiltinArgumentType::Arbitrary, "prompt").required(),
+    named_literal(BuiltinArgumentType::String, "connection_id"),
+    named_literal(BuiltinArgumentType::String, "endpoint"),
+    named_literal(BuiltinArgumentType::Json, "model_params"),
+    named_literal(BuiltinArgumentType::String, "request_type"),
+];
 
 const DECIMAL_UNARY: &[Signature] = signatures!(
     [Float64] -> Float64;
@@ -742,7 +740,7 @@ const ML_ARRAY_ENCODER: &[Signature] = signatures!([
 ] -> MlSparse);
 
 const ML_STRUCT_EXPANSION: &[Signature] =
-    signatures!([StructAny, opt(Int64).constrained(&ML_EXPANSION_DEGREE)] -> ComputedResult);
+    signatures!([StructAny, opt(Int64).constrained(&ML_EXPANSION_DEGREE)] -> MlExpansion);
 
 builtin_functions! {
     Abs => "abs" = SAFE_SCALAR(
@@ -755,7 +753,7 @@ builtin_functions! {
     Acosh => "acosh" = SAFE_SCALAR([Float64] -> Float64),
     Agg => "agg" = PLAIN_AGGREGATE([MeasureAny1] -> Any1) { suggestible: false },
     AllDifferent => "all_different" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
-        argument_check: Some(ArgumentCheck::MinimumArguments(2)),
+        argument_check: Some(|call| check::minimum_arguments(call, 2)),
     },
     AnyValue => "any_value" = AGGREGATE([Any1] -> Any1),
     ApproxCountDistinct => "approx_count_distinct" = AGGREGATE(
@@ -771,40 +769,40 @@ builtin_functions! {
     ApproxTopCount => "approx_top_count" = AGGREGATE([
         req(Any1).constrained(&SUPPORTS_GROUPING),
         req(Int64).constrained(&POSITIVE_LITERAL),
-    ] -> TopCountStruct) { collation: Rejects },
+    ] -> TopCounts) { collation: Rejects },
     ApproxTopSum => "approx_top_sum" = AGGREGATE(
         [
             req(Any1).constrained(&SUPPORTS_GROUPING),
             Int64,
             req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> TopSumStruct;
+        ] -> TopSums;
         [
             req(Any1).constrained(&SUPPORTS_GROUPING),
             Float64,
             req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> TopSumStruct;
+        ] -> TopSums;
         [
             req(Any1).constrained(&SUPPORTS_GROUPING),
             Numeric,
             req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> TopSumStruct, Numeric;
+        ] -> TopSums, Numeric;
         [
             req(Any1).constrained(&SUPPORTS_GROUPING),
             BigNumeric,
             req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> TopSumStruct, BigNumeric
+        ] -> TopSums, BigNumeric
     ) { collation: Rejects },
     ArrayAgg => "array_agg" = AGGREGATE([Any1] -> ArrayAny1) {
         window: Some(WindowSupport { null_handling: true, ..AGGREGATE_WINDOW }),
         order_by_arguments: true,
-        argument_check: Some(ArgumentCheck::ArrayAgg),
+        argument_check: Some(check::array_agg),
     },
     ArrayConcat => "array_concat" = SCALAR([ArrayAny1, rep(ArrayAny1)] -> ArrayAny1) {
-        argument_check: Some(ArgumentCheck::ArrayConcat),
+        argument_check: Some(check::array_concat),
     },
     ArrayConcatAgg => "array_concat_agg" = AGGREGATE([ArrayAny1] -> ArrayAny1) {
         order_by_arguments: true,
-        argument_check: Some(ArgumentCheck::ArrayConcat),
+        argument_check: Some(check::array_concat),
     },
     ArrayFirst => "array_first" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
@@ -820,25 +818,25 @@ builtin_functions! {
         constant_expression: RequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
+        coerced_argument_check: Some(check::array_element_equality),
         collation: Operates,
     },
     ArrayIncludesAll => "array_includes_all" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
+        coerced_argument_check: Some(check::array_element_equality),
         collation: Operates,
     },
     ArrayIncludesAny => "array_includes_any" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
+        coerced_argument_check: Some(check::array_element_equality),
         collation: Operates,
     },
     ArrayIsDistinct => "array_is_distinct" = SCALAR([ArrayAny1] -> Bool) {
-        argument_check: Some(ArgumentCheck::ArrayIsDistinct),
+        argument_check: Some(check::array_is_distinct),
     },
     ArrayLast => "array_last" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
@@ -890,7 +888,8 @@ builtin_functions! {
     CodePointsToBytes => "code_points_to_bytes" = SAFE_SCALAR([ArrayInt64] -> Bytes),
     CodePointsToString => "code_points_to_string" = SAFE_SCALAR([ArrayInt64] -> String),
     Collate => "collate" = SAFE_SCALAR([String, String] -> String) {
-        argument_check: Some(ArgumentCheck::Collate),
+        argument_check: Some(check::collate),
+        collation: Names,
         suggestible: false,
     },
     Concat => "concat" = SAFE_SCALAR(
@@ -929,7 +928,7 @@ builtin_functions! {
         [String] -> Date, NoStringLiterals
     ),
     DateAdd => "date_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
-        argument_check: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(|call| check::date_part(call, Shift)),
     },
     DateBucket => "date_bucket" = SAFE_SCALAR(
         [Date, Interval, opt(Date)] -> Date;
@@ -941,18 +940,18 @@ builtin_functions! {
         [Datetime, Datetime, DatePart] -> Int64, NoStringCoercion;
         [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
     ) {
-        argument_check: Some(ArgumentCheck::DatePart(Difference)),
+        argument_check: Some(|call| check::date_part(call, Difference)),
     },
     DateFromUnixDate => "date_from_unix_date" = SAFE_SCALAR([Int64] -> Date),
     DateSub => "date_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
-        argument_check: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(|call| check::date_part(call, Shift)),
     },
     DateTrunc => "date_trunc" = SAFE_SCALAR(
         [Date, DatePart] -> Date;
         [Datetime, DatePart] -> Datetime, NoStringCoercion;
         [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
     ) {
-        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(|call| check::date_part(call, Truncate)),
     },
     Datetime => "datetime" = SAFE_SCALAR(
         [Int64, Int64, Int64, Int64, Int64, Int64] -> Datetime;
@@ -963,7 +962,7 @@ builtin_functions! {
         [String] -> Datetime
     ),
     DatetimeAdd => "datetime_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
-        argument_check: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(|call| check::date_part(call, Shift)),
     },
     DatetimeBucket => "datetime_bucket" = SAFE_SCALAR(
         [Datetime, Interval, opt(Datetime)] -> Datetime;
@@ -974,16 +973,16 @@ builtin_functions! {
         [Datetime, Datetime, DatePart] -> Int64;
         [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
     ) {
-        coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
+        coerced_argument_check: Some(|call| check::date_part(call, Difference)),
     },
     DatetimeSub => "datetime_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
-        argument_check: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(|call| check::date_part(call, Shift)),
     },
     DatetimeTrunc => "datetime_trunc" = SAFE_SCALAR(
         [Datetime, DatePart] -> Datetime;
         [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
     ) {
-        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(|call| check::date_part(call, Truncate)),
     },
     DenseRank => "dense_rank" = ANALYTIC([] -> Int64) { window: Some(ORDERED_WINDOW) },
     DestinationNodeId => "destination_node_id" = GRAPH_SCALAR([GraphEdge] -> String) {
@@ -1036,7 +1035,7 @@ builtin_functions! {
     ] -> Float64),
     Floor => "floor" = SAFE_SCALAR(DECIMAL_UNARY),
     Format => "format" = SAFE_SCALAR([String, rep(Arbitrary)] -> String) {
-        coerced_argument_check: Some(ArgumentCheck::Format),
+        coerced_argument_check: Some(super::format::check),
         collation: PropagatesFirst,
     },
     FormatDate => "format_date" = SAFE_SCALAR(
@@ -1071,17 +1070,17 @@ builtin_functions! {
     GenerateDateArray => "generate_date_array" = RUNTIME_SCALAR(
         [Date, Date, opt(Int64), opt(DatePart)] -> ArrayDate
     ) {
-        argument_check: Some(ArgumentCheck::DatePart(GenerateDates)),
+        argument_check: Some(|call| check::date_part(call, GenerateDates)),
     },
     GenerateRangeArray => "generate_range_array" = RUNTIME_SCALAR(
         [RangeTimestamp, Interval, opt(Bool)] -> ArrayRangeTimestamp;
         [RangeDate, Interval, opt(Bool)] -> ArrayRangeDate;
         [RangeDatetime, Interval, opt(Bool)] -> ArrayRangeDatetime
-    ) { argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)) },
+    ) { argument_check: Some(|call| check::typed_ranges(call, 1)) },
     GenerateTimestampArray => "generate_timestamp_array" = RUNTIME_SCALAR(
         [Timestamp, Timestamp, Int64, DatePart] -> ArrayTimestamp
     ) {
-        argument_check: Some(ArgumentCheck::DatePart(GenerateTimestamps)),
+        argument_check: Some(|call| check::date_part(call, GenerateTimestamps)),
     },
     GenerateUuid => "generate_uuid" = RUNTIME_SCALAR([] -> String) {
         column_default: true,
@@ -1090,11 +1089,11 @@ builtin_functions! {
     },
     Greatest => "greatest" = SCALAR([rep(Any1)] -> Any1) {
         constant_expression: RejectedWhenCollated,
-        argument_check: Some(ArgumentCheck::GreatestLeast),
+        argument_check: Some(check::greatest_least),
         collation: Operates,
     },
     Grouping => "grouping" = PLAIN_AGGREGATE([Any1] -> Int64) {
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
+        coerced_argument_check: Some(check::grouping),
     },
     IeeeDivide => "ieee_divide" = SCALAR([Float64, Float64] -> Float64),
     If => "if" = SCALAR([Bool, Any1, Any1] -> Any1),
@@ -1191,7 +1190,7 @@ builtin_functions! {
         [Date, opt(DatePart)] -> Date;
         [Datetime, opt(DatePart)] -> Date
     ) {
-        argument_check: Some(ArgumentCheck::DatePart(LastDay)),
+        argument_check: Some(|call| check::date_part(call, LastDay)),
     },
     LastValue => "last_value" = ANALYTIC([req(Any1).constrained(&NON_NULL)] -> Any1) {
         window: Some(VALUE_WINDOW),
@@ -1203,7 +1202,7 @@ builtin_functions! {
     Lead => "lead" = ANALYTIC(OFFSET_WITH_DEFAULT) { window: Some(ORDERED_WINDOW) },
     Least => "least" = SCALAR([rep(Any1)] -> Any1) {
         constant_expression: RejectedWhenCollated,
-        argument_check: Some(ArgumentCheck::GreatestLeast),
+        argument_check: Some(check::greatest_least),
         collation: Operates,
     },
     Left => "left" = SAFE_SCALAR(VALUE_AND_COUNT),
@@ -1237,7 +1236,7 @@ builtin_functions! {
         script_evaluation: Some(Unsupported),
     },
     Max => "max" = AGGREGATE([Any1] -> Any1) {
-        argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
+        argument_check: Some(check::ordering),
         collation: Operates,
     },
     MaxBy => "max_by" = AGGREGATE(BY_EXTREME) {
@@ -1250,7 +1249,7 @@ builtin_functions! {
     },
     Md5 => "md5" = SCALAR(DIGEST),
     Min => "min" = AGGREGATE([Any1] -> Any1) {
-        argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
+        argument_check: Some(check::ordering),
         collation: Operates,
     },
     MinBy => "min_by" = AGGREGATE(BY_EXTREME) {
@@ -1279,7 +1278,7 @@ builtin_functions! {
     },
     Nullif => "nullif" = SCALAR([Any1, Any1] -> Any1) {
         constant_expression: RejectedWhenCollated,
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
+        coerced_argument_check: Some(check::equality),
         collation: Operates,
     },
     ParseBignumeric => "parse_bignumeric" = SAFE_SCALAR([String] -> BigNumeric),
@@ -1339,27 +1338,27 @@ builtin_functions! {
         [Date, Date] -> RangeDate;
         [Datetime, Datetime] -> RangeDatetime;
         [Timestamp, Timestamp] -> RangeTimestamp
-    ) { argument_check: Some(ArgumentCheck::RangeConstructor) },
+    ) { argument_check: Some(check::range_constructor) },
     RangeBucket => "range_bucket" = SAFE_SCALAR([Any1, ArrayAny1] -> Int64) {
         constant_expression: RejectedWhenCollated,
-        argument_check: Some(ArgumentCheck::RangeBucket),
+        argument_check: Some(check::range_bucket),
         collation: Operates,
     },
     RangeContains => "range_contains" = SCALAR(
         [RangeAny1, RangeAny1] -> Bool;
         [RangeAny1, Any1] -> Bool
-    ) { argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)) },
+    ) { argument_check: Some(|call| check::typed_ranges(call, 1)) },
     RangeEnd => "range_end" = SCALAR([RangeAny1] -> Any1) {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
+        argument_check: Some(|call| check::typed_ranges(call, 1)),
     },
     RangeIntersect => "range_intersect" = SAFE_SCALAR([RangeAny1, RangeAny1] -> RangeAny1) {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
+        argument_check: Some(|call| check::typed_ranges(call, 1)),
     },
     RangeOverlaps => "range_overlaps" = SCALAR([RangeAny1, RangeAny1] -> Bool) {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(2)),
+        argument_check: Some(|call| check::typed_ranges(call, 2)),
     },
     RangeStart => "range_start" = SCALAR([RangeAny1] -> Any1) {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
+        argument_check: Some(|call| check::typed_ranges(call, 1)),
     },
     Rank => "rank" = ANALYTIC([] -> Int64) { window: Some(ORDERED_WINDOW) },
     RegexpContains => "regexp_contains" = SAFE_SCALAR(TEXT_PAIR_TO_BOOL) { collation: Rejects },
@@ -1372,10 +1371,10 @@ builtin_functions! {
         [Bytes, Bytes] -> ArrayBytes
     ) { collation: Rejects },
     RegexpExtractGroups => "regexp_extract_groups" = SCALAR(
-        [String, String] -> ComputedResult;
-        [Bytes, Bytes] -> ComputedResult
+        [String, String] -> RegexpGroups;
+        [Bytes, Bytes] -> RegexpGroups
     ) {
-        argument_check: Some(ArgumentCheck::RegexpGroups),
+        argument_check: Some(check::regexp_groups),
         collation: Rejects,
         suggestible: false,
     },
@@ -1422,7 +1421,7 @@ builtin_functions! {
         [Float64] -> Float64;
         [Numeric] -> Numeric, Numeric;
         [BigNumeric] -> BigNumeric, BigNumeric
-    ) { coercible: false },
+    ),
     SafeSubtract => "safe_subtract" = SCALAR(
         [Int64, Int64] -> Int64;
         [Numeric, Numeric] -> Numeric, Numeric;
@@ -1430,7 +1429,7 @@ builtin_functions! {
         [Float64, Float64] -> Float64, FloatingPoint
     ),
     Same => "same" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
-        argument_check: Some(ArgumentCheck::MinimumArguments(2)),
+        argument_check: Some(|call| check::minimum_arguments(call, 2)),
     },
     Search => "search" = REMOTE_SCALAR([
         Arbitrary,
@@ -1572,7 +1571,7 @@ builtin_functions! {
     ),
     StMaxdistance => "st_maxdistance" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_MEASURE),
     StNearestNeighbors => "st_nearest_neighbors" = AGGREGATE(
-        [Any1, Geography, Geography, Int64] -> NearestNeighborsStruct
+        [Any1, Geography, Geography, Int64] -> NearestNeighbors
     ),
     StNpoints => "st_npoints" = RUNTIME_SCALAR([Geography] -> Int64),
     StNumgeometries => "st_numgeometries" = RUNTIME_SCALAR([Geography] -> Int64),
@@ -1637,8 +1636,7 @@ builtin_functions! {
     ] -> ArrayIndexValue) {
         constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-    },
+        window: Some(UNORDERED_WINDOW), coerced_argument_check: Some(ml::exact_input) },
     Time => "time" = SAFE_SCALAR(
         [Int64, Int64, Int64] -> Time;
         [Timestamp, opt(String)] -> Time;
@@ -1646,16 +1644,16 @@ builtin_functions! {
         [Time] -> Time
     ),
     TimeAdd => "time_add" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
-        argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
+        argument_check: Some(|call| check::date_part(call, ShiftTime)),
     },
     TimeDiff => "time_diff" = SAFE_SCALAR([Time, Time, DatePart] -> Int64) {
-        argument_check: Some(ArgumentCheck::DatePart(Difference)),
+        argument_check: Some(|call| check::date_part(call, Difference)),
     },
     TimeSub => "time_sub" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
-        argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
+        argument_check: Some(|call| check::date_part(call, ShiftTime)),
     },
     TimeTrunc => "time_trunc" = SAFE_SCALAR([Time, DatePart] -> Time) {
-        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(|call| check::date_part(call, Truncate)),
     },
     Timestamp => "timestamp" = SAFE_SCALAR(
         [String, opt(String)] -> Timestamp;
@@ -1664,7 +1662,7 @@ builtin_functions! {
         [Timestamp] -> Timestamp
     ),
     TimestampAdd => "timestamp_add" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
-        argument_check: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(|call| check::date_part(call, Shift)),
     },
     TimestampBucket => "timestamp_bucket" = SAFE_SCALAR(
         [Timestamp, Interval, opt(Timestamp)] -> Timestamp;
@@ -1675,7 +1673,7 @@ builtin_functions! {
         [Timestamp, Timestamp, DatePart] -> Int64;
         [Datetime, Datetime, DatePart] -> Int64, NoStringCoercion
     ) {
-        coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
+        coerced_argument_check: Some(|call| check::date_part(call, Difference)),
     },
     TimestampFromUnixMicros => "timestamp_from_unix_micros" = SAFE_SCALAR(INT64_OR_TIMESTAMP_TO_TIMESTAMP) {
         suggestible: false,
@@ -1690,13 +1688,13 @@ builtin_functions! {
     TimestampMillis => "timestamp_millis" = SAFE_SCALAR([Int64] -> Timestamp),
     TimestampSeconds => "timestamp_seconds" = SAFE_SCALAR([Int64] -> Timestamp),
     TimestampSub => "timestamp_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
-        argument_check: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(|call| check::date_part(call, Shift)),
     },
     TimestampTrunc => "timestamp_trunc" = SAFE_SCALAR(
         [Timestamp, DatePart, opt(String)] -> Timestamp;
         [Datetime, DatePart] -> Datetime, NoStringCoercion
     ) {
-        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(|call| check::date_part(call, Truncate)),
     },
     ToBase32 => "to_base32" = SCALAR([Bytes] -> String),
     ToBase64 => "to_base64" = SCALAR([Bytes] -> String),
@@ -1766,8 +1764,8 @@ builtin_functions! {
             named_literal(String, "endpoint"),
             named_literal(Float64, "max_error_ratio"),
             named_literal(String, "output_schema"),
-        ] -> ComputedResult
-    ) { constant_expression: Unavailable, sql: &BIGQUERY_CALL, window: None },
+        ] -> AiAggregate
+    ) { constant_expression: Unavailable, sql: &BIGQUERY_CALL, window: None, coerced_argument_check: Some(ai::agg) },
     AiClassify => "ai.classify" = REMOTE_SCALAR(
         [
             pos_or_named(Any1, "input").required(),
@@ -1791,8 +1789,8 @@ builtin_functions! {
             named_opt(ArrayAny3, "examples"),
             named_literal(Float64, "max_error_ratio"),
             named_literal(String, "optimization_mode"),
-        ] -> ComputedResult
-    ) { collation: Ignores },
+        ] -> AiCategories
+    ) { collation: Ignores, coerced_argument_check: Some(ai::classify) },
     AiCountTokens => "ai.count_tokens" = REMOTE_SCALAR([
         String,
         named_opt(String, "endpoint"),
@@ -1819,7 +1817,7 @@ builtin_functions! {
             named_opt(String, "model").required(),
             named_literal(String, "task_type"),
         ] -> AiEmbedding
-    ),
+    ) { coerced_argument_check: Some(ai::embed) },
     AiGenerate => "ai.generate" = REMOTE_SCALAR([
         pos_or_named(Arbitrary, "prompt").required(),
         named_literal(String, "connection_id"),
@@ -1827,10 +1825,10 @@ builtin_functions! {
         named_literal(Json, "model_params"),
         named_literal(String, "output_schema"),
         named_literal(String, "request_type"),
-    ] -> ComputedResult),
-    AiGenerateBool => "ai.generate_bool" = REMOTE_SCALAR(AI_GENERATE_SCALAR),
-    AiGenerateDouble => "ai.generate_double" = REMOTE_SCALAR(AI_GENERATE_SCALAR),
-    AiGenerateInt => "ai.generate_int" = REMOTE_SCALAR(AI_GENERATE_SCALAR),
+    ] -> AiGenerated) { coerced_argument_check: Some(ai::generate) },
+    AiGenerateBool => "ai.generate_bool" = REMOTE_SCALAR(AI_GENERATE_SCALAR -> AiGenerateBool) { coerced_argument_check: Some(ai::generate) },
+    AiGenerateDouble => "ai.generate_double" = REMOTE_SCALAR(AI_GENERATE_SCALAR -> AiGenerateFloat64) { coerced_argument_check: Some(ai::generate) },
+    AiGenerateInt => "ai.generate_int" = REMOTE_SCALAR(AI_GENERATE_SCALAR -> AiGenerateInt64) { coerced_argument_check: Some(ai::generate) },
     AiIf => "ai.if" = RUNTIME_SCALAR([
         pos_or_named(Any1, "prompt").required(),
         named_literal(String, "connection_id"),
@@ -1840,14 +1838,14 @@ builtin_functions! {
         named_opt(ArrayAny3, "examples"),
         named_literal(Float64, "max_error_ratio"),
         named_literal(String, "optimization_mode"),
-    ] -> Bool) { sql: &BIGQUERY_CALL },
+    ] -> Bool) { sql: &BIGQUERY_CALL, coerced_argument_check: Some(ai::condition) },
     AiScore => "ai.score" = REMOTE_SCALAR([
         pos_or_named(Any1, "prompt").required(),
         named_literal(String, "connection_id"),
         named_literal(String, "endpoint"),
         named_literal(Json, "model_params"),
         named_literal(Float64, "max_error_ratio"),
-    ] -> Float64),
+    ] -> Float64) { coerced_argument_check: Some(ai::score) },
     AiSimilarity => "ai.similarity" = REMOTE_SCALAR(
         [
             pos_or_named(Any1, "content1").required(),
@@ -1861,7 +1859,7 @@ builtin_functions! {
             pos_or_named(String, "content2").required(),
             named_opt(String, "model").required(),
         ] -> Float64
-    ),
+    ) { coerced_argument_check: Some(ai::similarity) },
     AiTranslate => "ai.translate" = REMOTE_SCALAR([
         pos_or_named(String, "content").required(),
         pos_or_named(String, "target_language").required(),
@@ -1869,7 +1867,7 @@ builtin_functions! {
         named_opt(String, "model").constrained(&ANALYSIS_TIME_CONSTANT),
         named_opt(Bool, "return_details").constrained(&ANALYSIS_TIME_CONSTANT),
         named_opt(Json, "options").constrained(&ANALYSIS_TIME_CONSTANT),
-    ] -> ComputedResult),
+    ] -> AiTranslation) { coerced_argument_check: Some(ai::translate) },
     HllCountExtract => "hll_count.extract" = SAFE_SCALAR([Bytes] -> Int64),
     HllCountInit => "hll_count.init" = AGGREGATE(
         [Int64, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes;
@@ -1882,7 +1880,7 @@ builtin_functions! {
     HllCountMergePartial => "hll_count.merge_partial" = AGGREGATE([Bytes] -> Bytes),
     KeysAddKeyFromRawBytes => "keys.add_key_from_raw_bytes" = SAFE_RUNTIME_SCALAR(
         [Bytes, String, Bytes] -> Bytes
-    ) { argument_check: Some(ArgumentCheck::KeyType(1, &["AES_CBC_PKCS", "AES_GCM"])) },
+    ) { argument_check: Some(|call| check::key_type(call, 1, &["AES_CBC_PKCS", "AES_GCM"])) },
     KeysKeysetChain => "keys.keyset_chain" = SAFE_RUNTIME_SCALAR(
         [
             req(String).constrained(&NON_NULL_LITERAL),
@@ -1901,26 +1899,26 @@ builtin_functions! {
         [String] -> Bytes;
         [String, named_opt(String, "metadata").required()] -> Bytes
     ) {
-        argument_check: Some(ArgumentCheck::KeyType(0, NEW_KEY_TYPES)),
+        argument_check: Some(|call| check::key_type(call, 0, NEW_KEY_TYPES)),
         volatile: true,
     },
     KeysNewWrappedKeyset => "keys.new_wrapped_keyset" = RUNTIME_SCALAR(
         [String, String] -> Bytes;
         [String, String, named_opt(String, "metadata").required()] -> Bytes
     ) {
-        argument_check: Some(ArgumentCheck::KeyType(1, NEW_KEY_TYPES)),
+        argument_check: Some(|call| check::key_type(call, 1, NEW_KEY_TYPES)),
         volatile: true,
     },
     KeysRewrapKeyset => "keys.rewrap_keyset" = RUNTIME_SCALAR([String, String, Bytes] -> Bytes) {
         volatile: true,
     },
     KeysRotateKeyset => "keys.rotate_keyset" = SAFE_RUNTIME_SCALAR([Bytes, String] -> Bytes) {
-        argument_check: Some(ArgumentCheck::KeyType(1, ROTATED_KEY_TYPES)),
+        argument_check: Some(|call| check::key_type(call, 1, ROTATED_KEY_TYPES)),
         volatile: true,
     },
     KeysRotateWrappedKeyset => "keys.rotate_wrapped_keyset" = RUNTIME_SCALAR(
         [String, Bytes, String] -> Bytes
-    ) { argument_check: Some(ArgumentCheck::KeyType(2, ROTATED_KEY_TYPES)), volatile: true },
+    ) { argument_check: Some(|call| check::key_type(call, 2, ROTATED_KEY_TYPES)), volatile: true },
     KllQuantilesExtractFloat64 => "kll_quantiles.extract_float64" = SCALAR(
         [Bytes, req(Int64).constrained(&KLL_QUANTILE_COUNT)] -> ArrayFloat64
     ) { script_evaluation: Some(Deferred), suggestible: false },
@@ -1956,13 +1954,13 @@ builtin_functions! {
     KllQuantilesMergePointInt64 => "kll_quantiles.merge_point_int64" = AGGREGATE(
         [Bytes, req(Float64).constrained(&PERCENTILE)] -> Int64
     ),
-    MlBagOfWords => "ml.bag_of_words" = ML_ANALYTIC(ML_ARRAY_ENCODER),
+    MlBagOfWords => "ml.bag_of_words" = ML_ANALYTIC(ML_ARRAY_ENCODER) { coerced_argument_check: Some(ml::encoder) },
     MlBucketize => "ml.bucketize" = REMOTE_SCALAR([
         Float64,
         ArrayAny1,
         opt(Bool).constrained(&NON_NULL_LITERAL),
         opt(String).constrained(&NON_NULL_LITERAL),
-    ] -> String),
+    ] -> String) { coerced_argument_check: Some(ml::bucketize) },
     MlConvertColorSpace => "ml.convert_color_space" = REMOTE_SCALAR(
         [MlImageFloat64, String] -> MlImageFloat64;
         [MlImageInt64, String] -> MlImageFloat64
@@ -1973,7 +1971,7 @@ builtin_functions! {
     },
     MlDistance => "ml.distance" = REMOTE_SCALAR(
         [ArrayAny1, ArrayAny2, opt(String).constrained(&NON_NULL_LITERAL)] -> Float64
-    ),
+    ) { coerced_argument_check: Some(ml::distance) },
     MlFeatureCross => "ml.feature_cross" = REMOTE_SCALAR(ML_STRUCT_EXPANSION),
     MlHashBucketize => "ml.hash_bucketize" = REMOTE_SCALAR(
         [String, req(Int64).constrained(&NON_NULL_LITERAL)] -> Int64
@@ -1981,38 +1979,38 @@ builtin_functions! {
     MlImputer => "ml.imputer" = ML_ANALYTIC(
         [String, req(String).constrained(&NON_NULL_LITERAL)] -> String;
         [Float64, req(String).constrained(&NON_NULL_LITERAL)] -> Float64
-    ),
+    ) { coerced_argument_check: Some(ml::imputer) },
     MlLabelEncoder => "ml.label_encoder" = ML_ANALYTIC([
         String,
         opt(Int64).constrained(&VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-    ] -> Int64),
+    ] -> Int64) { coerced_argument_check: Some(ml::encoder) },
     MlLpNorm => "ml.lp_norm" = REMOTE_SCALAR(
         [ArrayAny1, opt(Float64).constrained(&NON_NULL_LITERAL)] -> Float64
-    ),
-    MlMaxAbsScaler => "ml.max_abs_scaler" = ML_ANALYTIC([Float64] -> Float64),
-    MlMinMaxScaler => "ml.min_max_scaler" = ML_ANALYTIC([Float64] -> Float64),
-    MlMultiHotEncoder => "ml.multi_hot_encoder" = ML_ANALYTIC(ML_ARRAY_ENCODER),
+    ) { coerced_argument_check: Some(ml::lp_norm) },
+    MlMaxAbsScaler => "ml.max_abs_scaler" = ML_ANALYTIC([Float64] -> Float64) { coerced_argument_check: Some(|call| ml::not_constant(call, "input")) },
+    MlMinMaxScaler => "ml.min_max_scaler" = ML_ANALYTIC([Float64] -> Float64) { coerced_argument_check: Some(|call| ml::not_constant(call, "input")) },
+    MlMultiHotEncoder => "ml.multi_hot_encoder" = ML_ANALYTIC(ML_ARRAY_ENCODER) { coerced_argument_check: Some(ml::encoder) },
     MlNgrams => "ml.ngrams" = REMOTE_SCALAR([
         ArrayString,
         opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
         opt(String).constrained(&NON_NULL_LITERAL),
     ] -> ArrayString),
     MlNormalizer => "ml.normalizer" = REMOTE_SCALAR(
-        [ArrayAny1, opt(Float64).constrained(&NON_NULL_LITERAL)] -> ComputedResult
+        [ArrayAny1, opt(Float64).constrained(&NON_NULL_LITERAL)] -> MlNormalized
     ),
     MlOneHotEncoder => "ml.one_hot_encoder" = ML_ANALYTIC([
         String,
         opt(String).constrained(&NON_NULL_LITERAL),
         opt(Int64).constrained(&VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-    ] -> MlSparse),
+    ] -> MlSparse) { coerced_argument_check: Some(ml::one_hot_encoder) },
     MlPolynomialExpand => "ml.polynomial_expand" = REMOTE_SCALAR(ML_STRUCT_EXPANSION),
     MlQuantileBucketize => "ml.quantile_bucketize" = ML_ANALYTIC([
         Float64,
         req(Int64).constrained(&ML_QUANTILE_BUCKET_COUNT),
         opt(String).constrained(&NON_NULL_LITERAL),
-    ] -> String),
+    ] -> String) { coerced_argument_check: Some(|call| ml::not_constant(call, "first argument")) },
     MlResizeImage => "ml.resize_image" = REMOTE_SCALAR(
         [MlImageFloat64, Int64, Int64, Bool] -> MlImageFloat64;
         [MlImageInt64, Int64, Int64, Bool] -> MlImageInt64
@@ -2022,8 +2020,8 @@ builtin_functions! {
         opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
         opt(Bool).constrained(&NON_NULL_LITERAL),
         opt(Bool).constrained(&NON_NULL_LITERAL),
-    ] -> Float64),
-    MlStandardScaler => "ml.standard_scaler" = ML_ANALYTIC([Float64] -> Float64),
+    ] -> Float64) { coerced_argument_check: Some(ml::robust_scaler) },
+    MlStandardScaler => "ml.standard_scaler" = ML_ANALYTIC([Float64] -> Float64) { coerced_argument_check: Some(|call| ml::not_constant(call, "input")) },
     MlTfdvValidate => "ml.tfdv_validate" = REMOTE_SCALAR([
         Json,
         Json,
@@ -2038,7 +2036,7 @@ builtin_functions! {
         ArrayString,
         opt(Int64).constrained(&VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-    ] -> MlSparse),
+    ] -> MlSparse) { coerced_argument_check: Some(ml::exact_input) },
     NetHost => "net.host" = SCALAR([String] -> String),
     NetIpFromString => "net.ip_from_string" = SCALAR([String] -> Bytes),
     NetIpInNet => "net.ip_in_net" = SCALAR([String, String] -> Bool) {
@@ -2101,7 +2099,7 @@ builtin_functions! {
     },
     InternalBetween => "$between" = COMPARISON([Any1, Any1, Any1] -> Bool) {
         sql: &OPERATOR.render(Render::Between),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
+        coerced_argument_check: Some(check::ordering),
     },
     InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("&") },
     InternalBitwiseLeftShift => "$bitwise_left_shift" = OPERATOR(BITWISE_SHIFT) {
@@ -2127,8 +2125,8 @@ builtin_functions! {
         [req(String).concat_coercible(), rep(String).concat_coercible()] -> String;
         [Bytes, rep(Bytes)] -> Bytes;
         [ArrayAny1, rep(ArrayAny1)] -> ArrayAny1;
-        [GraphPath, rep(GraphPath)] -> GraphPath
-    ) { sql: &INFIX.named("||"), argument_check: Some(ArgumentCheck::PathConcatenation) },
+        [GraphPath, rep(GraphPath)] -> ConcatenatedPath
+    ) { sql: &INFIX.named("||"), argument_check: Some(check::path_concatenation) },
     InternalCountStar => "$count_star" = AGGREGATE([] -> Int64) { sql: &CALL.named("count(*)") },
     InternalDifferentialPrivacyApproxCountDistinct => "$differential_privacy_approx_count_distinct" = PRIVATE_AGGREGATE([
         req(Any1).constrained(&SUPPORTS_GROUPING),
@@ -2196,7 +2194,7 @@ builtin_functions! {
     ) { sql: &INFIX.named("/") },
     InternalEqual => "$equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
+        coerced_argument_check: Some(check::equality),
     },
     InternalExtract => "$extract" = OPERATOR(
         [Date, DatePart] -> Int64;
@@ -2218,15 +2216,15 @@ builtin_functions! {
     ) { sql: &CALL.named("extract").render(Render::Extract(Some("TIME"))) },
     InternalGreater => "$greater" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named(">").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
+        coerced_argument_check: Some(check::ordering),
     },
     InternalGreaterOrEqual => "$greater_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named(">=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
+        coerced_argument_check: Some(check::ordering),
     },
     InternalIn => "$in" = COMPARISON([Any1, rep(Any1)] -> Bool) {
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
+        coerced_argument_check: Some(check::equality),
     },
     InternalInArray => "$in_array" = COMPARISON([Any1, ArrayAny1] -> Bool) {
         sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
@@ -2237,14 +2235,14 @@ builtin_functions! {
     },
     InternalIsDistinctFrom => "$is_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
+        coerced_argument_check: Some(check::grouping),
     },
     InternalIsFalse => "$is_false" = OPERATOR([Bool] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS FALSE")),
     },
     InternalIsNotDistinctFrom => "$is_not_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
+        coerced_argument_check: Some(check::grouping),
     },
     InternalIsNull => "$is_null" = OPERATOR([Any1] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS NULL")),
@@ -2257,11 +2255,11 @@ builtin_functions! {
     },
     InternalLess => "$less" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("<").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
+        coerced_argument_check: Some(check::ordering),
     },
     InternalLessOrEqual => "$less_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("<=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
+        coerced_argument_check: Some(check::ordering),
     },
     InternalLike => "$like" = COMPARISON(TEXT_PAIR_TO_BOOL) {
         sql: &INFIX.no_match(NoMatch::Inline),
@@ -2299,7 +2297,7 @@ builtin_functions! {
     },
     InternalNotEqual => "$not_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("!=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
+        coerced_argument_check: Some(check::equality),
     },
     InternalNotLikeAll => "$not_like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
@@ -2348,7 +2346,7 @@ builtin_functions! {
         [Numeric] -> Numeric, Numeric;
         [BigNumeric] -> BigNumeric, BigNumeric;
         [Interval] -> Interval, Interval
-    ) { sql: &OPERATOR.named("-").render(Render::PreUnary("-")), coercible: false },
+    ) { sql: &OPERATOR.named("-").render(Render::PreUnary("-")) },
 }
 
 #[cfg(test)]

@@ -2,17 +2,19 @@
 
 use std::borrow::Cow;
 
+use super::argument_check::Arguments;
 use crate::analyzer::types::explicit_cast_allowed;
 use crate::ascii::NameSet;
 use crate::bigquery::type_name::{self, TypeNames};
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::c_escape;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
 /// The STRUCT with a field for each group of the pattern. The type of a field is that of the text,
 /// or the one that the name of its group ends in, as in `n__INT64`.
-pub(super) fn result(args: &[r::Expr], span: Span) -> Result<Type> {
+pub(super) fn result(call: &Arguments<'_>) -> Result<Type> {
+    let (args, span) = (call.args, call.span);
     let pattern = pattern(&args[1]);
     let names = match capturing_groups(&pattern) {
         Ok(names) => names,

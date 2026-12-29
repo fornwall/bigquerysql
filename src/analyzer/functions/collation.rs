@@ -18,6 +18,8 @@ pub(crate) enum CollationUse {
     Case {
         operand: bool,
     },
+    /// The result has the one that the second argument, a string literal, names.
+    Names,
     Ignores,
     Rejects,
 }
@@ -28,7 +30,7 @@ impl CollationUse {
             Propagates | Operates => true,
             PropagatesFirst => index == 0,
             Case { operand } => is_case_value(operand, index, len),
-            Ignores | Rejects => false,
+            Names | Ignores | Rejects => false,
         }
     }
 
@@ -156,12 +158,25 @@ pub(super) fn resolve_call_collations(
     function: BuiltinFunction,
     args: &[r::Expr],
     ret: &Type,
-    sql_name: impl Fn() -> String,
+    sql_name: &dyn Fn() -> String,
     span: Span,
     distinct: bool,
     matched: Option<&Matched>,
 ) -> Result<r::OperationCollation> {
     let collation_use = function.definition().collation;
+    if collation_use == Names {
+        let r::Expr::Literal {
+            value: r::Value::String(name),
+            ..
+        } = &args[1]
+        else {
+            unreachable!("the function's check requires a string literal");
+        };
+        return Ok(r::OperationCollation::new(
+            Collation::default(),
+            Collation::named(name),
+        ));
+    }
     let propagates = type_supports_collation(ret);
     if !propagates && !distinct && matches!(collation_use, Propagates | PropagatesFirst | Ignores) {
         return Ok(r::OperationCollation::default());

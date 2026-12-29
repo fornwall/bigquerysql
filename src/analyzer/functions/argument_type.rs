@@ -1,11 +1,17 @@
 use std::sync::OnceLock;
 
+use super::argument_check::Arguments;
+use super::{ai, ml};
+use crate::analyzer::graph;
+
 use crate::analyzer::types::{
     BITWISE_AGG_MODE, DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY,
     NORMALIZE_MODE, ROUNDING_MODE,
 };
-use crate::types::{GraphElementKind, Type};
+use crate::error::{Error, Result};
+use crate::types::{GraphElementKind, StructField, Type};
 use crate::{analyze_type, parse_type};
+use ArgumentKind::Computed;
 
 /// Declares every argument and result type a builtin signature names, with how the matcher
 /// treats it.
@@ -138,59 +144,46 @@ builtin_argument_types! {
         Arbitrary => ArgumentKind::Arbitrary;
         LambdaAny1ToBool => ArgumentKind::Lambda("FUNCTION<T1->BOOL>");
         LambdaAny1ToAny2 => ArgumentKind::Lambda("FUNCTION<T1->T2>");
-        TopCountStruct => ArgumentKind::TopStruct(TopStructField::Count);
-        TopSumStruct => ArgumentKind::TopStruct(TopStructField::Sum);
-        NearestNeighborsStruct => ArgumentKind::TopStruct(TopStructField::Distance);
-        /// A result type computed from the call's arguments.
-        ComputedResult => ArgumentKind::ComputedResult;
-        /// A graph function's result type, computed from its arguments' graph types.
-        GraphResult => ArgumentKind::GraphResult;
+        TopCounts => Computed(|call| Ok(pairs(call, "value", "count", call.args[1].ty())));
+        TopSums => Computed(|call| Ok(pairs(call, "value", "sum", call.args[1].ty())));
+        NearestNeighbors => Computed(|call| Ok(pairs(call, "neighbor", "distance", &Type::Float64)));
+        /// What a graph function reads from the path or the elements that it takes.
+        GraphResult => Computed(|call| Ok(graph::result_type(call.function, call.args)));
+        // BigQuery resolves a path concatenation, rejecting some by the paths' element properties,
+        // and then rejects every one as not yet implemented.
+        ConcatenatedPath => Computed(|_| {
+            Err(Error::unsupported("graph path concatenation (`||` on GRAPH_PATH arguments)"))
+        });
+        RegexpGroups => Computed(super::regexp_groups::result);
+        MlExpansion => Computed(ml::expansion);
+        MlNormalized => Computed(ml::normalized);
+        AiAggregate => Computed(ai::custom_aggregate);
+        AiCategories => Computed(ai::categories);
+        AiGenerated => Computed(ai::generated);
+        AiTranslation => Computed(ai::translation);
     }
+}
+
+/// An array of `STRUCT`s with a value of the first argument and a number of the type `second`.
+fn pairs(call: &Arguments<'_>, first_name: &str, second_name: &str, second: &Type) -> Type {
+    let fields = vec![
+        StructField::named(first_name, call.args[0].ty().clone()),
+        StructField::named(second_name, second.clone()),
+    ];
+    Type::Array(Type::Struct(fields.into()).into())
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum ArgumentKind {
     Concrete(&'static Type),
     Templated(Templated),
-    TopStruct(TopStructField),
+    /// A result type that depends on the arguments.
+    Computed(fn(&Arguments<'_>) -> Result<Type>),
     Arbitrary,
-    ComputedResult,
-    GraphResult,
     StructAny,
     GraphPath,
     /// A lambda, which no argument matches, with its text in a signature.
     Lambda(&'static str),
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum TopStructField {
-    Count,
-    Sum,
-    Distance,
-}
-
-impl TopStructField {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            TopStructField::Count => "count",
-            TopStructField::Sum => "sum",
-            TopStructField::Distance => "distance",
-        }
-    }
-
-    pub(super) fn value_name(self) -> &'static str {
-        match self {
-            Self::Count | Self::Sum => "value",
-            Self::Distance => "neighbor",
-        }
-    }
-
-    pub(super) fn second_type(self, argument: &Type) -> Type {
-        match self {
-            Self::Count | Self::Sum => argument.clone(),
-            Self::Distance => Type::Float64,
-        }
-    }
 }
 
 impl BuiltinArgumentType {
@@ -233,10 +226,7 @@ impl BuiltinArgumentType {
             ArgumentKind::Lambda(text) => text.to_string(),
             ArgumentKind::StructAny => "STRUCT".to_string(),
             ArgumentKind::GraphPath => "GRAPH_PATH".to_string(),
-            ArgumentKind::TopStruct(_)
-            | ArgumentKind::Arbitrary
-            | ArgumentKind::ComputedResult
-            | ArgumentKind::GraphResult => "ANY".to_string(),
+            ArgumentKind::Arbitrary | ArgumentKind::Computed(_) => "ANY".to_string(),
         }
     }
 }
