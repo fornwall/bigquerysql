@@ -1,5 +1,4 @@
 use super::Parser;
-use crate::error::{Error, Result};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
@@ -122,14 +121,13 @@ impl Parser<'_> {
         parens
     }
 
-    pub(super) fn unexpected_table_after_parens(&self, parens: usize) -> Error {
-        self.error(self.peek_span(parens), "Unexpected keyword TABLE")
+    pub(super) fn fail_table_after_parens(&mut self, parens: usize) {
+        self.fail(self.peek_span(parens), "Unexpected keyword TABLE");
     }
 
-    pub(super) fn reject_plain_table_behind_parens(&self, lookback: ParenLookback) -> Result<()> {
-        match self.plain_table_behind_parens(lookback) {
-            Some(parens) => Err(self.unexpected_table_after_parens(parens)),
-            None => Ok(()),
+    pub(super) fn reject_plain_table_behind_parens(&mut self, lookback: ParenLookback) {
+        if let Some(parens) = self.plain_table_behind_parens(lookback) {
+            self.fail_table_after_parens(parens);
         }
     }
 
@@ -156,7 +154,7 @@ mod tests {
     use super::*;
 
     fn past_matching_rparen(sql: &str, from: usize) -> usize {
-        Parser::new(crate::lexer::lex(sql, 0).0, sql, "statement", 0).past_matching_rparen(from)
+        Parser::new(crate::lexer::lex(sql, 0), sql, "statement", 0).past_matching_rparen(from)
     }
 
     #[rustfmt::skip]

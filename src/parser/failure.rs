@@ -1,11 +1,12 @@
 use super::Parser;
 use super::cursor::Terminal;
 use crate::ascii::is_space_char;
-use crate::error::{Error, Span};
+use crate::ast::{Expr, Statement};
+use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::stable_sort;
-use std::fmt;
+use std::fmt::Display;
 
 /// Renders one alternative of an `Expected ... but got ...` message: a keyword in upper case,
 /// a token's text, or a description such as `end of input` as it is.
@@ -21,74 +22,119 @@ fn render_expected(name: &str) -> String {
 }
 
 impl Parser<'_> {
+    /// Notes `error` unless there was one before it, and moves to the end of the input.
     #[cold]
-    pub(super) fn unexpected(&self) -> Error {
-        self.special_case_error().unwrap_or_else(|| {
-            self.error(
-                self.cursor_error_span(),
-                format!("Unexpected {}", self.describe_current()),
-            )
-        })
+    pub(super) fn fail_with(&mut self, error: Error) {
+        if self.failure.is_none() {
+            let lex_error = self.lex_error.take().filter(|_| self.at_eof());
+            self.failure = Some(lex_error.unwrap_or(error));
+            self.skip_to_eof();
+        }
     }
 
-    fn special_case_error(&self) -> Option<Error> {
-        if self.at(kw::OVER) {
-            return Some(self.error(self.span(), "OVER keyword must follow a function call"));
-        }
-        if self.at(kw::EXCEPT) && !self.at_nth(1, TokenKind::LParen) && !self.except_operator_at(0)
+    /// `parsed`, or the first error on the way to it. Every parse ends here, so that no node of
+    /// a production that failed leaves the parser.
+    pub(super) fn finish<T>(&mut self, parsed: T) -> Result<T> {
+        if self.at_eof()
+            && let Some(error) = self.lex_error.take()
         {
-            return Some(self.error_unprefixed(
-                self.span(),
-                r#"EXCEPT must be followed by ALL, DISTINCT, or "(""#,
-            ));
+            self.fail_with(error);
         }
-        if matches!(self.kind(), TokenKind::ScriptLabelIsReservedKeyword) {
-            let raw = self.text(self.span());
-            return Some(self.error_unprefixed(
-                self.span(),
-                format!(
-                    "Reserved keyword '{raw}' may not be used as a label name without backticks"
-                ),
-            ));
+        self.failure.take().map_or(Ok(parsed), Err)
+    }
+
+    /// Fails with a syntax error at `span`.
+    #[cold]
+    pub(super) fn fail(&mut self, span: Span, message: impl Display) {
+        if self.failure.is_none() {
+            self.fail_with(self.error(span, message));
         }
-        None
+    }
+
+    /// Fails with an error at `span` that BigQuery does not call a syntax error.
+    #[cold]
+    pub(super) fn fail_unprefixed(&mut self, span: Span, message: impl Display) {
+        if self.failure.is_none() {
+            self.fail_with(Error::parse_unprefixed(self.src(), span, message));
+        }
+    }
+
+    pub(super) fn error(&self, span: Span, message: impl Display) -> Error {
+        Error::parse(self.src(), span, message)
+    }
+
+    /// Stands in for the expression of a production that failed.
+    pub(super) fn no_expr(&self) -> Expr {
+        Expr::NullLiteral { span: self.span() }
+    }
+
+    /// Stands in for the statement of a production that failed.
+    pub(super) fn no_statement(&self) -> Statement {
+        self.not_supported("", self.span())
+    }
+
+    /// Fails at a token that nothing can start with.
+    #[cold]
+    pub(super) fn fail_unexpected(&mut self) {
+        self.fail_expected_one_of(&[]);
     }
 
     #[cold]
-    pub(super) fn expected(&self, want: impl Terminal) -> Error {
-        self.expected_one_of(&want.names())
+    pub(super) fn fail_expected(&mut self, want: impl Terminal) {
+        self.fail_expected_one_of(&want.names());
     }
 
-    /// The error for a token other than the `alternatives`, which are rendered as
+    /// Fails at a token other than the `alternatives`, which are rendered as
     /// [`render_expected`] does. Like GoogleSQL, it names at most four tokens and otherwise
     /// only the unexpected one, and leaves out alternatives that would confuse more than they
     /// help or be offered almost everywhere.
     #[cold]
-    pub(super) fn expected_one_of(&self, alternatives: &[&'static str]) -> Error {
+    pub(super) fn fail_expected_one_of(&mut self, alternatives: &[&'static str]) {
         const HINT: &str = "@ for hint";
         const MAX_TOKENS: usize = 4;
+        if self.failure.is_some() || self.fail_at_special_token() {
+            return;
+        }
         let mut names = alternatives.to_vec();
         stable_sort::sort_by(&mut names, Ord::cmp);
         names.dedup();
         // A hint starts with one of three tokens.
         let tokens = names.len() + if names.contains(&HINT) { 2 } else { 0 };
         names.retain(|name| !matches!(*name, "?" | "|>" | "FROM" | "OR"));
-        if tokens > MAX_TOKENS || names.is_empty() {
-            return self.unexpected();
-        }
-        self.special_case_error().unwrap_or_else(|| {
+        let found = self.describe_current();
+        let message = if tokens > MAX_TOKENS || names.is_empty() {
+            if let Some(closer) = self.closer_of_list_starting_here() {
+                return self.fail_expected(closer);
+            }
+            format!("Unexpected {found}")
+        } else {
             let mut expected: Vec<String> =
                 names.iter().map(|name| render_expected(name)).collect();
             stable_sort::sort_by(&mut expected, Ord::cmp);
-            self.error(
-                self.cursor_error_span(),
-                format!(
-                    "Expected {} but got {}",
-                    expected.join(" or "),
-                    self.describe_current()
-                ),
-            )
-        })
+            format!("Expected {} but got {found}", expected.join(" or "))
+        };
+        self.fail(self.cursor_error_span(), message);
+    }
+
+    /// Fails at a token whose error is the same wherever it is unexpected.
+    fn fail_at_special_token(&mut self) -> bool {
+        let span = self.span();
+        if self.at(kw::OVER) {
+            self.fail(span, "OVER keyword must follow a function call");
+        } else if self.at(kw::EXCEPT)
+            && !self.at_nth(1, TokenKind::LParen)
+            && !self.except_operator_at(0)
+        {
+            let message = r#"EXCEPT must be followed by ALL, DISTINCT, or "(""#;
+            self.fail_unprefixed(span, message);
+        } else if self.at(TokenKind::ScriptLabelIsReservedKeyword) {
+            let label = self.text(span);
+            let message = format!(
+                "Reserved keyword '{label}' may not be used as a label name without backticks"
+            );
+            self.fail_unprefixed(span, message);
+        }
+        self.failure.is_some()
     }
 
     pub(super) fn describe_current(&self) -> String {
@@ -127,14 +173,6 @@ impl Parser<'_> {
         };
         Span::new(offset, offset)
     }
-
-    pub(super) fn error(&self, span: Span, message: impl fmt::Display) -> Error {
-        Error::parse(self.src(), span, message)
-    }
-
-    pub(super) fn error_unprefixed(&self, span: Span, message: impl Into<String>) -> Error {
-        Error::parse_unprefixed(self.src(), span, message)
-    }
 }
 
 #[cfg(test)]
@@ -144,7 +182,6 @@ mod tests {
     #[test]
     fn a_message_names_up_to_four_alternatives_and_leaves_some_out() {
         let sql = "select";
-        let p = Parser::new(crate::lexer::lex(sql, 0).0, sql, "statement", 0);
         #[rustfmt::skip]
         let cases: &[(&[&str], Option<&str>)] = &[
             (&["NULL"], Some("keyword NULL")),
@@ -173,11 +210,10 @@ mod tests {
                 }
                 None => "Syntax error: Unexpected keyword SELECT".to_string(),
             };
-            assert_eq!(
-                p.expected_one_of(alternatives).message(),
-                want,
-                "{alternatives:?}"
-            );
+            let mut p = Parser::new(crate::lexer::lex(sql, 0), sql, "statement", 0);
+            p.fail_expected_one_of(alternatives);
+            let error = p.finish(()).unwrap_err();
+            assert_eq!(error.message(), want, "{alternatives:?}");
         }
     }
 }

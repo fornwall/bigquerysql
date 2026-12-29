@@ -532,8 +532,8 @@ impl Error {
 
     #[cold]
     #[inline(never)]
-    pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error::at(ErrorKind::Parse, src, span, message.into())
+    pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl fmt::Display) -> Error {
+        Error::at(ErrorKind::Parse, src, span, message.to_string())
     }
 
     #[cold]

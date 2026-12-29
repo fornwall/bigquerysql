@@ -1,102 +1,87 @@
 use super::Parser;
-use crate::error::{Error, ErrorKind, Result, Span};
+use crate::error::Span;
 use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
-    pub(super) fn comma_separated<T>(
-        &mut self,
-        f: impl FnMut(&mut Self) -> Result<T>,
-    ) -> Result<Vec<T>> {
-        let (items, _) = self.comma_separated_with_trailing_comma(f, |_| true)?;
-        Ok(items)
+    pub(super) fn comma_separated<T>(&mut self, item: impl FnMut(&mut Self) -> T) -> Vec<T> {
+        self.comma_separated_with_trailing_comma(item, |_| true).0
     }
 
     pub(super) fn comma_list_in_parens<T>(
         &mut self,
-        f: impl FnMut(&mut Self) -> Result<T>,
-    ) -> Result<(Vec<T>, Span)> {
-        let open = self.expect(TokenKind::LParen)?;
-        let items = self.comma_separated(f)?;
-        let close = self.expect_list_close(TokenKind::RParen)?;
-        Ok((items, open.to(close)))
+        item: impl FnMut(&mut Self) -> T,
+    ) -> (Vec<T>, Span) {
+        let open = self.expect(TokenKind::LParen);
+        let items = self.comma_separated(item);
+        let close = self.expect_list_close(TokenKind::RParen);
+        (items, open.to(close))
     }
 
+    /// Parses items up to one that no comma follows, or whose comma nothing that `starts` an
+    /// item follows. The span is that comma's.
     pub(super) fn comma_separated_with_trailing_comma<T>(
         &mut self,
-        mut f: impl FnMut(&mut Self) -> Result<T>,
+        mut item: impl FnMut(&mut Self) -> T,
         starts: impl Fn(&Self) -> bool,
-    ) -> Result<(Vec<T>, Option<Span>)> {
-        let first = f(self)?;
+    ) -> (Vec<T>, Option<Span>) {
+        let first = item(self);
         if !self.at(TokenKind::Comma) {
-            return Ok((vec![first], None));
+            return (vec![first], None);
         }
         let mut items = Vec::with_capacity(4);
         items.push(first);
         while let Some(comma) = self.eat_span(TokenKind::Comma) {
             if !starts(self) {
-                return Ok((items, Some(comma)));
+                return (items, Some(comma));
             }
-            items.push(f(self)?);
+            items.push(item(self));
         }
-        Ok((items, None))
+        (items, None)
     }
 
+    /// Parses items up to `closer`, of which there may be none.
     pub(super) fn comma_separated_until<T>(
         &mut self,
         closer: TokenKind,
-        f: impl FnMut(&mut Self) -> Result<T>,
-    ) -> Result<Vec<T>> {
+        item: impl FnMut(&mut Self) -> T,
+    ) -> Vec<T> {
         if self.at(closer) {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        self.comma_separated(f)
+        self.comma_separated(item)
     }
 
+    /// [`Self::comma_separated_until`], whose error for a token that starts no item names
+    /// `closer`.
     pub(super) fn comma_separated_until_naming_closer<T>(
         &mut self,
         closer: TokenKind,
-        f: impl FnMut(&mut Self) -> Result<T>,
-    ) -> Result<Vec<T>> {
-        let start = self.mark();
-        self.comma_separated_until(closer, f).map_err(|err| {
-            if self.mark() == start && self.is_bare_unexpected_at_cursor(&err) {
-                self.expected(closer)
-            } else {
-                err
-            }
-        })
-    }
-
-    fn is_bare_unexpected_at_cursor(&self, err: &Error) -> bool {
-        err.kind() == ErrorKind::Parse
-            && err.span() == Some(self.cursor_error_span())
-            && err.message().strip_prefix("Syntax error: Unexpected ")
-                == Some(&self.describe_current())
+        item: impl FnMut(&mut Self) -> T,
+    ) -> Vec<T> {
+        self.list_start = Some((self.mark(), closer));
+        self.comma_separated_until(closer, item)
     }
 
     /// Consumes the token that ends a list, where a `,` would also have been valid.
-    pub(super) fn expect_list_close(&mut self, closer: TokenKind) -> Result<Span> {
+    pub(super) fn expect_list_close(&mut self, closer: TokenKind) -> Span {
         if !self.at(closer) {
-            return Err(self.expected([closer, TokenKind::Comma]));
+            self.fail_expected([closer, TokenKind::Comma]);
         }
-        Ok(self.bump())
+        self.bump()
     }
 
     /// Parses `( ... )` around what `f` parses, and returns the span with the parentheses.
-    pub(super) fn parenthesized<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<(T, Span)> {
-        let open = self.expect(TokenKind::LParen)?;
-        let inner = f(self)?;
-        let close = self.expect(TokenKind::RParen)?;
-        Ok((inner, open.to(close)))
+    pub(super) fn parenthesized<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, Span) {
+        let open = self.expect(TokenKind::LParen);
+        let inner = f(self);
+        let close = self.expect(TokenKind::RParen);
+        (inner, open.to(close))
     }
 
-    pub(super) fn expect_paren_after_single_expression(&mut self) -> Result<Span> {
+    pub(super) fn expect_paren_after_single_expression(&mut self) -> Span {
         if !self.at(TokenKind::RParen) {
-            return Err(self.expected_one_of(&[","]));
+            self.fail_expected_one_of(&[","]);
         }
-        Ok(self.bump())
+        self.bump()
     }
 }

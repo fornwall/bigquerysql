@@ -13,6 +13,7 @@ mod long_chain;
 mod nesting;
 mod path;
 mod standalone;
+mod termination;
 mod utf8_boundaries;
 mod visit;
 

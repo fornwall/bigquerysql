@@ -2,45 +2,48 @@ use super::Parser;
 use super::create::CreateHead;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
-use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::script::HeadLookback;
 
 impl Parser<'_> {
-    pub(super) fn parse_create_table_function(&mut self, head: CreateHead) -> Result<Statement> {
-        let is_if_not_exists = self.parse_if_not_exists()?;
-        let name = self.parse_path_expression()?;
+    pub(super) fn parse_create_table_function(&mut self, head: CreateHead) -> Statement {
+        let is_if_not_exists = self.parse_if_not_exists();
+        let name = self.parse_path_expression();
         if !self.at(TokenKind::LParen) {
-            return Err(self.error(self.empty_span_after_prev(), "Expected ("));
+            self.fail(self.empty_span_after_prev(), "Expected (");
         }
-        let declaration = self.parse_function_declaration(name)?;
-        let returns = self.parse_after(kw::RETURNS, |p| {
-            if p.at_tvf_schema() {
-                return p.parse_tvf_schema();
+        let declaration = self.parse_function_declaration(name);
+        let returns = self.eat(kw::RETURNS).then(|| {
+            if self.at_tvf_schema() {
+                return self.parse_tvf_schema();
             }
-            let returns = p.prev_span();
-            let ty = p.parse_type()?;
-            Err(p.error(returns.to(ty.span), "Expected keyword TABLE"))
-        })?;
-        let sql_security = self.parse_security_clause(kw::SQL)?;
+            let returns = self.prev_span();
+            let ty = self.parse_type();
+            self.fail(returns.to(ty.span), "Expected keyword TABLE");
+            TvfSchema {
+                columns: Vec::new(),
+                span: returns,
+            }
+        });
+        let sql_security = self.parse_security_clause(kw::SQL);
 
         // These clauses come in any order.
         let (mut language, mut with_connection, mut options) = (None, None, None);
         let mut duplicate = None;
         loop {
             let repeated = if self.at(kw::LANGUAGE) {
-                let parsed = self.parse_language()?;
+                let parsed = self.parse_language();
                 let at = parsed.span;
                 language.replace(parsed).map(|_| ("LANGUAGE", at))
             } else if self.at_pair(kw::WITH, kw::CONNECTION) {
-                let parsed = self.parse_with_connection_clause()?;
+                let parsed = self.parse_with_connection_clause();
                 let at = parsed.span;
                 with_connection
                     .replace(parsed)
                     .map(|_| ("WITH CONNECTION", at))
             } else if self.eat(kw::OPTIONS) {
-                let parsed = self.parse_options_list()?;
+                let parsed = self.parse_options_list();
                 let at = parsed.span;
                 options.replace(parsed).map(|_| ("OPTIONS", at))
             } else {
@@ -49,15 +52,15 @@ impl Parser<'_> {
             duplicate = duplicate.or(repeated);
         }
         if let Some((clause, at)) = duplicate {
-            return Err(self.error(at, format!("Duplicate {clause} clause")));
+            self.fail(at, format!("Duplicate {clause} clause"));
         }
-        let body = self.parse_after(kw::AS, |p| {
-            if p.at(TokenKind::StringLiteral) {
-                return p.parse_string_literal().map(FunctionBody::Code);
+        let body = self.eat(kw::AS).then(|| {
+            if self.at(TokenKind::StringLiteral) {
+                return FunctionBody::Code(self.parse_string_literal());
             }
-            Ok(FunctionBody::Query(Box::new(p.parse_query_after_as()?)))
-        })?;
-        Ok(CreateTableFunctionStatement {
+            FunctionBody::Query(Box::new(self.parse_query_after_as()))
+        });
+        CreateTableFunctionStatement {
             declaration,
             returns,
             options,
@@ -70,28 +73,28 @@ impl Parser<'_> {
             sql_security,
             span: head.start.to(self.prev_span()),
         }
-        .into())
+        .into()
     }
 
     pub(super) fn parse_create_function(
         &mut self,
         head: CreateHead,
         is_aggregate: bool,
-    ) -> Result<Statement> {
-        let is_if_not_exists = self.parse_if_not_exists()?;
-        let name = self.parse_path_expression()?;
-        self.require_after_path(TokenKind::LParen)?;
-        let declaration = self.parse_function_declaration(name)?;
+    ) -> Statement {
+        let is_if_not_exists = self.parse_if_not_exists();
+        let name = self.parse_path_expression();
+        self.require_after_path(TokenKind::LParen);
+        let declaration = self.parse_function_declaration(name);
         let mut returns = None;
         let mut templated_returns = None;
         if self.eat(kw::RETURNS) {
             if self.at(kw::ANY) {
-                templated_returns = Some(self.parse_templated_parameter_type()?.span);
+                templated_returns = Some(self.parse_templated_parameter_type().span);
             } else {
-                returns = Some(self.parse_type()?);
+                returns = Some(self.parse_type());
             }
         }
-        let sql_security = self.parse_security_clause(kw::SQL)?;
+        let sql_security = self.parse_security_clause(kw::SQL);
         let determinism = if self.eat_pair(kw::NOT, kw::DETERMINISTIC).is_some() {
             DeterminismLevel::NotDeterministic
         } else {
@@ -104,25 +107,25 @@ impl Parser<'_> {
             .unwrap_or(DeterminismLevel::Unspecified)
         };
         // `LANGUAGE` comes before or after `REMOTE` and `WITH CONNECTION`.
-        let mut language = self.parse_at(kw::LANGUAGE, Self::parse_language)?;
+        let mut language = self.at(kw::LANGUAGE).then(|| self.parse_language());
         let is_remote = self.eat(kw::REMOTE);
-        let connection = self.parse_optional_with_connection_clause()?;
+        let connection = self.parse_optional_with_connection_clause();
         if language.is_none() && (is_remote || connection.is_some()) {
-            language = self.parse_at(kw::LANGUAGE, Self::parse_language)?;
+            language = self.at(kw::LANGUAGE).then(|| self.parse_language());
         }
         // `OPTIONS` comes before or after the body.
-        let mut options = self.parse_optional_options_list()?;
-        let body = self.parse_after(kw::AS, Self::parse_scalar_function_body)?;
+        let mut options = self.parse_optional_options_list();
+        let body = self.eat(kw::AS).then(|| self.parse_scalar_function_body());
         if options.is_none() && body.is_some() {
-            options = self.parse_optional_options_list()?;
+            options = self.parse_optional_options_list();
         }
         if let Some(span) = templated_returns {
-            return Err(self.error(
+            self.fail(
                 span,
                 "Templated types are not allowed in the RETURNS clause",
-            ));
+            );
         }
-        Ok(CreateFunctionStatement {
+        CreateFunctionStatement {
             declaration,
             returns,
             language,
@@ -138,25 +141,25 @@ impl Parser<'_> {
             determinism,
             span: head.start.to(self.prev_span()),
         }
-        .into())
+        .into()
     }
 
-    pub(super) fn parse_create_procedure(&mut self, head: CreateHead) -> Result<Statement> {
-        let is_if_not_exists = self.parse_if_not_exists()?;
-        let name = self.parse_path_expression()?;
-        self.require_after_path(TokenKind::LParen)?;
+    pub(super) fn parse_create_procedure(&mut self, head: CreateHead) -> Statement {
+        let is_if_not_exists = self.parse_if_not_exists();
+        let name = self.parse_path_expression();
+        self.require_after_path(TokenKind::LParen);
         let (parameters, span) = self.parenthesized(|p| {
             p.comma_separated_until(TokenKind::RParen, Self::parse_procedure_parameter)
-        })?;
+        });
         let parameters = FunctionParameters { parameters, span };
-        let external_security = self.parse_security_clause(kw::EXTERNAL)?;
-        let connection = self.parse_optional_with_connection_clause()?;
-        let options = self.parse_optional_options_list()?;
+        let external_security = self.parse_security_clause(kw::EXTERNAL);
+        let connection = self.parse_optional_with_connection_clause();
+        let options = self.parse_optional_options_list();
 
         let (mut body, mut language, mut code) = (None, None, None);
         if let Some(begin) = self.eat_span(kw::BEGIN) {
             let parameters_before = self.parameters.len();
-            let block = self.parse_begin_end_block(begin, None, HeadLookback::Unknown)?;
+            let block = self.parse_begin_end_block(begin, None, HeadLookback::Unknown);
             let span = block.span;
             let statements = StatementList {
                 items: vec![block],
@@ -168,14 +171,14 @@ impl Parser<'_> {
                 span,
             });
         } else if let Some(start) = self.eat_span(kw::LANGUAGE) {
-            let mut name = self.parse_identifier()?;
+            let mut name = self.parse_identifier();
             name.span = start.to(name.span);
             language = Some(name);
-            code = self.parse_after(kw::AS, Self::expect_string_literal)?;
+            code = self.eat(kw::AS).then(|| self.expect_string_literal());
         } else {
-            return Err(self.unexpected());
+            self.fail_unexpected();
         }
-        Ok(CreateProcedureStatement {
+        CreateProcedureStatement {
             name,
             parameters,
             options,
@@ -189,27 +192,27 @@ impl Parser<'_> {
             external_security,
             span: head.start.to(self.prev_span()),
         }
-        .into())
+        .into()
     }
 
-    fn parse_procedure_parameter(&mut self) -> Result<FunctionParameter> {
+    fn parse_procedure_parameter(&mut self) -> FunctionParameter {
         let start = self.span();
         let mode = self.eat_choice(&[
             (kw::IN, ProcedureParameterMode::In),
             (kw::OUT, ProcedureParameterMode::Out),
             (kw::INOUT, ProcedureParameterMode::InOut),
         ]);
-        let name = self.parse_identifier()?;
+        let name = self.parse_identifier();
         if self.at([TokenKind::RParen, TokenKind::Comma]) {
-            return Err(self.error(
+            self.fail(
                 self.span(),
                 "Unexpected end of parameter. Parameters should be in the format \
                  [<parameter mode>] <parameter name> <type>. If IN/OUT/INOUT is intended \
                  to be the name of a parameter, it must be escaped with backticks",
-            ));
+            );
         }
-        let ty = self.parse_type_or_tvf_schema()?;
-        Ok(FunctionParameter {
+        let ty = self.parse_type_or_tvf_schema();
+        FunctionParameter {
             name: Some(name),
             ty,
             alias: None,
@@ -217,72 +220,74 @@ impl Parser<'_> {
             is_not_aggregate: false,
             mode: mode.unwrap_or(ProcedureParameterMode::NotSet),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
     /// Parses the body of a scalar or aggregate function, after `AS`.
-    fn parse_scalar_function_body(&mut self) -> Result<FunctionBody> {
+    fn parse_scalar_function_body(&mut self) -> FunctionBody {
         if self.at(TokenKind::StringLiteral) {
-            return self.parse_string_literal().map(FunctionBody::Code);
+            return FunctionBody::Code(self.parse_string_literal());
         }
         if !self.at(TokenKind::LParen) {
-            return Err(self.expected([TokenKind::LParen, TokenKind::StringLiteral]));
+            self.fail_expected([TokenKind::LParen, TokenKind::StringLiteral]);
         }
         let lparen = self.bump();
         if self.at(kw::SELECT) {
-            return Err(self.error_unprefixed(
+            self.fail_unprefixed(
                 self.span(),
                 "The body of each CREATE FUNCTION statement is an expression, not a query; \
                  to use a query as an expression, the query must be wrapped with additional \
                  parentheses to make it a scalar subquery expression",
-            ));
+            );
         }
-        let expression = self.parse_expr(0)?;
-        let rparen = self.expect(TokenKind::RParen)?;
-        Ok(FunctionBody::Sql(SqlFunctionBody {
+        let expression = self.parse_expr(0);
+        let rparen = self.expect(TokenKind::RParen);
+        FunctionBody::Sql(SqlFunctionBody {
             expression,
             span: lparen.to(rparen),
-        }))
-    }
-
-    fn parse_function_declaration(&mut self, name: PathExpression) -> Result<FunctionDeclaration> {
-        let parameters = self.parse_function_parameters()?;
-        Ok(FunctionDeclaration {
-            span: name.span.to(parameters.span),
-            name,
-            parameters,
         })
     }
 
-    pub(super) fn parse_function_parameters(&mut self) -> Result<FunctionParameters> {
-        let (parameters, span) = self.parenthesized(|p| {
-            p.comma_separated_until_naming_closer(TokenKind::RParen, Self::parse_function_parameter)
-        })?;
-        Ok(FunctionParameters { parameters, span })
+    fn parse_function_declaration(&mut self, name: PathExpression) -> FunctionDeclaration {
+        let parameters = self.parse_function_parameters();
+        FunctionDeclaration {
+            span: name.span.to(parameters.span),
+            name,
+            parameters,
+        }
     }
 
-    fn parse_function_parameter(&mut self) -> Result<FunctionParameter> {
-        let start = self.span();
-        let name = self.parse_if(self.at_parameter_name(), Self::parse_identifier)?;
-        let ty = self.parse_type_or_tvf_schema()?;
+    pub(super) fn parse_function_parameters(&mut self) -> FunctionParameters {
+        let (parameters, span) = self.parenthesized(|p| {
+            p.comma_separated_until_naming_closer(TokenKind::RParen, Self::parse_function_parameter)
+        });
+        FunctionParameters { parameters, span }
+    }
 
-        let alias = self.parse_optional_alias_with_required_as()?;
+    fn parse_function_parameter(&mut self) -> FunctionParameter {
+        let start = self.span();
+        let name = self.at_parameter_name().then(|| self.parse_identifier());
+        let ty = self.parse_type_or_tvf_schema();
+
+        let alias = self.parse_optional_alias_with_required_as();
 
         let default_start = self.span();
-        let default_value = self.parse_after(kw::DEFAULT, Self::parse_default_expression)?;
+        let default_value = self
+            .eat(kw::DEFAULT)
+            .then(|| self.parse_default_expression());
         let default_span = default_start.to(self.prev_span());
         let is_not_aggregate = self.eat(kw::NOT);
         if is_not_aggregate {
-            self.expect(kw::AGGREGATE)?;
+            self.expect(kw::AGGREGATE);
         }
         if default_value.is_some() && name.is_none() {
-            return Err(self.error(
+            self.fail(
                 default_span,
                 "Default expression is only allowed for named parameters",
-            ));
+            );
         }
 
-        Ok(FunctionParameter {
+        FunctionParameter {
             name,
             ty,
             alias,
@@ -290,11 +295,11 @@ impl Parser<'_> {
             is_not_aggregate,
             mode: ProcedureParameterMode::NotSet,
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
     /// Parses what follows `DEFAULT` in a parameter or typed variable declaration.
-    pub(super) fn parse_default_expression(&mut self) -> Result<Expr> {
+    pub(super) fn parse_default_expression(&mut self) -> Expr {
         if self.at_column_list_spec() {
             return self.parse_column_list_spec();
         }
@@ -305,20 +310,18 @@ impl Parser<'_> {
         self.at_identifier() && (self.at_type_start(1) || self.at_nth(1, kw::ANY))
     }
 
-    fn parse_type_or_tvf_schema(&mut self) -> Result<FunctionParameterType> {
+    fn parse_type_or_tvf_schema(&mut self) -> FunctionParameterType {
         if self.at(kw::ANY) {
-            return Ok(FunctionParameterType::Templated(
-                self.parse_templated_parameter_type()?,
-            ));
+            return FunctionParameterType::Templated(self.parse_templated_parameter_type());
         }
         if self.at_tvf_schema() {
-            return Ok(FunctionParameterType::Table(self.parse_tvf_schema()?));
+            return FunctionParameterType::Table(self.parse_tvf_schema());
         }
-        Ok(FunctionParameterType::Simple(self.parse_type()?))
+        FunctionParameterType::Simple(self.parse_type())
     }
 
-    fn parse_templated_parameter_type(&mut self) -> Result<TemplatedParameterType> {
-        let start = self.expect(kw::ANY)?;
+    fn parse_templated_parameter_type(&mut self) -> TemplatedParameterType {
+        let start = self.expect(kw::ANY);
         let kind = self.eat_choice(&[
             (kw::PROTO, TemplatedTypeKind::AnyProto),
             (kw::ENUM, TemplatedTypeKind::AnyEnum),
@@ -328,53 +331,53 @@ impl Parser<'_> {
         let kind = match kind {
             Some(kind) => kind,
             None => {
-                let Identifier { name, span } = self.parse_identifier()?;
+                let Identifier { name, span } = self.parse_identifier();
                 let kinds = [
                     ("table", TemplatedTypeKind::AnyTable),
                     ("type", TemplatedTypeKind::AnyType),
                     ("string", TemplatedTypeKind::AnyString),
                 ];
                 let named = kinds.iter().find(|(word, _)| name.eq_ignore_case(word));
-                let Some(&(_, kind)) = named else {
-                    return Err(self.error(span, "unexpected ANY template type"));
-                };
-                kind
+                if named.is_none() {
+                    self.fail(span, "unexpected ANY template type");
+                }
+                named.map_or(TemplatedTypeKind::AnyType, |&(_, kind)| kind)
             }
         };
-        Ok(TemplatedParameterType {
+        TemplatedParameterType {
             kind,
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
     fn at_tvf_schema(&self) -> bool {
         self.at_pair(kw::TABLE, TokenKind::Lt)
     }
 
-    fn parse_tvf_schema(&mut self) -> Result<TvfSchema> {
+    fn parse_tvf_schema(&mut self) -> TvfSchema {
         let start = self.bump();
-        self.expect(TokenKind::Lt)?;
-        let columns = self.comma_separated(Self::parse_tvf_schema_column)?;
+        self.expect(TokenKind::Lt);
+        let columns = self.comma_separated(Self::parse_tvf_schema_column);
         if !self.at_template_close() {
-            return Err(self.expected([TokenKind::Comma, TokenKind::Gt]));
+            self.fail_expected([TokenKind::Comma, TokenKind::Gt]);
         }
-        let end = self.expect_template_close()?;
-        Ok(TvfSchema {
+        let end = self.expect_template_close();
+        TvfSchema {
             columns,
             span: start.to(end),
-        })
+        }
     }
 
-    fn parse_tvf_schema_column(&mut self) -> Result<TvfSchemaColumn> {
+    fn parse_tvf_schema_column(&mut self) -> TvfSchemaColumn {
         let start = self.span();
-        Ok(TvfSchemaColumn {
-            name: self.parse_if(self.at_parameter_name(), Self::parse_identifier)?,
-            ty: self.parse_type()?,
+        TvfSchemaColumn {
+            name: self.at_parameter_name().then(|| self.parse_identifier()),
+            ty: self.parse_type(),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    fn parse_language(&mut self) -> Result<Identifier> {
+    fn parse_language(&mut self) -> Identifier {
         self.bump();
         self.parse_identifier()
     }

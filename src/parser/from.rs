@@ -2,7 +2,7 @@ use super::Parser;
 use super::join::JoinChain;
 use super::tvf::TvfSuffix;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
@@ -14,24 +14,24 @@ enum TableNameBase {
 }
 
 impl Parser<'_> {
-    pub(super) fn parse_from_clause(&mut self) -> Result<FromClause> {
-        let start = self.expect(kw::FROM)?;
-        let table = self.parse_from_contents()?;
+    pub(super) fn parse_from_clause(&mut self) -> FromClause {
+        let start = self.expect(kw::FROM);
+        let table = self.parse_from_contents();
         let span = start.to(table.span());
-        Ok(FromClause { table, span })
+        FromClause { table, span }
     }
 
-    pub(super) fn parse_from_contents(&mut self) -> Result<TableExpr> {
-        self.reject_parameter_in_table_position()?;
-        let first = self.parse_table_primary()?;
+    pub(super) fn parse_from_contents(&mut self) -> TableExpr {
+        self.reject_parameter_in_table_position();
+        let first = self.parse_table_primary();
         let mut chain = JoinChain::new(first);
         loop {
             if self.at(TokenKind::Comma) {
                 let comma = self.bump();
-                let right = self.parse_table_primary()?;
-                self.push_comma_join(&mut chain, comma, right)?;
+                let right = self.parse_table_primary();
+                self.push_comma_join(&mut chain, comma, right);
             } else if self.at_join_start() {
-                self.parse_join_rest(&mut chain)?;
+                self.parse_join_rest(&mut chain);
             } else {
                 break;
             }
@@ -39,24 +39,24 @@ impl Parser<'_> {
         self.finish_join_chain(chain)
     }
 
-    fn reject_parameter_in_table_position(&self) -> Result<()> {
+    fn reject_parameter_in_table_position(&mut self) {
         let span = self.span();
         let (sigil_len, message) = match self.kind() {
             TokenKind::PositionalParameter | TokenKind::NamedParameter => (1, "Query parameters"),
             TokenKind::SystemVariable | TokenKind::DoubleAt => (2, "System variables"),
             TokenKind::AtSign if !self.at_hint() => (1, "Query parameters"),
-            _ => return Ok(()),
+            _ => return,
         };
-        Err(self.error_unprefixed(
+        self.fail_unprefixed(
             Span::new(span.start, span.start + sigil_len),
             format!("{message} cannot be used in place of table names"),
-        ))
+        );
     }
 
-    pub(super) fn parse_table_primary(&mut self) -> Result<TableExpr> {
-        let mut table = self.parse_table_primary_without_postfix()?;
+    pub(super) fn parse_table_primary(&mut self) -> TableExpr {
+        let mut table = self.parse_table_primary_without_postfix();
         let mut operators = Vec::new();
-        while let Some(operator) = self.parse_postfix_table_operator()? {
+        while let Some(operator) = self.parse_postfix_table_operator() {
             operators.push(operator);
         }
         if !operators.is_empty() {
@@ -64,26 +64,26 @@ impl Parser<'_> {
             *span = span.to(self.prev_span());
             *postfix = operators;
         }
-        Ok(table)
+        table
     }
 
     #[inline(never)]
-    fn parse_postfix_table_operator(&mut self) -> Result<Option<PostfixTableOperator>> {
+    fn parse_postfix_table_operator(&mut self) -> Option<PostfixTableOperator> {
         if self.at(kw::MATCH_RECOGNIZE) {
-            let clause = Box::new(self.parse_match_recognize_clause()?);
-            return Ok(Some(PostfixTableOperator::MatchRecognize(clause)));
+            let clause = Box::new(self.parse_match_recognize_clause());
+            return Some(PostfixTableOperator::MatchRecognize(clause));
         }
         if self.at(kw::TABLESAMPLE) {
-            let clause = Box::new(self.parse_sample_clause(false)?);
-            return Ok(Some(PostfixTableOperator::Sample(clause)));
+            let clause = Box::new(self.parse_sample_clause(false));
+            return Some(PostfixTableOperator::Sample(clause));
         }
-        Ok(None)
+        None
     }
 
-    fn parse_table_primary_without_postfix(&mut self) -> Result<TableExpr> {
+    fn parse_table_primary_without_postfix(&mut self) -> TableExpr {
         if self.at(TokenKind::LParen) {
             return if self.paren_opens_query_if(0, |after| !self.query_is_join_operand(after)) {
-                Ok(TableExpr::Subquery(Box::new(self.parse_table_subquery()?)))
+                TableExpr::Subquery(Box::new(self.parse_table_subquery()))
             } else {
                 self.recurse(Self::parse_parenthesized_join)
             };
@@ -98,70 +98,68 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn parse_unnest_table_path_expression(&mut self) -> Result<TableExpr> {
-        let unnest = self.parse_unnest_expression()?;
-        self.reject_table_name_suffix(TableNameBase::Unnest)?;
+    pub(super) fn parse_unnest_table_path_expression(&mut self) -> TableExpr {
+        let unnest = self.parse_unnest_expression();
+        self.reject_table_name_suffix(TableNameBase::Unnest);
         self.finish_table_path(TablePathBase::Unnest(Box::new(unnest)))
     }
 
-    fn finish_table_path(&mut self, base: TablePathBase) -> Result<TableExpr> {
-        Ok(TableExpr::Path(Box::new(
-            self.parse_table_path_expression(base)?,
-        )))
+    fn finish_table_path(&mut self, base: TablePathBase) -> TableExpr {
+        TableExpr::Path(Box::new(self.parse_table_path_expression(base)))
     }
 
-    pub(super) fn parse_table_name_or_literal(&mut self, allow_tvf: bool) -> Result<TableExpr> {
+    pub(super) fn parse_table_name_or_literal(&mut self, allow_tvf: bool) -> TableExpr {
         if self.at(TokenKind::StringLiteral) {
-            let literal = self.parse_string_literal()?;
+            let literal = self.parse_string_literal();
             return self.finish_table_path(TablePathBase::StringLiteral(Box::new(literal)));
         }
-        let (mut path, is_dashed) = self.parse_maybe_dashed_name()?;
+        let (mut path, is_dashed) = self.parse_maybe_dashed_name();
         if is_dashed {
-            path = self.extend_path_expression(path)?;
-            self.reject_table_name_suffix(TableNameBase::DashedOrSlashed)?;
+            path = self.extend_path_expression(path);
+            self.reject_table_name_suffix(TableNameBase::DashedOrSlashed);
         } else {
             path = self.extend_path_expression_deferring_dot(path);
             if allow_tvf && self.at(TokenKind::LParen) {
-                return Ok(TableExpr::Tvf(Box::new(
-                    self.parse_tvf_call(path, TvfSuffix::AliasAndPivot)?,
-                )));
+                return TableExpr::Tvf(Box::new(
+                    self.parse_tvf_call(path, TvfSuffix::AliasAndPivot),
+                ));
             }
-            self.reject_table_name_suffix(TableNameBase::Path)?;
+            self.reject_table_name_suffix(TableNameBase::Path);
         }
         self.finish_table_path(TablePathBase::Path(path))
     }
 
     #[inline(never)]
-    fn parse_lateral_operand(&mut self) -> Result<TableExpr> {
+    fn parse_lateral_operand(&mut self) -> TableExpr {
         let start = self.bump();
         if self.at(TokenKind::LParen) {
-            let mut subquery = self.parse_table_subquery()?;
+            let mut subquery = self.parse_table_subquery();
             subquery.is_lateral = true;
             subquery.span = start.to(subquery.span);
-            return Ok(TableExpr::Subquery(Box::new(subquery)));
+            return TableExpr::Subquery(Box::new(subquery));
         }
-        let mut tvf = self.parse_tvf(TvfSuffix::AliasAndPivot)?;
+        let mut tvf = self.parse_tvf(TvfSuffix::AliasAndPivot);
         tvf.is_lateral = true;
         tvf.span = start.to(tvf.span);
-        Ok(TableExpr::Tvf(Box::new(tvf)))
+        TableExpr::Tvf(Box::new(tvf))
     }
 
-    fn parse_parenthesized_join(&mut self) -> Result<TableExpr> {
-        let open = self.expect(TokenKind::LParen)?;
-        let mut chain = JoinChain::new(self.parse_table_primary()?);
+    fn parse_parenthesized_join(&mut self) -> TableExpr {
+        let open = self.expect(TokenKind::LParen);
+        let mut chain = JoinChain::new(self.parse_table_primary());
         while self.at_join_start() {
-            self.parse_join_rest(&mut chain)?;
+            self.parse_join_rest(&mut chain);
         }
         if chain.is_single_table() || !self.at(TokenKind::RParen) {
-            return Err(self.expected(kw::JOIN));
+            self.fail_expected(kw::JOIN);
         }
         let close = self.bump();
-        let join = self.finish_join_chain(chain)?;
-        Ok(TableExpr::ParenthesizedJoin(Box::new(ParenthesizedJoin {
+        let join = self.finish_join_chain(chain);
+        TableExpr::ParenthesizedJoin(Box::new(ParenthesizedJoin {
             join,
             postfix: Vec::new(),
             span: open.to(close),
-        })))
+        }))
     }
 
     /// An alias can belong to the query itself, as in `((SELECT 1) AS x UNION ALL SELECT 2)`.
@@ -179,43 +177,43 @@ impl Parser<'_> {
         self.join_starts_at(offset) || self.at_nth(offset, [kw::TABLESAMPLE, kw::MATCH_RECOGNIZE])
     }
 
-    fn reject_table_name_suffix(&mut self, base: TableNameBase) -> Result<()> {
+    fn reject_table_name_suffix(&mut self, base: TableNameBase) {
         let advises = base != TableNameBase::DashedOrSlashed;
         if advises && self.at(TokenKind::LBracket) {
-            return Err(self.error(
+            self.fail(
                 self.span(),
                 "Array element access is not allowed in the FROM clause \
                  without UNNEST; Use UNNEST(<expression>)",
-            ));
+            );
         }
         if !self.eat(TokenKind::Dot) {
-            return Ok(());
+            return;
         }
         if advises && self.at(TokenKind::LParen) {
-            return Err(self.error(
+            self.fail(
                 self.span(),
                 "Generalized field access is not allowed in the FROM clause \
                  without UNNEST; Use UNNEST(<expression>)",
-            ));
+            );
         }
         if base == TableNameBase::Unnest {
-            return Err(self.expected(TokenKind::LParen));
+            self.fail_expected(TokenKind::LParen);
         }
-        Err(self.unexpected())
+        self.fail_unexpected();
     }
 
     pub(super) fn parse_table_path_expression(
         &mut self,
         base: TablePathBase,
-    ) -> Result<TablePathExpression> {
+    ) -> TablePathExpression {
         let start = base.span();
-        let hint = self.parse_optional_hint()?.map(Box::new);
-        let at_version = self.parse_at_version_clause()?;
-        let alias = self.parse_alias_before_pivot()?;
-        let with_offset = self.parse_with_offset(Self::parse_alias_before_pivot)?;
-        let pivot = self.parse_pivot_or_unpivot()?;
+        let hint = self.parse_optional_hint().map(Box::new);
+        let at_version = self.parse_at_version_clause();
+        let alias = self.parse_alias_before_pivot();
+        let with_offset = self.parse_with_offset(Self::parse_alias_before_pivot);
+        let pivot = self.parse_pivot_or_unpivot();
         let after_pivot = self.span();
-        let for_system_time = self.parse_optional_for_system_time()?;
+        let for_system_time = self.parse_optional_for_system_time();
         if let Some(version) = &for_system_time
             && let Some(pivot) = &pivot
         {
@@ -223,15 +221,15 @@ impl Parser<'_> {
                 PivotOrUnpivot::Pivot(_) => "PIVOT",
                 PivotOrUnpivot::Unpivot(_) => "UNPIVOT",
             };
-            return Err(self.error(
+            self.fail(
                 after_pivot,
                 format!(
                     "{name} and FOR {} AS OF may not be combined",
                     version.version_type.label().replace('_', " ")
                 ),
-            ));
+            );
         }
-        Ok(TablePathExpression {
+        TablePathExpression {
             base,
             hint,
             at_version,
@@ -241,41 +239,41 @@ impl Parser<'_> {
             pivot,
             postfix: Vec::new(),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    pub(super) fn parse_table_subquery(&mut self) -> Result<TableSubquery> {
+    pub(super) fn parse_table_subquery(&mut self) -> TableSubquery {
         let start = self.span();
-        let (mut query, _) = self.parse_parenthesized_query()?;
-        let (alias, pivot) = self.parse_alias_and_pivot()?;
+        let (mut query, _) = self.parse_parenthesized_query();
+        let (alias, pivot) = self.parse_alias_and_pivot();
         query.is_pivot_input = matches!(pivot.as_deref(), Some(PivotOrUnpivot::Pivot(_)));
-        Ok(TableSubquery {
+        TableSubquery {
             query,
             alias,
             pivot,
             postfix: Vec::new(),
             is_lateral: false,
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
     #[inline(never)]
-    fn parse_group_rows_operand(&mut self) -> Result<TableExpr> {
+    fn parse_group_rows_operand(&mut self) -> TableExpr {
         let start = self.bump();
-        self.expect(kw::ROWS)?;
-        let (alias, pivot) = self.parse_alias_and_pivot()?;
-        Ok(TableExpr::GroupRows(Box::new(GroupRows {
+        self.expect(kw::ROWS);
+        let (alias, pivot) = self.parse_alias_and_pivot();
+        TableExpr::GroupRows(Box::new(GroupRows {
             alias,
             pivot,
             postfix: Vec::new(),
             span: start.to(self.prev_span()),
-        })))
+        }))
     }
 
     #[inline(never)]
-    fn parse_if_tvf_operand(&mut self) -> Result<TableExpr> {
-        let tvf = self.parse_tvf(TvfSuffix::AliasAndPivot)?;
-        Ok(TableExpr::Tvf(Box::new(tvf)))
+    fn parse_if_tvf_operand(&mut self) -> TableExpr {
+        let tvf = self.parse_tvf(TvfSuffix::AliasAndPivot);
+        TableExpr::Tvf(Box::new(tvf))
     }
 }
 

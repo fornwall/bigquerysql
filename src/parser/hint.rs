@@ -1,17 +1,16 @@
 use crate::ast::{Hint, HintEntry};
-use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 use std::mem;
 
 impl Parser<'_> {
-    pub(super) fn parse_optional_hint_before_by(&mut self) -> Result<Option<Hint>> {
-        let hint = self.parse_optional_hint()?;
+    pub(super) fn parse_optional_hint_before_by(&mut self) -> Option<Hint> {
+        let hint = self.parse_optional_hint();
         if hint.is_none() && !self.at(kw::BY) {
-            return Err(self.expected_one_of(&["@ for hint", "BY"]));
+            self.fail_expected_one_of(&["@ for hint", "BY"]);
         }
-        Ok(hint)
+        hint
     }
 
     pub(super) fn at_hint(&self) -> bool {
@@ -27,52 +26,52 @@ impl Parser<'_> {
             }
     }
 
-    pub(super) fn parse_optional_hint(&mut self) -> Result<Option<Hint>> {
-        self.parse_if(self.at_hint(), Self::parse_hint)
+    pub(super) fn parse_optional_hint(&mut self) -> Option<Hint> {
+        self.at_hint().then(|| self.parse_hint())
     }
 
-    fn parse_hint(&mut self) -> Result<Hint> {
+    fn parse_hint(&mut self) -> Hint {
         let start = self.span();
-        let shard_count = self.parse_if(!self.at_hint_body(), |p| {
-            p.bump();
-            if !p.at(TokenKind::IntLiteral) {
-                return Err(p.expected(TokenKind::IntLiteral));
+        let shard_count = (!self.at_hint_body()).then(|| {
+            self.bump();
+            if !self.at(TokenKind::IntLiteral) {
+                self.fail_expected(TokenKind::IntLiteral);
             }
-            Ok(Box::new(p.parse_atom()?))
-        })?;
+            Box::new(self.parse_atom())
+        });
         let mut entries = Vec::new();
         if self.at_hint_body() {
             self.bump();
             self.bump();
-            entries = self.comma_separated(Self::parse_hint_entry)?;
-            self.expect_list_close(TokenKind::RBrace)?;
+            entries = self.comma_separated(Self::parse_hint_entry);
+            self.expect_list_close(TokenKind::RBrace);
         }
-        Ok(Hint {
+        Hint {
             shard_count,
             entries,
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
     fn at_hint_body(&self) -> bool {
         self.at_pair(TokenKind::AtSign, TokenKind::LBrace)
     }
 
-    fn parse_hint_entry(&mut self) -> Result<HintEntry> {
+    fn parse_hint_entry(&mut self) -> HintEntry {
         let start = self.span();
         let mut qualifier = None;
-        let mut name = self.parse_identifier_in_hints()?;
+        let mut name = self.parse_identifier_in_hints();
         if self.eat(TokenKind::Dot) {
-            qualifier = Some(mem::replace(&mut name, self.parse_identifier_in_hints()?));
+            qualifier = Some(mem::replace(&mut name, self.parse_identifier_in_hints()));
         } else {
-            self.require_after_path(TokenKind::Eq)?;
+            self.require_after_path(TokenKind::Eq);
         }
-        self.expect(TokenKind::Eq)?;
-        Ok(HintEntry {
+        self.expect(TokenKind::Eq);
+        HintEntry {
             qualifier,
             name,
-            value: Box::new(self.parse_expr(0)?),
+            value: Box::new(self.parse_expr(0)),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 }

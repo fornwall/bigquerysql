@@ -23,21 +23,19 @@ pub fn parse_script_statements(sql: &str) -> Statements<'_> {
 pub struct Statements<'a> {
     src: &'a str,
     is_script: bool,
-    tokens: Vec<Token>,
+    /// The tokens and what stopped the lexer after them.
+    lexed: (Vec<Token>, Option<Error>),
     next_token: usize,
-    lex_error: Option<Error>,
     done: bool,
 }
 
 impl<'a> Statements<'a> {
     fn new(src: &'a str, is_script: bool) -> Self {
-        let (tokens, lex_error) = crate::lexer::lex(src, 0);
         Statements {
             src,
             is_script,
-            tokens,
+            lexed: crate::lexer::lex(src, 0),
             next_token: 0,
-            lex_error,
             done: false,
         }
     }
@@ -50,23 +48,19 @@ impl Iterator for Statements<'_> {
         if self.done {
             return None;
         }
-        let tokens = mem::take(&mut self.tokens);
-        let mut p = Parser::new(tokens, self.src, "statement", self.next_token);
-        let mut outcome = if self.is_script {
+        let lexed = mem::take(&mut self.lexed);
+        let mut p = Parser::new(lexed, self.src, "statement", self.next_token);
+        let statement = if self.is_script {
             p.parse_script_statement()
         } else {
             p.parse_statement()
         };
-        if outcome.is_ok() && !p.eat(TokenKind::Semicolon) && !p.at_eof() {
-            outcome = Err(p.expected([TokenKind::Semicolon, TokenKind::Eof]));
+        if !p.eat(TokenKind::Semicolon) && !p.at_eof() {
+            p.fail_expected([TokenKind::Semicolon, TokenKind::Eof]);
         }
-        if p.at_eof()
-            && let Some(error) = self.lex_error.take()
-        {
-            outcome = Err(error);
-        }
-        self.done = outcome.is_err() || p.at_eof();
-        (self.tokens, self.next_token) = p.into_tokens_and_position();
+        let outcome = p.finish(statement);
+        self.done = p.at_eof();
+        (self.lexed, self.next_token) = p.into_rest();
         Some(outcome)
     }
 }
@@ -138,7 +132,7 @@ mod tests {
     #[test]
     fn a_deferred_lexical_error_is_returned_without_cloning() {
         let mut it = parse_statements("SELECT é");
-        let original_message = it.lex_error.as_ref().unwrap().message().as_ptr();
+        let original_message = it.lexed.1.as_ref().unwrap().message().as_ptr();
         let error = it.next().unwrap().unwrap_err();
         assert_eq!(error.message().as_ptr(), original_message);
     }

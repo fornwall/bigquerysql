@@ -1,7 +1,7 @@
 use super::Parser;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 
@@ -14,24 +14,24 @@ pub(super) enum HeadLookback {
 }
 
 impl Parser<'_> {
-    pub(super) fn parse_script(&mut self) -> Result<Script> {
+    pub(super) fn parse_script(&mut self) -> Script {
         if self.at_eof() && self.at_first_token() {
             let at_end = self.span();
-            return Ok(Script {
+            return Script {
                 statements: StatementList {
                     items: Vec::new(),
                     span: at_end,
                 },
                 parameters: Vec::new(),
                 span: at_end,
-            });
+            };
         }
 
         let mut statements = Vec::new();
         let mut end;
         loop {
             self.statement_start_unknown_to_lexer = None;
-            let statement = self.parse_script_statement()?;
+            let statement = self.parse_script_statement();
             end = statement.span;
             statements.push(statement);
             if !self.at(TokenKind::Semicolon) {
@@ -43,18 +43,18 @@ impl Parser<'_> {
             }
         }
         let span = statements[0].span.to(end);
-        Ok(Script {
+        Script {
             statements: (statements, span).into(),
             parameters: std::mem::take(&mut self.parameters),
             span,
-        })
+        }
     }
 
     pub(super) fn parse_statement_list(
         &mut self,
         ends: &[Keyword],
         head: HeadLookback,
-    ) -> Result<StatementList> {
+    ) -> StatementList {
         self.recurse(|p| {
             if head == HeadLookback::Known {
                 p.override_script_label_lookback();
@@ -62,28 +62,25 @@ impl Parser<'_> {
             let empty_at = p.empty_span_after_prev();
             let mut statements = Vec::new();
             let mut end = empty_at;
-            loop {
-                if p.at(ends) || (!statements.is_empty() && p.at_block_end()) {
-                    break;
-                }
-                if p.at_eof() {
-                    return Err(p.unexpected());
-                }
+            while !p.at(ends) && (statements.is_empty() || !p.at_block_end()) {
                 p.statement_start_unknown_to_lexer =
                     (statements.is_empty() && head == HeadLookback::Unknown).then_some(p.mark());
-                let statement = p.parse_script_statement()?;
-                statements.push(statement);
-                end = p.expect(TokenKind::Semicolon)?;
+                statements.push(p.parse_script_statement());
+                let Some(semicolon) = p.eat_span(TokenKind::Semicolon) else {
+                    p.fail_expected(TokenKind::Semicolon);
+                    break;
+                };
+                end = semicolon;
             }
             let span = match statements.first() {
                 Some(first) => first.span.to(end),
                 None => empty_at,
             };
-            Ok((statements, span).into())
+            (statements, span).into()
         })
     }
 
-    pub(super) fn parse_script_statement(&mut self) -> Result<Statement> {
+    pub(super) fn parse_script_statement(&mut self) -> Statement {
         if self.at(kw::BEGIN) {
             self.override_lookback(self.mark());
         }
@@ -99,29 +96,29 @@ impl Parser<'_> {
             Some(kw::DECLARE) => self.parse_variable_declaration(),
             Some(kw::BREAK | kw::LEAVE) => {
                 let start = self.span();
-                Ok(BreakStatement {
+                BreakStatement {
                     keyword: self.expect_choice(&[
                         (kw::BREAK, BreakKeyword::Break),
                         (kw::LEAVE, BreakKeyword::Leave),
-                    ])?,
-                    label: self.parse_optional_label()?,
+                    ]),
+                    label: self.parse_optional_label(),
                     span: start.to(self.prev_span()),
                 }
-                .into())
+                .into()
             }
             Some(kw::CONTINUE | kw::ITERATE) => {
                 let start = self.span();
-                Ok(ContinueStatement {
+                ContinueStatement {
                     keyword: self.expect_choice(&[
                         (kw::CONTINUE, ContinueKeyword::Continue),
                         (kw::ITERATE, ContinueKeyword::Iterate),
-                    ])?,
-                    label: self.parse_optional_label()?,
+                    ]),
+                    label: self.parse_optional_label(),
                     span: start.to(self.prev_span()),
                 }
-                .into())
+                .into()
             }
-            Some(kw::RETURN) => Ok(ReturnStatement { span: self.bump() }.into()),
+            Some(kw::RETURN) => ReturnStatement { span: self.bump() }.into(),
             Some(kw::RAISE) => self.parse_raise_statement(),
             Some(kw::BEGIN) if self.begin_opens_block() => {
                 let start = self.bump();
@@ -137,89 +134,90 @@ impl Parser<'_> {
         self.statement_start_unknown_to_lexer != Some(at)
     }
 
-    fn parse_labelled_statement(&mut self) -> Result<Statement> {
+    fn parse_labelled_statement(&mut self) -> Statement {
         let start = self.bump();
         let label = Label {
             span: start,
             name: self.identifier_from(start),
         };
-        self.expect(TokenKind::Colon)?;
+        self.expect(TokenKind::Colon);
         if self.at(kw::BEGIN) {
             self.override_lookback(self.mark());
         }
 
         let mut statement = if self.at([kw::LOOP, kw::WHILE]) {
-            self.parse_while_statement(Some(label))?
+            self.parse_while_statement(Some(label))
         } else if self.at(kw::REPEAT) {
-            self.parse_repeat_statement(Some(label))?
+            self.parse_repeat_statement(Some(label))
         } else if self.at(kw::FOR) {
-            self.parse_for_in_statement(Some(label))?
+            self.parse_for_in_statement(Some(label))
         } else {
-            self.expect(kw::BEGIN)?;
-            self.parse_begin_end_block(start, Some(label), HeadLookback::Known)?
+            self.expect(kw::BEGIN);
+            self.parse_begin_end_block(start, Some(label), HeadLookback::Known)
         };
         let (label, inner_span) = labelled_parts(&mut statement.kind);
         let label = label.expect("a labelled statement retains its label");
 
-        let closing = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
+        let closing = self.at_identifier().then(|| self.parse_identifier());
         let end = match closing {
             Some(closing) if !closing.name.eq_ignore_case(&label.name.name) => {
-                return Err(self.error_unprefixed(
+                self.fail_unprefixed(
                     closing.span,
                     format!(
                         "Mismatched end label; expected {}, got {}",
                         label.name.name, closing.name,
                     ),
-                ));
+                );
+                closing.span
             }
             Some(closing) => closing.span,
             None => statement.span,
         };
         statement.span = start.to(end);
         *inner_span = statement.span;
-        Ok(statement)
+        statement
     }
 
-    fn parse_variable_declaration(&mut self) -> Result<Statement> {
+    fn parse_variable_declaration(&mut self) -> Statement {
         let start = self.bump();
-        let names = self.parse_identifier_list()?;
+        let names = self.parse_identifier_list();
 
-        let ty = self.parse_if(!self.at(kw::DEFAULT), Self::parse_type)?;
-        let default = self.parse_after(kw::DEFAULT, |p| {
+        let ty = (!self.at(kw::DEFAULT)).then(|| self.parse_type());
+        let default = self.eat(kw::DEFAULT).then(|| {
             if ty.is_some() {
-                p.parse_default_expression()
+                self.parse_default_expression()
             } else {
-                p.parse_expr(0)
+                self.parse_expr(0)
             }
-        })?;
-        Ok(VariableDeclaration {
+        });
+        VariableDeclaration {
             names,
             ty,
             default,
             span: start.to(self.prev_span()),
         }
-        .into())
+        .into()
     }
 
-    fn parse_optional_label(&mut self) -> Result<Option<Label>> {
-        let name = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
-        Ok(name.map(|name| Label {
+    fn parse_optional_label(&mut self) -> Option<Label> {
+        let name = self.at_identifier().then(|| self.parse_identifier());
+        name.map(|name| Label {
             span: name.span,
             name,
-        }))
+        })
     }
 
-    fn parse_raise_statement(&mut self) -> Result<Statement> {
+    fn parse_raise_statement(&mut self) -> Statement {
         let start = self.bump();
-        Ok(RaiseStatement {
-            message: self.parse_after(kw::USING, |p| {
-                p.expect(kw::MESSAGE)?;
-                p.expect(TokenKind::Eq)?;
-                p.parse_expr(0)
-            })?,
+        RaiseStatement {
+            message: self.eat(kw::USING).then(|| {
+                self.expect(kw::MESSAGE);
+                self.expect(TokenKind::Eq);
+                self.parse_expr(0)
+            }),
             span: start.to(self.prev_span()),
         }
-        .into())
+        .into()
     }
 }
 

@@ -9,7 +9,7 @@
 
 use super::query::DepthModifierWithoutOverride;
 use crate::ast::Expr;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Span};
 use crate::lexer;
 use crate::lexer::keyword::Keyword;
 use crate::lexer::token::{Token, TokenKind};
@@ -33,6 +33,15 @@ pub(super) struct Parser<'a> {
     max_depth: usize,
     stack: crate::stack::StackRoom,
     positional_param_count: u32,
+    /// Why lexing stopped before the end of the input, which is the parser's error too if it
+    /// gets that far.
+    pub(super) lex_error: Option<Error>,
+    /// The first error found. From then on the cursor stays at the end of the input, and that
+    /// alone ends every production, so a loop must go on only after consuming a token, and never
+    /// just because some token has not come yet.
+    pub(super) failure: Option<Error>,
+    /// Where the last list that could have been empty starts, and the token that ends it.
+    pub(super) list_start: Option<(usize, TokenKind)>,
     /// The query parameters read so far.
     pub(super) parameters: Vec<Expr>,
     /// The kind of input, such as `statement`, which messages name as in `end of statement`.
@@ -108,8 +117,14 @@ impl<T: Terminal, const N: usize> Terminal for [T; N] {
 }
 
 impl<'a> Parser<'a> {
-    /// A parser at token `start` of `tokens`, which are those of `src` and end in `Eof`.
-    pub(super) fn new(tokens: Vec<Token>, src: &'a str, mode: &'static str, start: usize) -> Self {
+    /// A parser at token `start` of `tokens`, which are those of `src` and end in `Eof`, where
+    /// `lex_error` stopped the lexer if there is one.
+    pub(super) fn new(
+        (tokens, lex_error): (Vec<Token>, Option<Error>),
+        src: &'a str,
+        mode: &'static str,
+        start: usize,
+    ) -> Self {
         let stack = crate::stack::StackRoom::of_this_thread();
         Parser {
             current: tokens[start],
@@ -121,6 +136,9 @@ impl<'a> Parser<'a> {
             max_depth: stack.in_proportion(MAX_RECURSION_DEPTH),
             stack,
             positional_param_count: 0,
+            lex_error,
+            failure: None,
+            list_start: None,
             parameters: Vec::new(),
             mode,
             statement_start_unknown_to_lexer: None,
@@ -128,8 +146,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(super) fn into_tokens_and_position(self) -> (Vec<Token>, usize) {
-        (self.tokens, self.pos)
+    /// What [`Self::new`] continues from.
+    pub(super) fn into_rest(self) -> ((Vec<Token>, Option<Error>), usize) {
+        ((self.tokens, self.lex_error), self.pos)
     }
 
     pub(super) fn src(&self) -> &'a str {
@@ -146,8 +165,19 @@ impl Parser<'_> {
         self.pos
     }
 
+    /// Moves to the end of the input, where every production ends at once.
+    pub(super) fn skip_to_eof(&mut self) {
+        self.pos = self.tokens.len() - 1;
+        self.refresh_current();
+    }
+
     pub(super) fn at_first_token(&self) -> bool {
         self.pos == 0
+    }
+
+    pub(super) fn closer_of_list_starting_here(&self) -> Option<TokenKind> {
+        let (start, closer) = self.list_start?;
+        (start == self.pos).then_some(closer)
     }
 
     pub(super) fn next_positional_parameter(&mut self) -> u32 {
@@ -210,24 +240,27 @@ impl Parser<'_> {
     }
 
     #[inline(never)]
-    pub(super) fn expect(&mut self, want: impl Terminal) -> Result<Span> {
-        self.eat_span(&want).ok_or_else(|| self.expected(want))
+    pub(super) fn expect(&mut self, want: impl Terminal) -> Span {
+        if !self.at(&want) {
+            self.fail_expected(want);
+        }
+        self.bump()
     }
 
     /// Consumes all of `keywords`, one after the other.
-    pub(super) fn expect_all(&mut self, keywords: &[Keyword]) -> Result<()> {
-        keywords
-            .iter()
-            .try_for_each(|keyword| self.expect(keyword).map(drop))
+    pub(super) fn expect_all(&mut self, keywords: &[Keyword]) {
+        for &keyword in keywords {
+            self.expect(keyword);
+        }
     }
 
     /// Consumes all of `keywords` if the first comes next; the others must then follow it.
-    pub(super) fn eat_all(&mut self, keywords: &[Keyword]) -> Result<bool> {
+    pub(super) fn eat_all(&mut self, keywords: &[Keyword]) -> bool {
         let present = self.at(keywords[0]);
         if present {
-            self.expect_all(keywords)?;
+            self.expect_all(keywords);
         }
-        Ok(present)
+        present
     }
 
     pub(super) fn at_pair(&self, first: impl Terminal, second: impl Terminal) -> bool {
@@ -249,10 +282,11 @@ impl Parser<'_> {
         Some(choice)
     }
 
-    pub(super) fn expect_choice<T: Copy>(&mut self, choices: &[(Keyword, T)]) -> Result<T> {
-        self.eat_choice(choices).ok_or_else(|| {
+    pub(super) fn expect_choice<T: Copy>(&mut self, choices: &[(Keyword, T)]) -> T {
+        self.eat_choice(choices).unwrap_or_else(|| {
             let keywords: Vec<Keyword> = choices.iter().map(|&(keyword, _)| keyword).collect();
-            self.expected(keywords.as_slice())
+            self.fail_expected(keywords.as_slice());
+            choices[0].1
         })
     }
 
@@ -276,41 +310,10 @@ impl Parser<'_> {
         self.tokens[(self.pos + offset).min(self.tokens.len() - 1)].span
     }
 
-    pub(super) fn parse_if<T>(
-        &mut self,
-        present: bool,
-        parse: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<Option<T>> {
-        if !present {
-            return Ok(None);
-        }
-        Ok(Some(parse(self)?))
-    }
-
-    /// Parses with `parse` if the current token is `first`, which `parse` then consumes.
-    pub(super) fn parse_at<T>(
-        &mut self,
-        first: impl Terminal,
-        parse: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<Option<T>> {
-        self.parse_if(self.at(first), parse)
-    }
-
-    /// Consumes `introducer` and parses what follows it with `parse`, if the current token is
-    /// `introducer`.
-    pub(super) fn parse_after<T>(
-        &mut self,
-        introducer: impl Terminal,
-        parse: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<Option<T>> {
-        let present = self.eat(introducer);
-        self.parse_if(present, parse)
-    }
-
     /// Runs the production `f` one nesting level deeper, failing when the input nests
     /// too deep or the stack runs short.
-    pub(super) fn recurse<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        self.require_nesting_room(1)?;
+    pub(super) fn recurse<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.require_nesting_room(1);
         self.depth += 1;
         let parsed = f(self);
         self.depth -= 1;
@@ -319,22 +322,16 @@ impl Parser<'_> {
 
     /// Fails unless `levels` more nesting levels fit, for a production that builds
     /// nested nodes in a loop instead of by recursing.
-    pub(super) fn require_nesting_room(&self, levels: usize) -> Result<()> {
+    pub(super) fn require_nesting_room(&mut self, levels: usize) {
         if self.depth + levels > self.max_depth {
-            return Err(self.too_deep());
+            let max_depth = self.max_depth;
+            self.fail(
+                self.span(),
+                format_args!("input nests deeper than {max_depth} levels"),
+            );
+        } else if !self.stack.has_room() {
+            self.fail_with(out_of_stack_space_parsing());
         }
-        if !self.stack.has_room() {
-            return Err(out_of_stack_space_parsing());
-        }
-        Ok(())
-    }
-
-    #[cold]
-    fn too_deep(&self) -> Error {
-        self.error(
-            self.span(),
-            format!("input nests deeper than {} levels", self.max_depth),
-        )
     }
 
     /// Reads the token after token `at` as if a statement or clause started there.
@@ -376,7 +373,7 @@ impl Parser<'_> {
 
     /// Consumes the `>` that closes a type's `<...>`. The lexer pairs adjacent `>` into
     /// `>>`, so this splits the first one off the run and pairs up the rest again.
-    pub(super) fn expect_template_close(&mut self) -> Result<Span> {
+    pub(super) fn expect_template_close(&mut self) -> Span {
         if !self.at(TokenKind::Shr) {
             return self.expect(TokenKind::Gt);
         }
@@ -403,7 +400,7 @@ impl Parser<'_> {
             at += 2;
         }
         self.refresh_current();
-        Ok(self.prev_span)
+        self.prev_span
     }
 }
 
@@ -412,7 +409,7 @@ mod tests {
     use super::*;
 
     fn parser(sql: &str) -> Parser<'_> {
-        Parser::new(lexer::lex(sql, 0).0, sql, "statement", 0)
+        Parser::new(lexer::lex(sql, 0), sql, "statement", 0)
     }
 
     #[test]
@@ -429,7 +426,7 @@ mod tests {
             let sql = ">".repeat(len);
             let mut p = parser(&sql);
             for at in 0..len {
-                assert_eq!(p.expect_template_close().unwrap(), Span::new(at, at + 1));
+                assert_eq!(p.expect_template_close(), Span::new(at, at + 1));
                 assert_eq!(p.prev_span(), Span::new(at, at + 1));
                 let rest = &p.tokens[p.pos..];
                 assert_eq!(rest, lexer::lex(&sql, at + 1).0, "{len} after {at}");

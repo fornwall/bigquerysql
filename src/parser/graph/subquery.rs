@@ -1,5 +1,5 @@
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
@@ -22,16 +22,13 @@ pub(super) fn graph_query_body(
 }
 
 impl Parser<'_> {
-    pub(crate) fn parse_braced_graph_subquery(&mut self) -> Result<Box<Query>> {
-        let open = self.expect(TokenKind::LBrace)?;
-        let graph = self.parse_optional_graph_name()?;
-        self.require_graph_operation_block()?;
-        let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new()))?;
-        let span = open.to(self.expect_graph_subquery_close()?);
-        Ok(Box::new(Query::bare(
-            graph_query_body(graph, block, span),
-            span,
-        )))
+    pub(crate) fn parse_braced_graph_subquery(&mut self) -> Query {
+        let open = self.expect(TokenKind::LBrace);
+        let graph = self.parse_optional_graph_name();
+        self.require_graph_operation_block();
+        let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new()));
+        let span = open.to(self.expect_graph_subquery_close());
+        Query::bare(graph_query_body(graph, block, span), span)
     }
 
     /// Parses the `{ ... }` of an `EXISTS` at `start`: a graph pattern, linear operators
@@ -40,13 +37,13 @@ impl Parser<'_> {
         &mut self,
         start: Span,
         hint: Option<Box<Hint>>,
-    ) -> Result<Expr> {
-        let open = self.expect(TokenKind::LBrace)?;
-        let graph = self.parse_optional_graph_name()?;
+    ) -> Expr {
+        let open = self.expect(TokenKind::LBrace);
+        let graph = self.parse_optional_graph_name();
         let is_pattern = !self.graph_operation_block_starts_at(0) || self.at_nth(1, TokenKind::Eq);
         let (body, query_span) = if is_pattern {
-            let pattern = self.recurse(Self::parse_graph_pattern)?;
-            let span = start.to(self.expect(TokenKind::RBrace)?);
+            let pattern = self.recurse(Self::parse_graph_pattern);
+            let span = start.to(self.expect(TokenKind::RBrace));
             let query = GqlGraphPatternQuery {
                 graph,
                 pattern,
@@ -54,38 +51,38 @@ impl Parser<'_> {
             };
             (QueryBody::GqlGraphPattern(Box::new(query)), span)
         } else {
-            let operators = self.recurse(|p| p.parse_graph_linear_operators(Vec::new()))?;
+            let operators = self.recurse(|p| p.parse_graph_linear_operators(Vec::new()));
             if !operators.is_empty() && self.at(TokenKind::RBrace) {
                 let span = start.to(self.bump());
                 let ops = GqlOperatorList::from(operators);
                 let query = GqlLinearOpsQuery { graph, ops, span };
                 (QueryBody::GqlLinearOps(Box::new(query)), span)
             } else {
-                let block = self.recurse(|p| p.parse_graph_operation_block(operators))?;
-                let span = open.to(self.expect_graph_subquery_close()?);
+                let block = self.recurse(|p| p.parse_graph_operation_block(operators));
+                let span = open.to(self.expect_graph_subquery_close());
                 (graph_query_body(graph, block, span), span)
             }
         };
-        Ok(Expr::ExpressionSubquery {
+        Expr::ExpressionSubquery {
             modifier: SubqueryModifier::Exists,
             hint,
             query: Box::new(Query::bare(body, query_span)),
             span: start.to(query_span),
-        })
-    }
-
-    fn parse_optional_graph_name(&mut self) -> Result<Option<PathExpression>> {
-        let has_name = self.at(kw::GRAPH) && !self.at_nth(1, TokenKind::Eq);
-        self.parse_if(has_name, |p| {
-            p.bump();
-            p.parse_path_expression()
-        })
-    }
-
-    fn expect_graph_subquery_close(&mut self) -> Result<Span> {
-        if !self.at(TokenKind::RBrace) {
-            return Err(self.expected_one_of(&["}", "NEXT"]));
         }
-        Ok(self.bump())
+    }
+
+    fn parse_optional_graph_name(&mut self) -> Option<PathExpression> {
+        let has_name = self.at(kw::GRAPH) && !self.at_nth(1, TokenKind::Eq);
+        has_name.then(|| {
+            self.bump();
+            self.parse_path_expression()
+        })
+    }
+
+    fn expect_graph_subquery_close(&mut self) -> Span {
+        if !self.at(TokenKind::RBrace) {
+            self.fail_expected_one_of(&["}", "NEXT"]);
+        }
+        self.bump()
     }
 }

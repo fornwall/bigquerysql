@@ -1,47 +1,47 @@
 use crate::ast::*;
-use crate::error::{Error, Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
-    pub(crate) fn parse_graph_pattern(&mut self) -> Result<GraphPattern> {
+    pub(crate) fn parse_graph_pattern(&mut self) -> GraphPattern {
         let start = self.span();
-        let mut paths = vec![self.parse_graph_path_pattern()?];
+        let mut paths = vec![self.parse_graph_path_pattern()];
         while self.eat(TokenKind::Comma) {
-            let hint = self.parse_optional_hint()?;
-            let mut path = self.parse_graph_path_pattern()?;
+            let hint = self.parse_optional_hint();
+            let mut path = self.parse_graph_path_pattern();
             if let Some(hint) = hint {
                 path.span = hint.span.to(path.span);
                 path.hint = Some(Box::new(hint));
             }
             paths.push(path);
         }
-        let where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
-        Ok(GraphPattern {
+        let where_clause = self.at(kw::WHERE).then(|| self.parse_where_clause());
+        GraphPattern {
             paths,
             where_clause: where_clause.map(Box::new),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    fn parse_graph_path_pattern(&mut self) -> Result<GraphPathPattern> {
+    fn parse_graph_path_pattern(&mut self) -> GraphPathPattern {
         let start = self.span();
         let has_name = !self.at_graph_search_prefix() && self.at_graph_identifier();
-        let path_name = self.parse_if(has_name, |p| {
-            let name = p.parse_identifier()?;
-            p.expect(TokenKind::Eq)?;
-            Ok(name)
-        })?;
+        let path_name = has_name.then(|| {
+            let name = self.parse_identifier();
+            self.expect(TokenKind::Eq);
+            name
+        });
         let has_search_prefix = self.at_graph_search_prefix();
-        let search_prefix = self.parse_if(has_search_prefix, Self::parse_graph_search_prefix)?;
+        let search_prefix = has_search_prefix.then(|| self.parse_graph_search_prefix());
         let path_mode = self.parse_optional_graph_path_mode();
         if self.eat([kw::PATH, kw::PATHS]) && !self.at_graph_path_factor() {
-            return Err(self.expected_graph_path_factor());
+            self.fail_expected_graph_path_factor();
         }
-        let pattern = self.recurse(Self::parse_graph_path_pattern_expr)?;
+        let pattern = self.recurse(Self::parse_graph_path_pattern_expr);
         if path_name.is_none() && search_prefix.is_none() && path_mode.is_none() {
-            return Ok(pattern);
+            return pattern;
         }
         let mut pattern = if pattern.parenthesized {
             let span = pattern.span;
@@ -53,14 +53,14 @@ impl Parser<'_> {
         pattern.path_name = path_name;
         pattern.search_prefix = search_prefix.map(Box::new);
         pattern.path_mode = path_mode;
-        Ok(pattern)
+        pattern
     }
 
     fn at_graph_search_prefix(&self) -> bool {
         self.at([kw::ANY, kw::ALL]) || self.at_graph_search_prefix_with_count()
     }
 
-    fn parse_graph_search_prefix(&mut self) -> Result<GraphPathSearchPrefix> {
+    fn parse_graph_search_prefix(&mut self) -> GraphPathSearchPrefix {
         use GraphPathSearchPrefixKind as Kind;
         let start = self.span();
         let is_all = self.eat(kw::ALL);
@@ -80,17 +80,15 @@ impl Parser<'_> {
         } else {
             !is_all
         };
-        let count = self.parse_if(has_count, |p| {
-            Ok(GraphPathSearchPrefixCount {
-                count: p.parse_int_literal_or_parameter()?,
-                span: start.to(p.prev_span()),
-            })
-        })?;
-        Ok(GraphPathSearchPrefix {
+        let count = has_count.then(|| GraphPathSearchPrefixCount {
+            count: self.parse_int_literal_or_parameter(),
+            span: start.to(self.prev_span()),
+        });
+        GraphPathSearchPrefix {
             kind,
             count,
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
     fn parse_optional_graph_path_mode(&mut self) -> Option<GraphPathMode> {
@@ -100,12 +98,12 @@ impl Parser<'_> {
             (kw::TRAIL, GraphPathModeKind::Trail),
             (kw::SIMPLE, GraphPathModeKind::Simple),
             (kw::ACYCLIC, GraphPathModeKind::Acyclic),
-        ])?;
-        Some(GraphPathMode { mode, span })
+        ]);
+        mode.map(|mode| GraphPathMode { mode, span })
     }
 
-    fn parse_graph_path_pattern_expr(&mut self) -> Result<GraphPathPattern> {
-        let first = self.parse_graph_path_factor()?;
+    fn parse_graph_path_pattern_expr(&mut self) -> GraphPathPattern {
+        let first = self.parse_graph_path_factor();
         let mut path = match first {
             GraphPathBase::Path(inner) => *inner,
             factor => {
@@ -114,49 +112,52 @@ impl Parser<'_> {
             }
         };
         loop {
-            let hint = self.parse_optional_hint()?;
+            let hint = self.parse_optional_hint();
             if !self.at_graph_path_factor() {
                 if hint.is_some() {
-                    return Err(self.expected_graph_path_factor());
+                    self.fail_expected_graph_path_factor();
                 }
                 break;
             }
-            let mut factor = self.parse_graph_path_factor()?;
+            let mut factor = self.parse_graph_path_factor();
             if path.parenthesized {
                 let span = path.span;
                 path = GraphPathPattern::over(vec![GraphPathBase::Path(Box::new(path))], span);
             }
             if let Some(hint) = hint {
-                factor = self.attach_graph_traversal_hint(&mut path, factor, hint)?;
+                factor = self.attach_graph_traversal_hint(&mut path, factor, hint);
             }
             path.span = path.span.to(factor.span());
             path.factors.push(factor);
         }
-        Ok(path)
+        path
     }
 
     fn attach_graph_traversal_hint(
-        &self,
+        &mut self,
         path: &mut GraphPathPattern,
         factor: GraphPathBase,
         hint: Hint,
-    ) -> Result<GraphPathBase> {
+    ) -> GraphPathBase {
         let left_edge = match path.factors.last_mut() {
             Some(GraphPathBase::Edge(edge)) => Some(edge),
             _ => None,
         };
         match (factor, left_edge) {
-            (GraphPathBase::Edge(_), Some(_)) => Err(self.error_unprefixed(
-                hint.span,
-                "Hint cannot be used in between two GraphEdgePatterns",
-            )),
+            (edge @ GraphPathBase::Edge(_), Some(_)) => {
+                self.fail_unprefixed(
+                    hint.span,
+                    "Hint cannot be used in between two GraphEdgePatterns",
+                );
+                edge
+            }
             (GraphPathBase::Edge(mut edge), None) => {
                 edge.span = hint.span.to(edge.span);
                 edge.lhs_hint = Some(GraphLhsHint {
                     span: hint.span,
                     hint: Box::new(hint),
                 });
-                Ok(GraphPathBase::Edge(edge))
+                GraphPathBase::Edge(edge)
             }
             (factor @ (GraphPathBase::Node(_) | GraphPathBase::Path(_)), Some(left_edge)) => {
                 left_edge.span.end = hint.span.end;
@@ -164,18 +165,18 @@ impl Parser<'_> {
                     span: hint.span,
                     hint: Box::new(hint),
                 });
-                Ok(factor)
+                factor
             }
             (GraphPathBase::Path(mut inner), None) => {
                 inner.span = hint.span.to(inner.span);
                 inner.hint = Some(Box::new(hint));
-                Ok(GraphPathBase::Path(inner))
+                GraphPathBase::Path(inner)
             }
             (node @ GraphPathBase::Node(_), None) => {
                 let span = hint.span.to(node.span());
                 let mut wrapper = GraphPathPattern::over(vec![node], span);
                 wrapper.hint = Some(Box::new(hint));
-                Ok(GraphPathBase::Path(Box::new(wrapper)))
+                GraphPathBase::Path(Box::new(wrapper))
             }
         }
     }
@@ -189,58 +190,63 @@ impl Parser<'_> {
         ])
     }
 
-    fn expected_graph_path_factor(&self) -> Error {
-        self.expected_one_of(&["(", "-", "<", "->"])
+    fn fail_expected_graph_path_factor(&mut self) {
+        self.fail_expected_one_of(&["(", "-", "<", "->"]);
     }
 
-    fn parse_graph_path_factor(&mut self) -> Result<GraphPathBase> {
+    fn parse_graph_path_factor(&mut self) -> GraphPathBase {
         let factor = match self.kind() {
             TokenKind::LParen => {
                 let lparen = self.bump();
-                let hint = self.parse_optional_hint()?;
+                let hint = self.parse_optional_hint();
                 if self.at_graph_path_pattern_start() {
                     GraphPathBase::Path(Box::new(
-                        self.parse_graph_parenthesized_path_pattern(lparen, hint)?,
+                        self.parse_graph_parenthesized_path_pattern(lparen, hint),
                     ))
                 } else {
-                    GraphPathBase::Node(Box::new(self.parse_graph_node_pattern(lparen, hint)?))
+                    GraphPathBase::Node(Box::new(self.parse_graph_node_pattern(lparen, hint)))
                 }
             }
             TokenKind::Minus | TokenKind::Lt | TokenKind::Arrow => {
-                GraphPathBase::Edge(Box::new(self.parse_graph_edge_pattern()?))
+                GraphPathBase::Edge(Box::new(self.parse_graph_edge_pattern()))
             }
-            _ => return Err(self.unexpected()),
+            _ => {
+                self.fail_unexpected();
+                let nothing = GraphPathPattern::over(Vec::new(), self.span());
+                GraphPathBase::Path(Box::new(nothing))
+            }
         };
-        let Some(quantifier) = self.parse_graph_quantifier()? else {
-            return Ok(factor);
+        let Some(quantifier) = self.parse_graph_quantifier() else {
+            return factor;
         };
         let span = factor.span().to(self.prev_span());
         match factor {
             GraphPathBase::Node(node) => {
-                Err(self.error_unprefixed(node.span, "Quantifier cannot be used on a node pattern"))
+                self.fail_unprefixed(node.span, "Quantifier cannot be used on a node pattern");
+                GraphPathBase::Node(node)
             }
             edge @ GraphPathBase::Edge(_) => {
                 let mut wrapper = GraphPathPattern::over(vec![edge], span);
                 wrapper.parenthesized = true;
                 wrapper.quantifier = Some(Box::new(quantifier));
-                Ok(GraphPathBase::Path(Box::new(wrapper)))
+                GraphPathBase::Path(Box::new(wrapper))
             }
             GraphPathBase::Path(mut inner) => {
                 inner.span = span;
                 inner.quantifier = Some(Box::new(quantifier));
-                Ok(GraphPathBase::Path(inner))
+                GraphPathBase::Path(inner)
             }
         }
     }
 
-    fn parse_graph_quantifier(&mut self) -> Result<Option<Quantifier>> {
+    fn parse_graph_quantifier(&mut self) -> Option<Quantifier> {
         let start = self.span();
         let quantifier = |kind, span| {
-            Ok(Some(Quantifier {
+            Some(Quantifier {
                 kind,
                 is_reluctant: false,
                 span,
-            }))
+            })
         };
         if self.eat(TokenKind::Star) {
             return quantifier(
@@ -259,34 +265,35 @@ impl Parser<'_> {
             );
         }
         if !self.eat(TokenKind::LBrace) {
-            return Ok(None);
+            return None;
         }
-        let lower = self.parse_graph_quantifier_bound()?;
+        let lower = self.parse_graph_quantifier_bound();
         if !self.eat(TokenKind::Comma) {
             let Some(bound) = lower.bound.filter(|_| self.at(TokenKind::RBrace)) else {
-                return Err(self.expected(TokenKind::Comma));
+                self.fail_expected(TokenKind::Comma);
+                return None;
             };
             self.bump();
             let span = bound.span_with_parentheses();
             return quantifier(QuantifierKind::Fixed(bound), span);
         }
-        let upper = self.parse_graph_quantifier_bound()?;
-        let span = start.to(self.expect(TokenKind::RBrace)?);
+        let upper = self.parse_graph_quantifier_bound();
+        let span = start.to(self.expect(TokenKind::RBrace));
         quantifier(QuantifierKind::Bounded { lower, upper }, span)
     }
 
-    fn parse_graph_quantifier_bound(&mut self) -> Result<QuantifierBound> {
+    fn parse_graph_quantifier_bound(&mut self) -> QuantifierBound {
         if !self.int_literal_or_parameter_at(0) {
-            return Ok(QuantifierBound {
+            return QuantifierBound {
                 bound: None,
                 span: self.empty_span_after_prev(),
-            });
+            };
         }
-        let bound = self.parse_int_literal_or_parameter()?;
-        Ok(QuantifierBound {
+        let bound = self.parse_int_literal_or_parameter();
+        QuantifierBound {
             span: bound.span_with_parentheses(),
             bound: Some(bound),
-        })
+        }
     }
 
     fn at_graph_path_pattern_start(&self) -> bool {
@@ -313,15 +320,15 @@ impl Parser<'_> {
         &mut self,
         lparen: Span,
         hint: Option<Hint>,
-    ) -> Result<GraphPathPattern> {
-        let inner = self.recurse(Self::parse_graph_path_pattern)?;
-        let where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
-        let rparen = self.expect(TokenKind::RParen)?;
+    ) -> GraphPathPattern {
+        let inner = self.recurse(Self::parse_graph_path_pattern);
+        let where_clause = self.at(kw::WHERE).then(|| self.parse_where_clause());
+        let rparen = self.expect(TokenKind::RParen);
         if let Some(hint) = hint {
-            return Err(self.error_unprefixed(
+            self.fail_unprefixed(
                 hint.span,
                 "Hint cannot be used at beginning of path pattern",
-            ));
+            );
         }
         let span = lparen.to(rparen);
         let mut pattern = if where_clause.is_some() && inner.parenthesized {
@@ -334,6 +341,6 @@ impl Parser<'_> {
             pattern.where_clause = where_clause.map(Box::new);
         }
         pattern.span = span;
-        Ok(pattern)
+        pattern
     }
 }

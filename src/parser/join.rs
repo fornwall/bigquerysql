@@ -1,6 +1,6 @@
 use super::Parser;
 use crate::ast::{Hint, Join, JoinCondition, JoinHint, JoinType, Location, Spine, TableExpr};
-use crate::error::{Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::kw;
 
 struct JoinOp {
@@ -141,24 +141,24 @@ impl Parser<'_> {
             && !self.set_op_keyword_at(self.past_optional_outer(offset)))
     }
 
-    pub(super) fn parse_join_rest(&mut self, chain: &mut JoinChain) -> Result<()> {
+    pub(super) fn parse_join_rest(&mut self, chain: &mut JoinChain) {
         let type_start = if self.at(kw::NATURAL) {
             self.peek_span(1)
         } else {
             self.span()
         };
-        let op = self.parse_join_operator()?;
+        let op = self.parse_join_operator();
         let join_type = op.join_type;
-        let right = self.parse_table_primary()?;
+        let right = self.parse_table_primary();
         let mut clauses = Vec::new();
-        while let Some(clause) = self.parse_join_condition()? {
+        while let Some(clause) = self.parse_join_condition() {
             clauses.push(clause);
         }
-        self.reject_right_or_full_after_comma(chain, join_type, type_start)?;
-        self.push_qualified_join(chain, op, right, clauses)
+        self.reject_right_or_full_after_comma(chain, join_type, type_start);
+        self.push_qualified_join(chain, op, right, clauses);
     }
 
-    fn parse_join_operator(&mut self) -> Result<JoinOp> {
+    fn parse_join_operator(&mut self) -> JoinOp {
         let op_start = self.span();
         let natural = self.eat(kw::NATURAL);
         let takes_outer = self.at([kw::LEFT, kw::RIGHT, kw::FULL]);
@@ -174,26 +174,26 @@ impl Parser<'_> {
         }
         let join_hint =
             self.eat_choice(&[(kw::HASH, JoinHint::Hash), (kw::LOOKUP, JoinHint::Lookup)]);
-        let op_loc = op_start.to(self.expect(kw::JOIN)?);
-        Ok(JoinOp {
+        let op_loc = op_start.to(self.expect(kw::JOIN));
+        JoinOp {
             join_type: join_type.unwrap_or(JoinType::Default),
             natural,
             join_hint,
-            hint: self.parse_optional_hint()?,
+            hint: self.parse_optional_hint(),
             op_loc,
-        })
+        }
     }
 
     fn reject_right_or_full_after_comma(
-        &self,
+        &mut self,
         chain: &JoinChain,
         join_type: JoinType,
         type_start: Span,
-    ) -> Result<()> {
+    ) {
         if !matches!(join_type, JoinType::Right | JoinType::Full) || !chain.contains_comma {
-            return Ok(());
+            return;
         }
-        Err(self.error(
+        self.fail(
             type_start,
             format!(
                 "{} JOIN must be parenthesized when following a comma join.  \
@@ -202,38 +202,33 @@ impl Parser<'_> {
                  place of the comma join",
                 join_type.sql_name()
             ),
-        ))
+        );
     }
 
-    fn parse_join_condition(&mut self) -> Result<Option<JoinCondition>> {
+    fn parse_join_condition(&mut self) -> Option<JoinCondition> {
         if let Some(start) = self.eat_span(kw::ON) {
-            let expr = self.parse_expr(0)?;
-            return Ok(Some(JoinCondition::On {
+            let expr = self.parse_expr(0);
+            return Some(JoinCondition::On {
                 span: start.to(expr.span_with_parentheses()),
                 expr,
-            }));
+            });
         }
         if let Some(start) = self.eat_span(kw::USING) {
-            let (columns, parens) = self.comma_list_in_parens(Self::parse_identifier)?;
-            return Ok(Some(JoinCondition::Using {
+            let (columns, parens) = self.comma_list_in_parens(Self::parse_identifier);
+            return Some(JoinCondition::Using {
                 columns,
                 span: start.to(parens),
-            }));
+            });
         }
-        Ok(None)
+        None
     }
 
-    pub(super) fn push_comma_join(
-        &self,
-        chain: &mut JoinChain,
-        comma: Span,
-        right: TableExpr,
-    ) -> Result<()> {
+    pub(super) fn push_comma_join(&mut self, chain: &mut JoinChain, comma: Span, right: TableExpr) {
         if chain.rewrite_needed {
-            return Err(self.error(
+            self.fail(
                 chain.span,
                 "Comma join is not allowed after consecutive ON/USING clauses",
-            ));
+            );
         }
         chain.span = chain.span.to(right.span());
         chain.rest.push(JoinItem::Op(JoinOp {
@@ -247,22 +242,21 @@ impl Parser<'_> {
         chain.unmatched = 0;
         chain.contains_comma = true;
         chain.deferred = None;
-        Ok(())
     }
 
     fn push_qualified_join(
-        &self,
+        &mut self,
         chain: &mut JoinChain,
         op: JoinOp,
         right: TableExpr,
         clauses: Vec<JoinCondition>,
-    ) -> Result<()> {
+    ) {
         let clause_count = clauses.len() as i64;
 
         if let [_, second, ..] = clauses.as_slice()
             && chain.contains_comma
         {
-            return Err(self.error(second.span(), unexpected(second)));
+            self.fail(second.span(), unexpected(second));
         }
 
         let unmatched = chain.unmatched + i64::from(op.needs_condition());
@@ -296,20 +290,20 @@ impl Parser<'_> {
 
         if let Some(pending) = chain.deferred.take().or(surplus) {
             if clause_count >= 2 {
-                return Err(self.error(pending.at, pending.message));
+                self.fail(pending.at, pending.message);
+            } else {
+                chain.deferred = Some(pending);
             }
-            chain.deferred = Some(pending);
         }
-        Ok(())
     }
 
     /// Parses the join after a `|>`.
-    pub(super) fn parse_pipe_join(&mut self) -> Result<Join> {
+    pub(super) fn parse_pipe_join(&mut self) -> Join {
         let pipe = self.prev_span();
         let first_token = self.span();
-        let op = self.parse_join_operator()?;
-        let right = self.parse_table_primary()?;
-        let condition = self.parse_join_condition()?;
+        let op = self.parse_join_operator();
+        let right = self.parse_table_primary();
+        let condition = self.parse_join_condition();
         let end = end_of_join(&right, condition.as_ref());
         let start = if op.natural {
             first_token.start
@@ -319,18 +313,20 @@ impl Parser<'_> {
         let lhs = TableExpr::PipeJoinLhsPlaceholder {
             span: Span::new(first_token.start, end),
         };
-        Ok(op.build(start, lhs, right, condition))
+        op.build(start, lhs, right, condition)
     }
 
-    pub(super) fn finish_join_chain(&self, chain: JoinChain) -> Result<TableExpr> {
-        if chain.rewrite_needed {
+    pub(super) fn finish_join_chain(&mut self, chain: JoinChain) -> TableExpr {
+        if self.failure.is_some() {
+            chain.first
+        } else if chain.rewrite_needed {
             self.transform_join_chain(chain)
         } else {
-            Ok(chain.fold_left_deep())
+            chain.fold_left_deep()
         }
     }
 
-    fn transform_join_chain(&self, chain: JoinChain) -> Result<TableExpr> {
+    fn transform_join_chain(&mut self, chain: JoinChain) -> TableExpr {
         let start = chain.span.start;
         let mut stack = vec![Frame::Expr(chain.first, 0)];
         let mut joins = 0i64;
@@ -353,7 +349,7 @@ impl Parser<'_> {
                         unreachable!("a condition always closes an operator")
                     };
                     let (left, _) = pop_expr(&mut stack);
-                    self.require_nesting_room(depth + 1)?;
+                    self.require_nesting_room(depth + 1);
                     let join = op.build(start, left, right, Some(cond));
                     stack.push(Frame::Expr(TableExpr::Join(Box::new(join)), depth + 1));
                 }
@@ -366,7 +362,7 @@ impl Parser<'_> {
         }
 
         if stack.len() == 1 {
-            return Ok(pop_expr(&mut stack).0);
+            return pop_expr(&mut stack).0;
         }
         let op = stack
             .iter()
@@ -375,14 +371,15 @@ impl Parser<'_> {
                 _ => None,
             })
             .expect("an unbalanced chain leaves an unmatched qualified join");
-        Err(self.error(
+        self.fail(
             op.op_loc,
             format!(
                 "The number of join conditions is {conditions} but the number of joins that \
                  require a join condition is {joins}. {} JOIN must have an ON or USING clause",
                 op.join_type.sql_name()
             ),
-        ))
+        );
+        pop_expr(&mut stack).0
     }
 }
 

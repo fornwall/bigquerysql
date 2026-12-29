@@ -1,49 +1,49 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::kw;
 use crate::lexer::string::literal_value;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
-    pub(crate) fn parse_typed_literal(&mut self, kind: TypedLiteralKind) -> Result<Expr> {
+    pub(crate) fn parse_typed_literal(&mut self, kind: TypedLiteralKind) -> Expr {
         let start = self.bump();
-        let value = self.parse_string_literal()?;
+        let value = self.parse_string_literal();
         let span = start.to(value.span_with_parentheses());
-        Ok(Expr::TypedLiteral {
+        Expr::TypedLiteral {
             kind,
             value: Box::new(value),
             span,
-        })
+        }
     }
 
-    pub(super) fn parse_range_literal(&mut self) -> Result<Expr> {
-        let ty = Box::new(self.parse_type_without_suffixes()?);
-        let value = self.expect_string_literal()?;
+    pub(super) fn parse_range_literal(&mut self) -> Expr {
+        let ty = Box::new(self.parse_type_without_suffixes());
+        let value = self.expect_string_literal();
         let span = ty.span.to(value.span_with_parentheses());
-        Ok(Expr::RangeLiteral {
+        Expr::RangeLiteral {
             ty,
             value: Box::new(value),
             span,
-        })
+        }
     }
 
-    pub(crate) fn parse_possibly_cast_int_literal_or_parameter(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_possibly_cast_int_literal_or_parameter(&mut self) -> Expr {
         let Some(start) = self.eat_span(kw::CAST) else {
             return self.parse_int_literal_or_parameter();
         };
-        self.expect(TokenKind::LParen)?;
+        self.expect(TokenKind::LParen);
         if !self.int_literal_or_parameter_at(0) {
-            return Err(self.expected_one_of(&["integer literal", "@", "@@", "?"]));
+            self.fail_expected_one_of(&["integer literal", "@", "@@", "?"]);
         }
-        let operand = self.parse_atom()?;
+        let operand = self.parse_atom();
         self.finish_cast(start, operand, false, &[")"])
     }
 
-    pub(crate) fn parse_int_literal_or_parameter(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_int_literal_or_parameter(&mut self) -> Expr {
         if !self.int_literal_or_parameter_at(0) {
-            return Err(self.unexpected());
+            self.fail_unexpected();
         }
         self.parse_atom()
     }
@@ -66,39 +66,40 @@ impl Parser<'_> {
         self.at(TokenKind::StringLiteral) || self.at_parameter(0)
     }
 
-    pub(crate) fn parse_string_literal_or_parameter(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_string_literal_or_parameter(&mut self) -> Expr {
         if !self.at_string_literal_or_parameter() {
-            return Err(self.expected_one_of(&["string literal", "@", "@@", "?"]));
+            self.fail_expected_one_of(&["string literal", "@", "@@", "?"]);
         }
         self.parse_atom()
     }
 
-    pub(crate) fn expect_string_literal(&mut self) -> Result<Expr> {
+    pub(crate) fn expect_string_literal(&mut self) -> Expr {
         if !self.at(TokenKind::StringLiteral) {
-            return Err(self.expected(TokenKind::StringLiteral));
+            self.fail_expected(TokenKind::StringLiteral);
+            return self.no_expr();
         }
         self.parse_string_literal()
     }
 
-    pub(crate) fn parse_string_literal(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_string_literal(&mut self) -> Expr {
         let (components, value, span) =
-            self.parse_concatenated_literal(TokenKind::StringLiteral, "string")?;
-        Ok(Expr::StringLiteral {
+            self.parse_concatenated_literal(TokenKind::StringLiteral, "string");
+        Expr::StringLiteral {
             components,
             value: String::from_utf8(value)
                 .expect("an escape in a string literal denotes a character"),
             span,
-        })
+        }
     }
 
-    pub(super) fn parse_bytes_literal(&mut self) -> Result<Expr> {
+    pub(super) fn parse_bytes_literal(&mut self) -> Expr {
         let (components, value, span) =
-            self.parse_concatenated_literal(TokenKind::BytesLiteral, "bytes")?;
-        Ok(Expr::BytesLiteral {
+            self.parse_concatenated_literal(TokenKind::BytesLiteral, "bytes");
+        Expr::BytesLiteral {
             components,
             value,
             span,
-        })
+        }
     }
 
     /// Parses the literal at the cursor and those after it.
@@ -106,32 +107,32 @@ impl Parser<'_> {
         &mut self,
         kind: TokenKind,
         noun: &str,
-    ) -> Result<(LiteralComponents, Vec<u8>, Span)> {
+    ) -> (LiteralComponents, Vec<u8>, Span) {
         let first = self.bump();
         let mut value = literal_value(self.text(first));
         let mut others = Vec::new();
         while self.at(kind) {
             let part = self.span();
             if self.prev_span().end == part.start {
-                return Err(self.error(
+                self.fail(
                     part,
                     format!(
                         "concatenated {noun} literals must be separated by whitespace or comments"
                     ),
-                ));
+                );
             }
             self.bump();
             value.extend(literal_value(self.text(part)));
             others.push(LiteralComponent { span: part });
         }
         if self.at([TokenKind::StringLiteral, TokenKind::BytesLiteral]) {
-            return Err(self.error(
+            self.fail(
                 self.span(),
                 "string and bytes literals cannot be concatenated.",
-            ));
+            );
         }
         let components = (LiteralComponent { span: first }, others);
-        Ok((components, value, first.to(self.prev_span())))
+        (components, value, first.to(self.prev_span()))
     }
 }
 

@@ -2,7 +2,6 @@ use super::Parser;
 use super::lookahead::ParenLookback;
 use crate::ast::visit::list_span;
 use crate::ast::*;
-use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
@@ -23,20 +22,20 @@ impl SetOperationMetadata {
 }
 
 impl Parser<'_> {
-    pub(super) fn parse_query_body(&mut self) -> Result<QueryBody> {
-        let first = self.parse_query_primary()?;
+    pub(super) fn parse_query_body(&mut self) -> QueryBody {
+        let first = self.parse_query_primary();
         if !self.set_operation_starts_at(0) {
-            return Ok(QueryBody::Primary(first));
+            return QueryBody::Primary(first);
         }
         let mut inputs = vec![first];
         let mut metadata = Vec::new();
         while self.set_operation_starts_at(0) {
-            let operator = self.parse_set_operation_metadata()?;
+            let operator = self.parse_set_operation_metadata();
             if self.at(kw::FROM) {
-                return Err(self.error(
+                self.fail(
                     self.span(),
                     "Unexpected FROM; FROM queries following a set operation must be parenthesized",
-                ));
+                );
             }
             let lookback = operator.paren_lookback();
             metadata.push(operator);
@@ -45,50 +44,50 @@ impl Parser<'_> {
                 && !self.at(kw::SELECT)
                 && !(table_opens_query && self.at(kw::TABLE))
             {
-                return Err(self.expected_one_of(&["(", "SELECT", "TABLE", "FROM"]));
+                self.fail_expected_one_of(&["(", "SELECT", "TABLE", "FROM"]);
             }
-            self.reject_plain_table_behind_parens(lookback)?;
-            inputs.push(self.parse_query_primary()?);
+            self.reject_plain_table_behind_parens(lookback);
+            inputs.push(self.parse_query_primary());
         }
-        Ok(QueryBody::SetOperation(Box::new(SetOperation {
+        QueryBody::SetOperation(Box::new(SetOperation {
             metadata: metadata.into(),
             span: list_span(&inputs),
             inputs,
-        })))
+        }))
     }
 
-    fn parse_query_primary(&mut self) -> Result<QueryPrimary> {
+    fn parse_query_primary(&mut self) -> QueryPrimary {
         if self.at(kw::TABLE) {
-            let table = self.parse_table_clause()?;
-            return Ok(QueryPrimary::Table {
+            let table = Box::new(self.parse_table_clause());
+            return QueryPrimary::Table {
                 span: table.span,
                 table,
-            });
+            };
         }
         if self.at(TokenKind::LParen) {
             let open = self.span();
-            let (query, rparen) = self.parse_parenthesized_query()?;
-            if let Some(alias) = self.parse_optional_alias_with_required_as()? {
-                return Ok(QueryPrimary::Aliased(Box::new(AliasedQueryExpression {
+            let (query, rparen) = self.parse_parenthesized_query();
+            if let Some(alias) = self.parse_optional_alias_with_required_as() {
+                return QueryPrimary::Aliased(Box::new(AliasedQueryExpression {
                     query,
                     span: open.to(alias.span),
                     alias,
-                })));
+                }));
             }
-            return Ok(QueryPrimary::Parenthesized(ParenthesizedQuery {
+            return QueryPrimary::Parenthesized(ParenthesizedQuery {
                 query,
                 span: open.to(rparen),
-            }));
+            });
         }
-        Ok(QueryPrimary::Select(self.parse_select()?))
+        QueryPrimary::Select(self.parse_select())
     }
 
-    pub(super) fn parse_set_operation_metadata(&mut self) -> Result<SetOperationMetadata> {
+    pub(super) fn parse_set_operation_metadata(&mut self) -> SetOperationMetadata {
         let start = self.span();
         let outer_mode = self.parse_set_operation_outer_mode();
-        let op = self.parse_set_operator()?;
-        let hint = self.parse_optional_hint()?;
-        let all_or_distinct = self.parse_all_or_distinct()?;
+        let op = self.parse_set_operator();
+        let hint = self.parse_optional_hint();
+        let all_or_distinct = self.parse_all_or_distinct();
         let strict = self.eat_span(kw::STRICT);
         let column_match = self.parse_set_operation_column_match();
         let match_mode = column_match.as_ref().map(|column_match| column_match.mode);
@@ -96,29 +95,27 @@ impl Parser<'_> {
             match_mode,
             Some(ColumnMatchMode::CorrespondingBy | ColumnMatchMode::ByNameOn)
         );
-        let column_list = self.parse_if(has_column_list, Self::parse_set_operation_column_list)?;
+        let column_list = has_column_list.then(|| self.parse_set_operation_column_list());
         let mut column_propagation = outer_mode;
         if let Some(span) = strict {
             if column_propagation.is_some() {
-                return Err(self.error(
+                self.fail(
                     span,
                     "STRICT cannot be used with outer mode in set operations",
-                ));
+                );
             }
             if matches!(
                 match_mode,
                 Some(ColumnMatchMode::ByName | ColumnMatchMode::ByNameOn)
             ) {
-                return Err(
-                    self.error(span, "STRICT cannot be used with BY NAME in set operations")
-                );
+                self.fail(span, "STRICT cannot be used with BY NAME in set operations");
             }
             column_propagation = Some(ColumnPropagation {
                 mode: ColumnPropagationMode::Strict,
                 span,
             });
         }
-        Ok(SetOperationMetadata {
+        SetOperationMetadata {
             op,
             all_or_distinct,
             hint,
@@ -126,28 +123,34 @@ impl Parser<'_> {
             column_propagation,
             column_list,
             span: start.to(self.prev_span()),
-        })
-    }
-
-    pub(super) fn parse_set_operator(&mut self) -> Result<SetOperationType> {
-        match self.set_operator_at(0) {
-            Some(kind) => Ok(SetOperationType {
-                kind,
-                span: self.bump(),
-            }),
-            None => Err(self.expected([kw::EXCEPT, kw::INTERSECT, kw::UNION])),
         }
     }
 
-    pub(super) fn parse_all_or_distinct(&mut self) -> Result<SetOperationAllOrDistinct> {
+    pub(super) fn parse_set_operator(&mut self) -> SetOperationType {
+        match self.set_operator_at(0) {
+            Some(kind) => SetOperationType {
+                kind,
+                span: self.bump(),
+            },
+            None => {
+                self.fail_expected([kw::EXCEPT, kw::INTERSECT, kw::UNION]);
+                SetOperationType {
+                    kind: SetOpType::Union,
+                    span: self.span(),
+                }
+            }
+        }
+    }
+
+    pub(super) fn parse_all_or_distinct(&mut self) -> SetOperationAllOrDistinct {
         let kind = self.expect_choice(&[
             (kw::ALL, AllOrDistinct::All),
             (kw::DISTINCT, AllOrDistinct::Distinct),
-        ])?;
-        Ok(SetOperationAllOrDistinct {
+        ]);
+        SetOperationAllOrDistinct {
             kind,
             span: self.prev_span(),
-        })
+        }
     }
 
     pub(super) fn parse_set_operation_outer_mode(&mut self) -> Option<ColumnPropagation> {
@@ -194,11 +197,10 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_set_operation_column_list(&mut self) -> Result<IdentifierOrUnpackList> {
-        let columns =
-            self.parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))?;
+    fn parse_set_operation_column_list(&mut self) -> IdentifierOrUnpackList {
+        let columns = self.parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack));
         self.override_lookback_behind_cursor();
-        Ok(columns.into())
+        columns.into()
     }
 
     pub(super) fn set_operation_starts_at(&self, offset: usize) -> bool {

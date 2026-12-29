@@ -1,7 +1,7 @@
 use super::Parser;
 use super::select::aliased_select_column;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
@@ -13,23 +13,23 @@ struct ParsedPattern {
 }
 
 impl Parser<'_> {
-    pub(super) fn parse_match_recognize_clause(&mut self) -> Result<MatchRecognizeClause> {
-        let start = self.expect(kw::MATCH_RECOGNIZE)?;
-        self.expect(TokenKind::LParen)?;
-        let partition_by = self.parse_optional_partition_by()?;
-        let order_by = self.parse_order_by_clause()?;
-        self.expect(kw::MEASURES)?;
-        let measures = self.comma_separated(Self::parse_measure)?;
-        let after_match_skip = self.parse_at(kw::AFTER, Self::parse_after_match_skip)?;
-        self.expect(kw::PATTERN)?;
-        self.expect(TokenKind::LParen)?;
-        let pattern = self.recurse(Self::parse_row_pattern)?.pattern;
-        self.expect_row_pattern_close()?;
-        self.expect(kw::DEFINE)?;
-        let definitions = self.comma_separated(Self::parse_pattern_variable_definition)?;
-        let options = self.parse_optional_options_list()?;
-        self.expect(TokenKind::RParen)?;
-        Ok(MatchRecognizeClause {
+    pub(super) fn parse_match_recognize_clause(&mut self) -> MatchRecognizeClause {
+        let start = self.expect(kw::MATCH_RECOGNIZE);
+        self.expect(TokenKind::LParen);
+        let partition_by = self.parse_optional_partition_by();
+        let order_by = self.parse_order_by_clause();
+        self.expect(kw::MEASURES);
+        let measures = self.comma_separated(Self::parse_measure);
+        let after_match_skip = self.at(kw::AFTER).then(|| self.parse_after_match_skip());
+        self.expect(kw::PATTERN);
+        self.expect(TokenKind::LParen);
+        let pattern = self.recurse(Self::parse_row_pattern).pattern;
+        self.expect_row_pattern_close();
+        self.expect(kw::DEFINE);
+        let definitions = self.comma_separated(Self::parse_pattern_variable_definition);
+        let options = self.parse_optional_options_list();
+        self.expect(TokenKind::RParen);
+        MatchRecognizeClause {
             options,
             partition_by,
             order_by,
@@ -37,47 +37,47 @@ impl Parser<'_> {
             after_match_skip,
             pattern,
             definitions: definitions.into(),
-            alias: self.parse_optional_alias()?,
+            alias: self.parse_optional_alias(),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    fn parse_measure(&mut self) -> Result<SelectColumn> {
-        let expr = self.parse_expr(0)?;
-        let as_span = self.expect(kw::AS)?;
-        let name = self.parse_identifier()?;
-        Ok(aliased_select_column(expr, as_span, name))
+    fn parse_measure(&mut self) -> SelectColumn {
+        let expr = self.parse_expr(0);
+        let as_span = self.expect(kw::AS);
+        let name = self.parse_identifier();
+        aliased_select_column(expr, as_span, name)
     }
 
-    fn parse_pattern_variable_definition(&mut self) -> Result<SelectColumn> {
-        let name = self.parse_identifier()?;
-        let as_span = self.expect(kw::AS)?;
-        let expr = self.parse_expr(0)?;
-        Ok(aliased_select_column(expr, as_span, name))
+    fn parse_pattern_variable_definition(&mut self) -> SelectColumn {
+        let name = self.parse_identifier();
+        let as_span = self.expect(kw::AS);
+        let expr = self.parse_expr(0);
+        aliased_select_column(expr, as_span, name)
     }
 
     /// Parses `AFTER MATCH SKIP {PAST LAST | TO NEXT} ROW`. The span leaves out the first three
     /// keywords.
-    fn parse_after_match_skip(&mut self) -> Result<AfterMatchSkipClause> {
-        self.expect_all(&[kw::AFTER, kw::MATCH, kw::SKIP])?;
+    fn parse_after_match_skip(&mut self) -> AfterMatchSkipClause {
+        self.expect_all(&[kw::AFTER, kw::MATCH, kw::SKIP]);
         let start = self.span();
         let (target, which_row) = self.expect_choice(&[
             (kw::PAST, (AfterMatchSkipTarget::PastLastRow, kw::LAST)),
             (kw::TO, (AfterMatchSkipTarget::ToNextRow, kw::NEXT)),
-        ])?;
-        self.expect_all(&[which_row, kw::ROW])?;
-        Ok(AfterMatchSkipClause {
+        ]);
+        self.expect_all(&[which_row, kw::ROW]);
+        AfterMatchSkipClause {
             target,
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    fn parse_row_pattern(&mut self) -> Result<ParsedPattern> {
-        let mut left = self.parse_row_pattern_concatenation()?;
+    fn parse_row_pattern(&mut self) -> ParsedPattern {
+        let mut left = self.parse_row_pattern_concatenation();
         while self.at([TokenKind::Pipe, TokenKind::ConcatOp]) {
             let is_double = self.at(TokenKind::ConcatOp);
             let operator = self.bump();
-            let right = self.parse_row_pattern_concatenation()?;
+            let right = self.parse_row_pattern_concatenation();
             let tokens = left
                 .tokens
                 .unwrap_or(operator)
@@ -98,77 +98,77 @@ impl Parser<'_> {
                 tokens: Some(tokens),
             };
         }
-        Ok(left)
+        left
     }
 
     /// Parses the factors up to a `|` or `)`, of which there may be none.
-    fn parse_row_pattern_concatenation(&mut self) -> Result<ParsedPattern> {
+    fn parse_row_pattern_concatenation(&mut self) -> ParsedPattern {
         if !self.at_row_pattern_factor() {
-            return Ok(ParsedPattern {
+            return ParsedPattern {
                 pattern: row_pattern(RowPatternKind::Empty, self.empty_span_after_prev()),
                 tokens: None,
-            });
+            };
         }
         let start = self.span();
-        let mut pattern = self.parse_row_pattern_factor()?;
+        let mut pattern = self.parse_row_pattern_factor();
         while self.at_row_pattern_factor() {
-            let right = self.parse_row_pattern_factor()?;
+            let right = self.parse_row_pattern_factor();
             let tokens = start.to(self.prev_span());
             pattern = combine_row_patterns(RowPatternOp::Concat, pattern, right, tokens);
         }
-        Ok(ParsedPattern {
+        ParsedPattern {
             pattern,
             tokens: Some(start.to(self.prev_span())),
-        })
+        }
     }
 
     fn at_row_pattern_factor(&self) -> bool {
         self.at_identifier() || self.at([TokenKind::LParen, TokenKind::Caret, TokenKind::Dollar])
     }
 
-    fn parse_row_pattern_factor(&mut self) -> Result<RowPattern> {
+    fn parse_row_pattern_factor(&mut self) -> RowPattern {
         let start = self.span();
         if self.eat(TokenKind::Caret) {
             let kind = RowPatternKind::Anchor {
                 anchor: RowPatternAnchor::Start,
             };
-            return Ok(row_pattern(kind, start));
+            return row_pattern(kind, start);
         }
         if self.eat(TokenKind::Dollar) {
-            return Ok(row_pattern(
+            return row_pattern(
                 RowPatternKind::Anchor {
                     anchor: RowPatternAnchor::End,
                 },
                 start,
-            ));
+            );
         }
         let operand = if self.at_identifier() {
-            row_pattern(RowPatternKind::Variable(self.parse_identifier()?), start)
+            row_pattern(RowPatternKind::Variable(self.parse_identifier()), start)
         } else {
-            self.expect(TokenKind::LParen)?;
-            let mut inner = self.recurse(Self::parse_row_pattern)?.pattern;
-            self.expect_row_pattern_close()?;
+            self.expect(TokenKind::LParen);
+            let mut inner = self.recurse(Self::parse_row_pattern).pattern;
+            self.expect_row_pattern_close();
             inner.parenthesized = true;
             inner
         };
-        let Some(quantifier) = self.parse_row_pattern_quantifier()? else {
-            return Ok(operand);
+        let Some(quantifier) = self.parse_row_pattern_quantifier() else {
+            return operand;
         };
         let kind = RowPatternKind::Quantification {
             operand: Box::new(operand),
             quantifier: Box::new(quantifier),
         };
-        Ok(row_pattern(kind, start.to(self.prev_span())))
+        row_pattern(kind, start.to(self.prev_span()))
     }
 
-    fn expect_row_pattern_close(&mut self) -> Result<Span> {
+    fn expect_row_pattern_close(&mut self) -> Span {
         if !self.at(TokenKind::RParen) {
-            return Err(self.expected_one_of(&[")", "|", "||"]));
+            self.fail_expected_one_of(&[")", "|", "||"]);
         }
-        Ok(self.bump())
+        self.bump()
     }
 
-    fn parse_row_pattern_quantifier(&mut self) -> Result<Option<Quantifier>> {
+    fn parse_row_pattern_quantifier(&mut self) -> Option<Quantifier> {
         let start = self.span();
         let kind = match self.kind() {
             TokenKind::PositionalParameter => QuantifierKind::Symbol {
@@ -180,44 +180,45 @@ impl Parser<'_> {
             TokenKind::Star => QuantifierKind::Symbol {
                 symbol: QuantifierSymbol::Star,
             },
-            TokenKind::LBrace => return self.parse_braced_quantifier().map(Some),
-            _ => return Ok(None),
+            TokenKind::LBrace => return Some(self.parse_braced_quantifier()),
+            _ => return None,
         };
         self.bump();
-        Ok(Some(Quantifier {
+        Some(Quantifier {
             kind,
             is_reluctant: self.eat(TokenKind::PositionalParameter),
             span: start.to(self.prev_span()),
-        }))
+        })
     }
 
-    fn parse_braced_quantifier(&mut self) -> Result<Quantifier> {
+    fn parse_braced_quantifier(&mut self) -> Quantifier {
         let start = self.bump();
-        let mut lower = self.parse_optional_quantifier_bound()?;
+        let mut lower = self.parse_optional_quantifier_bound();
         if self.at(TokenKind::RBrace)
             && let Some(bound) = lower.take()
         {
-            return Ok(Quantifier {
+            return Quantifier {
                 kind: QuantifierKind::Fixed(bound),
                 is_reluctant: false,
                 span: start.to(self.bump()),
-            });
+            };
         }
-        self.expect(TokenKind::Comma)?;
-        let upper = self.parse_optional_quantifier_bound()?;
-        let span = start.to(self.expect(TokenKind::RBrace)?);
-        Ok(Quantifier {
+        self.expect(TokenKind::Comma);
+        let upper = self.parse_optional_quantifier_bound();
+        let span = start.to(self.expect(TokenKind::RBrace));
+        Quantifier {
             kind: QuantifierKind::Bounded {
                 lower: QuantifierBound { bound: lower, span },
                 upper: QuantifierBound { bound: upper, span },
             },
             is_reluctant: self.eat(TokenKind::PositionalParameter),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    fn parse_optional_quantifier_bound(&mut self) -> Result<Option<Expr>> {
-        self.parse_if(self.int_literal_or_parameter_at(0), Self::parse_atom)
+    fn parse_optional_quantifier_bound(&mut self) -> Option<Expr> {
+        self.int_literal_or_parameter_at(0)
+            .then(|| self.parse_atom())
     }
 }
 

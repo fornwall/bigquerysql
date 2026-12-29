@@ -7,7 +7,7 @@ mod primary;
 
 use super::Parser;
 use crate::ast::*;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 use predicate::Predicate;
@@ -62,12 +62,6 @@ enum NonassocLeft {
 struct PredicateState {
     left: NonassocLeft,
     pending_reduction: Option<Error>,
-}
-
-/// Reports an error held back until the rest of a construct had parsed, so that a syntax error
-/// in it comes first.
-fn raise_deferred(deferred: Option<Error>) -> Result<()> {
-    deferred.map_or(Ok(()), Err)
 }
 
 /// An operator whose node the next operand of the same operator joins rather than nesting it.
@@ -138,28 +132,23 @@ fn variadic(op: VariadicOp, mut left: Expr, right: Expr, left_is_op: bool) -> Ex
 
 impl Parser<'_> {
     /// Parses an expression in parentheses, and returns the span with them.
-    pub(crate) fn parse_expr_in_parens(&mut self) -> Result<(Expr, Span)> {
+    pub(crate) fn parse_expr_in_parens(&mut self) -> (Expr, Span) {
         self.parenthesized(|p| p.parse_expr(0))
     }
 
-    pub(super) fn parse_expr(&mut self, min_bp: u8) -> Result<Expr> {
+    pub(super) fn parse_expr(&mut self, min_bp: u8) -> Expr {
         self.parse_expr_in(ExprContext::Plain, min_bp)
     }
 
-    pub(super) fn parse_expr_in(&mut self, context: ExprContext, min_bp: u8) -> Result<Expr> {
+    pub(super) fn parse_expr_in(&mut self, context: ExprContext, min_bp: u8) -> Expr {
         self.recurse(|p| {
-            let left = p.parse_prefix(context)?;
+            let left = p.parse_prefix(context);
             p.parse_infix_operators(left, context, min_bp)
         })
     }
 
     #[inline(never)]
-    fn parse_infix_operators(
-        &mut self,
-        mut left: Expr,
-        context: ExprContext,
-        min_bp: u8,
-    ) -> Result<Expr> {
+    fn parse_infix_operators(&mut self, mut left: Expr, context: ExprContext, min_bp: u8) -> Expr {
         let mut state = PredicateState {
             left: NonassocLeft::None,
             pending_reduction: None,
@@ -176,35 +165,35 @@ impl Parser<'_> {
                     Some((InfixOperator::Predicate(_) | InfixOperator::NotDistinct, _))
                 )
             {
-                raise_deferred(state.pending_reduction.take())?;
+                self.raise_deferred(state.pending_reduction.take());
             }
             let Some((operator, binding_power)) = infix else {
-                return Ok(left);
+                return left;
             };
             match operator {
                 InfixOperator::Predicate(predicate) => {
-                    let deferred = self.nonassoc_left_error(state.left, predicate.name())?;
+                    let deferred = self.nonassoc_left_error(state.left, predicate.name());
                     if predicate == Predicate::In
                         && context == ExprContext::SuppressTopLevelIn
                         && self.at_pair(kw::IN, TokenKind::LParen)
                     {
-                        return Ok(left);
+                        return left;
                     }
-                    left = self.parse_predicate(left, predicate, deferred, &mut state)?;
-                    left = self.suffix_closed_predicate(left, &mut state.left, context)?;
+                    left = self.parse_predicate(left, predicate, deferred, &mut state);
+                    left = self.suffix_closed_predicate(left, &mut state.left, context);
                     left_variadic = None;
                 }
                 InfixOperator::NotDistinct => {
                     if state.left == NonassocLeft::Open {
-                        return Err(self.unexpected());
+                        self.fail_unexpected();
                     }
                     self.bump();
-                    return Err(self.expected([kw::BETWEEN, kw::IN, kw::LIKE]));
+                    self.fail_expected([kw::BETWEEN, kw::IN, kw::LIKE]);
                 }
                 InfixOperator::Binary(op) => {
                     let shift_loc = self.bump();
-                    let right = self.parse_expr(binding_power + 1)?;
-                    self.reject_unparenthesized_not(&right)?;
+                    let right = self.parse_expr(binding_power + 1);
+                    self.reject_unparenthesized_not(&right);
                     left = if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
                         Expr::BitwiseShift {
                             span: left
@@ -223,9 +212,9 @@ impl Parser<'_> {
                 }
                 InfixOperator::Variadic(op) => {
                     self.bump();
-                    let right = self.parse_expr(binding_power + 1)?;
+                    let right = self.parse_expr(binding_power + 1);
                     if op == VariadicOp::Concat {
-                        self.reject_unparenthesized_not(&right)?;
+                        self.reject_unparenthesized_not(&right);
                     }
                     left = variadic(op, left, right, left_variadic == Some(op));
                     state.left = NonassocLeft::None;
@@ -240,41 +229,48 @@ impl Parser<'_> {
         expr: Expr,
         class: &mut NonassocLeft,
         context: ExprContext,
-    ) -> Result<Expr> {
+    ) -> Expr {
         if !matches!(class, NonassocLeft::Closed | NonassocLeft::Reduced) {
-            return Ok(expr);
+            return expr;
         }
         let before = self.mark();
-        let expr = self.parse_postfix(expr, context)?;
+        let expr = self.parse_postfix(expr, context);
         if self.mark() != before {
             *class = NonassocLeft::None;
         }
-        Ok(expr)
+        expr
     }
 
-    fn nonassoc_left_error(
-        &self,
-        left_nonassoc: NonassocLeft,
-        op_name: &str,
-    ) -> Result<Option<Error>> {
+    fn nonassoc_left_error(&mut self, left_nonassoc: NonassocLeft, op_name: &str) -> Option<Error> {
         match left_nonassoc {
-            NonassocLeft::None | NonassocLeft::Reduced => Ok(None),
-            NonassocLeft::Open => Err(self.unexpected()),
+            NonassocLeft::None | NonassocLeft::Reduced => None,
+            NonassocLeft::Open => {
+                self.fail_unexpected();
+                None
+            }
             NonassocLeft::Closed => {
                 let at = if self.at(kw::NOT) {
                     self.peek_span(1)
                 } else {
                     self.span()
                 };
-                Ok(Some(self.error(
+                Some(self.error(
                     at,
                     format!("Expression to the left of {op_name} must be parenthesized"),
-                )))
+                ))
             }
         }
     }
 
-    pub(super) fn reject_unparenthesized_not(&self, expr: &Expr) -> Result<()> {
+    /// Fails with an error held back until the rest of a construct had parsed, so that a syntax
+    /// error in it comes first.
+    fn raise_deferred(&mut self, deferred: Option<Error>) {
+        if let Some(error) = deferred {
+            self.fail_with(error);
+        }
+    }
+
+    pub(super) fn reject_unparenthesized_not(&mut self, expr: &Expr) {
         if matches!(
             expr,
             Expr::Unary {
@@ -282,9 +278,8 @@ impl Parser<'_> {
                 ..
             }
         ) {
-            return Err(self.error(expr.span_with_parentheses(), "Unexpected keyword NOT"));
+            self.fail(expr.span_with_parentheses(), "Unexpected keyword NOT");
         }
-        Ok(())
     }
 
     fn peek_infix(&self) -> Option<(InfixOperator, u8)> {
@@ -339,17 +334,17 @@ impl Parser<'_> {
     }
 
     /// Fails at an unparenthesized query where an expression belongs, which `subject` is.
-    pub(super) fn reject_unparenthesized_query(&self, subject: &str) -> Result<()> {
+    pub(super) fn reject_unparenthesized_query(&mut self, subject: &str) {
         if !self.at(kw::SELECT) {
-            return Ok(());
+            return;
         }
-        Err(self.error_unprefixed(
+        self.fail_unprefixed(
             self.span(),
             format!(
                 "{subject} is an expression, not a query; to use a query as an expression, the \
                  query must be wrapped with additional parentheses to make it a scalar subquery \
                  expression"
             ),
-        ))
+        );
     }
 }

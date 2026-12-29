@@ -5,6 +5,11 @@
 //! is a method named for what it parses, in a module per construct. Recursive productions
 //! go through `Parser::recurse`, which bounds the nesting depth and checks the remaining
 //! stack; left-deep chains such as `a + b + c` and joins are built in loops.
+//!
+//! A production fails with one of the `Parser::fail` methods and still returns a node, any
+//! that is at hand: the first failure moves the cursor to the end of the input, where the
+//! productions around it find nothing more to parse, and the caller gets the error instead
+//! of the tree. Code after a failure must thus not rely on what the tokens before it promised.
 
 mod alias;
 mod alter;
@@ -19,9 +24,9 @@ mod cursor;
 mod dml;
 mod drop;
 mod entity;
-mod expected;
 mod export;
 mod expr;
+mod failure;
 mod from;
 mod function;
 mod grant;
@@ -69,9 +74,9 @@ use crate::parser::cursor::Parser;
 /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn parse(sql: &str) -> Result<Statement> {
     parse_root(sql, "statement", |p| {
-        let stmt = p.parse_statement()?;
+        let statement = p.parse_statement();
         p.eat(TokenKind::Semicolon);
-        Ok(stmt)
+        statement
     })
 }
 
@@ -99,20 +104,10 @@ pub fn parse_expression(sql: &str) -> Result<Expr> {
 fn parse_root<'a, T>(
     src: &'a str,
     mode: &'static str,
-    production: impl FnOnce(&mut Parser<'a>) -> Result<T>,
+    production: impl FnOnce(&mut Parser<'a>) -> T,
 ) -> Result<T> {
-    let (tokens, lex_error) = lexer::lex(src, 0);
-    let mut p = Parser::new(tokens, src, mode, 0);
-    let outcome = production(&mut p);
-    // Lexing stopped where the parser found the end.
-    if p.at_eof()
-        && let Some(lex_error) = lex_error
-    {
-        return Err(lex_error);
-    }
-    let parsed = outcome?;
-    if !p.at_eof() {
-        return Err(p.expected(TokenKind::Eof));
-    }
-    Ok(parsed)
+    let mut p = Parser::new(lexer::lex(src, 0), src, mode, 0);
+    let parsed = production(&mut p);
+    p.expect(TokenKind::Eof);
+    p.finish(parsed)
 }

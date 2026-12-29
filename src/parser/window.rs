@@ -1,32 +1,33 @@
 use super::Parser;
 use crate::ast::visit::list_span;
 use crate::ast::*;
-use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
-    pub(super) fn parse_over_clause(&mut self) -> Result<WindowSpecification> {
-        self.expect(kw::OVER)?;
+    pub(super) fn parse_over_clause(&mut self) -> WindowSpecification {
+        self.expect(kw::OVER);
         self.parse_window_specification()
     }
 
-    fn parse_window_specification(&mut self) -> Result<WindowSpecification> {
+    fn parse_window_specification(&mut self) -> WindowSpecification {
         if !self.at(TokenKind::LParen) {
-            let name = self.parse_identifier()?;
-            return Ok(WindowSpecification {
+            let name = self.parse_identifier();
+            return WindowSpecification {
                 span: name.span,
                 name: Some(name),
                 partition_by: None,
                 order_by: None,
                 frame: None,
-            });
+            };
         }
         let start = self.bump();
-        let name = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
-        let partition_by = self.parse_optional_partition_by()?;
-        let order_by = self.parse_at(kw::ORDER, Self::parse_order_by_clause)?;
-        let frame = self.parse_at([kw::ROWS, kw::RANGE], Self::parse_window_frame)?;
+        let name = self.at_identifier().then(|| self.parse_identifier());
+        let partition_by = self.parse_optional_partition_by();
+        let order_by = self.at(kw::ORDER).then(|| self.parse_order_by_clause());
+        let frame = self
+            .at([kw::ROWS, kw::RANGE])
+            .then(|| self.parse_window_frame());
         if !self.at(TokenKind::RParen) {
             // The clauses that could still have come before `)`.
             let missing: &[&str] = if frame.is_some() {
@@ -36,81 +37,81 @@ impl Parser<'_> {
             } else {
                 &[")", "ORDER", "RANGE", "ROWS"]
             };
-            return Err(self.expected_one_of(missing));
+            self.fail_expected_one_of(missing);
         }
-        Ok(WindowSpecification {
+        WindowSpecification {
             name,
             partition_by,
             order_by,
             frame,
             span: start.to(self.bump()),
-        })
+        }
     }
 
-    fn parse_window_frame(&mut self) -> Result<WindowFrame> {
+    fn parse_window_frame(&mut self) -> WindowFrame {
         let start = self.span();
         let unit =
-            self.expect_choice(&[(kw::ROWS, FrameUnit::Rows), (kw::RANGE, FrameUnit::Range)])?;
+            self.expect_choice(&[(kw::ROWS, FrameUnit::Rows), (kw::RANGE, FrameUnit::Range)]);
         let between = self.eat(kw::BETWEEN);
-        Ok(WindowFrame {
+        WindowFrame {
             unit,
-            start: self.parse_window_frame_bound()?,
-            end: self.parse_if(between, |p| {
-                p.expect(kw::AND)?;
-                p.parse_window_frame_bound()
-            })?,
+            start: self.parse_window_frame_bound(),
+            end: between.then(|| {
+                self.expect(kw::AND);
+                self.parse_window_frame_bound()
+            }),
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    fn parse_window_frame_bound(&mut self) -> Result<WindowFrameExpr> {
+    fn parse_window_frame_bound(&mut self) -> WindowFrameExpr {
         let start = self.span();
         let mut offset = None;
-        let boundary = if self.eat_all(&[kw::CURRENT, kw::ROW])? {
+        let boundary = if self.eat_all(&[kw::CURRENT, kw::ROW]) {
             BoundaryType::CurrentRow
         } else if self.eat(kw::UNBOUNDED) {
             self.expect_choice(&[
                 (kw::FOLLOWING, BoundaryType::UnboundedFollowing),
                 (kw::PRECEDING, BoundaryType::UnboundedPreceding),
-            ])?
+            ])
         } else {
-            offset = Some(self.parse_expr(0)?);
+            offset = Some(self.parse_expr(0));
             self.expect_choice(&[
                 (kw::FOLLOWING, BoundaryType::OffsetFollowing),
                 (kw::PRECEDING, BoundaryType::OffsetPreceding),
-            ])?
+            ])
         };
-        Ok(WindowFrameExpr {
+        WindowFrameExpr {
             boundary,
             offset,
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
-    pub(super) fn parse_window_clause(&mut self, trailing_comma: bool) -> Result<WindowClause> {
-        let start = self.expect(kw::WINDOW)?;
+    pub(super) fn parse_window_clause(&mut self, trailing_comma: bool) -> WindowClause {
+        let start = self.expect(kw::WINDOW);
         let (definitions, comma) = if trailing_comma {
             self.comma_separated_with_trailing_comma(
                 Self::parse_window_definition,
                 Self::at_identifier,
-            )?
+            )
         } else {
-            (self.comma_separated(Self::parse_window_definition)?, None)
+            (self.comma_separated(Self::parse_window_definition), None)
         };
-        Ok(WindowClause {
+        WindowClause {
             span: start.to(list_span(&definitions)).to_opt(comma),
             definitions,
-        })
+        }
     }
 
-    fn parse_window_definition(&mut self) -> Result<WindowDefinition> {
-        let name = self.parse_identifier()?;
-        self.expect(kw::AS)?;
-        let window = self.parse_window_specification()?;
-        Ok(WindowDefinition {
+    fn parse_window_definition(&mut self) -> WindowDefinition {
+        let name = self.parse_identifier();
+        self.expect(kw::AS);
+        let window = self.parse_window_specification();
+        WindowDefinition {
             span: name.span.to(window.span),
             name,
             window,
-        })
+        }
     }
 }

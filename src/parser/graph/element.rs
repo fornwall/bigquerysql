@@ -1,5 +1,5 @@
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Span;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
@@ -10,16 +10,16 @@ impl Parser<'_> {
         &mut self,
         lparen: Span,
         hint: Option<Hint>,
-    ) -> Result<GraphNodePattern> {
-        let filler = self.parse_graph_element_pattern_filler(hint)?;
-        let rparen = self.expect(TokenKind::RParen)?;
-        Ok(GraphNodePattern {
+    ) -> GraphNodePattern {
+        let filler = self.parse_graph_element_pattern_filler(hint);
+        let rparen = self.expect(TokenKind::RParen);
+        GraphNodePattern {
             filler,
             span: lparen.to(rparen),
-        })
+        }
     }
 
-    pub(super) fn parse_graph_edge_pattern(&mut self) -> Result<GraphEdgePattern> {
+    pub(super) fn parse_graph_edge_pattern(&mut self) -> GraphEdgePattern {
         let start = self.span();
         let mut filler = None;
         // The first two tokens with whitespace between them, an error reported last.
@@ -30,33 +30,33 @@ impl Parser<'_> {
             if points_left {
                 gap = self.gap_before_cursor();
             }
-            self.expect(TokenKind::Minus)?;
+            self.expect(TokenKind::Minus);
             if self.at(TokenKind::LBracket) {
                 gap = gap.or_else(|| self.gap_before_cursor());
                 self.bump();
-                let hint = self.parse_optional_hint()?;
-                filler = Some(self.parse_graph_element_pattern_filler(hint)?);
-                self.expect(TokenKind::RBracket)?;
+                let hint = self.parse_optional_hint();
+                filler = Some(self.parse_graph_element_pattern_filler(hint));
+                self.expect(TokenKind::RBracket);
                 gap = gap.or_else(|| self.gap_before_cursor());
                 points_right = !points_left && self.at(TokenKind::Arrow);
                 if points_left {
-                    self.expect(TokenKind::Minus)?;
+                    self.expect(TokenKind::Minus);
                 } else {
-                    self.expect([TokenKind::Minus, TokenKind::Arrow])?;
+                    self.expect([TokenKind::Minus, TokenKind::Arrow]);
                 }
             }
         }
         if let Some((left, right)) = gap {
-            return Err(self.error(
+            self.fail(
                 left,
                 format!(
                     "Unexpected whitespace between \"{}\" and \"{}\"",
                     self.text(left),
                     self.text(right)
                 ),
-            ));
+            );
         }
-        Ok(GraphEdgePattern {
+        GraphEdgePattern {
             lhs_hint: None,
             rhs_hint: None,
             filler,
@@ -68,7 +68,7 @@ impl Parser<'_> {
                 EdgeOrientation::Any
             },
             span: start.to(self.prev_span()),
-        })
+        }
     }
 
     /// The previous token and the one at the cursor, if they are not adjacent.
@@ -80,20 +80,20 @@ impl Parser<'_> {
     fn parse_graph_element_pattern_filler(
         &mut self,
         hint: Option<Hint>,
-    ) -> Result<GraphElementPatternFiller> {
+    ) -> GraphElementPatternFiller {
         let start = hint.as_ref().map_or_else(|| self.span(), |hint| hint.span);
-        let (name, label, properties) = self.parse_graph_element_name_label_and_properties()?;
-        let where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
-        let cost = self.parse_after(kw::COST, |p| p.parse_expr(0))?;
+        let (name, label, properties) = self.parse_graph_element_name_label_and_properties();
+        let where_clause = self.at(kw::WHERE).then(|| self.parse_where_clause());
+        let cost = self.eat(kw::COST).then(|| self.parse_expr(0));
         if let Some(where_clause) = &where_clause
             && properties.is_some()
         {
-            return Err(self.error_unprefixed(
+            self.fail_unprefixed(
                 where_clause.span,
                 "WHERE clause cannot be used together with property specification",
-            ));
+            );
         }
-        Ok(GraphElementPatternFiller {
+        GraphElementPatternFiller {
             name,
             label,
             properties,
@@ -101,23 +101,24 @@ impl Parser<'_> {
             hint: hint.map(Box::new),
             cost: cost.map(Box::new),
             span: self.span_since(start),
-        })
+        }
     }
 
     pub(super) fn parse_graph_element_name_label_and_properties(
         &mut self,
-    ) -> Result<(
+    ) -> (
         Option<Identifier>,
         Option<GraphLabelFilter>,
         Option<GraphPropertySpecification>,
-    )> {
-        let name = self.parse_if(self.at_graph_identifier(), Self::parse_identifier)?;
+    ) {
+        let name = self.at_graph_identifier().then(|| self.parse_identifier());
         let has_label = self.at(kw::IS) || self.at(TokenKind::Colon);
-        Ok((
+        (
             name,
-            self.parse_if(has_label, Self::parse_graph_label_filter)?,
-            self.parse_at(TokenKind::LBrace, Self::parse_graph_property_specification)?,
-        ))
+            has_label.then(|| self.parse_graph_label_filter()),
+            self.at(TokenKind::LBrace)
+                .then(|| self.parse_graph_property_specification()),
+        )
     }
 
     /// The span of the tokens consumed since the cursor was at `start`, empty if there are none.
@@ -141,25 +142,23 @@ impl Parser<'_> {
             ])
     }
 
-    pub(super) fn parse_graph_property_specification(
-        &mut self,
-    ) -> Result<GraphPropertySpecification> {
-        let start = self.expect(TokenKind::LBrace)?;
+    pub(super) fn parse_graph_property_specification(&mut self) -> GraphPropertySpecification {
+        let start = self.expect(TokenKind::LBrace);
         let properties = self.comma_separated(|p| {
             let start = p.span();
-            Ok(GraphPropertyNameAndValue {
-                name: p.parse_identifier()?,
+            GraphPropertyNameAndValue {
+                name: p.parse_identifier(),
                 value: {
-                    p.expect(TokenKind::Colon)?;
-                    p.parse_expr(0)?
+                    p.expect(TokenKind::Colon);
+                    p.parse_expr(0)
                 },
                 span: start.to(p.prev_span()),
-            })
-        })?;
-        let end = self.expect_list_close(TokenKind::RBrace)?;
-        Ok(GraphPropertySpecification {
+            }
+        });
+        let end = self.expect_list_close(TokenKind::RBrace);
+        GraphPropertySpecification {
             properties,
             span: start.to(end),
-        })
+        }
     }
 }

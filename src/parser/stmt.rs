@@ -1,44 +1,43 @@
 use super::Parser;
 use crate::ast::visit::list_span;
 use crate::ast::*;
-use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
-    pub(super) fn parse_statement(&mut self) -> Result<Statement> {
-        let Some(hint) = self.parse_optional_hint()? else {
+    pub(super) fn parse_statement(&mut self) -> Statement {
+        let Some(hint) = self.parse_optional_hint() else {
             return self.parse_statement_without_hint();
         };
         self.override_lookback_behind_cursor();
         self.override_script_label_lookback();
-        let statement = self.parse_statement_without_hint()?;
-        Ok(HintedStatement {
+        let statement = self.parse_statement_without_hint();
+        HintedStatement {
             span: hint.span.to(statement.span),
             hint,
             statement: Box::new(statement),
         }
-        .into())
+        .into()
     }
 
-    fn parse_statement_without_hint(&mut self) -> Result<Statement> {
-        self.reject_table_clause_unknown_to_lexer()?;
+    fn parse_statement_without_hint(&mut self) -> Statement {
+        self.reject_table_clause_unknown_to_lexer();
         if self.peek_query_head(0) || self.at(TokenKind::LParen) || self.at(kw::TABLE) {
             let start = self.span();
-            return Ok(QueryStatement {
-                query: self.parse_unboxed_query()?,
+            return QueryStatement {
+                query: self.parse_query(),
                 span: start.to(self.prev_span()),
             }
-            .into());
+            .into();
         }
         if self.at(TokenKind::PipeOperator) {
             return self.parse_subpipeline_statement();
         }
         match self.kind().keyword() {
             Some(kw::GRAPH) => {
-                let query = self.parse_gql_query()?;
+                let query = self.parse_gql_query();
                 let span = query.span;
-                Ok(QueryStatement { query, span }.into())
+                QueryStatement { query, span }.into()
             }
             Some(kw::CREATE) => self.parse_create_statement(),
             Some(kw::DROP) => self.parse_drop_statement(),
@@ -72,91 +71,92 @@ impl Parser<'_> {
             Some(kw::EXPORT) => self.parse_export_statement(),
             Some(kw::DESCRIBE | kw::DESC) => self.parse_describe(),
             Some(kw::SHOW) => self.parse_show(),
-            _ => Err(self.unexpected()),
+            _ => {
+                self.fail_unexpected();
+                self.no_statement()
+            }
         }
     }
 
-    fn reject_table_clause_unknown_to_lexer(&self) -> Result<()> {
+    fn reject_table_clause_unknown_to_lexer(&mut self) {
         if self.valid_previous_token_to_sql_statement(self.mark()) {
-            return Ok(());
+            return;
         }
         let parens = self.leading_lparens_at(0);
         if !self.at_nth(parens, kw::TABLE) || (parens >= 2 && self.at_table_clause_open(parens)) {
-            return Ok(());
+            return;
         }
-        Err(self.unexpected_table_after_parens(parens))
+        self.fail_table_after_parens(parens);
     }
 
     /// Fails if pipe operators follow `statement`, after parsing them.
-    pub(super) fn reject_statement_pipe_suffix(
-        &mut self,
-        statement: Statement,
-    ) -> Result<Statement> {
+    pub(super) fn reject_statement_pipe_suffix(&mut self, statement: Statement) -> Statement {
         if !self.at(TokenKind::PipeOperator) {
-            return Ok(statement);
+            return statement;
         }
         let start = self.span();
-        self.parse_pipe_operators()?;
-        Err(self.error_unprefixed(
+        self.parse_pipe_operators();
+        self.fail_unprefixed(
             start.to(self.prev_span()),
             "Pipe operators are not supported on this statement",
-        ))
+        );
+        statement
     }
 
-    fn parse_assert_statement(&mut self) -> Result<Statement> {
+    fn parse_assert_statement(&mut self) -> Statement {
         let start = self.bump();
-        Ok(AssertStatement {
-            expr: self.parse_expr(0)?,
-            description: self.parse_after(kw::AS, Self::expect_string_literal)?,
+        AssertStatement {
+            expr: self.parse_expr(0),
+            description: self.eat(kw::AS).then(|| self.expect_string_literal()),
             span: start.to(self.prev_span()),
         }
-        .into())
+        .into()
     }
 
-    fn parse_call_statement(&mut self) -> Result<Statement> {
+    fn parse_call_statement(&mut self) -> Statement {
         let start = self.bump();
         let statement = CallStatement {
-            name: self.parse_path_expression()?,
+            name: self.parse_path_expression(),
             args: {
-                self.require_after_path(TokenKind::LParen)?;
-                self.parenthesized(Self::parse_tvf_arguments)?.0
+                self.require_after_path(TokenKind::LParen);
+                self.parenthesized(Self::parse_tvf_arguments).0
             },
             span: start.to(self.prev_span()),
         };
         self.reject_statement_pipe_suffix(statement.into())
     }
 
-    fn parse_execute_immediate_statement(&mut self) -> Result<Statement> {
+    fn parse_execute_immediate_statement(&mut self) -> Statement {
         let start = self.bump();
-        self.expect(kw::IMMEDIATE)?;
+        self.expect(kw::IMMEDIATE);
         let statement = ExecuteImmediateStatement {
-            sql: self.parse_expr(0)?,
-            into_clause: self.parse_at(kw::INTO, |p| {
-                let start = p.bump();
-                let identifiers = p.parse_identifier_list()?;
-                Ok(ExecuteIntoClause {
+            sql: self.parse_expr(0),
+            into_clause: self.at(kw::INTO).then(|| {
+                let start = self.bump();
+                let identifiers = self.parse_identifier_list();
+                ExecuteIntoClause {
                     span: start.to(identifiers.span),
                     identifiers,
-                })
-            })?,
-            using_clause: self.parse_after(kw::USING, |p| {
-                let args = p.comma_separated(Self::parse_execute_using_argument)?;
+                }
+            }),
+            using_clause: self.eat(kw::USING).then(|| {
+                let args = self.comma_separated(Self::parse_execute_using_argument);
                 let span = list_span(&args);
-                Ok(ExecuteUsingClause { args, span })
-            })?,
+                ExecuteUsingClause { args, span }
+            }),
             span: start.to(self.prev_span()),
         };
         self.reject_statement_pipe_suffix(statement.into())
     }
 
-    fn parse_execute_using_argument(&mut self) -> Result<ExecuteUsingArgument> {
-        let expr = self.parse_expr(0)?;
-        let name = self.parse_after(kw::AS, Self::parse_identifier)?;
+    fn parse_execute_using_argument(&mut self) -> ExecuteUsingArgument {
+        let expr = self.parse_expr(0);
+        let name = self.eat(kw::AS).then(|| self.parse_identifier());
         let alias = name.map(Alias::without_as);
-        Ok(ExecuteUsingArgument {
+        ExecuteUsingArgument {
             span: expr.span_with_parentheses().to_end_of(&alias),
             expr,
             alias,
-        })
+        }
     }
 }
