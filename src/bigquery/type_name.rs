@@ -1,4 +1,4 @@
-use crate::ascii::lower;
+use crate::ascii::AsciiCase as _;
 use crate::types::Type;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,10 +31,9 @@ fn builtin_type(lower: &str) -> Option<Type> {
 
 /// The type `name` stands for. BigQuery's catalog has no types, so these names are all there are.
 pub(crate) fn lookup(name: &str, names: TypeNames) -> Option<Type> {
-    let lower = lower(name);
-    let lower = lower.as_str();
-    builtin_type(lower).or_else(|| {
-        (names == TypeNames::WithInt64Aliases && INT64_ALIASES.contains(&lower))
+    let name = name.to_lower();
+    builtin_type(&name).or_else(|| {
+        (names == TypeNames::WithInt64Aliases && INT64_ALIASES.contains(&name.as_str()))
             .then_some(Type::Int64)
     })
 }

@@ -1,4 +1,5 @@
 use super::{Analyzer, PrivacyMode, Scope, types};
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::privacy_option;
@@ -97,7 +98,7 @@ impl Analyzer<'_> {
         let mut names = crate::ascii::NameSet::default();
         for entry in entries {
             let name: &str = &entry.name.name;
-            let key = crate::ascii::lower(name);
+            let key = name.to_lower();
             if !names.insert(name) {
                 reject!(
                     entry.name.span,

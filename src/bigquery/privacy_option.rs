@@ -1,6 +1,4 @@
-use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
-use crate::ascii::lower;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::ast;
 use crate::bigquery::post_resolver::has_option;
 use crate::error::{Error, Span};
@@ -18,7 +16,7 @@ pub(crate) fn aggregation_threshold_error(
 ) -> Option<Error> {
     let error = |message: &str| Some(invalid!("{message}"));
     for option in options {
-        match (lower(&option.name).as_str(), option.value.as_literal()) {
+        match (option.name.to_lower().as_str(), option.value.as_literal()) {
             (name @ ("max_groups_contributed" | "max_rows_contributed"), _) => {
                 return error(&unsupported_option("AGGREGATION_THRESHOLD", name));
             }
@@ -72,7 +70,7 @@ pub(crate) fn differential_privacy_option_error(option: &r::ResolvedOption) -> O
 }
 
 pub(crate) fn option_value_error(option: &r::ResolvedOption) -> Option<String> {
-    let name = lower(&option.name);
+    let name = option.name.to_lower();
     let name = name.as_str();
     if name == "max_groups_contributed" {
         return matches!(option.value.as_literal(), Some(r::Value::Int64(82001..))).then(|| {

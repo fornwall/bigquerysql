@@ -1,10 +1,10 @@
+use super::composite::{element_function, is_map_accessor};
 use super::special_args;
 use crate::analyzer::aggregate::{PrivacyMode, differential_privacy_form};
 use crate::analyzer::functions::named::argument_name;
 use crate::analyzer::functions::{ArgumentName, CallInput};
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Navigation, Scope, functions};
-use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -822,12 +822,12 @@ fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Er
 
 /// The error for calling one of the names that only wrap a position or key in `[...]`.
 fn element_wrapper_error(name: &str, span: crate::Span) -> Option<Error> {
-    let lowered = ascii::lower(name);
-    let lower = lowered.as_str();
-    let (kind, argument) = match lower.trim_prefix("safe_") {
-        "offset" | "ordinal" => ("array", "position"),
-        "key" => ("map", "key"),
-        _ => return None,
+    let (kind, argument) = if element_function(name).is_some() {
+        ("array", "position")
+    } else if is_map_accessor(name) {
+        ("map", "key")
+    } else {
+        return None;
     };
     let upper = name.to_upper();
     Some(invalid!(

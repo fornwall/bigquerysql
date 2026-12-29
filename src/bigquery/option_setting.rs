@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::catalog::ConstantEvaluator;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
@@ -79,8 +79,7 @@ pub(crate) fn failed_to_evaluate(option: &str, list: &str) -> String {
 }
 
 pub(crate) fn failed_to_set(option: &str) -> String {
-    let option = crate::ascii::lower(option);
-    format!("failed to set '{}' in OPTIONS()", option.as_str())
+    format!("failed to set '{}' in OPTIONS()", option.to_lower())
 }
 
 pub(crate) fn constant_value_set_before_analysis(option: &str, value: &r::Expr) -> Result<()> {
@@ -173,6 +172,6 @@ fn is_built_from_literals(expr: &r::Expr) -> bool {
 pub(crate) fn specified_more_than_once(option: &str, list: &str) -> String {
     format!(
         "'{}' is specified more than once in {list}",
-        crate::ascii::lower(option).as_str()
+        option.to_lower()
     )
 }

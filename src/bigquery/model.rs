@@ -1,4 +1,4 @@
-use crate::ascii::{EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::error::{Error, Result};
@@ -27,7 +27,7 @@ pub(crate) enum Hyperparameter {
 
 impl Hyperparameter {
     pub(crate) fn of_option(name: &str) -> Option<Self> {
-        Some(match crate::ascii::lower(name).as_str() {
+        Some(match name.to_lower().as_str() {
             "batch_size"
             | "max_tree_depth"
             | "min_tree_child_weight"

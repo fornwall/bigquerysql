@@ -2,40 +2,6 @@ use crate::hash::{HashSet, words};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
-const INLINE: usize = 64;
-
-pub(crate) enum Lowered {
-    Inline { buf: [u8; INLINE], len: usize },
-    Spilled(String),
-}
-
-// Out of line: inlined, its copy, lower-casing loop and spill path took about 900 bytes at each
-// of its callers, all of them name lookups that cost far more than the call.
-#[inline(never)]
-pub(crate) fn lower(name: &str) -> Lowered {
-    if name.len() <= INLINE {
-        let mut buf = [0u8; INLINE];
-        buf[..name.len()].copy_from_slice(name.as_bytes());
-        buf[..name.len()].make_ascii_lowercase();
-        Lowered::Inline {
-            buf,
-            len: name.len(),
-        }
-    } else {
-        Lowered::Spilled(name.to_ascii_lowercase())
-    }
-}
-
-impl Lowered {
-    pub(crate) fn as_str(&self) -> &str {
-        match self {
-            Self::Inline { buf, len } => std::str::from_utf8(&buf[..*len])
-                .expect("ASCII-lowercasing a `str`'s bytes leaves them valid UTF-8"),
-            Self::Spilled(s) => s,
-        }
-    }
-}
-
 /// ASCII case-insensitive equality of names, compiled once.
 ///
 /// `str::eq_ignore_ascii_case` inlines its byte loop wherever it is called, and LLVM
@@ -182,19 +148,7 @@ pub(crate) fn starts_with_names(
 
 #[cfg(test)]
 mod tests {
-    use super::{CaseInsensitiveName, INLINE, NameSet, is_space_char, lower};
-
-    #[test]
-    fn a_name_of_any_length_is_lowercased() {
-        for name in [
-            "",
-            "$Count_ÅÉ",
-            &"A".repeat(INLINE),
-            &"A".repeat(INLINE + 1),
-        ] {
-            assert_eq!(lower(name).as_str(), name.to_ascii_lowercase());
-        }
-    }
+    use super::{CaseInsensitiveName, NameSet, is_space_char};
 
     #[test]
     fn names_order_and_hash_by_their_ascii_folded_bytes() {
@@ -202,7 +156,7 @@ mod tests {
         for (name, is_new) in [("Key_ÅA", true), ("kEY_Åa", false), ("key_åa", true)] {
             assert_eq!(names.insert(name), is_new, "{name}");
         }
-        let long = "Q".repeat(INLINE + 7);
+        let long = "Q".repeat(71);
         assert!(names.insert(&long));
         assert!(names.contains(&long.to_ascii_lowercase()));
         assert!(CaseInsensitiveName("a_") < CaseInsensitiveName("B"));

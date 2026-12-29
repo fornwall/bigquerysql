@@ -316,7 +316,7 @@ impl NamedParameters {
 
     /// The type of the parameter `name`, ignoring ASCII case.
     pub fn get(&self, name: &str) -> Option<&Type> {
-        self.declared.get(crate::ascii::lower(name).as_str())
+        self.declared.get(name.to_lower().as_str())
     }
 
     /// The parameters and their types, by lowercase name in sorted order.

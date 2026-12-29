@@ -1,4 +1,4 @@
-use crate::ascii;
+use crate::ascii::CaseInsensitiveName;
 use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
 use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
 use crate::lexer::keyword::str_lt;
@@ -418,14 +418,16 @@ impl BuiltinFunction {
             let at = NAMES
                 .binary_search_by(|registered| {
                     let registered = registered.text();
-                    (registered.len().cmp(&name.len())).then_with(|| registered.cmp(name))
+                    (registered.len().cmp(&name.len())).then_with(|| {
+                        CaseInsensitiveName(registered).cmp(&CaseInsensitiveName(name))
+                    })
                 })
                 .ok()?;
             Some(NAMES[at].function).filter(|function| !function.is_internal())
         };
         match path {
-            [name] => find(ascii::lower(name).as_str()),
-            _ => find(ascii::lower(&path.join(".")).as_str()),
+            [name] => find(name),
+            _ => find(&path.join(".")),
         }
     }
 

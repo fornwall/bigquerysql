@@ -475,14 +475,15 @@ fn struct_literal_values(
 
 /// The function that reads the element a subscript names as `name(position)`, as in
 /// `a[OFFSET(0)]`.
-fn element_function(name: &str) -> Option<BuiltinFunction> {
-    Some(match crate::ascii::lower(name).as_str() {
-        "offset" => BuiltinFunction::InternalArrayAtOffset,
-        "ordinal" => BuiltinFunction::InternalArrayAtOrdinal,
-        "safe_offset" => BuiltinFunction::InternalSafeArrayAtOffset,
-        "safe_ordinal" => BuiltinFunction::InternalSafeArrayAtOrdinal,
-        _ => return None,
-    })
+pub(super) fn element_function(name: &str) -> Option<BuiltinFunction> {
+    let functions = [
+        ("offset", BuiltinFunction::InternalArrayAtOffset),
+        ("ordinal", BuiltinFunction::InternalArrayAtOrdinal),
+        ("safe_offset", BuiltinFunction::InternalSafeArrayAtOffset),
+        ("safe_ordinal", BuiltinFunction::InternalSafeArrayAtOrdinal),
+    ];
+    let mut functions = functions.into_iter();
+    functions.find_map(|(accessor, function)| accessor.eq_ignore_case(name).then_some(function))
 }
 
 /// Whether `name` says in `base[name(position)]` how to read the position.
@@ -491,7 +492,7 @@ fn is_accessor(name: &str) -> bool {
 }
 
 /// GoogleSQL reads an entry of a map with these.
-fn is_map_accessor(name: &str) -> bool {
+pub(super) fn is_map_accessor(name: &str) -> bool {
     name.eq_ignore_case("key") || name.eq_ignore_case("safe_key")
 }
 

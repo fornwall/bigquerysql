@@ -3,7 +3,7 @@ use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
     is_internal_alias,
 };
-use crate::ascii::{self, AsciiCase as _, EqIgnoreCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
@@ -37,7 +37,7 @@ impl<'a> StarReplacements<'a> {
         let replacement = if self.replaced.is_empty() {
             None
         } else {
-            let replaced = self.replaced.get_mut(ascii::lower(&name).as_str());
+            let replaced = self.replaced.get_mut(name.to_lower().as_str());
             replaced.and_then(Option::take)
         };
         items.push(replacement.unwrap_or_else(|| SelectItem {
