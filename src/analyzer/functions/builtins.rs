@@ -13,6 +13,7 @@ use super::signature::{
 };
 use super::{ai, ml};
 use crate::analyzer::types::{supports_grouping, supports_ordering};
+use NullForNull::{Known, KnownByOwnName, KnownOverJson, Unknown};
 use SafeErrorMode::{Allowed, RejectedByResolver};
 use ScriptEvaluation::{Deferred, Fold, Unsupported};
 
@@ -40,6 +41,20 @@ pub(crate) enum ScriptEvaluation {
     Fold,
     Deferred,
     Unsupported,
+}
+
+/// Which calls BigQuery's planner knows to be NULL where an argument is, measured for each function
+/// by the columns that a query under an outer join is billed for. It is not what the function
+/// computes: `POW` is NULL for a NULL too, and the planner makes no use of that.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NullForNull {
+    /// None that is known of.
+    Unknown,
+    Known,
+    /// Those by the function's own name, not by an alias.
+    KnownByOwnName,
+    /// Those whose first argument is a JSON.
+    KnownOverJson,
 }
 
 /// What the registry records about a builtin; a row names the kind of function it starts from,
@@ -71,6 +86,7 @@ pub(crate) struct Builtin {
     pub(super) coerced_argument_check: Option<ArgumentCheck>,
     pub(super) collation: CollationUse,
     volatile: bool,
+    null_for_null: NullForNull,
     /// Whether "Did you mean" of a query may name the function; it never names an internal one.
     pub(super) suggestible: bool,
 }
@@ -96,6 +112,7 @@ impl Builtin {
         coerced_argument_check: None,
         collation: Propagates,
         volatile: false,
+        null_for_null: Unknown,
         suggestible: true,
     };
 
@@ -343,6 +360,10 @@ impl BuiltinFunction {
     /// arguments, such as `RAND` or `CURRENT_TIMESTAMP`.
     pub const fn is_volatile(self) -> bool {
         self.definition().volatile
+    }
+
+    pub(crate) const fn null_for_null(self) -> NullForNull {
+        self.definition().null_for_null
     }
 
     pub(crate) const fn dispatch(self) -> Dispatch {
@@ -743,9 +764,9 @@ builtin_functions! {
         [Float64] -> Float64;
         [Numeric] -> Numeric;
         [BigNumeric] -> BigNumeric
-    ),
-    Acos => "acos" = SAFE_SCALAR([Float64] -> Float64),
-    Acosh => "acosh" = SAFE_SCALAR([Float64] -> Float64),
+    ) { null_for_null: Known },
+    Acos => "acos" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Acosh => "acosh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     Agg => "agg" = PLAIN_AGGREGATE([MeasureAny1] -> Any1) { suggestible: false },
     AllDifferent => "all_different" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
         argument_check: Some(|call| check::minimum_arguments(call, 2)),
@@ -801,6 +822,7 @@ builtin_functions! {
     },
     ArrayFirst => "array_first" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
+        null_for_null: Known,
     },
     ArrayFirstN => "array_first_n" = SCALAR([ArrayAny1, Int64] -> ArrayAny1) {
         constant_expression: RequestStatementOrClause,
@@ -835,9 +857,10 @@ builtin_functions! {
     },
     ArrayLast => "array_last" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
+        null_for_null: Known,
     },
-    ArrayLength => "array_length" = SCALAR([ArrayAny1] -> Int64),
-    ArrayReverse => "array_reverse" = SCALAR([ArrayAny1] -> ArrayAny1),
+    ArrayLength => "array_length" = SCALAR([ArrayAny1] -> Int64) { null_for_null: Known },
+    ArrayReverse => "array_reverse" = SCALAR([ArrayAny1] -> ArrayAny1) { null_for_null: Known },
     ArraySlice => "array_slice" = SCALAR([
         pos_named(ArrayAny1, "array_to_slice"),
         pos_named(Int64, "start_offset"),
@@ -851,12 +874,12 @@ builtin_functions! {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
     },
-    Ascii => "ascii" = SAFE_SCALAR(TEXT_TO_INT64),
-    Asin => "asin" = SAFE_SCALAR([Float64] -> Float64),
-    Asinh => "asinh" = SAFE_SCALAR([Float64] -> Float64),
-    Atan => "atan" = SAFE_SCALAR([Float64] -> Float64),
+    Ascii => "ascii" = SAFE_SCALAR(TEXT_TO_INT64) { null_for_null: Known },
+    Asin => "asin" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Asinh => "asinh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Atan => "atan" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     Atan2 => "atan2" = SAFE_SCALAR([Float64, Float64] -> Float64),
-    Atanh => "atanh" = SAFE_SCALAR([Float64] -> Float64),
+    Atanh => "atanh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     Avg => "avg" = AGGREGATE(
         [Int64] -> Float64;
         [Float64] -> Float64;
@@ -869,45 +892,54 @@ builtin_functions! {
     BitCount => "bit_count" = SCALAR([Int64] -> Int64; [Bytes] -> Int64),
     BitOr => "bit_or" = AGGREGATE(BITWISE_AGGREGATE),
     BitXor => "bit_xor" = AGGREGATE(BITWISE_AGGREGATE),
-    Bool => "bool" = SAFE_SCALAR([Json] -> Bool),
-    ByteLength => "byte_length" | "octet_length" = SCALAR(TEXT_TO_INT64),
-    Cbrt => "cbrt" = SAFE_SCALAR(DECIMAL_UNARY),
-    Ceil => "ceil" | "ceiling" = SAFE_SCALAR(DECIMAL_UNARY),
-    CharLength => "char_length" | "character_length" = SCALAR([String] -> Int64),
-    Chr => "chr" = SAFE_SCALAR([Int64] -> String),
+    Bool => "bool" = SAFE_SCALAR([Json] -> Bool) { null_for_null: Known },
+    ByteLength => "byte_length" | "octet_length" = SCALAR(TEXT_TO_INT64) {
+        null_for_null: KnownByOwnName,
+    },
+    Cbrt => "cbrt" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
+    Ceil => "ceil" | "ceiling" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
+    CharLength => "char_length" | "character_length" = SCALAR([String] -> Int64) {
+        null_for_null: KnownByOwnName,
+    },
+    Chr => "chr" = SAFE_SCALAR([Int64] -> String) { null_for_null: Known },
     Classifier => "classifier" = SCALAR([] -> String) {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
     },
     Coalesce => "coalesce" = SCALAR([rep(Any1)] -> Any1),
-    CodePointsToBytes => "code_points_to_bytes" = SAFE_SCALAR([ArrayInt64] -> Bytes),
-    CodePointsToString => "code_points_to_string" = SAFE_SCALAR([ArrayInt64] -> String),
+    CodePointsToBytes => "code_points_to_bytes" = SAFE_SCALAR([ArrayInt64] -> Bytes) {
+        null_for_null: Known,
+    },
+    CodePointsToString => "code_points_to_string" = SAFE_SCALAR([ArrayInt64] -> String) {
+        null_for_null: Known,
+    },
     Collate => "collate" = SAFE_SCALAR([String, String] -> String) {
         argument_check: Some(check::collate),
         collation: Names,
         suggestible: false,
+        null_for_null: Known,
     },
     Concat => "concat" = SAFE_SCALAR(
         [req(String).concat_coercible(), rep(String).concat_coercible()] -> String;
         [Bytes, rep(Bytes)] -> Bytes
-    ),
+    ) { null_for_null: Known },
     ContainsSubstr => "contains_substr" = REMOTE_SCALAR([
         Arbitrary,
         req(String).constrained(&CONSTANT_EXPRESSION),
         named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
     ] -> Bool) { sql: Some(&DREMEL_CALL) },
     Corr => "corr" = AGGREGATE(BIVARIATE_STATISTIC),
-    Cos => "cos" = SAFE_SCALAR([Float64] -> Float64),
-    Cosh => "cosh" = SAFE_SCALAR([Float64] -> Float64),
+    Cos => "cos" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Cosh => "cosh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     CosineDistance => "cosine_distance" = SCALAR(VECTOR_DISTANCE),
-    Cot => "cot" = SAFE_SCALAR([Float64] -> Float64),
-    Coth => "coth" = SAFE_SCALAR([Float64] -> Float64),
+    Cot => "cot" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Coth => "coth" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     Count => "count" = AGGREGATE([Any1] -> Int64),
     Countif => "countif" = AGGREGATE([Bool] -> Int64),
     CovarPop => "covar_pop" = AGGREGATE(BIVARIATE_STATISTIC),
     CovarSamp => "covar_samp" = AGGREGATE(BIVARIATE_STATISTIC),
-    Csc => "csc" = SAFE_SCALAR([Float64] -> Float64),
-    Csch => "csch" = SAFE_SCALAR([Float64] -> Float64),
+    Csc => "csc" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Csch => "csch" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     CumeDist => "cume_dist" = ANALYTIC([] -> Float64) { window: Some(ORDERED_WINDOW) },
     CurrentDate => "current_date" = SCALAR([opt(String)] -> Date) { column_default: true },
     CurrentDatetime => "current_datetime" = SCALAR([opt(String)] -> Datetime) {
@@ -921,9 +953,10 @@ builtin_functions! {
         [Int64, Int64, Int64] -> Date;
         [Date] -> Date, NoStringLiterals;
         [String] -> Date, NoStringLiterals
-    ),
+    ) { null_for_null: Known },
     DateAdd => "date_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
         argument_check: Some(|call| check::date_part(call, Shift)),
+        null_for_null: Known,
     },
     DateBucket => "date_bucket" = SAFE_SCALAR(
         [Date, Interval, opt(Date)] -> Date;
@@ -936,10 +969,14 @@ builtin_functions! {
         [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
     ) {
         argument_check: Some(|call| check::date_part(call, Difference)),
+        null_for_null: Known,
     },
-    DateFromUnixDate => "date_from_unix_date" = SAFE_SCALAR([Int64] -> Date),
+    DateFromUnixDate => "date_from_unix_date" = SAFE_SCALAR([Int64] -> Date) {
+        null_for_null: Known,
+    },
     DateSub => "date_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
         argument_check: Some(|call| check::date_part(call, Shift)),
+        null_for_null: Known,
     },
     DateTrunc => "date_trunc" = SAFE_SCALAR(
         [Date, DatePart] -> Date;
@@ -947,6 +984,7 @@ builtin_functions! {
         [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
     ) {
         argument_check: Some(|call| check::date_part(call, Truncate)),
+        null_for_null: Known,
     },
     Datetime => "datetime" = SAFE_SCALAR(
         [Int64, Int64, Int64, Int64, Int64, Int64] -> Datetime;
@@ -958,6 +996,7 @@ builtin_functions! {
     ),
     DatetimeAdd => "datetime_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
         argument_check: Some(|call| check::date_part(call, Shift)),
+        null_for_null: Known,
     },
     DatetimeBucket => "datetime_bucket" = SAFE_SCALAR(
         [Datetime, Interval, opt(Datetime)] -> Datetime;
@@ -969,15 +1008,18 @@ builtin_functions! {
         [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
     ) {
         coerced_argument_check: Some(|call| check::date_part(call, Difference)),
+        null_for_null: Known,
     },
     DatetimeSub => "datetime_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
         argument_check: Some(|call| check::date_part(call, Shift)),
+        null_for_null: Known,
     },
     DatetimeTrunc => "datetime_trunc" = SAFE_SCALAR(
         [Datetime, DatePart] -> Datetime;
         [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
     ) {
         argument_check: Some(|call| check::date_part(call, Truncate)),
+        null_for_null: Known,
     },
     DenseRank => "dense_rank" = ANALYTIC([] -> Int64) { window: Some(ORDERED_WINDOW) },
     DestinationNodeId => "destination_node_id" = GRAPH_SCALAR([GraphEdge] -> String) {
@@ -986,7 +1028,7 @@ builtin_functions! {
     DeterministicDecryptBytes => "deterministic_decrypt_bytes" = SAFE_RUNTIME_SCALAR(DECRYPT_BYTES),
     DeterministicDecryptString => "deterministic_decrypt_string" = SAFE_RUNTIME_SCALAR(DECRYPT_STRING),
     DeterministicEncrypt => "deterministic_encrypt" = SAFE_RUNTIME_SCALAR(ENCRYPT),
-    Div => "div" = SAFE_SCALAR(DIV_MOD),
+    Div => "div" = SAFE_SCALAR(DIV_MOD) { null_for_null: Known },
     DlpDeterministicDecrypt => "dlp_deterministic_decrypt" = REMOTE_SCALAR(DLP_CRYPT),
     DlpDeterministicEncrypt => "dlp_deterministic_encrypt" = REMOTE_SCALAR(DLP_CRYPT),
     DlpKeyChain => "dlp_key_chain" = REMOTE_SCALAR([
@@ -1014,11 +1056,16 @@ builtin_functions! {
         [ArrayBigNumeric] -> ArrayBigNumeric;
         [ArrayInterval] -> ArrayInterval
     ),
-    EndsWith => "ends_with" = SCALAR(TEXT_PAIR_TO_BOOL) { collation: Operates },
+    EndsWith => "ends_with" = SCALAR(TEXT_PAIR_TO_BOOL) {
+        collation: Operates,
+        null_for_null: Known,
+    },
     Error => "error" = RUNTIME_SCALAR([String] -> Int64),
     EuclideanDistance => "euclidean_distance" = SCALAR(VECTOR_DISTANCE),
-    Exp => "exp" = SAFE_SCALAR(DECIMAL_UNARY),
-    FarmFingerprint => "farm_fingerprint" = SCALAR([Bytes] -> Int64; [String] -> Int64),
+    Exp => "exp" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
+    FarmFingerprint => "farm_fingerprint" = SCALAR([Bytes] -> Int64; [String] -> Int64) {
+        null_for_null: Known,
+    },
     First => "first" = PLAIN_AGGREGATE([Any1] -> Any1),
     FirstValue => "first_value" = ANALYTIC([req(Any1).constrained(&NON_NULL)] -> Any1) {
         window: Some(VALUE_WINDOW),
@@ -1027,8 +1074,8 @@ builtin_functions! {
     Float64 => "float64" = SAFE_SCALAR([
         Json,
         named_opt(String, "wide_number_mode").default(&DefaultArgument::String("round")),
-    ] -> Float64),
-    Floor => "floor" = SAFE_SCALAR(DECIMAL_UNARY),
+    ] -> Float64) { null_for_null: Known },
+    Floor => "floor" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
     Format => "format" = SAFE_SCALAR([String, rep(Arbitrary)] -> String) {
         coerced_argument_check: Some(super::format::check),
         collation: PropagatesFirst,
@@ -1037,25 +1084,25 @@ builtin_functions! {
         [String, Date] -> String;
         [String, Datetime] -> String, NoStringCoercion;
         [String, Timestamp, opt(String)] -> String, NoStringCoercion
-    ),
+    ) { null_for_null: Known },
     FormatDatetime => "format_datetime" = SAFE_SCALAR(
         [String, Datetime] -> String;
         [String, Timestamp, opt(String)] -> String, NoStringCoercion
-    ),
-    FormatTime => "format_time" = SAFE_SCALAR([String, Time] -> String),
+    ) { null_for_null: Known },
+    FormatTime => "format_time" = SAFE_SCALAR([String, Time] -> String) { null_for_null: Known },
     FormatTimestamp => "format_timestamp" = SAFE_SCALAR(
         [String, Timestamp, opt(String)] -> String;
         [String, Datetime] -> String, NoStringCoercion
-    ),
+    ) { null_for_null: Known },
     FpeDecrypt => "fpe_decrypt" = SAFE_SCALAR(FPE) {
         script_evaluation: Some(Deferred),
     },
     FpeEncrypt => "fpe_encrypt" = SAFE_SCALAR(FPE) {
         script_evaluation: Some(Deferred),
     },
-    FromBase32 => "from_base32" = SAFE_SCALAR([String] -> Bytes),
-    FromBase64 => "from_base64" = SAFE_SCALAR([String] -> Bytes),
-    FromHex => "from_hex" = SAFE_SCALAR([String] -> Bytes),
+    FromBase32 => "from_base32" = SAFE_SCALAR([String] -> Bytes) { null_for_null: Known },
+    FromBase64 => "from_base64" = SAFE_SCALAR([String] -> Bytes) { null_for_null: Known },
+    FromHex => "from_hex" = SAFE_SCALAR([String] -> Bytes) { null_for_null: Known },
     GenerateArray => "generate_array" = RUNTIME_SCALAR(
         [Int64, Int64, opt(Int64)] -> ArrayInt64;
         [Numeric, Numeric, opt(Numeric)] -> ArrayNumeric, Numeric;
@@ -1086,28 +1133,32 @@ builtin_functions! {
         constant_expression: RejectedWhenCollated,
         argument_check: Some(check::greatest_least),
         collation: Operates,
+        null_for_null: Known,
     },
     Grouping => "grouping" = PLAIN_AGGREGATE([Any1] -> Int64) {
         coerced_argument_check: Some(check::grouping),
     },
-    IeeeDivide => "ieee_divide" = SCALAR([Float64, Float64] -> Float64),
+    IeeeDivide => "ieee_divide" = SCALAR([Float64, Float64] -> Float64) { null_for_null: Known },
     If => "if" = SCALAR([Bool, Any1, Any1] -> Any1),
     Ifnull => "ifnull" = SCALAR([Any1, Any1] -> Any1),
-    Initcap => "initcap" = SAFE_SCALAR([String, opt(String)] -> String) { collation: Rejects },
+    Initcap => "initcap" = SAFE_SCALAR([String, opt(String)] -> String) {
+        collation: Rejects,
+        null_for_null: Known,
+    },
     Instr => "instr" = SAFE_SCALAR(
         [String, String, opt(Int64), opt(Int64)] -> Int64;
         [Bytes, Bytes, opt(Int64), opt(Int64)] -> Int64
-    ) { collation: Operates },
-    Int64 => "int64" = SAFE_SCALAR([Json] -> Int64),
+    ) { collation: Operates, null_for_null: Known },
+    Int64 => "int64" = SAFE_SCALAR([Json] -> Int64) { null_for_null: Known },
     IsAcyclic => "is_acyclic" = GRAPH_SCALAR([GraphPath] -> Bool),
     IsFirst => "is_first" = ANALYTIC(LITERAL_OR_PARAMETER_INT64_TO_BOOL) {
         window: Some(OPTIONALLY_ORDERED_WINDOW),
     },
-    IsInf => "is_inf" = SCALAR([Float64] -> Bool),
+    IsInf => "is_inf" = SCALAR([Float64] -> Bool) { null_for_null: Known },
     IsLast => "is_last" = ANALYTIC(LITERAL_OR_PARAMETER_INT64_TO_BOOL) {
         window: Some(OPTIONALLY_ORDERED_WINDOW),
     },
-    IsNan => "is_nan" = SCALAR([Float64] -> Bool),
+    IsNan => "is_nan" = SCALAR([Float64] -> Bool) { null_for_null: Known },
     IsSimple => "is_simple" = GRAPH_SCALAR([GraphPath] -> Bool),
     IsTrail => "is_trail" = GRAPH_SCALAR([GraphPath] -> Bool),
     JsonArray => "json_array" = SAFE_SCALAR([rep(Arbitrary)] -> Json) { suggestible: false },
@@ -1127,15 +1178,21 @@ builtin_functions! {
         rep(Arbitrary),
         named_literal(Bool, "insert_each_element"),
     ] -> Json) { suggestible: false },
-    JsonExtract => "json_extract" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE) { collation: Rejects },
+    JsonExtract => "json_extract" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE) {
+        collation: Rejects,
+        null_for_null: Known,
+    },
     JsonExtractArray => "json_extract_array" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE_ARRAY) {
         collation: Rejects,
+        null_for_null: Known,
     },
     JsonExtractScalar => "json_extract_scalar" = SAFE_SCALAR(JSON_PATH_TO_STRING) {
         collation: Rejects,
+        null_for_null: Known,
     },
     JsonExtractStringArray => "json_extract_string_array" = SAFE_SCALAR(JSON_PATH_TO_STRING_ARRAY) {
         collation: Rejects,
+        null_for_null: Known,
     },
     JsonFlatten => "json_flatten" = SAFE_SCALAR([Json] -> ArrayJson) { suggestible: false },
     JsonKeys => "json_keys" = SCALAR([
@@ -1147,9 +1204,13 @@ builtin_functions! {
         [rep(String), rep(Arbitrary)] -> Json;
         [ArrayString, ArrayAny1] -> Json
     ) { suggestible: false },
-    JsonQuery => "json_query" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE) { collation: Rejects },
+    JsonQuery => "json_query" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE) {
+        collation: Rejects,
+        null_for_null: Known,
+    },
     JsonQueryArray => "json_query_array" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE_ARRAY) {
         collation: Rejects,
+        null_for_null: Known,
     },
     JsonRemove => "json_remove" = SAFE_SCALAR([
         Json,
@@ -1170,10 +1231,14 @@ builtin_functions! {
         named_opt(Bool, "include_arrays").default(&DefaultArgument::Bool(true)).constrained(&LITERAL_OR_PARAMETER),
         named_opt(Bool, "remove_empty").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
     ] -> Json) { suggestible: false },
-    JsonType => "json_type" = SCALAR([Json] -> String),
-    JsonValue => "json_value" = SAFE_SCALAR(JSON_PATH_TO_STRING) { collation: Rejects },
+    JsonType => "json_type" = SCALAR([Json] -> String) { null_for_null: Known },
+    JsonValue => "json_value" = SAFE_SCALAR(JSON_PATH_TO_STRING) {
+        collation: Rejects,
+        null_for_null: Known,
+    },
     JsonValueArray => "json_value_array" = SAFE_SCALAR(JSON_PATH_TO_STRING_ARRAY) {
         collation: Rejects,
+        null_for_null: Known,
     },
     JustifyDays => "justify_days" = SCALAR([Interval] -> Interval),
     JustifyHours => "justify_hours" = SCALAR([Interval] -> Interval),
@@ -1186,34 +1251,39 @@ builtin_functions! {
         [Datetime, opt(DatePart)] -> Date
     ) {
         argument_check: Some(|call| check::date_part(call, LastDay)),
+        null_for_null: Known,
     },
     LastValue => "last_value" = ANALYTIC([req(Any1).constrained(&NON_NULL)] -> Any1) {
         window: Some(VALUE_WINDOW),
     },
-    LaxBool => "lax_bool" = SCALAR([Json] -> Bool) { suggestible: false },
-    LaxFloat64 => "lax_float64" = SCALAR([Json] -> Float64),
-    LaxInt64 => "lax_int64" = SCALAR([Json] -> Int64) { suggestible: false },
-    LaxString => "lax_string" = SCALAR([Json] -> String) { suggestible: false },
+    LaxBool => "lax_bool" = SCALAR([Json] -> Bool) { suggestible: false, null_for_null: Known },
+    LaxFloat64 => "lax_float64" = SCALAR([Json] -> Float64) { null_for_null: Known },
+    LaxInt64 => "lax_int64" = SCALAR([Json] -> Int64) { suggestible: false, null_for_null: Known },
+    LaxString => "lax_string" = SCALAR([Json] -> String) {
+        suggestible: false,
+        null_for_null: Known,
+    },
     Lead => "lead" = ANALYTIC(OFFSET_WITH_DEFAULT) { window: Some(ORDERED_WINDOW) },
     Least => "least" = SCALAR([rep(Any1)] -> Any1) {
         constant_expression: RejectedWhenCollated,
         argument_check: Some(check::greatest_least),
         collation: Operates,
+        null_for_null: Known,
     },
-    Left => "left" = SAFE_SCALAR(VALUE_AND_COUNT),
-    Length => "length" = SCALAR(TEXT_TO_INT64),
-    Ln => "ln" = SAFE_SCALAR(DECIMAL_UNARY),
+    Left => "left" = SAFE_SCALAR(VALUE_AND_COUNT) { null_for_null: Known },
+    Length => "length" = SCALAR(TEXT_TO_INT64) { null_for_null: Known },
+    Ln => "ln" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
     Log => "log" = SAFE_SCALAR(
         [Float64, opt(Float64)] -> Float64;
         [Numeric, opt(Numeric)] -> Numeric, Numeric;
         [BigNumeric, opt(BigNumeric)] -> BigNumeric, BigNumeric
     ),
-    Log10 => "log10" = SAFE_SCALAR(DECIMAL_UNARY),
+    Log10 => "log10" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
     LogicalAnd => "logical_and" = AGGREGATE([Bool] -> Bool),
     LogicalOr => "logical_or" = AGGREGATE([Bool] -> Bool),
-    Lower => "lower" = SCALAR(TEXT_TO_SAME_TYPE),
-    Lpad => "lpad" = SAFE_RUNTIME_SCALAR(PAD),
-    Ltrim => "ltrim" = SAFE_SCALAR(TRIM_LIKE),
+    Lower => "lower" = SCALAR(TEXT_TO_SAME_TYPE) { null_for_null: Known },
+    Lpad => "lpad" = SAFE_RUNTIME_SCALAR(PAD) { null_for_null: Known },
+    Ltrim => "ltrim" = SAFE_SCALAR(TRIM_LIKE) { null_for_null: Known },
     MakeInterval => "make_interval" = SCALAR([
         pos_or_named(Int64, "year").default(&DefaultArgument::Int64(0)),
         pos_or_named(Int64, "month").default(&DefaultArgument::Int64(0)),
@@ -1242,7 +1312,7 @@ builtin_functions! {
         having_modifier: false,
         window: None,
     },
-    Md5 => "md5" = SCALAR(DIGEST),
+    Md5 => "md5" = SCALAR(DIGEST) { null_for_null: Known },
     Min => "min" = AGGREGATE([Any1] -> Any1) {
         argument_check: Some(check::ordering),
         collation: Operates,
@@ -1255,7 +1325,7 @@ builtin_functions! {
         having_modifier: false,
         window: None,
     },
-    Mod => "mod" = SAFE_SCALAR(DIV_MOD),
+    Mod => "mod" = SAFE_SCALAR(DIV_MOD) { null_for_null: Known },
     Next => "next" = SCALAR(OFFSET) {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
@@ -1264,7 +1334,7 @@ builtin_functions! {
     Normalize => "normalize" = SCALAR([String, opt(NormalizeMode)] -> String),
     NormalizeAndCasefold => "normalize_and_casefold" = SCALAR(
         [String, opt(NormalizeMode)] -> String
-    ),
+    ) { null_for_null: Known },
     NthValue => "nth_value" = ANALYTIC([Any1, req(Int64).constrained(&POSITIVE_LITERAL)] -> Any1) {
         window: Some(VALUE_WINDOW),
     },
@@ -1278,14 +1348,18 @@ builtin_functions! {
     },
     ParseBignumeric => "parse_bignumeric" = SAFE_SCALAR([String] -> BigNumeric),
     ParseDate => "parse_date" = SAFE_SCALAR([String, String] -> Date),
-    ParseDatetime => "parse_datetime" = SAFE_SCALAR([String, String] -> Datetime),
+    ParseDatetime => "parse_datetime" = SAFE_SCALAR([String, String] -> Datetime) {
+        null_for_null: Known,
+    },
     ParseJson => "parse_json" = SAFE_SCALAR([
         String,
         named_opt(String, "wide_number_mode").default(&DefaultArgument::String("exact")),
     ] -> Json),
     ParseNumeric => "parse_numeric" = SAFE_SCALAR([String] -> Numeric),
-    ParseTime => "parse_time" = SAFE_SCALAR([String, String] -> Time),
-    ParseTimestamp => "parse_timestamp" = SAFE_SCALAR([String, String, opt(String)] -> Timestamp),
+    ParseTime => "parse_time" = SAFE_SCALAR([String, String] -> Time) { null_for_null: Known },
+    ParseTimestamp => "parse_timestamp" = SAFE_SCALAR([String, String, opt(String)] -> Timestamp) {
+        null_for_null: Known,
+    },
     Path => "path" = GRAPH_SCALAR([GraphNode, rep(GraphEdge), rep(GraphNode)] -> GraphResult),
     PathFirst => "path_first" = GRAPH_SCALAR([GraphPath] -> GraphResult),
     PathLast => "path_last" = GRAPH_SCALAR([GraphPath] -> GraphResult),
@@ -1356,15 +1430,18 @@ builtin_functions! {
         argument_check: Some(|call| check::typed_ranges(call, 1)),
     },
     Rank => "rank" = ANALYTIC([] -> Int64) { window: Some(ORDERED_WINDOW) },
-    RegexpContains => "regexp_contains" = SAFE_SCALAR(TEXT_PAIR_TO_BOOL) { collation: Rejects },
+    RegexpContains => "regexp_contains" = SAFE_SCALAR(TEXT_PAIR_TO_BOOL) {
+        collation: Rejects,
+        null_for_null: Known,
+    },
     RegexpExtract => "regexp_extract" | "regexp_substr" = SAFE_SCALAR(
         [String, String, opt(Int64), opt(Int64)] -> String;
         [Bytes, Bytes, opt(Int64), opt(Int64)] -> Bytes
-    ) { collation: Rejects },
+    ) { collation: Rejects, null_for_null: Known },
     RegexpExtractAll => "regexp_extract_all" = SCALAR(
         [String, String] -> ArrayString;
         [Bytes, Bytes] -> ArrayBytes
-    ) { collation: Rejects },
+    ) { collation: Rejects, null_for_null: Known },
     RegexpExtractGroups => "regexp_extract_groups" = SCALAR(
         [String, String] -> RegexpGroups;
         [Bytes, Bytes] -> RegexpGroups
@@ -1379,11 +1456,15 @@ builtin_functions! {
     ) { collation: Rejects },
     RegexpReplace => "regexp_replace" = SAFE_RUNTIME_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) {
         collation: Rejects,
+        null_for_null: Known,
     },
     Repeat => "repeat" = SAFE_RUNTIME_SCALAR(VALUE_AND_COUNT),
-    Replace => "replace" = SAFE_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) { collation: Operates },
-    Reverse => "reverse" = SCALAR(TEXT_TO_SAME_TYPE),
-    Right => "right" = SAFE_SCALAR(VALUE_AND_COUNT),
+    Replace => "replace" = SAFE_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) {
+        collation: Operates,
+        null_for_null: Known,
+    },
+    Reverse => "reverse" = SCALAR(TEXT_TO_SAME_TYPE) { null_for_null: Known },
+    Right => "right" = SAFE_SCALAR(VALUE_AND_COUNT) { null_for_null: Known },
     Round => "round" = SAFE_SCALAR(
         [Float64] -> Float64;
         [Numeric] -> Numeric, Numeric;
@@ -1393,13 +1474,13 @@ builtin_functions! {
         [BigNumeric, Int64] -> BigNumeric, BigNumeric;
         [Numeric, Int64, RoundingMode] -> Numeric, Numeric;
         [BigNumeric, Int64, RoundingMode] -> BigNumeric, BigNumeric
-    ),
+    ) { null_for_null: Known },
     RowNumber => "row_number" = ANALYTIC([] -> Int64) { window: Some(OPTIONALLY_ORDERED_WINDOW) },
-    Rpad => "rpad" = SAFE_RUNTIME_SCALAR(PAD),
-    Rtrim => "rtrim" = SAFE_SCALAR(TRIM_LIKE),
+    Rpad => "rpad" = SAFE_RUNTIME_SCALAR(PAD) { null_for_null: Known },
+    Rtrim => "rtrim" = SAFE_SCALAR(TRIM_LIKE) { null_for_null: Known },
     S2Cellidfrompoint => "s2_cellidfrompoint" = SAFE_RUNTIME_SCALAR(
         [Geography, pos_or_named(Int64, "level").default(&DefaultArgument::Int64(30))] -> Int64
-    ),
+    ) { null_for_null: Known },
     S2Coveringcellids => "s2_coveringcellids" = RUNTIME_SCALAR([
         Geography,
         named_opt(Int64, "min_level").default(&DefaultArgument::Int64(0)),
@@ -1407,22 +1488,24 @@ builtin_functions! {
         named_opt(Int64, "max_cells").default(&DefaultArgument::Int64(8)),
         named_opt(Float64, "buffer").default(&DefaultArgument::Float64(0.0)),
     ] -> ArrayInt64),
-    SafeAdd => "safe_add" = SCALAR(ARITHMETIC_BINARY),
-    SafeConvertBytesToString => "safe_convert_bytes_to_string" = SCALAR([Bytes] -> String),
-    SafeDivide => "safe_divide" = SCALAR(DECIMAL_BINARY),
-    SafeMultiply => "safe_multiply" = SCALAR(ARITHMETIC_BINARY),
+    SafeAdd => "safe_add" = SCALAR(ARITHMETIC_BINARY) { null_for_null: Known },
+    SafeConvertBytesToString => "safe_convert_bytes_to_string" = SCALAR([Bytes] -> String) {
+        null_for_null: Known,
+    },
+    SafeDivide => "safe_divide" = SCALAR(DECIMAL_BINARY) { null_for_null: Known },
+    SafeMultiply => "safe_multiply" = SCALAR(ARITHMETIC_BINARY) { null_for_null: Known },
     SafeNegate => "safe_negate" = SCALAR(
         [Int64] -> Int64;
         [Float64] -> Float64;
         [Numeric] -> Numeric, Numeric;
         [BigNumeric] -> BigNumeric, BigNumeric
-    ),
+    ) { null_for_null: Known },
     SafeSubtract => "safe_subtract" = SCALAR(
         [Int64, Int64] -> Int64;
         [Numeric, Numeric] -> Numeric, Numeric;
         [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
         [Float64, Float64] -> Float64, FloatingPoint
-    ),
+    ) { null_for_null: Known },
     Same => "same" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
         argument_check: Some(|call| check::minimum_arguments(call, 2)),
     },
@@ -1433,35 +1516,47 @@ builtin_functions! {
         named_opt(String, "analyzer").constrained(&CONSTANT_EXPRESSION),
         named_opt(String, "analyzer_options").constrained(&CONSTANT_EXPRESSION),
     ] -> Bool),
-    Sec => "sec" = SAFE_SCALAR([Float64] -> Float64),
-    Sech => "sech" = SAFE_SCALAR([Float64] -> Float64),
+    Sec => "sec" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Sech => "sech" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     SessionUser => "session_user" = RUNTIME_SCALAR([] -> String) { column_default: true },
-    Sha1 => "sha1" = SCALAR(DIGEST),
-    Sha256 => "sha256" = SCALAR(DIGEST),
-    Sha512 => "sha512" = SCALAR(DIGEST),
+    Sha1 => "sha1" = SCALAR(DIGEST) { null_for_null: Known },
+    Sha256 => "sha256" = SCALAR(DIGEST) { null_for_null: Known },
+    Sha512 => "sha512" = SCALAR(DIGEST) { null_for_null: Known },
     Sign => "sign" = SCALAR(
         [Int64] -> Int64;
         [Float64] -> Float64;
         [Numeric] -> Numeric, Numeric;
         [BigNumeric] -> BigNumeric, BigNumeric
-    ),
-    Sin => "sin" = SAFE_SCALAR([Float64] -> Float64),
-    Sinh => "sinh" = SAFE_SCALAR([Float64] -> Float64),
-    Soundex => "soundex" = SAFE_SCALAR([String] -> String),
+    ) { null_for_null: Known },
+    Sin => "sin" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Sinh => "sinh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Soundex => "soundex" = SAFE_SCALAR([String] -> String) { null_for_null: Known },
     SourceNodeId => "source_node_id" = GRAPH_SCALAR([GraphEdge] -> String),
     Split => "split" = SCALAR([String, opt(String)] -> ArrayString; [Bytes, Bytes] -> ArrayBytes) {
         collation: Operates,
+        null_for_null: Known,
     },
-    Sqrt => "sqrt" = SAFE_SCALAR(DECIMAL_UNARY),
-    StartsWith => "starts_with" = SCALAR(TEXT_PAIR_TO_BOOL) { collation: Operates },
+    Sqrt => "sqrt" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
+    StartsWith => "starts_with" = SCALAR(TEXT_PAIR_TO_BOOL) {
+        collation: Operates,
+        null_for_null: Known,
+    },
     StddevPop => "stddev_pop" = AGGREGATE(UNARY_STATISTIC),
-    StAngle => "st_angle" = RUNTIME_SCALAR([Geography, Geography, Geography] -> Float64),
-    StArea => "st_area" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64),
+    StAngle => "st_angle" = RUNTIME_SCALAR([Geography, Geography, Geography] -> Float64) {
+        null_for_null: Known,
+    },
+    StArea => "st_area" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64) {
+        null_for_null: Known,
+    },
     StAsbinary => "st_asbinary" = RUNTIME_SCALAR([Geography] -> Bytes),
-    StAsgeojson => "st_asgeojson" = RUNTIME_SCALAR([Geography, opt(Int64)] -> String),
-    StAstext => "st_astext" = RUNTIME_SCALAR([Geography] -> String),
-    StAzimuth => "st_azimuth" = RUNTIME_SCALAR([Geography, Geography] -> Float64),
-    StBoundary => "st_boundary" = RUNTIME_SCALAR([Geography] -> Geography),
+    StAsgeojson => "st_asgeojson" = RUNTIME_SCALAR([Geography, opt(Int64)] -> String) {
+        null_for_null: Known,
+    },
+    StAstext => "st_astext" = RUNTIME_SCALAR([Geography] -> String) { null_for_null: Known },
+    StAzimuth => "st_azimuth" = RUNTIME_SCALAR([Geography, Geography] -> Float64) {
+        null_for_null: Known,
+    },
+    StBoundary => "st_boundary" = RUNTIME_SCALAR([Geography] -> Geography) { null_for_null: Known },
     StBoundingbox => "st_boundingbox" = RUNTIME_SCALAR([Geography] -> GeographyBoundingBox),
     StBuffer => "st_buffer" = SAFE_RUNTIME_SCALAR([
         Geography,
@@ -1470,7 +1565,7 @@ builtin_functions! {
         pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
         named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
         named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
-    ] -> Geography),
+    ] -> Geography) { null_for_null: Known },
     StBufferwithtolerance => "st_bufferwithtolerance" = SAFE_RUNTIME_SCALAR([
         Geography,
         Float64,
@@ -1478,101 +1573,144 @@ builtin_functions! {
         pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
         named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
         named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
-    ] -> Geography),
-    StCentroid => "st_centroid" = RUNTIME_SCALAR([Geography] -> Geography),
+    ] -> Geography) { null_for_null: Known },
+    StCentroid => "st_centroid" = RUNTIME_SCALAR([Geography] -> Geography) { null_for_null: Known },
     StCentroidAgg => "st_centroid_agg" = AGGREGATE([Geography] -> Geography),
     StClosestpoint => "st_closestpoint" = RUNTIME_SCALAR(
         [Geography, Geography, opt(Bool)] -> Geography
-    ),
+    ) { null_for_null: Known },
     StClusterdbscan => "st_clusterdbscan" = ANALYTIC([
         Geography,
         req(Float64).constrained(&NON_NEGATIVE_LITERAL),
         req(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> Int64) { window: Some(OPTIONALLY_ORDERED_WINDOW) },
-    StContains => "st_contains" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
-    StConvexhull => "st_convexhull" = RUNTIME_SCALAR([Geography] -> Geography),
-    StCoveredby => "st_coveredby" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
-    StCovers => "st_covers" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
-    StDifference => "st_difference" = RUNTIME_SCALAR([Geography, Geography] -> Geography),
-    StDimension => "st_dimension" = RUNTIME_SCALAR([Geography] -> Int64),
+    StContains => "st_contains" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool) {
+        null_for_null: Known,
+    },
+    StConvexhull => "st_convexhull" = RUNTIME_SCALAR([Geography] -> Geography) {
+        null_for_null: Known,
+    },
+    StCoveredby => "st_coveredby" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool) {
+        null_for_null: Known,
+    },
+    StCovers => "st_covers" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool) {
+        null_for_null: Known,
+    },
+    StDifference => "st_difference" = RUNTIME_SCALAR([Geography, Geography] -> Geography) {
+        null_for_null: Known,
+    },
+    StDimension => "st_dimension" = RUNTIME_SCALAR([Geography] -> Int64) { null_for_null: Known },
     StDisjoint => "st_disjoint" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
-    StDistance => "st_distance" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_MEASURE),
-    StDump => "st_dump" = RUNTIME_SCALAR([Geography, opt(Int64)] -> ArrayGeography),
+    StDistance => "st_distance" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_MEASURE) { null_for_null: Known },
+    StDump => "st_dump" = RUNTIME_SCALAR([Geography, opt(Int64)] -> ArrayGeography) {
+        null_for_null: Known,
+    },
     StDwithin => "st_dwithin" = SAFE_RUNTIME_SCALAR(
         [Geography, Geography, Float64, opt(Bool)] -> Bool
-    ),
-    StEndpoint => "st_endpoint" = SAFE_RUNTIME_SCALAR([Geography] -> Geography),
-    StEquals => "st_equals" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    ) { null_for_null: Known },
+    StEndpoint => "st_endpoint" = SAFE_RUNTIME_SCALAR([Geography] -> Geography) {
+        null_for_null: Known,
+    },
+    StEquals => "st_equals" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool) {
+        null_for_null: Known,
+    },
     StExtent => "st_extent" = AGGREGATE([Geography] -> GeographyBoundingBox),
-    StExteriorring => "st_exteriorring" = SAFE_RUNTIME_SCALAR([Geography] -> Geography),
+    StExteriorring => "st_exteriorring" = SAFE_RUNTIME_SCALAR([Geography] -> Geography) {
+        null_for_null: Known,
+    },
     StGeogfrom => "st_geogfrom" = SAFE_RUNTIME_SCALAR([Bytes] -> Geography; [String] -> Geography),
     StGeogfromgeojson => "st_geogfromgeojson" = SAFE_RUNTIME_SCALAR(
         [String] -> Geography;
         [String, flag("make_valid")] -> Geography
-    ),
+    ) { null_for_null: Known },
     StGeogfromtext => "st_geogfromtext" = SAFE_RUNTIME_SCALAR(
         [String, opt(Bool).constrained(&LITERAL_OR_PARAMETER)] -> Geography;
         [String, flag("oriented"), flag("planar"), flag("make_valid")] -> Geography
-    ),
+    ) { null_for_null: Known },
     StGeogfromwkb => "st_geogfromwkb" = SAFE_RUNTIME_SCALAR(
         [Bytes] -> Geography;
         [String] -> Geography;
         [Bytes, flag("oriented"), flag("planar"), flag("make_valid")] -> Geography;
         [String, flag("oriented"), flag("planar"), flag("make_valid")] -> Geography
-    ),
+    ) { null_for_null: Known },
     StGeogpoint => "st_geogpoint" = SAFE_RUNTIME_SCALAR([Float64, Float64] -> Geography) {
         column_default: true,
+        null_for_null: Known,
     },
     StGeogpointfromgeohash => "st_geogpointfromgeohash" = SAFE_RUNTIME_SCALAR(
         [String] -> Geography
     ),
     StGeohash => "st_geohash" = RUNTIME_SCALAR([Geography, opt(Int64)] -> String),
-    StGeometrytype => "st_geometrytype" = RUNTIME_SCALAR([Geography] -> String),
+    StGeometrytype => "st_geometrytype" = RUNTIME_SCALAR([Geography] -> String) {
+        null_for_null: Known,
+    },
     StHausdorffdistance => "st_hausdorffdistance" = RUNTIME_SCALAR([
         Geography,
         Geography,
         named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
-    ] -> Float64),
+    ] -> Float64) { null_for_null: Known },
     StHausdorffdwithin => "st_hausdorffdwithin" = RUNTIME_SCALAR([
         Geography,
         Geography,
         Float64,
         named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
-    ] -> Bool),
-    StInteriorrings => "st_interiorrings" = SAFE_RUNTIME_SCALAR([Geography] -> ArrayGeography),
-    StIntersection => "st_intersection" = RUNTIME_SCALAR([Geography, Geography] -> Geography),
-    StIntersects => "st_intersects" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    ] -> Bool) { null_for_null: Known },
+    StInteriorrings => "st_interiorrings" = SAFE_RUNTIME_SCALAR([Geography] -> ArrayGeography) {
+        null_for_null: Known,
+    },
+    StIntersection => "st_intersection" = RUNTIME_SCALAR([Geography, Geography] -> Geography) {
+        null_for_null: Known,
+    },
+    StIntersects => "st_intersects" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool) {
+        null_for_null: Known,
+    },
     StIntersectsbox => "st_intersectsbox" = RUNTIME_SCALAR(
         [Geography, Float64, Float64, Float64, Float64] -> Bool
-    ),
-    StIsclosed => "st_isclosed" = RUNTIME_SCALAR([Geography] -> Bool),
-    StIscollection => "st_iscollection" = RUNTIME_SCALAR([Geography] -> Bool),
-    StIsempty => "st_isempty" = RUNTIME_SCALAR([Geography] -> Bool),
-    StIsring => "st_isring" = RUNTIME_SCALAR([Geography] -> Bool),
-    StLength => "st_length" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64),
+    ) { null_for_null: Known },
+    StIsclosed => "st_isclosed" = RUNTIME_SCALAR([Geography] -> Bool) { null_for_null: Known },
+    StIscollection => "st_iscollection" = RUNTIME_SCALAR([Geography] -> Bool) {
+        null_for_null: Known,
+    },
+    StIsempty => "st_isempty" = RUNTIME_SCALAR([Geography] -> Bool) { null_for_null: Known },
+    StIsring => "st_isring" = RUNTIME_SCALAR([Geography] -> Bool) { null_for_null: Known },
+    StLength => "st_length" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64) {
+        null_for_null: Known,
+    },
     StLineinterpolatepoint => "st_lineinterpolatepoint" = RUNTIME_SCALAR(
         [Geography, Float64] -> Geography
     ),
-    StLinelocatepoint => "st_linelocatepoint" = RUNTIME_SCALAR([Geography, Geography] -> Float64),
+    StLinelocatepoint => "st_linelocatepoint" = RUNTIME_SCALAR([Geography, Geography] -> Float64) {
+        null_for_null: Known,
+    },
     StLinesubstring => "st_linesubstring" = RUNTIME_SCALAR(
         [Geography, Float64, Float64] -> Geography
-    ),
-    StMakeline => "st_makeline" = SAFE_RUNTIME_SCALAR(GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY),
+    ) { null_for_null: Known },
+    StMakeline => "st_makeline" = SAFE_RUNTIME_SCALAR(GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY) {
+        null_for_null: Known,
+    },
     StMakepolygon => "st_makepolygon" = SAFE_RUNTIME_SCALAR(
         [Geography, opt(ArrayGeography)] -> Geography
-    ),
+    ) { null_for_null: Known },
     StMakepolygonoriented => "st_makepolygonoriented" = SAFE_RUNTIME_SCALAR(
         [ArrayGeography] -> Geography
-    ),
-    StMaxdistance => "st_maxdistance" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_MEASURE),
+    ) { null_for_null: Known },
+    StMaxdistance => "st_maxdistance" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_MEASURE) {
+        null_for_null: Known,
+    },
     StNearestNeighbors => "st_nearest_neighbors" = AGGREGATE(
         [Any1, Geography, Geography, Int64] -> NearestNeighbors
     ),
     StNpoints => "st_npoints" = RUNTIME_SCALAR([Geography] -> Int64),
-    StNumgeometries => "st_numgeometries" = RUNTIME_SCALAR([Geography] -> Int64),
-    StNumpoints => "st_numpoints" = RUNTIME_SCALAR([Geography] -> Int64),
-    StPerimeter => "st_perimeter" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64),
-    StPointn => "st_pointn" = SAFE_RUNTIME_SCALAR([Geography, Int64] -> Geography),
+    StNumgeometries => "st_numgeometries" = RUNTIME_SCALAR([Geography] -> Int64) {
+        null_for_null: Known,
+    },
+    StNumpoints => "st_numpoints" = RUNTIME_SCALAR([Geography] -> Int64) { null_for_null: Known },
+    StPerimeter => "st_perimeter" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64) {
+        null_for_null: Known,
+    },
+    StPointn => "st_pointn" = SAFE_RUNTIME_SCALAR([Geography, Int64] -> Geography) {
+        null_for_null: Known,
+    },
     StRegionstats => "st_regionstats" = REMOTE_SCALAR([
         Geography,
         String,
@@ -1580,13 +1718,25 @@ builtin_functions! {
         named_opt(String, "include"),
         named_opt(Json, "options"),
     ] -> GeographyRegionStats),
-    StSimplify => "st_simplify" = RUNTIME_SCALAR([Geography, Float64] -> Geography),
-    StSnaptogrid => "st_snaptogrid" = RUNTIME_SCALAR([Geography, Float64] -> Geography),
-    StStartpoint => "st_startpoint" = SAFE_RUNTIME_SCALAR([Geography] -> Geography),
-    StTouches => "st_touches" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
-    StUnion => "st_union" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY),
+    StSimplify => "st_simplify" = RUNTIME_SCALAR([Geography, Float64] -> Geography) {
+        null_for_null: Known,
+    },
+    StSnaptogrid => "st_snaptogrid" = RUNTIME_SCALAR([Geography, Float64] -> Geography) {
+        null_for_null: Known,
+    },
+    StStartpoint => "st_startpoint" = SAFE_RUNTIME_SCALAR([Geography] -> Geography) {
+        null_for_null: Known,
+    },
+    StTouches => "st_touches" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool) {
+        null_for_null: Known,
+    },
+    StUnion => "st_union" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY) {
+        null_for_null: Known,
+    },
     StUnionAgg => "st_union_agg" = AGGREGATE([Geography] -> Geography),
-    StWithin => "st_within" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StWithin => "st_within" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool) {
+        null_for_null: Known,
+    },
     StX => "st_x" = SAFE_RUNTIME_SCALAR([Geography] -> Float64),
     StY => "st_y" = SAFE_RUNTIME_SCALAR([Geography] -> Float64),
     StddevSamp => "stddev_samp" | "stddev" = AGGREGATE(UNARY_STATISTIC),
@@ -1596,7 +1746,7 @@ builtin_functions! {
         [Time] -> String;
         [Datetime] -> String;
         [Json] -> String
-    ),
+    ) { null_for_null: KnownOverJson },
     StringAgg => "string_agg" = AGGREGATE(
         [String] -> String;
         [String, req(String).constrained(&NON_NULL_LITERAL)] -> String;
@@ -1605,11 +1755,12 @@ builtin_functions! {
     ) { order_by_arguments: true },
     Strpos => "strpos" = SCALAR([String, String] -> Int64; [Bytes, Bytes] -> Int64) {
         collation: Operates,
+        null_for_null: Known,
     },
     Substr => "substr" | "substring" = SAFE_SCALAR(
         [String, Int64, opt(Int64)] -> String;
         [Bytes, Int64, opt(Int64)] -> Bytes
-    ),
+    ) { null_for_null: KnownByOwnName },
     Sum => "sum" = AGGREGATE(
         [Int64] -> Int64;
         [Float64] -> Float64;
@@ -1617,8 +1768,8 @@ builtin_functions! {
         [BigNumeric] -> BigNumeric, BigNumeric;
         [Interval] -> Interval
     ),
-    Tan => "tan" = SAFE_SCALAR([Float64] -> Float64),
-    Tanh => "tanh" = SAFE_SCALAR([Float64] -> Float64),
+    Tan => "tan" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    Tanh => "tanh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     TextAnalyze => "text_analyze" = REMOTE_SCALAR([
         String,
         named_opt(String, "analyzer"),
@@ -1640,24 +1791,29 @@ builtin_functions! {
     ),
     TimeAdd => "time_add" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
         argument_check: Some(|call| check::date_part(call, ShiftTime)),
+        null_for_null: Known,
     },
     TimeDiff => "time_diff" = SAFE_SCALAR([Time, Time, DatePart] -> Int64) {
         argument_check: Some(|call| check::date_part(call, Difference)),
+        null_for_null: Known,
     },
     TimeSub => "time_sub" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
         argument_check: Some(|call| check::date_part(call, ShiftTime)),
+        null_for_null: Known,
     },
     TimeTrunc => "time_trunc" = SAFE_SCALAR([Time, DatePart] -> Time) {
         argument_check: Some(|call| check::date_part(call, Truncate)),
+        null_for_null: Known,
     },
     Timestamp => "timestamp" = SAFE_SCALAR(
         [String, opt(String)] -> Timestamp;
         [Date, opt(String)] -> Timestamp;
         [Datetime, opt(String)] -> Timestamp;
         [Timestamp] -> Timestamp
-    ),
+    ) { null_for_null: Known },
     TimestampAdd => "timestamp_add" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
         argument_check: Some(|call| check::date_part(call, Shift)),
+        null_for_null: Known,
     },
     TimestampBucket => "timestamp_bucket" = SAFE_SCALAR(
         [Timestamp, Interval, opt(Timestamp)] -> Timestamp;
@@ -1669,6 +1825,7 @@ builtin_functions! {
         [Datetime, Datetime, DatePart] -> Int64, NoStringCoercion
     ) {
         coerced_argument_check: Some(|call| check::date_part(call, Difference)),
+        null_for_null: Known,
     },
     TimestampFromUnixMicros => "timestamp_from_unix_micros" = SAFE_SCALAR(INT64_OR_TIMESTAMP_TO_TIMESTAMP) {
         suggestible: false,
@@ -1679,22 +1836,32 @@ builtin_functions! {
     TimestampFromUnixSeconds => "timestamp_from_unix_seconds" = SAFE_SCALAR(INT64_OR_TIMESTAMP_TO_TIMESTAMP) {
         suggestible: false,
     },
-    TimestampMicros => "timestamp_micros" = SAFE_SCALAR([Int64] -> Timestamp),
-    TimestampMillis => "timestamp_millis" = SAFE_SCALAR([Int64] -> Timestamp),
-    TimestampSeconds => "timestamp_seconds" = SAFE_SCALAR([Int64] -> Timestamp),
+    TimestampMicros => "timestamp_micros" = SAFE_SCALAR([Int64] -> Timestamp) {
+        null_for_null: Known,
+    },
+    TimestampMillis => "timestamp_millis" = SAFE_SCALAR([Int64] -> Timestamp) {
+        null_for_null: Known,
+    },
+    TimestampSeconds => "timestamp_seconds" = SAFE_SCALAR([Int64] -> Timestamp) {
+        null_for_null: Known,
+    },
     TimestampSub => "timestamp_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
         argument_check: Some(|call| check::date_part(call, Shift)),
+        null_for_null: Known,
     },
     TimestampTrunc => "timestamp_trunc" = SAFE_SCALAR(
         [Timestamp, DatePart, opt(String)] -> Timestamp;
         [Datetime, DatePart] -> Datetime, NoStringCoercion
     ) {
         argument_check: Some(|call| check::date_part(call, Truncate)),
+        null_for_null: Known,
     },
-    ToBase32 => "to_base32" = SCALAR([Bytes] -> String),
-    ToBase64 => "to_base64" = SCALAR([Bytes] -> String),
-    ToCodePoints => "to_code_points" = SAFE_SCALAR([String] -> ArrayInt64; [Bytes] -> ArrayInt64),
-    ToHex => "to_hex" = SCALAR([Bytes] -> String),
+    ToBase32 => "to_base32" = SCALAR([Bytes] -> String) { null_for_null: Known },
+    ToBase64 => "to_base64" = SCALAR([Bytes] -> String) { null_for_null: Known },
+    ToCodePoints => "to_code_points" = SAFE_SCALAR([String] -> ArrayInt64; [Bytes] -> ArrayInt64) {
+        null_for_null: Known,
+    },
+    ToHex => "to_hex" = SCALAR([Bytes] -> String) { null_for_null: Known },
     ToJson => "to_json" = SCALAR([
         Any1,
         named_opt(Bool, "stringify_wide_numbers").default(&DefaultArgument::Bool(false)),
@@ -1703,7 +1870,7 @@ builtin_functions! {
         collation: Ignores,
     },
     Translate => "translate" = SAFE_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) { collation: Rejects },
-    Trim => "trim" = SAFE_SCALAR(TRIM_LIKE),
+    Trim => "trim" = SAFE_SCALAR(TRIM_LIKE) { null_for_null: Known },
     Trunc => "trunc" = SAFE_SCALAR(
         [Float64] -> Float64;
         [Numeric] -> Numeric, Numeric;
@@ -1711,14 +1878,14 @@ builtin_functions! {
         [Float64, Int64] -> Float64;
         [Numeric, Int64] -> Numeric, Numeric;
         [BigNumeric, Int64] -> BigNumeric, BigNumeric
-    ),
+    ) { null_for_null: Known },
     Typeof => "typeof" = SAFE_SCALAR([Arbitrary] -> String) { collation: Ignores },
-    Unicode => "unicode" = SAFE_SCALAR([String] -> Int64),
-    UnixDate => "unix_date" = SCALAR([Date] -> Int64),
-    UnixMicros => "unix_micros" = SCALAR([Timestamp] -> Int64),
-    UnixMillis => "unix_millis" = SCALAR([Timestamp] -> Int64),
-    UnixSeconds => "unix_seconds" = SCALAR([Timestamp] -> Int64),
-    Upper => "upper" = SCALAR(TEXT_TO_SAME_TYPE),
+    Unicode => "unicode" = SAFE_SCALAR([String] -> Int64) { null_for_null: Known },
+    UnixDate => "unix_date" = SCALAR([Date] -> Int64) { null_for_null: Known },
+    UnixMicros => "unix_micros" = SCALAR([Timestamp] -> Int64) { null_for_null: Known },
+    UnixMillis => "unix_millis" = SCALAR([Timestamp] -> Int64) { null_for_null: Known },
+    UnixSeconds => "unix_seconds" = SCALAR([Timestamp] -> Int64) { null_for_null: Known },
+    Upper => "upper" = SCALAR(TEXT_TO_SAME_TYPE) { null_for_null: Known },
     VarPop => "var_pop" = AGGREGATE(UNARY_STATISTIC),
     VarSamp => "var_samp" | "variance" = AGGREGATE(UNARY_STATISTIC),
     ZstdCompress => "zstd_compress" = SCALAR(
@@ -2084,7 +2251,7 @@ builtin_functions! {
         [Datetime, Interval] -> Datetime;
         [Interval, Datetime] -> Datetime;
         [Interval, Interval] -> Interval
-    ) { sql: Some(&INFIX.named("+")) },
+    ) { sql: Some(&INFIX.named("+")), null_for_null: Known },
     InternalAnd => "$and" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: Some(&INFIX) },
     InternalArrayAtOffset => "$array_at_offset" = SCALAR() {
         sql: Some(&CALL.named("array[offset()]")),
@@ -2096,18 +2263,30 @@ builtin_functions! {
         sql: Some(&OPERATOR.render(Render::Between)),
         coerced_argument_check: Some(check::ordering),
     },
-    InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) { sql: Some(&INFIX.named("&")) },
+    InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) {
+        sql: Some(&INFIX.named("&")),
+        null_for_null: Known,
+    },
     InternalBitwiseLeftShift => "$bitwise_left_shift" = OPERATOR(BITWISE_SHIFT) {
         sql: Some(&INFIX.named("<<")),
+        null_for_null: Known,
     },
     InternalBitwiseNot => "$bitwise_not" = OPERATOR([Int64] -> Int64; [Bytes] -> Bytes) {
         sql: Some(&OPERATOR.named("~").render(Render::PreUnary("~"))),
+        null_for_null: Known,
     },
-    InternalBitwiseOr => "$bitwise_or" = OPERATOR(BITWISE_BINARY) { sql: Some(&INFIX.named("|")) },
+    InternalBitwiseOr => "$bitwise_or" = OPERATOR(BITWISE_BINARY) {
+        sql: Some(&INFIX.named("|")),
+        null_for_null: Known,
+    },
     InternalBitwiseRightShift => "$bitwise_right_shift" = OPERATOR(BITWISE_SHIFT) {
         sql: Some(&INFIX.named(">>")),
+        null_for_null: Known,
     },
-    InternalBitwiseXor => "$bitwise_xor" = OPERATOR(BITWISE_BINARY) { sql: Some(&INFIX.named("^")) },
+    InternalBitwiseXor => "$bitwise_xor" = OPERATOR(BITWISE_BINARY) {
+        sql: Some(&INFIX.named("^")),
+        null_for_null: Known,
+    },
     InternalCaseNoValue => "$case_no_value" = SCALAR() {
         sql: Some(&CALL.named("case")),
         collation: Case { operand: false },
@@ -2186,10 +2365,11 @@ builtin_functions! {
         [Numeric, Numeric] -> Numeric, Numeric;
         [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
         [Interval, Int64] -> Interval
-    ) { sql: Some(&INFIX.named("/")) },
+    ) { sql: Some(&INFIX.named("/")), null_for_null: Known },
     InternalEqual => "$equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: Some(&INFIX.named("=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::equality),
+        null_for_null: Known,
     },
     InternalExtract => "$extract" = OPERATOR(
         [Date, DatePart] -> Int64;
@@ -2197,11 +2377,14 @@ builtin_functions! {
         [Datetime, DatePart] -> Int64;
         [Time, DatePart] -> Int64;
         [Interval, DatePart] -> Int64
-    ) { sql: Some(&CALL.named("extract").render(Render::Extract(None))) },
+    ) { sql: Some(&CALL.named("extract").render(Render::Extract(None))), null_for_null: Known },
     InternalExtractDate => "$extract_date" = OPERATOR(
         [Timestamp, opt(String)] -> Date;
         [Datetime] -> Date
-    ) { sql: Some(&CALL.named("extract").render(Render::Extract(Some("DATE")))) },
+    ) {
+        sql: Some(&CALL.named("extract").render(Render::Extract(Some("DATE")))),
+        null_for_null: Known,
+    },
     InternalExtractDatetime => "$extract_datetime" = OPERATOR(
         [Timestamp, opt(String)] -> Datetime
     ) { sql: Some(&CALL.named("extract").render(Render::Extract(Some("DATETIME")))) },
@@ -2212,10 +2395,12 @@ builtin_functions! {
     InternalGreater => "$greater" = COMPARISON([Any1, Any1] -> Bool) {
         sql: Some(&INFIX.named(">").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
+        null_for_null: Known,
     },
     InternalGreaterOrEqual => "$greater_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: Some(&INFIX.named(">=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
+        null_for_null: Known,
     },
     InternalIn => "$in" = COMPARISON([Any1, rep(Any1)] -> Bool) {
         sql: Some(&OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None))),
@@ -2251,13 +2436,16 @@ builtin_functions! {
     InternalLess => "$less" = COMPARISON([Any1, Any1] -> Bool) {
         sql: Some(&INFIX.named("<").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
+        null_for_null: Known,
     },
     InternalLessOrEqual => "$less_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: Some(&INFIX.named("<=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
+        null_for_null: Known,
     },
     InternalLike => "$like" = COMPARISON(TEXT_PAIR_TO_BOOL) {
         sql: Some(&INFIX.no_match(NoMatch::Inline)),
+        null_for_null: Known,
     },
     InternalLikeAll => "$like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
@@ -2286,13 +2474,14 @@ builtin_functions! {
         [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
         [Interval, Int64] -> Interval;
         [Int64, Interval] -> Interval
-    ) { sql: Some(&INFIX.named("*")) },
+    ) { sql: Some(&INFIX.named("*")), null_for_null: Known },
     InternalNot => "$not" = OPERATOR([Bool] -> Bool) {
         sql: Some(&OPERATOR.render(Render::PreUnary("NOT "))),
     },
     InternalNotEqual => "$not_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: Some(&INFIX.named("!=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::equality),
+        null_for_null: Known,
     },
     InternalNotLikeAll => "$not_like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
@@ -2319,6 +2508,7 @@ builtin_functions! {
     },
     InternalSubscript => "$subscript" = OPERATOR([Json, Int64] -> Json; [Json, String] -> Json) {
         sql: Some(&OPERATOR.no_match(NoMatch::Subscript)),
+        null_for_null: Known,
     },
     InternalSubtract => "$subtract" = OPERATOR(
         [Int64, Int64] -> Int64;
@@ -2334,14 +2524,14 @@ builtin_functions! {
         [Date, Interval] -> Datetime;
         [Datetime, Interval] -> Datetime;
         [Interval, Interval] -> Interval
-    ) { sql: Some(&INFIX.named("-")) },
+    ) { sql: Some(&INFIX.named("-")), null_for_null: Known },
     InternalUnaryMinus => "$unary_minus" = OPERATOR(
         [Int64] -> Int64;
         [Float64] -> Float64;
         [Numeric] -> Numeric, Numeric;
         [BigNumeric] -> BigNumeric, BigNumeric;
         [Interval] -> Interval, Interval
-    ) { sql: Some(&OPERATOR.named("-").render(Render::PreUnary("-"))) },
+    ) { sql: Some(&OPERATOR.named("-").render(Render::PreUnary("-"))), null_for_null: Known },
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use super::*;
 use crate::Span;
+use crate::analyzer::functions::builtins::NullForNull;
 use crate::function::{ArgumentCardinality, Function, UserDefinedFunction};
 use crate::labelled_enum::labelled_enum;
 use crate::types::{Collation, DateTimestampPart, Type, TypeParameterTree};
@@ -430,6 +431,26 @@ impl ParameterDeclaration {
     }
 }
 
+/// [`Expr::is_known_null_for_null`] for a `CAST` that is no `SAFE_CAST`.
+fn cast_is_known_null_for_null(from: &Type, to: &Type) -> bool {
+    let is_time = |ty: &Type| {
+        matches!(
+            ty,
+            Type::Date | Type::Datetime | Type::Time | Type::Timestamp
+        )
+    };
+    match (from, to) {
+        (Type::Struct(from), Type::Struct(to)) => {
+            let mut fields = from.iter().zip(to.iter());
+            fields.all(|(from, to)| cast_is_known_null_for_null(&from.ty, &to.ty))
+        }
+        _ if from.equivalent(to) => true,
+        (Type::String, to) => *to == Type::Bytes,
+        (Type::Int64, Type::Bool) | (Type::Bool, Type::Int64) | (Type::GraphElement(_), _) => false,
+        _ => !(is_time(from) && is_time(to)),
+    }
+}
+
 impl Expr {
     /// The user-defined function this expression calls, if it is such a call.
     pub fn user_defined_function(&self) -> Option<&Arc<dyn UserDefinedFunction>> {
@@ -491,6 +512,78 @@ impl Expr {
             ty,
             error_mode: ErrorMode::DefaultErrorMode,
             collation_list: OperationCollation::default(),
+        }
+    }
+
+    /// Whether BigQuery's planner knows that the expression is NULL where a direct operand of it is.
+    /// `false` where the planner does not know it, as for `POW(x, 2)`, `x IN (1, 2)` or
+    /// `CAST(date AS TIMESTAMP)`, although each is NULL for a NULL.
+    ///
+    /// The planner makes an inner join of an outer one below a condition that is known to be NULL
+    /// for the rows without a match, which the bytes billed and the check of a required partition
+    /// filter show.
+    pub fn is_known_null_for_null(&self) -> bool {
+        match self {
+            Expr::FunctionCall {
+                function: Function::Builtin(function),
+                alias,
+                args,
+                ..
+            } => match function.null_for_null() {
+                NullForNull::Unknown => false,
+                // No comparison of a STRUCT is, nor another function that takes one.
+                NullForNull::Known => !matches!(args.first().map(Expr::ty), Some(Type::Struct(_))),
+                NullForNull::KnownByOwnName => alias.is_none(),
+                NullForNull::KnownOverJson => {
+                    args.first().is_some_and(|arg| *arg.ty() == Type::Json)
+                }
+            },
+            Expr::Cast {
+                expr,
+                ty,
+                return_null_on_error,
+                ..
+            } => {
+                *return_null_on_error
+                    || matches!(ty, Type::Struct(_))
+                    || cast_is_known_null_for_null(expr.ty(), ty)
+            }
+            // Of a cast STRUCT, the cast of the field counts.
+            Expr::GetStructField {
+                expr, field_idx, ..
+            } => match &**expr {
+                Expr::Cast {
+                    expr: input,
+                    ty: Type::Struct(to),
+                    return_null_on_error: false,
+                    ..
+                } => match input.ty() {
+                    Type::Struct(from) => {
+                        cast_is_known_null_for_null(&from[*field_idx].ty, &to[*field_idx].ty)
+                    }
+                    _ => false,
+                },
+                _ => true,
+            },
+            Expr::GetJsonField { .. } => true,
+            Expr::FunctionCall {
+                function: Function::UserDefined(_),
+                ..
+            }
+            | Expr::Literal { .. }
+            | Expr::ColumnRef { .. }
+            | Expr::ArgumentRef { .. }
+            | Expr::CatalogColumnRef { .. }
+            | Expr::AggregateFunctionCall(_)
+            | Expr::ArrayAggregate(_)
+            | Expr::AnalyticFunctionCall(_)
+            | Expr::Parameter { .. }
+            | Expr::Constant { .. }
+            | Expr::SystemVariable { .. }
+            | Expr::MakeStruct { .. }
+            | Expr::SubqueryExpr(_)
+            | Expr::WithExpr(_)
+            | Expr::GraphGetElementProperty(_) => false,
         }
     }
 
