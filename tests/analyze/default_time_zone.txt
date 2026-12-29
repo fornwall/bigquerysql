@@ -39,12 +39,12 @@ America/Los_Angeles with offsets: SELECT CAST('2024-01-05 09:30:00 Bad/Zone' AS 
   tree: Cast(Literal(String("2024-01-05 09:30:00 Bad/Zone"), STRING)
 America/Los_Angeles with offsets: SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'
   Invalid TIMESTAMP literal at [1:8]
-America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = 'America/Los_Angeles')
-America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = 'Not/AZone')
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://bucket/x'], format = 'CSV', time_zone = 'America/Los_Angeles')
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://bucket/x'], format = 'CSV', time_zone = 'Not/AZone')
   time_zone Not/AZone is not valid.
-America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = '+01:00')
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://bucket/x'], format = 'CSV', time_zone = '+01:00')
   time_zone +01:00 is not valid.
-America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = '')
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://bucket/x'], format = 'CSV', time_zone = '')
   time_zone  is not valid.
 
 # A timestamp renders in the default zone, with a fraction of three or six digits

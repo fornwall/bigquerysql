@@ -25,7 +25,7 @@ CREATE TABLE sq_scratch.zz_t (u ARRAY<UUID>)
   Type not found: UUID at [1:39]
 CREATE TABLE sq_scratch.zz_t (u STRUCT<a UUID>)
   Type not found: UUID at [1:42]
-CREATE EXTERNAL TABLE sq_scratch.zz_t (u UUID) OPTIONS(format='CSV', uris=['gs://a/b'])
+CREATE EXTERNAL TABLE sq_scratch.zz_t (u UUID) OPTIONS(format='CSV', uris=['gs://bucket/b'])
   Type not found: UUID at [1:42]
 SELECT CAST('x' AS UUID)
   Type not found: UUID at [1:20]

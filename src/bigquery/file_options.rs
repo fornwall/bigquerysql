@@ -217,6 +217,20 @@ impl FileOptions {
         )
     }
 
+    /// The files that each list of `uris` names.
+    pub(crate) fn uris(&self) -> Vec<&str> {
+        let lists = self.values.iter().filter(|(option, _)| *option == "uris");
+        let uris = lists.flat_map(|(_, list)| match list {
+            Value::Array(uris) => &uris[..],
+            _ => &[],
+        });
+        uris.filter_map(|uri| match uri {
+            Value::String(uri) => Some(&**uri),
+            _ => None,
+        })
+        .collect()
+    }
+
     /// The value that counts, which is the last one set.
     fn value(&self, name: &str) -> Option<&Value> {
         let set = self.values.iter().rfind(|(option, _)| *option == name);

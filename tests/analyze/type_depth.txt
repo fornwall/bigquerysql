@@ -71,8 +71,8 @@
 14 CREATE VIEW d.zq (x) AS SELECT «STRUCT(»1« AS f)»
 15 CREATE VIEW d.zq (x) AS SELECT «STRUCT(»1« AS f)»
   InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
-14 CREATE EXTERNAL TABLE d.zq (x «STRUCT<f »INT64«>») OPTIONS (format = 'JSON', uris = ['gs://b/x.json'])
-15 CREATE EXTERNAL TABLE d.zq (x «STRUCT<f »INT64«>») OPTIONS (format = 'JSON', uris = ['gs://b/x.json'])
+14 CREATE EXTERNAL TABLE d.zq (x «STRUCT<f »INT64«>») OPTIONS (format = 'JSON', uris = ['gs://bucket/x.json'])
+15 CREATE EXTERNAL TABLE d.zq (x «STRUCT<f »INT64«>») OPTIONS (format = 'JSON', uris = ['gs://bucket/x.json'])
   InvalidValue: Schema nested too deeply for field x.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
 14 CREATE MATERIALIZED VIEW d.zq AS SELECT «STRUCT(»Key« AS f)» AS x FROM KeyValue
 15 CREATE MATERIALIZED VIEW d.zq AS SELECT «STRUCT(»Key« AS f)» AS x FROM KeyValue

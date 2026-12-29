@@ -232,7 +232,7 @@ CREATE TABLE sq_scratch.h (a INT64 NOT NULL HIDDEN, b STRING(5))
   HIDDEN columns are not supported
 CREATE TABLE sq_scratch.h (a INT64 HIDDEN) AS SELECT 1 AS a
   HIDDEN columns are not supported
-CREATE EXTERNAL TABLE sq_scratch.h (a INT64 HIDDEN) OPTIONS(format='CSV', uris=['gs://a/b'])
+CREATE EXTERNAL TABLE sq_scratch.h (a INT64 HIDDEN) OPTIONS(format='CSV', uris=['gs://bucket/b'])
   HIDDEN columns are not supported
 CREATE TABLE sq_scratch.h (a INT64 HIDDEN, b NOSUCH)
   Type not found: NOSUCH at [1:46]

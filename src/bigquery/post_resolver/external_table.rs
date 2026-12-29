@@ -1,15 +1,12 @@
 //! The `CREATE EXTERNAL TABLE` rules beyond the checks every option list and created column
 //! gets: its collation, its file options, and the schema its format allows.
-//!
-//! BigQuery validates the source URIs between the column checks and the schema rules here;
-//! that validation is not modeled, so a statement with a bad URI and a rejected schema reports
-//! the schema.
 
 use super::option_values::{OptionValueChecker, check_options};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::field_name::reserved_column_name_error;
 use crate::bigquery::file_options::{FileOptions, OBJECT_TABLE_FORMAT};
+use crate::bigquery::file_uri::external_table_error;
 use std::borrow::Cow;
 
 /// The formats whose files carry their own schema, so a table in them declares no columns.
@@ -45,6 +42,13 @@ pub(super) fn options(
         time_zones,
     )?;
     Ok(files)
+}
+
+/// The files, which BigQuery reads once the annotations of the columns are valid.
+pub(super) fn source_uris(create: &r::CreateExternalTableStmt, files: &FileOptions) -> Result<()> {
+    let format = files.format().unwrap_or_default();
+    let has_connection = create.base.connection.is_some();
+    reject_if(external_table_error(&files.uris(), format, has_connection))
 }
 
 /// Declared columns where the format reads its own schema, then the names of the columns, the

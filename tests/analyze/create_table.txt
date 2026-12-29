@@ -106,7 +106,7 @@ CREATE TABLE sq_scratch.zz_m11 (y MAP<STRING, INT64>, x MissingType)
   MAP type is not supported at [1:35]
 CREATE TABLE sq_scratch.zz_m10 (x MissingType, y MAP<STRING, INT64>)
   Type not found: MissingType at [1:35]
-CREATE EXTERNAL TABLE sq_scratch.zz_e (m MAP<STRING,INT64>) OPTIONS(format='CSV', uris=['gs://x/y.csv'])
+CREATE EXTERNAL TABLE sq_scratch.zz_e (m MAP<STRING,INT64>) OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
   MAP type is not supported at [1:42]
 ALTER TABLE KeyValue ADD COLUMN zm MAP<STRING, INT64>
   MAP type is not supported at [1:36]
@@ -129,11 +129,11 @@ CREATE TABLE sq_scratch.rm (n NUMERIC(5, 2) OPTIONS(rounding_mode = 'ROUND_HALF_
 
 # An external table accepts the default connection
 # A table-valued function's connection argument refuses `DEFAULT`.
-CREATE EXTERNAL TABLE et WITH CONNECTION DEFAULT OPTIONS(format='CSV', uris=['gs://b/y'])
+CREATE EXTERNAL TABLE et WITH CONNECTION DEFAULT OPTIONS(format='CSV', uris=['gs://bucket/y'])
   tree: connection=$connection_default
 
 # Invalid external tables are rejected
-CREATE EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])
+CREATE EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://bucket/y'])
   CREATE EXTERNAL TABLE LIKE is not supported at [1:31]
 CREATE OR REPLACE EXTERNAL TABLE IF NOT EXISTS et OPTIONS()
   CREATE EXTERNAL TABLE cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
@@ -171,9 +171,9 @@ CREATE EXTERNAL TABLE sq_scratch.et (x INT64, PRIMARY KEY (x) NOT ENFORCED) OPTI
   PRIMARY KEY is unsupported for external tables.
 CREATE OR REPLACE EXTERNAL TABLE sq_scratch.et (x STRING, y STRING, PRIMARY KEY(x)) DEFAULT COLLATE 'und:ci' OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
   PRIMARY KEY is unsupported for external tables.
-CREATE EXTERNAL TABLE sq_scratch.et (x INT64, PRIMARY KEY (nope) NOT ENFORCED) OPTIONS(format='CSV', uris=['gs://x/y.csv'])
+CREATE EXTERNAL TABLE sq_scratch.et (x INT64, PRIMARY KEY (nope) NOT ENFORCED) OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
   Unsupported primary key column nope either does not exist or is a pseudocolumn at [1:60]
-CREATE EXTERNAL TABLE sq_scratch.et (x INT64, FOREIGN KEY (x) REFERENCES `sq_scratch.pk_one` (k) NOT ENFORCED) OPTIONS(format='CSV', uris=['gs://x/y.csv'])
+CREATE EXTERNAL TABLE sq_scratch.et (x INT64, FOREIGN KEY (x) REFERENCES `sq_scratch.pk_one` (k) NOT ENFORCED) OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
 # `format` and the lists of strings are checked as each option is set, in order.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'csv', uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'Parquet', uris = ['gs://sq-probe-bucket/b.csv'])
@@ -340,15 +340,15 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'binary') OPTIONS (fo
   Collation 'binary' is unsupported.
 
 # A temp external table is rejected before anything resolves
-CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://b/y'])
+CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://bucket/y'])
   CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE OR REPLACE TEMP EXTERNAL TABLE IF NOT EXISTS et OPTIONS(uris=['gs://b/y'])
+CREATE OR REPLACE TEMP EXTERNAL TABLE IF NOT EXISTS et OPTIONS(uris=['gs://bucket/y'])
   CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMP EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])
+CREATE TEMP EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://bucket/y'])
   CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://b/y'])
+CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://bucket/y'])
   CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'])
+CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://bucket/y'])
   CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 
 # Create table as select numbers its columns after the query
@@ -408,20 +408,20 @@ CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTIT
     connection: connection=sq_scratch.conn
     with_partition_columns:
       column_definition_list: name=p ty=INT64 column=a.b.et.p#3 INT64
-CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS(format='CSV', uris=['gs://b/y'])
+CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS(format='CSV', uris=['gs://bucket/y'])
   tree: CreateExternalTableStmt name_path=[et] create_mode=CreateIfNotExists
     option_list: name=format value=Literal(String("CSV"), STRING)
-    option_list: name=uris value=Literal(Array([String("gs://b/y")]), ARRAY<STRING>)
+    option_list: name=uris value=Literal(Array([String("gs://bucket/y")]), ARRAY<STRING>)
 
 # An external table refuses an option name bigquery does not know
-CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], labels=b'x')
-  Unknown option: labels at [1:87]
-CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], json_options=b'x')
-  Unknown option: json_options at [1:87]
-CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], kms_key_name=b'x')
-  Unknown option: kms_key_name at [1:87]
-CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], partition_expiration_days=b'x')
-  Unknown option: partition_expiration_days at [1:87]
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://bucket/x.csv'], labels=b'x')
+  Unknown option: labels at [1:92]
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://bucket/x.csv'], json_options=b'x')
+  Unknown option: json_options at [1:92]
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://bucket/x.csv'], kms_key_name=b'x')
+  Unknown option: kms_key_name at [1:92]
+CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://bucket/x.csv'], partition_expiration_days=b'x')
+  Unknown option: partition_expiration_days at [1:92]
 
 # Create table resolves its column definitions
 CREATE TABLE t1 (a INT64, b STRING)

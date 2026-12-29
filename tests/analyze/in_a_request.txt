@@ -13,7 +13,7 @@ CREATE TABLE ds.c OPTIONS (description = (SELECT 'x' FROM ds.missing)) AS SELECT
   Table not found: ds.missing at [1:59]
 CREATE TABLE ds.c (a INT64, a INT64, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED)
   Table not found: ds.missing at [1:65]
-CREATE EXTERNAL TABLE ds.c (a nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED) OPTIONS (uris = ['gs://x'], format = 'CSV')
+CREATE EXTERNAL TABLE ds.c (a nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED) OPTIONS (uris = ['gs://bucket'], format = 'CSV')
   Table not found: ds.missing at [1:70]
 CREATE TABLE ds.c LIKE ds.missing AS SELECT 1 AS x FROM ds.z_missing
   Table not found: ds.missing at [1:24]
@@ -33,7 +33,7 @@ CREATE SEARCH INDEX i ON ds.z_missing (ALL COLUMNS) OPTIONS (analyzer = (SELECT 
   Table not found: ds.missing at [1:90]
 CREATE ROW ACCESS POLICY p ON ds.z_missing GRANT TO ('allUsers') FILTER USING (nosuch = (SELECT 1 FROM ds.missing))
   Table not found: ds.missing at [1:104]
-LOAD DATA INTO ds.c (a nosuchtype) OPTIONS (description = (SELECT 'x' FROM ds.missing)) FROM FILES (uris = ['gs://x'], format = 'CSV')
+LOAD DATA INTO ds.c (a nosuchtype) OPTIONS (description = (SELECT 'x' FROM ds.missing)) FROM FILES (uris = ['gs://bucket'], format = 'CSV')
   Table not found: ds.missing at [1:76]
 EXPORT DATA OPTIONS (uri = 'gs://x/*', nosuch = (SELECT 1 FROM ds.missing)) AS SELECT nosuch
   Table not found: ds.missing at [1:64]
@@ -77,7 +77,7 @@ CREATE INDEX i ON ds.missing (x)
   CREATE INDEX is not supported at [1:1]
 TRUNCATE TABLE ds.missing WHERE TRUE
   TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
-LOAD DATA INTO ds.c OPTIONS (table_format = 'ICEBERG', nosuch = (SELECT 1 FROM ds.missing)) FROM FILES (uris = ['gs://x'], format = 'CSV')
+LOAD DATA INTO ds.c OPTIONS (table_format = 'ICEBERG', nosuch = (SELECT 1 FROM ds.missing)) FROM FILES (uris = ['gs://bucket'], format = 'CSV')
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 CREATE OR REPLACE SNAPSHOT TABLE ds.c CLONE ds.missing FOR SYSTEM_TIME AS OF nosuch
   OR REPLACE is not allowed with CREATE SNAPSHOT TABLE. at [1:1]
@@ -107,8 +107,8 @@ CREATE TABLE ds.c LIKE ds.missing OPTIONS (storage_uri = '')
 # It does not find the table of a LIKE that it does not support, but those of the options
 CREATE EXTERNAL TABLE ds.c LIKE ds.missing OPTIONS (nosuch = 1)
   CREATE EXTERNAL TABLE LIKE is not supported at [1:33]
-CREATE EXTERNAL TABLE ds.c LIKE ds.z_missing OPTIONS (uris = ['gs://x'], format = 'CSV', description = (SELECT 'x' FROM ds.missing))
-  Table not found: ds.missing at [1:121]
+CREATE EXTERNAL TABLE ds.c LIKE ds.z_missing OPTIONS (uris = ['gs://bucket'], format = 'CSV', description = (SELECT 'x' FROM ds.missing))
+  Table not found: ds.missing at [1:126]
 
 # A name of the select list or of a WITH expression does not hide a table from this search
 # Dry runs in bigquerytest-503519 on 2026-12-25.

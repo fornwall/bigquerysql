@@ -650,7 +650,7 @@ EXPORT MODEL sq_scratch.m WITH CONNECTION `us.x` OPTIONS(uri = 1)
   EXPORT MODEL statement does not support WITH CONNECTION clause.
 LOAD DATA INTO sq_scratch.`a$b` FROM FILES(format = 1)
   Expected type STRING; found INT64; failed to set 'format' in OPTIONS() at [1:53]
-LOAD DATA INTO sq_scratch.t OPTIONS(table_format = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
+LOAD DATA INTO sq_scratch.t OPTIONS(table_format = 1) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
   Expected type STRING; found INT64; failed to set 'table_format' in OPTIONS() at [1:52]
 
 # A table for Apache Iceberg needs a connection and a storage URI

@@ -328,6 +328,7 @@ fn declaration(
             let columns = &create.base.column_definition_list;
             let mut walk = ColumnWalk::new(OptionTarget::ExternalTableColumn, values);
             walk.annotated_columns(columns)?;
+            external_table::source_uris(create, &files)?;
             external_table::declared_schema(create, &files)
         }
         S::CreateSnapshotTable(snapshot) => {

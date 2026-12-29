@@ -27,7 +27,7 @@ fn a_column_carries_the_type_parameters_of_itself_and_its_subfields() {
 fn an_external_table_keeps_its_options_for_execution() {
     for option in ["skip_leading_rows", "SKIP_LEADING_ROWS"] {
         let Statement::CreateExternalTable(create) = analyzed(&format!(
-            "CREATE EXTERNAL TABLE et OPTIONS(format='CSV', uris=['gs://b/y'], {option}=5)"
+            "CREATE EXTERNAL TABLE et OPTIONS(format='CSV', uris=['gs://bucket/y'], {option}=5)"
         )) else {
             panic!("expected an external table statement");
         };

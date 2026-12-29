@@ -6,6 +6,7 @@ use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
 use crate::bigquery::file_options::FileOptions;
+use crate::bigquery::file_uri::{load_data_error, load_data_path_error};
 use crate::bigquery::tables_before_analysis::TableLookup;
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -123,11 +124,18 @@ impl Analyzer<'_> {
                 invalid!("Use of LOAD DATA statement with TEMP TABLE requires a script or session")
             });
         }
+        let uris = files.uris();
+        if let Some(error) = uris.iter().find_map(|uri| load_data_path_error(uri)) {
+            reject!("{error}");
+        }
         files.check(
             stmt.elements.is_some(),
             stmt.with_partition_columns.is_some(),
             self.analyze_options.time_zone_offsets.as_deref(),
         )?;
+        if let Some(error) = load_data_error(&uris, stmt.with_connection.is_some()) {
+            reject!("{error}");
+        }
         reject_unsupported_load_data_clause(stmt)?;
 
         let CreateTableParts {

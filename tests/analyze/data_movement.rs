@@ -3,7 +3,7 @@ use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
 use bigquerysql::{Catalog, ErrorKind, resolved as r};
 
 fn load(options: &str) -> String {
-    format!("LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x'], {options})")
+    format!("LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x'], {options})")
 }
 
 #[test]
