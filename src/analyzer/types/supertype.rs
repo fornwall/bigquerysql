@@ -251,9 +251,6 @@ fn unify_set_pass(
     treat_parameters_as_literals: bool,
     known: &mut StructSupertypes,
 ) -> Option<Type> {
-    if set.args.is_empty() {
-        return None;
-    }
     for operand in set.typed() {
         match operand.ty {
             Type::Struct(_) => return common_struct_supertype(set, known),
@@ -461,8 +458,5 @@ pub(crate) fn set_operation_column_supertype(
 
 /// The type `args` have in common; `INT64` when there are none.
 pub(crate) fn unify_args(args: Vec<Arg<'_>>) -> Option<Type> {
-    if args.is_empty() {
-        return Some(Type::Int64);
-    }
     unify_set(&ArgSet::new(args), &mut StructSupertypes::default())
 }

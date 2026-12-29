@@ -287,27 +287,12 @@ fn unify<'a>(
 
 /// The types a signature's templated kinds stand for in one call; a kind no argument decides
 /// stands for `INT64`, or for nothing when it is a measure or a graph type.
-///
-/// Most signatures name one kind or none, so only the others allocate.
-#[derive(Default)]
-struct TemplatedTypes {
-    first: Option<(Templated, Type)>,
-    rest: Vec<(Templated, Type)>,
-}
+struct TemplatedTypes(Vec<(Templated, Type)>);
 
 impl TemplatedTypes {
     fn get(&self, kind: Templated) -> Option<&Type> {
-        let mut inferred = self.first.iter().chain(&self.rest);
+        let mut inferred = self.0.iter();
         inferred.find(|(of, _)| *of == kind).map(|(_, ty)| ty)
-    }
-
-    fn insert(&mut self, kind: Templated, ty: Option<Type>) {
-        let ty = ty.map(|ty| (kind, ty));
-        if self.first.is_none() {
-            self.first = ty;
-        } else {
-            self.rest.extend(ty);
-        }
     }
 
     fn infer(
@@ -316,7 +301,7 @@ impl TemplatedTypes {
         explain: Explain,
     ) -> std::result::Result<Self, String> {
         let signature = layout.signature;
-        let mut types = TemplatedTypes::default();
+        let mut types = TemplatedTypes(Vec::new());
         if !signature.is_templated() {
             return Ok(types);
         }
@@ -354,7 +339,7 @@ impl TemplatedTypes {
                     unify(kind, evidence, explain)?
                 }
             };
-            types.insert(kind, ty);
+            types.0.extend(ty.map(|ty| (kind, ty)));
         }
         if let Some(ret) = ret
             && types.get(ret.element().unwrap_or(ret)).is_none()
@@ -378,7 +363,7 @@ impl TemplatedTypes {
                     Templated::Range => Some(Type::Range(element())),
                     Templated::Measure | Templated::GraphElement(_) => None,
                 };
-                types.insert(kind, ty);
+                types.0.extend(ty.map(|ty| (kind, ty)));
             }
         }
         Ok(types)

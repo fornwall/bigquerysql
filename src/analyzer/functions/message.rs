@@ -199,7 +199,9 @@ pub(super) fn no_matching_signature(
         }
         NoMatch::Inline => {
             let mut message = no_matching_call(qualifier, &sql_name, ON_THE_LINE, &types);
-            if args.len() > 1 && string_literal_vs_bytes(&args[0], &args[1]) {
+            if let [lhs, rhs, ..] = args
+                && string_literal_vs_bytes(lhs, rhs, rhs.ty())
+            {
                 message.push_str(STRING_LITERAL_TO_BYTES_HINT);
             }
             message
@@ -215,7 +217,8 @@ pub(super) fn no_matching_signature(
             let name = headline.unwrap_or(&sql_name);
             let mut message = no_matching_call(qualifier, name, ON_THE_LINE, &types);
             if let [lhs, rhs] = args
-                && string_literal_vs_bytes_elements(lhs, rhs)
+                && let Type::Array(element) = rhs.ty()
+                && string_literal_vs_bytes(lhs, rhs, element)
             {
                 message.push_str(STRING_LITERAL_TO_BYTES_HINT);
             }
@@ -303,7 +306,7 @@ fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
         argument_debug_string(lhs),
         argument_type_set(&mut rest.iter().map(Arg::of)),
     );
-    if rest.iter().any(|rhs| string_literal_vs_bytes(lhs, rhs)) {
+    if (rest.iter()).any(|rhs| string_literal_vs_bytes(lhs, rhs, rhs.ty())) {
         message.push_str(STRING_LITERAL_TO_BYTES_HINT);
     }
     message
@@ -312,18 +315,14 @@ fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
 const STRING_LITERAL_TO_BYTES_HINT: &str = ". STRING and BYTES are different types that are not directly comparable. To write a BYTES \
      literal, use a b-prefixed literal such as b'bytes value'";
 
-fn string_literal_vs_bytes(lhs: &r::Expr, rhs: &r::Expr) -> bool {
-    let string_literal = |e: &r::Expr| *e.ty() == Type::String && is_literal(e);
-    (string_literal(lhs) && *rhs.ty() == Type::Bytes)
-        || (*lhs.ty() == Type::Bytes && string_literal(rhs))
-}
-
-fn string_literal_vs_bytes_elements(lhs: &r::Expr, array: &r::Expr) -> bool {
-    let Type::Array(element) = array.ty() else {
-        return false;
-    };
-    (*lhs.ty() == Type::String && is_literal(lhs) && **element == Type::Bytes)
-        || (*lhs.ty() == Type::Bytes && is_literal(array) && **element == Type::String)
+/// Whether one of `lhs` and `rhs` is a `STRING` literal and the other of type `BYTES`, where
+/// `lhs` is compared with a value of `rhs_ty`: that of `rhs`, or of its elements.
+fn string_literal_vs_bytes(lhs: &r::Expr, rhs: &r::Expr, rhs_ty: &Type) -> bool {
+    match (lhs.ty(), rhs_ty) {
+        (Type::String, Type::Bytes) => is_literal(lhs),
+        (Type::Bytes, Type::String) => is_literal(rhs),
+        _ => false,
+    }
 }
 
 /// The error for a `CASE` whose `args`, its operand, if it has one, each `WHEN` and `THEN` in turn
