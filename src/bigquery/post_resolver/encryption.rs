@@ -92,10 +92,8 @@ fn malformed_destination(
     context: &Context<'_>,
 ) -> Result<Option<String>> {
     let checked = match builtin {
-        BuiltinFunction::KeysNewWrappedKeyset => args.len(),
         BuiltinFunction::KeysRotateWrappedKeyset => 2,
-        BuiltinFunction::KeysRewrapKeyset => 3,
-        _ => return Ok(None),
+        _ => args.len(),
     };
     let mut destination = None;
     for (index, argument) in args.iter().take(checked).enumerate() {
