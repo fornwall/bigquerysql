@@ -15,7 +15,6 @@ pub(super) use coercion::{
 };
 pub(super) use conversion::{
     add_cast_or_convert_literal, add_cast_or_convert_literal_with_collation, coerce_null,
-    folded_cast_value,
 };
 pub(super) use literal::{
     collapse_explicit_literal_struct, is_error_call, is_untyped_argument, is_untyped_empty_array,

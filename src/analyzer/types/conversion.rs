@@ -1,4 +1,4 @@
-use super::coercion::{coerces_implicitly, is_literal_only_coercion};
+use super::coercion::is_literal_only_coercion;
 use super::literal::{
     collapse_explicit_literal_struct, is_error_call, is_untyped_null, retype_error_call,
 };
@@ -66,88 +66,16 @@ pub(crate) fn add_cast_or_convert_literal(
         ..
     } = &e
     {
-        let converted = match (value, target) {
-            (r::Value::String(name), Type::Enum(enum_type)) => {
-                folded_cast_value(&e, target, env, || {
-                    enum_literal_coercion_failure(
-                        name,
-                        enum_type,
-                        cast_failure(at, value, e.ty(), target),
-                    )
-                })?
-            }
-            (r::Value::Int64(v), Type::Int64) => r::Value::Int64(*v),
-            (r::Value::Null, _) => r::Value::Null,
-            (r::Value::Struct(_) | r::Value::Array(_), _) if e.ty().equivalent(target) => {
-                value.clone()
-            }
-            (r::Value::Struct(values), Type::Struct(target_fields))
-                if values.len() == target_fields.len() =>
-            {
-                let Type::Struct(source_fields) = e.ty() else {
-                    unreachable!("a struct value's literal carries a STRUCT type")
-                };
-                let mut converted: Vec<r::Value> = Vec::with_capacity(values.len());
-                for ((field_value, source), target_field) in values
-                    .iter()
-                    .zip(source_fields.iter())
-                    .zip(target_fields.iter())
-                {
-                    let field = r::Expr::literal(field_value.clone(), source.ty.clone());
-                    let converted_field =
-                        add_cast_or_convert_literal(field, &target_field.ty, env, at).map_err(
-                            |error| {
-                                if error.is_unsupported() {
-                                    error
-                                } else {
-                                    cast_failure(at, value, e.ty(), target)
-                                }
-                            },
-                        )?;
-                    match converted_field {
-                        r::Expr::Literal { value, .. } => converted.push(value),
-                        _ => return Err(unsupported_coercion(e.ty(), target)),
-                    }
-                }
-                r::Value::Struct(converted)
-            }
-            (r::Value::Array(elements), Type::Array(_))
-                if elements.is_empty() && !has_explicit_type =>
-            {
-                r::Value::Array(Vec::new())
-            }
-            (r::Value::Array(elements), Type::Json)
-                if elements.is_empty() && !has_explicit_type =>
-            {
-                r::Value::Json("[]".to_owned())
-            }
-            (r::Value::Array(elements), _) if elements.is_empty() && !has_explicit_type => {
-                return Err(cast_failure(at, value, e.ty(), target));
-            }
-            // Of all that takes an INT64, the value of an INTERVAL argument alone takes a STRING.
-            (r::Value::String(_), _)
-                if *target == Type::Int64
-                    || !has_explicit_type && is_literal_only_coercion(e.ty(), target) =>
-            {
-                folded_cast_value(&e, target, env, || cast_failure(at, value, e.ty(), target))?
-            }
+        let value = match (value, target) {
             (r::Value::Float64(v), Type::Numeric | Type::BigNumeric)
                 if !has_explicit_type && *e.ty() == Type::Float64 =>
             {
                 decimal_of_float_literal(&e, *v, *float_literal_id, target, env)?
             }
-            _ => {
-                if !coerces_implicitly(e.ty(), target) {
-                    return Err(unsupported_coercion(e.ty(), target));
-                }
-                folded_cast_value(&e, target, env, || unsupported_coercion(e.ty(), target))?
-            }
+            _ => converted_value(&e, value, *has_explicit_type, target, env, at)?,
         };
-        return Ok(r::Expr::literal_with(
-            converted,
-            target.clone(),
-            *has_explicit_type,
-        ));
+        let target = target.clone();
+        return Ok(r::Expr::literal_with(value, target, *has_explicit_type));
     }
     let collation = e.value_collation();
     let collation = if collation.is_compatible_with(target) {
@@ -156,6 +84,60 @@ pub(crate) fn add_cast_or_convert_literal(
         Default::default()
     };
     Ok(r::Expr::collated_cast(e, target.clone(), collation))
+}
+
+/// The `value` of the literal `e` in the type `target`.
+fn converted_value(
+    e: &r::Expr,
+    value: &r::Value,
+    has_explicit_type: bool,
+    target: &Type,
+    env: FoldEnv<'_>,
+    at: Option<Span>,
+) -> Result<r::Value> {
+    let ty = e.ty();
+    match (value, target) {
+        (r::Value::Null, _) => Ok(r::Value::Null),
+        (r::Value::Struct(_) | r::Value::Array(_), _) if ty.equivalent(target) => Ok(value.clone()),
+        (r::Value::Struct(values), Type::Struct(target_fields))
+            if values.len() == target_fields.len() =>
+        {
+            let Type::Struct(source_fields) = ty else {
+                unreachable!("a struct value's literal carries a STRUCT type")
+            };
+            let mut converted: Vec<r::Value> = Vec::with_capacity(values.len());
+            for (index, value_of_field) in values.iter().enumerate() {
+                let field =
+                    r::Expr::literal(value_of_field.clone(), source_fields[index].ty.clone());
+                match add_cast_or_convert_literal(field, &target_fields[index].ty, env, at) {
+                    Ok(r::Expr::Literal { value, .. }) => converted.push(value),
+                    Ok(_) => return Err(unsupported_coercion(ty, target)),
+                    Err(error) if error.is_unsupported() => return Err(error),
+                    Err(_) => return Err(cast_failure(at, value, ty, target)),
+                }
+            }
+            Ok(r::Value::Struct(converted))
+        }
+        (r::Value::Array(elements), _) if elements.is_empty() && !has_explicit_type => match target
+        {
+            Type::Array(_) => Ok(value.clone()),
+            Type::Json => Ok(r::Value::Json("[]".to_owned())),
+            _ => Err(cast_failure(at, value, ty, target)),
+        },
+        (r::Value::String(name), Type::Enum(enum_type)) => {
+            folded_cast_value(e, target, env, &|| {
+                enum_literal_coercion_failure(name, enum_type, cast_failure(at, value, ty, target))
+            })
+        }
+        // Of all that takes an INT64, the value of an INTERVAL argument alone takes a STRING.
+        (r::Value::String(_), _)
+            if *target == Type::Int64
+                || !has_explicit_type && is_literal_only_coercion(ty, target) =>
+        {
+            folded_cast_value(e, target, env, &|| cast_failure(at, value, ty, target))
+        }
+        _ => folded_cast_value(e, target, env, &|| unsupported_coercion(ty, target)),
+    }
 }
 
 pub(crate) fn add_cast_or_convert_literal_with_collation(
@@ -190,16 +172,16 @@ fn decimal_of_float_literal(
     if let Some(text) = env.float_literal_text(float_literal_id) {
         return decimal_value(&text, target).ok_or_else(|| no_decimal_value(&text, target));
     }
-    folded_cast_value(e, target, env, || {
+    folded_cast_value(e, target, env, &|| {
         no_decimal_value(&crate::encoding::double::render(value), target)
     })
 }
 
-pub(crate) fn folded_cast_value(
+fn folded_cast_value(
     e: &r::Expr,
     target: &Type,
     env: FoldEnv<'_>,
-    on_failure: impl FnOnce() -> Error,
+    on_failure: &dyn Fn() -> Error,
 ) -> Result<r::Value> {
     fold_cast(e, target, env).map_err(|failure| match failure {
         CastFailure::NeedsZoneOffsets(zone) => cast_needs_zone_offsets(&zone, target),

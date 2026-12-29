@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::analyzer::types::{
     Arg, Operand, Untyped, add_cast_or_convert_literal, coerces_by_value, coerces_implicitly,
-    coercion_cost, folded_cast_value, implicitly_coerces_to, is_literal, is_untyped_argument,
-    is_untyped_empty_array, unify_args,
+    coercion_cost, implicitly_coerces_to, is_literal, is_untyped_argument, is_untyped_empty_array,
+    unify_args,
 };
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
@@ -535,11 +535,7 @@ pub(super) fn apply(
             ));
         }
         let given = std::mem::replace(arg, r::Expr::literal(r::Value::Null, Type::Int64));
-        *arg = if param.concat_coercible && !untyped {
-            coerce_argument(given, target, env)?
-        } else {
-            add_cast_or_convert_literal(given, target, env, at)?
-        };
+        *arg = add_cast_or_convert_literal(given, target, env, at)?;
     }
     let signature = matched.concrete_signature(&args);
     Ok((args, signature))
@@ -559,28 +555,6 @@ pub(super) fn result_type(matched: &Matched, call: &Arguments<'_>) -> Result<Typ
         | ArgumentKind::GraphPath
         | ArgumentKind::Lambda(_) => unreachable!("only a parameter is of this kind"),
     }
-}
-
-fn coerce_argument(arg: r::Expr, target: &Type, env: FoldEnv<'_>) -> Result<r::Expr> {
-    let unsupported = || {
-        Error::unsupported(format!(
-            "coercing a {} argument to {target} (the CONCAT mixed-type conversion is not ported \
-             for this pair)",
-            arg.ty()
-        ))
-    };
-    let r::Expr::Literal {
-        has_explicit_type, ..
-    } = &arg
-    else {
-        return Ok(r::Expr::cast(arg, target.clone()));
-    };
-    let value = folded_cast_value(&arg, target, env, unsupported)?;
-    Ok(r::Expr::literal_with(
-        value,
-        target.clone(),
-        *has_explicit_type,
-    ))
 }
 
 #[cfg(test)]
