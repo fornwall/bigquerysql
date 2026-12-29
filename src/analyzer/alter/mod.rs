@@ -122,7 +122,6 @@ impl Analyzer<'_> {
         let actions = &stmt.actions;
         let mut alter = Alter {
             stmt,
-            object,
             table: self.find_table(&stmt.name),
             earlier_actions: &[],
             renamed_columns: NameSet::default(),
@@ -139,17 +138,7 @@ impl Analyzer<'_> {
         for (index, action) in actions.iter().enumerate() {
             alter.earlier_actions = &actions[..index];
             alter.reject_rename_column_beside_other_action(action)?;
-            let resolved = match action {
-                ast::AlterAction::AddSubEntity(_)
-                | ast::AlterAction::AlterSubEntity(_)
-                | ast::AlterAction::DropSubEntity { .. }
-                    if object != ast::AlterObject::Model =>
-                {
-                    self.resolve_replica_action(action, object)?
-                }
-                _ => Some(self.resolve_alter_action(action, &mut alter)?),
-            };
-            alter_action_list.extend(resolved);
+            alter_action_list.extend(self.resolve_alter_action(action, &mut alter)?);
         }
         alter.reject_drop_with_unknown_result()?;
 
@@ -178,47 +167,54 @@ impl Analyzer<'_> {
         }))
     }
 
+    /// Resolves an action, unless BigQuery refuses it once it has analyzed the other actions.
     fn resolve_alter_action<'a>(
         &mut self,
         action: &'a ast::AlterAction,
         alter: &mut Alter<'a>,
-    ) -> Result<r::AlterAction> {
-        match action {
+    ) -> Result<Option<r::AlterAction>> {
+        let object = alter.stmt.object;
+        let resolved = match action {
             ast::AlterAction::AddConstraint { .. }
             | ast::AlterAction::DropConstraint { .. }
             | ast::AlterAction::DropPrimaryKey { .. }
             | ast::AlterAction::AddSubEntity(_)
             | ast::AlterAction::AlterSubEntity(_)
             | ast::AlterAction::DropSubEntity { .. }
-                if alter.object == ast::AlterObject::Model =>
+                if object == ast::AlterObject::Model =>
             {
-                Err(invalid!(
+                reject!(
                     action.span(),
                     "ALTER MODEL does not support {}",
                     action_name(action)
-                ))
+                );
+            }
+            ast::AlterAction::AddSubEntity(_)
+            | ast::AlterAction::AlterSubEntity(_)
+            | ast::AlterAction::DropSubEntity { .. } => {
+                return self.resolve_replica_action(action, object);
             }
 
             ast::AlterAction::SetOptions { options, .. } => {
-                let target = OptionTarget::altered(alter.object);
-                Ok(r::AlterAction::SetOptions {
+                let target = OptionTarget::altered(object);
+                r::AlterAction::SetOptions {
                     option_list: self.resolve_altered_options(options, target)?,
-                })
+                }
             }
             ast::AlterAction::DropConstraint {
                 is_if_exists, name, ..
             } => {
                 alter.constraint_table()?;
-                Ok(r::AlterAction::DropConstraint {
+                r::AlterAction::DropConstraint {
                     is_if_exists: *is_if_exists,
                     name: name.name.to_string(),
-                })
+                }
             }
             ast::AlterAction::DropPrimaryKey { is_if_exists, .. } => {
                 alter.constraint_table()?;
-                Ok(r::AlterAction::DropPrimaryKey {
+                r::AlterAction::DropPrimaryKey {
                     is_if_exists: *is_if_exists,
-                })
+                }
             }
             ast::AlterAction::AddConstraint {
                 is_if_not_exists,
@@ -237,12 +233,12 @@ impl Analyzer<'_> {
                     );
                 }
                 let table = alter.constraint_table()?.cloned();
-                if alter.object != ast::AlterObject::Table
+                if object != ast::AlterObject::Table
                     && let ast::TableConstraint::ForeignKey(fk) = &**constraint
                 {
                     return Err(constraint_table_not_found(&fk.reference.path));
                 }
-                Ok(r::AlterAction::AddConstraint(r::AddConstraintAction {
+                r::AlterAction::AddConstraint(r::AddConstraintAction {
                     is_if_not_exists: *is_if_not_exists,
                     constraint: self.resolve_added_constraint(
                         constraint,
@@ -250,12 +246,12 @@ impl Analyzer<'_> {
                         *span,
                     )?,
                     table,
-                }))
+                })
             }
-            ast::AlterAction::AddColumn(add) => self.resolve_add_column(add, alter),
+            ast::AlterAction::AddColumn(add) => self.resolve_add_column(add, alter)?,
             ast::AlterAction::DropColumn {
                 is_if_exists, name, ..
-            } => alter.resolve_drop_column(*is_if_exists, name),
+            } => alter.resolve_drop_column(*is_if_exists, name)?,
             ast::AlterAction::RenameColumn {
                 is_if_exists,
                 name,
@@ -264,7 +260,7 @@ impl Analyzer<'_> {
             } => {
                 let renamed = alter.resolve_rename_column(*is_if_exists, name, new_name)?;
                 self.defer_field_name_error(renamed_column_error(&new_name.name));
-                Ok(renamed)
+                renamed
             }
             ast::AlterAction::RenameTo { name, span } => {
                 if alter
@@ -274,19 +270,14 @@ impl Analyzer<'_> {
                 {
                     reject!(*span, "Multiple RENAME TO actions are not supported");
                 }
-                Ok(r::AlterAction::RenameTo {
+                r::AlterAction::RenameTo {
                     new_path: identifier_vector(name),
-                })
+                }
             }
-            ast::AlterAction::SetCollate { collate, .. } => Ok(r::AlterAction::SetCollate {
+            ast::AlterAction::SetCollate { collate, .. } => r::AlterAction::SetCollate {
                 collation_name: resolve_default_collation(collate)?,
-            }),
-            ast::AlterAction::AlterColumn(column) => self.resolve_alter_column(column, alter),
-            ast::AlterAction::AddSubEntity(_)
-            | ast::AlterAction::AlterSubEntity(_)
-            | ast::AlterAction::DropSubEntity { .. } => {
-                unreachable!("`resolve_replica_action` resolves it")
-            }
+            },
+            ast::AlterAction::AlterColumn(column) => self.resolve_alter_column(column, alter)?,
             ast::AlterAction::Rebuild { .. }
             | ast::AlterAction::AddStoredColumn { .. }
             | ast::AlterAction::DropStoredColumn { .. }
@@ -297,11 +288,11 @@ impl Analyzer<'_> {
             ast::AlterAction::SetCondition { .. } => {
                 unreachable!("only ALTER DATA_POLICY parses this action")
             }
-        }
+        };
+        Ok(Some(resolved))
     }
 
-    /// Resolves an action on a replica, unless BigQuery refuses it once it has analyzed the
-    /// other actions: it alters no replica, and only a schema has one.
+    /// Resolves an action on a replica. BigQuery alters no replica, and only a schema has one.
     fn resolve_replica_action(
         &mut self,
         action: &ast::AlterAction,
@@ -395,7 +386,6 @@ impl Analyzer<'_> {
 /// An `ALTER` statement whose actions are being resolved in order.
 struct Alter<'a> {
     stmt: &'a ast::AlterStatement,
-    object: ast::AlterObject,
     table: Result<CatalogTable>,
     /// The actions ahead of the one being resolved.
     earlier_actions: &'a [ast::AlterAction],
@@ -425,8 +415,8 @@ impl Alter<'_> {
     /// Whether BigQuery finds no table for the statement's constraint actions, as it does for
     /// a view unless the statement also alters a column.
     fn hides_table_from_constraints(&self) -> bool {
-        self.object == ast::AlterObject::MaterializedView
-            || self.object == ast::AlterObject::View && !self.alters_a_column()
+        self.stmt.object == ast::AlterObject::MaterializedView
+            || self.stmt.object == ast::AlterObject::View && !self.alters_a_column()
     }
 
     fn constraint_table(&self) -> Result<Option<&CatalogTable>> {
@@ -458,7 +448,7 @@ impl Alter<'_> {
             return Err(Error::unsupported(format!(
                 "a constraint dropped by ALTER {} IF EXISTS beside no ALTER COLUMN or SET OPTIONS \
                  action (real BigQuery answers internal error 80038528)",
-                self.object.sql()
+                self.stmt.object.sql()
             )));
         }
         Ok(())
@@ -469,7 +459,7 @@ impl Alter<'_> {
         let Some(first) = self.earlier_actions.first() else {
             return Ok(());
         };
-        if self.object != ast::AlterObject::Table || renames(first) == renames(action) {
+        if self.stmt.object != ast::AlterObject::Table || renames(first) == renames(action) {
             return Ok(());
         }
         let other = if renames(action) {

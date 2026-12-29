@@ -9,6 +9,7 @@ use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::routine_language::{
     SQL, UNDECLARED, checks_library_while_resolving, is_spark_language,
+    procedure_strict_mode_is_off,
 };
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
@@ -38,15 +39,11 @@ enum DeclarationKind {
 
 /// The language a CREATE FUNCTION is written in, rejecting a body and
 /// LANGUAGE clause that do not agree.
-fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<String> {
+fn scalar_function_language(
+    stmt: &ast::CreateFunctionStatement,
+    sql_body: Option<&ast::SqlFunctionBody>,
+) -> Result<String> {
     let language = stmt.language.as_ref();
-    let sql_body = match &stmt.body {
-        Some(ast::FunctionBody::Sql(sql)) => Some(sql),
-        Some(ast::FunctionBody::Query(_)) => {
-            unreachable!("the parser reads a query body only for a table function")
-        }
-        Some(ast::FunctionBody::Code(_)) | None => None,
-    };
     if language.is_none() && sql_body.is_none() {
         reject!(
             stmt.span,
@@ -193,12 +190,11 @@ impl Analyzer<'_> {
             })
             .transpose()?;
 
-        let (sql_body, code_literal) = match &stmt.body {
-            Some(ast::FunctionBody::Sql(sql)) => (Some(sql), None),
-            Some(ast::FunctionBody::Code(code)) => (None, Some(code)),
-            Some(ast::FunctionBody::Query(_)) | None => (None, None),
+        let sql_body = match &stmt.body {
+            Some(ast::FunctionBody::Sql(sql)) => Some(sql),
+            _ => None,
         };
-        let language_string = scalar_function_language(stmt)?;
+        let language = scalar_function_language(stmt, sql_body)?;
 
         if let Some(sql) = sql_body {
             reject_query_parameter_in_body(
@@ -252,14 +248,6 @@ impl Analyzer<'_> {
             });
         }
 
-        let code = match (sql_body, code_literal) {
-            (Some(sql), _) => self.src[sql.span.start + 1..sql.span.end - 1]
-                .trim()
-                .to_string(),
-            (None, Some(code)) => code.string_literal_text().to_owned(),
-            (None, None) => String::new(),
-        };
-
         let sql_security = stmt.sql_security;
         // `is_temp` accepts no other scope.
         if stmt.scope != ast::CreateScope::Default && sql_security != ast::SqlSecurity::Unspecified
@@ -270,7 +258,7 @@ impl Analyzer<'_> {
             );
         }
 
-        if !stmt.is_aggregate && !is_temp && checks_library_while_resolving(&language_string) {
+        if !stmt.is_aggregate && !is_temp && checks_library_while_resolving(&language) {
             self.reject_mistyped_library(stmt.options.as_ref())?;
         }
         let target = if is_temp {
@@ -298,8 +286,8 @@ impl Analyzer<'_> {
                 result,
             },
             is_aggregate: stmt.is_aggregate,
-            language: language_string,
-            code,
+            language,
+            code: self.function_code(stmt.body.as_ref()),
             aggregate_expression_list,
             function_expression,
             option_list,
@@ -352,21 +340,11 @@ impl Analyzer<'_> {
             })
             .transpose()?;
 
-        let (query, code_literal) = match &stmt.body {
-            Some(ast::FunctionBody::Query(query)) => (Some(query.as_ref()), None),
-            Some(ast::FunctionBody::Code(code)) => (None, Some(code)),
-            None => (None, None),
-            Some(ast::FunctionBody::Sql(_)) => {
-                unreachable!("a table function body is Code or Query")
-            }
+        let query = match &stmt.body {
+            Some(ast::FunctionBody::Query(query)) => Some(&**query),
+            _ => None,
         };
-        let language_string = table_function_language(stmt, query.is_some())?;
-
-        let code = match (query, code_literal) {
-            (_, Some(code)) => code.string_literal_text().to_owned(),
-            (Some(query), None) => self.src[query.span.start..query.span.end].to_string(),
-            (None, None) => String::new(),
-        };
+        let language = table_function_language(stmt, query.is_some())?;
 
         if let Some(query) = query {
             reject_query_parameter_in_body(
@@ -387,8 +365,6 @@ impl Analyzer<'_> {
             }
             _ => (None, Vec::new(), declared_schema),
         };
-
-        let sql_security = stmt.sql_security;
 
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
@@ -415,14 +391,27 @@ impl Analyzer<'_> {
                 },
                 has_explicit_return_schema,
                 option_list,
-                language: language_string,
-                code,
+                language,
+                code: self.function_code(stmt.body.as_ref()),
                 query: resolved_query,
                 output_column_list,
                 is_value_table,
-                sql_security,
+                sql_security: stmt.sql_security,
             },
         ))
+    }
+
+    /// The code of a function in the language it is written in.
+    fn function_code(&self, body: Option<&ast::FunctionBody>) -> String {
+        let code = match body {
+            None => "",
+            Some(ast::FunctionBody::Code(code)) => code.string_literal_text(),
+            Some(ast::FunctionBody::Query(query)) => &self.src[query.span.start..query.span.end],
+            Some(ast::FunctionBody::Sql(sql)) => {
+                self.src[sql.span.start + 1..sql.span.end - 1].trim()
+            }
+        };
+        code.to_owned()
     }
 
     /// Resolves the query, output columns and schema of a SQL table function's body, coerced to
@@ -528,7 +517,7 @@ impl Analyzer<'_> {
         }
         let mut option_list =
             self.resolve_procedure_options(stmt.options.as_ref(), stmt.body.is_some())?;
-        if stmt.body.is_some() && !crate::bigquery::procedure_strict_mode_is_off(&option_list) {
+        if stmt.body.is_some() && !procedure_strict_mode_is_off(&option_list) {
             let simple = |parameter: &&ast::FunctionParameter| {
                 matches!(parameter.ty, ast::FunctionParameterType::Simple(_))
             };
