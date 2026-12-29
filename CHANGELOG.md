@@ -4,7 +4,7 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The crate is
 experimental: any release may change its API.
 
-## Unreleased
+## 0.4.0 - 2026-12-29
 
 ### Added
 
@@ -37,9 +37,18 @@ experimental: any release may change its API.
   than 15 `STRUCT`s, for a variable that a script declares without a type.
   `procedure_type_error` gives that for a stored procedure with too deep a parameter, which comes
   after the errors in its body.
+- `service::check_before_target_dataset` checks what BigQuery checks before it finds the dataset of
+  the table, view, function or model that a statement creates or changes.
+- `ast::Statement::unhinted` is the statement without its leading hint, and `ast::Identifier`
+  implements `Borrow<str>`.
+- `resolved::IndexType::Ai` and `index_auto_columns` and `connection` of `resolved::CreateIndexStmt`
+  for `CREATE AI INDEX`, and `condition` of `resolved::CreateEntityStmt` and
+  `resolved::AlterAction::SetCondition` for data policies. `service::StatementType` has the variants
+  `CreateAiIndex`, `DropAiIndex` and `AlterAssignment`.
 
 ### Changed
 
+- The crate needs Rust 1.101.0.
 - `ast::Identifier::name` and the `alias` of the resolved `TableScan` and `TvfScan` are
   `Arc<str>`, which the syntax tree and the resolved tree share.
 - `components` of `ast::Expr::StringLiteral` and `BytesLiteral` is `LiteralComponents`, the first
@@ -55,7 +64,6 @@ experimental: any release may change its API.
   argument or of the result of a stored routine 15 levels of any kind, as in BigQuery.
 - A `STRUCT` made in a grouping key is refused after the query has resolved, so that an error with a
   position comes first.
-
 - The tables in a `QUALIFY` or a `WINDOW` clause are looked up before analysis like the others of the
   statement, which BigQuery used not to do. `catalog_paths()` and `catalog_table_paths()` of
   `ast::visit::Node` return them too, and `prefetched_descendants()`, with its
@@ -105,7 +113,8 @@ experimental: any release may change its API.
 - The error for two like names in the list of a graph query quotes the first of them.
 - The type of an `OUT` parameter has to coerce to that of the caller's variable, not the other way
   round, and that of an `INOUT` parameter in both directions.
-- The second argument of `CONTAINS_SUBSTR` has to be a constant expression.
+- The second argument of `CONTAINS_SUBSTR`, and `json_scope`, `analyzer` and `analyzer_options` of
+  `SEARCH`, have to be constant expressions.
 - The time to resolve aggregating subqueries that nest, where each reads a variable of a `WITH(...)`
   expression, a column by which the query around it groups or a column from further outside, no
   longer doubles with each level. It still does if the grouping key is a field, such as `s.a`.
