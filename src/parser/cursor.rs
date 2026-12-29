@@ -8,7 +8,7 @@
 //! [`Parser::override_script_label_lookback`] correct the tokens that follow.
 
 use super::query::DepthModifierWithoutOverride;
-use crate::ast::Expr;
+use crate::ast::QueryParameter;
 use crate::error::{Error, Span};
 use crate::lexer;
 use crate::lexer::keyword::Keyword;
@@ -43,7 +43,7 @@ pub(super) struct Parser<'a> {
     /// Where the last list that could have been empty starts, and the token that ends it.
     pub(super) list_start: Option<(usize, TokenKind)>,
     /// The query parameters read so far.
-    pub(super) parameters: Vec<Expr>,
+    pub(super) parameters: Vec<QueryParameter>,
     /// The kind of input, such as `statement`, which messages name as in `end of statement`.
     pub(super) mode: &'static str,
     /// The token at which a statement starts without GoogleSQL's lexer knowing it.

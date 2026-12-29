@@ -202,7 +202,7 @@ impl Analyzer<'_> {
 
         if let Some(sql) = sql_body {
             reject_query_parameter_in_body(
-                sql.expression.descendants().filter_map(Node::as_expr),
+                sql.expression.descendants().find_map(query_parameter),
                 SQL_FUNCTION,
                 &stmt.declaration.name.to_sql(),
             )?;
@@ -370,7 +370,7 @@ impl Analyzer<'_> {
 
         if let Some(query) = query {
             reject_query_parameter_in_body(
-                query.descendants().filter_map(Node::as_expr),
+                query.descendants().find_map(query_parameter),
                 SQL_FUNCTION,
                 &stmt.declaration.name.to_sql(),
             )?;
@@ -504,8 +504,8 @@ impl Analyzer<'_> {
         let procedure_body = match &stmt.body {
             None => String::new(),
             Some(body) => {
-                let parameters = body.parameters.iter();
-                reject_query_parameter_in_body(parameters, PROCEDURE, &stmt.name.to_sql())?;
+                let parameter = body.parameters.first().cloned();
+                reject_query_parameter_in_body(parameter, PROCEDURE, &stmt.name.to_sql())?;
                 crate::script::validate_procedure_body(stmt, body)?;
                 self.src[body.span.start..body.span.end].to_string()
             }
@@ -1010,23 +1010,31 @@ fn is_templated(arguments: &[FunctionArgument]) -> bool {
     })
 }
 
-fn reject_query_parameter_in_body<'a>(
-    mut body: impl Iterator<Item = &'a ast::Expr>,
+fn query_parameter(node: Node<'_>) -> Option<ast::QueryParameter> {
+    let (name, span) = match node.as_expr()? {
+        ast::Expr::NamedParameter { name, span } => (Some(name.clone()), *span),
+        ast::Expr::PositionalParameter { span, .. } => (None, *span),
+        _ => return None,
+    };
+    Some(ast::QueryParameter { name, span })
+}
+
+fn reject_query_parameter_in_body(
+    parameter: Option<ast::QueryParameter>,
     routine: &str,
-    name: &str,
+    routine_name: &str,
 ) -> Result<()> {
-    let parameter = body.find_map(|expr| match expr {
-        ast::Expr::NamedParameter { name, span } => Some((*span, format!("@{}", name.name))),
-        ast::Expr::PositionalParameter { span, .. } => Some((*span, "?".to_string())),
-        _ => None,
-    });
-    match parameter {
-        Some((span, parameter)) => Err(invalid!(
-            span,
-            "Query parameter is not allowed in the body of {routine} '{name}': {parameter}"
-        )),
-        None => Ok(()),
-    }
+    let Some(parameter) = parameter else {
+        return Ok(());
+    };
+    let written = match parameter.name {
+        Some(name) => format!("@{}", name.name),
+        None => "?".to_owned(),
+    };
+    reject!(
+        parameter.span,
+        "Query parameter is not allowed in the body of {routine} '{routine_name}': {written}"
+    )
 }
 
 pub(crate) fn is_value_table_schema(columns: &[Column]) -> bool {

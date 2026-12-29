@@ -35,9 +35,9 @@ pub(crate) const SAFE_PREFIX: &str = "SAFE";
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::expr::suggestion::{closest_function_name, closest_name};
 use crate::analyzer::value::FoldEnv;
-use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
+use crate::lexer::keyword::to_path_literal;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -97,35 +97,35 @@ fn names_of_builtins(
 /// What an expression that is evaluated before the analysis suggests for `path`. It looks only
 /// among the names with the same qualifier, but in all of these, and allows other distances than
 /// a query does.
-fn closest_name_before_analysis(path: &ast::PathExpression) -> Option<&'static str> {
-    let written = path.name_strs();
-    let (last, qualifier) = written.split_last()?;
+fn closest_name_before_analysis(names: &[&str]) -> Option<&'static str> {
+    let (last, qualifier) = names.split_last()?;
     let last = last.to_ascii_lowercase();
     let qualifier = qualifier.join(".");
     let split = |name: &'static str| name.rsplit_once('.').unwrap_or(("", name));
-    let names = || {
+    let candidates = || {
         names_of_builtins(BuiltinFunction::is_found_before_analysis)
             .filter(|name| split(name).0.eq_ignore_case(&qualifier))
     };
-    let closest = closest_name(&last, names().map(|name| split(name).1))?;
-    names().find(|name| split(name).1 == closest)
+    let closest = closest_name(&last, candidates().map(|name| split(name).1))?;
+    candidates().find(|name| split(name).1 == closest)
 }
 
+/// The error for a call of `names`, which follow `safe_qualifier` in the call, that finds nothing.
 pub(super) fn function_not_found(
-    path: &ast::PathExpression,
+    names: &[&str],
     safe_qualifier: Option<&str>,
     span: Span,
     before_analysis: bool,
 ) -> Error {
     let suggestion = if before_analysis {
-        closest_name_before_analysis(path)
+        closest_name_before_analysis(names)
     } else {
         closest_function_name(
-            &path.names.join(".").to_ascii_lowercase(),
+            &names.join(".").to_ascii_lowercase(),
             names_of_builtins(|function| function.definition().suggestible),
         )
     };
-    let mut message = format!("Function not found: {}", path.to_sql());
+    let mut message = format!("Function not found: {}", to_path_literal(names));
     if let Some(suggestion) = suggestion {
         let _ = match safe_qualifier {
             Some(safe) => write!(message, "; Did you mean {safe}.{suggestion}?"),

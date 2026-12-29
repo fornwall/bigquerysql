@@ -12,6 +12,7 @@ use crate::bigquery::table_function::is_unsupported_table_function;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
+use crate::lexer::keyword::to_path_literal;
 use crate::resolved as r;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -474,10 +475,7 @@ impl Analyzer<'_> {
     ) -> Error {
         let written = name.name_strs();
         let safe_qualifier = Self::safe_qualifier(name);
-        let mut path = Cow::Borrowed(name);
-        if safe_qualifier.is_some() {
-            path.to_mut().names.remove(0);
-        }
+        let names = &written[usize::from(safe_qualifier.is_some())..];
         let before_analysis = self.enclosing.evaluated_before_analysis;
         let is_table_valued = !before_analysis
             && match written[..] {
@@ -491,10 +489,10 @@ impl Analyzer<'_> {
             invalid!(
                 span,
                 "Table-valued function is not expected here: {}",
-                path.to_sql()
+                to_path_literal(names)
             )
         } else {
-            functions::function_not_found(&path, safe_qualifier, span, before_analysis)
+            functions::function_not_found(names, safe_qualifier, span, before_analysis)
         };
         if base.is_some() {
             self.chained_name_error(base, written[written.len() - 1], scope, not_found)

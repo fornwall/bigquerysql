@@ -2,6 +2,7 @@ use super::node::node;
 use super::{
     Alias, Expr, Identifier, IdentifierList, PathExpression, Statement, TvfArgument, Type,
 };
+use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
 
 node! {
@@ -10,7 +11,7 @@ node! {
         statements: StatementList,
         /// The query parameters in the script, those of its
         /// [`NotSupportedStatement`](super::NotSupportedStatement)s included.
-        -parameters: Vec<Expr>,
+        -parameters: Vec<QueryParameter>,
     },
     /// The statements of a script or of a block or loop body.
     list StatementList { Statement },
@@ -18,6 +19,14 @@ node! {
     Label { name: Identifier },
     /// `DECLARE name, ... [type] [DEFAULT value]`.
     VariableDeclaration { names: IdentifierList, ty: Option<Type>, default: Option<Expr> },
+}
+
+/// A query parameter that a [`Script`] names: `@name`, or `?` when `name` is `None`.
+#[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "described above")]
+pub struct QueryParameter {
+    pub name: Option<Identifier>,
+    pub span: Span,
 }
 
 labelled_enum! {

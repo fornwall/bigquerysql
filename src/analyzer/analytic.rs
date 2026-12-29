@@ -557,7 +557,7 @@ impl<'a> Analyzer<'a> {
             }
             keys.push(WindowKey {
                 direction: item.direction,
-                null_order: item.null_order.clone(),
+                null_order: item.null_order,
                 ..key
             });
         }

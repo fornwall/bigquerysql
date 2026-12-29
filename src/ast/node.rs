@@ -19,6 +19,9 @@
 //!
 //! `kind Name { variants }` defines a part of the node that holds it, whose fields count as that
 //! node's own. Its [`name`](Kind::name) is the variant's name or label.
+//!
+//! Every node is `Clone` for the callers of this crate. The crate itself clones no node that holds
+//! an expression or a query: one such call links the `Clone` of nearly every node, about 200 KB.
 
 use super::visit::Node;
 use super::{

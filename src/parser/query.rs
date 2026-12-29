@@ -233,12 +233,9 @@ impl Parser<'_> {
         if alias.is_some() {
             override_if(self, overriding);
         }
-        let unspecified = IntOrUnbounded {
-            value: None,
-            span: self.empty_span_after_prev(),
-        };
-        let mut lower_bound = unspecified.clone();
-        let mut upper_bound = unspecified;
+        let unspecified = self.empty_span_after_prev();
+        let [mut lower_bound, mut upper_bound] =
+            [unspecified; 2].map(|span| IntOrUnbounded { value: None, span });
         let mut paren_lookback = ParenLookback::ForcesPlain;
         let has_lower = self.at(kw::BETWEEN);
         if self.eat([kw::BETWEEN, kw::MAX]) {

@@ -187,7 +187,6 @@ impl Analyzer<'_> {
         let columns = query.output_column_list.into_iter();
         let columns = columns.map(|output| NamedColumn::explicit(output.name, output.column));
         let scope = self.scope_of(shared_names(columns));
-        let select = ast::Select::over_list(transform.select_list.clone(), transform.span);
         let input = SelectInput {
             kind: SelectKind::ModelTransform,
             scan: query.scan,
@@ -196,7 +195,7 @@ impl Analyzer<'_> {
             force_output_columns: false,
             privacy: None,
         };
-        let (scan, names) = self.resolve_select_over(&select, None, input)?;
+        let (scan, names) = self.resolve_select_over(&transform.list.0, None, input)?;
         Ok(QueryOutput {
             scan,
             output_column_list: output_columns(&names),

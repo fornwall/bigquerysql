@@ -63,9 +63,10 @@ impl Parser<'_> {
     fn parse_transform_clause(&mut self) -> TransformClause {
         let start = self.bump();
         let (select_list, parens) = self.parenthesized(Self::parse_select_list);
+        let span = start.to(parens);
         TransformClause {
-            select_list,
-            span: start.to(parens),
+            list: TransformList(Select::over_list(select_list, span)),
+            span,
         }
     }
 

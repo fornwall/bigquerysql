@@ -245,6 +245,7 @@ labelled_enum! {
 
 node! {
     /// `NULLS FIRST` or `NULLS LAST`.
+    #[derive(Copy)]
     NullOrder { -nulls_first: bool } as if *nulls_first {
         "NullOrder(NULLS FIRST)"
     } else {

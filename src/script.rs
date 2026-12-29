@@ -85,7 +85,7 @@ pub fn declares_temporary_function(statement: &ast::Statement) -> bool {
 }
 
 fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
-    let is_named = |parameter: &ast::Expr| matches!(parameter, ast::Expr::NamedParameter { .. });
+    let is_named = |parameter: &ast::QueryParameter| parameter.name.is_some();
     if script.parameters.iter().any(is_named) && !script.parameters.iter().all(is_named) {
         reject!(
             Span::new(script.span.start, script.span.start),

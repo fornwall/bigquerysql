@@ -155,7 +155,7 @@ fn check_transform(transform: &ast::TransformClause) -> Result<()> {
         reject!("{}", refused.join(". "));
     }
     let mut seen = NameSet::default();
-    for column in &*transform.select_list {
+    for column in &*transform.list.0.select_list {
         if let Some(name) = column_name(column)
             && !seen.insert(name)
         {
