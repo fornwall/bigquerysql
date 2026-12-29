@@ -62,6 +62,15 @@ impl<'c> OptionValueChecker<'c> {
         self.evaluated(expr, || None)
     }
 
+    pub(super) fn evaluation(&self, expr: &r::Expr) -> Result<ConstantEvaluation> {
+        match self.request_catalog {
+            Some(catalog) => {
+                crate::catalog::evaluated_constant(catalog, expr, ConstantEvaluator::Statement)
+            }
+            None => Ok(ConstantEvaluation::NotEvaluated),
+        }
+    }
+
     fn evaluated<'v>(
         &mut self,
         expr: &'v r::Expr,
@@ -70,13 +79,7 @@ impl<'c> OptionValueChecker<'c> {
         if let Some(value) = expr.as_literal() {
             return Ok(Some(Cow::Borrowed(value)));
         }
-        let evaluation = match self.request_catalog {
-            Some(catalog) => {
-                crate::catalog::evaluated_constant(catalog, expr, ConstantEvaluator::Statement)?
-            }
-            None => ConstantEvaluation::NotEvaluated,
-        };
-        match evaluation {
+        match self.evaluation(expr)? {
             ConstantEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
             ConstantEvaluation::EvaluationError(error) => match error_suffix() {
                 Some(suffix) => Err(invalid!("{error}; {suffix}")),

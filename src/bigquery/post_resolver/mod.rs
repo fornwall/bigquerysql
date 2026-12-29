@@ -212,7 +212,7 @@ fn rules(
         fields::declared_columns_in_order(columns, created, values)?;
     } else if let S::AlterObject(alter) = stmt {
         fields::added_field_repeated_in_another_case(alter)?;
-        column_default::altered_column_defaults(alter)?;
+        column_default::altered_column_defaults(alter, values)?;
         embedding_column::added_embedding_columns(alter, values)?;
     }
     let is_queried = context.root == AnalysisRoot::Statement || contents.subquery;

@@ -234,7 +234,8 @@ pub mod resource {
     pub use crate::bigquery::table_schema::{
         ForeignKeyColumn, allocate_derived_names, clusters_by, derived_name_index,
         foreign_key_types, key_columns, repeated_clustering_field, too_many_clustering_fields,
-        validate_constraint_name, validate_range_partitions, value_over_maximum_length,
+        validate_constraint_name, validate_range_partitions, value_out_of_precision,
+        value_over_maximum_length,
     };
     pub use crate::bigquery::time_travel::{
         table_snapshot_failed_to_evaluate, table_snapshot_invalid_timestamp, table_snapshot_is_null,

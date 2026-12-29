@@ -47,7 +47,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     }
 
     fn column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
-        DeclaredField::of(column).map_or(Ok(()), |field| self.field(&field))
+        self.field(&DeclaredField::of(column))
     }
 
     pub(super) fn altered_columns(&mut self, alter: &r::AlterObjectStmt) -> Result<()> {
@@ -70,7 +70,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         self.column(column)?;
         fields::empty_struct(column)?;
         fields::illegal_field_name(column)?;
-        if DeclaredField::of(column).is_some_and(|field| field.annotations.not_null) {
+        if DeclaredField::of(column).annotations.not_null {
             reject!(
                 "Cannot add required fields to an existing schema. (field: {})",
                 column.name

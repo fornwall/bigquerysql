@@ -72,7 +72,7 @@ pub(super) fn added_embedding_columns(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let mut names = Vec::new();
-    for field in fields::added_columns(alter).filter_map(DeclaredField::of) {
+    for field in fields::added_columns(alter).map(DeclaredField::of) {
         if is_embedding(&field, values)? {
             names.push(format!("`{}`", field.name));
         }

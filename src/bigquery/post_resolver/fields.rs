@@ -2,7 +2,7 @@ use super::*;
 use crate::ascii::NameSet;
 use crate::bigquery::field_name::{
     GENERATED_FIELD_PREFIX, illegal_declared_field_name, invalid_query_field_name, name_with_slash,
-    published_column_name, published_field_names, reserved_column_name_error, too_long_name_error,
+    published_column_name, published_field_names, reserved_field_name_error, too_long_name_error,
     too_long_nested_name_error,
 };
 use crate::bigquery::nesting_depth::{path_to_struct, schema_error};
@@ -297,7 +297,7 @@ pub(super) fn field_name_of(field: &StructField) -> &str {
     field.name.as_deref().unwrap_or_default()
 }
 
-/// The rules that BigQuery applies to one column after the other.
+/// The rules that BigQuery applies to one field after the other, a column before the fields in it.
 pub(super) fn declared_columns_in_order(
     columns: &[r::ColumnDefinition],
     created: Option<Created<'_>>,
@@ -305,11 +305,14 @@ pub(super) fn declared_columns_in_order(
 ) -> Result<()> {
     let created = created.filter(|created| created.table.is_some());
     for column in columns {
-        reject_value_if(reserved_column_name_error(&column.name, &column.ty))?;
-        column_default::declared_column_default(column)?;
-        for field in declared_fields(column) {
+        for (at, field) in declared_fields(column).enumerate() {
+            reject_value_if(reserved_field_name_error(field.name))?;
             if let Some(created) = created {
                 rounding_mode::rounding_mode_outside_numeric(created, &field, values)?;
+            }
+            let is_the_column = at == 0;
+            if is_the_column {
+                column_default::declared_column_default(column, values)?;
             }
             embedding_column::embedding_column(column, &field, values)?;
         }

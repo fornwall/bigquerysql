@@ -180,6 +180,29 @@ pub fn value_over_maximum_length(type_name: &str, max: i64, length: usize) -> St
     format!("{type_name}({max}) has maximum length {max} but got a value with length {length}")
 }
 
+/// The error BigQuery reports for a value that a `NUMERIC(precision, scale)` or `BIGNUMERIC` column
+/// or variable does not take, even after rounding; `type_name` is `NUMERIC` or `BIGNUMERIC`.
+pub fn value_out_of_precision(type_name: &str, precision: i64, scale: i64) -> String {
+    let nines = |digits: i64| "9".repeat(usize::try_from(digits).unwrap_or_default());
+    let whole = if precision > scale {
+        nines(precision - scale)
+    } else {
+        "0".to_owned()
+    };
+    let (parameters, largest) = if scale == 0 {
+        (precision.to_string(), whole)
+    } else {
+        (
+            format!("{precision}, {scale}"),
+            format!("{whole}.{}", nines(scale)),
+        )
+    };
+    format!(
+        "{type_name}({parameters}) has precision {precision} and scale {scale} but got a value that \
+         is not in range of [-{largest}, {largest}]"
+    )
+}
+
 pub(crate) fn schema_type_name(ty: &Type) -> &'static str {
     match ty {
         Type::Struct(_) => "RECORD",

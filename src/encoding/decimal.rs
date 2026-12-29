@@ -183,6 +183,24 @@ pub(crate) fn compare_to_integer(text: &str, integer: i64) -> Ordering {
     }
 }
 
+/// Whether the value with this canonical text has at most `precision - scale` digits before the point
+/// once it is rounded to `scale` digits after it.
+///
+/// The way that a half is rounded does not matter, since the largest such value ends in an odd digit.
+pub(crate) fn rounds_within(text: &str, precision: i64, scale: i64) -> bool {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let whole = whole.trim_start_matches(['-', '0']);
+    let room = usize::try_from(precision - scale).unwrap_or_default();
+    let scale = usize::try_from(scale).unwrap_or_default();
+    let mut fraction = fraction.bytes().chain(std::iter::repeat(b'0'));
+    let is_largest = whole.len() == room
+        && whole
+            .bytes()
+            .chain(fraction.by_ref().take(scale))
+            .all(|digit| digit == b'9');
+    whole.len() <= room && !(is_largest && fraction.next().is_some_and(|digit| digit >= b'5'))
+}
+
 /// The text of a `NUMERIC` or `BIGNUMERIC` literal's value, rejecting digits
 /// past the type's scale unless they are zeros.
 ///

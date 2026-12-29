@@ -1,53 +1,142 @@
 use super::*;
 use crate::bigquery::option_setting::{NOT_A_CONSTANT_EXPRESSION, unsupported_function_call};
-use crate::bigquery::table_schema::value_over_maximum_length;
+use crate::bigquery::table_schema::{value_out_of_precision, value_over_maximum_length};
+use crate::catalog::ConstantEvaluation;
+use crate::encoding::decimal;
 use crate::function::{BuiltinFunction, Function};
 
-pub(super) fn declared_column_default(column: &r::ColumnDefinition) -> Result<()> {
+/// Checks the default value of a declared column against the type of the column.
+pub(super) fn declared_column_default(
+    column: &r::ColumnDefinition,
+    values: &OptionValueChecker<'_>,
+) -> Result<()> {
     let Some(default) = &column.default_value else {
         return Ok(());
     };
-    unsupported_call(&column.name, default)?;
-    let (Some(field), r::Expr::Literal { value, .. }) =
-        (DeclaredField::of(column), &default.expression)
-    else {
-        return Ok(());
-    };
-    reject_value_if(first_overlong_value(&field, value))
+    let value = value_of_default(&column.name, default, values)?;
+    if let Some(value) = value
+        && !calls_a_volatile_function(&default.expression)
+    {
+        reject_value_if(value_outside_the_type(&DeclaredField::of(column), &value))?;
+    }
+    Ok(())
 }
 
-fn first_overlong_value(field: &DeclaredField<'_>, value: &r::Value) -> Option<String> {
-    let (type_name, length) = match value {
-        r::Value::String(text) => ("STRING", text.chars().count()),
-        r::Value::Bytes(bytes) => ("BYTES", bytes.len()),
-        r::Value::Struct(values) => {
-            let mut fields = field.children().zip(values);
-            return fields.find_map(|(field, value)| first_overlong_value(&field, value));
-        }
-        r::Value::Array(values) => {
-            let element = field.children().next()?;
-            return (values.iter()).find_map(|value| first_overlong_value(&element, value));
-        }
-        _ => return None,
-    };
-    let TypeParameters::StringLength(max) = field.annotations.type_parameters else {
-        return None;
-    };
-    i64::try_from(length)
-        .is_ok_and(|length| length > max)
-        .then(|| {
-            let violation = value_over_maximum_length(type_name, max, length);
-            format!("Field {}: {violation}", field.path)
-        })
-}
-
-pub(super) fn altered_column_defaults(alter: &r::AlterObjectStmt) -> Result<()> {
+pub(super) fn altered_column_defaults(
+    alter: &r::AlterObjectStmt,
+    values: &OptionValueChecker<'_>,
+) -> Result<()> {
     for action in &alter.alter_action_list {
         if let r::AlterAction::AlterColumnSetDefault(set) = action {
-            unsupported_call(&set.column, &set.default_value)?;
+            value_of_default(&set.column, &set.default_value, values)?;
         }
     }
     Ok(())
+}
+
+/// The value of a default of the column named `column`, which must be a constant that a table can
+/// store; `None` where the catalog does not evaluate it.
+fn value_of_default<'v>(
+    column: &str,
+    default: &'v r::ColumnDefaultValue,
+    values: &OptionValueChecker<'_>,
+) -> Result<Option<Cow<'v, r::Value>>> {
+    let invalid = |reason: &str| {
+        reject_value(format!(
+            "Invalid default value expression for column {column}; {reason}"
+        ))
+    };
+    if let Some(reason) = unknown_name(default).or_else(|| refused_part(&default.expression)) {
+        return invalid(&reason);
+    }
+    let value = match default.expression.as_literal() {
+        Some(value) => Cow::Borrowed(value),
+        None => match values.evaluation(&for_the_user_of_the_check(&default.expression))? {
+            ConstantEvaluation::Evaluated(value) => Cow::Owned(value),
+            ConstantEvaluation::EvaluationError(error) => return invalid(&error),
+            ConstantEvaluation::NotEvaluated => return Ok(None),
+        },
+    };
+    if has_a_null_array_or_element(&value, default.expression.ty()) {
+        return invalid(&format!(
+            "Default value cannot contain NULL array or array with NULL element. Default value \
+             expression: {}",
+            default.sql
+        ));
+    }
+    Ok(Some(value))
+}
+
+/// `expr` as BigQuery evaluates it to check a default value, which is for a user of its own
+/// rather than the one who sends the request.
+fn for_the_user_of_the_check(expr: &r::Expr) -> Cow<'_, r::Expr> {
+    use r::visit::{NodeMut, Visitable as _, VisitableMut as _};
+    let is_the_user = |expr: &r::Expr| {
+        matches!(
+            expr,
+            r::Expr::FunctionCall {
+                function: Function::Builtin(BuiltinFunction::SessionUser),
+                ..
+            }
+        )
+    };
+    if !(expr.descendants()).any(|node| node.as_expr().is_some_and(is_the_user)) {
+        return Cow::Borrowed(expr);
+    }
+    let mut checked = expr.clone();
+    checked.for_each_node_mut(|node| {
+        if let NodeMut::Expr(expr) = node
+            && is_the_user(expr)
+        {
+            **expr = r::Expr::literal(r::Value::String("cloud-dataengine".into()), Type::String);
+        }
+    });
+    Cow::Owned(checked)
+}
+
+fn has_a_null_array_or_element(value: &r::Value, ty: &Type) -> bool {
+    match (value, ty) {
+        (r::Value::Null, _) => matches!(ty, Type::Array(_)),
+        (r::Value::Array(values), Type::Array(element)) => values
+            .iter()
+            .any(|value| *value == r::Value::Null || has_a_null_array_or_element(value, element)),
+        (r::Value::Struct(values), Type::Struct(fields)) => (values.iter().zip(fields.iter()))
+            .any(|(value, field)| has_a_null_array_or_element(value, &field.ty)),
+        _ => false,
+    }
+}
+
+/// Says which field a value is too long or too large for. BigQuery names the last one.
+fn value_outside_the_type(field: &DeclaredField<'_>, value: &r::Value) -> Option<String> {
+    let too_long = |type_name, max: i64, length: usize| {
+        let is_over = i64::try_from(length).is_ok_and(|length| length > max);
+        is_over.then(|| value_over_maximum_length(type_name, max, length))
+    };
+    let violation = match (value, field.annotations.type_parameters) {
+        (r::Value::Struct(values), _) => {
+            let fields = field.children().zip(values);
+            return fields
+                .filter_map(|(field, value)| value_outside_the_type(&field, value))
+                .last();
+        }
+        (r::Value::Array(values), _) => {
+            let element = field.children().next()?;
+            let mut values = values.iter().rev();
+            return values.find_map(|value| value_outside_the_type(&element, value));
+        }
+        (r::Value::String(text), TypeParameters::StringLength(max)) => {
+            too_long("STRING", max, text.chars().count())
+        }
+        (r::Value::Bytes(bytes), TypeParameters::StringLength(max)) => {
+            too_long("BYTES", max, bytes.len())
+        }
+        (r::Value::Decimal(text), TypeParameters::NumericDigits { precision, scale }) => {
+            let is_within = decimal::rounds_within(text, precision, scale);
+            (!is_within).then(|| value_out_of_precision(field.ty.external_name(), precision, scale))
+        }
+        _ => None,
+    };
+    violation.map(|violation| format!("Field {}: {violation}", field.path))
 }
 
 pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Result<()> {
@@ -63,71 +152,83 @@ pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Result<()> {
     );
 }
 
-fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
+/// Why a default value cannot name what it does: where BigQuery evaluates one, it knows neither
+/// the functions of a request nor its variables.
+fn unknown_name(default: &r::ColumnDefaultValue) -> Option<String> {
     use crate::ast::visit::{Node, Visitable as _};
-    if !calls_a_user_defined_function(&default.expression) {
+    let mut variables = Vec::new();
+    let mut names_another = false;
+    for node in r::visit::Node::Expr(&default.expression).descendants() {
+        match node.as_expr() {
+            Some(r::Expr::Constant { constant }) => variables.push(&constant.name),
+            Some(r::Expr::SystemVariable { .. }) => names_another = true,
+            Some(r::Expr::FunctionCall { function, .. }) => {
+                names_another |= matches!(function, Function::UserDefined(_));
+            }
+            _ => {}
+        }
+    }
+    if variables.is_empty() && !names_another {
         return None;
     }
     let written = crate::parser::parse_expression(&default.sql).ok()?;
     written.as_node().descendants().find_map(|node| match node {
-        Node::Expr(crate::ast::Expr::FunctionCall { name, .. }) => {
+        Node::Expr(ast::Expr::FunctionCall { name, .. }) => {
             let names = name.name_strs();
             let called = match names.as_slice() {
                 [safe, called @ ..] if safe.eq_ignore_case("SAFE") && !called.is_empty() => called,
                 names => names,
             };
-            BuiltinFunction::lookup(called)
-                .is_none()
-                .then(|| name.span.text(&default.sql).to_owned())
+            let is_unknown = BuiltinFunction::lookup(called).is_none();
+            is_unknown.then(|| format!("Function not found: {}", name.span.text(&default.sql)))
+        }
+        Node::Expr(ast::Expr::Path(path)) => {
+            let name = &path.names.first()?.name;
+            let is_variable = variables
+                .iter()
+                .any(|variable| variable.eq_ignore_case(name));
+            is_variable.then(|| format!("Unrecognized name: {name}"))
+        }
+        Node::Expr(ast::Expr::SystemVariable { path, .. }) => {
+            Some(format!("Unrecognized name: @@{}", path.names.first()?.name))
         }
         _ => None,
     })
 }
 
-fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()> {
-    if let Some(name) = user_defined_call(default) {
-        return reject_value(format!(
-            "Invalid default value expression for column {column}; Function not found: {name}"
-        ));
-    }
-    let mut reason = None;
-    if !decides_default(&default.expression, &mut reason) {
-        return Ok(());
-    }
-    reject_value_if(
-        reason.map(|reason| {
-            format!("Invalid default value expression for column {column}; {reason}")
-        }),
-    )
+fn calls_a_volatile_function(expr: &r::Expr) -> bool {
+    r::visit::Node::Expr(expr).descendants().any(|node| {
+        matches!(node.as_expr(), Some(r::Expr::FunctionCall { function, .. })
+            if function.is_volatile())
+    })
 }
 
-/// Whether `expr` consists of literals, and of casts, structs, field accesses and builtin calls
-/// over them. Notes in `reason` why the first call that a default value may not have is refused.
-/// Other checks decide about any other expression.
-fn decides_default(expr: &r::Expr, reason: &mut Option<String>) -> bool {
-    let mut decides = |expr| decides_default(expr, reason);
+/// Why the first part of `expr` that a default value may not have is refused. A call and WITH come
+/// before what is in them, a subquery after what is compared with it.
+fn refused_part(expr: &r::Expr) -> Option<String> {
     match expr {
-        r::Expr::Literal { .. } => true,
-        r::Expr::Cast { expr, format, .. } => {
-            decides(expr)
-                && format.as_deref().is_none_or(|cast| {
-                    decides(&cast.format) && cast.time_zone.as_ref().is_none_or(decides)
-                })
+        r::Expr::Cast { expr, format, .. } => refused_part(expr).or_else(|| {
+            let cast = format.as_deref()?;
+            refused_part(&cast.format).or_else(|| refused_part(cast.time_zone.as_ref()?))
+        }),
+        r::Expr::MakeStruct { fields, .. } => fields.iter().find_map(refused_part),
+        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => {
+            refused_part(expr)
         }
-        r::Expr::MakeStruct { fields, .. } => fields.iter().all(decides),
-        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => decides(expr),
         r::Expr::FunctionCall {
             function: Function::Builtin(builtin),
             args,
             ..
         } => {
-            if builtin.definition().column_default {
-                return args.iter().all(decides);
+            if !builtin.definition().column_default {
+                return Some(refused_call(*builtin));
             }
-            reason.get_or_insert_with(|| refused_call(*builtin));
-            true
+            args.iter().find_map(refused_part)
         }
-        _ => false,
+        r::Expr::SubqueryExpr(subquery) => (subquery.in_expr.as_deref().and_then(refused_part))
+            .or_else(|| Some(NOT_A_CONSTANT_EXPRESSION.to_owned())),
+        r::Expr::WithExpr(_) => Some(NOT_A_CONSTANT_EXPRESSION.to_owned()),
+        _ => None,
     }
 }
 

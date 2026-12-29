@@ -99,3 +99,70 @@ ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT DATE '2020-01-01'
   Column default expression has type DATE which cannot be assigned to column type STRING at [1:53]
 ALTER TABLE KeyValue ALTER COLUMN nope SET DEFAULT 'x'
   Column not found: nope at [1:35]
+
+# A default value holds no NULL array and no array with a NULL element
+# A NULL struct is not looked into, and the expression is named without its parentheses.
+CREATE TABLE t (a ARRAY<INT64> DEFAULT NULL)
+  InvalidValue: Invalid default value expression for column a; Default value cannot contain NULL array or array with NULL element. Default value expression: NULL
+CREATE TABLE t (a ARRAY<INT64> DEFAULT [1, NULL])
+  InvalidValue: Invalid default value expression for column a; Default value cannot contain NULL array or array with NULL element. Default value expression: [1, NULL]
+CREATE TABLE t (a STRUCT<n NUMERIC(3,1), s ARRAY<INT64>> DEFAULT (100, [NULL]))
+  InvalidValue: Invalid default value expression for column a; Default value cannot contain NULL array or array with NULL element. Default value expression: (100, [NULL])
+CREATE TABLE t (a ARRAY<STRING(3)> DEFAULT ['abcd', NULL])
+  InvalidValue: Invalid default value expression for column a; Default value cannot contain NULL array or array with NULL element. Default value expression: ['abcd', NULL]
+CREATE TABLE t (b ARRAY<INT64>   DEFAULT   ( NULL ))
+  InvalidValue: Invalid default value expression for column b; Default value cannot contain NULL array or array with NULL element. Default value expression: NULL
+ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT NULL
+CREATE TABLE t (a ARRAY<STRUCT<b INT64>> DEFAULT [STRUCT(NULL)])
+CREATE TABLE t (a STRUCT<b STRUCT<c ARRAY<INT64>>> DEFAULT STRUCT(NULL))
+CREATE TABLE t (a ARRAY<INT64> DEFAULT [])
+
+# A default value fits the length and the digits of its column
+# The value is rounded first, and the last field or element that does not fit is named.
+CREATE TABLE t (x NUMERIC(3,1) DEFAULT NUMERIC '123.45')
+  InvalidValue: Field x: NUMERIC(3, 1) has precision 3 and scale 1 but got a value that is not in range of [-99.9, 99.9]
+CREATE TABLE t (x NUMERIC(3,1) DEFAULT 99.95)
+  InvalidValue: Field x: NUMERIC(3, 1) has precision 3 and scale 1 but got a value that is not in range of [-99.9, 99.9]
+CREATE TABLE t (x NUMERIC(3,1) DEFAULT -99.94)
+CREATE TABLE t (x NUMERIC(3) DEFAULT 999.5)
+  InvalidValue: Field x: NUMERIC(3) has precision 3 and scale 0 but got a value that is not in range of [-999, 999]
+CREATE TABLE t (x NUMERIC(3) DEFAULT 999.4)
+CREATE TABLE t (x NUMERIC(2,2) DEFAULT 0.995)
+  InvalidValue: Field x: NUMERIC(2, 2) has precision 2 and scale 2 but got a value that is not in range of [-0.99, 0.99]
+CREATE TABLE t (x BIGNUMERIC(3,2) DEFAULT 10)
+  InvalidValue: Field x: BIGNUMERIC(3, 2) has precision 3 and scale 2 but got a value that is not in range of [-9.99, 9.99]
+CREATE TABLE t (a STRUCT<s STRING(3), n NUMERIC(3,1)> DEFAULT ('abcd', 100))
+  InvalidValue: Field a.n: NUMERIC(3, 1) has precision 3 and scale 1 but got a value that is not in range of [-99.9, 99.9]
+CREATE TABLE t (a STRUCT<x STRUCT<s STRING(3)>, y STRUCT<s STRING(3)>> DEFAULT (STRUCT('abcd'), STRUCT('abcde')))
+  InvalidValue: Field a.y.s: STRING(3) has maximum length 3 but got a value with length 5
+CREATE TABLE t (a ARRAY<STRING(3)> DEFAULT ['abcd', 'abcde'])
+  InvalidValue: Field a: STRING(3) has maximum length 3 but got a value with length 5
+CREATE TABLE t (a STRUCT<x STRING(3), y FLOAT64> DEFAULT ('abcd', RAND()))
+
+# Each column is checked in turn
+CREATE TABLE t (a STRING(3) DEFAULT 'abcd', b ARRAY<INT64> DEFAULT NULL)
+  InvalidValue: Field a: STRING(3) has maximum length 3 but got a value with length 4
+CREATE TABLE t (b ARRAY<INT64> DEFAULT NULL, a STRING(3) DEFAULT 'abcd')
+  InvalidValue: Invalid default value expression for column b; Default value cannot contain NULL array or array with NULL element. Default value expression: NULL
+CREATE TABLE t (b ARRAY<INT64> DEFAULT NULL, a INT64 DEFAULT LENGTH('a'))
+  InvalidValue: Invalid default value expression for column b; Default value cannot contain NULL array or array with NULL element. Default value expression: NULL
+
+# A query and WITH are no part of a default value
+# WITH is refused before what is in it, a query after what is compared with it.
+CREATE TABLE t (a BOOL DEFAULT (1 IN (SELECT 1)))
+  InvalidValue: Invalid default value expression for column a; Expected constant expression but found unsupported statement or clause
+CREATE TABLE t (a STRING DEFAULT CAST(1 IN (SELECT 1) AS STRING))
+  InvalidValue: Invalid default value expression for column a; Expected constant expression but found unsupported statement or clause
+CREATE TABLE t (a BOOL DEFAULT NOT (1 IN (SELECT 1)))
+  InvalidValue: Invalid default value expression for column a; Found unsupported function call 'NOT'
+CREATE TABLE t (a BOOL DEFAULT (LENGTH('a') IN (SELECT 1)))
+  InvalidValue: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
+CREATE TABLE t (a INT64 DEFAULT WITH(x AS LENGTH('a'), x))
+  InvalidValue: Invalid default value expression for column a; Expected constant expression but found unsupported statement or clause
+
+# A default value names no system variable
+# The variable is refused before a function that a default value may not call.
+CREATE TABLE t (a STRING DEFAULT @@time_zone)
+  InvalidValue: Invalid default value expression for column a; Unrecognized name: @@time_zone
+CREATE TABLE t (a STRING DEFAULT UPPER(@@Time_Zone))
+  InvalidValue: Invalid default value expression for column a; Unrecognized name: @@Time_Zone
