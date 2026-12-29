@@ -54,9 +54,7 @@ pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: C
 }
 
 pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
-    root.for_each_column_read(|column| {
-        out.insert(column.id);
-    });
+    out.extend(root.columns_read().iter().map(|column| column.id));
 }
 
 fn prune_table(table: &mut r::TableScan, referenced: &ColumnIdSet) {

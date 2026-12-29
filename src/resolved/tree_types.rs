@@ -9,29 +9,21 @@ use super::dump::Dumper;
 use super::visit::{Node, NodeMut};
 use super::{ResolvedColumn, Scan, Spine};
 
-/// Receives the child nodes and columns in the fields of a node.
-pub(super) trait Visitor<'a> {
-    fn node(&mut self, _node: Node<'a>) {}
-
-    fn nodes(&mut self, nodes: impl Iterator<Item = Node<'a>>) {
-        nodes.for_each(|node| self.node(node));
-    }
-
-    fn column(&mut self, _column: &'a ResolvedColumn) {}
-
-    /// Receives a column in a field marked `as read`.
-    fn read_column(&mut self, _column: &'a ResolvedColumn) {}
+/// Collects what a visit of the fields of a node is to find.
+#[derive(Default)]
+pub(super) struct Visitor<'v, 'a> {
+    /// The child nodes.
+    pub(super) nodes: Option<&'v mut Vec<Node<'a>>>,
+    /// The columns in the fields marked `as read`.
+    pub(super) read: Option<&'v mut Vec<&'a ResolvedColumn>>,
 }
 
 /// [`Visitor`] of mutably borrowed fields.
-pub(super) trait VisitorMut<'a> {
-    fn node(&mut self, _node: NodeMut<'a>) {}
-
-    fn nodes(&mut self, nodes: impl Iterator<Item = NodeMut<'a>>) {
-        nodes.for_each(|node| self.node(node));
-    }
-
-    fn column(&mut self, _column: &'a mut ResolvedColumn) {}
+pub(super) struct VisitorMut<'v, 'a> {
+    /// The child nodes.
+    pub(super) nodes: &'v mut Vec<NodeMut<'a>>,
+    /// The columns, whether the node reads or produces them.
+    pub(super) columns: Option<&'v mut Vec<&'a mut ResolvedColumn>>,
 }
 
 /// A type [`tree_types!`] defines: visits or writes each of its fields in declaration order.
@@ -39,8 +31,8 @@ pub(super) trait Fields {
     /// The name of an enum's variant, or nothing for a struct.
     fn variant(&self) -> &'static str;
     fn write_fields<'a>(&'a self, d: &mut Dumper<'a>);
-    fn visit_fields<'a, V: Visitor<'a>>(&'a self, visitor: &mut V);
-    fn visit_fields_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V);
+    fn visit_fields<'a>(&'a self, visitor: &mut Visitor<'_, 'a>);
+    fn visit_fields_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>);
 }
 
 /// The type of a field; by default it holds nothing to visit or write.
@@ -60,22 +52,11 @@ pub(super) trait Field {
         d.list(name, slice);
     }
 
-    fn visit<'a, V: Visitor<'a>>(&'a self, _visitor: &mut V) {}
-    fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, _visitor: &mut V) {}
+    fn visit<'a>(&'a self, _visitor: &mut Visitor<'_, 'a>) {}
+    fn visit_mut<'a>(&'a mut self, _visitor: &mut VisitorMut<'_, 'a>) {}
 
-    fn visit_slice<'a, V: Visitor<'a>>(slice: &'a [Self], visitor: &mut V)
-    where
-        Self: Sized,
-    {
-        slice.iter().for_each(|item| item.visit(visitor));
-    }
-
-    fn visit_slice_mut<'a, V: VisitorMut<'a>>(slice: &'a mut [Self], visitor: &mut V)
-    where
-        Self: Sized,
-    {
-        slice.iter_mut().for_each(|item| item.visit_mut(visitor));
-    }
+    /// Visits the columns of a field marked `as read`.
+    fn read<'a>(&'a self, _visitor: &mut Visitor<'_, 'a>) {}
 }
 
 /// Defines tree types from struct and enum definitions with public fields. A column field
@@ -107,12 +88,12 @@ macro_rules! tree_types {
                 $( $crate::resolved::tree_types::Field::write(&self.$field, stringify!($field), d); )*
             }
 
-            fn visit_fields<'a, V: $crate::resolved::tree_types::Visitor<'a>>(&'a self, visitor: &mut V) {
+            fn visit_fields<'a>(&'a self, visitor: &mut $crate::resolved::tree_types::Visitor<'_, 'a>) {
                 let $name { $($field),* } = self;
                 $( tree_types!(@visit $field, visitor $(, $read)?); )*
             }
 
-            fn visit_fields_mut<'a, V: $crate::resolved::tree_types::VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
+            fn visit_fields_mut<'a>(&'a mut self, visitor: &mut $crate::resolved::tree_types::VisitorMut<'_, 'a>) {
                 let $name { $($field),* } = self;
                 $( $crate::resolved::tree_types::Field::visit_mut($field, visitor); )*
             }
@@ -174,7 +155,7 @@ macro_rules! tree_types {
                 )*}
             }
 
-            fn visit_fields<'a, V: $crate::resolved::tree_types::Visitor<'a>>(&'a self, visitor: &mut V) {
+            fn visit_fields<'a>(&'a self, visitor: &mut $crate::resolved::tree_types::Visitor<'_, 'a>) {
                 match self {$(
                     $name::$variant $((tree_types!(@name inner $inner)))? $({ $($field),* })? => {
                         $( <$inner as $crate::resolved::tree_types::Field>::visit(inner, visitor); )?
@@ -183,7 +164,7 @@ macro_rules! tree_types {
                 )*}
             }
 
-            fn visit_fields_mut<'a, V: $crate::resolved::tree_types::VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
+            fn visit_fields_mut<'a>(&'a mut self, visitor: &mut $crate::resolved::tree_types::VisitorMut<'_, 'a>) {
                 match self {$(
                     $name::$variant $((tree_types!(@name inner $inner)))? $({ $($field),* })? => {
                         $( <$inner as $crate::resolved::tree_types::Field>::visit_mut(inner, visitor); )?
@@ -202,23 +183,11 @@ macro_rules! tree_types {
         $crate::resolved::tree_types::Field::visit($field, $visitor)
     };
     (@visit $field:ident, $visitor:ident, read) => {
-        $crate::resolved::tree_types::Field::visit(
-            $field,
-            &mut $crate::resolved::tree_types::Reads(&mut *$visitor),
-        )
+        $crate::resolved::tree_types::Field::read($field, $visitor)
     };
 }
 
 pub(super) use tree_types;
-
-/// Passes the columns of a field marked `as read` to [`Visitor::read_column`].
-pub(super) struct Reads<'v, V>(pub(super) &'v mut V);
-
-impl<'a, V: Visitor<'a>> Visitor<'a> for Reads<'_, V> {
-    fn column(&mut self, column: &'a ResolvedColumn) {
-        self.0.read_column(column);
-    }
-}
 
 impl Field for ResolvedColumn {
     fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
@@ -229,12 +198,16 @@ impl Field for ResolvedColumn {
         d.columns(name, slice);
     }
 
-    fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
-        visitor.column(self);
+    fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
+        if let Some(columns) = &mut visitor.columns {
+            columns.push(self);
+        }
     }
 
-    fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
-        visitor.column(self);
+    fn read<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
+        if let Some(read) = &mut visitor.read {
+            read.push(self);
+        }
     }
 }
 
@@ -249,16 +222,16 @@ impl<T: Field> Field for [T] {
         T::write_slice(self, name, d);
     }
 
-    fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
-        if !self.is_empty() {
-            T::visit_slice(self, visitor);
-        }
+    fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
+        self.iter().for_each(|item| item.visit(visitor));
     }
 
-    fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
-        if !self.is_empty() {
-            T::visit_slice_mut(self, visitor);
-        }
+    fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
+        self.iter_mut().for_each(|item| item.visit_mut(visitor));
+    }
+
+    fn read<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
+        self.iter().for_each(|item| item.read(visitor));
     }
 }
 
@@ -273,13 +246,13 @@ impl<T: Field> Field for Option<T> {
         }
     }
 
-    fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
+    fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
         if let Some(value) = self {
             value.visit(visitor);
         }
     }
 
-    fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
+    fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
         if let Some(value) = self {
             value.visit_mut(visitor);
         }
@@ -298,12 +271,16 @@ macro_rules! owners {
                 (**self).write_item(name, d);
             }
 
-            fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
+            fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
                 (**self).visit(visitor);
             }
 
-            fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
+            fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
                 (**self).visit_mut(visitor);
+            }
+
+            fn read<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
+                (**self).read(visitor);
             }
         }
     )*};

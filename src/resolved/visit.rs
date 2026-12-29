@@ -82,7 +82,7 @@ macro_rules! nodes {
                 }
             }
 
-            fn visit_fields(self, visitor: &mut impl Visitor<'a>) {
+            fn visit_fields(self, visitor: &mut Visitor<'_, 'a>) {
                 // A table scan is a node of its own only as a statement's target.
                 if let Node::Scan(Scan::Table(table)) = self {
                     return table.visit_fields(visitor);
@@ -101,7 +101,7 @@ macro_rules! nodes {
                 }
             }
 
-            fn visit_fields(self, visitor: &mut impl VisitorMut<'a>) {
+            fn visit_fields(self, visitor: &mut VisitorMut<'_, 'a>) {
                 if let NodeMut::Scan(Scan::Table(table)) = self {
                     return table.visit_fields_mut(visitor);
                 }
@@ -142,20 +142,14 @@ macro_rules! nodes {
                     d.nodes(name, slice);
                 }
 
-                fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
-                    visitor.node(Node::$ty(self));
+                fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
+                    if let Some(nodes) = &mut visitor.nodes {
+                        nodes.push(Node::$ty(self));
+                    }
                 }
 
-                fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
-                    visitor.node(NodeMut::$ty(self));
-                }
-
-                fn visit_slice<'a, V: Visitor<'a>>(slice: &'a [Self], visitor: &mut V) {
-                    visitor.nodes(slice.iter().map(Node::$ty));
-                }
-
-                fn visit_slice_mut<'a, V: VisitorMut<'a>>(slice: &'a mut [Self], visitor: &mut V) {
-                    visitor.nodes(slice.iter_mut().map(NodeMut::$ty));
+                fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
+                    visitor.nodes.push(NodeMut::$ty(self));
                 }
             }
         )*
@@ -196,11 +190,11 @@ macro_rules! node_parts {
                 d.part(name, self);
             }
 
-            fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
+            fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
                 self.visit_fields(visitor);
             }
 
-            fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
+            fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
                 self.visit_fields_mut(visitor);
             }
         }
@@ -224,100 +218,13 @@ node_parts! {
     WithScan,
 }
 
-/// Collects the child nodes.
-impl<'a> Visitor<'a> for Vec<Node<'a>> {
-    // Out of line: inlined, growing the list takes 60 to 200 bytes at each of the hundreds of
-    // fields.
-    #[inline(never)]
-    fn node(&mut self, node: Node<'a>) {
-        self.push(node);
-    }
-
-    #[inline(never)]
-    fn nodes(&mut self, nodes: impl Iterator<Item = Node<'a>>) {
-        self.extend(nodes);
-    }
-}
-
-/// Passes on the child nodes. One closure type for all, as each takes 20 kB of code.
-impl<'a> Visitor<'a> for &mut dyn FnMut(Node<'a>) {
-    fn node(&mut self, node: Node<'a>) {
-        self(node);
-    }
-}
-
-/// Collects the child nodes.
-impl<'a> VisitorMut<'a> for Vec<NodeMut<'a>> {
-    #[inline(never)]
-    fn node(&mut self, node: NodeMut<'a>) {
-        self.push(node);
-    }
-
-    #[inline(never)]
-    fn nodes(&mut self, nodes: impl Iterator<Item = NodeMut<'a>>) {
-        self.extend(nodes);
-    }
-}
-
-/// Collects the columns read.
-impl<'a> Visitor<'a> for Vec<&'a ResolvedColumn> {
-    fn read_column(&mut self, column: &'a ResolvedColumn) {
-        self.push(column);
-    }
-}
-
-/// Collects the child nodes and passes on the columns read.
-struct ReadColumns<'a, F> {
-    nodes: Vec<Node<'a>>,
-    read: F,
-}
-
-impl<'a, F: FnMut(&'a ResolvedColumn)> Visitor<'a> for ReadColumns<'a, F> {
-    fn node(&mut self, node: Node<'a>) {
-        self.nodes.node(node);
-    }
-
-    fn nodes(&mut self, nodes: impl Iterator<Item = Node<'a>>) {
-        self.nodes.nodes(nodes);
-    }
-
-    fn read_column(&mut self, column: &'a ResolvedColumn) {
-        (self.read)(column);
-    }
-}
-
-/// Collects the child nodes and maps the id of every column, read or produced.
-struct MapColumnIds<'a, 'm> {
-    nodes: Vec<NodeMut<'a>>,
-    map: &'m mut dyn FnMut(usize) -> usize,
-}
-
-impl<'a> VisitorMut<'a> for MapColumnIds<'a, '_> {
-    fn node(&mut self, node: NodeMut<'a>) {
-        self.nodes.push(node);
-    }
-
-    fn column(&mut self, column: &'a mut ResolvedColumn) {
-        column.id = (self.map)(column.id);
-    }
-}
-
 impl<'a> Node<'a> {
     /// Appends this node's direct children to `out`, in field order.
     pub fn children(self, out: &mut Vec<Node<'a>>) {
-        self.visit_fields(out);
-    }
-
-    /// Pushes what `entry` makes of this node's direct children, so that the first is on top.
-    pub(crate) fn push_children<T>(
-        self,
-        stack: &mut Vec<T>,
-        mut entry: impl FnMut(Node<'a>) -> Option<T>,
-    ) {
-        let from = stack.len();
-        let mut push: &mut dyn FnMut(Node<'a>) = &mut |child| stack.extend(entry(child));
-        self.visit_fields(&mut push);
-        stack[from..].reverse();
+        self.visit_fields(&mut Visitor {
+            nodes: Some(out),
+            ..Visitor::default()
+        });
     }
 
     /// Walks this node and its descendants in depth-first preorder.
@@ -356,27 +263,38 @@ impl<'a> Node<'a> {
     /// Call it on each of a tree's [`descendants`](Self::descendants) to
     /// collect every column the tree reads.
     pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
-        self.visit_fields(out);
+        self.visit_fields(&mut Visitor {
+            read: Some(out),
+            ..Visitor::default()
+        });
     }
 
-    /// Calls `read` with each column this node and its descendants read, in no particular order.
-    pub(crate) fn for_each_column_read(self, read: impl FnMut(&'a ResolvedColumn)) {
-        let nodes = Vec::with_capacity(16);
-        let mut visitor = ReadColumns { nodes, read };
-        visitor.nodes.push(self);
-        while let Some(node) = visitor.nodes.pop() {
+    /// The columns this node and its descendants read, in no particular order. A column that several
+    /// places read is there several times.
+    pub(crate) fn columns_read(self) -> Vec<&'a ResolvedColumn> {
+        let mut columns = Vec::with_capacity(16);
+        let mut nodes = Vec::with_capacity(16);
+        nodes.push(self);
+        while let Some(node) = nodes.pop() {
             // A grouping set repeats columns that the keys of its GROUP BY read.
             if !matches!(node, Node::GroupingSet(_)) {
-                node.visit_fields(&mut visitor);
+                node.visit_fields(&mut Visitor {
+                    nodes: Some(&mut nodes),
+                    read: Some(&mut columns),
+                });
             }
         }
+        columns
     }
 }
 
 impl<'a> NodeMut<'a> {
     /// Appends this node's direct children to `out`, in field order.
     pub fn children(self, out: &mut Vec<NodeMut<'a>>) {
-        self.visit_fields(out);
+        self.visit_fields(&mut VisitorMut {
+            nodes: out,
+            columns: None,
+        });
     }
 }
 
@@ -418,13 +336,18 @@ pub trait VisitableMut {
     where
         Self: Sized,
     {
-        let nodes = vec![self.as_node_mut()];
-        let map = &mut map;
-        let mut visitor = MapColumnIds { nodes, map };
-        while let Some(node) = visitor.nodes.pop() {
-            let first_child = visitor.nodes.len();
-            node.visit_fields(&mut visitor);
-            visitor.nodes[first_child..].reverse();
+        let mut nodes = vec![self.as_node_mut()];
+        let mut columns = Vec::new();
+        while let Some(node) = nodes.pop() {
+            let first_child = nodes.len();
+            node.visit_fields(&mut VisitorMut {
+                nodes: &mut nodes,
+                columns: Some(&mut columns),
+            });
+            nodes[first_child..].reverse();
+            for column in columns.drain(..) {
+                column.id = map(column.id);
+            }
         }
     }
 }

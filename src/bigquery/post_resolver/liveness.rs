@@ -103,14 +103,14 @@ impl<'a> Liveness<'a> {
         // Each column that copies another, with that one.
         let mut copies = Vec::new();
         let mut stack = vec![(Node::Statement(stmt), false)];
+        let mut children = Vec::new();
         let mut ancestors = Vec::new();
         while let Some((node, leaving)) = stack.pop() {
             if !leaving {
                 stack.push((node, true));
                 ancestors.push(node);
-                node.push_children(&mut stack, |child| {
-                    (!is_option(child)).then_some((child, false))
-                });
+                push_children_except_options(node, &mut children);
+                stack.extend(children.drain(..).rev().map(|child| (child, false)));
                 continue;
             }
             ancestors.pop();

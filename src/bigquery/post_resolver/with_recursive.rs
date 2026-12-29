@@ -5,6 +5,7 @@ use crate::resolved::visit::Node;
 /// restriction on nested WITH applies only inside the entries.
 pub(super) fn validate(stmt: &r::Statement, root: AnalysisRoot) -> Result<()> {
     let mut stack = vec![(Node::Statement(stmt), false)];
+    let mut children = Vec::new();
     while let Some((node, in_recursive_entry)) = stack.pop() {
         let recursive_with = match node {
             Node::Scan(r::Scan::With(with)) => {
@@ -23,10 +24,11 @@ pub(super) fn validate(stmt: &r::Statement, root: AnalysisRoot) -> Result<()> {
             }
             _ => false,
         };
-        node.push_children(&mut stack, |child| {
+        node.children(&mut children);
+        stack.extend(children.drain(..).rev().map(|child| {
             let enters_entry = recursive_with && matches!(child, Node::WithEntry(_));
-            Some((child, in_recursive_entry || enters_entry))
-        });
+            (child, in_recursive_entry || enters_entry)
+        }));
     }
     Ok(())
 }

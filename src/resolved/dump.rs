@@ -149,7 +149,8 @@ impl<'a> Dumper<'a> {
     }
 
     /// Writes a node named `inline_name` here, by calling `write_fields`, or `name` on a line of
-    /// its own.
+    /// its own. Expressions nest without bound, and [`Node::write_fields`] would add a large
+    /// frame for each.
     #[inline(never)]
     pub(super) fn node(
         &mut self,

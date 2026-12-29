@@ -42,6 +42,7 @@ pub(super) fn first_query_violation(
         options: context.options,
         functions: CalledFunctions::default(),
         stack: Vec::with_capacity(32),
+        children: Vec::with_capacity(8),
         groups: Vec::new(),
         rewrites: multilevel::Rewrites::default(),
         is_first_count: false,
@@ -104,6 +105,8 @@ struct Walk<'a, 'o> {
     options: &'o crate::AnalyzeOptions,
     functions: CalledFunctions,
     stack: Vec<Visit<'a>>,
+    /// The children of the node being entered; a field for its memory to be used again.
+    children: Vec<Node<'a>>,
     groups: Vec<&'a r::AnalyticFunctionGroup>,
     rewrites: multilevel::Rewrites,
     is_first_count: bool,
@@ -190,7 +193,9 @@ impl<'a> Walk<'a, '_> {
         };
         let aggregation = visit.node.as_scan().and_then(r::Scan::aggregate_base);
         let keys = aggregation.map_or(&[][..], |base| &base.group_by_list);
-        (visit.node).push_children(&mut self.stack, |child| {
+        visit.node.children(&mut self.children);
+        let children = self.children.drain(..).rev();
+        for child in children.filter(|child| is_read(*child)) {
             let is_grouping_key = matches!(child, Node::ComputedColumn(column)
                 if keys.as_ptr_range().contains(&std::ptr::from_ref(column)));
             let location = match (visit.location, child) {
@@ -198,11 +203,11 @@ impl<'a> Walk<'a, '_> {
                 (_, Node::ColumnDefaultValue(_)) => Location::ColumnDefault,
                 (location, _) => location,
             };
-            is_read(child).then(|| Visit {
+            self.stack.push(Visit {
                 is_grouping_key,
                 ..Visit::new(child, location)
-            })
-        });
+            });
+        }
         Ok(())
     }
 

@@ -162,6 +162,7 @@ impl<'stmt> Validator<'stmt> {
     /// Checks every node, giving each the scope its position has.
     pub(super) fn walk(&mut self, stmt: &'stmt Statement) {
         let mut pending = Pending(vec![(stmt.as_node(), Scope::default())]);
+        let mut children = Vec::new();
         while let Some((node, scope)) = pending.0.pop() {
             #[cfg(test)]
             self.walked.push((node.kind(), node.address()));
@@ -284,7 +285,13 @@ impl<'stmt> Validator<'stmt> {
                     pending.push([&*s.subquery], &scope.with_params(IdSet::of(passed)));
                     pending.push([&*s.input_scan], &scope);
                 }
-                _ => node.push_children(&mut pending.0, |child| Some((child, inner.clone()))),
+                _ => {
+                    node.children(&mut children);
+                    let children = children.drain(..).rev();
+                    pending
+                        .0
+                        .extend(children.map(|child| (child, inner.clone())));
+                }
             }
         }
     }
