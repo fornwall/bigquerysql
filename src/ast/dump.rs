@@ -30,93 +30,42 @@ pub(super) fn render(root: Node, sql: &str, snippets: bool) -> String {
 }
 
 const MAX_SNIPPET_CHARS: usize = 30;
-
 const ELLIPSIS: &str = "...";
-const ELLIPSIS_LEN: usize = ELLIPSIS.len();
+/// How much of either end a shortened snippet keeps at least, however long the words there are.
+const MIN_SIDE_CHARS: usize = 10;
 
-fn summary_string(s: &str) -> String {
-    let normalized = normalize_whitespace(s);
-    if normalized.chars().count() <= MAX_SNIPPET_CHARS {
-        return normalized;
+/// The text with each line break or other space as a blank, and an ellipsis for the middle of a
+/// long one.
+fn summary_string(text: &str) -> String {
+    let text = text.trim_matches(is_space_char).replace("\r\n", " ");
+    let blank_space = |c| if is_space_char(c) { ' ' } else { c };
+    let text: Vec<char> = text.chars().map(blank_space).collect();
+    if text.len() <= MAX_SNIPPET_CHARS {
+        return text.iter().collect();
     }
-
-    let min_side = std::cmp::min(
-        (MAX_SNIPPET_CHARS - ELLIPSIS_LEN) / 2,
-        MAX_SNIPPET_CHARS / 3,
-    );
-
-    let (prefix, prefix_len) = prefix_before_ellipsis(&normalized, min_side);
-    let suffix = suffix_after_ellipsis(&normalized, min_side, MAX_SNIPPET_CHARS - prefix_len);
-    format!("{prefix}{ELLIPSIS}{suffix}")
+    let room = MAX_SNIPPET_CHARS - ELLIPSIS.len();
+    let prefix = side(text.iter(), room - MIN_SIDE_CHARS);
+    let suffix = side(text.iter().rev(), room - prefix.len());
+    let prefix: String = prefix.iter().collect();
+    let suffix: String = suffix.iter().rev().collect();
+    prefix + ELLIPSIS + &suffix
 }
 
-fn is_word_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
-
-fn normalize_whitespace(s: &str) -> String {
-    let s = s.trim_matches(is_space_char);
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if !is_space_char(c) {
-            out.push(c);
-            continue;
+/// The first `max` of `chars`, or fewer if a word ends before, without the spaces at the end.
+fn side<'a>(chars: impl Iterator<Item = &'a char>, max: usize) -> Vec<char> {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut side: Vec<char> = Vec::new();
+    for &c in chars.take(max) {
+        let continues_word = is_word(c) && side.last().is_some_and(|&last| is_word(last));
+        if side.len() >= MIN_SIDE_CHARS && !continues_word {
+            break;
         }
-        if c == '\r' && chars.peek() == Some(&'\n') {
-            chars.next();
-        }
-        out.push(' ');
+        side.push(c);
     }
-    out
-}
-
-fn prefix_before_ellipsis(s: &str, min_side: usize) -> (String, usize) {
-    let max_prefix = MAX_SNIPPET_CHARS - ELLIPSIS_LEN - min_side;
-    let mut prefix = String::new();
-    let mut len = 0;
-    let mut trailing_spaces = 0;
-    let mut in_word = false;
-    for c in s.chars() {
-        let prev_in_word = in_word;
-        in_word = is_word_char(c);
-        if len >= min_side && !(prev_in_word && in_word) {
-            break;
-        }
-        prefix.push(c);
-        len += 1;
-        trailing_spaces = if is_space_char(c) {
-            trailing_spaces + 1
-        } else {
-            0
-        };
-        if len >= max_prefix {
-            break;
-        }
+    while side.last() == Some(&' ') {
+        side.pop();
     }
-    let trimmed = prefix.trim_end_matches(is_space_char);
-    (trimmed.to_string(), len - trailing_spaces)
-}
-
-fn suffix_after_ellipsis(s: &str, min_side: usize, budget: usize) -> String {
-    let max_suffix = budget - ELLIPSIS_LEN;
-    let mut rev: Vec<char> = Vec::new();
-    let mut len = 0;
-    let mut in_word = false;
-    for c in s.chars().rev() {
-        let prev_in_word = in_word;
-        in_word = is_word_char(c);
-        if len >= min_side && !(prev_in_word && in_word) {
-            break;
-        }
-        rev.push(c);
-        len += 1;
-        if len >= max_suffix {
-            break;
-        }
-    }
-    let suffix: String = rev.iter().rev().collect();
-    suffix.trim_start_matches(is_space_char).to_string()
+    side
 }
 
 #[cfg(test)]

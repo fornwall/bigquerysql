@@ -46,12 +46,9 @@ impl FromIterator<usize> for ColumnIdSet {
 pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: ColumnIdSet) {
     referenced_column_ids(root.as_node(), &mut referenced);
     root.for_each_node_mut(|node| match node {
-        NodeMut::Scan(scan) => {
-            prune_scan(scan, &referenced);
-        }
-        NodeMut::TableScan(t) => {
-            prune_indexed(&mut t.column_list, &mut t.column_index_list, &referenced);
-        }
+        NodeMut::Scan(r::Scan::Table(table)) => prune_table(table, &referenced),
+        NodeMut::TableScan(table) => prune_table(table, &referenced),
+        NodeMut::Scan(scan) => prune_scan(scan, &referenced),
         _ => {}
     });
 }
@@ -62,39 +59,33 @@ pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
     });
 }
 
+fn prune_table(table: &mut r::TableScan, referenced: &ColumnIdSet) {
+    prune_indexed(
+        &mut table.column_list,
+        &mut table.column_index_list,
+        referenced,
+    );
+}
+
 fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet) {
-    match scan {
-        r::Scan::Table(scan) => {
-            prune_indexed(
-                &mut scan.column_list,
-                &mut scan.column_index_list,
-                referenced,
-            );
-        }
-        r::Scan::Tvf(scan) => {
-            prune_indexed(
-                &mut scan.column_list,
-                &mut scan.column_index_list,
-                referenced,
-            );
-        }
-        _ => {
-            if let r::Scan::Pivot(pivot) = scan {
-                let pivoted = &mut pivot.pivot_column_list;
-                pivoted.retain(|pivoted| referenced.contains(pivoted.column.id));
-            }
-            let is_kept = |column: &r::ResolvedColumn| referenced.contains(column.id);
-            if let Some(columns) = scan.column_list_mut() {
-                columns.retain(is_kept);
-            }
-            if let r::Scan::Join(join) = scan
-                && let r::Scan::Join(left) = &mut *join.left
-            {
-                let right = join.right.column_list().iter();
-                let right = right.filter(|column| is_kept(column)).count();
-                left.column_list = join.column_list[..join.column_list.len() - right].to_vec();
-            }
-        }
+    if let r::Scan::Tvf(tvf) = scan {
+        return prune_indexed(&mut tvf.column_list, &mut tvf.column_index_list, referenced);
+    }
+    let is_kept = |column: &r::ResolvedColumn| referenced.contains(column.id);
+    if let r::Scan::Pivot(pivot) = scan {
+        pivot
+            .pivot_column_list
+            .retain(|pivoted| is_kept(&pivoted.column));
+    }
+    if let Some(columns) = scan.column_list_mut() {
+        columns.retain(is_kept);
+    }
+    if let r::Scan::Join(join) = scan
+        && let r::Scan::Join(left) = &mut *join.left
+    {
+        let right = join.right.column_list().iter();
+        let right = right.filter(|column| is_kept(column)).count();
+        left.column_list = join.column_list[..join.column_list.len() - right].to_vec();
     }
 }
 

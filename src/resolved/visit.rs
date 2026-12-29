@@ -163,23 +163,21 @@ macro_rules! nodes {
 }
 
 nodes! {
-    Statement, QueryStmt, InsertStmt, DeleteStmt, UpdateStmt, MergeStmt, TruncateStmt,
-    MergeWhen, InsertRow, DmlValue, UpdateItem, CreateTableStmt,
-    CreateTableAsSelectStmt, CreateExternalTableStmt, WithPartitionColumns, CreateModelStmt,
-    CreateModelAliasedQuery, Connection, CreateViewStmt, CreateMaterializedViewStmt,
-    CreateSnapshotTableStmt, CreateSchemaStmt, CreateEntityStmt, AlterEntityStmt,
-    DropEntityStmt,
-    CreateIndexStmt, IndexItem, AlterIndexStmt, DropIndexStmt, ExportDataStmt, ExportModelStmt,
-    LoadDataStmt, CreateConnectionStmt, CreateExternalSchemaStmt, UndropStmt,
-    CreateFunctionStmt, CreateTableFunctionStmt, CreateProcedureStmt, CreatePropertyGraphStmt,
-    GraphElementTable, GraphNodeTableReference, GraphElementLabel, GraphPropertyDeclaration,
-    GraphPropertyDefinition, CreateRowAccessPolicyStmt, DropStmt, DropFunctionStmt,
-        DropRowAccessPolicyStmt, GrantOrRevokeStmt, Privilege, ObjectUnit, AlterObjectStmt,
-    AssertStmt, CallStmt, CallArgument, TransactionStmt, AlterAction, ColumnDefinition, ColumnDefaultValue, ColumnAnnotations,
-    PrimaryKey, ForeignKey, ResolvedOption, OutputColumn, Scan, TableScan, TvfArgument,
-    WithEntry, SetOperationItem, ComputedColumn, GroupingCall, GroupingSet,
-    GroupingSetMultiColumn, PivotColumn, UnpivotArg, OrderByItem, AnalyticFunctionGroup,
-    MatchRecognizeVariableDefinition, MeasureGroup, MatchRecognizePatternExpr, Expr,
+    AlterAction, AlterEntityStmt, AlterIndexStmt, AlterObjectStmt, AnalyticFunctionGroup,
+    AssertStmt, CallArgument, CallStmt, ColumnAnnotations, ColumnDefaultValue, ColumnDefinition,
+    ComputedColumn, Connection, CreateConnectionStmt, CreateEntityStmt, CreateExternalSchemaStmt,
+    CreateExternalTableStmt, CreateFunctionStmt, CreateIndexStmt, CreateMaterializedViewStmt,
+    CreateModelAliasedQuery, CreateModelStmt, CreateProcedureStmt, CreatePropertyGraphStmt,
+    CreateRowAccessPolicyStmt, CreateSchemaStmt, CreateSnapshotTableStmt, CreateTableAsSelectStmt,
+    CreateTableFunctionStmt, CreateTableStmt, CreateViewStmt, DeleteStmt, DmlValue, DropEntityStmt,
+    DropFunctionStmt, DropIndexStmt, DropRowAccessPolicyStmt, DropStmt, ExportDataStmt,
+    ExportModelStmt, Expr, ForeignKey, GrantOrRevokeStmt, GraphElementLabel, GraphElementTable,
+    GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, GroupingCall,
+    GroupingSet, GroupingSetMultiColumn, IndexItem, InsertRow, InsertStmt, LoadDataStmt,
+    MatchRecognizePatternExpr, MatchRecognizeVariableDefinition, MeasureGroup, MergeStmt, MergeWhen,
+    ObjectUnit, OrderByItem, OutputColumn, PivotColumn, PrimaryKey, Privilege, QueryStmt,
+    ResolvedOption, Scan, SetOperationItem, Statement, TableScan, TransactionStmt, TruncateStmt,
+    TvfArgument, UndropStmt, UnpivotArg, UpdateItem, UpdateStmt, WithEntry, WithPartitionColumns,
 }
 
 /// Lists the tree types whose fields count as those of the node that holds them.
@@ -210,22 +208,20 @@ macro_rules! node_parts {
 }
 
 node_parts! {
-    LikeTable, CastFormat, RelationArgumentScan, AggregateBase, CreateTableBase,
-    CreateViewBase, AddConstraintAction, AddColumnAction, AlterColumnSetDataTypeAction,
-    AlterColumnSetDefaultAction, IdentityColumn, Constraint, InsertSource, TvfScan, RelationArgument,
-    ArrayScan, SampleScan, FilterScan, ProjectScan, AggregateScan,
-    PrivacyAggregateScan, PivotScan, PivotExpr,
-    PivotForExpr, UnpivotScan, AnalyticScan, MatchRecognizeScan, OrderByScan,
-    LimitOffsetScan, JoinScan, SetOperationScan, RecursiveScan, RecursiveRefScan, WithScan,
-    WithRefScan, GraphRefScan, GraphPatternScan, GraphNodeScan, GraphEdgeScan, GraphPathScan,
-    GraphPathPatternQuantifier, GraphLinearScan, GraphTableScan,
-    GraphCallScan, WindowPartitioning, WindowOrdering, AggregateCall, AggregateGrouping,
-    AnalyticCall, AggregateHavingModifier, WindowFrame, WindowFrameExpr,
-    SubqueryExpr, WithExpr, ArrayAggregate, GraphGetElementProperty, KeyColumnRef,
-    GraphLabelExpr, GraphMakeArrayVariable, FunctionSignature,
-    FunctionSignatureArgument, ProcedureSignature, ProcedureSignatureArgument,
-    TableValuedFunctionIdentity, GraphExpandCall, GraphExpandJoin,
-    GraphExpandJoinKey,
+    AddColumnAction, AddConstraintAction, AggregateBase, AggregateCall, AggregateGrouping,
+    AggregateHavingModifier, AggregateScan, AlterColumnSetDataTypeAction,
+    AlterColumnSetDefaultAction, AnalyticCall, AnalyticScan, ArrayAggregate, ArrayScan, CastFormat,
+    Constraint, CreateTableBase, CreateViewBase, FilterScan, FunctionSignature,
+    FunctionSignatureArgument, GraphCallScan, GraphEdgeScan, GraphExpandCall, GraphExpandJoin,
+    GraphExpandJoinKey, GraphGetElementProperty, GraphLabelExpr, GraphLinearScan,
+    GraphMakeArrayVariable, GraphNodeScan, GraphPathPatternQuantifier, GraphPathScan,
+    GraphPatternScan, GraphRefScan, GraphTableScan, IdentityColumn, InsertSource, JoinScan,
+    KeyColumnRef, LikeTable, LimitOffsetScan, MatchRecognizeScan, OrderByScan, PivotExpr,
+    PivotForExpr, PivotScan, PrivacyAggregateScan, ProcedureSignature, ProcedureSignatureArgument,
+    ProjectScan, RecursiveRefScan, RecursiveScan, RelationArgument, RelationArgumentScan,
+    SampleScan, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
+    WindowFrame, WindowFrameExpr, WindowOrdering, WindowPartitioning, WithExpr, WithRefScan,
+    WithScan,
 }
 
 /// Collects the child nodes.
@@ -382,18 +378,6 @@ impl<'a> NodeMut<'a> {
     pub fn children(self, out: &mut Vec<NodeMut<'a>>) {
         self.visit_fields(out);
     }
-
-    /// Visits this node before its children, traversing children after the callback mutates it.
-    pub(crate) fn for_each_mut(self, mut f: impl FnMut(&mut NodeMut<'_>)) {
-        let mut stack = Vec::with_capacity(16);
-        stack.push(self);
-        while let Some(mut node) = stack.pop() {
-            f(&mut node);
-            let from = stack.len();
-            node.children(&mut stack);
-            stack[from..].reverse();
-        }
-    }
 }
 
 /// Provides shared immutable traversal of resolved nodes.
@@ -413,11 +397,18 @@ pub trait VisitableMut {
     fn as_node_mut(&mut self) -> NodeMut<'_>;
 
     /// Visits nodes in depth-first preorder, traversing each node after the callback.
-    fn for_each_node_mut(&mut self, f: impl FnMut(&mut NodeMut<'_>))
+    fn for_each_node_mut(&mut self, mut f: impl FnMut(&mut NodeMut<'_>))
     where
         Self: Sized,
     {
-        self.as_node_mut().for_each_mut(f);
+        let mut nodes = Vec::with_capacity(16);
+        nodes.push(self.as_node_mut());
+        while let Some(mut node) = nodes.pop() {
+            f(&mut node);
+            let first_child = nodes.len();
+            node.children(&mut nodes);
+            nodes[first_child..].reverse();
+        }
     }
 
     /// Rewrites column identities throughout a tree, including the definitions and references
