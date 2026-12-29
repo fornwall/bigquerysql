@@ -13,11 +13,11 @@
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 
+use crate::analyzer::ColumnIdSet;
 use crate::hash::{HashMap, HashSet};
 use crate::resolved::dump::ColumnName;
 use crate::resolved::visit::Node;
 use crate::resolved::{Expr, RecursiveScan, ResolvedColumn, Statement};
-use crate::stable_sort;
 use crate::types::{Collation, CollationName, Type};
 use std::fmt;
 use std::rc::Rc;
@@ -64,9 +64,9 @@ pub(crate) fn walked_nodes(stmt: &Statement) -> Vec<(&'static str, *const ())> {
     Validator::run(stmt).walked
 }
 
-/// A sorted set of column ids, cheap to clone.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct IdSet(Rc<Vec<usize>>);
+/// A set of column ids that is cheap to clone.
+#[derive(Default, Clone)]
+struct IdSet(Rc<ColumnIdSet>);
 
 impl IdSet {
     fn of<'c>(columns: impl IntoIterator<Item = &'c ResolvedColumn>) -> IdSet {
@@ -75,24 +75,13 @@ impl IdSet {
 
     /// The set with `columns` added.
     fn with<'c>(&self, columns: impl IntoIterator<Item = &'c ResolvedColumn>) -> IdSet {
-        let mut ids = self.0.to_vec();
+        let mut ids = ColumnIdSet::clone(&self.0);
         ids.extend(columns.into_iter().map(|column| column.id));
-        IdSet::from_ids(ids)
-    }
-
-    fn from_ids(mut ids: Vec<usize>) -> IdSet {
-        stable_sort::sort_by(&mut ids, Ord::cmp);
         IdSet(Rc::new(ids))
     }
 
     fn contains(&self, id: usize) -> bool {
-        self.0.binary_search(&id).is_ok()
-    }
-
-    fn union(&self, other: &IdSet) -> IdSet {
-        let mut ids = self.0.to_vec();
-        ids.extend(&*other.0);
-        IdSet::from_ids(ids)
+        self.0.contains(id)
     }
 }
 

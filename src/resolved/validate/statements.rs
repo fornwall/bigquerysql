@@ -73,9 +73,8 @@ impl Validator<'_> {
             Node::CreateTableStmt(c) => return self.check_table(&c.base),
             Node::LoadDataStmt(load) => return self.check_table(&load.base),
             Node::CreateTableAsSelectStmt(c) => {
-                let produced =
-                    self.check_query_output(Some(&c.query), &c.output_column_list, false);
-                return self.check_table(&c.base).union(&produced);
+                self.check_query_output(Some(&c.query), &c.output_column_list, false);
+                return self.check_table(&c.base).with(c.query.column_list());
             }
             Node::CreateExternalTableStmt(c) => {
                 let partitions = c.with_partition_columns.iter();
