@@ -1,36 +1,4 @@
-use crate::ascii::has_identifier_spelling;
-use crate::bigquery::field_name::strictly_invalid_field_name;
 use crate::bigquery::unicode::is_lowercase_or_other_letter;
-
-/// Checks integer-range partitioning from `start` to `end` in steps of `interval`, which may
-/// make 10,000 whole partitions. `Err` holds BigQuery's error message.
-pub fn validate_range_partitions(start: i64, end: i64, interval: i64) -> Result<(), String> {
-    const LIMIT: u64 = 10_000;
-    if end <= start {
-        return Err("End must be larger than start for range partition.".to_owned());
-    }
-    if interval <= 0 {
-        return Err("Interval must be larger than 0 for range partition.".to_owned());
-    }
-    let partitions = end.abs_diff(start) / interval.unsigned_abs();
-    if partitions > LIMIT {
-        return Err(format!(
-            "The number of possible partitions for range partitioning is {partitions}, exceeding \
-             the limit of {LIMIT}."
-        ));
-    }
-    Ok(())
-}
-
-/// Checks a primary or foreign key constraint name: at most 300 ASCII letters, digits
-/// and underscores, not starting with a digit. `Err` holds BigQuery's error message.
-pub fn validate_constraint_name(name: &str) -> Result<(), String> {
-    if name.len() <= 300 && has_identifier_spelling(name) {
-        Ok(())
-    } else {
-        Err(strictly_invalid_field_name(name))
-    }
-}
 
 /// Checks a resource's labels: at most 64 of them, with unique keys that start with a
 /// lower-case or uncased letter, and keys and values of at most 63 such letters,

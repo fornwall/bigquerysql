@@ -1,6 +1,5 @@
 use super::cluster_by::definition_has_collation;
 use super::*;
-use crate::bigquery::resource::validate_constraint_name;
 use crate::bigquery::table_schema;
 use crate::catalog::Column;
 use crate::types::Collation;
@@ -92,7 +91,8 @@ fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
             }
             r::Constraint::ForeignKey(key) if key.constraint_name.is_empty() => {}
             r::Constraint::ForeignKey(key) => {
-                validate_constraint_name(&key.constraint_name).or_else(reject_value)?;
+                table_schema::validate_constraint_name(&key.constraint_name)
+                    .or_else(reject_value)?;
             }
         }
     }

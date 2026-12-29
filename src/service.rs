@@ -222,14 +222,11 @@ pub mod resource {
     pub use crate::bigquery::path::{
         SESSION_NOT_ALLOWED, SessionPath, session_path, temporary_table_name,
     };
-    pub use crate::bigquery::resource::{
-        validate_constraint_name, validate_default_kms_key_name, validate_labels,
-        validate_range_partitions,
-    };
+    pub use crate::bigquery::resource::{validate_default_kms_key_name, validate_labels};
     pub use crate::bigquery::table_schema::{
         ForeignKeyColumn, allocate_derived_names, clusters_by, derived_name_index,
         foreign_key_types, key_columns, repeated_clustering_field, too_many_clustering_fields,
-        value_over_maximum_length,
+        validate_constraint_name, validate_range_partitions, value_over_maximum_length,
     };
     pub use crate::bigquery::time_travel::{
         table_snapshot_failed_to_evaluate, table_snapshot_invalid_timestamp, table_snapshot_is_null,

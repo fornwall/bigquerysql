@@ -1,5 +1,7 @@
 use std::fmt::Display;
 
+use crate::ascii::has_identifier_spelling;
+use crate::bigquery::field_name::strictly_invalid_field_name;
 use crate::catalog::Column;
 use crate::column_schema::{ScalarType, StoredForeignKey};
 use crate::types::Type;
@@ -27,6 +29,26 @@ pub fn too_many_clustering_fields(count: usize) -> Option<String> {
              {CLUSTERING_FIELD_LIMIT}."
         )
     })
+}
+
+/// Checks integer-range partitioning from `start` to `end` in steps of `interval`, which may
+/// make 10,000 whole partitions. `Err` holds BigQuery's error message.
+pub fn validate_range_partitions(start: i64, end: i64, interval: i64) -> Result<(), String> {
+    const LIMIT: u64 = 10_000;
+    if end <= start {
+        return Err("End must be larger than start for range partition.".to_owned());
+    }
+    if interval <= 0 {
+        return Err("Interval must be larger than 0 for range partition.".to_owned());
+    }
+    let partitions = end.abs_diff(start) / interval.unsigned_abs();
+    if partitions > LIMIT {
+        return Err(format!(
+            "The number of possible partitions for range partitioning is {partitions}, exceeding \
+             the limit of {LIMIT}."
+        ));
+    }
+    Ok(())
 }
 
 /// Whether a table can cluster by a column of type `ty`.
@@ -121,6 +143,16 @@ fn identifies_a_row(ty: &Type) -> bool {
             | Type::Time
             | Type::Timestamp
     )
+}
+
+/// Checks a primary or foreign key constraint name: at most 300 ASCII letters, digits
+/// and underscores, not starting with a digit. `Err` holds BigQuery's error message.
+pub fn validate_constraint_name(name: &str) -> Result<(), String> {
+    if name.len() <= 300 && has_identifier_spelling(name) {
+        Ok(())
+    } else {
+        Err(strictly_invalid_field_name(name))
+    }
 }
 
 /// The number `N` in a generated foreign key name `fk$N`; `None` for any other name.
