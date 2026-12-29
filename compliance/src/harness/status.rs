@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use crate::harness::{atomic_write, report};
+use crate::harness::report;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -145,7 +145,7 @@ pub fn write(tier: Tier, rows: &Rows) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    atomic_write::write(path, render(tier, rows))
+    std::fs::write(path, render(tier, rows))
 }
 
 pub fn parse(text: &str, origin: &str) -> Result<Rows, String> {
