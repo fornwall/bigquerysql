@@ -1,7 +1,7 @@
 //! What BigQuery reads and evaluates for a request before it analyzes the statement.
 
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
-use super::table_prefetch::sort_tables_in_path_order;
+use super::table_prefetch::sort_in_path_order;
 use super::{Analyzer, known_value, statement};
 use crate::analysis::Analysis;
 use crate::ascii::EqIgnoreCase as _;
@@ -215,7 +215,7 @@ impl<'a> Request<'a> {
     fn check_snapshot_windows(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
         let mut tables = reads.reader.catalog_table_paths();
-        sort_tables_in_path_order(&mut tables);
+        sort_in_path_order(&mut tables, |table| table.path);
         for table in tables {
             if let Some(clause) = table.for_system_time {
                 analyzer.resolve_query_for_system_time(table.path, clause)?;

@@ -37,7 +37,7 @@ impl Analyzer<'_> {
                 (pieces.next()).is_some_and(|name| name.eq_ignore_case("INFORMATION_SCHEMA"));
             is_view || pieces.next().is_none()
         });
-        sort_tables_in_path_order(&mut tables);
+        sort_in_path_order(&mut tables, |table| table.path);
         (tables.iter())
             .filter_map(|table| self.find_table(table.path).err())
             .find(|error| error.analysis_kind() == Some(AnalysisKind::CatalogFailure))
@@ -50,9 +50,9 @@ impl Analyzer<'_> {
         mut tables: Vec<CatalogTablePath<'t>>,
         named: &[CatalogTablePath<'t>],
     ) -> Result<Vec<(&'t ast::PathExpression, Arc<dyn Table>)>> {
-        sort_tables_in_path_order(&mut tables);
+        sort_in_path_order(&mut tables, |table| table.path);
         let mut named = named.to_vec();
-        sort_tables_in_path_order(&mut named);
+        sort_in_path_order(&mut named, |table| table.path);
         let mut named = named.into_iter().peekable();
         let mut views = Vec::new();
         for table in tables {
@@ -113,11 +113,11 @@ impl Analyzer<'_> {
                 _ => {}
             }
         }
-        stable_sort::sort_by(&mut calls, |(a, _), (b, _)| path_order(a, b));
+        sort_in_path_order(&mut calls, |(name, _)| name);
         for (name, is_table_function) in calls {
             keep_first(self.read_routine(name, is_table_function))?;
         }
-        sort_in_path_order(&mut graphs);
+        sort_in_path_order(&mut graphs, |graph| graph);
         for graph in graphs {
             keep_first(self.read_graph(graph))?;
         }
@@ -163,17 +163,10 @@ impl Analyzer<'_> {
     }
 }
 
-pub(super) fn sort_in_path_order(paths: &mut [&ast::PathExpression]) {
-    stable_sort::sort_by(paths, |a, b| path_order(a, b));
+pub(super) fn sort_in_path_order<T>(items: &mut [T], path_of: impl Fn(&T) -> &ast::PathExpression) {
+    stable_sort::sort_by(items, |a, b| path_order(path_of(a), path_of(b)));
 }
 
-pub(super) fn sort_tables_in_path_order(tables: &mut [CatalogTablePath<'_>]) {
-    stable_sort::sort_by(tables, |a, b| path_order(a.path, b.path));
-}
-
-// Inlined, this iterator comparison is copied into every kernel of each sort that uses it: tens
-// of kilobytes of code for a few short, cold sorts.
-#[inline(never)]
 fn path_order(a: &ast::PathExpression, b: &ast::PathExpression) -> std::cmp::Ordering {
     path_pieces(a).cmp(path_pieces(b))
 }

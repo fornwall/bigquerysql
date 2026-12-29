@@ -210,7 +210,7 @@ impl Analyzer<'_> {
         let templated = is_templated(&arguments);
         if templated && let Some(sql) = sql_body {
             let mut paths = ast::visit::Node::Expr(&sql.expression).catalog_paths();
-            crate::analyzer::table_prefetch::sort_in_path_order(&mut paths);
+            crate::analyzer::table_prefetch::sort_in_path_order(&mut paths, |path| path);
             for path in paths {
                 self.find_table(path)?;
             }
