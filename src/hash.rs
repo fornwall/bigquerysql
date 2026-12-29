@@ -87,6 +87,10 @@ impl<K: Hash + Eq, V> HashMap<K, V> {
 }
 
 impl<K, V> HashMap<K, V> {
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -153,7 +157,7 @@ impl<K: Hash + Eq> HashSet<K> {
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.0.entries.len()
+        self.0.len()
     }
 }
 

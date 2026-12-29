@@ -69,13 +69,10 @@ mod stack;
 mod system_variable;
 pub mod types;
 
-pub use analysis::{Analysis, ExpressionAnalysis, UndeclaredParameters};
+pub use analysis::{Analysis, ExpressionAnalysis, UndeclaredParameter};
 pub use catalog::{Catalog, Column, SimpleCatalog, SimpleTable};
 pub use error::{AnalysisKind, Error, ErrorKind, Position, Result, Span};
-pub use options::{
-    AnalyzeOptions, NamedParameters, QueryParameters, StoredBodies, TemporaryTableHolder, TimeZone,
-    TimeZoneOffsets, ZoneOffset,
-};
+pub use options::{AnalyzeOptions, QueryParameter, QueryParameters, TimeZone, TimeZoneOffsets};
 pub use parser::next::{Statements, parse_script_statements, parse_statements};
 pub use parser::{parse, parse_expression, parse_script, parse_type};
 pub use stack::{REQUIRED_STACK_SIZE, stack_size, with_stack_size};

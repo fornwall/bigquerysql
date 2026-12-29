@@ -151,7 +151,10 @@ fn a_table_is_looked_up_by_the_snapshot_that_the_catalog_accepted() {
 
 #[test]
 fn a_snapshots_literals_are_in_the_time_zone_of_the_request() {
-    let options = AnalyzeOptions::default().with_default_time_zone(TimeZone::parse("+01").unwrap());
+    let options = AnalyzeOptions {
+        default_time_zone: TimeZone::parse("+01").unwrap(),
+        ..AnalyzeOptions::default()
+    };
     let mut catalog = SnapshotReadingCatalog::answering(Ok(()));
     assert_cases(
         |sql| tree_with(&catalog, &options, sql),

@@ -5,7 +5,6 @@ use super::clauses::{clause_error, missing_connection};
 use super::path::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
 use super::statement_type::{StatementType, grant_and_revoke_types};
 use super::unicode::valid_table_id_char;
-use crate::TemporaryTableHolder;
 use crate::ascii::{
     AsciiCase as _, EqIgnoreCase as _, has_identifier_spelling, is_identifier_byte,
 };
@@ -203,21 +202,21 @@ fn granted<'a>(
 /// `None` if BigQuery finds no fault with the names, or finds one with the statement before it
 /// checks them. `None` too for a name that BigQuery checks only once it has analyzed the
 /// statement, as it does for a procedure, which analysis reports.
-pub fn name_error(node: Node<'_>, holder: TemporaryTableHolder) -> Option<Error> {
+pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
     if let Node::Statement(statement) = node {
-        if let Some(error) = target_error(statement, holder) {
+        if let Some(error) = target_error(statement, in_script_or_session) {
             return Some(error);
         }
         let lacks_connection = matches!(&statement.unhinted().kind,
             StatementKind::CreateTable(create) if missing_connection(create).is_some());
-        if precedes_names(statement, holder) || lacks_connection {
+        if precedes_names(statement, in_script_or_session) || lacks_connection {
             return None;
         }
     }
     let mut refused = Vec::new();
     let mut add = |path: &'_ PathExpression, kind, order| {
         let names = path.name_strs();
-        if let Some(message) = qualifier_error_in(holder, kind, &names) {
+        if let Some(message) = qualifier_error_in(in_script_or_session, kind, &names) {
             refused.push((order, names.join("."), std::ptr::from_ref(path), message));
         }
     };
@@ -266,12 +265,12 @@ fn is_checked_call(name: &PathExpression) -> bool {
 
 /// The error that [`name_error`] gives for the object that `statement` works on, which BigQuery
 /// checks first.
-pub fn target_error(statement: &Statement, holder: TemporaryTableHolder) -> Option<Error> {
+pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option<Error> {
     let ObjectPath { path, kind, role } = target_path(statement)?;
-    if precedes_names(statement, holder) {
+    if precedes_names(statement, in_script_or_session) {
         return None;
     }
-    if role == PathRole::CreatedTemporary && holder == TemporaryTableHolder::None {
+    if role == PathRole::CreatedTemporary && !in_script_or_session {
         return Some(invalid!(
             "Use of CREATE TEMPORARY {} requires a script or session",
             kind.noun().to_upper()
@@ -281,7 +280,7 @@ pub fn target_error(statement: &Statement, holder: TemporaryTableHolder) -> Opti
     let checks_name = matches!(kind, ObjectKind::Table | ObjectKind::Model);
     let message = match role {
         PathRole::CreatedTemporary => table_id_error(path_segments(&names).last()?),
-        _ => qualifier_error_in(holder, kind, &names).or_else(|| match role {
+        _ => qualifier_error_in(in_script_or_session, kind, &names).or_else(|| match role {
             PathRole::Created | PathRole::Changed | PathRole::PoliciesDropped if checks_name => {
                 changed_table_error(kind, &names, role)
             }
@@ -297,14 +296,14 @@ pub fn target_error(statement: &Statement, holder: TemporaryTableHolder) -> Opti
 }
 
 /// Whether BigQuery reports what is wrong with `statement` itself before any name in it.
-fn precedes_names(statement: &Statement, holder: TemporaryTableHolder) -> bool {
+fn precedes_names(statement: &Statement, in_script_or_session: bool) -> bool {
     let created = |path, scope| {
         is_empty_path(path) || scope == CreateScope::Temporary && !is_temporary_table_path(path)
     };
     match &statement.unhinted().kind {
         StatementKind::CreateProcedure(_) => true,
         StatementKind::CreateFunction(create) => {
-            create.scope == CreateScope::Temporary && holder == TemporaryTableHolder::None
+            create.scope == CreateScope::Temporary && !in_script_or_session
         }
         StatementKind::CreateSchema(create) => create.is_or_replace,
         StatementKind::CreateExternalSchema(create) => create.is_or_replace,
@@ -315,7 +314,7 @@ fn precedes_names(statement: &Statement, holder: TemporaryTableHolder) -> bool {
             created(&create.name, create.scope) || clause_error(statement).is_some()
         }
         StatementKind::LoadData(load) if load.is_temp => {
-            holder == TemporaryTableHolder::None || created(&load.name, CreateScope::Temporary)
+            !in_script_or_session || created(&load.name, CreateScope::Temporary)
         }
         _ => clause_error(statement).is_some(),
     }
@@ -368,13 +367,12 @@ fn qualifiers<'p, 'a>(kind: ObjectKind, segments: &'p [&'a str]) -> (&'p [&'a st
 }
 
 fn qualifier_error_in(
-    holder: TemporaryTableHolder,
+    in_script_or_session: bool,
     kind: ObjectKind,
     names: &[&str],
 ) -> Option<String> {
     let error = qualifier_error(kind, names)?;
-    let is_in_a_script = holder == TemporaryTableHolder::ScriptOrSession;
-    Some(if is_in_a_script && path_segments(names).is_empty() {
+    Some(if in_script_or_session && path_segments(names).is_empty() {
         format!("Invalid {} name \"{}\"", kind.noun(), names.join("."))
     } else {
         error

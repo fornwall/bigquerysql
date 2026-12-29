@@ -257,7 +257,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn defer_body(&mut self) {
-        self.defers_body = self.analyze_options.stored_bodies == crate::StoredBodies::AsCreated;
+        self.defers_body = !self.analyze_options.is_stored_definition;
     }
 }
 
@@ -417,7 +417,7 @@ impl Analyzer<'_> {
     }
 
     fn fold_env(&self) -> value::FoldEnv<'_> {
-        let statement_time_zone = self.analyze_options.default_time_zone();
+        let statement_time_zone = &self.analyze_options.default_time_zone;
         let request_time_zone = self.request_time_zone.as_ref();
         value::FoldEnv::new(
             request_time_zone.unwrap_or(statement_time_zone),

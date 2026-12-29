@@ -69,8 +69,8 @@ impl<'a> Request<'a> {
                     .or_else(|| clause_error(self.statement))
                     .or_else(|| self.check_location().err())
                     .or_else(|| {
-                        let holder = self.options.temporary_table_holder;
-                        name_error(Node::Statement(self.statement), holder)
+                        let in_script_or_session = self.options.in_script_or_session;
+                        name_error(Node::Statement(self.statement), in_script_or_session)
                     })?;
                 Some(self.evaluate_snapshot_times().err().unwrap_or(refused))
             })

@@ -52,10 +52,10 @@ fn catalog() -> &'static SimpleCatalog {
 fn options() -> &'static AnalyzeOptions {
     static OPTIONS: OnceLock<AnalyzeOptions> = OnceLock::new();
     OPTIONS.get_or_init(|| {
-        AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
+        AnalyzeOptions { query_parameters: QueryParameters::named([
             ("cutoff", Type::Int64),
             ("needle", Type::String),
-        ]))
+        ]), ..AnalyzeOptions::default() }
     })
 }
 
@@ -63,12 +63,6 @@ fn consume_result(result: Result<Analysis, Error>, sql: &str) {
     match result {
         Ok(analysis) => {
             let _ = analysis.statement().debug_string();
-            for warning in analysis.deprecation_warnings() {
-                let span = warning.span();
-                assert!(span.start <= span.end, "inverted warning span {span:?}");
-                assert!(span.end <= sql.len(), "out-of-bounds warning span {span:?}");
-                let _ = warning.caret_string(sql);
-            }
         }
         Err(error) => {
             let _ = error.to_string();

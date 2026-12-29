@@ -1,38 +1,14 @@
 use crate::resolved as r;
 use crate::types::Type;
-use std::collections::BTreeMap;
 
-/// The types analysis inferred for query parameters the options leave undeclared; see
-/// [`QueryParameters`](crate::QueryParameters).
+/// A query parameter that the options leave undeclared, with the type analysis inferred from how the
+/// statement uses it; see [`QueryParameters`](crate::QueryParameters).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UndeclaredParameters<T = Type> {
-    /// The types of `@name` parameters, by lowercase name.
-    Named(BTreeMap<String, T>),
-    /// The types of `?` parameters, in placeholder order.
-    Positional(Vec<T>),
-}
-
-impl<T> UndeclaredParameters<T> {
-    /// The same parameters with each type converted by `convert`, or its first error.
-    pub fn try_map<U, E>(
-        &self,
-        mut convert: impl FnMut(&T) -> std::result::Result<U, E>,
-    ) -> std::result::Result<UndeclaredParameters<U>, E> {
-        Ok(match self {
-            Self::Named(types) => UndeclaredParameters::Named(
-                types
-                    .iter()
-                    .map(|(name, ty)| Ok((name.clone(), convert(ty)?)))
-                    .collect::<std::result::Result<_, E>>()?,
-            ),
-            Self::Positional(types) => UndeclaredParameters::Positional(
-                types
-                    .iter()
-                    .map(convert)
-                    .collect::<std::result::Result<_, E>>()?,
-            ),
-        })
-    }
+pub struct UndeclaredParameter {
+    /// The name of a `@name` parameter, in lower case; `None` for a `?`.
+    pub name: Option<String>,
+    /// The inferred type.
+    pub ty: Type,
 }
 
 /// The result of analyzing a statement: its resolved tree, with the types inferred for
@@ -44,7 +20,7 @@ impl<T> UndeclaredParameters<T> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Analysis {
     pub(crate) statement: r::Statement,
-    pub(crate) undeclared_parameters: Option<UndeclaredParameters>,
+    pub(crate) undeclared_parameters: Vec<UndeclaredParameter>,
 }
 
 /// Selects the rules used when resolving an expression outside a statement.
@@ -73,9 +49,9 @@ impl ExpressionAnalysis {
         }
     }
 
-    /// The types inferred for query parameters the options leave undeclared; `None` unless
-    /// the options allow undeclared parameters.
-    pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
+    /// The query parameters whose types are inferred, as [`Analysis::undeclared_parameters`]
+    /// gives them.
+    pub fn undeclared_parameters(&self) -> &[UndeclaredParameter] {
         self.0.undeclared_parameters()
     }
 
@@ -87,10 +63,10 @@ impl ExpressionAnalysis {
 }
 
 impl Analysis {
-    /// The types inferred for query parameters the options leave undeclared; `None` unless
-    /// the options allow undeclared parameters.
-    pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
-        self.undeclared_parameters.as_ref()
+    /// The query parameters whose types are inferred, `@name` parameters by name and `?` in the
+    /// order of the placeholders. Empty unless the options leave the parameters undeclared.
+    pub fn undeclared_parameters(&self) -> &[UndeclaredParameter] {
+        &self.undeclared_parameters
     }
 
     /// The root of the resolved tree. [`resolved::visit`](crate::resolved::visit) walks it.

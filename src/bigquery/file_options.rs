@@ -1,13 +1,13 @@
 //! The formats of the files BigQuery reads, and its rules for the options of `LOAD DATA ... FROM
 //! FILES` and `CREATE EXTERNAL TABLE`.
 
+use crate::TimeZoneOffsets;
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::ddl_option::{FILE_FORMATS, OptionTarget, lookup};
 use crate::bigquery::option_setting::unevaluated_option;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::error::Result;
 use crate::resolved::Value;
-use crate::{TimeZoneOffsets, ZoneOffset};
 use std::fmt;
 
 /// What errors call the format of an object table.
@@ -258,7 +258,7 @@ fn single_character(text: &str) -> Option<char> {
 
 fn is_time_zone_name(written: &str, zones: &dyn TimeZoneOffsets) -> bool {
     parse_zone_offset(written) == ZoneOffsetForm::NotAnOffset
-        && zones.offset_at_instant(written, 0) != ZoneOffset::NoSuchZone
+        && zones.offset_at_instant(written, 0).is_some()
 }
 
 #[cfg(test)]

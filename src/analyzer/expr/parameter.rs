@@ -1,75 +1,52 @@
 use crate::analyzer::{Analyzer, POSITIONAL_PARAMETERS};
+use crate::ascii::AsciiCase as _;
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::options::QueryParameters;
 use crate::resolved::{self as r, ParameterBinding};
 use crate::types::Type;
 
 impl Analyzer<'_> {
-    /// Resolves a parameter, whose name `binding` holds as the query writes it.
+    /// Resolves a parameter, whose name `written` holds as the query writes it.
     pub(super) fn resolve_parameter(
         &self,
-        mut binding: ParameterBinding,
+        written: ParameterBinding,
         span: Span,
     ) -> Result<r::Expr> {
-        let not_allowed = |message| Err(invalid!(span, "{message}"));
-        let not_found = |message| {
-            Err(Error::analysis_of(
-                AnalysisKind::ParameterNotFound,
-                span,
-                message,
-            ))
-        };
         let before_analysis = self.enclosing.evaluated_before_analysis;
         if let Some(message) = self.enclosing.query_parameter_error
             && !before_analysis
         {
-            return not_allowed(message);
+            reject!(span, "{message}");
         }
-        let parameters = self.analyze_options.query_parameters();
-        let infers_types = parameters.allows_undeclared() && !before_analysis;
-        let declared = match (parameters, &binding) {
-            (QueryParameters::None, _) => return not_allowed("Parameters are not supported"),
-            (
-                QueryParameters::Named(declared) | QueryParameters::UndeclaredNamed(declared),
-                ParameterBinding::Name(name),
-            ) => match declared.get(name) {
-                None if !infers_types => {
-                    return not_found(format!("Query parameter '{name}' not found"));
-                }
-                ty => ty,
-            },
-            (QueryParameters::Positional(declared), ParameterBinding::Position(position)) => {
-                match declared.get((*position as usize).wrapping_sub(1)) {
-                    None => {
-                        return not_found(format!(
-                            "Query parameter number {position} is not defined ({} provided)",
-                            declared.len()
-                        ));
-                    }
-                    ty => ty,
-                }
+        let parameters = &self.analyze_options.query_parameters;
+        let infers_types = parameters.are_undeclared && !before_analysis;
+        let binding = match &written {
+            ParameterBinding::Name(_) if parameters.are_positional => {
+                reject!(span, "Named parameters are not supported")
             }
-            (QueryParameters::UndeclaredPositional, ParameterBinding::Position(_))
-                if infers_types =>
+            ParameterBinding::Position(_)
+                if !parameters.are_positional || (parameters.are_undeclared && before_analysis) =>
             {
-                None
+                reject!(span, "{POSITIONAL_PARAMETERS}")
             }
-            (_, ParameterBinding::Position(_)) => {
-                return not_allowed(POSITIONAL_PARAMETERS);
-            }
-            (_, ParameterBinding::Name(_)) => {
-                return not_allowed("Named parameters are not supported");
-            }
+            ParameterBinding::Name(name) => ParameterBinding::Name(name.to_lower()),
+            ParameterBinding::Position(position) => ParameterBinding::Position(*position),
         };
-        if let ParameterBinding::Name(name) = &mut binding {
-            name.make_ascii_lowercase();
-        }
-        let (ty, declaration) = if let Some(ty) = declared {
-            (ty.clone(), r::ParameterDeclaration::Declared)
-        } else {
+        let (ty, declaration) = if let Some(declared) = parameters.get(&binding) {
+            (declared.ty.clone(), r::ParameterDeclaration::Declared)
+        } else if infers_types {
             self.undeclared.record_untyped(&binding, span);
             let declaration = r::ParameterDeclaration::UndeclaredUntyped(span);
             (Type::Int64, declaration)
+        } else {
+            let message = match written {
+                ParameterBinding::Name(name) => format!("Query parameter '{name}' not found"),
+                ParameterBinding::Position(position) => format!(
+                    "Query parameter number {position} is not defined ({} provided)",
+                    parameters.len()
+                ),
+            };
+            let kind = AnalysisKind::ParameterNotFound;
+            return Err(Error::analysis_of(kind, span, message));
         };
         Ok(r::Expr::Parameter {
             binding,

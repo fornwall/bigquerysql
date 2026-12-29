@@ -21,10 +21,19 @@ experimental: any release may change its API.
   replaces `name_path()`, and `name` of `resolved::Expr::SystemVariable`.
 - What a `Type` holds, `TypeParameterTree`, `Collation` and `OperationCollation` no longer implement
   `Hash`; a `Type` hashes its kind alone.
+- `AnalyzeOptions` has public fields in place of its getters and `with_*` methods, and
+  `in_script_or_session` and `is_stored_definition` in place of `TemporaryTableHolder` and
+  `StoredBodies`.
+- `QueryParameters` holds each parameter's type and value as a `QueryParameter`. Parameters are
+  declared or inferred, all of them, as in BigQuery, and
+  `undeclared_parameters()` lists each inferred `UndeclaredParameter`.
+- `TimeZone` is an enum of its two forms, and `TimeZoneOffsets` returns seconds, or `None` for a zone
+  that does not exist.
 
 ### Removed
 
 - `deprecation_warnings()` and `DeprecationWarning`: BigQuery reports no warnings.
+- `QueryParameters::None`, `NamedParameters` and `ZoneOffset`.
 
 ## 0.4.0 - 2026-12-29
 

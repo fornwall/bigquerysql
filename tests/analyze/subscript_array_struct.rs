@@ -12,10 +12,10 @@ fn all_literal_array_constructor_folds_into_an_array_literal() {
 
 #[test]
 fn array_type_diagnostics_keep_a_parameter_apart_from_a_column() {
-    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([(
-        "test_param_string",
-        Type::String,
-    )]));
+    let options = AnalyzeOptions {
+        query_parameters: QueryParameters::named([("test_param_string", Type::String)]),
+        ..AnalyzeOptions::default()
+    };
     let simple_types = SimpleCatalog::new().with_table(table("SimpleTypes", "string STRING"));
     assert_cases(
         |sql| tree_with(&simple_types, &options, sql),

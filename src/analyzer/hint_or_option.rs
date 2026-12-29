@@ -251,9 +251,7 @@ fn failure_to_set(
     name: &str,
     analyze_options: &AnalyzeOptions,
 ) -> Error {
-    if error.analysis_kind() == Some(AnalysisKind::ParameterNotFound)
-        && let crate::QueryParameters::Positional(declared) = analyze_options.query_parameters()
-    {
+    if error.analysis_kind() == Some(AnalysisKind::ParameterNotFound) {
         let mut missing = None;
         let mut provided = 0;
         for node in Node::Expr(&entry.value).descendants() {
@@ -261,7 +259,7 @@ fn failure_to_set(
                 if Some(*span) == error.span() {
                     missing = Some(position);
                 }
-                if *position as usize <= declared.len() {
+                if *position as usize <= analyze_options.query_parameters.len() {
                     provided = provided.max(*position);
                 }
             }

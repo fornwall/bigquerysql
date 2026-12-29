@@ -191,7 +191,7 @@ impl Analyzer<'_> {
             declarations,
         )?;
 
-        let checks_types = self.analyze_options.stored_bodies == crate::StoredBodies::AsCreated;
+        let checks_types = !self.analyze_options.is_stored_definition;
         let node_reference = |reference: &Option<ast::GraphNodeTableReference>| {
             reference
                 .as_ref()

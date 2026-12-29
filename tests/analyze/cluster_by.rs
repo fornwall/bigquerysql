@@ -1,9 +1,12 @@
 use super::{catalog, tree_with};
 use bigquerysql::service::{analyze_request, check_dry_run_names};
-use bigquerysql::{AnalyzeOptions, Error, TemporaryTableHolder, parse};
+use bigquerysql::{AnalyzeOptions, Error, parse};
 
 fn script_options() -> AnalyzeOptions {
-    AnalyzeOptions::default().with_temporary_table_holder(TemporaryTableHolder::ScriptOrSession)
+    AnalyzeOptions {
+        in_script_or_session: true,
+        ..AnalyzeOptions::default()
+    }
 }
 
 pub(crate) fn tree_in_a_script(sql: &str) -> Result<String, Error> {

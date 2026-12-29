@@ -7,7 +7,7 @@
 use std::sync::LazyLock;
 
 use bigquerysql::encoding::civil::days_from_civil;
-use bigquerysql::{TimeZone, TimeZoneOffsets, ZoneOffset};
+use bigquerysql::{TimeZone, TimeZoneOffsets};
 
 const ZONE: &str = "America/Los_Angeles";
 
@@ -41,17 +41,17 @@ static TRANSITIONS: LazyLock<Vec<Transition>> = LazyLock::new(|| {
 #[derive(Debug)]
 pub(super) struct PacificTime;
 
-fn offset_after(zone: &str, has_passed: impl Fn(&Transition) -> bool) -> ZoneOffset {
+fn offset_after(zone: &str, has_passed: impl Fn(&Transition) -> bool) -> Option<i32> {
     if zone != ZONE {
-        return ZoneOffset::NoSuchZone;
+        return None;
     }
     let passed = TRANSITIONS.partition_point(has_passed);
     let last = passed.checked_sub(1).map(|last| TRANSITIONS[last].after);
-    ZoneOffset::SecondsEastOfUtc(last.unwrap_or(LOCAL_MEAN_TIME))
+    Some(last.unwrap_or(LOCAL_MEAN_TIME))
 }
 
 impl TimeZoneOffsets for PacificTime {
-    fn offset_at_instant(&self, zone: &str, seconds_since_epoch: i64) -> ZoneOffset {
+    fn offset_at_instant(&self, zone: &str, seconds_since_epoch: i64) -> Option<i32> {
         offset_after(zone, |at| at.seconds_since_epoch <= seconds_since_epoch)
     }
 
@@ -61,7 +61,7 @@ impl TimeZoneOffsets for PacificTime {
         &self,
         zone: &str,
         civil_seconds_since_epoch: i64,
-    ) -> ZoneOffset {
+    ) -> Option<i32> {
         offset_after(zone, |at| {
             let clock = at.seconds_since_epoch + i64::from(at.before.max(at.after));
             clock <= civil_seconds_since_epoch

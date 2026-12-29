@@ -112,7 +112,7 @@ fn rules(
     deferred: &mut DeferredErrors,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let checks_body = !defers_body(stmt, context.options.stored_bodies);
+    let checks_body = !defers_body(stmt, context.options.is_stored_definition);
     let contents = Contents::of(stmt);
     if contents.recursive_query && (checks_body || !matches!(stmt, S::CreateView(_))) {
         with_recursive::validate(stmt, context.root)?;
@@ -398,11 +398,11 @@ fn unsupported_format_option(options: &[r::ResolvedOption]) -> Result<()> {
 
 /// Whether BigQuery leaves the rules on the query in `stmt` to the statements that read or call what
 /// `stmt` creates.
-fn defers_body(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> bool {
+fn defers_body(stmt: &r::Statement, is_stored_definition: bool) -> bool {
     match stmt {
         S::CreateRowAccessPolicy(_) => true,
         S::CreateView(_) | S::CreateFunction(_) | S::CreateTableFunction(_) => {
-            stored_bodies == crate::StoredBodies::AsCreated
+            !is_stored_definition
         }
         _ => false,
     }

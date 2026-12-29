@@ -1,7 +1,7 @@
 use super::{assert_well_formed, catalog};
 use bigquerysql::ast::visit::Node;
 use bigquerysql::{
-    AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameters, ast,
+    AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameter, ast,
     resolved as r,
 };
 use bigquerysql::{
@@ -76,24 +76,23 @@ fn analyze_parsed_locates_errors_in_the_text_it_is_given() {
 fn standalone_assignment_infers_parameters_before_finishing_analysis() {
     let sql = "@value";
     let parsed = bigquerysql::parse_expression(sql).expect("parses");
-    let options = AnalyzeOptions::default()
-        .with_query_parameters(QueryParameters::undeclared_named([] as [(&str, Type); 0]));
+    let options = AnalyzeOptions {
+        query_parameters: QueryParameters::undeclared_named(),
+        ..AnalyzeOptions::default()
+    };
     let analysis = analyze_expression(&parsed, sql, &catalog(), &options, Some(&Type::Date))
         .expect("assignment supplies the undeclared parameter type");
     assert_eq!(analysis.expression().ty(), &Type::Date);
+    let value = UndeclaredParameter {
+        name: Some("value".to_owned()),
+        ty: Type::Date,
+    };
     assert_eq!(
         analysis.undeclared_parameters(),
-        Some(&UndeclaredParameters::Named(
-            [("value".to_string(), Type::Date)].into_iter().collect()
-        ))
+        std::slice::from_ref(&value)
     );
     let query = analysis.into_query();
-    assert_eq!(
-        query.undeclared_parameters(),
-        Some(&UndeclaredParameters::Named(
-            [("value".to_string(), Type::Date)].into_iter().collect()
-        ))
-    );
+    assert_eq!(query.undeclared_parameters(), [value]);
     assert_well_formed(sql, query.statement());
 }
 
@@ -101,8 +100,10 @@ fn standalone_assignment_infers_parameters_before_finishing_analysis() {
 fn standalone_subquery_columns_remain_distinct_from_the_execution_projection() {
     let sql = "(SELECT SUM(x) FROM t) + @offset";
     let parsed = bigquerysql::parse_expression(sql).expect("parses");
-    let options = AnalyzeOptions::default()
-        .with_query_parameters(QueryParameters::named([("offset", Type::Int64)]));
+    let options = AnalyzeOptions {
+        query_parameters: QueryParameters::named([("offset", Type::Int64)]),
+        ..AnalyzeOptions::default()
+    };
     let analysis = analyze_expression(&parsed, sql, &catalog(), &options, None)
         .expect("query scopes inside an expression allow aggregation");
     assert!(matches!(
@@ -178,10 +179,13 @@ fn request_entry_points_reject_a_string_literal_table_before_any_lookup() {
 #[test]
 fn statements_are_analyzed_with_the_same_options_up_to_the_first_error() {
     let catalog = SimpleCatalog::new();
-    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
-        ("first", Type::Int64),
-        ("second", Type::String),
-    ]));
+    let options = AnalyzeOptions {
+        query_parameters: QueryParameters::named([
+            ("first", Type::Int64),
+            ("second", Type::String),
+        ]),
+        ..AnalyzeOptions::default()
+    };
     for (sql, refusal) in [
         (
             "SELECT @first;\nSELECT @second; SELECT missing; SELECT 3",

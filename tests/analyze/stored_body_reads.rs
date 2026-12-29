@@ -4,7 +4,7 @@ use crate::schema::table;
 use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Error, SimpleCatalog, SimpleTable, StoredBodies,
+    AnalysisKind, AnalyzeOptions, Error, SimpleCatalog, SimpleTable,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
 };
 use std::cell::Cell;
@@ -76,7 +76,10 @@ fn statements_that_store_or_read_no_view_never_read_its_body() {
 
 #[test]
 fn a_stored_body_read_back_reports_what_its_creation_deferred() {
-    let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
+    let as_read = AnalyzeOptions {
+        is_stored_definition: true,
+        ..AnalyzeOptions::default()
+    };
     let view = FailingView::default();
     let error = tree_with(&view, &as_read, "CREATE VIEW w AS SELECT a FROM v").unwrap_err();
     assert_eq!(error.to_string(), BODY_ERROR);
@@ -103,7 +106,10 @@ fn a_stored_body_read_back_reports_what_its_creation_deferred() {
 
 #[test]
 fn a_property_graph_read_back_keeps_an_edge_whose_key_type_changed() {
-    let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
+    let as_read = AnalyzeOptions {
+        is_stored_definition: true,
+        ..AnalyzeOptions::default()
+    };
     let catalog = SimpleCatalog::new()
         .with_table(table("node", "id INT64, x INT64"))
         .with_table(table("edge", "a INT64, b STRING"));

@@ -10,7 +10,7 @@ pub(crate) const NESTED_WITH_RECURSIVE: &str = "WITH RECURSIVE is only allowed a
 pub(crate) fn check_placement(
     stmt: &ast::Statement,
     src: &str,
-    temporary_tables: crate::TemporaryTableHolder,
+    in_script_or_session: bool,
 ) -> Result<()> {
     use ast::StatementKind as K;
     if !stmt
@@ -25,10 +25,7 @@ pub(crate) fn check_placement(
     let is_temporary = |scope| scope == ast::CreateScope::Temporary;
     let mut top_level = top_level_query(stmt).map_or_else(Vec::new, parenthesized_chain);
     let checks_queries = match &stmt.unhinted().kind {
-        K::CreateTable(create)
-            if is_temporary(create.scope)
-                && temporary_tables == crate::TemporaryTableHolder::None =>
-        {
+        K::CreateTable(create) if is_temporary(create.scope) && !in_script_or_session => {
             return Ok(());
         }
         K::CreateFunction(create) if is_temporary(create.scope) => return Ok(()),

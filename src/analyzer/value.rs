@@ -162,20 +162,18 @@ impl<'a> FoldEnv<'a> {
     }
 
     fn offset(self, zone: &crate::TimeZone, moment: Moment) -> Result<i32, CastFailure> {
-        if let Some(offset) = zone.fixed_offset_seconds() {
-            return Ok(offset);
-        }
-        let name = zone.name().expect("a zone with no offset is a named one");
+        let name = match zone {
+            crate::TimeZone::Fixed(offset) => return Ok(*offset),
+            crate::TimeZone::Named(name) => name,
+        };
         let Some(offsets) = self.time_zone_offsets else {
             return Err(CastFailure::NeedsZoneOffsets(name.to_owned()));
         };
-        match match moment {
+        let offset = match moment {
             Moment::Instant(seconds) => offsets.offset_at_instant(name, seconds),
             Moment::Civil(seconds) => offsets.pre_transition_offset_at_civil_second(name, seconds),
-        } {
-            crate::ZoneOffset::SecondsEastOfUtc(offset) => Ok(offset),
-            crate::ZoneOffset::NoSuchZone => Err(CastFailure::Invalid),
-        }
+        };
+        offset.ok_or(CastFailure::Invalid)
     }
 
     /// The default time zone's offset at a `TIMESTAMP`.
@@ -506,7 +504,7 @@ pub(super) fn parse_range(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{TimeZone, TimeZoneOffsets, ZoneOffset};
+    use crate::{TimeZone, TimeZoneOffsets};
 
     const NEW_YEAR_2020: i64 = 1_577_836_800 * MICROS_PER_SECOND;
 
@@ -564,12 +562,8 @@ mod tests {
     }
 
     fn typed(text: &str, ty: &Type) -> r::Value {
-        convert(
-            &s(text),
-            ty,
-            FoldEnv::new(&TimeZone::utc(), None, None, None),
-        )
-        .unwrap_or_else(|failure| panic!("{text} is not a {ty}: {failure:?}"))
+        convert(&s(text), ty, FoldEnv::new(&TimeZone::UTC, None, None, None))
+            .unwrap_or_else(|failure| panic!("{text} is not a {ty}: {failure:?}"))
     }
 
     fn date(text: &str) -> r::Value {
@@ -979,12 +973,12 @@ mod tests {
     }
 
     impl LosAngeles {
-        fn answer(&self, zone: &str, seconds: i64, civil: bool) -> ZoneOffset {
+        fn answer(&self, zone: &str, seconds: i64, civil: bool) -> Option<i32> {
             let kind = if civil { "civil" } else { "instant" };
             let mut questions = self.questions.lock().expect("no test panics here");
             questions.push(format!("{kind} {zone} {seconds}"));
             if zone != "America/Los_Angeles" {
-                return ZoneOffset::NoSuchZone;
+                return None;
             }
             let mut offset = PACIFIC_LOCAL_MEAN_TIME;
             for (began, next) in [
@@ -1004,7 +998,7 @@ mod tests {
                     offset = next;
                 }
             }
-            ZoneOffset::SecondsEastOfUtc(offset)
+            Some(offset)
         }
 
         fn questions(&self) -> Vec<String> {
@@ -1013,11 +1007,11 @@ mod tests {
     }
 
     impl TimeZoneOffsets for LosAngeles {
-        fn offset_at_instant(&self, zone: &str, seconds: i64) -> ZoneOffset {
+        fn offset_at_instant(&self, zone: &str, seconds: i64) -> Option<i32> {
             self.answer(zone, seconds, false)
         }
 
-        fn pre_transition_offset_at_civil_second(&self, zone: &str, seconds: i64) -> ZoneOffset {
+        fn pre_transition_offset_at_civil_second(&self, zone: &str, seconds: i64) -> Option<i32> {
             self.answer(zone, seconds, true)
         }
     }
@@ -1082,7 +1076,7 @@ mod tests {
             ],
         );
         let in_text = "2024-07-01 12:00:00 America/Los_Angeles";
-        let utc = TimeZone::utc();
+        let utc = TimeZone::UTC;
         let utc_env = FoldEnv::new(&utc, Some(&offsets), None, None);
         check(
             utc_env,

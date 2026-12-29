@@ -10,7 +10,7 @@ pub(crate) fn known_value<'a>(
     match expr {
         r::Expr::Literal { value, .. } => Some(value),
         r::Expr::Constant { constant, .. } => constant.value.as_ref(),
-        r::Expr::Parameter { binding, .. } => options.query_parameter_value(binding),
+        r::Expr::Parameter { binding, .. } => options.query_parameters.value(binding),
         r::Expr::Cast {
             expr, format: None, ..
         } => known_value(expr, options).filter(|value| matches!(value, r::Value::Null)),

@@ -6,7 +6,7 @@ use crate::bigquery::object_name::target_error;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
 use crate::catalog::Catalog;
 use crate::error::{Error, Result};
-use crate::options::{AnalyzeOptions, TemporaryTableHolder};
+use crate::options::AnalyzeOptions;
 use crate::resolved as r;
 
 mod grant;
@@ -24,7 +24,7 @@ pub(crate) fn analyze(
         let error = match stmt.kind {
             // BigQuery runs the statement as a script.
             ast::StatementKind::Call(_) | ast::StatementKind::CreateProcedure(_)
-                if analyze_options.temporary_table_holder == TemporaryTableHolder::None =>
+                if !analyze_options.in_script_or_session =>
             {
                 error.of_script_step(stmt.span)
             }
@@ -51,7 +51,7 @@ pub(super) fn finish_analysis(
     let analyze_options = analyzer.analyze_options;
     let undeclared_parameters = analyzer
         .undeclared
-        .finish(analyze_options.query_parameters())
+        .finish()
         .map_err(|e| e.with_source(src))?;
     let context = post_resolver::Context {
         options: analyze_options,
@@ -82,7 +82,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     let recursion_error = crate::bigquery::with_recursive::check_placement(
         stmt,
         analyzer.src,
-        analyzer.analyze_options.temporary_table_holder,
+        analyzer.analyze_options.in_script_or_session,
     )
     .err();
     // A missing table's error precedes the misplaced recursion's.
@@ -188,7 +188,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         }
     }?;
     if let Some(error) =
-        target_error(stmt, analyzer.analyze_options.temporary_table_holder).or(recursion_error)
+        target_error(stmt, analyzer.analyze_options.in_script_or_session).or(recursion_error)
     {
         return Err(error);
     }

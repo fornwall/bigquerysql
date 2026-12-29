@@ -1,13 +1,11 @@
 # A declared parameter has its declared type, and a name in any case
 @cutoff INT64, Label STRING: SELECT x FROM t WHERE x = @cutoff
   tree: Parameter(@cutoff, INT64)
-  tree: none inferred
 @cutoff INT64, Label STRING: SELECT @LABEL, @ cutoff
   tree: Parameter(@label, STRING)
   tree: Parameter(@cutoff, INT64)
 ?BOOL: SELECT ?
   tree: Parameter(?1, BOOL)
-  tree: none inferred
 
 # Each way to give parameters refuses what it cannot bind
 default: SELECT x FROM t WHERE x = @cutoff
@@ -20,16 +18,10 @@ default: SELECT x FROM t WHERE x = ?
   ParameterNotFound: Query parameter number 3 is not defined (2 provided) at [1:14]
 ?STRING, BOOL: SELECT x FROM t WHERE x = @p
   Named parameters are not supported at [1:27]
-none: SELECT x FROM t WHERE x = @p
-  Parameters are not supported at [1:27]
-none: SELECT x FROM t WHERE x = ?
-  Parameters are not supported at [1:27]
 @…: SELECT ?
   Positional parameters are not supported at [1:8]
 ?…: SELECT @p
   Named parameters are not supported at [1:8]
-none: SELECT 1
-  tree: none inferred
 
 # A string parameter casts into a temporal slot
 @p STRING: SELECT ARRAY<DATE>[@p]
@@ -83,63 +75,64 @@ none: SELECT 1
 
 # An undeclared parameter takes the type its use implies
 @…: SELECT 1
-  tree: inferred: {}
 @…: SELECT CONCAT(@p, 'x')
   tree: Parameter(@p, STRING, declaration=UndeclaredInferred(Span { start: 14, end: 16 }))
-  tree: inferred: {"p": String}
+  tree: inferred: p STRING
 @…: SELECT @p < 'bar'
-  tree: inferred: {"p": String}
+  tree: inferred: p STRING
 @…: SELECT CAST(@p AS BYTES)
-  tree: inferred: {"p": Bytes}
+  tree: inferred: p BYTES
 @…: SELECT @p + 1.0
-  tree: inferred: {"p": Float64}
+  tree: inferred: p FLOAT64
 @…: SELECT 'a' LIKE @p
-  tree: inferred: {"p": String}
+  tree: inferred: p STRING
 @…: SELECT NOT @p
-  tree: inferred: {"p": Bool}
+  tree: inferred: p BOOL
 @…: SELECT x FROM t WHERE @p
-  tree: inferred: {"p": Bool}
+  tree: inferred: p BOOL
 @…: SELECT COUNT(*) FROM t HAVING @p
-  tree: inferred: {"p": Bool}
+  tree: inferred: p BOOL
 @…: SELECT TIMESTAMP(@p)
-  tree: inferred: {"p": String}
+  tree: inferred: p STRING
 @…: SELECT @p IN ('a', 'b')
-  tree: inferred: {"p": String}
+  tree: inferred: p STRING
 @…: SELECT [@p, 'a']
-  tree: inferred: {"p": String}
+  tree: inferred: p STRING
 @…: SELECT COALESCE(@p, 'a')
-  tree: inferred: {"p": String}
+  tree: inferred: p STRING
 @…: SELECT 'foo' IN UNNEST(@p)
-  tree: inferred: {"p": Array(String)}
+  tree: inferred: p ARRAY<STRING>
 @…: SELECT ARRAY_LENGTH(@p)
-  tree: inferred: {"p": Array(Int64)}
-@declared STRING, …: SELECT @declared, @other
-  tree: inferred: {"other": Int64}
+  tree: inferred: p ARRAY<INT64>
 
 # Without such a use it is an INT64
 @…: SELECT @p
   tree: Parameter(@p, INT64, declaration=UndeclaredUntyped(Span { start: 7, end: 9 }))
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
 @…: SELECT @p IS NULL
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
 @…: SELECT -@p
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
 @…: SELECT INTERVAL @p DAY
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
 @…: SELECT STRUCT(@p AS f)
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
 @…: SELECT [@p]
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
 @…: SELECT FORMAT('%d', @p)
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
 
 # Positional parameters are inferred one by one, in order
 ?…: SELECT x FROM t WHERE label = ? AND x = ?
-  tree: inferred: [String, Int64]
+  tree: inferred: ? STRING, ? INT64
 ?…: SELECT ? = 'a', ? = 'a'
-  tree: inferred: [String, String]
+  tree: inferred: ? STRING, ? STRING
 
-# Conflicting assumptions are refused at the newly assuming use
+# Conflicting assumptions are refused at the newly assuming use, of the first name that has some
+@…: SELECT @z + 1, NOT @z, CONCAT(@a, 'x'), @a = b'x'
+  Undeclared parameter 'a' is used assuming different types (STRING vs BYTES) at [1:41]
+@…: SELECT @p IN (STRUCT(1 AS Field)), @p IN (STRUCT(1 AS FIELD)), @q || 'x'
+  tree: inferred: p STRUCT<Field INT64>, q STRING
 @…: SELECT @pArAm < 1 AND @PaRaM > "foo"
   Undeclared parameter 'param' is used assuming different types (STRING vs INT64) at [1:8]
 @…: SELECT @pArAm < "foo" AND @PaRaM > 1
@@ -212,7 +205,7 @@ none: SELECT 1
 
 # A parameter that an INSERT query selects is an INT64 before it is assigned
 @…: INSERT INTO measured SELECT @p
-  tree: inferred: {"p": Int64}
+  tree: inferred: p INT64
   tree: Cast(ColumnRef($insert.$col1#2 INT64), FLOAT64)
 @…: INSERT INTO KeyValue (Value) SELECT @p
   Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]

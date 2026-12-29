@@ -64,7 +64,7 @@ scripts/fuzz.sh [seconds]
   registry's `constant_expression`.
 - Collect deferred rejections without pre-empting resolver errors; test priority.
 - Stored view/table-function creation defers some query rules. Analyze readers with
-  `StoredBodies::AsRead`, calling `Catalog::read_stored_body` before the rules in `src/bigquery/`.
+  `is_stored_definition` set, calling `Catalog::read_stored_body` before the rules in `src/bigquery/`.
 - Prune a statement once, after dispatch.
 - Add rejections only when measured, decidable from available state, closed over
   their input domain, and ordered against interacting rules.

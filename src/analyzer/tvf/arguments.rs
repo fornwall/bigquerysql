@@ -1,5 +1,5 @@
 use super::*;
-use crate::QueryParameters;
+use crate::ascii::AsciiCase as _;
 
 impl Analyzer<'_> {
     /// Checks the first argument of `EXTERNAL_QUERY` and `GRAPH_EXPAND`, which must be a STRING
@@ -26,40 +26,32 @@ impl Analyzer<'_> {
         let unexpected = |found: std::fmt::Arguments<'_>| {
             Err(invalid!(expr.span(), "Unexpected TVF argument, {found}"))
         };
-        let parameter = |name: std::fmt::Arguments<'_>, declared: Option<&Type>| match declared {
-            Some(Type::String) => Ok(None),
-            Some(_) => unexpected(format_args!(
-                "query parameter `{name}` should be of type STRING"
-            )),
-            None => unexpected(format_args!("query parameter `{name}` not found")),
-        };
-        match (expr, self.analyze_options.query_parameters()) {
-            (ast::Expr::StringLiteral { value, .. }, _) => Ok(Some(value.into())),
-            (
-                ast::Expr::NamedParameter { name, .. },
-                QueryParameters::Named(declared) | QueryParameters::UndeclaredNamed(declared),
-            ) => parameter(format_args!("{}", name.name), declared.get(&name.name)),
-            (
-                ast::Expr::PositionalParameter { position, .. },
-                QueryParameters::Positional(declared),
-            ) => parameter(
-                format_args!("#{position}"),
-                declared.get((*position as usize).wrapping_sub(1)),
-            ),
-            (
-                ast::Expr::PositionalParameter { span, .. },
-                QueryParameters::UndeclaredPositional,
-            ) => Err(invalid!(*span, "{POSITIONAL_PARAMETERS}")),
-            // Resolving the parameter reports that the query takes none of its kind.
-            (ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. }, _) => {
-                Ok(None)
+        let parameters = &self.analyze_options.query_parameters;
+        let (name, binding) = match expr {
+            ast::Expr::StringLiteral { value, .. } => return Ok(Some(value.into())),
+            ast::Expr::NamedParameter { name, .. } if !parameters.are_positional => {
+                let binding = r::ParameterBinding::Name(name.name.to_lower());
+                (name.name.to_string(), binding)
             }
-            (ast::Expr::Path(path), _) if let [name] = &path.names[..] => {
+            ast::Expr::PositionalParameter { span, .. }
+                if parameters.are_positional && parameters.are_undeclared =>
+            {
+                reject!(*span, "{POSITIONAL_PARAMETERS}")
+            }
+            ast::Expr::PositionalParameter { position, .. } if parameters.are_positional => {
+                let binding = r::ParameterBinding::Position(*position);
+                (format!("#{position}"), binding)
+            }
+            // Resolving the parameter reports that the query takes none of its kind.
+            ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. } => {
+                return Ok(None);
+            }
+            ast::Expr::Path(path) if let [name] = &path.names[..] => {
                 let name = &name.name;
                 let Ok(variable) = self.catalog.find_constant(name) else {
                     return unexpected_type();
                 };
-                match &variable.value {
+                return match &variable.value {
                     _ if variable.ty != Type::String => {
                         unexpected(format_args!("variable `{name}` should be of type STRING"))
                     }
@@ -68,9 +60,16 @@ impl Analyzer<'_> {
                     }
                     Some(r::Value::String(value)) => Ok(Some(value.clone().into())),
                     _ => Ok(None),
-                }
+                };
             }
-            _ => unexpected_type(),
+            _ => return unexpected_type(),
+        };
+        match parameters.get(&binding).map(|parameter| &parameter.ty) {
+            Some(Type::String) => Ok(None),
+            Some(_) => unexpected(format_args!(
+                "query parameter `{name}` should be of type STRING"
+            )),
+            None => unexpected(format_args!("query parameter `{name}` not found")),
         }
     }
 

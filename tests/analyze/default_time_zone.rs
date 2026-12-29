@@ -1,5 +1,5 @@
 use super::{catalog, tree_with};
-use bigquerysql::{AnalyzeOptions, Error, TimeZone, ZoneOffset};
+use bigquerysql::{AnalyzeOptions, Error, TimeZone};
 use std::sync::Arc;
 
 /// Analyzes the statement after `<default time zone>: `, where ` with offsets` after the zone
@@ -7,10 +7,12 @@ use std::sync::Arc;
 pub(crate) fn tree(case: &str) -> Result<String, Error> {
     let (zone, sql) = case.split_once(": ").expect("a time zone and a statement");
     let zone_name = zone.trim_end_matches(" with offsets");
-    let mut options = AnalyzeOptions::default()
-        .with_default_time_zone(TimeZone::parse(zone_name).expect("a legal zone"));
+    let mut options = AnalyzeOptions {
+        default_time_zone: TimeZone::parse(zone_name).expect("a legal zone"),
+        ..AnalyzeOptions::default()
+    };
     if zone != zone_name {
-        options = options.with_time_zone_offsets(Arc::new(LosAngeles));
+        options.time_zone_offsets = Some(Arc::new(LosAngeles));
     }
     tree_with(&catalog(), &options, sql)
 }
@@ -25,11 +27,11 @@ const DAYLIGHT_BEGAN_2024: i64 = 1_710_064_800;
 const DAYLIGHT_ENDED_2024: i64 = 1_730_624_400;
 
 impl bigquerysql::TimeZoneOffsets for LosAngeles {
-    fn offset_at_instant(&self, zone: &str, seconds_since_epoch: i64) -> ZoneOffset {
+    fn offset_at_instant(&self, zone: &str, seconds_since_epoch: i64) -> Option<i32> {
         if zone != "America/Los_Angeles" {
-            return ZoneOffset::NoSuchZone;
+            return None;
         }
-        ZoneOffset::SecondsEastOfUtc(
+        Some(
             if (DAYLIGHT_BEGAN_2024..DAYLIGHT_ENDED_2024).contains(&seconds_since_epoch) {
                 PACIFIC_DAYLIGHT
             } else {
@@ -42,12 +44,12 @@ impl bigquerysql::TimeZoneOffsets for LosAngeles {
         &self,
         zone: &str,
         civil_seconds_since_epoch: i64,
-    ) -> ZoneOffset {
+    ) -> Option<i32> {
         if zone != "America/Los_Angeles" {
-            return ZoneOffset::NoSuchZone;
+            return None;
         }
         let daylight_side = i64::from(PACIFIC_DAYLIGHT);
-        ZoneOffset::SecondsEastOfUtc(
+        Some(
             if ((DAYLIGHT_BEGAN_2024 + daylight_side)..(DAYLIGHT_ENDED_2024 + daylight_side))
                 .contains(&civil_seconds_since_epoch)
             {

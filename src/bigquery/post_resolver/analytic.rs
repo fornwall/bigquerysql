@@ -70,7 +70,7 @@ pub(super) fn is_first_count_is_valid(
         return Some(true);
     }
     let value = match call.args.first()? {
-        r::Expr::Parameter { binding, .. } => options.query_parameter_value(binding)?,
+        r::Expr::Parameter { binding, .. } => options.query_parameters.value(binding)?,
         count => count.as_literal()?,
     };
     match value {

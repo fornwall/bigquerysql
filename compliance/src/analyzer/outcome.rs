@@ -11,10 +11,7 @@ use bigquerysql::ast::{CreateScope, StatementKind, visit::Node};
 use bigquerysql::types::{
     Collation, StructField, TypeParameterTree, TypeParameters, struct_type_name,
 };
-use bigquerysql::{
-    AnalyzeOptions, AnalyzedType, Catalog, Error, ErrorKind, QueryParameters, TemporaryTableHolder,
-    Type,
-};
+use bigquerysql::{AnalyzeOptions, AnalyzedType, Catalog, Error, ErrorKind, QueryParameters, Type};
 
 fn options_for(case: &Case) -> AnalyzeOptions {
     let config = &case.config;
@@ -33,16 +30,18 @@ fn options_for(case: &Case) -> AnalyzeOptions {
     let positional = || config.positional_parameter_types.iter().cloned();
     let parameters = match (config.parameter_mode, config.allow_undeclared_parameters) {
         (ParameterMode::Named, false) => QueryParameters::named(named()),
-        (ParameterMode::Named, true) => QueryParameters::undeclared_named(named()),
+        (ParameterMode::Named, true) => QueryParameters::undeclared_named(),
         (ParameterMode::Positional, false) => QueryParameters::positional(positional()),
-        (ParameterMode::Positional, true) => QueryParameters::UndeclaredPositional,
-        (ParameterMode::None, _) => QueryParameters::None,
+        (ParameterMode::Positional, true) => QueryParameters::undeclared_positional(),
+        (ParameterMode::None, _) => QueryParameters::default(),
     };
-    AnalyzeOptions::default()
-        .with_default_time_zone(pacific_time::default_time_zone())
-        .with_time_zone_offsets(std::sync::Arc::new(pacific_time::PacificTime))
-        .with_temporary_table_holder(TemporaryTableHolder::ScriptOrSession)
-        .with_query_parameters(parameters)
+    AnalyzeOptions {
+        default_time_zone: pacific_time::default_time_zone(),
+        time_zone_offsets: Some(std::sync::Arc::new(pacific_time::PacificTime)),
+        in_script_or_session: true,
+        query_parameters: parameters,
+        ..AnalyzeOptions::default()
+    }
 }
 
 pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {

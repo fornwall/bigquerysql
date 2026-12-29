@@ -15,12 +15,15 @@ use catalogs::empty as catalog;
 
 #[test]
 fn case_files_have_their_recorded_outcomes() {
-    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
-        ("b", Type::Bool),
-        ("f", Type::Float64),
-        ("i", Type::Int64),
-        ("s", Type::String),
-    ]));
+    let options = AnalyzeOptions {
+        query_parameters: QueryParameters::named([
+            ("b", Type::Bool),
+            ("f", Type::Float64),
+            ("i", Type::Int64),
+            ("s", Type::String),
+        ]),
+        ..AnalyzeOptions::default()
+    };
     cases::assert_case_files("tests/graph", |topic| {
         let catalog = match topic {
             "element" | "shaping" => catalogs::elements(),

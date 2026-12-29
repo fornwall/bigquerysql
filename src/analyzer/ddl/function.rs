@@ -160,7 +160,7 @@ impl Analyzer<'_> {
                     "Temporary function name contains a period, which is not allowed"
                 );
             }
-            if self.analyze_options.temporary_table_holder == crate::TemporaryTableHolder::None {
+            if !self.analyze_options.in_script_or_session {
                 reject!(
                     "CREATE TEMPORARY FUNCTION statements must be followed by an actual query."
                 );

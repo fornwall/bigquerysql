@@ -81,10 +81,13 @@ impl Catalog for ParameterSchema {
 
 fn parameterized_external_query() -> r::Statement {
     let sql = "SELECT remote_parameter_result FROM EXTERNAL_QUERY(@connection, @query)";
-    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
-        ("connection", Type::String),
-        ("query", Type::String),
-    ]));
+    let options = AnalyzeOptions {
+        query_parameters: QueryParameters::named([
+            ("connection", Type::String),
+            ("query", Type::String),
+        ]),
+        ..AnalyzeOptions::default()
+    };
     let statement = analyze_with(sql, &ParameterSchema, &options)
         .expect("resolves")
         .into_statement();
@@ -100,7 +103,7 @@ fn the_external_schema_provider_receives_parameters_unevaluated() {
 /// Measured on BigQuery.
 #[test]
 fn a_positional_parameter_is_checked_as_a_connection_before_it_is_resolved() {
-    let one = |ty| QueryParameters::Positional(vec![ty]);
+    let one = |ty| QueryParameters::positional([ty]);
     let cases = [
         (
             "SELECT * FROM EXTERNAL_QUERY(?, nosuch)",
@@ -114,12 +117,15 @@ fn a_positional_parameter_is_checked_as_a_connection_before_it_is_resolved() {
         ),
         (
             "SELECT * FROM EXTERNAL_QUERY(?, 'q')",
-            QueryParameters::UndeclaredPositional,
+            QueryParameters::undeclared_positional(),
             "Positional parameters are not supported at [1:30]",
         ),
     ];
     for (sql, parameters, message) in cases {
-        let options = AnalyzeOptions::default().with_query_parameters(parameters);
+        let options = AnalyzeOptions {
+            query_parameters: parameters,
+            ..AnalyzeOptions::default()
+        };
         let error = analyze_with(sql, &ParameterSchema, &options).expect_err(sql);
         assert_eq!(error.to_string(), message, "{sql}");
     }

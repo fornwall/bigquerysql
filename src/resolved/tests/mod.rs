@@ -131,7 +131,10 @@ fn catalog() -> crate::SimpleCatalog {
 
 fn analyzed(sql: &str) -> Statement {
     let parameters = crate::QueryParameters::named([("p", Type::Int64)]);
-    let options = crate::AnalyzeOptions::default().with_query_parameters(parameters);
+    let options = crate::AnalyzeOptions {
+        query_parameters: parameters,
+        ..crate::AnalyzeOptions::default()
+    };
     let statement = crate::analyze_with(sql, &catalog(), &options)
         .unwrap_or_else(|error| panic!("{sql}: {error}"))
         .into_statement();

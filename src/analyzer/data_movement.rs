@@ -117,13 +117,10 @@ impl Analyzer<'_> {
             files.push(&option.name, value);
         }
         if stmt.is_temp {
-            return Err(match self.analyze_options.temporary_table_holder {
-                crate::TemporaryTableHolder::None => invalid!(
-                    "Use of LOAD DATA statement with TEMP TABLE requires a script or session"
-                ),
-                crate::TemporaryTableHolder::ScriptOrSession => {
-                    Error::unsupported("resolving LOAD DATA INTO TEMP TABLE in a script or session")
-                }
+            return Err(if self.analyze_options.in_script_or_session {
+                Error::unsupported("resolving LOAD DATA INTO TEMP TABLE in a script or session")
+            } else {
+                invalid!("Use of LOAD DATA statement with TEMP TABLE requires a script or session")
             });
         }
         files.check(

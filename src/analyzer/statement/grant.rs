@@ -65,7 +65,7 @@ impl Analyzer<'_> {
             .map(|grantee| {
                 let resolved = self.resolve_expr_in("GRANTEE LIST", grantee, &Scope::default())?;
                 if *resolved.ty() != Type::String
-                    && !self.analyze_options.query_parameters().allows_undeclared()
+                    && !self.analyze_options.query_parameters.are_undeclared
                 {
                     return Err(Error::type_mismatch(
                         grantee.span(),

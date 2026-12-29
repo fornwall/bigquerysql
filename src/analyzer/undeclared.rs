@@ -1,12 +1,10 @@
-use crate::analysis::UndeclaredParameters;
+use crate::analysis::UndeclaredParameter;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
-use crate::options::QueryParameters;
 use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]
 pub(super) struct UndeclaredParameterLog {
@@ -49,10 +47,8 @@ impl UndeclaredParameterLog {
         })
     }
 
-    pub(super) fn finish(
-        self,
-        parameters: &QueryParameters,
-    ) -> Result<Option<UndeclaredParameters>> {
+    /// The parameters and their types, or the first conflict of the types of one name.
+    pub(super) fn finish(self) -> Result<Vec<UndeclaredParameter>> {
         let Entries {
             untyped,
             mut inferred,
@@ -61,115 +57,36 @@ impl UndeclaredParameterLog {
         stable_sort::sort_by_key(&mut untyped, |(_, span)| span.start);
         let default = |(binding, span)| (binding, span, Type::Int64);
         inferred.extend(untyped.into_iter().map(default));
-        match parameters {
-            QueryParameters::UndeclaredNamed(_) => {
-                Ok(Some(UndeclaredParameters::Named(fold_named(inferred)?)))
-            }
-            QueryParameters::UndeclaredPositional => {
-                let mut types = Vec::new();
-                for (binding, _, ty) in inferred {
-                    let r::ParameterBinding::Position(position) = binding else {
-                        unreachable!(
-                            "positional parameter mode resolves every parameter to a position"
-                        );
-                    };
-                    let position = position as usize;
-                    types.resize(types.len().max(position), None);
-                    types[position - 1] = Some(ty);
-                }
-                Ok(Some(UndeclaredParameters::Positional(
-                    types.into_iter().flatten().collect(),
-                )))
-            }
-            QueryParameters::Named(_) | QueryParameters::Positional(_) | QueryParameters::None => {
-                Ok(None)
+        // By name or position, and then in the order of inference.
+        stable_sort::sort_by(&mut inferred, |(a, ..), (b, ..)| a.cmp(b));
+        let mut parameters: Vec<(r::ParameterBinding, Type)> = Vec::new();
+        for (binding, span, ty) in inferred {
+            match parameters.last_mut() {
+                Some((last, known)) if *last == binding => match &binding {
+                    r::ParameterBinding::Name(name) if !known.equals(&ty) => {
+                        return Err(Error::type_mismatch(
+                            span,
+                            format!(
+                                "Undeclared parameter '{name}' is used assuming different types \
+                                 ({} vs {})",
+                                known.short_type_name(),
+                                ty.short_type_name(),
+                            ),
+                        ));
+                    }
+                    r::ParameterBinding::Name(_) => {}
+                    r::ParameterBinding::Position(_) => *known = ty,
+                },
+                _ => parameters.push((binding, ty)),
             }
         }
-    }
-}
-
-/// The type of each parameter, or the first conflict by name and then in the order of inference.
-fn fold_named(
-    mut inferred: Vec<(r::ParameterBinding, Span, Type)>,
-) -> Result<BTreeMap<String, Type>> {
-    stable_sort::sort_by(&mut inferred, |(a, ..), (b, ..)| a.cmp(b));
-    let mut named: Vec<(String, Type)> = Vec::new();
-    for (binding, span, ty) in inferred {
-        let r::ParameterBinding::Name(name) = binding else {
-            unreachable!("named parameter mode resolves every parameter to a name");
-        };
-        match named.last() {
-            Some((last, first)) if *last == name => {
-                if !first.equals(&ty) {
-                    return Err(Error::type_mismatch(
-                        span,
-                        format!(
-                            "Undeclared parameter '{name}' is used assuming different types \
-                             ({} vs {})",
-                            first.short_type_name(),
-                            ty.short_type_name(),
-                        ),
-                    ));
-                }
-            }
-            _ => named.push((name, ty)),
-        }
-    }
-    Ok(named.into_iter().collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn named_conflicts_follow_name_order_then_inference_order() {
-        let inferred = [
-            ("z", 0, Type::Int64),
-            ("z", 1, Type::Bool),
-            ("a", 4, Type::String),
-            ("a", 3, Type::Bytes),
-            ("a", 2, Type::Int64),
-        ]
-        .into_iter()
-        .map(|(name, at, ty)| {
-            (
-                r::ParameterBinding::Name(name.to_string()),
-                Span::new(at, at + 1),
-                ty,
-            )
+        let parameters = parameters.into_iter().map(|(binding, ty)| {
+            let name = match binding {
+                r::ParameterBinding::Name(name) => Some(name),
+                r::ParameterBinding::Position(_) => None,
+            };
+            UndeclaredParameter { name, ty }
         });
-        assert_eq!(
-            fold_named(inferred.collect()).expect_err("both names have conflicting inferences"),
-            Error::type_mismatch(
-                Span::new(3, 4),
-                "Undeclared parameter 'a' is used assuming different types (STRING vs BYTES)"
-            ),
-        );
-    }
-
-    #[test]
-    fn equal_named_inferences_keep_the_first_type() {
-        let named_struct =
-            |name| Type::Struct(vec![crate::types::StructField::named(name, Type::Int64)].into());
-        let first = named_struct("Field");
-        let inferred = [
-            ("p", first.clone()),
-            ("q", Type::Bool),
-            ("p", named_struct("FIELD")),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(at, (name, ty))| {
-            (
-                r::ParameterBinding::Name(name.to_string()),
-                Span::new(at, at + 1),
-                ty,
-            )
-        });
-        assert_eq!(
-            fold_named(inferred.collect()).expect("field-name case does not change type equality"),
-            BTreeMap::from([("p".to_string(), first), ("q".to_string(), Type::Bool)]),
-        );
+        Ok(parameters.collect())
     }
 }

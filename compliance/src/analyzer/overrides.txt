@@ -579,3 +579,19 @@ BigQuery adds a replica only in a location that its options name (dry run of ALT
 schema that exists, 2026-12-22).
 + Invalid REPLICA location ''
 - AlterSchemaStmt*
+
+[configuration]
+BigQuery always takes parameters of one kind, and words the error of one it does not have
+accordingly (recorded dry runs of SELECT ? and SELECT @p_nope); upstream can also take none.
++ Positional parameters are not supported [at *]
++ Query parameter '*' not found [at *]
+- Parameters are not supported [at *]
+
+[configuration]
+BigQuery infers the types of parameters only for a request that declares none: SELECT @p has an
+INT64 then, and SELECT @declared, @undeclared with the first one declared is refused (recorded dry
+runs). This case is recorded with declared parameters beside undeclared ones, and the tree of an
+undeclared one has its position.
+file: match_recognize.test
++ *Parameter(parse_location=*, type=BOOL, name="test_param_bool")*
+- *Parameter(type=BOOL, name="test_param_bool")*
