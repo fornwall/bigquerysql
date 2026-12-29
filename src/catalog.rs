@@ -648,16 +648,8 @@ impl SimpleCatalog {
 
     /// Adds a user-defined function; the first function added wins among equal names.
     #[must_use]
-    pub fn with_function<F: UserDefinedFunction + 'static>(self, function: F) -> Self {
-        self.with_shared_function(Arc::new(function))
-    }
-
-    /// Adds a user-defined function the caller keeps a reference to. A call to it resolves
-    /// to a [`Function`](crate::resolved::Function) holding this same `Arc`, which compares
-    /// equal to it.
-    #[must_use]
-    pub fn with_shared_function(mut self, function: Arc<dyn UserDefinedFunction>) -> Self {
-        self.functions.push(function);
+    pub fn with_function<F: UserDefinedFunction + 'static>(mut self, function: F) -> Self {
+        self.functions.push(Arc::new(function));
         self
     }
 

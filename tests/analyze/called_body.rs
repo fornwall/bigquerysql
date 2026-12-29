@@ -1,9 +1,10 @@
 use super::{analyzed_against, assert_well_formed};
-use crate::stub_function::function;
+use crate::stub_function::{StubFunction, function};
 use bigquerysql::resolved::visit::Visitable as _;
 use bigquerysql::resolved::{FunctionKind, Statement};
-use bigquerysql::{AnalyzeOptions, Error, SimpleCatalog, analyze_parsed, parse_script_statements};
-use std::sync::Arc;
+use bigquerysql::{
+    AnalyzeOptions, Catalog as _, Error, SimpleCatalog, analyze_parsed, parse_script_statements,
+};
 
 /// Analyzes the last statement of `script`, which can call the functions that the others
 /// create.
@@ -49,12 +50,13 @@ fn a_body_is_walked_once_however_often_it_is_called() {
 
 #[test]
 fn a_function_that_calls_itself_is_walked_once() {
-    let cycle = Arc::new(function("f() INT64"));
-    let catalog = SimpleCatalog::new().with_shared_function(cycle.clone());
+    let catalog = SimpleCatalog::new().with_function(function("f() INT64"));
     let statement = analyzed_against(&catalog, "SELECT f()");
     let call = statement
         .descendants()
         .find_map(|node| node.as_expr().cloned());
-    cycle.body.set((call.expect("a call"), Vec::new())).unwrap();
+    let cycle = catalog.find_function(&["f"]).unwrap();
+    let body = &cycle.downcast_ref::<StubFunction>().unwrap().body;
+    body.set((call.expect("a call"), Vec::new())).unwrap();
     analyzed_against(&catalog, "SELECT f()");
 }

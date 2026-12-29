@@ -29,6 +29,7 @@ experimental: any release may change its API.
 - `AnalyzeOptions` has public fields in place of its getters and `with_*` methods, and
   `in_script_or_session` and `is_stored_definition` in place of `TemporaryTableHolder` and
   `StoredBodies`.
+- `SimpleCatalog::with_shared_function` is gone; `find_function` returns the shared function.
 - `UserDefinedFunction::window` gives the `OVER` clause that calls may have, in place of
   `catalog_function_options` and `CatalogFunctionOptions`. `UserDefinedFunction::is_volatile` is
   gone, as BigQuery treats no routine as volatile.

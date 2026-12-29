@@ -1,10 +1,9 @@
 use super::analyzed_against;
 use crate::schema::table;
 use crate::stub_function::{StubFunction, function};
-use bigquerysql::SimpleCatalog;
-use bigquerysql::catalog::UserDefinedFunction;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
 use bigquerysql::resolved::{BuiltinFunction, Expr, Function};
+use bigquerysql::{Catalog as _, SimpleCatalog};
 use std::sync::{Arc, OnceLock};
 
 pub(crate) fn catalog() -> SimpleCatalog {
@@ -41,8 +40,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
 
 #[test]
 fn a_call_holds_the_function_that_the_catalog_returned() {
-    let handle: Arc<dyn UserDefinedFunction> = Arc::new(function("ds.twice(x INT64) INT64"));
-    let catalog = SimpleCatalog::new().with_shared_function(Arc::clone(&handle));
+    let catalog = SimpleCatalog::new().with_function(function("ds.twice(x INT64) INT64"));
+    let handle = catalog.find_function(&["ds", "twice"]).unwrap();
     let statement = analyzed_against(&catalog, "SELECT ds.twice(21)");
     let called = statement.descendants().find_map(|node| match node {
         Node::Expr(Expr::FunctionCall { function, .. }) => Some(function.clone()),
