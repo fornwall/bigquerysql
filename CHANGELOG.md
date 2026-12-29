@@ -17,6 +17,9 @@ experimental: any release may change its API.
   that stood for these are gone.
 - `ast::DropStatement` is every `DROP` of a schema object, with the parameters of a function and the
   table of an index. `DropObjectStatement` is gone.
+- `resolved::DropStmt::object_kind` is a `SchemaObjectKind` in place of a text. The generic objects,
+  such as a reservation, are dropped by `Statement::DropEntity`, and
+  `dialect::supports_generic_entity_type` and `schema_object_kind` of `UndropStmt` are gone.
 - `Statement::Transaction` with its `TransactionCommand` replaces `Begin`, `Commit` and `Rollback`.
 - A resolved statement no longer holds the hints ahead of it. BigQuery refuses or ignores them.
 - A system variable has one dotted name, such as `error.message`: `SystemVariable::name()`, which

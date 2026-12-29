@@ -97,7 +97,7 @@ use crate::ast::{
     AlterObject, AssignmentOp, BoundaryType, DeterminismLevel, DropMode, EdgeOrientation,
     FrameUnit, GeneratedMode, GraphLabelOp, GraphPathModeKind, HavingModifierKind,
     LoadInsertionMode, MergeMatchType, ProcedureParameterMode, RowPatternAnchor, RowPatternOp,
-    SampleUnit, SqlSecurity,
+    SampleUnit, SchemaObjectKind, SqlSecurity,
 };
 pub use crate::spine::Spine;
 use crate::types::{Collation, Type};

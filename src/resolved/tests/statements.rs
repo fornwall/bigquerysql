@@ -70,6 +70,7 @@ pub(super) const STATEMENTS: &[&str] = &[
      EDGE TABLES (u KEY (k) SOURCE KEY (k) REFERENCES t (x) DESTINATION KEY (k) REFERENCES t (x))",
     "CREATE ROW ACCESS POLICY p ON t GRANT TO ('allUsers') FILTER USING (x > 1)",
     "DROP TABLE IF EXISTS t",
+    "DROP RESERVATION `p.region-us.r`",
     "DROP FUNCTION d.f",
     "DROP TABLE FUNCTION d.f",
     "DROP MATERIALIZED VIEW d.v",

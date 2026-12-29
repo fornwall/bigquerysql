@@ -168,6 +168,7 @@ nodes! {
     CreateTableAsSelectStmt, CreateExternalTableStmt, WithPartitionColumns, CreateModelStmt,
     CreateModelAliasedQuery, Connection, CreateViewStmt, CreateMaterializedViewStmt,
     CreateSnapshotTableStmt, CreateSchemaStmt, CreateEntityStmt, AlterEntityStmt,
+    DropEntityStmt,
     CreateIndexStmt, IndexItem, AlterIndexStmt, DropIndexStmt, ExportDataStmt, ExportModelStmt,
     LoadDataStmt, CreateConnectionStmt, CreateExternalSchemaStmt, UndropStmt,
     CreateFunctionStmt, CreateTableFunctionStmt, CreateProcedureStmt, CreatePropertyGraphStmt,

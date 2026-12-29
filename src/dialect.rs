@@ -8,5 +8,4 @@
 
 pub use crate::bigquery::{
     GENERIC_ENTITY_TYPES, GENERIC_SUB_ENTITY_TYPES, reservable_keyword_names, reserves_keyword,
-    supports_generic_entity_type,
 };

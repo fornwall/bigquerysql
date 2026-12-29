@@ -269,6 +269,7 @@ statements! {
         AlterObject(AlterObjectStmt): Ddl,
         CreateEntity(CreateEntityStmt): Ddl,
         AlterEntity(AlterEntityStmt): Ddl,
+        DropEntity(DropEntityStmt): Ddl,
         CreateIndex(CreateIndexStmt): Ddl,
         AlterIndex(AlterIndexStmt): Ddl,
         DropIndex(DropIndexStmt): Ddl,

@@ -85,7 +85,6 @@ impl Analyzer<'_> {
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::UndropSchema)?;
         Ok(r::Statement::Undrop(r::UndropStmt {
-            schema_object_kind: ast::SchemaObjectKind::Schema.name().to_string(),
             name_path: identifier_vector(&stmt.name),
             is_if_not_exists: stmt.is_if_not_exists,
             for_system_time_expr,

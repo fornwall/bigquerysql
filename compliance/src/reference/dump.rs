@@ -5,7 +5,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use bigquerysql::ast::{self, AlterObject};
+use bigquerysql::ast::{self, AlterObject, SchemaObjectKind};
 use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to_string_literal};
 use bigquerysql::encoding::{double, temporal};
 use bigquerysql::resolved::{self as r, ArgumentCardinality, Function};
@@ -413,10 +413,11 @@ fn set_options_of_a_table(alter: &r::AlterObjectStmt) -> Option<&Vec<r::Resolved
 /// objects.
 fn statement_name(statement: &r::Statement) -> &'static str {
     match statement {
-        r::Statement::Drop(drop) => match drop.object_type.as_str() {
-            "TABLE FUNCTION" => "DropTableFunctionStmt",
-            "MATERIALIZED VIEW" => "DropMaterializedViewStmt",
-            "SNAPSHOT TABLE" => "DropSnapshotTableStmt",
+        r::Statement::DropEntity(_) => "DropStmt",
+        r::Statement::Drop(drop) => match drop.object_kind {
+            SchemaObjectKind::TableFunction => "DropTableFunctionStmt",
+            SchemaObjectKind::MaterializedView => "DropMaterializedViewStmt",
+            SchemaObjectKind::SnapshotTable => "DropSnapshotTableStmt",
             _ => "DropStmt",
         },
         r::Statement::AlterObject(alter) => match alter.object {
@@ -575,7 +576,11 @@ impl Tree for r::Statement {
                 fields!(node, s; is_if_exists, name_path)
             }
             r::Statement::Drop(s) => {
-                fields!(node, s; object_type, is_if_exists, name_path, drop_mode?)
+                let object_type = &s.object_kind.name().to_owned();
+                fields!(node, s; object_type = object_type, is_if_exists, name_path, drop_mode?)
+            }
+            r::Statement::DropEntity(s) => {
+                fields!(node, s; object_type = &s.entity_type, is_if_exists, name_path)
             }
             r::Statement::DropFunction(s) => {
                 let argument =
@@ -654,7 +659,7 @@ impl Tree for r::Statement {
             ),
             r::Statement::Undrop(s) => fields!(
                 node, s;
-                schema_object_kind = text(&s.schema_object_kind),
+                schema_object_kind = text("SCHEMA"),
                 name_path,
                 is_if_not_exists?,
                 for_system_time_expr,

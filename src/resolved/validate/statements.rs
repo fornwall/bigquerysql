@@ -137,6 +137,7 @@ impl Validator<'_> {
             | Node::AlterAction(_)
             | Node::CreateEntityStmt(_)
             | Node::AlterEntityStmt(_)
+            | Node::DropEntityStmt(_)
             | Node::AlterIndexStmt(_)
             | Node::ExportModelStmt(_)
             | Node::CreateConnectionStmt(_)

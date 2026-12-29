@@ -188,11 +188,10 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
         entity.check_statement(DdlVerb::Drop, stmt.span)?;
-        Ok(r::Statement::Drop(r::DropStmt {
-            object_type: stmt.entity_type.name.to_string(),
+        Ok(r::Statement::DropEntity(r::DropEntityStmt {
+            entity_type: stmt.entity_type.name.to_string(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
-            drop_mode: ast::DropMode::Unspecified,
         }))
     }
 }

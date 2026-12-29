@@ -8,7 +8,7 @@ pub(super) fn generic_statement(stmt: &r::Statement) -> Result<()> {
     let (entity_type, name_path) = match stmt {
         r::Statement::CreateEntity(create) => (&create.entity_type, &create.name_path),
         r::Statement::AlterEntity(alter) => (&alter.entity_type, &alter.name_path),
-        r::Statement::Drop(drop) => (&drop.object_type, &drop.name_path),
+        r::Statement::DropEntity(drop) => (&drop.entity_type, &drop.name_path),
         _ => return Ok(()),
     };
     let Some(entity) = Entity::of(entity_type) else {

@@ -49,7 +49,7 @@ pub(crate) use fields::result_name_with_slash;
 use std::borrow::Cow;
 
 use crate::ascii::EqIgnoreCase as _;
-use crate::ast;
+use crate::ast::{self, SchemaObjectKind};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
 use crate::resolved::{self as r, Statement as S};
@@ -245,7 +245,12 @@ fn rules(
             routine::table_function_depth(function)
         }
         S::CreateSchema(schema) => name(&schema.name_path, object_name::changed_dataset_error),
-        S::Drop(drop) if matches!(drop.object_type.as_str(), "SCHEMA" | "EXTERNAL SCHEMA") => {
+        S::Drop(drop)
+            if matches!(
+                drop.object_kind,
+                SchemaObjectKind::Schema | SchemaObjectKind::ExternalSchema
+            ) =>
+        {
             name(&drop.name_path, object_name::changed_dataset_error)
         }
         S::AlterObject(alter)
@@ -268,11 +273,12 @@ fn declaration(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     match stmt {
-        S::CreateEntity(_) | S::AlterEntity(_) => entity::generic_statement(stmt),
-        S::Drop(drop) if drop.object_type == "CONNECTION" => {
+        S::CreateEntity(_) | S::AlterEntity(_) | S::DropEntity(_) => {
+            entity::generic_statement(stmt)
+        }
+        S::Drop(drop) if drop.object_kind == SchemaObjectKind::Connection => {
             connection_and_schema::connection_name(&drop.name_path)
         }
-        S::Drop(_) => entity::generic_statement(stmt),
         S::CreateConnection(create) => connection_and_schema::created_connection(create),
         S::CreateExternalSchema(create) => connection_and_schema::created_external_schema(create),
         S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop),

@@ -110,7 +110,7 @@ pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::ENTITY_TYPES;
 pub const GENERIC_SUB_ENTITY_TYPES: &[&str] = &["REPLICA"];
 
 /// Whether `name` is one of [`GENERIC_ENTITY_TYPES`], ignoring case.
-pub fn supports_generic_entity_type(name: &str) -> bool {
+pub(crate) fn supports_generic_entity_type(name: &str) -> bool {
     entity::Entity::of(name).is_some()
 }
 

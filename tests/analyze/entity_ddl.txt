@@ -111,9 +111,9 @@ ALTER ORGANIZATION SET OPTIONS(`region-us.default_time_zone`='America/Chicago')
 
 # A dropped entity resolves to the drop statement of its type
 DROP RESERVATION IF EXISTS `p.region-us.r`
-  tree: DropStmt object_type=RESERVATION is_if_exists name_path=[p.region-us.r]
+  tree: DropEntityStmt entity_type=RESERVATION is_if_exists name_path=[p.region-us.r]
 DROP ASSIGNMENT `p.region-us.r.a`
-  tree: DropStmt object_type=ASSIGNMENT name_path=[p.region-us.r.a]
+  tree: DropEntityStmt entity_type=ASSIGNMENT name_path=[p.region-us.r.a]
 
 # A verb the entity lacks is refused at the statement
 CREATE BI_CAPACITY `p.region-us.default` OPTIONS(size_gb=250)

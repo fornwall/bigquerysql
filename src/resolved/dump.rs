@@ -287,6 +287,7 @@ enums! {
     MergeActionType, MergeMatchType, NodeSource, NullHandlingModifier unless DefaultNullHandling,
     NullOrderMode unless Unspecified, PrivacyMode, ProcedureParameterMode unless NotSet,
     RecursiveSetOperationType, RowPatternAnchor, RowPatternOp, SampleUnit,
+    SchemaObjectKind,
     SetOperationColumnMatchMode unless ByPosition, SetOperationType,
     SqlSecurity unless Unspecified, SubqueryType, SystemProcedure, TransactionCommand,
 }

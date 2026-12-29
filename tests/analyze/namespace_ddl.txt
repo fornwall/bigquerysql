@@ -401,9 +401,9 @@ CREATE EXTERNAL SCHEMA IF NOT EXISTS es WITH CONNECTION sq_scratch.conn OPTIONS(
     option_list: name=location value=Literal(String("US"), STRING)
     option_list: name=labels value=Literal(Array([Struct([String("a"), String("b")])]), ARRAY<STRUCT<STRING, STRING>>)
 UNDROP SCHEMA ds
-  tree: UndropStmt schema_object_kind=SCHEMA name_path=[ds]
+  tree: UndropStmt name_path=[ds]
 UNDROP SCHEMA IF NOT EXISTS `bigquerytest-503519.ds` FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01' OPTIONS(location = 'US')
-  tree: UndropStmt schema_object_kind=SCHEMA name_path=[bigquerytest-503519.ds] is_if_not_exists for_system_time_expr=Literal(Timestamp(1767225600000000), TIMESTAMP, has_explicit_type)
+  tree: UndropStmt name_path=[bigquerytest-503519.ds] is_if_not_exists for_system_time_expr=Literal(Timestamp(1767225600000000), TIMESTAMP, has_explicit_type)
     option_list: name=location value=Literal(String("US"), STRING)
 
 # The two or replace refusals of this family differ in position and in rank
@@ -420,7 +420,7 @@ CREATE TEMPORARY EXTERNAL SCHEMA es OPTIONS(description = 'x')
 
 # A project domain is whatever carries a dot and only the id half is character checked
 DROP EXTERNAL SCHEMA `GOOGLE.com:foo.ds`
-  tree: DropStmt object_type="EXTERNAL SCHEMA" name_path=["GOOGLE.com:foo.ds"]
+  tree: DropStmt object_kind=ExternalSchema name_path=["GOOGLE.com:foo.ds"]
 
 # A with connection clause takes a property list
 CREATE EXTERNAL SCHEMA foo WITH CONNECTION (k1 = 'v1') OPTIONS ()

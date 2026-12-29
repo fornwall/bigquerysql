@@ -22,7 +22,7 @@ impl Analyzer<'_> {
             );
         }
         Ok(r::Statement::Drop(r::DropStmt {
-            object_type: stmt.object_kind.name().to_string(),
+            object_kind: stmt.object_kind,
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
             drop_mode: stmt.drop_mode,

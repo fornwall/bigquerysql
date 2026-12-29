@@ -59,13 +59,13 @@ DROP PROCEDURE p
 
 # Every drop target type bigquery analyzes resolves
 DROP EXTERNAL TABLE et
-  tree: DropStmt object_type="EXTERNAL TABLE" name_path=[et]
+  tree: DropStmt object_kind=ExternalTable name_path=[et]
 DROP PROPERTY GRAPH g
-  tree: DropStmt object_type="PROPERTY GRAPH" name_path=[g]
+  tree: DropStmt object_kind=PropertyGraph name_path=[g]
 DROP MATERIALIZED VIEW ds.mv
-  tree: DropStmt object_type="MATERIALIZED VIEW" name_path=[ds, mv]
+  tree: DropStmt object_kind=MaterializedView name_path=[ds, mv]
 DROP SNAPSHOT TABLE IF EXISTS ds.snap
-  tree: DropStmt object_type="SNAPSHOT TABLE" is_if_exists name_path=[ds, snap]
+  tree: DropStmt object_kind=SnapshotTable is_if_exists name_path=[ds, snap]
 
 # A property graph type is an unsupported drop target
 DROP PROPERTY GRAPH TYPE g

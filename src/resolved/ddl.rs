@@ -283,10 +283,9 @@ tree_types! {
         pub target_name_path: Vec<String>,
     }
 
-    /// A `DROP` of any object but a function, an index or a row access policy.
+    /// A `DROP` of any object without a statement of its own.
     pub struct DropStmt {
-        /// The object kind, such as `TABLE` or `SCHEMA`.
-        pub object_type: String,
+        pub object_kind: SchemaObjectKind,
         pub is_if_exists: bool,
         pub name_path: Vec<String>,
         pub drop_mode: DropMode,
@@ -323,6 +322,14 @@ tree_types! {
         /// The object kind as written.
         pub entity_type: String,
         pub is_if_exists: bool,
+    }
+
+    /// A `DROP` of an object kind without a dedicated statement.
+    pub struct DropEntityStmt {
+        /// The object kind as written.
+        pub entity_type: String,
+        pub is_if_exists: bool,
+        pub name_path: Vec<String>,
     }
 
     /// A `CREATE SEARCH INDEX`, `CREATE VECTOR INDEX` or `CREATE AI INDEX` statement.
@@ -386,8 +393,6 @@ tree_types! {
 
     /// An `UNDROP SCHEMA` statement.
     pub struct UndropStmt {
-        /// The object kind as written, such as `SCHEMA`.
-        pub schema_object_kind: String,
         pub name_path: Vec<String>,
         pub is_if_not_exists: bool,
         pub for_system_time_expr: Option<Expr>,
