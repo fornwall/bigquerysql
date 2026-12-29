@@ -1,7 +1,6 @@
 use super::group_key::{GroupKeyMismatch, compare_for_group_by};
 use super::*;
 use crate::analyzer::scope::NamedColumn;
-use crate::stable_sort;
 
 const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND operator to pre-compute these expressions and assign names, and \
      then reference those columns by name here";
@@ -191,51 +190,41 @@ impl Analyzer<'_> {
     }
 
     fn resolve_group_by_all(&mut self, select_columns: &[SelectItem<'_>]) -> Result<()> {
-        let mut candidates = Vec::new();
+        let mut paths_of = Vec::with_capacity(select_columns.len());
+        // The items that are themselves a path.
+        let mut path_items = Vec::new();
         for (index, item) in select_columns.iter().enumerate() {
-            if self.select_item_calls(item).any() {
-                continue;
-            }
-            let expr = self
-                .aggregation()
-                .precomputed_definition(&item.resolved)
-                .unwrap_or(&item.resolved);
             let mut paths = Vec::new();
-            collect_field_paths(expr, &mut paths);
-            paths.retain(|(column, _)| !self.is_correlated_column(column));
-            if !paths.is_empty() {
-                candidates.push((index, field_path(expr).is_some(), paths));
+            if !self.select_item_calls(item).any() {
+                let expr = self
+                    .aggregation()
+                    .precomputed_definition(&item.resolved)
+                    .unwrap_or(&item.resolved);
+                collect_field_paths(expr, &mut paths);
+                paths.retain(|(column, _)| !self.is_correlated_column(column));
+                if !paths.is_empty() && field_path(expr).is_some() {
+                    path_items.push(index);
+                }
             }
+            paths_of.push(paths);
         }
 
-        // An item adds a key unless the keys before it hold all that it reads. The items that are
-        // paths come first, the shorter before the longer.
-        stable_sort::sort_by_key(&mut candidates, |(index, is_path, paths)| {
-            (
-                !is_path,
-                if *is_path { paths[0].1.len() } else { 0 },
-                *index,
-            )
-        });
-        let mut selected = Vec::new();
-        let mut selected_paths: Vec<(r::ResolvedColumn, Vec<String>)> = Vec::new();
-        for (index, is_path, paths) in candidates {
-            let is_selected = |(column, names): &(r::ResolvedColumn, Vec<String>)| {
-                (selected_paths.iter())
-                    .any(|(base, prefix)| base.id == column.id && starts_with_names(names, prefix))
+        for (index, item) in select_columns.iter().enumerate() {
+            // An item adds a key unless the paths among the other items hold all that it reads.
+            // Of two equal paths, the first adds the key.
+            let is_path = path_items.contains(&index);
+            let is_held = |(column, names): &(r::ResolvedColumn, Vec<String>)| {
+                path_items.iter().any(|&other| {
+                    let (base, prefix) = &paths_of[other][0];
+                    other != index
+                        && base.id == column.id
+                        && starts_with_names(names, prefix)
+                        && (!is_path || prefix.len() < names.len() || other < index)
+                })
             };
-            if paths.iter().all(is_selected) {
+            if paths_of[index].iter().all(is_held) {
                 continue;
             }
-            selected.push(index);
-            if is_path {
-                selected_paths.extend(paths);
-            }
-        }
-        stable_sort::sort_by(&mut selected, Ord::cmp);
-
-        for index in selected {
-            let item = &select_columns[index];
             let subject = if is_internal_alias(&item.name) {
                 format!("Column in position {}", index + 1)
             } else {

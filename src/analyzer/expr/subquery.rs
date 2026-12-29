@@ -32,11 +32,18 @@ const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 /// nodes, so both passes resolve nodes of the borrowed parse tree, where each keeps one address.
 #[derive(Default)]
 pub(crate) struct SelectSubqueries {
-    recording: bool,
-    replaying: bool,
+    reuse: Reuse,
     /// `None` for what the second pass must resolve again or has taken.
     queries: HashMap<usize, Option<ResolvedSubquery>>,
     variables: HashMap<usize, Option<r::ResolvedColumn>>,
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Reuse {
+    #[default]
+    Off,
+    Recording,
+    Replaying,
 }
 
 struct ResolvedSubquery {
@@ -93,15 +100,15 @@ impl ResolvedSubquery {
 }
 
 impl SelectSubqueries {
-    pub(crate) fn recording(enabled: bool) -> Self {
+    pub(crate) fn recording() -> Self {
         Self {
-            recording: enabled,
+            reuse: Reuse::Recording,
             ..Self::default()
         }
     }
 
     pub(crate) fn pause(&mut self) {
-        self.recording = false;
+        self.reuse = Reuse::Off;
     }
 
     /// Starts reusing the recorded subqueries and variables, except those `retained` first-pass
@@ -153,11 +160,11 @@ impl SelectSubqueries {
                 variable.take_if(|column| !read.contains(column.id));
             }
         }
-        self.replaying = true;
+        self.reuse = Reuse::Replaying;
     }
 
     fn take(&mut self, query: &ast::Query) -> Option<ResolvedSubquery> {
-        if !self.replaying {
+        if self.reuse != Reuse::Replaying {
             return None;
         }
         let resolved = self
@@ -170,7 +177,7 @@ impl SelectSubqueries {
 
     /// The first pass's column for the variable that `value` defines.
     pub(super) fn take_variable(&mut self, value: &ast::Expr) -> Option<r::ResolvedColumn> {
-        if !self.replaying {
+        if self.reuse != Reuse::Replaying {
             return None;
         }
         let variable = self.variables.get_mut(&std::ptr::from_ref(value).addr())?;
@@ -178,7 +185,7 @@ impl SelectSubqueries {
     }
 
     pub(super) fn record_variable(&mut self, value: &ast::Expr, column: &r::ResolvedColumn) {
-        if self.recording {
+        if self.reuse == Reuse::Recording {
             let address = std::ptr::from_ref(value).addr();
             self.variables.insert(address, Some(column.clone()));
         }
@@ -310,7 +317,7 @@ impl Analyzer<'_> {
         let resolved = resolved.map(|(scan, scope)| (scan, scope.columns));
         self.leave_subquery(outer_correlation);
         if let Ok((scan, names)) = &resolved
-            && self.block.subqueries.recording
+            && self.block.subqueries.reuse == Reuse::Recording
         {
             self.record_subquery(query, scan, names);
         }

@@ -1,7 +1,7 @@
 use crate::analyzer::*;
 use std::cell::OnceCell;
 
-pub(crate) struct DeferredDotStar<'a> {
+pub(crate) struct DotStarSource<'a> {
     ast: &'a ast::Expr,
     column: r::ResolvedColumn,
     resolved_column: OnceCell<r::ResolvedColumn>,
@@ -89,7 +89,7 @@ impl Analyzer<'_> {
             self.recorded_column_access.insert(computed.column.id);
             self.block.before_aggregation.push(computed);
         }
-        let source = Rc::new(DeferredDotStar {
+        let source = Rc::new(DotStarSource {
             ast: expr,
             column: column.clone(),
             resolved_column: OnceCell::new(),

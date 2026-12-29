@@ -372,7 +372,8 @@ impl Analyzer<'_> {
             .zip(&partition_columns)
             .map(|(name, column)| NamedColumn::implicit(Arc::clone(name), column.clone()))
             .collect();
-        output_names.extend(measures.iter().map(|(named, _)| named.clone()));
+        let measure_columns = measures.iter().map(|measure| measure.column.clone());
+        output_names.extend(measure_columns.clone().map(NamedColumn::explicit_of));
 
         let mut inner_column_list = partition_columns.clone();
         inner_column_list.extend(
@@ -400,14 +401,13 @@ impl Analyzer<'_> {
             classifier_column: classifier,
             column_list: inner_column_list,
         }));
-        let measure_exprs: Vec<_> = measures.into_iter().map(|(_, cc)| cc).collect();
         let mut column_list = partition_columns;
-        column_list.extend(measure_exprs.iter().map(|cc| cc.column.clone()));
+        column_list.extend(measure_columns);
         (self.recorded_column_access).extend(column_list.iter().map(|column| column.id));
-        let output = if measure_exprs.is_empty() {
+        let output = if measures.is_empty() {
             match_scan
         } else {
-            super::project_scan(match_scan, measure_exprs, column_list)
+            super::project_scan(match_scan, measures, column_list)
         };
 
         let alias = clause.alias.as_ref().map(|alias| alias.name.name.clone());
@@ -460,7 +460,7 @@ impl Analyzer<'_> {
         &mut self,
         clause: &ast::MatchRecognizeClause,
         measures_scope: &Scope,
-    ) -> Result<Vec<(NamedColumn, r::ComputedColumn)>> {
+    ) -> Result<Vec<r::ComputedColumn>> {
         let mut measures = Vec::with_capacity(clause.measures.len());
         for measure in &clause.measures {
             let ast::SelectColumn::Expr {
@@ -484,10 +484,7 @@ impl Analyzer<'_> {
                 measures_scope,
             )?;
             let name = Arc::clone(&alias.name.name);
-            let computed =
-                self.compute_column(MATCH_RECOGNIZE_PRODUCER, Arc::clone(&name), resolved);
-            let named = NamedColumn::explicit(name, computed.column.clone());
-            measures.push((named, computed));
+            measures.push(self.compute_column(MATCH_RECOGNIZE_PRODUCER, name, resolved));
         }
         Ok(measures)
     }

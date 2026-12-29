@@ -10,7 +10,7 @@ use super::order_by::{OrderByOrdinals, OrderByPlan};
 use super::pipe::pipe_aggregate_ordering;
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
-    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NamedColumn, QueryBlock, Scope,
+    AnalyticContext, Analyzer, DotStarSource, ExprContext, NamedColumn, QueryBlock, Scope,
     SharedNames, Stage, columns_of, is_internal_alias, no_columns, project_scan, shared_names,
     types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
 };
@@ -215,7 +215,7 @@ pub(super) enum SelectItemKind<'a> {
     Star {
         span: crate::Span,
         is_explicit: bool,
-        dot_star_source: Option<Rc<DeferredDotStar<'a>>>,
+        dot_star_source: Option<Rc<DotStarSource<'a>>>,
     },
 }
 
@@ -590,8 +590,9 @@ impl Analyzer<'_> {
         select: &'s ast::Select,
         input: &SelectInput<'_>,
     ) -> Result<Vec<SelectItem<'s>>> {
-        self.block.subqueries =
-            SelectSubqueries::recording(select_may_resolve_twice(select, input.kind));
+        if select_may_resolve_twice(select, input.kind) {
+            self.block.subqueries = SelectSubqueries::recording();
+        }
         let mut items = Vec::new();
         // The items before the last one that may hold a subquery.
         let earlier_columns = match input.kind {

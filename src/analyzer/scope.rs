@@ -216,6 +216,14 @@ impl NameList {
         }
     }
 
+    fn shared(columns: Vec<NamedColumn>) -> SharedNames {
+        if columns.is_empty() {
+            no_columns()
+        } else {
+            Rc::new(Self::new(columns))
+        }
+    }
+
     pub(super) fn lookup(&self, name: &str) -> Lookup<'_> {
         if is_internal_alias(name) {
             return Lookup::NotFound;
@@ -352,12 +360,7 @@ pub(super) fn no_columns() -> SharedNames {
 }
 
 pub(super) fn shared_names(columns: impl IntoIterator<Item = NamedColumn>) -> SharedNames {
-    let columns = Vec::from_iter(columns);
-    if columns.is_empty() {
-        no_columns()
-    } else {
-        Rc::new(NameList::new(columns))
-    }
+    NameList::shared(Vec::from_iter(columns))
 }
 
 pub(super) fn columns_of(names: &[NamedColumn]) -> Vec<r::ResolvedColumn> {
