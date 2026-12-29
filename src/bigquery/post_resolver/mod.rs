@@ -330,11 +330,6 @@ fn declaration(
                 .annotated_columns(&view.base.column_definition_list)?;
             option_values::constant_options(&view.base.option_list, OptionTarget::View)
         }
-        S::AlterTableSetOptions(alter) => {
-            let options = &mut alter.option_list;
-            option_values::altered_options(options, OptionTarget::AlterTableSetOptions, values)?;
-            unsupported_format_option(options)
-        }
         S::AlterObject(alter) => altered_object(alter, deferred, values),
         S::CreateIndex(create) => index::created_index(create, values),
         _ => {
@@ -377,6 +372,8 @@ fn altered_object(
     if alter.object == ast::AlterObject::Schema {
         return schema_options::altered_schema(&alter.alter_action_list, values);
     }
+    let mut lists = alter.alter_action_list.iter().filter_map(set_options_list);
+    lists.try_for_each(unsupported_format_option)?;
     alter::conflicting_column_actions(alter)?;
     ColumnWalk::new(OptionTarget::Column, values).altered_columns(alter)?;
     alter::data_type_compatibility(alter)

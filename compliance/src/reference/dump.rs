@@ -5,7 +5,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use bigquerysql::ast;
+use bigquerysql::ast::{self, AlterObject};
 use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to_string_literal};
 use bigquerysql::encoding::{double, temporal};
 use bigquerysql::resolved::{self as r, ArgumentCardinality, Function};
@@ -412,9 +412,42 @@ impl Value for &CollationName {
     }
 }
 
+/// The only action of an `ALTER TABLE` that GoogleSQL holds in a statement of its own.
+fn set_options_of_a_table(alter: &r::AlterObjectStmt) -> Option<&Vec<r::ResolvedOption>> {
+    match (alter.object, &alter.alter_action_list[..]) {
+        (AlterObject::Table, [r::AlterAction::SetOptions { option_list }]) => Some(option_list),
+        _ => None,
+    }
+}
+
+/// GoogleSQL's name for the node of `statement`, which has more statements to drop and alter
+/// objects.
+fn statement_name(statement: &r::Statement) -> &'static str {
+    match statement {
+        r::Statement::Drop(drop) => match drop.object_type.as_str() {
+            "TABLE FUNCTION" => "DropTableFunctionStmt",
+            "MATERIALIZED VIEW" => "DropMaterializedViewStmt",
+            "SNAPSHOT TABLE" => "DropSnapshotTableStmt",
+            _ => "DropStmt",
+        },
+        r::Statement::AlterObject(alter) => match alter.object {
+            _ if set_options_of_a_table(alter).is_some() => "AlterTableSetOptionsStmt",
+            AlterObject::Table => "AlterTableStmt",
+            AlterObject::View => "AlterViewStmt",
+            AlterObject::MaterializedView => "AlterMaterializedViewStmt",
+            AlterObject::Schema => "AlterSchemaStmt",
+            AlterObject::ExternalSchema => "AlterExternalSchemaStmt",
+            AlterObject::Connection => "AlterConnectionStmt",
+            AlterObject::Model => "AlterModelStmt",
+        },
+        _ => statement.node_name(),
+    }
+}
+
 impl Tree for r::Statement {
     fn node(&self) -> Node {
-        let node = node!(self.node_name(); hint_list = self.hint_list());
+        let name = statement_name(self);
+        let node = node!(name; hint_list = self.hint_list());
         match self {
             r::Statement::Call(s) => {
                 let arguments = s.argument_list.iter().map(|argument| argument.expr.node());
@@ -544,6 +577,9 @@ impl Tree for r::Statement {
             r::Statement::DropRowAccessPolicy(s) => {
                 fields!(node, s; is_drop_all?, is_if_exists?, name?, target_name_path)
             }
+            r::Statement::Drop(s) if name != "DropStmt" => {
+                fields!(node, s; is_if_exists, name_path)
+            }
             r::Statement::Drop(s) => {
                 fields!(node, s; object_type, is_if_exists, name_path, drop_mode?)
             }
@@ -568,12 +604,12 @@ impl Tree for r::Statement {
                     signature = s.argument_types.as_ref().map(signature),
                 )
             }
-            r::Statement::DropTableFunction(s) => fields!(node, s; is_if_exists, name_path),
-            r::Statement::DropMaterializedView(s) => fields!(node, s; is_if_exists, name_path),
-            r::Statement::DropSnapshotTable(s) => fields!(node, s; is_if_exists, name_path),
-            r::Statement::AlterObject(s) => {
-                fields!(node, s; name_path, alter_action_list, is_if_exists?)
-            }
+            r::Statement::AlterObject(s) => match set_options_of_a_table(s) {
+                Some(options) => {
+                    fields!(node, s; name_path, option_list = options, is_if_exists?)
+                }
+                None => fields!(node, s; name_path, alter_action_list, is_if_exists?),
+            },
             r::Statement::CreateEntity(s) => fields!(
                 create_header(node, &s.name_path, false, s.create_mode), s;
                 entity_type,
@@ -631,9 +667,6 @@ impl Tree for r::Statement {
                 option_list,
             ),
             r::Statement::Assert(s) => fields!(node, s; expression, description?),
-            r::Statement::AlterTableSetOptions(s) => {
-                fields!(node, s; name_path, option_list, is_if_exists?)
-            }
             r::Statement::Begin(_) | r::Statement::Commit(_) | r::Statement::Rollback(_) => node,
         }
     }

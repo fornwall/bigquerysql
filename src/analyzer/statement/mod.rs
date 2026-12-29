@@ -142,24 +142,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         }
         ast::StatementKind::CreateEntity(c) => analyzer.resolve_create_entity(c),
         ast::StatementKind::Drop(d) => analyzer.resolve_drop(d),
-        ast::StatementKind::DropObject(s) if s.kind == ast::SchemaObjectKind::Function => {
-            analyzer.resolve_drop_function(s)
-        }
-        ast::StatementKind::DropObject(s) if s.kind == ast::SchemaObjectKind::TableFunction => {
-            analyzer.resolve_drop_table_function(s)
-        }
-        ast::StatementKind::DropObject(s)
-            if matches!(
-                s.kind,
-                ast::SchemaObjectKind::MaterializedView | ast::SchemaObjectKind::SnapshotTable
-            ) =>
-        {
-            analyzer.resolve_drop_relation(s)
-        }
-        ast::StatementKind::DropObject(s) if let Some(index_type) = s.kind.index_type() => {
-            analyzer.resolve_drop_index(s, index_type)
-        }
-        ast::StatementKind::DropObject(s) => unsupported(&format!("DROP {}", s.kind.name())),
+        ast::StatementKind::DropObject(s) => analyzer.resolve_drop_object(s),
         ast::StatementKind::DropRowAccessPolicy(d) => analyzer.resolve_drop_row_access_policy(d),
         ast::StatementKind::DropAllRowAccessPolicies(d) => {
             analyzer.resolve_drop_all_row_access_policies(d)

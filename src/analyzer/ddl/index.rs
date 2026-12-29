@@ -293,31 +293,6 @@ impl Analyzer<'_> {
             is_if_exists: stmt.is_if_exists,
         }))
     }
-
-    pub(crate) fn resolve_drop_index(
-        &mut self,
-        stmt: &ast::DropObjectStatement,
-        index_type: ast::IndexType,
-    ) -> Result<r::Statement> {
-        let kind = index_type.check_statement(DdlVerb::Drop, stmt.span)?;
-        let Some(target) = &stmt.target else {
-            return Err(kind.missing_on_clause(DdlVerb::Drop));
-        };
-        let [name] = &stmt.name.names[..] else {
-            reject!(
-                stmt.name.span,
-                "The DROP {} statement requires an index name, not a path",
-                kind.sql()
-            );
-        };
-        Ok(r::Statement::DropIndex(r::DropIndexStmt {
-            hint_list: Vec::new(),
-            is_if_exists: stmt.is_if_exists,
-            name: name.name.to_string(),
-            table_name_path: identifier_vector(target),
-            index_type: kind,
-        }))
-    }
 }
 
 /// BigQuery compares the names of the options of an indexed column as they are written.

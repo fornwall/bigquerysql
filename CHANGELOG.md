@@ -4,6 +4,14 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The crate is
 experimental: any release may change its API.
 
+## Unreleased
+
+### Changed
+
+- `Statement::Drop` also drops table functions, materialized views and snapshot tables, and
+  `Statement::AlterObject` is every `ALTER TABLE`, one that only sets options too. The statements
+  that stood for these are gone.
+
 ## 0.4.0 - 2026-12-29
 
 ### Added

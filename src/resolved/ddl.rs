@@ -297,8 +297,7 @@ tree_types! {
         pub target_name_path: Vec<String>,
     }
 
-    /// A `DROP` of a table, view, schema, model, connection or other object
-    /// without a dedicated drop statement.
+    /// A `DROP` of any object but a function, an index or a row access policy.
     pub struct DropStmt {
         pub hint_list: Vec<ResolvedOption>,
         /// The object kind, such as `TABLE` or `SCHEMA`.
@@ -315,27 +314,6 @@ tree_types! {
         pub name_path: Vec<String>,
         /// The parameter types the statement lists to pick an overload.
         pub argument_types: Option<Vec<Type>>,
-    }
-
-    /// A `DROP TABLE FUNCTION` statement.
-    pub struct DropTableFunctionStmt {
-        pub hint_list: Vec<ResolvedOption>,
-        pub is_if_exists: bool,
-        pub name_path: Vec<String>,
-    }
-
-    /// A `DROP MATERIALIZED VIEW` statement.
-    pub struct DropMaterializedViewStmt {
-        pub hint_list: Vec<ResolvedOption>,
-        pub is_if_exists: bool,
-        pub name_path: Vec<String>,
-    }
-
-    /// A `DROP SNAPSHOT TABLE` statement.
-    pub struct DropSnapshotTableStmt {
-        pub hint_list: Vec<ResolvedOption>,
-        pub is_if_exists: bool,
-        pub name_path: Vec<String>,
     }
 
     /// A `CREATE` of an object kind without a dedicated statement, such as a
@@ -447,14 +425,6 @@ tree_types! {
         pub object: AlterObject,
         pub name_path: Vec<String>,
         pub alter_action_list: Vec<AlterAction>,
-        pub is_if_exists: bool,
-    }
-
-    /// An `ALTER TABLE` whose only action is `SET OPTIONS`.
-    pub struct AlterTableSetOptionsStmt {
-        pub hint_list: Vec<ResolvedOption>,
-        pub name_path: Vec<String>,
-        pub option_list: Vec<ResolvedOption>,
         pub is_if_exists: bool,
     }
 
@@ -665,21 +635,6 @@ impl ColumnAnnotations {
         TypeParameterTree {
             parameters: annotations.map_or_default(|annotations| annotations.type_parameters),
             children,
-        }
-    }
-}
-
-impl AlterObject {
-    /// GoogleSQL's resolved node name for the statement, such as `AlterTableStmt`.
-    pub fn node_name(self) -> &'static str {
-        match self {
-            AlterObject::Table => "AlterTableStmt",
-            AlterObject::View => "AlterViewStmt",
-            AlterObject::MaterializedView => "AlterMaterializedViewStmt",
-            AlterObject::Schema => "AlterSchemaStmt",
-            AlterObject::ExternalSchema => "AlterExternalSchemaStmt",
-            AlterObject::Connection => "AlterConnectionStmt",
-            AlterObject::Model => "AlterModelStmt",
         }
     }
 }

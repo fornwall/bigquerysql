@@ -709,7 +709,7 @@ impl Analyzer<'_> {
     }
 
     pub(crate) fn resolve_drop_function(
-        &mut self,
+        &self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {
         let argument_types = stmt
@@ -727,25 +727,6 @@ impl Analyzer<'_> {
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
             argument_types,
-        }))
-    }
-
-    pub(crate) fn resolve_drop_table_function(
-        &mut self,
-        stmt: &ast::DropObjectStatement,
-    ) -> Result<r::Statement> {
-        if let Some(parameters) = &stmt.parameters {
-            return Err(Error::parse(
-                self.src,
-                parameters.span,
-                "Parameters are not supported for DROP TABLE FUNCTION because table functions \
-                 don't support overloading",
-            ));
-        }
-        Ok(r::Statement::DropTableFunction(r::DropTableFunctionStmt {
-            hint_list: Vec::new(),
-            is_if_exists: stmt.is_if_exists,
-            name_path: identifier_vector(&stmt.name),
         }))
     }
 

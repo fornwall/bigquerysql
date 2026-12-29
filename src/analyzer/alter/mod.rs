@@ -119,8 +119,6 @@ pub(super) fn unsupported_action_error(
 impl Analyzer<'_> {
     pub(super) fn resolve_alter(&mut self, stmt: &ast::AlterStatement) -> Result<r::Statement> {
         let object = stmt.object;
-        let name_path = identifier_vector(&stmt.name);
-
         let actions = &stmt.actions;
         let mut alter = Alter {
             stmt,
@@ -156,7 +154,7 @@ impl Analyzer<'_> {
         alter.reject_drop_with_unknown_result()?;
 
         if object == ast::AlterObject::Table
-            && let [r::AlterAction::SetOptions { option_list }] = alter_action_list.as_mut_slice()
+            && let [r::AlterAction::SetOptions { option_list }] = &alter_action_list[..]
         {
             if alter.table.as_ref().is_ok_and(|table| table.is_temporary) {
                 reject!("ALTER TABLE on temporary tables is not supported");
@@ -170,19 +168,11 @@ impl Analyzer<'_> {
                     option_of_unpartitioned_table(options, &table.name),
                 );
             }
-            return Ok(r::Statement::AlterTableSetOptions(
-                r::AlterTableSetOptionsStmt {
-                    hint_list: Vec::new(),
-                    name_path,
-                    option_list: std::mem::take(option_list),
-                    is_if_exists: stmt.is_if_exists,
-                },
-            ));
         }
         Ok(r::Statement::AlterObject(r::AlterObjectStmt {
             hint_list: Vec::new(),
             object,
-            name_path,
+            name_path: identifier_vector(&stmt.name),
             alter_action_list,
             is_if_exists: stmt.is_if_exists,
         }))

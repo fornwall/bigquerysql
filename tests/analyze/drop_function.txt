@@ -50,6 +50,6 @@ DROP FUNCTION ds.f(INT64, STRUCT<a STRING, b INT64>)
 
 # Drop table function has its own resolved node and refuses a signature
 DROP TABLE FUNCTION ds.f
-  tree: DropTableFunctionStmt name_path=[ds, f]
+  tree: DropStmt object_type="TABLE FUNCTION" name_path=[ds, f]
 DROP TABLE FUNCTION IF EXISTS ds.f
-  tree: DropTableFunctionStmt is_if_exists name_path=[ds, f]
+  tree: DropStmt object_type="TABLE FUNCTION" is_if_exists name_path=[ds, f]

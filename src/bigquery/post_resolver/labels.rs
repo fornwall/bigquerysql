@@ -75,9 +75,6 @@ fn labelled_options(stmt: &r::Statement) -> Option<(OptionTarget, &[r::ResolvedO
         r::Statement::CreateExternalSchema(create) => {
             Some((OptionTarget::ExternalSchema, &create.option_list))
         }
-        r::Statement::AlterTableSetOptions(alter) => {
-            Some((OptionTarget::AlterTableSetOptions, &alter.option_list))
-        }
         r::Statement::AlterObject(alter) => {
             if alter.object == ast::AlterObject::Schema {
                 return None;

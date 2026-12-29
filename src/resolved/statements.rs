@@ -260,11 +260,8 @@ macro_rules! statements {
                 }
             }
 
-            /// GoogleSQL's name of the statement's node, such as `QueryStmt`.
+            /// The name of the statement's node, such as `QueryStmt`.
             pub fn node_name(&self) -> &'static str {
-                if let Statement::AlterObject(alter) = self {
-                    return alter.object.node_name();
-                }
                 match self {
                     $(Statement::$variant(_) => concat!(stringify!($variant), "Stmt"),)+
                 }
@@ -302,14 +299,10 @@ statements! {
         CreateRowAccessPolicy(CreateRowAccessPolicyStmt): Ddl,
         Drop(DropStmt): Ddl,
         DropFunction(DropFunctionStmt): Ddl,
-        DropTableFunction(DropTableFunctionStmt): Ddl,
-        DropMaterializedView(DropMaterializedViewStmt): Ddl,
-        DropSnapshotTable(DropSnapshotTableStmt): Ddl,
         DropRowAccessPolicy(DropRowAccessPolicyStmt): Ddl,
         Grant(GrantOrRevokeStmt): Dcl,
         Revoke(GrantOrRevokeStmt): Dcl,
         AlterObject(AlterObjectStmt): Ddl,
-        AlterTableSetOptions(AlterTableSetOptionsStmt): Ddl,
         CreateEntity(CreateEntityStmt): Ddl,
         AlterEntity(AlterEntityStmt): Ddl,
         CreateIndex(CreateIndexStmt): Ddl,
