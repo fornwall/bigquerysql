@@ -15,7 +15,7 @@ pub(super) fn declared_column_default(
     };
     let value = value_of_default(&column.name, default, values)?;
     if let Some(value) = value
-        && !calls_a_volatile_function(&default.expression)
+        && !calls(&default.expression, Function::is_volatile)
     {
         reject_value_if(value_outside_the_type(&DeclaredField::of(column), &value))?;
     }
@@ -70,23 +70,14 @@ fn value_of_default<'v>(
 /// `expr` as BigQuery evaluates it to check a default value, which is for a user of its own
 /// rather than the one who sends the request.
 fn for_the_user_of_the_check(expr: &r::Expr) -> Cow<'_, r::Expr> {
-    use r::visit::{NodeMut, Visitable as _, VisitableMut as _};
-    let is_the_user = |expr: &r::Expr| {
-        matches!(
-            expr,
-            r::Expr::FunctionCall {
-                function: Function::Builtin(BuiltinFunction::SessionUser),
-                ..
-            }
-        )
-    };
-    if !(expr.descendants()).any(|node| node.as_expr().is_some_and(is_the_user)) {
+    use r::visit::{NodeMut, VisitableMut as _};
+    if !calls(expr, is_session_user) {
         return Cow::Borrowed(expr);
     }
     let mut checked = expr.clone();
     checked.for_each_node_mut(|node| {
         if let NodeMut::Expr(expr) = node
-            && is_the_user(expr)
+            && matches!(expr, r::Expr::FunctionCall { function, .. } if is_session_user(function))
         {
             **expr = r::Expr::literal(r::Value::String("cloud-dataengine".into()), Type::String);
         }
@@ -193,13 +184,6 @@ fn unknown_name(default: &r::ColumnDefaultValue) -> Option<String> {
             Some(format!("Unrecognized name: @@{}", path.names.first()?.name))
         }
         _ => None,
-    })
-}
-
-fn calls_a_volatile_function(expr: &r::Expr) -> bool {
-    r::visit::Node::Expr(expr).descendants().any(|node| {
-        matches!(node.as_expr(), Some(r::Expr::FunctionCall { function, .. })
-            if function.is_volatile())
     })
 }
 

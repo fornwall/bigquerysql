@@ -414,3 +414,36 @@ SELECT LAG(DISTINCT 1)
 # An analytic call without over refuses argument order by as a scalar call does
 SELECT LAG(1 ORDER BY 1)
   ORDER BY in arguments is not supported on scalar functions at [1:14]
+
+# A sketch takes neither a filter nor a nested aggregation
+# HAVING is refused before WHERE, and an unsupported argument before both.
+SELECT HLL_COUNT.INIT(DISTINCT x WHERE x > 1) FROM UNNEST([1]) x
+  WHERE clause not supported in HLL_COUNT.INIT
+SELECT HLL_COUNT.MERGE(x WHERE x IS NOT NULL) FROM UNNEST([b'1']) x
+  WHERE clause not supported in HLL_COUNT.MERGE
+SELECT HLL_COUNT.MERGE_PARTIAL(x WHERE x IS NOT NULL) FROM UNNEST([b'1']) x
+  WHERE clause not supported in HLL_COUNT.MERGE_PARTIAL
+SELECT KLL_QUANTILES.INIT_INT64(x WHERE x > 1) FROM UNNEST([1]) x
+  WHERE clause not supported in KLL_QUANTILES.INIT_INT64
+SELECT KLL_QUANTILES.INIT_FLOAT64(x WHERE x > 1) FROM UNNEST([1.5]) x
+  WHERE clause not supported in KLL_QUANTILES.INIT_FLOAT64
+SELECT KLL_QUANTILES.MERGE_PARTIAL(x WHERE x IS NOT NULL) FROM UNNEST([b'1']) x
+  WHERE clause not supported in KLL_QUANTILES.MERGE_PARTIAL
+SELECT KLL_QUANTILES.MERGE_INT64(x, 2 WHERE x IS NOT NULL) FROM UNNEST([b'1']) x
+  WHERE clause not supported in KLL_QUANTILES.MERGE_INT64
+SELECT KLL_QUANTILES.MERGE_POINT_INT64(x, 0.5 WHERE x IS NOT NULL) FROM UNNEST([b'1']) x
+  WHERE clause not supported in KLL_QUANTILES.MERGE_POINT_INT64
+SELECT HLL_COUNT.INIT(x WHERE x > 1 HAVING MAX x) FROM UNNEST([1]) x
+  Unsupported having modifier in the aggregate function hll_count.init.
+SELECT COUNT(HLL_COUNT.INIT(x WHERE x > 1) GROUP BY x) FROM UNNEST([1]) x
+  WHERE clause not supported in HLL_COUNT.INIT
+SELECT HLL_COUNT.INIT(SUM(x) GROUP BY x) FROM UNNEST([1]) x
+  Multi-level aggregation not supported in HLL_COUNT.INIT
+SELECT HLL_COUNT.INIT(x GROUP BY x) FROM UNNEST([1]) x
+  Function hll_count.init has empty aggregate function list. This is not supported in multi-level aggregation.
+SELECT KLL_QUANTILES.MERGE_PARTIAL(ANY_VALUE(x) GROUP BY x) FROM UNNEST([b'1']) x
+  Multi-level aggregation not supported in KLL_QUANTILES.MERGE_PARTIAL
+SELECT SUM(LENGTH(HLL_COUNT.INIT(x)) GROUP BY x) FROM UNNEST([1]) x
+  Multi-level aggregation not supported in HLL_COUNT.INIT
+SELECT APPROX_COUNT_DISTINCT(x WHERE x > 1) FROM UNNEST([1]) x
+CREATE VIEW sq_scratch.v1 AS SELECT HLL_COUNT.INIT(x WHERE x > 1) y FROM UNNEST([1]) x

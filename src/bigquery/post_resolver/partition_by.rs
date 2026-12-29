@@ -121,10 +121,14 @@ fn generate_array_of_constant_bounds(expr: &r::Expr) -> Option<&[r::Expr]> {
     let r::Expr::FunctionCall { function, args, .. } = expr else {
         return None;
     };
-    (*function == Function::Builtin(BuiltinFunction::GenerateArray)
-        && (args.iter())
-            .all(|bound| is_constant_expression(bound) && !calls_a_user_defined_function(bound)))
-    .then_some(args)
+    let is_constant = |bound: &r::Expr| {
+        let is_refused = |called: &Function| {
+            matches!(called, Function::UserDefined(_)) || is_session_user(called)
+        };
+        is_constant_expression(bound) && !calls(bound, is_refused)
+    };
+    (*function == Function::Builtin(BuiltinFunction::GenerateArray) && args.iter().all(is_constant))
+        .then_some(args)
 }
 
 pub(super) fn date_part(expr: &r::Expr) -> Option<DateTimestampPart> {

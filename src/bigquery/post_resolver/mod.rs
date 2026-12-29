@@ -51,7 +51,7 @@ use std::borrow::Cow;
 use crate::ascii::AsciiCase as _;
 use crate::ast::{self, SchemaObjectKind};
 use crate::error::{AnalysisKind, Error, Result};
-use crate::function::Function;
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved::{self as r, Statement as S};
 use crate::types::{Type, TypeParameterTree, TypeParameters};
 
@@ -525,11 +525,16 @@ fn reject_value_if(message: Option<impl Into<String>>) -> Result<()> {
     message.map_or(Ok(()), reject_value)
 }
 
-fn calls_a_user_defined_function(expr: &r::Expr) -> bool {
+/// Whether `expr` calls a scalar function that `is_meant`.
+fn calls(expr: &r::Expr, is_meant: impl Fn(&Function) -> bool) -> bool {
     r::visit::Node::Expr(expr).descendants().any(|node| {
         matches!(node.as_expr(), Some(r::Expr::FunctionCall { function, .. })
-            if matches!(function, Function::UserDefined(_)))
+            if is_meant(function))
     })
+}
+
+fn is_session_user(function: &Function) -> bool {
+    *function == Function::Builtin(BuiltinFunction::SessionUser)
 }
 
 fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {

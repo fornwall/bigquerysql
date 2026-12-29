@@ -63,7 +63,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     }
     if *distinct
         && let Function::Builtin(builtin) = function
-        && does_not_support_distinct(*builtin)
+        && is_kll_sketch(*builtin)
     {
         reject!(
             "Aggregate function {} cannot be used with DISTINCT modifier.",
@@ -147,7 +147,15 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
         B::MaxBy | B::MinBy => "ANY_VALUE".to_owned(),
         _ => builtin.sql_name(),
     };
-    let reason = if matches!(builtin, B::ApproxTopCount | B::ApproxTopSum) {
+    let has_no_filter = matches!(
+        builtin,
+        B::ApproxTopCount
+            | B::ApproxTopSum
+            | B::HllCountInit
+            | B::HllCountMerge
+            | B::HllCountMergePartial
+    ) || is_kll_sketch(builtin);
+    let reason = if has_no_filter {
         String::new()
     } else if (builtin == B::ArrayAgg && call.null_handling != r::NullHandlingModifier::IgnoreNulls)
         || (builtin == B::ApproxQuantiles
@@ -181,7 +189,8 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
     Some(format!("{name}{reason}"))
 }
 
-fn does_not_support_distinct(builtin: BuiltinFunction) -> bool {
+/// Whether `builtin` makes or merges sketches of quantiles.
+fn is_kll_sketch(builtin: BuiltinFunction) -> bool {
     use crate::function::BuiltinFunction as B;
     matches!(
         builtin,
