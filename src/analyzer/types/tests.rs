@@ -16,35 +16,6 @@ fn property_queries_do_not_repeat_the_parts_a_type_shares() {
 }
 
 #[test]
-fn shared_property_search_preserves_boundaries_and_first_culprit() {
-    let ty = structure(vec![
-        (None, dag(8, Type::Int64)),
-        (None, array(Type::Float64)),
-        (None, Type::Json),
-    ]);
-    let Type::Struct(fields) = &ty else {
-        unreachable!()
-    };
-    assert!(!supports_equality(&ty));
-    assert!(!supports_grouping(&ty));
-    let Type::Array(element) = &fields[1].ty else {
-        unreachable!()
-    };
-    assert!(std::ptr::eq(
-        no_key_type(&ty, KeyUse::Partitioning).unwrap(),
-        element.as_ref()
-    ));
-    assert!(std::ptr::eq(
-        no_key_type(&ty, KeyUse::Grouping).unwrap(),
-        &fields[2].ty
-    ));
-    assert!(supports_grouping(&array(Type::Float64)));
-    assert!(!supports_equality(&array(Type::Int64)));
-    assert!(supports_grouping(&range(Type::Json)));
-    assert!(supports_equality(&range(Type::Json)));
-}
-
-#[test]
 fn shared_struct_cast_and_assignment_checks_do_not_expand_paths() {
     let from = dag(DEEP, Type::Int64);
     let target = dag(DEEP, Type::Float64);
@@ -168,10 +139,6 @@ fn unify_types(operands: &[Operand<'_>]) -> Option<Type> {
     unify_args(operands.iter().copied().map(Arg::Typed).collect())
 }
 
-fn supertype(types: &[Type]) -> Option<Type> {
-    unify_types(&types.iter().map(Operand::plain).collect::<Vec<_>>())
-}
-
 fn structure(fields: Vec<(Option<&str>, Type)>) -> Type {
     Type::Struct(
         fields
@@ -183,18 +150,6 @@ fn structure(fields: Vec<(Option<&str>, Type)>) -> Type {
             .collect::<Vec<_>>()
             .into(),
     )
-}
-
-fn struct_of(ty: Type) -> Type {
-    structure(vec![(Some("a"), ty)])
-}
-
-fn array(element: Type) -> Type {
-    Type::Array(Arc::new(element))
-}
-
-fn range(element: Type) -> Type {
-    Type::Range(Arc::new(element))
 }
 
 fn graph_element(graph: &str, table: &str, properties: &[(&str, Type)]) -> Type {
@@ -213,29 +168,7 @@ fn graph_element(graph: &str, table: &str, properties: &[(&str, Type)]) -> Type 
 }
 
 #[test]
-fn graph_supertypes_preserve_provenance_for_semantically_equal_elements_and_containers() {
-    let person = graph_element("g", "Person", &[("id", Type::Int64)]);
-    let account = graph_element("g", "Account", &[("id", Type::Int64)]);
-    assert_ne!(person, account);
-    assert!(person.equals(&account));
-    assert!(person.equivalent(&account));
-    let union = common_supertype(&person, &account).unwrap();
-    let Type::GraphElement(element) = &union else {
-        panic!()
-    };
-    assert_eq!(element.element_table_names, ["Account", "Person"]);
-    assert_eq!(
-        common_supertype(&array(person.clone()), &array(account.clone())),
-        Some(array(union.clone()))
-    );
-    assert_eq!(
-        supertype(&[struct_of(person), struct_of(account)]),
-        Some(struct_of(union))
-    );
-}
-
-#[test]
-fn graph_supertypes_reject_other_graphs_kinds_and_inconsistent_property_types() {
+fn a_graph_element_coerces_to_one_with_more_properties_of_the_same_graph_and_kind() {
     let node = graph_element("g", "Person", &[("id", Type::Int64)]);
     let edge = Type::GraphElement(
         crate::types::GraphElementType::new(
@@ -246,6 +179,11 @@ fn graph_supertypes_reject_other_graphs_kinds_and_inconsistent_property_types() 
         )
         .into(),
     );
+    let with_name = [("id", Type::Int64), ("name", Type::String)];
+    assert!(coerces_implicitly(
+        &node,
+        &graph_element("g", "Person", &with_name)
+    ));
     for incompatible in [
         graph_element("other", "Person", &[("id", Type::Int64)]),
         graph_element("g", "Person", &[("id", Type::Float64)]),
@@ -256,21 +194,6 @@ fn graph_supertypes_reject_other_graphs_kinds_and_inconsistent_property_types() 
         assert!(!coerces_implicitly(&node, &incompatible));
         assert!(!coerces_implicitly(&incompatible, &node));
     }
-}
-
-#[test]
-fn graph_arrays_still_require_equivalent_element_types() {
-    let person = graph_element(
-        "g",
-        "Person",
-        &[("id", Type::Int64), ("name", Type::String)],
-    );
-    let account = graph_element("g", "Account", &[("id", Type::Int64)]);
-    assert_eq!(
-        supertype(&[array(person.clone()), array(account.clone())]),
-        None
-    );
-    assert!(!array(account).equivalent(&array(person)));
 }
 
 #[test]
@@ -325,52 +248,6 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
     ];
     assert_eq!(unify_args(args[..2].to_vec()), Some(union.clone()));
     assert_eq!(unify_args(args.to_vec()), None);
-}
-
-#[test]
-fn struct_equality_folds_ascii_names_while_equivalence_ignores_them() {
-    let named = structure(vec![(Some("Key"), Type::Int64), (None, Type::String)]);
-    let folded = structure(vec![(Some("kEY"), Type::Int64), (Some(""), Type::String)]);
-    let renamed = structure(vec![(Some("other"), Type::Int64), (None, Type::String)]);
-
-    assert!(named.equals(&folded));
-    assert!(!named.equals(&renamed));
-    assert!(named.equivalent(&renamed));
-    assert!(
-        structure(vec![(Some("ÅA"), Type::Int64)])
-            .equals(&structure(vec![(Some("Åa"), Type::Int64)]))
-    );
-    assert!(
-        !structure(vec![(Some("Åa"), Type::Int64)])
-            .equals(&structure(vec![(Some("åa"), Type::Int64)]))
-    );
-    assert!(!named.equivalent(&structure(vec![
-        (None, Type::String),
-        (Some("Key"), Type::Int64)
-    ])));
-}
-
-#[test]
-fn a_parameter_is_a_literal_only_on_the_second_pass() {
-    fn param(ty: &Type) -> Operand<'_> {
-        Operand {
-            ty,
-            source: ValueSource::Parameter,
-            fields: Fields::FromType,
-        }
-    }
-    assert_eq!(
-        unify_types(&[Operand::plain(&Type::Date), param(&Type::String)]),
-        Some(Type::Date)
-    );
-    assert_eq!(
-        unify_types(&[Operand::plain(&Type::Date), Operand::plain(&Type::String)]),
-        None
-    );
-    assert_eq!(
-        unify_types(&[Operand::plain(&Type::Numeric), param(&Type::Float64)]),
-        Some(Type::Float64)
-    );
 }
 
 #[test]

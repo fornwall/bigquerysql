@@ -203,6 +203,14 @@ default: SELECT x FROM t WHERE x = ?
 @p STRING: SELECT [@p] || [x] || [1] FROM (SELECT 'a' AS x)
   …Input types for <T1>: {INT64, STRING}…Argument 1: expected GRAPH_PATH, found ARRAY<STRING> at [1:8]
 
+# A parameter takes the type of the others only where it has no common type with them otherwise
+@p NUMERIC: SELECT [@p, 1.5]
+  tree: ARRAY<NUMERIC>
+@p FLOAT64: SELECT [PARSE_NUMERIC('1'), @p]
+  tree: ARRAY<FLOAT64>
+@p STRING: SELECT [CURRENT_DATE(), @p]
+  tree: ARRAY<DATE>
+
 # A parameter that an INSERT query selects is an INT64 before it is assigned
 @…: INSERT INTO measured SELECT @p
   tree: inferred: p INT64

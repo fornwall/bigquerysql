@@ -118,7 +118,7 @@ SELECT CASE CAST(NULL AS ARRAY<GEOGRAPHY>) WHEN CAST(NULL AS ARRAY<GEOGRAPHY>) T
 SELECT CASE STRUCT(1 AS a) WHEN STRUCT(1 AS a) THEN 1 END
 
 # Partitioning by a composite column is rejected
-# the positioned resolver check (the last two rows) lets an ARRAY or STRUCT of partitionable
+# the positioned resolver check (the rows that say `containing`) lets an ARRAY or STRUCT of partitionable
 # elements through to BigQuery's own unpositioned error, which names the offending expression
 SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [1] AS x)
   Partitioning by expressions of type ARRAY is unsupported
@@ -144,6 +144,8 @@ SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [1.0] AS x)
   Partitioning by expressions of type ARRAY containing FLOAT64 is not allowed at [1:36]
 SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT CAST(NULL AS STRUCT<g GEOGRAPHY>) AS x)
   Partitioning by expressions of type STRUCT containing GEOGRAPHY is not allowed at [1:36]
+SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT CAST(NULL AS STRUCT<a ARRAY<FLOAT64>, j JSON>) AS x)
+  Partitioning by expressions of type STRUCT containing FLOAT64 is not allowed at [1:36]
 SELECT COUNT(*) OVER (ORDER BY x) FROM (SELECT 1 AS x)
 SELECT 1 FROM (SELECT [1] AS x) WINDOW w AS (PARTITION BY x)
 
