@@ -7,17 +7,13 @@ use super::limit::is_int64_literal_or_parameter;
 use super::prune::ColumnIdSet;
 use super::scope::{Lookup, RangeVariable, no_columns};
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, shared_names};
-use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
-use crate::ascii::lower;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
-use crate::hash::{HashMap, HashSet};
 use crate::resolved as r;
 use crate::types::Type;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -314,9 +310,9 @@ impl Analyzer<'_> {
             &input_columns,
         );
 
-        let definitions = pattern_variable_names(clause)?;
-        let mut referenced = HashSet::default();
-        let pattern = self.resolve_pattern(&clause.pattern, &definitions, &mut referenced)?;
+        let defined = pattern_variables(clause)?;
+        let mut used = Vec::new();
+        let pattern = self.resolve_pattern(&clause.pattern, &defined, &mut used)?;
 
         // Only the arguments of an aggregate read columns through a pattern variable.
         let scope_of = |list: MatchList, input: &Scope| {
@@ -325,8 +321,8 @@ impl Analyzer<'_> {
             } else {
                 (&no_columns(), &no_columns())
             };
-            let pattern_variables = definitions.values().map(|name| RangeVariable {
-                name: name.as_str().into(),
+            let pattern_variables = defined.iter().map(|variable| RangeVariable {
+                name: Arc::clone(&variable.name),
                 columns: Rc::clone(columns),
                 pseudo_columns: Rc::clone(pseudo_columns),
                 value_table: false,
@@ -341,7 +337,7 @@ impl Analyzer<'_> {
         };
         let define_scope = scope_of(MatchList::Define, &input_scope);
         let variable_definitions =
-            self.resolve_pattern_variable_definitions(clause, &referenced, &define_scope)?;
+            self.resolve_pattern_variable_definitions(clause, &used, &define_scope)?;
         let navigation_calls = std::mem::take(&mut self.block.analytic.navigation_calls);
         window_group.analytic_function_list.extend(navigation_calls);
         let match_number = self.new_column(MATCH_RECOGNIZE_PRODUCER, "$match_number", Type::Int64);
@@ -376,7 +372,7 @@ impl Analyzer<'_> {
             r::Scan::Aggregate(aggregate) => (aggregate.input, aggregate.base.aggregate_list),
             input => (r::Spine::new(input), Vec::new()),
         };
-        let measure_groups = measure_groups(aggregate_list, &ranged_over, &definitions);
+        let measure_groups = measure_groups(aggregate_list, &ranged_over, &defined);
 
         let mut output_names: Vec<NamedColumn> = partition_names
             .iter()
@@ -431,7 +427,7 @@ impl Analyzer<'_> {
     fn resolve_pattern_variable_definitions(
         &mut self,
         clause: &ast::MatchRecognizeClause,
-        referenced: &HashSet<String>,
+        used: &[&ast::Identifier],
         pattern_scope: &Scope,
     ) -> Result<Vec<r::MatchRecognizeVariableDefinition>> {
         let mut variable_definitions = Vec::with_capacity(clause.definitions.len());
@@ -444,7 +440,7 @@ impl Analyzer<'_> {
             else {
                 unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE expression");
             };
-            if !referenced.contains(lower(&alias.name.name).as_str()) {
+            if find_variable(used, &alias.name.name).is_none() {
                 reject!(
                     alias.span,
                     "Pattern variable `{}` is defined but not used in the pattern",
@@ -508,18 +504,18 @@ impl Analyzer<'_> {
         Ok(measures)
     }
 
-    fn resolve_pattern(
+    /// Resolves a pattern of the `defined` variables, and adds those that it names to `used`.
+    fn resolve_pattern<'d>(
         &mut self,
         pattern: &ast::RowPattern,
-        definitions: &HashMap<String, String>,
-        referenced: &mut HashSet<String>,
+        defined: &[&'d ast::Identifier],
+        used: &mut Vec<&'d ast::Identifier>,
     ) -> Result<r::MatchRecognizePatternExpr> {
         Ok(match &pattern.kind {
             ast::RowPatternKind::Empty => r::MatchRecognizePatternExpr::Empty,
             ast::RowPatternKind::Anchor { anchor } => r::MatchRecognizePatternExpr::Anchor(*anchor),
             ast::RowPatternKind::Variable(variable) => {
-                let folded = lower(&variable.name);
-                let Some(standard) = definitions.get(folded.as_str()) else {
+                let Some(definition) = find_variable(defined, &variable.name) else {
                     return Err(Error::name_not_found(
                         pattern.span,
                         format!(
@@ -528,15 +524,15 @@ impl Analyzer<'_> {
                         ),
                     ));
                 };
-                if !referenced.contains(folded.as_str()) {
-                    referenced.insert(folded.as_str().to_string());
+                if find_variable(used, &variable.name).is_none() {
+                    used.push(definition);
                 }
-                r::MatchRecognizePatternExpr::VariableRef(standard.clone())
+                r::MatchRecognizePatternExpr::VariableRef(definition.name.to_string())
             }
             ast::RowPatternKind::Operation { op, inputs } => {
                 let operand_list = inputs
                     .iter()
-                    .map(|input| self.resolve_pattern(input, definitions, referenced))
+                    .map(|input| self.resolve_pattern(input, defined, used))
                     .collect::<Result<Vec<_>>>()?;
                 r::MatchRecognizePatternExpr::Operation {
                     op_type: *op,
@@ -547,7 +543,7 @@ impl Analyzer<'_> {
                 operand,
                 quantifier,
             } => {
-                let operand = Box::new(self.resolve_pattern(operand, definitions, referenced)?);
+                let operand = Box::new(self.resolve_pattern(operand, defined, used)?);
                 let (lower_bound, upper_bound) =
                     self.resolve_quantifier(quantifier, "MATCH_RECOGNIZE quantifier bound")?;
                 if let (
@@ -612,9 +608,9 @@ impl Analyzer<'_> {
     }
 }
 
-/// The DEFINE list's pattern variables, by case-folded name.
-fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<HashMap<String, String>> {
-    let mut definitions = HashMap::<String, String>::default();
+/// The variables that the DEFINE list defines.
+fn pattern_variables(clause: &ast::MatchRecognizeClause) -> Result<Vec<&ast::Identifier>> {
+    let mut variables = Vec::with_capacity(clause.definitions.len());
     for definition in &clause.definitions {
         let ast::SelectColumn::Expr {
             alias: Some(alias), ..
@@ -622,41 +618,49 @@ fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<HashMap<
         else {
             unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE alias");
         };
-        let name = alias.name.name.to_string();
-        let folded = name.to_lower();
-        if definitions.insert(folded, name).is_some() {
+        if find_variable(&variables, &alias.name.name).is_some() {
             reject!(
                 alias.span,
                 "Pattern variable `{}` is defined multiple times",
                 alias.name.name
             );
         }
+        variables.push(&alias.name);
     }
-    Ok(definitions)
+    Ok(variables)
 }
 
-/// Groups the MEASURES aggregates by the pattern variable each ranges over,
-/// the all-rows group first.
+fn find_variable<'d>(variables: &[&'d ast::Identifier], name: &str) -> Option<&'d ast::Identifier> {
+    let mut variables = variables.iter().copied();
+    variables.find(|variable| variable.name.eq_ignore_case(name))
+}
+
+/// Groups the MEASURES aggregates by the pattern variable that each ranges over, the group of all
+/// rows first and the others by name.
 fn measure_groups(
     aggregate_list: Vec<r::ComputedColumn>,
     ranged_over: &[(usize, String)],
-    definitions: &HashMap<String, String>,
+    defined: &[&ast::Identifier],
 ) -> Vec<r::MeasureGroup> {
-    let mut groups = BTreeMap::<Option<&String>, Vec<r::ComputedColumn>>::new();
+    let mut groups: Vec<r::MeasureGroup> = Vec::new();
     for aggregate in aggregate_list {
+        let mut ranged_over = ranged_over.iter();
+        let ranged_over = ranged_over.find(|(id, _)| *id == aggregate.column.id);
         let variable = ranged_over
-            .iter()
-            .find(|(id, _)| *id == aggregate.column.id)
-            .map(|(_, variable)| &definitions[lower(variable).as_str()]);
-        groups.entry(variable).or_default().push(aggregate);
+            .and_then(|(_, variable)| find_variable(defined, variable))
+            .map(|variable| variable.name.to_string());
+        match groups.binary_search_by(|group| group.pattern_variable_ref.cmp(&variable)) {
+            Ok(at) => groups[at].aggregate_list.push(aggregate),
+            Err(at) => groups.insert(
+                at,
+                r::MeasureGroup {
+                    pattern_variable_ref: variable,
+                    aggregate_list: vec![aggregate],
+                },
+            ),
+        }
     }
     groups
-        .into_iter()
-        .map(|(variable, aggregate_list)| r::MeasureGroup {
-            pattern_variable_ref: variable.cloned(),
-            aggregate_list,
-        })
-        .collect()
 }
 
 fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {

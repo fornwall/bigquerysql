@@ -1,10 +1,8 @@
-use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 
 use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{Result, Span};
-use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -240,7 +238,7 @@ impl Analyzer<'_> {
     }
 
     fn validate_graph_pattern(&self, pattern: &ast::GraphPattern) -> Result<()> {
-        let mut variables_with_cost: HashMap<String, bool> = HashMap::default();
+        let mut named_edges = Vec::new();
         for path in &pattern.paths {
             if path.parenthesized && path.search_prefix.is_some() {
                 reject!(
@@ -252,7 +250,7 @@ impl Analyzer<'_> {
                 .search_prefix
                 .as_ref()
                 .is_some_and(|prefix| prefix.kind == ast::GraphPathSearchPrefixKind::Cheapest);
-            let info = self.path_info(path, &mut variables_with_cost, in_cheapest, 0)?;
+            let info = self.path_info(path, &mut named_edges, in_cheapest, 0)?;
             if !info.has_node {
                 reject!(path.span, "Minimum node count of path pattern cannot be 0");
             }
@@ -270,10 +268,11 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    fn path_info(
+    /// Checks `path` and collects its `named_edges`.
+    fn path_info<'p>(
         &self,
-        path: &ast::GraphPathPattern,
-        variables_with_cost: &mut HashMap<String, bool>,
+        path: &'p ast::GraphPathPattern,
+        named_edges: &mut Vec<&'p ast::GraphElementPatternFiller>,
         in_cheapest: bool,
         depth: usize,
     ) -> Result<PathInfo> {
@@ -288,11 +287,10 @@ impl Analyzer<'_> {
                 ast::GraphPathBase::Edge(edge) => {
                     info.has_node = true;
                     info.has_edge = true;
-                    info.has_edge_cost |= declares_edge_cost(edge, variables_with_cost)?;
+                    info.has_edge_cost |= declares_edge_cost(edge, named_edges)?;
                 }
                 ast::GraphPathBase::Path(subpath) => {
-                    let child =
-                        self.path_info(subpath, variables_with_cost, in_cheapest, depth + 1)?;
+                    let child = self.path_info(subpath, named_edges, in_cheapest, depth + 1)?;
                     info.has_node |= child.has_node;
                     info.has_edge |= child.has_edge;
                     info.is_quantified |= child.is_quantified;
@@ -380,11 +378,11 @@ fn reject_redeclared_group_variable(
     }
 }
 
-/// Records the variable of an edge and returns whether it has a cost. An edge without a name has
-/// none for BigQuery, even if one is written.
-fn declares_edge_cost(
-    edge: &ast::GraphEdgePattern,
-    variables_with_cost: &mut HashMap<String, bool>,
+/// Adds an edge with a name to `named_edges` and returns whether it has a cost. An edge without a
+/// name has none for BigQuery, even if one is written.
+fn declares_edge_cost<'p>(
+    edge: &'p ast::GraphEdgePattern,
+    named_edges: &mut Vec<&'p ast::GraphElementPatternFiller>,
 ) -> Result<bool> {
     let Some(filler) = &edge.filler else {
         return Ok(false);
@@ -393,7 +391,10 @@ fn declares_edge_cost(
         return Ok(false);
     };
     let has_cost = filler.cost.is_some();
-    match variables_with_cost.insert(name.name.to_lower(), has_cost) {
+    let mut same_name = named_edges.iter().filter(|previous| {
+        (previous.name.as_ref()).is_some_and(|previous| previous.name.eq_ignore_case(&name.name))
+    });
+    match same_name.next().map(|previous| previous.cost.is_some()) {
         Some(true) => reject!(
             edge.span,
             "Cannot multiply declare variable that previously defined a cost expression in the \
@@ -405,8 +406,10 @@ fn declares_edge_cost(
             "Edge cost expression cannot be redefined for variable: {}",
             name.name
         ),
-        _ => Ok(has_cost),
+        _ => {}
     }
+    named_edges.push(filler);
+    Ok(has_cost)
 }
 
 /// Checks a quantifier's literal bounds, and returns whether zero repetitions satisfy it.
