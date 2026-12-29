@@ -230,13 +230,14 @@ impl Analyzer<'_> {
             "is not supported in pipe DISTINCT",
             &|_| at,
         )?;
-        let position_of: HashMap<usize, usize> = (scope.columns.iter().enumerate())
-            .map(|(at, named)| (named.column.id, at))
-            .collect();
+        let input_ids = scope.columns.iter().map(|named| named.column.id);
+        let distinct_columns = remapped.iter().map(|named| &named.column);
+        let distinct_column_of: HashMap<usize, &r::ResolvedColumn> =
+            input_ids.zip(distinct_columns).collect();
         let remap = |entries: &NameList| {
             shared_names(entries.iter().filter_map(|entry| {
-                let &at = position_of.get(&entry.column.id)?;
-                Some(entry.with_column(remapped[at].column.clone()))
+                let &column = distinct_column_of.get(&entry.column.id)?;
+                Some(entry.with_column(column.clone()))
             }))
         };
         let range_vars = scope
