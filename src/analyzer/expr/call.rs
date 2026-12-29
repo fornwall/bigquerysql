@@ -154,13 +154,6 @@ fn misplaced_user_defined_argument(
     misplaced.error(&format!("{group}:{name}"))
 }
 
-/// The functions a call's name, stripped of `SAFE.`, finds.
-pub(crate) struct CalledName<'a> {
-    /// The name, when written as one part.
-    pub(crate) single: Option<&'a str>,
-    pub(crate) function: Function,
-}
-
 fn reject_scalar_call_modifiers(function: &Function, call: &UnresolvedCall<'_>) -> Result<()> {
     if call.distinct {
         return Err(functions::distinct_on_non_aggregate(
@@ -302,11 +295,11 @@ impl Analyzer<'_> {
         {
             return Err(error);
         }
-        let (found, mut call) = self.look_up_call(call, scope)?;
+        let (function, mut call) = self.look_up_call(call, scope)?;
         call.hint_list = hint_list;
-        self.reject_unusable_name(&found, &call, scope)?;
-        reject_unsupported_modifiers(&found.function, &call, self.privacy_mode())?;
-        if let Function::Builtin(builtin) = found.function {
+        self.reject_unusable_name(&function, &call, scope)?;
+        reject_unsupported_modifiers(&function, &call, self.privacy_mode())?;
+        if let Function::Builtin(builtin) = function {
             self.reject_misplaced_match_function(builtin, span)?;
             if builtin == BuiltinFunction::PropertyExists {
                 crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
@@ -316,7 +309,7 @@ impl Analyzer<'_> {
                     // with one or two as a function it does not have. SHORTCUT: it reads those
                     // arguments first, flattening array paths, so an argument error is reported
                     // instead; resolve them under array path flattening before reporting the name.
-                    reject_scalar_call_modifiers(&found.function, &call)?;
+                    reject_scalar_call_modifiers(&function, &call)?;
                     if !matches!(call.args.len(), 1 | 2) {
                         reject!(
                             span,
@@ -328,10 +321,10 @@ impl Analyzer<'_> {
                 return Err(self.unresolvable_builtin_not_found(builtin, &call, scope));
             }
         }
-        if !self.calls_as_aggregate(&found.function) {
-            reject_scalar_call_modifiers(&found.function, &call)?;
+        if !self.calls_as_aggregate(&function) {
+            reject_scalar_call_modifiers(&function, &call)?;
         }
-        Ok((found.function, call))
+        Ok((function, call))
     }
 
     /// Looks up the function that `call` names.
@@ -339,7 +332,7 @@ impl Analyzer<'_> {
         &mut self,
         call: &'a ast::Expr,
         scope: &Scope,
-    ) -> Result<(CalledName<'a>, UnresolvedCall<'a>)> {
+    ) -> Result<(Function, UnresolvedCall<'a>)> {
         let ast::Expr::FunctionCall {
             name: path,
             chained_base,
@@ -396,7 +389,7 @@ impl Analyzer<'_> {
             modifiers: modifiers.as_deref(),
             hint_list: Vec::new(),
         };
-        Ok((CalledName { single, function }, call))
+        Ok((function, call))
     }
 
     /// Looks up a call's name, stripped of `SAFE.`, among the builtins and the
@@ -430,25 +423,28 @@ impl Analyzer<'_> {
     /// Rejects a builtin rejected by name, and a chained `GROUPING`.
     pub(crate) fn reject_unusable_name(
         &mut self,
-        found: &CalledName<'_>,
+        function: &Function,
         call: &UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<()> {
-        if let Function::Builtin(function) = found.function
-            && let Some(error) = crate::bigquery::unimplemented_function(function)
-        {
+        let Function::Builtin(function) = function else {
+            return Ok(());
+        };
+        if let Some(error) = crate::bigquery::unimplemented_function(*function) {
             self.function_name_errors.report(error)?;
         }
-        if call.args.chained_base().is_some()
-            && let Some(name) = found.single
-            && name.eq_ignore_case("grouping")
-        {
+        if *function == BuiltinFunction::Grouping && call.args.chained_base().is_some() {
             let error = invalid!(
                 call.span,
                 "Function {} does not support chained function calls",
-                to_identifier_literal(name)
+                to_identifier_literal(&call.name)
             );
-            return Err(self.chained_name_error(call.args.chained_base(), name, scope, error));
+            return Err(self.chained_name_error(
+                call.args.chained_base(),
+                &call.name,
+                scope,
+                error,
+            ));
         }
         Ok(())
     }

@@ -1,5 +1,5 @@
 use super::aggregate::null_handling_modifier;
-use super::expr::call::{CalledName, UnresolvedCall};
+use super::expr::call::UnresolvedCall;
 use super::expr::name::implicit_field_name;
 use super::types;
 use super::value;
@@ -294,12 +294,12 @@ impl<'a> Analyzer<'a> {
             }
         }
         let null_handling = self.analytic_call_modifiers(modifiers.as_deref(), call_span)?;
-        let (found, call) = self.look_up_call(call, scope)?;
+        let (function, call) = self.look_up_call(call, scope)?;
         let WindowedCall {
             call,
             support,
             mut resolved,
-        } = self.match_windowed_call(found, call, scope)?;
+        } = self.match_windowed_call(function, call, scope)?;
         if let Some(where_clause) = call.modifiers.and_then(|it| it.where_clause.as_ref()) {
             if resolved.function.kind() != FunctionKind::Aggregate {
                 reject!(
@@ -370,11 +370,11 @@ impl<'a> Analyzer<'a> {
     /// Matches an OVER call, leaving its window and modifiers.
     fn match_windowed_call<'p>(
         &mut self,
-        found: CalledName<'p>,
+        function: Function,
         mut call: UnresolvedCall<'p>,
         scope: &Scope,
     ) -> Result<WindowedCall<'p>> {
-        let builtin = match found.function {
+        let builtin = match function {
             Function::Builtin(builtin) => builtin,
             Function::UserDefined(function) => {
                 let Some(support) = function
@@ -397,10 +397,10 @@ impl<'a> Analyzer<'a> {
                 });
             }
         };
-        if found.single.is_none() && !builtin.is_resolvable() {
+        if builtin.name().contains('.') && !builtin.is_resolvable() {
             return Err(self.unresolvable_builtin_not_found(builtin, &call, scope));
         }
-        self.reject_unusable_name(&found, &call, scope)?;
+        self.reject_unusable_name(&Function::Builtin(builtin), &call, scope)?;
         if call.error_mode == r::ErrorMode::SafeErrorMode && !builtin.supports_safe_error_mode() {
             return Err(super::functions::safe_error_mode_not_supported(
                 &call.name, call.span,
