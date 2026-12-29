@@ -2,15 +2,11 @@
 
 use super::*;
 use crate::Catalog;
+use crate::analyzer::ColumnIdSet;
 use crate::bigquery::materialized_view_sources::{Sources, source_name};
 use crate::catalog::{MaterializedViewPredicate, evaluated_predicate};
-use crate::hash::{HashMap, HashSet};
 use crate::resolved::visit::Node;
-use crate::stable_sort;
-use std::rc::Rc;
-
-/// A column by the view in whose query it is, 0 for the materialized view itself, and its id.
-pub(super) type Column = (usize, usize);
+use std::iter;
 
 /// A scan of the query, or of a view or `WITH` entry that it reads.
 pub(super) struct Step<'a> {
@@ -21,7 +17,8 @@ pub(super) struct Step<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Place {
     parent: Option<usize>,
-    pub(super) view: usize,
+    /// The view in whose query it is, 0 for the materialized view itself.
+    view: usize,
     /// How many scans that compute something are above it.
     level: usize,
     pub(super) in_subquery: bool,
@@ -57,8 +54,10 @@ pub(super) struct Plan<'a> {
     pub(super) steps: Vec<Step<'a>>,
     /// The expressions of the scans and of the functions that they call.
     pub(super) exprs: Vec<&'a r::Expr>,
-    /// The columns that each column is a copy of.
-    copies: HashMap<Column, Vec<Column>>,
+    /// The number of each column that is a copy, with that of the column it copies.
+    copies: Vec<(usize, usize)>,
+    /// How many views may have columns, the materialized view itself included.
+    views: usize,
 }
 
 impl<'a> Plan<'a> {
@@ -70,15 +69,16 @@ impl<'a> Plan<'a> {
         let mut plan = Plan {
             steps: Vec::new(),
             exprs: Vec::new(),
-            copies: HashMap::default(),
+            copies: Vec::new(),
+            views: sources.body_count() + 1,
         };
-        let mut with_entries = HashMap::default();
+        let mut with_entries = Vec::new();
         // Two visits show that a body repeats its tables, and a third would find nothing else.
-        let mut visits = HashMap::default();
+        let mut visited = Vec::new();
         let mut enters = |body: usize| {
-            let visits = visits.entry(body).or_insert(0);
-            *visits += 1;
-            *visits <= 2
+            let enters = visited.iter().filter(|it| **it == body).count() < 2;
+            visited.push(body);
+            enters
         };
         let mut pending = vec![(Node::Scan(query), Place::default())];
         let mut children = Vec::new();
@@ -86,7 +86,7 @@ impl<'a> Plan<'a> {
             match node {
                 Node::Scan(r::Scan::With(with)) => {
                     let entries = with.entries.iter();
-                    with_entries.extend(entries.map(|it| ((place.view, &*it.name), &it.subquery)));
+                    with_entries.extend(entries.map(|entry| (place.view, entry)));
                     pending.push((Node::Scan(&with.query), place));
                     continue;
                 }
@@ -100,23 +100,27 @@ impl<'a> Plan<'a> {
                     }
                     match scan {
                         r::Scan::WithRef(reference) => {
-                            let entry = with_entries[&(place.view, &*reference.with_query_name)];
-                            let columns = reference.column_list.iter().zip(entry.column_list());
-                            plan.copy(place, place, columns);
-                            if enters(std::ptr::from_ref(entry) as usize) {
-                                pending.push((Node::Scan(entry), place));
+                            let mut entries = with_entries.iter().rev();
+                            if let Some((_, entry)) = entries.find(|(view, entry)| {
+                                *view == place.view && entry.name == reference.with_query_name
+                            }) {
+                                let read = entry.subquery.column_list();
+                                plan.copy(place, place, reference.column_list.iter().zip(read));
+                                if enters(std::ptr::from_ref(*entry) as usize) {
+                                    pending.push((Node::Scan(&entry.subquery), place));
+                                }
                             }
                         }
                         r::Scan::Table(table) => {
                             let name = source_name(catalog, &*table.table);
-                            if let Some(body) = sources.views.get(&name) {
+                            if let Some((at, body)) = sources.view(&name) {
                                 let r::Statement::Query(view) = body.statement() else {
                                     return Err(Error::unsupported(
                                         "a stored view body that is not a resolved query",
                                     ));
                                 };
                                 let inside = Place {
-                                    view: Rc::as_ptr(body) as usize,
+                                    view: at + 1,
                                     ..place
                                 };
                                 let columns =
@@ -125,7 +129,7 @@ impl<'a> Plan<'a> {
                                     Some((copy, &view.output_columns.get(*at)?.column))
                                 });
                                 plan.copy(place, inside, columns);
-                                if enters(inside.view) {
+                                if enters(std::ptr::from_ref(view) as usize) {
                                     pending.push((Node::Scan(&view.query), inside));
                                 }
                             }
@@ -186,8 +190,12 @@ impl<'a> Plan<'a> {
             }
             node.children(&mut children);
             // What a scan computes comes before its inputs.
-            stable_sort::sort_by_key(&mut children, |child| matches!(child, Node::Scan(_)));
-            pending.extend(children.drain(..).rev().map(|child| (child, place)));
+            for is_input in [true, false] {
+                let children = children.iter().rev();
+                let children = children.filter(|it| matches!(it, Node::Scan(_)) == is_input);
+                pending.extend(children.map(|child| (*child, place)));
+            }
+            children.clear();
         }
         Ok(plan)
     }
@@ -199,21 +207,26 @@ impl<'a> Plan<'a> {
         columns: impl IntoIterator<Item = (&'c r::ResolvedColumn, &'c r::ResolvedColumn)>,
     ) {
         for (copy, column) in columns {
-            let columns = self.copies.entry((to.view, copy.id)).or_default();
-            columns.push((from.view, column.id));
+            let columns = (self.column(to, copy.id), self.column(from, column.id));
+            self.copies.push(columns);
         }
+    }
+
+    /// The number of the column `id` at `place` among the columns of all views.
+    pub(super) fn column(&self, place: Place, id: usize) -> usize {
+        id * self.views + place.view
     }
 
     pub(super) fn has(&self, is: fn(&r::Scan) -> bool) -> bool {
         self.steps.iter().any(|step| is(step.scan))
     }
 
-    pub(super) fn is_copy(&self, column: Column) -> bool {
-        self.copies.contains_key(&column)
+    pub(super) fn is_copy(&self, column: usize) -> bool {
+        self.copies.iter().any(|(copy, _)| *copy == column)
     }
 
     /// The columns that are `NULL` in the rows for which a left join finds no match.
-    pub(super) fn outer_joined_columns(&self) -> impl Iterator<Item = Column> {
+    pub(super) fn outer_joined_columns(&self) -> impl Iterator<Item = usize> {
         self.steps.iter().flat_map(|step| {
             let right = match step.scan {
                 r::Scan::Join(join) if join.join_type == r::JoinType::Left => {
@@ -221,16 +234,18 @@ impl<'a> Plan<'a> {
                 }
                 _ => &[],
             };
-            right.iter().map(|column| (step.place.view, column.id))
+            right
+                .iter()
+                .map(|column| self.column(step.place, column.id))
         })
     }
 
     /// Whether `column` of the materialized view holds the result of an aggregate function.
     pub(super) fn is_aggregated(&self, column: &r::ResolvedColumn) -> bool {
-        let origins = self.origins(0, [column.id]);
+        let origins = self.origins(Place::default(), &mut iter::once(column.id));
         self.steps.iter().any(|step| {
             let is_read =
-                |column: &r::ResolvedColumn| origins.contains(&(step.place.view, column.id));
+                |column: &r::ResolvedColumn| origins.contains(self.column(step.place, column.id));
             match step.scan {
                 r::Scan::Aggregate(aggregate) => {
                     (aggregate.base.aggregate_list.iter()).any(|computed| is_read(&computed.column))
@@ -243,17 +258,21 @@ impl<'a> Plan<'a> {
         })
     }
 
-    /// `columns` of `view` and those that they are copies of.
+    /// The numbers of the columns `ids` at `place` and of those that they are copies of.
     pub(super) fn origins(
         &self,
-        view: usize,
-        columns: impl IntoIterator<Item = usize>,
-    ) -> HashSet<Column> {
-        let mut origins = HashSet::default();
-        let mut pending: Vec<Column> = columns.into_iter().map(|id| (view, id)).collect();
-        while let Some(column) = pending.pop() {
-            if origins.insert(column) {
-                pending.extend(self.copies.get(&column).into_iter().flatten());
+        place: Place,
+        ids: &mut dyn Iterator<Item = usize>,
+    ) -> ColumnIdSet {
+        let mut origins: ColumnIdSet = ids.map(|id| self.column(place, id)).collect();
+        // Most copies come before those of the column that they copy.
+        let mut is_complete = false;
+        while !is_complete {
+            is_complete = true;
+            for (copy, column) in &self.copies {
+                if origins.contains(*copy) && origins.insert(*column) {
+                    is_complete = false;
+                }
             }
         }
         origins
@@ -270,19 +289,20 @@ impl<'a> Plan<'a> {
             _ => None,
         });
         tables
-            .filter(|(_, name)| !sources.views.contains_key(name))
+            .filter(|(_, name)| sources.view(name).is_none())
             .collect()
     }
 
     pub(super) fn hidden_grouping_key(&self, outputs: &[r::OutputColumn]) -> Result<()> {
-        let outputs = self.origins(0, outputs.iter().map(|output| output.column.id));
+        let mut outputs = outputs.iter().map(|output| output.column.id);
+        let outputs = self.origins(Place::default(), &mut outputs);
         for Step { scan, place } in &self.steps {
             let keys = match scan {
                 r::Scan::Project(_) => continue,
                 _ => computed_columns(scan),
             };
             let is_hidden =
-                |key: &r::ComputedColumn| !outputs.contains(&(place.view, key.column.id));
+                |key: &r::ComputedColumn| !outputs.contains(self.column(*place, key.column.id));
             if let Some(index) = keys.iter().position(is_hidden) {
                 let (key, keys) = (index + 1, keys.len());
                 reject!("Grouping key {key} of {keys} is not an output column.");
@@ -345,16 +365,18 @@ impl<'a> Plan<'a> {
     /// of both sides.
     pub(super) fn has_an_unfiltered_cross_join(&self, conjuncts: &Conjuncts) -> bool {
         (0..self.steps.len()).any(|join_at| {
-            let (join, view) = match &self.steps[join_at] {
-                Step {
-                    scan: r::Scan::Join(join),
-                    place,
-                } if join.join_type == r::JoinType::Inner => (join, place.view),
-                _ => return false,
+            let Step { scan, place } = &self.steps[join_at];
+            let r::Scan::Join(join) = scan else {
+                return false;
             };
-            let sides = [&*join.left, &*join.right]
-                .map(|side| self.origins(view, side.column_list().iter().map(|column| column.id)));
-            let filters = std::iter::successors(Some(join_at), |&at| {
+            if join.join_type != r::JoinType::Inner {
+                return false;
+            }
+            let sides = [&*join.left, &*join.right].map(|side| {
+                let mut ids = side.column_list().iter().map(|column| column.id);
+                self.origins(*place, &mut ids)
+            });
+            let filters = iter::successors(Some(join_at), |&at| {
                 self.steps[at].place.parent.filter(|&parent| {
                     matches!(
                         self.steps[parent].scan,
@@ -370,8 +392,8 @@ impl<'a> Plan<'a> {
             !filters
                 .flat_map(|at| conjuncts[at].iter().map(move |it| (at, it)))
                 .any(|(at, it)| {
-                    let read = self.origins(self.steps[at].place.view, it.columns.iter().copied());
-                    sides.iter().all(|side| !side.is_disjoint(&read))
+                    let read = self.origins(self.steps[at].place, &mut it.columns.iter().copied());
+                    sides.iter().all(|side| side.intersects(&read))
                 })
         })
     }

@@ -3,7 +3,6 @@ use crate::ast;
 use crate::catalog::{Catalog, Table, TableKind, TableValuedFunction};
 use crate::error::{Error, Result};
 use crate::function::UserDefinedFunction;
-use crate::hash::HashMap;
 use crate::resolved::{self as r, visit::Node};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -59,31 +58,48 @@ pub(crate) fn source_name(catalog: &dyn Catalog, table: &dyn Table) -> String {
 /// What a query reads through its stored bodies.
 pub(crate) struct Sources<'c> {
     catalog: &'c dyn Catalog,
-    /// The deepest level that reached each body.
-    depths: HashMap<String, usize>,
-    pub(crate) views: HashMap<String, Rc<Analysis>>,
+    bodies: Vec<StoredBody>,
     pub(crate) reads_a_snapshot: bool,
     /// The name of the first table function.
     pub(crate) table_function: Option<String>,
+}
+
+struct StoredBody {
+    name: String,
+    /// The deepest level that reached it.
+    depth: usize,
+    view: Option<Rc<Analysis>>,
 }
 
 impl<'c> Sources<'c> {
     fn of(catalog: &'c dyn Catalog) -> Self {
         Sources {
             catalog,
-            depths: HashMap::default(),
-            views: HashMap::default(),
+            bodies: Vec::new(),
             reads_a_snapshot: false,
             table_function: None,
         }
     }
 
+    pub(crate) fn body_count(&self) -> usize {
+        self.bodies.len()
+    }
+
+    /// The body of the view `name`, with its place among the bodies.
+    pub(crate) fn view(&self, name: &str) -> Option<(usize, &Analysis)> {
+        let at = self.bodies.iter().position(|body| body.name == name)?;
+        Some((at, self.bodies[at].view.as_deref()?))
+    }
+
     fn read_view(&mut self, table: &dyn Table, written: &str, depth: usize) -> Result<()> {
         self.reads_a_snapshot |= table.kind == TableKind::Snapshot;
         let name = source_name(self.catalog, table);
-        if table.kind != TableKind::View || !self.reaches(name.clone(), depth)? {
+        if table.kind != TableKind::View {
             return Ok(());
         }
+        let Some(at) = self.reaches(name, depth)? else {
+            return Ok(());
+        };
         let body = self.catalog.resolved_view_body(table).map_err(|error| {
             if error.position().is_some() {
                 crate::error::stored_body::view_error(error, written)
@@ -92,7 +108,7 @@ impl<'c> Sources<'c> {
             }
         })?;
         body.map_or(Ok(()), |body| {
-            self.views.insert(name, body.clone());
+            self.bodies[at].view = Some(body.clone());
             self.read_node(Node::Statement(body.statement()), depth + 1)
         })
     }
@@ -107,7 +123,8 @@ impl<'c> Sources<'c> {
         };
         self.catalog
             .read_stored_body(crate::catalog::StoredBodyRead::Function(&**function))?;
-        if self.reaches(format!("function:{:p}", Arc::as_ptr(function)), depth)? {
+        let name = format!("function:{:p}", Arc::as_ptr(function));
+        if self.reaches(name, depth)?.is_some() {
             for node in body.nodes() {
                 self.read_node(node, depth + 1)?;
             }
@@ -120,9 +137,11 @@ impl<'c> Sources<'c> {
         function: &Arc<dyn TableValuedFunction>,
         depth: usize,
     ) -> Result<()> {
-        if let Some(body) = &function.resolved_body
-            && self.reaches(format!("tvf:{:p}", Arc::as_ptr(function)), depth)?
-        {
+        let Some(body) = &function.resolved_body else {
+            return Ok(());
+        };
+        let name = format!("tvf:{:p}", Arc::as_ptr(function));
+        if self.reaches(name, depth)?.is_some() {
             self.read_node(Node::Scan(body), depth + 1)?;
         }
         Ok(())
@@ -164,14 +183,21 @@ impl<'c> Sources<'c> {
         Ok(())
     }
 
-    /// Whether `body` is read at a deeper level than before, which may exceed the limit.
-    fn reaches(&mut self, body: String, depth: usize) -> Result<bool> {
+    /// The place of the body `name` if this reads it at a deeper level than before, which may
+    /// exceed the limit.
+    fn reaches(&mut self, name: String, depth: usize) -> Result<Option<usize>> {
         if depth >= MAX_NESTING_DEPTH {
             reject!("{TOO_MANY_NESTED_STORED_BODIES}");
         }
-        let deepest = self.depths.entry(body).or_default();
-        let is_deeper = depth > *deepest;
-        *deepest = depth.max(*deepest);
-        Ok(is_deeper)
+        let known = self.bodies.iter().position(|body| body.name == name);
+        let at = known.unwrap_or(self.bodies.len());
+        if known.is_none() {
+            let view = None;
+            self.bodies.push(StoredBody { name, depth, view });
+        } else if depth <= self.bodies[at].depth {
+            return Ok(None);
+        }
+        self.bodies[at].depth = depth;
+        Ok(Some(at))
     }
 }

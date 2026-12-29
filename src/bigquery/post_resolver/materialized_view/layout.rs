@@ -1,12 +1,13 @@
 //! How an incremental materialized view may be partitioned and clustered: BigQuery refreshes each
 //! partition of the view from the same partition of its table.
 
-use super::plan::{Column, Plan, computed_columns};
+use super::plan::{Place, Plan, computed_columns};
 use super::*;
+use crate::analyzer::ColumnIdSet;
 use crate::bigquery::post_resolver::partition_by::{PartitionBy, date_part, partition_by};
 use crate::column_schema::PartitionKind;
-use crate::hash::HashMap;
 use crate::types::DateTimestampPart;
+use std::iter;
 
 /// The parts by which the partitioning column may be truncated, the widest first.
 const TRUNCATIONS: [DateTimestampPart; 10] = {
@@ -59,37 +60,43 @@ pub(super) fn validate(
     Ok(())
 }
 
-fn partitioning(
+fn partitioning<'a>(
     output: &r::OutputColumn,
     by: &PartitionBy<'_>,
-    plan: &Plan<'_>,
+    plan: &Plan<'a>,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    // The columns that the output is a copy of, each with the parts that truncate it on the way.
-    let mut columns: HashMap<Column, &[r::Expr]> = HashMap::default();
-    let origins = |view, column: &r::ResolvedColumn| plan.origins(view, [column.id]).into_iter();
-    columns.extend(origins(0, &output.column).map(|column| (column, &[][..])));
+    // The columns that the output is a copy of, with the parts that truncate them on the way.
+    let origins =
+        |place, column: &r::ResolvedColumn| plan.origins(place, &mut iter::once(column.id));
+    let mut columns = vec![(origins(Place::default(), &output.column), &[][..])];
     let mut sources = Vec::new();
     for step in &plan.steps {
-        let of_view = |column: &r::ResolvedColumn| (step.place.view, column.id);
+        let truncation = |columns: &[(ColumnIdSet, &'a [r::Expr])], column: &r::ResolvedColumn| {
+            let column = plan.column(step.place, column.id);
+            let read = columns
+                .iter()
+                .rfind(|(origins, _)| origins.contains(column));
+            read.map(|(_, truncation)| *truncation)
+        };
         if let r::Scan::Table(table) = step.scan {
-            for (at, column) in table.column_list.iter().map(of_view).enumerate() {
-                if let Some(truncation) = columns.get(&column)
-                    && !plan.is_copy(column)
+            for (at, column) in table.column_list.iter().enumerate() {
+                if let Some(truncation) = truncation(&columns, column)
+                    && !plan.is_copy(plan.column(step.place, column.id))
                     && let Some(source) = table.catalog_column(at)
                 {
-                    sources.push((&table.table, &*source.name, *truncation));
+                    sources.push((&table.table, &*source.name, truncation));
                 }
             }
         }
         for computed in computed_columns(step.scan) {
-            match columns.get(&of_view(&computed.column)) {
+            match truncation(&columns, &computed.column) {
                 Some(truncation) if copied_column(&computed.expr).is_none() => {
                     let truncated = truncated_column(&computed.expr);
                     let Some((input, parts)) = truncated.filter(|_| truncation.is_empty()) else {
                         reject!("{UNRELATED_COLUMN}");
                     };
-                    columns.extend(origins(step.place.view, input).map(|column| (column, parts)));
+                    columns.push((origins(step.place, input), parts));
                 }
                 _ => {}
             }
@@ -100,7 +107,7 @@ fn partitioning(
     }
     if plan
         .outer_joined_columns()
-        .any(|column| columns.contains_key(&column))
+        .any(|column| (columns.iter()).any(|(origins, _)| origins.contains(column)))
     {
         reject!(
             "Incremental materialized view may not be partitioned by a field from the right side \
