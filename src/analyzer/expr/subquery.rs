@@ -5,7 +5,7 @@ use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
     AnalyticContext, Analyzer, ColumnIdSet, EnclosingQuery, ExprContext, Lookup, NamedColumn,
-    Scope, SharedNames, functions, project_scan,
+    Scope, SharedNames, Stage, functions, project_scan,
 };
 use crate::ast;
 use crate::error::{Error, Result};
@@ -355,7 +355,7 @@ impl Analyzer<'_> {
         self.enclosing_queries.push(EnclosingQuery {
             scope: Rc::clone(&entered_from),
             block: std::mem::take(&mut self.block),
-            post_group_by: self.expr_context.post_group_by,
+            post_group_by: self.expr_context.stage != Stage::BeforeGrouping,
         });
         self.correlation.replace(entered_from)
     }

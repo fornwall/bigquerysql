@@ -37,8 +37,7 @@ impl Analyzer<'_> {
         let first = &first.name;
         let path_string = || path.to_sql();
         let (mut expr, consumed) = match scope.lookup(first) {
-            Lookup::Range(range_var) if range_var.value_table => {
-                let value_table = &range_var.columns[0];
+            Lookup::Range(range_var) if let Some(value_table) = range_var.value_table() => {
                 if let Some(field) = path.names.get(1)
                     && self.grouping_rewrite_of(&value_table.column).is_none()
                     && matches!(value_table.lookup_field(&field.name), Lookup::Ambiguous)

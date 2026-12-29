@@ -11,8 +11,8 @@ use super::pipe::pipe_aggregate_ordering;
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
     AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NamedColumn, QueryBlock, Scope,
-    SharedNames, columns_of, is_internal_alias, no_columns, project_scan, shared_names, types,
-    wrap_in_filter, wrap_in_order_by, wrap_in_project,
+    SharedNames, Stage, columns_of, is_internal_alias, no_columns, project_scan, shared_names,
+    types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
 };
 use crate::ascii::NameSet;
 use crate::ast;
@@ -760,7 +760,7 @@ impl Analyzer<'_> {
                 let mut context = kind.item_context(&item.name, item.ast());
                 if aggregating {
                     context.clause = kind.second_pass_clause();
-                    context.post_group_by = true;
+                    context.stage = Stage::AfterGrouping;
                 }
                 self.in_context(context, |a| a.second_pass_item(index, item, scope))?
             } else {
@@ -834,7 +834,6 @@ impl Analyzer<'_> {
             clause: "SELECT",
             allows_aggregation: true,
             analytic: AnalyticContext::Allowed,
-            post_group_by: false,
             ..ExprContext::default()
         };
         let analytic = self.block.analytic.clone();
@@ -949,7 +948,7 @@ impl Analyzer<'_> {
         let aggregating = self.aggregates();
         let context = ExprContext {
             allows_aggregation: true,
-            post_group_by: aggregating,
+            stage: self.stage_after_select_list(),
             ..ExprContext::with_inline_windows("ORDER BY clause")
         };
         let plan = self.in_context(context, |a| {

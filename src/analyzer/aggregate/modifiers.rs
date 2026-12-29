@@ -13,7 +13,7 @@ impl Analyzer<'_> {
     ) -> Result<Box<r::Expr>> {
         let context = ExprContext {
             clause: "WHERE modifier",
-            post_group_by: self.expr_context.post_group_by,
+            stage: self.expr_context.stage,
             ..ExprContext::default()
         };
         let predicate = self.resolve_expr_in(context, &where_clause.expr, scope)?;

@@ -591,7 +591,7 @@ impl<'a> Analyzer<'a> {
             clause,
             allows_aggregation: self.expr_context.allows_aggregation,
             analytic: AnalyticContext::Forbidden,
-            post_group_by: self.expr_context.post_group_by,
+            stage: self.expr_context.stage,
             ..ExprContext::default()
         }
     }
@@ -774,12 +774,11 @@ impl<'a> Analyzer<'a> {
         qualify: &ast::Qualify,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let aggregating = self.aggregates();
         let context = ExprContext {
             clause: "QUALIFY clause",
             allows_aggregation: true,
             analytic: AnalyticContext::Allowed,
-            post_group_by: aggregating,
+            stage: self.stage_after_select_list(),
             ..ExprContext::default()
         };
         let resolved = self.resolve_expr_in(context, &qualify.expr, scope)?;

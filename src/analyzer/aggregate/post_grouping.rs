@@ -122,7 +122,7 @@ impl Analyzer<'_> {
             Ok(resolved) => return Ok(resolved),
             Err(err) => err,
         };
-        if self.expr_context.is_post_distinct {
+        if self.expr_context.stage == Stage::AfterDistinct {
             return Err(post_group_by_error);
         }
         let Some(pre_scope) = self.block.aggregation.as_ref().map(|a| a.pre_scope.clone()) else {
@@ -160,8 +160,7 @@ impl Analyzer<'_> {
         let saved = self.block.aggregation.replace(Box::new(distinct));
         let context = ExprContext {
             clause: "ORDER BY clause",
-            post_group_by: true,
-            is_post_distinct: true,
+            stage: Stage::AfterDistinct,
             ..ExprContext::default()
         };
         let result = self.in_context(context, |analyzer| {
@@ -229,7 +228,7 @@ impl Analyzer<'_> {
             clause: "HAVING clause",
             allows_aggregation: true,
             analytic: AnalyticContext::Forbidden,
-            post_group_by: already_aggregating,
+            stage: self.stage_after_select_list(),
             ..ExprContext::default()
         };
         let resolved = self.resolve_expr_in(context, &having.expr, scope);
@@ -255,7 +254,7 @@ impl Analyzer<'_> {
         if self.is_correlated_column(column) {
             return self.enclosing_grouping_rewrite_of(column);
         }
-        if !self.expr_context.post_group_by {
+        if self.expr_context.stage == Stage::BeforeGrouping {
             return None;
         }
         self.block.aggregation.as_deref()
@@ -263,7 +262,7 @@ impl Analyzer<'_> {
 
     /// Whether `range_var` is a table alias whose columns a grouping replaced.
     pub(crate) fn is_grouped_table_alias(&self, range_var: &RangeVariable) -> bool {
-        !range_var.value_table
+        range_var.value_table().is_none()
             && range_var
                 .all_columns()
                 .any(|named| self.grouping_rewrite_of(&named.column).is_some())

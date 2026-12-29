@@ -264,6 +264,15 @@ enum HorizontalAggregationContext {
     InAggregate,
 }
 
+/// The step of its query block after which an expression is computed.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Stage {
+    #[default]
+    BeforeGrouping,
+    AfterGrouping,
+    AfterDistinct,
+}
+
 #[derive(Clone, Default)]
 struct ExprContext {
     clause: &'static str,
@@ -273,8 +282,7 @@ struct ExprContext {
     horizontal_aggregation: HorizontalAggregationContext,
     analytic: AnalyticContext,
     navigation: Navigation,
-    post_group_by: bool,
-    is_post_distinct: bool,
+    stage: Stage,
     /// Whether its OVER clauses may not name a window.
     refuses_named_windows: bool,
     /// The expression of the select item being resolved, and the item's name, which a call that is
@@ -315,7 +323,7 @@ impl ExprContext {
     }
 
     fn ungrouped_reference_problem(&self) -> &'static str {
-        if self.is_post_distinct {
+        if self.stage == Stage::AfterDistinct {
             "not visible after SELECT DISTINCT"
         } else if self.is_pipe_aggregate {
             "not aggregated"
@@ -330,7 +338,7 @@ impl ExprContext {
             !self.clause.is_empty(),
             "an expression context whose clause an error names must set one"
         );
-        let after = if self.is_post_distinct {
+        let after = if self.stage == Stage::AfterDistinct {
             " after SELECT DISTINCT"
         } else {
             ""

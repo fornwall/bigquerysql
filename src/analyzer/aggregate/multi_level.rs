@@ -253,7 +253,7 @@ impl Analyzer<'_> {
                 allows_aggregation: true,
                 is_graph_measure: self.expr_context.is_graph_measure,
                 analytic: AnalyticContext::Forbidden,
-                post_group_by: true,
+                stage: Stage::AfterGrouping,
                 ..ExprContext::default()
             },
             f,
@@ -263,7 +263,7 @@ impl Analyzer<'_> {
     /// The multi-level aggregation past whose GROUP BY the expression being resolved is.
     pub(crate) fn own_multi_level_grouping(&self) -> Option<&Aggregation> {
         let local = self.block.aggregation.as_deref();
-        local.filter(|agg| self.expr_context.post_group_by && agg.is_multi_level)
+        local.filter(|agg| self.expr_context.stage != Stage::BeforeGrouping && agg.is_multi_level)
     }
 
     pub(crate) fn multi_level_argument_grouping(&self) -> Option<&Aggregation> {

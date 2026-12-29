@@ -300,7 +300,6 @@ pub(super) fn add_value_table_column(
             name: Arc::clone(name),
             columns,
             pseudo_columns: no_columns(),
-            value_table: true,
             pattern_variable: false,
         });
     }

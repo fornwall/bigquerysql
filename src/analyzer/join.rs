@@ -329,7 +329,7 @@ impl Analyzer<'_> {
         if scope
             .range_vars
             .first(&name.name)
-            .is_some_and(|range| !range.value_table)
+            .is_some_and(|range| range.value_table().is_none())
         {
             reject!(
                 name.span,

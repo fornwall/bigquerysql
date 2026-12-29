@@ -303,7 +303,6 @@ impl Analyzer<'_> {
                 name: Arc::clone(&weight.name),
                 columns: shared_names([weight.clone()]),
                 pseudo_columns: no_columns(),
-                value_table: true,
                 pattern_variable: false,
             })
             .collect();

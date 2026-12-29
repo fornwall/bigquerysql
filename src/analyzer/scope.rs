@@ -85,11 +85,16 @@ pub(super) struct RangeVariable {
     pub(super) name: Arc<str>,
     pub(super) columns: SharedNames,
     pub(super) pseudo_columns: SharedNames,
-    pub(super) value_table: bool,
     pub(super) pattern_variable: bool,
 }
 
 impl RangeVariable {
+    /// The one column of a range variable that stands for the rows of a value table.
+    pub(super) fn value_table(&self) -> Option<&NamedColumn> {
+        let is_value_table = !self.pattern_variable && self.columns.is_value_table();
+        is_value_table.then(|| &self.columns[0])
+    }
+
     pub(super) fn lookup(&self, name: &str) -> Lookup<'_> {
         self.columns
             .lookup(name)
@@ -293,12 +298,10 @@ impl<'a> Lookup<'a> {
     pub(super) fn column(self) -> Option<&'a NamedColumn> {
         match self {
             Lookup::Variable(named) | Lookup::Alias(named) | Lookup::Column(named) => Some(named),
-            Lookup::Range(range) if range.value_table => Some(&range.columns[0]),
-            Lookup::Range(_)
-            | Lookup::FieldOf(_)
-            | Lookup::AccessError(_)
-            | Lookup::Ambiguous
-            | Lookup::NotFound => None,
+            Lookup::Range(range) => range.value_table(),
+            Lookup::FieldOf(_) | Lookup::AccessError(_) | Lookup::Ambiguous | Lookup::NotFound => {
+                None
+            }
         }
     }
 
@@ -380,8 +383,7 @@ impl Analyzer<'_> {
         let Some(name) = name else {
             return self.scope_of(columns);
         };
-        let value_table = columns.is_value_table();
-        if value_table {
+        if columns.is_value_table() {
             columns = shared_names(columns.iter().map(|column| NamedColumn {
                 name: Arc::clone(&name),
                 ..column.clone()
@@ -391,7 +393,6 @@ impl Analyzer<'_> {
             name,
             columns: Rc::clone(&columns),
             pseudo_columns: Rc::clone(&pseudo_columns),
-            value_table,
             pattern_variable: false,
         };
         Scope {
@@ -636,7 +637,6 @@ mod tests {
                 name: "range".into(),
                 columns: names(4, "range_column"),
                 pseudo_columns: names(5, "range_pseudo"),
-                value_table: false,
                 pattern_variable: false,
             }])),
             correlated: Some(Rc::clone(&outer)),

@@ -4,7 +4,8 @@ use super::prune::ColumnIdSet;
 use super::types;
 use super::{
     AnalyticContext, Analyzer, CallKinds, EnclosingQuery, ExprContext,
-    HorizontalAggregationContext, Scope, SelectItem, SelectItemKind, functions, is_internal_alias,
+    HorizontalAggregationContext, Scope, SelectItem, SelectItemKind, Stage, functions,
+    is_internal_alias,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;
@@ -371,6 +372,15 @@ impl Analyzer<'_> {
             .aggregation
             .as_ref()
             .is_some_and(|aggregation| aggregation.aggregates())
+    }
+
+    /// The stage of the clauses that are computed after the select list.
+    pub(super) fn stage_after_select_list(&self) -> Stage {
+        if self.aggregates() {
+            Stage::AfterGrouping
+        } else {
+            Stage::BeforeGrouping
+        }
     }
 
     fn has_grouping_call(&self) -> bool {

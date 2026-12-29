@@ -6,7 +6,7 @@ use super::index::Names;
 use super::limit::is_int64_literal_or_parameter;
 use super::prune::ColumnIdSet;
 use super::scope::{Lookup, RangeVariable, no_columns};
-use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, shared_names};
+use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, Stage, shared_names};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -319,7 +319,6 @@ impl Analyzer<'_> {
                 name: Arc::clone(&variable.name),
                 columns: Rc::clone(columns),
                 pseudo_columns: Rc::clone(pseudo_columns),
-                value_table: false,
                 pattern_variable: true,
             });
             let range_vars = pattern_variables.chain(input.range_vars.iter().cloned());
@@ -478,7 +477,7 @@ impl Analyzer<'_> {
                     clause: "MATCH_RECOGNIZE MEASURES clause",
                     allows_aggregation: true,
                     analytic: AnalyticContext::Forbidden,
-                    post_group_by: true,
+                    stage: Stage::AfterGrouping,
                     ..ExprContext::default()
                 },
                 expr,

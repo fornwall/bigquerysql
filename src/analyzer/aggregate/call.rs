@@ -431,7 +431,10 @@ impl Analyzer<'_> {
                 AnalyticContext::Forbidden => AnalyticContext::Forbidden,
                 _ => AnalyticContext::Allowed,
             },
-            post_group_by: self.expr_context.is_post_distinct,
+            stage: match self.expr_context.stage {
+                Stage::AfterDistinct => Stage::AfterDistinct,
+                Stage::BeforeGrouping | Stage::AfterGrouping => Stage::BeforeGrouping,
+            },
             select_item: None,
             ..self.expr_context
         };
