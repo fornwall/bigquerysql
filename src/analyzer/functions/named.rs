@@ -2,7 +2,6 @@ use crate::analyzer::expr::CallArguments;
 use crate::ascii;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::catalog::TableValuedFunctionArgument;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 
@@ -69,6 +68,16 @@ impl ArgumentSpans<'_> {
             ArgumentSpans::Source(args) => args.get(index).map(ast::Expr::span),
             ArgumentSpans::Each(spans) => *spans.get(index)?,
         }
+    }
+}
+
+pub(crate) fn argument_name(arg: &ast::Expr) -> Option<ArgumentName<'_>> {
+    match arg {
+        ast::Expr::NamedArgument { name, .. } => Some(ArgumentName {
+            name: name.as_str(),
+            span: name.span,
+        }),
+        _ => None,
     }
 }
 
@@ -188,83 +197,4 @@ fn full_name(builtin: BuiltinFunction) -> String {
         _ => "GoogleSQL",
     };
     format!("{group}:{}", builtin.name())
-}
-
-pub(crate) fn named_argument_value(expr: &ast::Expr) -> &ast::Expr {
-    match expr.unparenthesized() {
-        ast::Expr::NamedArgument { value, .. } => value,
-        _ => expr,
-    }
-}
-
-pub(crate) fn tvf_argument_name(argument: &ast::TvfArgument) -> Option<ArgumentName<'_>> {
-    let ast::TvfArgumentValue::Expr(expr) = &argument.value else {
-        return None;
-    };
-    match expr.unparenthesized() {
-        ast::Expr::NamedArgument { name, .. } => Some(ArgumentName {
-            name: name.as_str(),
-            span: name.span,
-        }),
-        _ => None,
-    }
-}
-
-/// Finds the parameter before resolving its argument, even when the call has the wrong arity.
-pub(crate) fn tvf_argument_slot(
-    arguments: &[TableValuedFunctionArgument],
-    function_name: &str,
-    position: usize,
-    name: Option<ArgumentName<'_>>,
-) -> Result<usize> {
-    let Some(name) = name else {
-        return Ok(position);
-    };
-    let declared = arguments.iter().map(|argument| argument.name.as_deref());
-    position_of_name(declared, name.name).ok_or_else(|| {
-        invalid!(
-            name.span,
-            "Named argument {} not found in signature for call to function {function_name}",
-            name.name
-        )
-    })
-}
-
-pub(crate) fn check_tvf_argument_slots(
-    arguments: &[TableValuedFunctionArgument],
-    names: &[Option<ArgumentName<'_>>],
-    slots: &[usize],
-) -> std::result::Result<(), String> {
-    let mut filled = vec![false; arguments.len()];
-    // A slot filled twice is reported before an argument given the wrong way.
-    let mut wrong_way = None;
-    for (name, &slot) in names.iter().zip(slots) {
-        let argument = &arguments[slot];
-        let declared = argument.name.as_deref();
-        if let Some(name) = name {
-            if filled[slot] {
-                let declared = declared.expect("the name found this slot");
-                return Err(duplicates_positional_argument(declared, slot));
-            }
-            if argument.positional_only {
-                wrong_way.get_or_insert_with(|| does_not_exist_in_signature(name.name));
-            }
-        } else if argument.named_only {
-            let declared = declared.expect("a named-only argument has a name");
-            wrong_way.get_or_insert_with(|| requires_argument_name(declared, slot));
-        }
-        filled[slot] = true;
-    }
-    if let Some(reason) = wrong_way {
-        return Err(reason);
-    }
-    if let Some(slot) =
-        (0..arguments.len()).find(|slot| !filled[*slot] && !arguments[*slot].optional)
-    {
-        return Err(required_argument_is_not_provided(
-            arguments[slot].name.as_deref(),
-            slot,
-        ));
-    }
-    Ok(())
 }

@@ -19,8 +19,9 @@ use super::array::FROM_CLAUSE;
 use super::ddl::function::is_value_table_schema;
 use super::functions::message::{argument_user_facing_name, unable_to_coerce};
 use super::functions::named::{
-    at_argument, check_tvf_argument_slots, named_argument_value, tvf_argument_name,
-    tvf_argument_slot,
+    argument_name, argument_value, at_argument, does_not_exist_in_signature,
+    duplicates_positional_argument, position_of_name, required_argument_is_not_provided,
+    requires_argument_name,
 };
 use super::functions::{ArgumentName, misplaced_argument};
 use super::{
@@ -290,7 +291,7 @@ impl Analyzer<'_> {
             ),
             ast::TvfArgumentValue::Expr(expr) => {
                 span = expr.span();
-                let value = named_argument_value(expr);
+                let value = argument_value(expr);
                 if matches!(
                     value,
                     ast::Expr::Lambda { .. } | ast::Expr::FunctionRefArg { .. }

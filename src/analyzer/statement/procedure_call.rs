@@ -1,4 +1,4 @@
-use crate::analyzer::functions::named::{named_argument_value, tvf_argument_name};
+use crate::analyzer::functions::named::{argument_name, argument_value};
 use crate::analyzer::types::type_is_assignable;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::{EqIgnoreCase as _, NameSet};
@@ -32,8 +32,11 @@ impl Analyzer<'_> {
         }
         let arguments = bind_arguments(&ast.args, &signature.arguments)?;
         for argument in &arguments {
-            self.read_stored_bodies(Vec::new(), ast::visit::Node::Expr(argument.value))
-                .map_err(|error| error.in_a_script_step_at(argument.span))?;
+            self.read_stored_bodies(
+                Vec::new(),
+                ast::visit::Node::Expr(argument_value(argument.written)),
+            )
+            .map_err(|error| error.in_a_script_step_at(argument.span))?;
         }
         let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {
@@ -86,10 +89,11 @@ impl Analyzer<'_> {
     ) -> Result<r::CallArgument> {
         let &BoundArgument {
             parameter,
-            value: expr,
+            written,
             span,
             ..
         } = argument;
+        let expr = argument_value(written);
         let Some(target) = &parameter.ty else {
             return Err(Error::unsupported(
                 "calling a procedure with an ANY TYPE parameter",
@@ -161,7 +165,8 @@ struct BoundArgument<'a> {
     parameter: &'a r::ProcedureSignatureArgument,
     /// The position of the parameter.
     position: usize,
-    value: &'a ast::Expr,
+    /// The argument as written, with its name.
+    written: &'a ast::Expr,
     span: Span,
 }
 
@@ -174,8 +179,8 @@ fn bind_arguments<'a>(
     let mut bound: Vec<BoundArgument<'_>> = Vec::with_capacity(arguments.len());
     let mut after_a_name = false;
     for (index, argument) in arguments.iter().enumerate() {
-        let value = argument_expression(argument)?;
-        let position = match tvf_argument_name(argument) {
+        let written = argument_expression(argument)?;
+        let position = match argument_name(written) {
             Some(name) => {
                 after_a_name = true;
                 let named = |parameter: &r::ProcedureSignatureArgument| {
@@ -198,27 +203,23 @@ fn bind_arguments<'a>(
         bound.push(BoundArgument {
             parameter: &parameters[position],
             position,
-            value: named_argument_value(value),
+            written,
             span: argument.span,
         });
     }
-    check_output_arguments(arguments, &bound)?;
+    check_output_arguments(&bound)?;
     Ok(bound)
 }
 
 /// Each argument for an `OUT` or `INOUT` parameter is the bare name of a variable, and no two the
 /// same one.
-fn check_output_arguments(
-    arguments: &[ast::TvfArgument],
-    bound: &[BoundArgument<'_>],
-) -> Result<()> {
+fn check_output_arguments(arguments: &[BoundArgument<'_>]) -> Result<()> {
     let mut variables = NameSet::default();
-    for (argument, bound) in arguments.iter().zip(bound) {
-        if !is_output(bound.parameter) {
+    for argument in arguments {
+        if !is_output(argument.parameter) {
             continue;
         }
-        let is_named = tvf_argument_name(argument).is_some();
-        let Some(name) = variable_name(bound.value).filter(|_| !is_named) else {
+        let Some(name) = variable_name(argument.written) else {
             reject!(
                 argument.span,
                 "Procedure OUT/INOUT argument must be a variable"

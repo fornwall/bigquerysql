@@ -1,5 +1,6 @@
 use super::special_args;
 use crate::analyzer::aggregate::{PrivacyMode, differential_privacy_form};
+use crate::analyzer::functions::named::argument_name;
 use crate::analyzer::functions::{ArgumentName, CallInput};
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Navigation, Scope, functions};
@@ -61,17 +62,10 @@ impl<'a> CallArguments<'a> {
 
     /// How the SQL gives the arguments.
     pub(crate) fn input(self) -> CallInput<'a> {
-        let name = |arg: &'a ast::Expr| match arg {
-            ast::Expr::NamedArgument { name, .. } => Some(ArgumentName {
-                name: name.as_str(),
-                span: name.span,
-            }),
-            _ => None,
-        };
         CallInput {
             chained: self.chained_base.is_some(),
-            names: if self.iter().any(|arg| name(arg).is_some()) {
-                self.iter().map(name).collect()
+            names: if self.iter().any(|arg| argument_name(arg).is_some()) {
+                self.iter().map(argument_name).collect()
             } else {
                 Vec::new()
             },

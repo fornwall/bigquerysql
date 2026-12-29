@@ -87,7 +87,7 @@ impl Analyzer<'_> {
         if let Some(span) = tvf.args.iter().find_map(input_table_argument) {
             reject!(span, "INPUT TABLE arguments are not supported");
         }
-        let mut names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
+        let mut names: Vec<_> = tvf.args.iter().map(written_name).collect();
         let input_slot = match input {
             Some(_) => Some(pipe_input_slot(tvf, sql_name, declared, &names)?),
             None => None,
@@ -99,7 +99,7 @@ impl Analyzer<'_> {
         let mut passed = Vec::with_capacity(names.len());
         let mut slots = Vec::with_capacity(names.len());
         for (position, &name) in names.iter().enumerate() {
-            let slot = tvf_argument_slot(declared, sql_name, position, name)?;
+            let slot = argument_slot(declared, sql_name, position, name)?;
             slots.push(slot);
             if let Some((scan, columns)) = input.take_if(|_| Some(slot) == input_slot) {
                 passed.push(PassedArgument {
@@ -138,7 +138,7 @@ fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Ve
     if let Some(misplaced) = misplaced_argument(call.names) {
         return Err(misplaced.error(call.sql_name));
     }
-    check_tvf_argument_slots(call.declared, call.names, call.slots)
+    check_slots(call.declared, call.names, call.slots)
         .map_err(|reason| tvf_signature_error(call, &reason, &arguments))?;
     let default = |argument: &TableValuedFunctionArgument| PassedArgument {
         value: match &argument.default_value {
@@ -159,13 +159,79 @@ fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Ve
     Ok(filled)
 }
 
+fn written_name(argument: &ast::TvfArgument) -> Option<ArgumentName<'_>> {
+    match &argument.value {
+        ast::TvfArgumentValue::Expr(expr) => argument_name(expr),
+        _ => None,
+    }
+}
+
 /// Where the argument, or the value it names, is `INPUT TABLE`.
 fn input_table_argument(argument: &ast::TvfArgument) -> Option<Span> {
     match &argument.value {
-        ast::TvfArgumentValue::Expr(expr) => match named_argument_value(expr) {
+        ast::TvfArgumentValue::Expr(expr) => match argument_value(expr) {
             ast::Expr::InputTableArgument { span } => Some(*span),
             _ => None,
         },
         _ => None,
     }
+}
+
+/// Finds the parameter before resolving its argument, even when the call has the wrong arity.
+fn argument_slot(
+    arguments: &[TableValuedFunctionArgument],
+    function_name: &str,
+    position: usize,
+    name: Option<ArgumentName<'_>>,
+) -> Result<usize> {
+    let Some(name) = name else {
+        return Ok(position);
+    };
+    let declared = arguments.iter().map(|argument| argument.name.as_deref());
+    position_of_name(declared, name.name).ok_or_else(|| {
+        invalid!(
+            name.span,
+            "Named argument {} not found in signature for call to function {function_name}",
+            name.name
+        )
+    })
+}
+
+fn check_slots(
+    arguments: &[TableValuedFunctionArgument],
+    names: &[Option<ArgumentName<'_>>],
+    slots: &[usize],
+) -> std::result::Result<(), String> {
+    let mut filled = vec![false; arguments.len()];
+    // A slot filled twice is reported before an argument given the wrong way.
+    let mut wrong_way = None;
+    for (name, &slot) in names.iter().zip(slots) {
+        let argument = &arguments[slot];
+        let declared = argument.name.as_deref();
+        if let Some(name) = name {
+            if filled[slot] {
+                let declared = declared.expect("the name found this slot");
+                return Err(duplicates_positional_argument(declared, slot));
+            }
+            if argument.positional_only {
+                wrong_way.get_or_insert_with(|| does_not_exist_in_signature(name.name));
+            }
+        } else if argument.named_only {
+            let declared = declared.expect("a named-only argument has a name");
+            wrong_way.get_or_insert_with(|| requires_argument_name(declared, slot));
+        }
+        filled[slot] = true;
+    }
+    if let Some(reason) = wrong_way {
+        return Err(reason);
+    }
+    if let Some(slot) =
+        (0..arguments.len()).find(|slot| !filled[*slot] && !arguments[*slot].optional)
+    {
+        return Err(required_argument_is_not_provided(
+            arguments[slot].name.as_deref(),
+            slot,
+        ));
+    }
+    Ok(())
 }
