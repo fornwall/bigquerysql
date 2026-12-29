@@ -1,6 +1,5 @@
 use crate::ast::{AlterObject, Identifier, IndexType, SchemaObjectKind, StatementKind, ViewKind};
 use crate::bigquery::DdlVerb;
-use crate::bigquery::dcl::{self, DclVerb};
 use crate::bigquery::entity::Entity;
 
 macro_rules! statement_types {
@@ -202,8 +201,8 @@ impl StatementKind {
             StatementKind::LoadData(_) => StatementType::LoadData,
             StatementKind::Undrop(_) => StatementType::UndropSchema,
             StatementKind::DropAllRowAccessPolicies(_) => StatementType::DropRowAccessPolicy,
-            StatementKind::Grant(s) => dcl::statement_type(&s.object_type, DclVerb::Grant)?,
-            StatementKind::Revoke(s) => dcl::statement_type(&s.object_type, DclVerb::Revoke)?,
+            StatementKind::Grant(s) => grant_and_revoke_types(&s.object_type)?.0,
+            StatementKind::Revoke(s) => grant_and_revoke_types(&s.object_type)?.1,
             StatementKind::CreateEntity(s) => {
                 entity_statement_type(&s.entity_type, DdlVerb::Create)?
             }
@@ -237,6 +236,24 @@ pub(crate) fn drop_statement_type(kind: SchemaObjectKind) -> Option<StatementTyp
         SchemaObjectKind::PropertyGraph => StatementType::DropPropertyGraph,
         _ => return None,
     })
+}
+
+/// The types of the `GRANT` and of the `REVOKE` statement on an object whose type has these words;
+/// `None` for a type BigQuery does not accept there.
+pub(crate) fn grant_and_revoke_types(
+    object_type: &[Identifier],
+) -> Option<(StatementType, StatementType)> {
+    use StatementType as S;
+    const TYPES: [(&[&str], (StatementType, StatementType)); 5] = [
+        (&["TABLE"], (S::GrantOnTable, S::RevokeOnTable)),
+        (&["SCHEMA"], (S::GrantOnSchema, S::RevokeOnSchema)),
+        (&["VIEW"], (S::GrantOnView, S::RevokeOnView)),
+        (&["MATERIALIZED", "VIEW"], (S::GrantOnView, S::RevokeOnView)),
+        (&["PROJECT"], (S::GrantOnProject, S::RevokeOnProject)),
+    ];
+    let mut types = TYPES.into_iter();
+    let (_, types) = types.find(|(words, _)| crate::ascii::same_names(*words, object_type))?;
+    Some(types)
 }
 
 fn entity_statement_type(entity_type: &Identifier, verb: DdlVerb) -> Option<StatementType> {

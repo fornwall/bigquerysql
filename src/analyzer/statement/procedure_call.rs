@@ -6,7 +6,6 @@ use crate::ast::{self, ProcedureParameterMode};
 use crate::bigquery::temporary_table::is_empty_path;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
-use crate::stable_sort;
 use crate::types::Type;
 
 impl Analyzer<'_> {
@@ -74,15 +73,11 @@ impl Analyzer<'_> {
         &mut self,
         arguments: Vec<BoundArgument<'_>>,
     ) -> Result<Vec<r::CallArgument>> {
-        let mut resolved = Vec::with_capacity(arguments.len());
+        let mut resolved = vec![None; arguments.len()];
         for argument in arguments {
-            resolved.push((
-                argument.position,
-                self.resolve_procedure_argument(&argument)?,
-            ));
+            resolved[argument.position] = Some(self.resolve_procedure_argument(&argument)?);
         }
-        stable_sort::sort_by_key(&mut resolved, |(position, _)| *position);
-        Ok(resolved.into_iter().map(|(_, argument)| argument).collect())
+        Ok(resolved.into_iter().flatten().collect())
     }
 
     fn resolve_procedure_argument(

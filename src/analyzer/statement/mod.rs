@@ -20,8 +20,8 @@ pub(crate) fn analyze(
     analyze_options: &AnalyzeOptions,
 ) -> Result<Analysis> {
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
-    let resolved = resolve(&mut analyzer, stmt)
-        .map_err(|error| match stmt.kind {
+    let resolved = resolve(&mut analyzer, stmt).map_err(|error| {
+        let error = match stmt.kind {
             // BigQuery runs the statement as a script.
             ast::StatementKind::Call(_) | ast::StatementKind::CreateProcedure(_)
                 if analyze_options.temporary_table_holder == TemporaryTableHolder::None =>
@@ -29,16 +29,15 @@ pub(crate) fn analyze(
                 error.of_script_step(stmt.span)
             }
             _ => error,
-        })
-        .map_err(|error| {
-            let request = Request {
-                statement: stmt,
-                sql: src,
-                catalog,
-                options: analyze_options,
-            };
-            request.error_before_analysis_or(error)
-        })?;
+        };
+        let request = Request {
+            statement: stmt,
+            sql: src,
+            catalog,
+            options: analyze_options,
+        };
+        request.error_before_analysis_or(error)
+    })?;
     finish_analysis(analyzer, resolved, src, AnalysisRoot::Statement, None)
 }
 
@@ -77,9 +76,6 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Ok(resolved);
     }
 
-    if let ast::StatementKind::NotSupported(statement) = &stmt.kind {
-        return Err(crate::bigquery::statement_not_supported(statement));
-    }
     if let Some(error) = crate::bigquery::clauses::clause_error(stmt) {
         return Err(error);
     }
@@ -193,7 +189,9 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Continue(_) => unsupported("CONTINUE"),
         ast::StatementKind::Return(_) => unsupported("RETURN"),
         ast::StatementKind::Raise(_) => unsupported("RAISE"),
-        ast::StatementKind::NotSupported(_) => unreachable!("refused above"),
+        ast::StatementKind::NotSupported(statement) => {
+            Err(crate::bigquery::statement_not_supported(statement))
+        }
     }?;
     if let Some(error) =
         target_error(stmt, analyzer.analyze_options.temporary_table_holder).or(recursion_error)

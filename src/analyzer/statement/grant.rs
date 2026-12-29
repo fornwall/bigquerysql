@@ -1,44 +1,56 @@
 use crate::analyzer::ddl::identifier_vector;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
-use crate::bigquery::dcl::{self, DclVerb};
+use crate::bigquery::statement_type::grant_and_revoke_types;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_grant(&mut self, stmt: &ast::GrantStatement) -> Result<r::Statement> {
-        Ok(r::Statement::Grant(self.resolve_dcl(
+        Ok(r::Statement::Grant(self.resolve_grant_or_revoke(
+            "GRANT",
+            stmt.span,
             &stmt.privileges,
             &stmt.object_type,
             &stmt.target,
             &stmt.grantees,
-            stmt.span,
-            DclVerb::Grant,
         )?))
     }
 
     pub(super) fn resolve_revoke(&mut self, stmt: &ast::RevokeStatement) -> Result<r::Statement> {
-        Ok(r::Statement::Revoke(self.resolve_dcl(
+        Ok(r::Statement::Revoke(self.resolve_grant_or_revoke(
+            "REVOKE",
+            stmt.span,
             &stmt.privileges,
             &stmt.object_type,
             &stmt.target,
             &stmt.grantees,
-            stmt.span,
-            DclVerb::Revoke,
         )?))
     }
 
-    fn resolve_dcl(
+    fn resolve_grant_or_revoke(
         &mut self,
+        verb: &str,
+        span: Span,
         privileges: &ast::Privileges,
         object_type: &[ast::Identifier],
         target: &ast::PathExpression,
         grantees: &ast::GranteeList,
-        span: Span,
-        verb: DclVerb,
     ) -> Result<r::GrantOrRevokeStmt> {
-        let object_type_list = resolve_object_type(object_type, span, verb)?;
+        let object_type_list: Vec<_> = (object_type.iter())
+            .map(|word| word.name.to_string())
+            .collect();
+        if object_type_list.is_empty() {
+            reject!(span, "object_type is required, but missing");
+        }
+        if grant_and_revoke_types(object_type).is_none() {
+            reject!(
+                span,
+                "Invalid object type for {verb} statement: {}",
+                object_type_list.join(" ")
+            );
+        }
         let privilege_list = resolve_privileges(privileges, verb)?;
         Ok(r::GrantOrRevokeStmt {
             hint_list: Vec::new(),
@@ -67,7 +79,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn resolve_privileges(privileges: &ast::Privileges, verb: DclVerb) -> Result<Vec<r::Privilege>> {
+fn resolve_privileges(privileges: &ast::Privileges, verb: &str) -> Result<Vec<r::Privilege>> {
     privileges
         .privileges
         .iter()
@@ -77,8 +89,7 @@ fn resolve_privileges(privileges: &ast::Privileges, verb: DclVerb) -> Result<Vec
                 if path.names.len() > 1 {
                     reject!(
                         path.span,
-                        "Privileges on nested fields are not supported in {}",
-                        verb.sql()
+                        "Privileges on nested fields are not supported in {verb}"
                     );
                 }
                 unit_list.push(r::ObjectUnit {
@@ -91,19 +102,4 @@ fn resolve_privileges(privileges: &ast::Privileges, verb: DclVerb) -> Result<Vec
             })
         })
         .collect()
-}
-
-fn resolve_object_type(
-    object_type: &[ast::Identifier],
-    span: Span,
-    verb: DclVerb,
-) -> Result<Vec<String>> {
-    let words: Vec<&str> = object_type.iter().map(ast::Identifier::as_str).collect();
-    if words.is_empty() {
-        reject!(span, "object_type is required, but missing");
-    }
-    if dcl::dcl_object_kind(&words).is_none() {
-        reject!(span, "{}", dcl::invalid_object_type(&words, verb));
-    }
-    Ok(words.into_iter().map(str::to_owned).collect())
 }

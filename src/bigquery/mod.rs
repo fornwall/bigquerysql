@@ -1,5 +1,4 @@
 pub(crate) mod clauses;
-pub(crate) mod dcl;
 pub(crate) mod ddl_option;
 pub(crate) mod ddl_pseudo_column;
 pub(crate) mod deferred_errors;
