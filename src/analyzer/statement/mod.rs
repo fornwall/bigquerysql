@@ -8,6 +8,7 @@ use crate::catalog::Catalog;
 use crate::error::{Error, Result};
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
+use std::mem::ManuallyDrop;
 
 mod grant;
 mod output;
@@ -64,7 +65,7 @@ pub(super) fn finish_analysis(
     post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
         .map_err(|e| e.with_source(src))?;
     Ok(Analysis {
-        statement: resolved,
+        statement: ManuallyDrop::new(resolved),
         undeclared_parameters,
     })
 }

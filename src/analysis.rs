@@ -1,5 +1,6 @@
 use crate::resolved as r;
 use crate::types::Type;
+use std::mem::{self, ManuallyDrop};
 
 /// A query parameter that the options leave undeclared, with the type analysis inferred from how the
 /// statement uses it; see [`QueryParameters`](crate::QueryParameters).
@@ -19,7 +20,9 @@ pub struct UndeclaredParameter {
 /// [`resolved`](crate::resolved) module describes.
 #[derive(Debug, Clone)]
 pub struct Analysis {
-    pub(crate) statement: r::Statement,
+    /// Dropped in [`Drop::drop`]. A crate that drops an `Analysis` compiles the code to drop its
+    /// fields for itself, which for a tree is a lot, but calls the `Drop` that this crate compiles.
+    pub(crate) statement: ManuallyDrop<r::Statement>,
     pub(crate) undeclared_parameters: Vec<UndeclaredParameter>,
 }
 
@@ -40,7 +43,7 @@ pub struct ExpressionAnalysis(pub(crate) Analysis);
 impl ExpressionAnalysis {
     /// The resolved expression, coerced to the type it is assigned to when one was given.
     pub fn expression(&self) -> &r::Expr {
-        match &self.0.statement {
+        match self.0.statement() {
             r::Statement::Query(r::QueryStmt {
                 query: r::Scan::Project(project),
                 ..
@@ -87,7 +90,7 @@ impl Analysis {
     /// # Ok::<(), bigquerysql::Error>(())
     /// ```
     pub fn output_columns(&self) -> Option<&[r::OutputColumn]> {
-        match &self.statement {
+        match self.statement() {
             r::Statement::Query(query) => Some(&query.output_columns),
             _ => None,
         }
@@ -126,7 +129,20 @@ impl Analysis {
     }
 
     /// The root of the resolved tree, discarding the inferred parameter types.
-    pub fn into_statement(self) -> r::Statement {
-        self.statement
+    pub fn into_statement(mut self) -> r::Statement {
+        self.take_statement()
+    }
+
+    /// Moves the tree out and leaves a statement that holds nothing.
+    fn take_statement(&mut self) -> r::Statement {
+        let command = r::TransactionCommand::Commit;
+        let empty = r::Statement::Transaction(r::TransactionStmt { command });
+        mem::replace(&mut *self.statement, empty)
+    }
+}
+
+impl Drop for Analysis {
+    fn drop(&mut self) {
+        drop(self.take_statement());
     }
 }
