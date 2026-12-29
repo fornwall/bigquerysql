@@ -9,12 +9,9 @@ pub(super) const CLAUSE: &str = "a column default expression";
 
 pub(super) const A_COLUMN_REFERENCE: &str = "Default value expressions cannot reference columns";
 
-pub(super) fn scope_rejecting_every_column<'a>(
-    column_names: impl IntoIterator<Item = &'a str>,
-) -> Scope {
-    let rejections = column_names
-        .into_iter()
-        .map(|name| (name.to_string(), A_COLUMN_REFERENCE.into()))
+pub(super) fn scope_rejecting_every_column(column_names: &[&str]) -> Scope {
+    let rejections = (column_names.iter())
+        .map(|name| ((*name).to_owned(), A_COLUMN_REFERENCE.into()))
         .collect();
     Scope {
         name_errors: Rc::new(rejections),

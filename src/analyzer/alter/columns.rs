@@ -1,4 +1,4 @@
-use super::{Alter, column_action_name, column_named};
+use super::{Alter, CatalogTable, column_action_name, column_named};
 use crate::analyzer::{Analyzer, NamedColumn, Scope, column_default, range_variable_name, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -77,15 +77,13 @@ impl Analyzer<'_> {
 
         let scope = match schema.info.as_deref() {
             None => Scope::default(),
-            Some(ast::ColumnInfo::Default(_)) => column_default::scope_rejecting_every_column(
-                table
-                    .into_iter()
-                    .flat_map(|table| &table.columns)
-                    .map(|column| column.name.as_ref())
-                    .chain(alter.added_columns.iter().map(|added| &*added.name))
-                    .chain([name.as_str()])
-                    .filter(|name| !alter.drops(name)),
-            ),
+            Some(ast::ColumnInfo::Default(_)) => {
+                let mut names = column_names(table);
+                names.extend(alter.added_columns.iter().map(|added| &*added.name));
+                names.push(name.as_str());
+                names.retain(|name| !alter.drops(name));
+                column_default::scope_rejecting_every_column(&names)
+            }
             Some(ast::ColumnInfo::Generated(generated)) => {
                 if matches!(generated.value, ast::GeneratedColumnValue::Identity(_)) {
                     reject!(
@@ -205,12 +203,7 @@ impl Analyzer<'_> {
                 let ty = table
                     .and_then(|table| column_named(table, &column))
                     .map(|column| &column.ty);
-                let scope = column_default::scope_rejecting_every_column(
-                    table
-                        .into_iter()
-                        .flat_map(|table| &table.columns)
-                        .map(|column| column.name.as_ref()),
-                );
+                let scope = column_default::scope_rejecting_every_column(&column_names(table));
                 Ok(r::AlterAction::AlterColumnSetDefault(Box::new(
                     r::AlterColumnSetDefaultAction {
                         is_if_exists,
@@ -313,6 +306,10 @@ impl Analyzer<'_> {
             },
         )))
     }
+}
+
+fn column_names(table: Option<&CatalogTable>) -> Vec<&str> {
+    table.map_or_default(|table| table.columns.iter().map(|column| &*column.name).collect())
 }
 
 /// Gives the fields of `updated` the names of the same fields of `existing`, which may differ

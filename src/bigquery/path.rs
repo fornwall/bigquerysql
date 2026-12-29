@@ -19,11 +19,6 @@ pub(crate) fn dotted_pieces<'a>(
     names.into_iter().flat_map(|name| name.split('.'))
 }
 
-/// The [`dotted_pieces`] of a resolved name path.
-pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
-    dotted_pieces(name_path.iter().map(String::as_str)).collect()
-}
-
 /// The [`dotted_pieces`] of a written path.
 pub(crate) fn path_pieces(path: &ast::PathExpression) -> impl Iterator<Item = &str> {
     dotted_pieces(path.names.iter().map(ast::Identifier::as_str))

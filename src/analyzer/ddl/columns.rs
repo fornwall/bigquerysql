@@ -17,8 +17,8 @@ impl Analyzer<'_> {
         option_target: OptionTarget,
         already_defined: &[r::ColumnDefinition],
     ) -> Result<Vec<r::ColumnDefinition>> {
-        let default_scope =
-            column_default::scope_rejecting_every_column(columns.iter().map(|c| c.name.as_str()));
+        let column_names: Vec<_> = columns.iter().map(|column| column.name.as_str()).collect();
+        let default_scope = column_default::scope_rejecting_every_column(&column_names);
         let mut resolved: Vec<Option<r::ColumnDefinition>> = vec![None; columns.len()];
         let mut names = NameSet::default();
         for definition in already_defined {

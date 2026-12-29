@@ -1,7 +1,6 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::DdlVerb;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::path::name_parts;
 use crate::bigquery::statement_type::StatementType;
 use crate::error::{Result, Span};
 use crate::resolved::CreateMode;
@@ -276,7 +275,6 @@ impl Entity {
     }
 
     pub(crate) fn name_error(&self, name_path: &[String]) -> Option<String> {
-        let name_path = name_parts(name_path);
         let (noun, ids) = match self.name {
             NameFormat::InRegion { noun, ids } => (noun, ids),
             NameFormat::Omitted => {
@@ -284,6 +282,8 @@ impl Entity {
             }
             NameFormat::Unchecked => return None,
         };
+        let name = name_path.join(".");
+        let name_path: Vec<_> = name.split('.').collect();
         let invalid_name =
             || format!("{noun} name must be in the format: [<project_id>.]region-<location>.{ids}");
         let Some(location) = name_path.len().checked_sub(ids.split('.').count() + 1) else {

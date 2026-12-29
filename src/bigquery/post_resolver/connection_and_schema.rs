@@ -18,13 +18,14 @@ pub(super) fn created_connection(create: &r::CreateConnectionStmt) -> Result<()>
 }
 
 pub(super) fn connection_name(name_path: &[String]) -> Result<()> {
-    match crate::bigquery::path::name_parts(name_path).as_slice() {
-        [only] => reject!(
-            "connection name \"{only}\" cannot be resolved: cannot determine project name or \
+    let name = name_path.join(".");
+    if !name.contains('.') {
+        reject!(
+            "connection name \"{name}\" cannot be resolved: cannot determine project name or \
              location."
-        ),
-        _ => Ok(()),
+        );
     }
+    Ok(())
 }
 
 pub(super) fn created_external_schema(create: &r::CreateExternalSchemaStmt) -> Result<()> {
