@@ -385,7 +385,7 @@ fn check_matched_argument_constraints(
             .or_else(|| arg_span(matched.input_index(i)?))
             .unwrap_or(span)
     };
-    let bad = |i| match name(i).and_then(|_| matched.param(i)?.argument_name()) {
+    let bad = |i| match name(i).and_then(|_| matched.param(i)?.name) {
         Some(name) => constraint::BadArgument::Named(name),
         None => constraint::BadArgument::At(i),
     };
@@ -421,7 +421,7 @@ pub(crate) fn matches_fixed_signature(
         let mut matches = result.equals(return_type) && args.len() == signature.params.len();
         for (index, param) in signature.params.iter().enumerate() {
             if param.cardinality != crate::function::ArgumentCardinality::Required
-                || param.argument_name().is_some()
+                || param.name.is_some()
             {
                 return None;
             }

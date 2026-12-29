@@ -8,18 +8,7 @@ use crate::types::Type;
 use super::argument_type::{BuiltinArgumentType, Templated};
 use super::constraint::ArgConstraint;
 use super::named::{ArgumentName, position_of_name};
-use BuiltinArgumentNameKind::{
-    NamedOnly, PositionalOnlyNamed, PositionalOnlyUnnamed, PositionalOrNamed,
-};
 use std::fmt::Write as _;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum BuiltinArgumentNameKind {
-    PositionalOnlyUnnamed,
-    PositionalOnlyNamed(&'static str),
-    NamedOnly(&'static str),
-    PositionalOrNamed(&'static str),
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Explain {
@@ -76,7 +65,11 @@ pub(super) fn concat_coerces_from(from: &Type) -> bool {
 pub(super) struct Param {
     pub(super) ty: BuiltinArgumentType,
     pub(super) cardinality: ArgumentCardinality,
-    pub(super) name: BuiltinArgumentNameKind,
+    pub(super) name: Option<&'static str>,
+    /// Whether only errors use the name.
+    positional_only: bool,
+    /// Whether a call must give the name.
+    named_only: bool,
     pub(super) concat_coercible: bool,
     pub(super) constraint: Option<&'static ArgConstraint>,
     pub(super) default: Option<&'static DefaultArgument>,
@@ -106,12 +99,14 @@ impl Param {
     const fn new(
         ty: BuiltinArgumentType,
         cardinality: ArgumentCardinality,
-        name: BuiltinArgumentNameKind,
+        name: Option<&'static str>,
     ) -> Self {
         Param {
             ty,
             cardinality,
             name,
+            positional_only: false,
+            named_only: false,
             concat_coercible: false,
             constraint: None,
             default: None,
@@ -146,49 +141,46 @@ impl Param {
         }
     }
 
-    pub(super) fn argument_name(self) -> Option<&'static str> {
-        match self.name {
-            PositionalOnlyUnnamed => None,
-            PositionalOnlyNamed(name) | NamedOnly(name) | PositionalOrNamed(name) => Some(name),
-        }
-    }
-
-    pub(super) fn named_argument_name(self) -> Option<&'static str> {
-        match self.name {
-            PositionalOnlyUnnamed | PositionalOnlyNamed(_) => None,
-            NamedOnly(name) | PositionalOrNamed(name) => Some(name),
-        }
+    /// The name that a call can give the argument by.
+    pub(super) fn callable_name(self) -> Option<&'static str> {
+        self.name.filter(|_| !self.positional_only)
     }
 }
 
 /// A required parameter.
 pub(super) const fn req(ty: BuiltinArgumentType) -> Param {
-    Param::new(ty, ArgumentCardinality::Required, PositionalOnlyUnnamed)
+    Param::new(ty, ArgumentCardinality::Required, None)
 }
 
 /// An optional parameter.
 pub(super) const fn opt(ty: BuiltinArgumentType) -> Param {
-    Param::new(ty, ArgumentCardinality::Optional, PositionalOnlyUnnamed)
+    Param::new(ty, ArgumentCardinality::Optional, None)
 }
 
 /// A repeated parameter.
 pub(super) const fn rep(ty: BuiltinArgumentType) -> Param {
-    Param::new(ty, ArgumentCardinality::Repeated, PositionalOnlyUnnamed)
+    Param::new(ty, ArgumentCardinality::Repeated, None)
 }
 
 /// An optional parameter a call gives by name only.
 pub(super) const fn named_opt(ty: BuiltinArgumentType, name: &'static str) -> Param {
-    Param::new(ty, ArgumentCardinality::Optional, NamedOnly(name))
+    Param {
+        named_only: true,
+        ..Param::new(ty, ArgumentCardinality::Optional, Some(name))
+    }
 }
 
 /// A required parameter whose name only errors use.
 pub(super) const fn pos_named(ty: BuiltinArgumentType, name: &'static str) -> Param {
-    Param::new(ty, ArgumentCardinality::Required, PositionalOnlyNamed(name))
+    Param {
+        positional_only: true,
+        ..Param::new(ty, ArgumentCardinality::Required, Some(name))
+    }
 }
 
 /// An optional parameter a call gives by position or by name.
 pub(super) const fn pos_or_named(ty: BuiltinArgumentType, name: &'static str) -> Param {
-    Param::new(ty, ArgumentCardinality::Optional, PositionalOrNamed(name))
+    Param::new(ty, ArgumentCardinality::Optional, Some(name))
 }
 
 /// One way to call a builtin: its parameters, required ones first, then repeated, then optional.
@@ -219,7 +211,7 @@ impl Signature {
         while at < params.len() {
             let param = &params[at];
             signature.templates |= param.ty.templates();
-            signature.has_named_only |= matches!(param.name, NamedOnly(_));
+            signature.has_named_only |= param.named_only;
             match param.cardinality {
                 ArgumentCardinality::Required => signature.required += 1,
                 ArgumentCardinality::Repeated => signature.repeated += 1,
@@ -548,7 +540,7 @@ impl Signature {
             .enumerate()
         {
             let param = &self.params[index];
-            let declared = param.named_argument_name();
+            let declared = param.callable_name();
             let by_name = declared.and_then(|declared| {
                 let names = input.names.iter().map(|name| name.map(|name| name.name));
                 position_of_name(names, declared)
@@ -560,7 +552,7 @@ impl Signature {
                     return Err(explain
                         .say(|| super::named::duplicates_positional_argument(declared, place)));
                 }
-                if let NamedOnly(name) = param.name {
+                if let Some(name) = declared.filter(|_| param.named_only) {
                     return Err(explain.say(|| super::named::requires_argument_name(name, place)));
                 }
                 places.push((index, Some(place)));
@@ -623,9 +615,9 @@ impl Signature {
                 continue;
             }
             let named = match p.name {
-                NamedOnly(name) => format!("{name} => {ty}"),
-                PositionalOrNamed(name) if by_name => format!("[{name}=>]{ty}"),
-                PositionalOnlyUnnamed | PositionalOnlyNamed(_) | PositionalOrNamed(_) => ty,
+                Some(name) if p.named_only => format!("{name} => {ty}"),
+                Some(name) if by_name && !p.positional_only => format!("[{name}=>]{ty}"),
+                _ => ty,
             };
             args.push(match p.cardinality {
                 ArgumentCardinality::Required => named,
@@ -644,11 +636,9 @@ impl Signature {
             .iter()
             .map(|param| {
                 let ty = param.ty.user_facing_name();
-                let named = match param.name {
-                    PositionalOnlyUnnamed | PositionalOnlyNamed(_) => ty,
-                    NamedOnly(name) | PositionalOrNamed(name) => {
-                        format!("{name} => {ty}")
-                    }
+                let named = match param.callable_name() {
+                    Some(name) => format!("{name} => {ty}"),
+                    None => ty,
                 };
                 match param.cardinality {
                     ArgumentCardinality::Required => named,

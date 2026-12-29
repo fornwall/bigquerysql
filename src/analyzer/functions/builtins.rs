@@ -52,7 +52,8 @@ pub(crate) struct Builtin {
     pub(super) signatures: &'static [Signature],
     /// How many signatures at the end only the message for a call that matches none lists.
     unmatched_signatures: u8,
-    pub(super) sql: &'static Sql,
+    /// `None` for [`CALL`].
+    sql: Option<&'static Sql>,
     pub(crate) constant_expression: OptionConstantExpressionSupport,
     /// Whether a column's `DEFAULT` expression may call the function.
     pub(crate) column_default: bool,
@@ -82,7 +83,7 @@ impl Builtin {
         aliases: &[],
         signatures: &[],
         unmatched_signatures: 0,
-        sql: &CALL,
+        sql: None,
         constant_expression: Evaluated,
         column_default: false,
         safe: SafeErrorMode::RejectedAfterResolution,
@@ -118,7 +119,7 @@ impl Builtin {
     /// A scalar function another service answers.
     const REMOTE_SCALAR: Self = Builtin {
         constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
+        sql: Some(&BIGQUERY_CALL),
         ..Self::SCALAR
     };
 
@@ -161,7 +162,7 @@ impl Builtin {
 
     const ML_ANALYTIC: Self = Builtin {
         constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
+        sql: Some(&BIGQUERY_CALL),
         window: Some(UNORDERED_WINDOW),
         ..Self::ANALYTIC
     };
@@ -361,7 +362,10 @@ impl BuiltinFunction {
     }
 
     pub(super) const fn sql(self) -> &'static Sql {
-        self.definition().sql
+        match self.definition().sql {
+            Some(sql) => sql,
+            None => &CALL,
+        }
     }
 
     /// Whether errors print the function's name after the name of a group.
@@ -902,7 +906,7 @@ builtin_functions! {
         Arbitrary,
         req(String).constrained(&CONSTANT_EXPRESSION),
         named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
-    ] -> Bool) { sql: &DREMEL_CALL },
+    ] -> Bool) { sql: Some(&DREMEL_CALL) },
     Corr => "corr" = AGGREGATE(BIVARIATE_STATISTIC),
     Cos => "cos" = SAFE_SCALAR([Float64] -> Float64),
     Cosh => "cosh" = SAFE_SCALAR([Float64] -> Float64),
@@ -1243,7 +1247,7 @@ builtin_functions! {
     },
     MaxBy => "max_by" = AGGREGATE(BY_EXTREME) {
         constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
+        sql: Some(&BIGQUERY_CALL),
         collation: PropagatesFirst,
         distinct: false,
         having_modifier: false,
@@ -1256,7 +1260,7 @@ builtin_functions! {
     },
     MinBy => "min_by" = AGGREGATE(BY_EXTREME) {
         constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
+        sql: Some(&BIGQUERY_CALL),
         collation: PropagatesFirst,
         distinct: false,
         having_modifier: false,
@@ -1637,7 +1641,7 @@ builtin_functions! {
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
     ] -> ArrayIndexValue) {
         constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
+        sql: Some(&BIGQUERY_CALL),
         window: Some(UNORDERED_WINDOW), coerced_argument_check: Some(ml::exact_input) },
     Time => "time" = SAFE_SCALAR(
         [Int64, Int64, Int64] -> Time;
@@ -1767,7 +1771,7 @@ builtin_functions! {
             named_literal(Float64, "max_error_ratio"),
             named_literal(String, "output_schema"),
         ] -> AiAggregate
-    ) { constant_expression: Unavailable, sql: &BIGQUERY_CALL, window: None, coerced_argument_check: Some(ai::agg) },
+    ) { constant_expression: Unavailable, sql: Some(&BIGQUERY_CALL), window: None, coerced_argument_check: Some(ai::agg) },
     AiClassify => "ai.classify" = REMOTE_SCALAR(
         [
             pos_or_named(Any1, "input").required(),
@@ -1840,7 +1844,7 @@ builtin_functions! {
         named_opt(ArrayAny3, "examples"),
         named_literal(Float64, "max_error_ratio"),
         named_literal(String, "optimization_mode"),
-    ] -> Bool) { sql: &BIGQUERY_CALL, coerced_argument_check: Some(ai::condition) },
+    ] -> Bool) { sql: Some(&BIGQUERY_CALL), coerced_argument_check: Some(ai::condition) },
     AiScore => "ai.score" = REMOTE_SCALAR([
         pos_or_named(Any1, "prompt").required(),
         named_literal(String, "connection_id"),
@@ -2091,36 +2095,36 @@ builtin_functions! {
         [Datetime, Interval] -> Datetime;
         [Interval, Datetime] -> Datetime;
         [Interval, Interval] -> Interval
-    ) { sql: &INFIX.named("+") },
-    InternalAnd => "$and" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: &INFIX },
+    ) { sql: Some(&INFIX.named("+")) },
+    InternalAnd => "$and" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: Some(&INFIX) },
     InternalArrayAtOffset => "$array_at_offset" = SCALAR() {
-        sql: &CALL.named("array[offset()]"),
+        sql: Some(&CALL.named("array[offset()]")),
     },
     InternalArrayAtOrdinal => "$array_at_ordinal" = SCALAR() {
-        sql: &CALL.named("array[ordinal()]"),
+        sql: Some(&CALL.named("array[ordinal()]")),
     },
     InternalBetween => "$between" = COMPARISON([Any1, Any1, Any1] -> Bool) {
-        sql: &OPERATOR.render(Render::Between),
+        sql: Some(&OPERATOR.render(Render::Between)),
         coerced_argument_check: Some(check::ordering),
     },
-    InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("&") },
+    InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) { sql: Some(&INFIX.named("&")) },
     InternalBitwiseLeftShift => "$bitwise_left_shift" = OPERATOR(BITWISE_SHIFT) {
-        sql: &INFIX.named("<<"),
+        sql: Some(&INFIX.named("<<")),
     },
     InternalBitwiseNot => "$bitwise_not" = OPERATOR([Int64] -> Int64; [Bytes] -> Bytes) {
-        sql: &OPERATOR.named("~").render(Render::PreUnary("~")),
+        sql: Some(&OPERATOR.named("~").render(Render::PreUnary("~"))),
     },
-    InternalBitwiseOr => "$bitwise_or" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("|") },
+    InternalBitwiseOr => "$bitwise_or" = OPERATOR(BITWISE_BINARY) { sql: Some(&INFIX.named("|")) },
     InternalBitwiseRightShift => "$bitwise_right_shift" = OPERATOR(BITWISE_SHIFT) {
-        sql: &INFIX.named(">>"),
+        sql: Some(&INFIX.named(">>")),
     },
-    InternalBitwiseXor => "$bitwise_xor" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("^") },
+    InternalBitwiseXor => "$bitwise_xor" = OPERATOR(BITWISE_BINARY) { sql: Some(&INFIX.named("^")) },
     InternalCaseNoValue => "$case_no_value" = SCALAR() {
-        sql: &CALL.named("case"),
+        sql: Some(&CALL.named("case")),
         collation: Case { operand: false },
     },
     InternalCaseWithValue => "$case_with_value" = SCALAR() {
-        sql: &CALL.named("case"),
+        sql: Some(&CALL.named("case")),
         collation: Case { operand: true },
     },
     InternalConcatOp => "$concat_op" = OPERATOR(
@@ -2128,18 +2132,18 @@ builtin_functions! {
         [Bytes, rep(Bytes)] -> Bytes;
         [ArrayAny1, rep(ArrayAny1)] -> ArrayAny1;
         [GraphPath, rep(GraphPath)] -> ConcatenatedPath
-    ) { sql: &INFIX.named("||"), argument_check: Some(check::path_concatenation) },
-    InternalCountStar => "$count_star" = AGGREGATE([] -> Int64) { sql: &CALL.named("count(*)") },
+    ) { sql: Some(&INFIX.named("||")), argument_check: Some(check::path_concatenation) },
+    InternalCountStar => "$count_star" = AGGREGATE([] -> Int64) { sql: Some(&CALL.named("count(*)")) },
     InternalDifferentialPrivacyApproxCountDistinct => "$differential_privacy_approx_count_distinct" = PRIVATE_AGGREGATE([
         req(Any1).constrained(&SUPPORTS_GROUPING),
         named_opt(DifferentialPrivacyCountDistinctContributionBoundingStrategy, "contribution_bounding_strategy"),
         named_opt(Int64, "max_contributions_per_group"),
-    ] -> Int64) { sql: &DIFFERENTIAL_PRIVACY.named("approx_count_distinct") },
+    ] -> Int64) { sql: Some(&DIFFERENTIAL_PRIVACY.named("approx_count_distinct")) },
     InternalDifferentialPrivacyApproxQuantiles => "$differential_privacy_approx_quantiles" = PRIVATE_AGGREGATE([
         Float64,
         Int64,
         named_literal(StructFloat64Pair, "contribution_bounds_per_row").required(),
-    ] -> ArrayFloat64) { sql: &DIFFERENTIAL_PRIVACY.named("approx_quantiles") },
+    ] -> ArrayFloat64) { sql: Some(&DIFFERENTIAL_PRIVACY.named("approx_quantiles")) },
     InternalDifferentialPrivacyAvg => "$differential_privacy_avg" = PRIVATE_AGGREGATE(
         [Float64, named_literal(StructFloat64Pair, "contribution_bounds_per_group")] -> Float64;
         [
@@ -2151,7 +2155,7 @@ builtin_functions! {
             report_format(),
             named_literal(StructFloat64Pair, "contribution_bounds_per_group"),
         ] -> Json
-    ) { sql: &DIFFERENTIAL_PRIVACY.named("avg"), unmatched_signatures: 1 },
+    ) { sql: Some(&DIFFERENTIAL_PRIVACY.named("avg")), unmatched_signatures: 1 },
     InternalDifferentialPrivacyCount => "$differential_privacy_count" = PRIVATE_AGGREGATE(
         [Any2, named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Int64;
         [
@@ -2159,18 +2163,18 @@ builtin_functions! {
             report_format(),
             named_literal(StructInt64Pair, "contribution_bounds_per_group"),
         ] -> Json
-    ) { sql: &DIFFERENTIAL_PRIVACY.named("count"), unmatched_signatures: 1 },
+    ) { sql: Some(&DIFFERENTIAL_PRIVACY.named("count")), unmatched_signatures: 1 },
     InternalDifferentialPrivacyCountStar => "$differential_privacy_count_star" = PRIVATE_AGGREGATE(
         [named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Int64;
         [report_format(), named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Json
-    ) { sql: &DIFFERENTIAL_PRIVACY.named("count(*)"), unmatched_signatures: 1 },
+    ) { sql: Some(&DIFFERENTIAL_PRIVACY.named("count(*)")), unmatched_signatures: 1 },
     InternalDifferentialPrivacyPercentileCont => "$differential_privacy_percentile_cont" = PRIVATE_AGGREGATE([
         Float64,
         req(Float64).constrained(&PERCENTILE),
         named_literal(StructFloat64Pair, "contribution_bounds_per_row"),
-    ] -> Float64) { sql: &DIFFERENTIAL_PRIVACY.named("percentile_cont") },
+    ] -> Float64) { sql: Some(&DIFFERENTIAL_PRIVACY.named("percentile_cont")) },
     InternalDifferentialPrivacyStddevPop => "$differential_privacy_stddev_pop" = PRIVATE_AGGREGATE(DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW) {
-        sql: &DIFFERENTIAL_PRIVACY.named("stddev_pop"),
+        sql: Some(&DIFFERENTIAL_PRIVACY.named("stddev_pop")),
     },
     InternalDifferentialPrivacySum => "$differential_privacy_sum" = PRIVATE_AGGREGATE(
         [Int64, named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Int64;
@@ -2184,18 +2188,18 @@ builtin_functions! {
             report_format(),
             named_literal(StructInt64Pair, "contribution_bounds_per_group"),
         ] -> Json
-    ) { sql: &DIFFERENTIAL_PRIVACY.named("sum"), unmatched_signatures: 1 },
+    ) { sql: Some(&DIFFERENTIAL_PRIVACY.named("sum")), unmatched_signatures: 1 },
     InternalDifferentialPrivacyVarPop => "$differential_privacy_var_pop" = PRIVATE_AGGREGATE(DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW) {
-        sql: &DIFFERENTIAL_PRIVACY.named("var_pop"),
+        sql: Some(&DIFFERENTIAL_PRIVACY.named("var_pop")),
     },
     InternalDivide => "$divide" = OPERATOR(
         [Float64, Float64] -> Float64;
         [Numeric, Numeric] -> Numeric, Numeric;
         [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
         [Interval, Int64] -> Interval
-    ) { sql: &INFIX.named("/") },
+    ) { sql: Some(&INFIX.named("/")) },
     InternalEqual => "$equal" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX.named("=").no_match(NoMatch::Inline),
+        sql: Some(&INFIX.named("=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::equality),
     },
     InternalExtract => "$extract" = OPERATOR(
@@ -2204,83 +2208,83 @@ builtin_functions! {
         [Datetime, DatePart] -> Int64;
         [Time, DatePart] -> Int64;
         [Interval, DatePart] -> Int64
-    ) { sql: &CALL.named("extract").render(Render::Extract(None)) },
+    ) { sql: Some(&CALL.named("extract").render(Render::Extract(None))) },
     InternalExtractDate => "$extract_date" = OPERATOR(
         [Timestamp, opt(String)] -> Date;
         [Datetime] -> Date
-    ) { sql: &CALL.named("extract").render(Render::Extract(Some("DATE"))) },
+    ) { sql: Some(&CALL.named("extract").render(Render::Extract(Some("DATE")))) },
     InternalExtractDatetime => "$extract_datetime" = OPERATOR(
         [Timestamp, opt(String)] -> Datetime
-    ) { sql: &CALL.named("extract").render(Render::Extract(Some("DATETIME"))) },
+    ) { sql: Some(&CALL.named("extract").render(Render::Extract(Some("DATETIME")))) },
     InternalExtractTime => "$extract_time" = OPERATOR(
         [Timestamp, opt(String)] -> Time;
         [Datetime] -> Time
-    ) { sql: &CALL.named("extract").render(Render::Extract(Some("TIME"))) },
+    ) { sql: Some(&CALL.named("extract").render(Render::Extract(Some("TIME")))) },
     InternalGreater => "$greater" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX.named(">").no_match(NoMatch::Inline),
+        sql: Some(&INFIX.named(">").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
     },
     InternalGreaterOrEqual => "$greater_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX.named(">=").no_match(NoMatch::Inline),
+        sql: Some(&INFIX.named(">=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
     },
     InternalIn => "$in" = COMPARISON([Any1, rep(Any1)] -> Bool) {
-        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
+        sql: Some(&OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None))),
         coerced_argument_check: Some(check::equality),
     },
     InternalInArray => "$in_array" = COMPARISON([Any1, ArrayAny1] -> Bool) {
-        sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
+        sql: Some(&OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None))),
     },
     InternalInterval => "$interval" = SCALAR([Int64, DatePart] -> Interval),
     InternalIsDestNode => "$is_dest_node" = OPERATOR([GraphNode, GraphEdge] -> Bool) {
-        sql: &INFIX.named("IS DESTINATION OF"),
+        sql: Some(&INFIX.named("IS DESTINATION OF")),
     },
     InternalIsDistinctFrom => "$is_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX,
+        sql: Some(&INFIX),
         coerced_argument_check: Some(check::grouping),
     },
     InternalIsFalse => "$is_false" = OPERATOR([Bool] -> Bool) {
-        sql: &OPERATOR.render(Render::PostUnary(" IS FALSE")),
+        sql: Some(&OPERATOR.render(Render::PostUnary(" IS FALSE"))),
     },
     InternalIsNotDistinctFrom => "$is_not_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX,
+        sql: Some(&INFIX),
         coerced_argument_check: Some(check::grouping),
     },
     InternalIsNull => "$is_null" = OPERATOR([Any1] -> Bool) {
-        sql: &OPERATOR.render(Render::PostUnary(" IS NULL")),
+        sql: Some(&OPERATOR.render(Render::PostUnary(" IS NULL"))),
     },
     InternalIsSourceNode => "$is_source_node" = OPERATOR([GraphNode, GraphEdge] -> Bool) {
-        sql: &INFIX.named("IS SOURCE OF"),
+        sql: Some(&INFIX.named("IS SOURCE OF")),
     },
     InternalIsTrue => "$is_true" = OPERATOR([Bool] -> Bool) {
-        sql: &OPERATOR.render(Render::PostUnary(" IS TRUE")),
+        sql: Some(&OPERATOR.render(Render::PostUnary(" IS TRUE"))),
     },
     InternalLess => "$less" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX.named("<").no_match(NoMatch::Inline),
+        sql: Some(&INFIX.named("<").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
     },
     InternalLessOrEqual => "$less_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX.named("<=").no_match(NoMatch::Inline),
+        sql: Some(&INFIX.named("<=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::ordering),
     },
     InternalLike => "$like" = COMPARISON(TEXT_PAIR_TO_BOOL) {
-        sql: &INFIX.no_match(NoMatch::Inline),
+        sql: Some(&INFIX.no_match(NoMatch::Inline)),
     },
     InternalLikeAll => "$like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
+        sql: Some(&OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None))),
     },
     InternalLikeAllArray => "$like_all_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.named("like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
+        sql: Some(&OPERATOR.named("like all unnest").no_match(NoMatch::InlineOverAnArray(None))),
     },
     InternalLikeAny => "$like_any" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
+        sql: Some(&OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME")))),
     },
     InternalLikeAnyArray => "$like_any_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
+        sql: Some(&OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST")))),
     },
     InternalMakeArray => "$make_array" = SCALAR() {
         constant_expression: ArrayLiteralOnly,
@@ -2293,39 +2297,39 @@ builtin_functions! {
         [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
         [Interval, Int64] -> Interval;
         [Int64, Interval] -> Interval
-    ) { sql: &INFIX.named("*") },
+    ) { sql: Some(&INFIX.named("*")) },
     InternalNot => "$not" = OPERATOR([Bool] -> Bool) {
-        sql: &OPERATOR.render(Render::PreUnary("NOT ")),
+        sql: Some(&OPERATOR.render(Render::PreUnary("NOT "))),
     },
     InternalNotEqual => "$not_equal" = COMPARISON([Any1, Any1] -> Bool) {
-        sql: &INFIX.named("!=").no_match(NoMatch::Inline),
+        sql: Some(&INFIX.named("!=").no_match(NoMatch::Inline)),
         coerced_argument_check: Some(check::equality),
     },
     InternalNotLikeAll => "$not_like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
+        sql: Some(&OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None))),
     },
     InternalNotLikeAllArray => "$not_like_all_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.named("not like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
+        sql: Some(&OPERATOR.named("not like all unnest").no_match(NoMatch::InlineOverAnArray(None))),
     },
     InternalNotLikeAny => "$not_like_any" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
+        sql: Some(&OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME")))),
     },
     InternalNotLikeAnyArray => "$not_like_any_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
-        sql: &OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
+        sql: Some(&OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST")))),
     },
-    InternalOr => "$or" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: &INFIX },
+    InternalOr => "$or" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: Some(&INFIX) },
     InternalSafeArrayAtOffset => "$safe_array_at_offset" = SCALAR() {
-        sql: &CALL.named("array[safe_offset()]"),
+        sql: Some(&CALL.named("array[safe_offset()]")),
     },
     InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = SCALAR() {
-        sql: &CALL.named("array[safe_ordinal()]"),
+        sql: Some(&CALL.named("array[safe_ordinal()]")),
     },
     InternalSubscript => "$subscript" = OPERATOR([Json, Int64] -> Json; [Json, String] -> Json) {
-        sql: &OPERATOR.no_match(NoMatch::Subscript),
+        sql: Some(&OPERATOR.no_match(NoMatch::Subscript)),
     },
     InternalSubtract => "$subtract" = OPERATOR(
         [Int64, Int64] -> Int64;
@@ -2341,14 +2345,14 @@ builtin_functions! {
         [Date, Interval] -> Datetime;
         [Datetime, Interval] -> Datetime;
         [Interval, Interval] -> Interval
-    ) { sql: &INFIX.named("-") },
+    ) { sql: Some(&INFIX.named("-")) },
     InternalUnaryMinus => "$unary_minus" = OPERATOR(
         [Int64] -> Int64;
         [Float64] -> Float64;
         [Numeric] -> Numeric, Numeric;
         [BigNumeric] -> BigNumeric, BigNumeric;
         [Interval] -> Interval, Interval
-    ) { sql: &OPERATOR.named("-").render(Render::PreUnary("-")) },
+    ) { sql: Some(&OPERATOR.named("-").render(Render::PreUnary("-"))) },
 }
 
 #[cfg(test)]

@@ -448,7 +448,7 @@ impl Matched {
 
     /// The one of `args`, bound to the parameters, that the parameter called `name` takes.
     pub(super) fn named<'e>(&self, args: &'e [r::Expr], name: &str) -> Option<&'e r::Expr> {
-        let takes = |i| self.param(i).and_then(|param| param.argument_name()) == Some(name);
+        let takes = |i| self.param(i).and_then(|param| param.name) == Some(name);
         (0..args.len()).find(|&i| takes(i)).map(|i| &args[i])
     }
 
@@ -463,14 +463,16 @@ impl Matched {
 
     fn concrete_signature(&self, coerced: &[r::Expr]) -> r::CallSignature {
         let signature = self.layout.signature;
-        if signature.params.iter().all(|param| {
-            param.cardinality == ArgumentCardinality::Required && param.argument_name().is_none()
-        }) {
+        if signature
+            .params
+            .iter()
+            .all(|param| param.cardinality == ArgumentCardinality::Required && param.name.is_none())
+        {
             return r::CallSignature::each_argument_required();
         }
         let mut out = Vec::with_capacity(signature.params.len());
         for (index, param) in signature.params.iter().enumerate() {
-            let named = |argument: r::SignatureArgument| argument.named(param.argument_name());
+            let named = |argument: r::SignatureArgument| argument.named(param.name);
             let (occurrences, first) = match param.cardinality {
                 ArgumentCardinality::Required => (1, Some(index)),
                 ArgumentCardinality::Repeated => {

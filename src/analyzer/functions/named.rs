@@ -104,7 +104,7 @@ pub(super) fn undeclared_name<'a>(
     params: &[Param],
     names: &[Option<ArgumentName<'a>>],
 ) -> Option<&'a str> {
-    let declared = || params.iter().map(|param| param.named_argument_name());
+    let declared = || params.iter().map(|param| param.callable_name());
     names
         .iter()
         .flatten()

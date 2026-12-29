@@ -212,7 +212,7 @@ pub(super) fn resolve_call_collations(
         };
         let merge = |accumulated: &mut Collation, incoming: &Collation| {
             merge_collation(accumulated, incoming).map_err(|(incoming, accumulated)| {
-                let name = param.and_then(|param| param.argument_name());
+                let name = param.and_then(|param| param.name);
                 Error::type_mismatch(
                     span,
                     format!(
