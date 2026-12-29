@@ -33,6 +33,8 @@ experimental: any release may change its API.
 - `UserDefinedFunction::window` gives the `OVER` clause that calls may have, in place of
   `catalog_function_options` and `CatalogFunctionOptions`. `UserDefinedFunction::is_volatile` is
   gone, as BigQuery treats no routine as volatile.
+- `ResolvedFunctionBody::nodes()` yields the aggregates of a function's body before its expression,
+  which reads them. It was the other way round.
 - `QueryParameters` holds each parameter's type and value as a `QueryParameter`. Parameters are
   declared or inferred, all of them, as in BigQuery, and
   `undeclared_parameters()` lists each inferred `UndeclaredParameter`.
