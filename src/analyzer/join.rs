@@ -84,7 +84,6 @@ impl Analyzer<'_> {
         self.resolve_postfix_table_operators(None, &join.postfix, scan, scope)
     }
 
-    #[inline(never)]
     fn resolve_tvf_operand(&mut self, tvf: &ast::Tvf) -> Result<(r::Scan, Scope)> {
         let scope = self.scope_of(no_columns());
         let (scan, names) = self.resolve_tvf(tvf, &scope, None)?;
@@ -102,7 +101,6 @@ impl Analyzer<'_> {
         self.resolve_postfix_table_operators(tvf.pivot.as_deref(), &tvf.postfix, scan, scope)
     }
 
-    #[inline(never)]
     fn resolve_graph_table_operand(
         &mut self,
         graph: &ast::GraphTableQuery,
@@ -217,7 +215,6 @@ impl Analyzer<'_> {
         Ok((super::wrap_in_project(scan, full_join_columns), scope))
     }
 
-    #[inline(never)]
     pub(super) fn resolve_using(
         &mut self,
         names: &[ast::Identifier],
@@ -488,7 +485,6 @@ pub(super) struct UsingResolution {
     right_fields: Vec<r::ComputedColumn>,
 }
 
-#[inline(never)]
 fn reject_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<()> {
     if join.natural {
         reject!(

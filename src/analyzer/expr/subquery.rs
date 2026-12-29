@@ -314,7 +314,6 @@ impl Analyzer<'_> {
     }
 
     // Out of line, as are the two after it, to keep what they hold off the recursion.
-    #[inline(never)]
     fn record_subquery(&mut self, query: &ast::Query, scan: &r::Scan, names: &SharedNames) {
         let free = free_columns(scan.as_node());
         let own = (free.iter()).filter(|column| !self.is_correlated_column(column));
@@ -329,7 +328,6 @@ impl Analyzer<'_> {
         queries.insert(std::ptr::from_ref(query).addr(), recorded);
     }
 
-    #[inline(never)]
     fn enter_subquery(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {
         let mut scope = scope.clone();
         if self.expr_context.analytic != AnalyticContext::Allowed {
@@ -358,7 +356,6 @@ impl Analyzer<'_> {
         self.correlation.replace(entered_from)
     }
 
-    #[inline(never)]
     fn leave_subquery(&mut self, outer_correlation: Option<Rc<CorrelationScope>>) {
         self.correlation = outer_correlation;
         let enclosing = self.enclosing_queries.pop();
