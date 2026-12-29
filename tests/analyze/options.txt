@@ -32,6 +32,10 @@ ALTER TABLE t SET OPTIONS(asynchronous = true)
   Unsupported option 'asynchronous' in table OPTIONS
 CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(use_longest_match = true) AS SELECT 1 AS a
   Unsupported option 'use_longest_match' in table OPTIONS
+CREATE MATERIALIZED VIEW mv OPTIONS(replication_interval_seconds = 600) AS SELECT x FROM t
+  replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW
+# also answered for 1+1 (dry runs 2026-12-29)
+CREATE MATERIALIZED VIEW mv OPTIONS(replication_interval_seconds = NULL) AS SELECT x FROM t
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(use_longest_match = true)
   Unsupported option 'use_longest_match' in schema OPTIONS
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(failover_reservation = 'x')

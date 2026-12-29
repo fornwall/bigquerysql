@@ -148,7 +148,7 @@ fn rules(
         collation::view_columns(view)?;
     }
     if let S::CreateMaterializedView(view) = stmt {
-        option_values::materialized_view_option_values(view)?;
+        option_values::materialized_view_options(view, values)?;
         if let Some(catalog) = context.request_catalog {
             materialized_view::evaluate_options(view, catalog)?;
         }

@@ -301,28 +301,26 @@ pub(super) fn export_data_option_values(
     Ok(())
 }
 
-pub(super) fn materialized_view_option_values(view: &r::CreateMaterializedViewStmt) -> Result<()> {
-    constant_options(&view.base.option_list, OptionTarget::MaterializedView)?;
-    replication_interval_seconds(view)
-}
-
-fn replication_interval_seconds(view: &r::CreateMaterializedViewStmt) -> Result<()> {
-    let Some(option) = named_option(&view.base.option_list, "replication_interval_seconds") else {
+/// Checks the options of a materialized view, among them one that BigQuery declares only to refuse.
+pub(super) fn materialized_view_options(
+    view: &r::CreateMaterializedViewStmt,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    let (options, target) = (&view.base.option_list, OptionTarget::MaterializedView);
+    constant_options(options, target)?;
+    let Some(option) = named_option(options, "replication_interval_seconds") else {
         return Ok(());
     };
-    match (&view.replica_source, option.value.as_literal()) {
-        (None, Some(r::Value::Int64(_))) => Err(invalid!(
-            "replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW"
-        )),
-        (Some(_), _) => Err(Error::unsupported(
+    if values.value(option, &target.into())?.as_deref() == Some(&r::Value::Null) {
+        return Ok(());
+    }
+    if view.replica_source.is_some() {
+        return Err(Error::unsupported(
             "replication_interval_seconds on CREATE MATERIALIZED VIEW AS REPLICA OF, which \
              BigQuery rejects with an internal error",
-        )),
-        (None, _) => Err(Error::unsupported(
-            "a replication_interval_seconds value other than an INT64 literal, whose BigQuery \
-             error is not known",
-        )),
+        ));
     }
+    reject!("replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW");
 }
 
 /// An `OPTIONS` list as the errors about its options describe it.
