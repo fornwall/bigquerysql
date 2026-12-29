@@ -23,7 +23,7 @@
 pub use crate::descendants::Descendants;
 
 use super::dump::Dumper;
-use super::tree_types::{Field, Fields, Visitor, VisitorMut};
+use super::tree_types::{Field, Fields, VisitorMut};
 use super::*;
 
 /// Defines [`Node`] and [`NodeMut`] with one variant per listed type.
@@ -82,13 +82,23 @@ macro_rules! nodes {
                 }
             }
 
-            fn visit_fields(self, visitor: &mut Visitor<'_, 'a>) {
-                // A table scan is a node of its own only as a statement's target.
-                if let Node::Scan(Scan::Table(table)) = self {
-                    return table.visit_fields(visitor);
-                }
+            /// Appends this node's direct children to `out`, in field order.
+            pub fn children(self, out: &mut Vec<Node<'a>>) {
                 match self {
-                    $( Node::$ty(node) => node.visit_fields(visitor), )*
+                    // A table scan is a node of its own only as a statement's target.
+                    Node::Scan(Scan::Table(table)) => table.push_children(out),
+                    $( Node::$ty(node) => node.push_children(out), )*
+                }
+            }
+
+            /// Appends the columns this node itself reads, not those its child nodes read.
+            ///
+            /// Call it on each of a tree's [`descendants`](Self::descendants) to
+            /// collect every column the tree reads.
+            pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
+                match self {
+                    Node::Scan(Scan::Table(table)) => table.push_columns_read(out),
+                    $( Node::$ty(node) => node.push_columns_read(out), )*
                 }
             }
         }
@@ -142,10 +152,8 @@ macro_rules! nodes {
                     d.nodes(name, slice);
                 }
 
-                fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-                    if let Some(nodes) = &mut visitor.nodes {
-                        nodes.push(Node::$ty(self));
-                    }
+                fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+                    out.push(Node::$ty(self));
                 }
 
                 fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
@@ -190,8 +198,12 @@ macro_rules! node_parts {
                 d.part(name, self);
             }
 
-            fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-                self.visit_fields(visitor);
+            fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+                self.push_children(out);
+            }
+
+            fn push_read_by_part<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
+                self.push_columns_read(out);
             }
 
             fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
@@ -219,14 +231,6 @@ node_parts! {
 }
 
 impl<'a> Node<'a> {
-    /// Appends this node's direct children to `out`, in field order.
-    pub fn children(self, out: &mut Vec<Node<'a>>) {
-        self.visit_fields(&mut Visitor {
-            nodes: Some(out),
-            ..Visitor::default()
-        });
-    }
-
     /// Walks this node and its descendants in depth-first preorder.
     pub fn descendants(self) -> Descendants<Node<'a>> {
         Descendants::new(self, Node::children)
@@ -258,17 +262,6 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// Appends the columns this node itself reads, not those its child nodes read.
-    ///
-    /// Call it on each of a tree's [`descendants`](Self::descendants) to
-    /// collect every column the tree reads.
-    pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
-        self.visit_fields(&mut Visitor {
-            read: Some(out),
-            ..Visitor::default()
-        });
-    }
-
     /// The columns this node and its descendants read, in no particular order. A column that several
     /// places read is there several times.
     pub(crate) fn columns_read(self) -> Vec<&'a ResolvedColumn> {
@@ -278,10 +271,8 @@ impl<'a> Node<'a> {
         while let Some(node) = nodes.pop() {
             // A grouping set repeats columns that the keys of its GROUP BY read.
             if !matches!(node, Node::GroupingSet(_)) {
-                node.visit_fields(&mut Visitor {
-                    nodes: Some(&mut nodes),
-                    read: Some(&mut columns),
-                });
+                node.children(&mut nodes);
+                node.referenced_columns(&mut columns);
             }
         }
         columns

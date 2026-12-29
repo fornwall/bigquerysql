@@ -9,16 +9,7 @@ use super::dump::Dumper;
 use super::visit::{Node, NodeMut};
 use super::{ResolvedColumn, Scan, Spine};
 
-/// Collects what a visit of the fields of a node is to find.
-#[derive(Default)]
-pub(super) struct Visitor<'v, 'a> {
-    /// The child nodes.
-    pub(super) nodes: Option<&'v mut Vec<Node<'a>>>,
-    /// The columns in the fields marked `as read`.
-    pub(super) read: Option<&'v mut Vec<&'a ResolvedColumn>>,
-}
-
-/// [`Visitor`] of mutably borrowed fields.
+/// Collects what a visit of mutably borrowed fields is to find.
 pub(super) struct VisitorMut<'v, 'a> {
     /// The child nodes.
     pub(super) nodes: &'v mut Vec<NodeMut<'a>>,
@@ -31,7 +22,8 @@ pub(super) trait Fields {
     /// The name of an enum's variant, or nothing for a struct.
     fn variant(&self) -> &'static str;
     fn write_fields<'a>(&'a self, d: &mut Dumper<'a>);
-    fn visit_fields<'a>(&'a self, visitor: &mut Visitor<'_, 'a>);
+    fn push_children<'a>(&'a self, out: &mut Vec<Node<'a>>);
+    fn push_columns_read<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>);
     fn visit_fields_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>);
 }
 
@@ -52,11 +44,16 @@ pub(super) trait Field {
         d.list(name, slice);
     }
 
-    fn visit<'a>(&'a self, _visitor: &mut Visitor<'_, 'a>) {}
-    fn visit_mut<'a>(&'a mut self, _visitor: &mut VisitorMut<'_, 'a>) {}
+    /// Appends the node the field is, or those that a part of the holder has.
+    fn push_nodes<'a>(&'a self, _out: &mut Vec<Node<'a>>) {}
 
-    /// Visits the columns of a field marked `as read`.
-    fn read<'a>(&'a self, _visitor: &mut Visitor<'_, 'a>) {}
+    /// Appends the columns that a part of the holder reads.
+    fn push_read_by_part<'a>(&'a self, _out: &mut Vec<&'a ResolvedColumn>) {}
+
+    /// Appends the columns of a field marked `as read`.
+    fn push_columns<'a>(&'a self, _out: &mut Vec<&'a ResolvedColumn>) {}
+
+    fn visit_mut<'a>(&'a mut self, _visitor: &mut VisitorMut<'_, 'a>) {}
 }
 
 /// Defines tree types from struct and enum definitions with public fields. A column field
@@ -88,9 +85,12 @@ macro_rules! tree_types {
                 $( $crate::resolved::tree_types::Field::write(&self.$field, stringify!($field), d); )*
             }
 
-            fn visit_fields<'a>(&'a self, visitor: &mut $crate::resolved::tree_types::Visitor<'_, 'a>) {
-                let $name { $($field),* } = self;
-                $( tree_types!(@visit $field, visitor $(, $read)?); )*
+            fn push_children<'a>(&'a self, out: &mut Vec<$crate::resolved::visit::Node<'a>>) {
+                $( $crate::resolved::tree_types::Field::push_nodes(&self.$field, out); )*
+            }
+
+            fn push_columns_read<'a>(&'a self, out: &mut Vec<&'a $crate::resolved::ResolvedColumn>) {
+                $( tree_types!(@read &self.$field, out $(, $read)?); )*
             }
 
             fn visit_fields_mut<'a>(&'a mut self, visitor: &mut $crate::resolved::tree_types::VisitorMut<'_, 'a>) {
@@ -155,11 +155,20 @@ macro_rules! tree_types {
                 )*}
             }
 
-            fn visit_fields<'a>(&'a self, visitor: &mut $crate::resolved::tree_types::Visitor<'_, 'a>) {
+            fn push_children<'a>(&'a self, out: &mut Vec<$crate::resolved::visit::Node<'a>>) {
                 match self {$(
                     $name::$variant $((tree_types!(@name inner $inner)))? $({ $($field),* })? => {
-                        $( <$inner as $crate::resolved::tree_types::Field>::visit(inner, visitor); )?
-                        $($( tree_types!(@visit $field, visitor $(, $read)?); )*)?
+                        $( <$inner as $crate::resolved::tree_types::Field>::push_nodes(inner, out); )?
+                        $($( $crate::resolved::tree_types::Field::push_nodes($field, out); )*)?
+                    }
+                )*}
+            }
+
+            fn push_columns_read<'a>(&'a self, out: &mut Vec<&'a $crate::resolved::ResolvedColumn>) {
+                match self {$(
+                    $name::$variant $((tree_types!(@name inner $inner)))? $({ $($field),* })? => {
+                        $( <$inner as $crate::resolved::tree_types::Field>::push_read_by_part(inner, out); )?
+                        $($( tree_types!(@read $field, out $(, $read)?); )*)?
                     }
                 )*}
             }
@@ -179,11 +188,11 @@ macro_rules! tree_types {
 
     (@name $name:ident $ty:ty) => { $name };
 
-    (@visit $field:ident, $visitor:ident) => {
-        $crate::resolved::tree_types::Field::visit($field, $visitor)
+    (@read $field:expr, $out:ident) => {
+        $crate::resolved::tree_types::Field::push_read_by_part($field, $out)
     };
-    (@visit $field:ident, $visitor:ident, read) => {
-        $crate::resolved::tree_types::Field::read($field, $visitor)
+    (@read $field:expr, $out:ident, read) => {
+        $crate::resolved::tree_types::Field::push_columns($field, $out)
     };
 }
 
@@ -204,10 +213,8 @@ impl Field for ResolvedColumn {
         }
     }
 
-    fn read<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-        if let Some(read) = &mut visitor.read {
-            read.push(self);
-        }
+    fn push_columns<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
+        out.push(self);
     }
 }
 
@@ -222,16 +229,20 @@ impl<T: Field> Field for [T] {
         T::write_slice(self, name, d);
     }
 
-    fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-        self.iter().for_each(|item| item.visit(visitor));
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        self.iter().for_each(|item| item.push_nodes(out));
+    }
+
+    fn push_read_by_part<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
+        self.iter().for_each(|item| item.push_read_by_part(out));
+    }
+
+    fn push_columns<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
+        self.iter().for_each(|item| item.push_columns(out));
     }
 
     fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
         self.iter_mut().for_each(|item| item.visit_mut(visitor));
-    }
-
-    fn read<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-        self.iter().for_each(|item| item.read(visitor));
     }
 }
 
@@ -246,10 +257,12 @@ impl<T: Field> Field for Option<T> {
         }
     }
 
-    fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-        if let Some(value) = self {
-            value.visit(visitor);
-        }
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        self.iter().for_each(|value| value.push_nodes(out));
+    }
+
+    fn push_read_by_part<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
+        self.iter().for_each(|value| value.push_read_by_part(out));
     }
 
     fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
@@ -271,16 +284,20 @@ macro_rules! owners {
                 (**self).write_item(name, d);
             }
 
-            fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-                (**self).visit(visitor);
+            fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+                (**self).push_nodes(out);
+            }
+
+            fn push_read_by_part<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
+                (**self).push_read_by_part(out);
+            }
+
+            fn push_columns<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
+                (**self).push_columns(out);
             }
 
             fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
                 (**self).visit_mut(visitor);
-            }
-
-            fn read<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
-                (**self).read(visitor);
             }
         }
     )*};
