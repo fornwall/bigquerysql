@@ -8,7 +8,6 @@ use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, Quer
 use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::option_entries;
-use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::clauses::missing_connection;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -17,8 +16,14 @@ use crate::bigquery::path::{
 };
 use crate::error::{Result, Span};
 use crate::resolved as r;
-use crate::types::{Collation, CollationName};
+use crate::types::{Collation, CollationName, Type};
 use std::sync::Arc;
+
+/// The pseudo-columns of an ingestion-time partitioned table, which `PARTITION BY` can name.
+const PSEUDO_COLUMNS: [(&str, Type); 2] = [
+    ("_partitiondate", Type::Date),
+    ("_partitiontime", Type::Timestamp),
+];
 
 pub(crate) fn reject_replacing_a_snapshot(stmt: &ast::CreateSnapshotTableStatement) -> Result<()> {
     if stmt.is_or_replace {
@@ -311,12 +316,8 @@ impl Analyzer<'_> {
         let mut pseudo_column_list = Vec::new();
         if query.is_none() && (ast.partition_by.is_some() || ast.cluster_by.is_some()) {
             let producer: Arc<str> = table_name.as_str().into();
-            for declared in crate::bigquery::ddl_pseudo_column::DdlPseudoColumn::ALL {
-                pseudo_column_list.push(self.new_column(
-                    Arc::clone(&producer),
-                    declared.name().to_lower(),
-                    declared.ty(),
-                ));
+            for (name, ty) in PSEUDO_COLUMNS {
+                pseudo_column_list.push(self.new_column(Arc::clone(&producer), name, ty));
             }
         }
 

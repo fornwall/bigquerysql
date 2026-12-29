@@ -3,8 +3,8 @@ use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date;
 use crate::bigquery::deferred_errors::Before;
+use crate::catalog::Column;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
@@ -14,6 +14,13 @@ use std::rc::Rc;
 
 const INSERT_PRODUCER: &str = "$insert";
 const INSERT_CAST_PRODUCER: &str = "$insert_cast";
+
+fn is_unwritable_partition_date(column: &Column) -> bool {
+    column.is_pseudo
+        && !column.is_writable
+        && column.name.eq_ignore_case("_PARTITIONDATE")
+        && column.ty == Type::Date
+}
 
 fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
     match target {
