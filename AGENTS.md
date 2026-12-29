@@ -136,6 +136,9 @@ scripts/fuzz.sh [seconds]
 
 - Guard every recursive production by depth and byte budget. Depth decides
   acceptance; byte budgets only refuse unmeasured overruns.
+- A production that fails calls a `Parser::fail` method and returns a stand-in node, so code after
+  a possible failure may not rely on what earlier tokens promised. A loop goes on only after it
+  has consumed a token; `tests/parse/termination.rs` checks that.
 - Every parsing or analysis thread needs `REQUIRED_STACK_SIZE`.
 - Hold the child of an unbounded AST or resolved chain in a `Spine`, name it in the node's
   `SpineNode` implementation, and use byte scanning for indexed strings.
