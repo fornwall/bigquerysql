@@ -416,7 +416,8 @@ pub(super) fn column_supertypes(
 ) -> Result<Vec<Type>> {
     let computed: Vec<_> = branches.iter().map(|b| computed_exprs(&b.scan)).collect();
     let mut values: Vec<Cow<'_, r::Expr>> = Vec::with_capacity(branches.len());
-    let column_type = |index| {
+    let mut types = Vec::with_capacity(column_count);
+    for index in 0..column_count {
         values.clear();
         values.extend(branches.iter().zip(&computed).map(|(branch, computed)| {
             match branch.column(index) {
@@ -424,9 +425,10 @@ pub(super) fn column_supertypes(
                 None => Cow::Owned(r::Expr::literal(r::Value::Null, Type::Int64)),
             }
         }));
-        set_operation_column_supertype(&values, &|| label(index), op_type, at)
-    };
-    (0..column_count).map(column_type).collect()
+        let ty = set_operation_column_supertype(&values, &|| label(index), op_type, at)?;
+        types.push(ty);
+    }
+    Ok(types)
 }
 
 /// The expressions the last projection of `scan` computes, by column id.

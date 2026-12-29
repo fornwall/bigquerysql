@@ -415,11 +415,13 @@ impl Analyzer<'_> {
         }
     }
 
-    fn resolve_in_fresh_aggregation(
+    /// Calls `resolve` with an aggregation of its own over the rows of `scope`, and returns that
+    /// too.
+    fn in_own_aggregation(
         &mut self,
-        clause: &'static str,
-        ast_expr: &ast::Expr,
+        context: ExprContext,
         scope: &Scope,
+        resolve: impl FnOnce(&mut Self) -> Result<r::Expr>,
     ) -> (Result<r::Expr>, Aggregation) {
         let saved = self.block.aggregation.replace(Box::new(Aggregation {
             pre_scope: scope.clone(),
@@ -427,11 +429,11 @@ impl Analyzer<'_> {
         }));
         let context = ExprContext {
             allows_aggregation: true,
-            ..ExprContext::from(clause)
+            ..context
         };
-        let resolved = self.resolve_expr_in(context, ast_expr, scope);
-        let state = std::mem::replace(&mut self.block.aggregation, saved);
-        (resolved, *state.expect("the fresh aggregation"))
+        let resolved = self.in_context(context, resolve);
+        let own = std::mem::replace(&mut self.block.aggregation, saved);
+        (resolved, *own.expect("the aggregation set above"))
     }
 
     pub(super) fn resolve_pivot_aggregate(
@@ -439,7 +441,9 @@ impl Analyzer<'_> {
         ast_expr: &ast::Expr,
         scope: &Scope,
     ) -> Result<(r::Expr, Vec<r::ComputedColumn>)> {
-        let (resolved, pivot_state) = self.resolve_in_fresh_aggregation("PIVOT", ast_expr, scope);
+        let (resolved, pivot_state) = self.in_own_aggregation("PIVOT".into(), scope, |analyzer| {
+            analyzer.resolve_expr(ast_expr, scope)
+        });
         let resolved = resolved?;
 
         let Aggregation {
@@ -478,8 +482,10 @@ impl Analyzer<'_> {
         clause: &'static str,
         ast_expr: &ast::Expr,
     ) -> Result<AggregateFunctionBody> {
-        let (resolved, state) =
-            self.resolve_in_fresh_aggregation(clause, ast_expr, &Scope::default());
+        let scope = &Scope::default();
+        let (resolved, state) = self.in_own_aggregation(clause.into(), scope, |analyzer| {
+            analyzer.resolve_expr(ast_expr, scope)
+        });
         let expr = resolved?;
 
         let Aggregation {

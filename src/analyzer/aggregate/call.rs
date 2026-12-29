@@ -19,9 +19,7 @@ impl Analyzer<'_> {
             return Ok(hoisted);
         }
         if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::Forbidden {
-            return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
-                analyzer.resolve_aggregate_call_unhoisted(function, call, scope)
-            });
+            return self.resolve_horizontal_aggregate(function, call, scope);
         }
         if function == Function::Builtin(BuiltinFunction::Agg)
             && self.own_multi_level_grouping().is_some()
@@ -69,7 +67,7 @@ impl Analyzer<'_> {
         self.leave_multi_level_aggregation(enclosing, call)
     }
 
-    fn resolve_aggregate_call_unhoisted(
+    pub(super) fn resolve_aggregate_call_unhoisted(
         &mut self,
         function: Function,
         mut call: UnresolvedCall<'_>,
@@ -212,9 +210,10 @@ impl Analyzer<'_> {
         let span = aggregate.call.span;
         resolved.where_expr = self.resolve_aggregate_where(aggregate)?;
         self.reject_threshold_aggregate_modifiers(modifiers, span)?;
-        let having_expr = (modifiers.having.as_ref())
-            .map(|having| self.resolve_multi_level_having(having, scope))
-            .transpose()?;
+        let having_expr = match &modifiers.having {
+            Some(having) => Some(self.resolve_multi_level_having(having, scope)?),
+            None => None,
+        };
         if aggregate.multi_level {
             resolved.multi_level = Some(Box::new(r::AggregateGrouping {
                 group_by_list: Vec::new(),
@@ -223,9 +222,10 @@ impl Analyzer<'_> {
                 having_expr,
             }));
         }
-        resolved.having_modifier = (modifiers.having_modifier.as_ref())
-            .map(|having| self.resolve_aggregate_having_modifier(aggregate, having))
-            .transpose()?;
+        if let Some(having) = &modifiers.having_modifier {
+            let having = self.resolve_aggregate_having_modifier(aggregate, having)?;
+            resolved.having_modifier = Some(having);
+        }
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate
             && modifiers.order_by.is_none()
             && resolved.distinct
@@ -243,9 +243,9 @@ impl Analyzer<'_> {
             let items = self.resolve_aggregate_order_by(aggregate, order_by, resolved)?;
             resolved.order_by_item_list = items.into_boxed_slice();
         }
-        resolved.limit = (modifiers.limit_offset.as_ref())
-            .map(|limit_offset| self.resolve_aggregate_limit(aggregate, limit_offset))
-            .transpose()?;
+        if let Some(limit_offset) = &modifiers.limit_offset {
+            resolved.limit = Some(self.resolve_aggregate_limit(aggregate, limit_offset)?);
+        }
         if !aggregate.multi_level {
             self.reject_calls_nested_in_aggregate(aggregate)?;
         }
@@ -260,13 +260,13 @@ impl Analyzer<'_> {
         &mut self,
         aggregate: &ModifiedAggregate<'_>,
     ) -> Result<Option<Box<r::Expr>>> {
-        (aggregate.modifiers.where_clause.as_ref())
-            .map(|where_clause| {
-                self.in_aggregate_arguments(|analyzer| {
-                    analyzer.resolve_aggregate_where_modifier(where_clause, aggregate.scope)
-                })
-            })
-            .transpose()
+        let Some(where_clause) = &aggregate.modifiers.where_clause else {
+            return Ok(None);
+        };
+        self.in_aggregate_arguments(|analyzer| {
+            analyzer.resolve_aggregate_where_modifier(where_clause, aggregate.scope)
+        })
+        .map(Some)
     }
 
     /// Resolves the WHERE modifier of a SQL aggregate, whose calls BigQuery inlines with no other

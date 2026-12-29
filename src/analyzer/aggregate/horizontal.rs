@@ -1,4 +1,5 @@
 use super::*;
+use crate::analyzer::expr::call::UnresolvedCall;
 
 pub(crate) struct HorizontalAggregateInput {
     array: r::Expr,
@@ -8,19 +9,18 @@ pub(crate) struct HorizontalAggregateInput {
 impl Analyzer<'_> {
     pub(super) fn resolve_horizontal_aggregate(
         &mut self,
-        span: Span,
+        function: Function,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
-        modifiers: Option<&ast::CallModifiers>,
-        resolve: impl FnOnce(&mut Self) -> Result<r::Expr>,
     ) -> Result<r::Expr> {
-        let unsupported =
-            modifiers.and_then(
-                |modifiers| match (&modifiers.group_by, &modifiers.where_clause) {
-                    (Some(group_by), _) => Some((group_by.span, "multi-level aggregation")),
-                    (None, Some(filter)) => Some((filter.span, "WHERE clause aggregate filtering")),
-                    (None, None) => None,
-                },
-            );
+        let span = call.span;
+        let unsupported = call.modifiers.and_then(|modifiers| {
+            match (&modifiers.group_by, &modifiers.where_clause) {
+                (Some(group_by), _) => Some((group_by.span, "multi-level aggregation")),
+                (None, Some(filter)) => Some((filter.span, "WHERE clause aggregate filtering")),
+                (None, None) => None,
+            }
+        });
         if let Some((at, modifier)) = unsupported {
             reject!(at, "Horizontal aggregates do not support {modifier}");
         }
@@ -31,17 +31,13 @@ impl Analyzer<'_> {
             );
         }
         assert!(self.block.horizontal_input.is_none());
-        let saved = self.block.aggregation.replace(Box::new(Aggregation {
-            pre_scope: scope.clone(),
-            ..Aggregation::default()
-        }));
         let context = ExprContext {
-            allows_aggregation: true,
             horizontal_aggregation: HorizontalAggregationContext::InAggregate,
             ..self.expr_context.clone()
         };
-        let result = self.in_context(context, resolve);
-        let local = std::mem::replace(&mut self.block.aggregation, saved);
+        let (result, own) = self.in_own_aggregation(context, scope, |analyzer| {
+            analyzer.resolve_aggregate_call_unhoisted(function, call, scope)
+        });
         let input = self.block.horizontal_input.take();
         let call = result?;
         let Some(input) = input else {
@@ -57,9 +53,7 @@ impl Analyzer<'_> {
         Ok(r::Expr::ArrayAggregate(Box::new(r::ArrayAggregate {
             array: input.array,
             element_column: input.element_column,
-            pre_aggregate_computed_column_list: local
-                .expect("the aggregation set above")
-                .pre_aggregate_list,
+            pre_aggregate_computed_column_list: own.pre_aggregate_list,
             aggregate: r::Expr::AggregateFunctionCall(aggregate),
         })))
     }
