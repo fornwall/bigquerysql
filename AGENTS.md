@@ -33,18 +33,15 @@ scripts/fuzz.sh [seconds]
   `AnalysisKind` only to an error that a program acts on.
 - Mark intentional shortcuts `SHORTCUT` with the required replacement; link
   upstream workarounds to a repository issue. Remove obsolete APIs and aliases.
-- Count a shortcut resolved only after verifying and fully eliminating the limitation
-  with the required architectural replacement, validating, reviewing, and removing
-  its marker; subcase fixes or relocation do not count.
-  Verify outdated claims before changing code.
-- Follow the boy scout principle: continuously clean up and simplify things as
-  you find them, even if unrelated to the task at hand.
-- Express intent through names, types, assertions, and behavior tests. Every
-  public item carries a brief contract doc (`missing_docs` is enforced); parse
-  and resolved node files may leave fields and variants named after GoogleSQL
-  undocumented. Elsewhere, comments explain non-obvious rationale.
-- Write public docs for readers who know BigQuery but not this repository:
-  no internal vocabulary, and module overviews in `//!`, not on `mod` lines.
+- A shortcut is resolved once its required replacement is in place, validated and reviewed,
+  and the marker is gone; fixing a subcase or moving it does not count. Verify outdated
+  claims before changing code.
+- Clean up and simplify what you find, even if unrelated to the task at hand.
+- Express intent through names, types, assertions, and behavior tests; comments explain
+  non-obvious rationale. Every public item has a brief contract doc without internal
+  vocabulary, for readers who know BigQuery but not this repository; only fields and variants
+  of parse and resolved nodes that are named after GoogleSQL may go without. Put module
+  overviews in `//!`, not on `mod` lines.
 - Keep each `AGENTS.md` under 200 lines and limited to durable guidance, not
   history or facts already visible in code/tests.
 
@@ -100,10 +97,10 @@ scripts/fuzz.sh [seconds]
   rewrites whole trees; errors are BigQuery's words and are written by hand. Use Rust tests for
   custom catalogs, options and tree structure.
 - Do not pin the same path twice: cut a unit test whose behavior a statement or the corpus shows.
-- Record behavior in tests or `compliance/data`, not prose; keep this crate's
-  `debug_string` separate from upstream renderer tests.
-- Perturb each new behavior pin to prove it fails. Keep parse modes as distinct
-  start symbols and resolved validation exhaustive in `src/resolved/validate/`.
+- Record behavior in tests or `compliance/data`, not prose; keep this crate's `debug_string`
+  separate from upstream renderer tests. Perturb each new pin to prove it fails.
+- Keep parse modes as distinct start symbols and resolved validation exhaustive in
+  `src/resolved/validate/`.
 - Before enabling syntax, measure BigQuery and compare unrecorded variants with
   upstream; add parser coverage, resolved validation/output, and reviewed
   `compliance/data/<tier>/cases.txt` statuses.
@@ -150,10 +147,9 @@ scripts/fuzz.sh [seconds]
 
 ## Validation
 
-- Run `scripts/gate.sh` during iteration and `scripts/gate.sh --commit` for the
-  full local gates; it lists prerequisites and checks. The commit tier needs the
-  pinned corpus from `scripts/fetch-googlesql.sh`. Report the tier and the table
-  of exit statuses it prints; `target/gate/log/` holds each stage's output.
+- Run `scripts/gate.sh` during iteration and `scripts/gate.sh --commit` for the full local
+  gates, which need the corpus of `scripts/fetch-googlesql.sh`. Report the tier and the table of
+  exit statuses it prints; `target/gate/log/` holds each stage's output.
 - Never run `cargo check`; clippy compiles the code. Do not add `RUSTDOCFLAGS`.
 - Regenerate `compliance/data` with `cargo run -p bigquerysql-compliance -- --update`
   in the dev profile, never `--release`.
