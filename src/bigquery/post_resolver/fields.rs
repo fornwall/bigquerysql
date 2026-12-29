@@ -257,7 +257,8 @@ fn published_fields_repeating(ty: &Type) -> Result<()> {
         let names: Vec<&str> = fields.iter().map(field_name_of).collect();
         names_repeating_in_another_case(&names, &published_field_names(&names), false)?;
     }
-    (fields.iter()).try_for_each(|field| published_fields_repeating(&field.ty))
+    let mut nested = fields.iter().filter(|field| field.ty.nests_fields());
+    nested.try_for_each(|field| published_fields_repeating(&field.ty))
 }
 
 /// Whether `name` may be published under another name or equal another one only in upper case.

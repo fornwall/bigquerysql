@@ -32,10 +32,14 @@ pub(crate) fn path_to_struct(
     match ty {
         Type::Array(element) => path_to_struct(element, level, wanted, field_name),
         Type::Struct(fields) if wanted(level, fields) => Some(String::new()),
-        Type::Struct(fields) => fields.iter().enumerate().find_map(|(at, field)| {
-            let path = path_to_struct(&field.ty, level + 1, wanted, field_name)?;
-            Some(format!(".{}{path}", field_name(fields, at)))
-        }),
+        Type::Struct(fields) => {
+            let mut nested =
+                (fields.iter().enumerate()).filter(|(_, field)| field.ty.nests_fields());
+            nested.find_map(|(at, field)| {
+                let path = path_to_struct(&field.ty, level + 1, wanted, field_name)?;
+                Some(format!(".{}{path}", field_name(fields, at)))
+            })
+        }
         _ => None,
     }
 }
