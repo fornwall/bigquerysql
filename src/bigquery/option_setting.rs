@@ -129,15 +129,11 @@ fn unsupported_part(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<Str
 
 /// The first call that fails when `evaluator` evaluates `value`, arguments first.
 fn failing_call(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String> {
-    let mut stack = vec![(r::visit::Node::Expr(value), false)];
-    let mut children = Vec::new();
-    while let Some((node, leaving)) = stack.pop() {
-        if !leaving {
-            stack.push((node, true));
-            node.children(&mut children);
-            stack.extend(children.drain(..).rev().map(|child| (child, false)));
-            continue;
-        }
+    let mut first_failure = None;
+    let mut stack = vec![r::visit::Node::Expr(value)];
+    // This walks from the last call to the first, so the failure found last is the first.
+    while let Some(node) = stack.pop() {
+        node.children(&mut stack);
         let Some(r::Expr::FunctionCall {
             function: Function::Builtin(builtin),
             alias,
@@ -147,19 +143,18 @@ fn failing_call(value: &r::Expr, evaluator: ConstantEvaluator) -> Option<String>
         else {
             continue;
         };
-        if let (Some(at), ConstantEvaluator::Statement) = (*alias, evaluator) {
-            let alias = builtin.aliases()[usize::from(at)];
-            return Some(format!("Unsupported built-in function: {alias}"));
-        }
         let rejects_a_collation = builtin.definition().constant_expression
             == OptionConstantExpressionSupport::RejectedWhenCollated;
         let collation = collation_list.operation();
-        if rejects_a_collation && collation.is_some_and(Collation::is_specified) {
+        if let (Some(at), ConstantEvaluator::Statement) = (*alias, evaluator) {
+            let alias = builtin.aliases()[usize::from(at)];
+            first_failure = Some(format!("Unsupported built-in function: {alias}"));
+        } else if rejects_a_collation && collation.is_some_and(Collation::is_specified) {
             let name = builtin.name();
-            return Some(format!("Collation is not supported for function: {name}"));
+            first_failure = Some(format!("Collation is not supported for function: {name}"));
         }
     }
-    None
+    first_failure
 }
 
 fn is_built_from_literals(expr: &r::Expr) -> bool {
