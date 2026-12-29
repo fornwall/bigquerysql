@@ -255,7 +255,7 @@ SELECT * FROM GAP_FILL(bucket_width => INTERVAL 1 DAY, table => (SELECT DATE '20
         argument_list: Expr Literal(String("t"), STRING)
         argument_list: Expr FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
         argument_list: Expr Literal(Array([]), ARRAY<STRING>, has_explicit_type)
-        argument_list: Expr Literal(Array([]), ARRAY<STRUCT<STRING, STRING>>, has_explicit_type)
+        argument_list: Expr Literal(Null, ARRAY<STRUCT<STRING, STRING>>, has_explicit_type)
         argument_list: Expr Literal(Null, INT64)
         argument_list: Expr Literal(Bool(true), BOOL, has_explicit_type)
 
@@ -288,7 +288,7 @@ SELECT * FROM GAP_FILL((SELECT DATE '2020-01-01' t), 't', INTERVAL 1 DAY) PIVOT(
           argument_list: Expr Literal(String("t"), STRING)
           argument_list: Expr FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
           argument_list: Expr Literal(Array([]), ARRAY<STRING>, has_explicit_type)
-          argument_list: Expr Literal(Array([]), ARRAY<STRUCT<STRING, STRING>>, has_explicit_type)
+          argument_list: Expr Literal(Null, ARRAY<STRUCT<STRING, STRING>>, has_explicit_type)
           argument_list: Expr Literal(Null, INT64)
           argument_list: Expr Literal(Bool(true), BOOL, has_explicit_type)
 

@@ -31,7 +31,7 @@ pub(super) fn declared() -> Vec<Argument> {
         Argument::scalar("bucket_width", Type::Interval),
         Argument::scalar("partitioning_columns", Type::Array(Type::String.into()))
             .optional(Some(r::Value::Array(Vec::new()))),
-        Argument::scalar("value_columns", methods).optional(Some(r::Value::Array(Vec::new()))),
+        Argument::scalar("value_columns", methods).optional(Some(r::Value::Null)),
         Argument::new(Kind::AnyScalar)
             .with_name("origin")
             .optional(Some(r::Value::Null)),
@@ -91,6 +91,11 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
             reject!("Column {name} ({description}) is not allowed for partitioning");
         }
         add_column(input, index, name, &mut used, &mut output)?;
+    }
+    if call.literal(VALUE_COLUMNS) == Some(&r::Value::Null) {
+        let others = (0..input.len()).filter(|index| !used.contains(index));
+        output.extend(others.map(|index| input[index].clone()));
+        return Ok(output);
     }
     let values = array(call, VALUE_COLUMNS)
         .iter()
