@@ -6,23 +6,6 @@ use crate::catalog::Column;
 use crate::types::Collation;
 use std::sync::Arc;
 
-enum Key<'a> {
-    Primary(&'a r::PrimaryKey),
-    Foreign(&'a r::ForeignKey),
-}
-
-fn declared_keys(table: &r::CreateTableBase) -> impl Iterator<Item = Key<'_>> {
-    let foreign = table.foreign_key_list.iter().map(Key::Foreign);
-    table.primary_key.iter().map(Key::Primary).chain(foreign)
-}
-
-fn added_keys(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>> {
-    added_constraints(alter).map(|add| match &add.constraint {
-        r::Constraint::PrimaryKey(key) => Key::Primary(key),
-        r::Constraint::ForeignKey(key) => Key::Foreign(key),
-    })
-}
-
 fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = &r::AddConstraintAction> {
     let actions = alter.alter_action_list.iter();
     actions.filter_map(|action| match action {
@@ -34,42 +17,46 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = &r::Add
 /// The rules on the columns of a table's keys, which BigQuery checks last.
 pub(super) fn columns_of_keys(stmt: &r::Statement) -> Result<()> {
     let created;
-    let (keys, columns): (Vec<_>, _) = match (stmt, created_table(stmt)) {
-        (S::AlterObject(alter), _) => {
-            let table = added_constraints(alter).find_map(|add| add.table.as_ref());
-            let columns = table.map_or(&[][..], |table| &table.columns);
-            (added_keys(alter).collect(), columns)
-        }
-        (_, Some(table)) if table.primary_key.is_some() || !table.foreign_key_list.is_empty() => {
-            created = created_columns(table);
-            (declared_keys(table).collect(), &created[..])
-        }
-        _ => return Ok(()),
-    };
     let (mut primary, mut foreign) = (None, Vec::new());
-    for key in keys {
-        match key {
-            Key::Primary(key) => {
-                let offsets = key.column_offset_list.iter();
-                primary = Some(offsets.map(|&at| &columns[at]).collect::<Vec<_>>());
+    let mut columns = &[][..];
+    if let S::AlterObject(alter) = stmt {
+        for add in added_constraints(alter) {
+            match &add.constraint {
+                r::Constraint::PrimaryKey(key) => primary = Some(key),
+                r::Constraint::ForeignKey(key) => foreign.push(key),
             }
-            Key::Foreign(key) => {
-                let referenced = key.referenced_column_offset_list.iter();
-                let offsets = key.referencing_column_offset_list.iter().zip(referenced);
-                foreign.extend(offsets.map(|(&from, &to)| {
-                    let referenced = &key.referenced_table.columns[to];
-                    (&*key.referenced_path, &columns[from], referenced)
-                }));
-            }
+            columns = add.table.as_ref().map_or(columns, |table| &table.columns);
+        }
+    } else if let Some(table) = created_table(stmt) {
+        primary = table.primary_key.as_ref();
+        foreign.extend(&table.foreign_key_list);
+    }
+    if primary.is_none() && foreign.is_empty() {
+        return Ok(());
+    }
+    if let Some(table) = created_table(stmt) {
+        created = created_columns(table);
+        columns = &created;
+    }
+    let primary = primary.map(|key| {
+        let offsets = key.column_offset_list.iter();
+        Vec::from_iter(offsets.map(|&at| &columns[at]))
+    });
+    let mut foreign_columns: Vec<table_schema::ForeignKeyColumn<'_>> = Vec::new();
+    for key in foreign {
+        let referenced = key.referenced_column_offset_list.iter();
+        for (&from, &to) in key.referencing_column_offset_list.iter().zip(referenced) {
+            let referenced = &key.referenced_table.columns[to];
+            foreign_columns.push((&key.referenced_path, &columns[from], referenced));
         }
     }
-    table_schema::foreign_key_types(&foreign).or_else(reject_value)?;
+    table_schema::foreign_key_types(&foreign_columns).or_else(reject_value)?;
     if let S::AlterObject(alter) = stmt
         && !adds_every_key(alter)?
     {
         return Ok(());
     }
-    let referencing = foreign.iter().map(|key| key.1);
+    let referencing = foreign_columns.iter().map(|key| key.1);
     table_schema::key_columns(primary.as_deref(), referencing).or_else(reject_value)?;
     if let S::AlterObject(alter) = stmt
         && added_constraints(alter).any(references_its_own_table)

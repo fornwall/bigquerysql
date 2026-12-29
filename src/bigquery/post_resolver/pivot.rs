@@ -1,5 +1,8 @@
 use super::*;
-use crate::function::{BuiltinFunction, Function};
+use crate::error::Span;
+use crate::function::BuiltinFunction as B;
+
+const CLAUSE_COLLATION: &str = "Collation is not supported in a PIVOT clause yet";
 
 pub(super) fn pivot_expression_restrictions(stmt: &r::Statement) -> Result<()> {
     for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
@@ -13,69 +16,59 @@ pub(super) fn pivot_expression_restrictions(stmt: &r::Statement) -> Result<()> {
             let Some(call) = pivot_expr.expr.as_aggregate_call() else {
                 continue;
             };
-            if let Some(message) = rewriter_error(call) {
-                reject!(pivot_expr.parse_location, "{message}");
-            }
+            pivot_expression(call, pivot_expr.parse_location)?;
         }
     }
     Ok(())
 }
 
-fn rewriter_error(call: &r::AggregateCall) -> Option<String> {
+fn pivot_expression(call: &r::AggregateCall, span: Span) -> Result<()> {
     if call.collation_list.operation().is_some() {
-        return Some(CLAUSE_COLLATION.to_string());
+        reject!(span, "{CLAUSE_COLLATION}");
     }
-    if let Some(message) = unsupported_aggregate_error(call) {
-        return Some(message);
-    }
-    call.args.iter().enumerate().find_map(|(index, arg)| {
-        let collation = arg.value_collation();
-        collation
-            .is_specified()
-            .then(|| argument_collation_error(&collation, index + 1))
-    })
-}
-
-fn unsupported_aggregate_error(call: &r::AggregateCall) -> Option<String> {
     if call.having_modifier.is_some() {
-        return Some(HAVING_MODIFIER.to_string());
+        reject!(
+            span,
+            "Use of HAVING inside an aggregate function used as a PIVOT expression is not \
+             supported"
+        );
     }
-    match call.null_handling {
-        r::NullHandlingModifier::IgnoreNulls => None,
-        r::NullHandlingModifier::RespectNulls => Some(RESPECT_NULLS.to_string()),
-        r::NullHandlingModifier::DefaultNullHandling => {
-            let Function::Builtin(builtin) = call.function else {
-                return None;
-            };
-            let (printed_name, way_out) = match builtin {
-                BuiltinFunction::ArrayAgg => ("ARRAY_AGG", " unless IGNORE NULLS is specified"),
-                BuiltinFunction::ApproxTopCount => ("APPROX_TOP_COUNT", ""),
-                BuiltinFunction::ApproxTopSum => ("APPROX_TOP_SUM", ""),
-                BuiltinFunction::MaxBy => ("BIGQUERYGOOGLESQL:MAX_BY", ""),
-                BuiltinFunction::MinBy => ("BIGQUERYGOOGLESQL:MIN_BY", ""),
-                _ => return None,
-            };
-            Some(format!(
-                "Use of aggregate function {printed_name} as PIVOT expression is not \
-                 supported{way_out}"
-            ))
+    if call.null_handling == r::NullHandlingModifier::RespectNulls {
+        reject!(
+            span,
+            "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is not \
+             supported"
+        );
+    }
+    if call.null_handling == r::NullHandlingModifier::DefaultNullHandling
+        && let Function::Builtin(builtin) = call.function
+        && let Some((printed_name, way_out)) = match builtin {
+            B::ArrayAgg => Some(("ARRAY_AGG", " unless IGNORE NULLS is specified")),
+            B::ApproxTopCount => Some(("APPROX_TOP_COUNT", "")),
+            B::ApproxTopSum => Some(("APPROX_TOP_SUM", "")),
+            B::MaxBy => Some(("BIGQUERYGOOGLESQL:MAX_BY", "")),
+            B::MinBy => Some(("BIGQUERYGOOGLESQL:MIN_BY", "")),
+            _ => None,
+        }
+    {
+        reject!(
+            span,
+            "Use of aggregate function {printed_name} as PIVOT expression is not \
+             supported{way_out}"
+        );
+    }
+    for (at, argument) in call.args.iter().enumerate() {
+        // Those of a STRUCT's fields and an ARRAY's element included.
+        let collation = argument.value_collation();
+        if collation.is_specified() {
+            reject!(
+                span,
+                "Collation {} is not supported on argument {} of aggregate function in a PIVOT \
+                 clause",
+                crate::analyzer::collation_debug(&collation),
+                at + 1
+            );
         }
     }
-}
-
-const CLAUSE_COLLATION: &str = "Collation is not supported in a PIVOT clause yet";
-
-const HAVING_MODIFIER: &str =
-    "Use of HAVING inside an aggregate function used as a PIVOT expression is not supported";
-
-const RESPECT_NULLS: &str =
-    "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is not supported";
-
-/// Names any collation the argument carries, a STRUCT field's or an ARRAY element's included.
-fn argument_collation_error(collation: &crate::types::Collation, argument: usize) -> String {
-    format!(
-        "Collation {} is not supported on argument {argument} of aggregate function in a PIVOT \
-         clause",
-        crate::analyzer::collation_debug(collation)
-    )
+    Ok(())
 }

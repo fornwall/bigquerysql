@@ -25,7 +25,7 @@ pub(super) fn option_value(declared: &DdlOption, option: &r::ResolvedOption) -> 
 }
 
 pub(super) fn created_option_values(options: &[r::ResolvedOption]) -> Result<()> {
-    check_options(options, &OptionTarget::Schema.into(), option_value)?;
+    check_options(options, &OptionTarget::Schema.into(), &mut option_value)?;
     let mut unsupported = UNSUPPORTED_CREATE_OPTIONS.iter();
     let unsupported = unsupported.find(|name| has_option(options, name));
     reject_if(unsupported.map(|name| format!("CREATE SCHEMA does not support the option: {name}")))

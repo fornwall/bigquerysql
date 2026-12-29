@@ -145,7 +145,7 @@ fn rules(
         partition_by::clone_or_copy_partition_options(create)?;
     }
     if let Some(view) = view_base(stmt) {
-        collation::view_columns(stmt, view)?;
+        collation::view_columns(view)?;
     }
     if let S::CreateMaterializedView(view) = stmt {
         option_values::materialized_view_option_values(view)?;
@@ -348,7 +348,7 @@ fn declaration(
                 unsupported_format_option(&table.option_list)?;
             }
             let (_, target) = created.option_targets();
-            ColumnWalk::new(target, values).created_columns(stmt, table)?;
+            ColumnWalk::new(target, values).created_columns(table)?;
             if created.writes_rows() {
                 column_walk::written_identity_column(table)?;
             }
@@ -490,6 +490,10 @@ fn created_table(stmt: &r::Statement) -> Option<&r::CreateTableBase> {
         S::LoadData(load) => Some(&load.base),
         _ => None,
     }
+}
+
+fn is_clone_or_copy(create: &r::CreateTableStmt) -> bool {
+    create.clone_from.is_some() || create.copy_from.is_some()
 }
 
 fn bare_called_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {

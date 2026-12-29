@@ -10,43 +10,34 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
         let Some(existing_type) = &set.existing_type else {
             continue;
         };
-        if let Some(message) = changed_collation(
+        reject_if(changed_collation(
             &set.column,
             existing_type,
             Some(&set.existing_collation_names),
             set.updated_annotations.as_ref(),
             false,
-        ) {
-            reject!("{message}");
-        }
-        if !type_change_allowed(existing_type, &set.updated_type) {
-            if existing_type.nests_fields() {
-                return reject_schema_mismatch(
-                    &alter.name_path,
-                    "Incompatible field change within RECORD column",
-                );
-            }
-            return reject_schema_mismatch(
-                &alter.name_path,
-                format!(
-                    "Field {} has changed type from {} to {}",
-                    set.column,
-                    schema_type_name(existing_type),
-                    schema_type_name(&set.updated_type),
-                ),
-            );
-        }
-        if !parameters_widen(
+        ))?;
+        let is_compatible = type_change_allowed(existing_type, &set.updated_type);
+        let (existing, updated) = (
             &set.existing_type_parameters,
             &set.updated_type_parameter_tree,
-        ) {
-            let detail = if existing_type.nests_fields() {
-                "Incompatible field change within RECORD column"
-            } else {
-                "Narrowing type parameters is not compatible"
-            };
-            return reject_schema_mismatch(&alter.name_path, detail);
+        );
+        if is_compatible && parameters_widen(existing, updated) {
+            continue;
         }
+        let problem = if existing_type.nests_fields() {
+            invalid!("Incompatible field change within RECORD column")
+        } else if is_compatible {
+            invalid!("Narrowing type parameters is not compatible")
+        } else {
+            invalid!(
+                "Field {} has changed type from {} to {}",
+                set.column,
+                schema_type_name(existing_type),
+                schema_type_name(&set.updated_type)
+            )
+        };
+        return Err(problem.with_object_path(alter.name_path.iter().map(String::as_str)));
     }
     Ok(())
 }
@@ -97,10 +88,6 @@ fn changed_collation(
             ))
         }
     }
-}
-
-fn reject_schema_mismatch<T>(name_path: &[String], detail: impl std::fmt::Display) -> Result<T> {
-    Err(invalid!("{detail}").with_object_path(name_path.iter().map(String::as_str)))
 }
 
 fn type_change_allowed(from: &Type, to: &Type) -> bool {

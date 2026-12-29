@@ -34,7 +34,7 @@ pub(super) fn options(
 ) -> Result<FileOptions> {
     let mut files = FileOptions::new(OptionTarget::ExternalTable);
     let list = OptionTarget::ExternalTable.into();
-    check_options(&create.base.option_list, &list, |declared, option| {
+    check_options(&create.base.option_list, &list, &mut |declared, option| {
         let value = values.valid_value(declared, option, &list)?;
         files.push(declared.name, value.map(Cow::into_owned));
         Ok(())

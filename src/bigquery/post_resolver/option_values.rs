@@ -128,7 +128,7 @@ fn table_options(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<Option<r::Value>> {
     let mut expiration_days = None;
-    check_options(options, list, |declared, option| {
+    check_options(options, list, &mut |declared, option| {
         let value = values.valid_value(declared, option, list)?;
         if declared.name == "partition_expiration_days" {
             expiration_days = value.map(Cow::into_owned);
@@ -142,9 +142,7 @@ fn table_options(
 /// does after the labels.
 pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     let options = match stmt {
-        S::CreateTable(create) if create.clone_from.is_none() && create.copy_from.is_none() => {
-            &create.base.option_list
-        }
+        S::CreateTable(create) if !is_clone_or_copy(create) => &create.base.option_list,
         S::CreateTableAsSelect(create) => &create.base.option_list,
         S::CreateMaterializedView(view) => &view.base.option_list,
         _ => return Ok(()),
@@ -156,8 +154,7 @@ pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<
         .value(option, &OptionTarget::Table.into())?
         .as_deref()
     {
-        Some(r::Value::String(name)) => validate_kms_key_name(name)
-            .map_err(|message| Error::analysis(AnalysisKind::InvalidValue, message)),
+        Some(r::Value::String(name)) => validate_kms_key_name(name).or_else(reject_value),
         _ => Ok(()),
     }
 }
@@ -170,7 +167,7 @@ pub(super) fn property_graph_option_values(
 ) -> Result<()> {
     let mut check = |options, target| {
         let list = OptionsClause::from(target);
-        check_options(options, &list, |declared, option| {
+        check_options(options, &list, &mut |declared, option| {
             values.valid_value(declared, option, &list).map(|_| ())
         })
     };
@@ -198,7 +195,7 @@ pub(super) fn routine_options<'o>(
         ..target.into()
     };
     let mut given = Vec::new();
-    check_options(options, &list, |declared, option| {
+    check_options(options, &list, &mut |declared, option| {
         let name = declared.name;
         if name == "library" {
             if target == OptionTarget::TemporaryFunction && language == SQL {
@@ -237,7 +234,7 @@ pub(super) fn export_data_option_values(
     let mut compression = None;
     let mut uri = None;
     let (mut delimiter, mut header, mut logical_types) = (false, false, false);
-    check_options(&export.option_list, &list, |declared, option| {
+    check_options(&export.option_list, &list, &mut |declared, option| {
         let Some(value) = values.valid_value(declared, option, &list)? else {
             return Ok(());
         };
@@ -419,7 +416,7 @@ impl OptionsClause<'_> {
 }
 
 pub(super) fn constant_options(options: &[r::ResolvedOption], target: OptionTarget) -> Result<()> {
-    check_options(options, &target.into(), |_, _| Ok(()))
+    check_options(options, &target.into(), &mut |_, _| Ok(()))
 }
 
 /// Checks each option's name and constancy, then passes its declaration and the option itself to
@@ -427,9 +424,9 @@ pub(super) fn constant_options(options: &[r::ResolvedOption], target: OptionTarg
 pub(super) fn check_options<'o>(
     options: &'o [r::ResolvedOption],
     list: &OptionsClause<'_>,
-    mut check_value: impl FnMut(&DdlOption, &'o r::ResolvedOption) -> Result<()>,
+    check_value: &mut dyn FnMut(&DdlOption, &'o r::ResolvedOption) -> Result<()>,
 ) -> Result<()> {
-    let mut seen = crate::hash::HashSet::default();
+    let mut seen = Vec::new();
     for option in options {
         let Some(declared) = lookup(list.target, &option.name) else {
             list.constant_value(option)?;
@@ -440,8 +437,11 @@ pub(super) fn check_options<'o>(
             reject!("Unsupported option '{}' in {}", option.name, list.name);
         }
         let may_repeat = list.target == OptionTarget::UndropSchema || name == "library";
-        if !may_repeat && !seen.insert(name) {
-            reject!("{}", specified_more_than_once(name, &list.name));
+        if !may_repeat {
+            if seen.contains(&name) {
+                reject!("{}", specified_more_than_once(name, &list.name));
+            }
+            seen.push(name);
         }
         list.constant_value(option)?;
         check_value(&declared, option)?;
@@ -457,13 +457,14 @@ pub(super) fn altered_option_values(
 ) -> Result<()> {
     if alter.object == ast::AlterObject::Schema {
         let options = alter.alter_action_list.iter().filter_map(set_options_list);
-        let mut locations = options
-            .flatten()
-            .filter(|option| option.name.eq_ignore_case("location"))
-            .peekable();
-        if locations.peek().is_some() {
-            let list = OptionsClause::from(OptionTarget::Schema);
-            locations.try_for_each(|location| list.constant_value(location))?;
+        let mut sets_location = false;
+        for option in options.flatten() {
+            if option.name.eq_ignore_case("location") {
+                OptionsClause::from(OptionTarget::Schema).constant_value(option)?;
+                sets_location = true;
+            }
+        }
+        if sets_location {
             reject!("Unknown option: location");
         }
     }
@@ -505,7 +506,7 @@ pub(super) fn altered_options(
             expiration_days.map_or(Ok(()), |days| positive_partition_expiration(&days))
         }
         OptionTarget::Schema => {
-            check_options(options, &target.into(), schema_options::option_value)?;
+            check_options(options, &target.into(), &mut schema_options::option_value)?;
             if has_option(options, "replica_kms_key") {
                 reject!("Unknown option: replica_kms_key");
             }

@@ -600,11 +600,11 @@ SELECT b IN (SELECT u FROM mixed) FROM mixed
 SELECT 1 FROM mixed JOIN binary_u USING(u)
   Column 'u' in USING has types that do not support equality comparison: STRING at [1:41]
 
-# Only a written collation is refused as unsupported
-# Upstream accepts the catalog's collation; BigQuery has no `binary` column to ask about.
+# A created column may not have an unsupported collation
+# BigQuery has no `binary` column to ask about.
 SELECT b FROM mixed
-CREATE TABLE t2 AS SELECT CONCAT(b, 'x') AS c FROM mixed
 CREATE VIEW v2 AS SELECT b FROM mixed
+  Collation 'binary' is unsupported.
 CREATE TABLE t2 AS SELECT COLLATE(b, 'binary') AS c FROM mixed
   Collation 'binary' is unsupported.
 

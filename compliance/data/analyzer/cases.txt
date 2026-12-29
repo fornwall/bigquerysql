@@ -5073,7 +5073,7 @@ collation.test :: CREATE FUNCTION TemplatedStringEq(a ANY TYPE, b ANY TYPE) AS (
 collation.test :: CREATE FUNCTION TemplatedUdfImplicitReturnType(a ANY TYPE, b ANY TYPE) AS (\n  (a, b)\n);\n	ignored	recorded against another catalog (use_database): use_database=SampleCatalog
 collation.test :: CREATE FUNCTION udf_with_explicit_return_type_and_collated_body(s STRING)\nRETURNS STRING AS (\n  COLLATE(s, 'und:ci')\n);\n :: {{+TYPE_ANNOTATIONS_ON_SQL_FUNCTION_ARGUMENTS}}	failing	tree expected, we errored: got ERROR: Collation "und:ci" in return type of user-defined function body is not allowed [at 2:19] (want CreateFunctionStmt ⏎ +-name_path=udf_with_explicit_return_type_and_…
 collation.test :: CREATE FUNCTION udf_with_explicit_return_type_and_collated_body(s STRING)\nRETURNS STRING AS (\n  COLLATE(s, 'und:ci')\n);\n :: {{-TYPE_ANNOTATIONS_ON_SQL_FUNCTION_ARGUMENTS}}	passing	
-collation.test :: CREATE MATERIALIZED VIEW mv\nAS SELECT * FROM CollatedTable\n	failing	wrong tree: got CreateMaterializedViewStmt ⏎ +-name_path=mv ⏎ +-output_column_list= ⏎ | +-CollatedTable.string_ci#1{Collation:"und:ci"} AS string_ci [STRING] ⏎ | +-CollatedTable.string_binary#2{Collat…
+collation.test :: CREATE MATERIALIZED VIEW mv\nAS SELECT * FROM CollatedTable\n	passing(override)	
 collation.test :: CREATE MATERIALIZED VIEW mv\nAS SELECT COLLATE('foo', 'und:ci') AS col1, STRUCT(COLLATE('bar', 'binary') AS col2_1, 1 AS col2_2) AS col2;\n	passing(override)	
 collation.test :: CREATE SCHEMA COLLATE 'und:ci' myProject.mySchema;\n	passing	
 collation.test :: CREATE SCHEMA myProject.mySchema DEFAULT COLLATE 'und:ci' OPTIONS(a="b", c="d");\n	passing(override)	
@@ -5224,7 +5224,7 @@ collation.test :: create table t (a int64, b string) default collate concat('und
 collation.test :: create table t (a int64, b struct<int64, string collate 'und:ci', float64>);\n	passing(override)	
 collation.test :: create table t (a int64, b struct<string> collate 'und:ci');\n	passing	
 collation.test :: create table t1 like KeyValue DEFAULT COLLATE 'und:ci' partition by Key cluster by Key options(table_option=1) ;\n	passing(override)	
-collation.test :: create view t\nas select * from CollatedTable\n	failing	wrong tree: got CreateViewStmt ⏎ +-name_path=t ⏎ +-output_column_list= ⏎ | +-CollatedTable.string_ci#1{Collation:"und:ci"} AS string_ci [STRING] ⏎ | +-CollatedTable.string_binary#2{Collation:"binary"}…
+collation.test :: create view t\nas select * from CollatedTable\n	passing(override)	
 collation.test :: select ('a', string_ci) = ('b', string_binary)\nfrom CollatedTable\n	passing	
 collation.test :: select * FROM (select string_ci, collate(string_binary, '') as col, 'foo' as value from CollatedTable)\nPIVOT(string_agg(distinct col) FOR value IN (collate('Value_1', 'und:ci') AS v1, 'Value_2' AS v2));\n :: {{,+SIMPLIFY_PIVOT_REWRITE}}	failing	error expected, we resolved: got (resolved successfully) (want ERROR: Collation "und:ci" in PIVOT IN clause is not supported [at 2:46])
 collation.test :: select * FROM (select string_ci, collate(string_binary, '') as col, 'foo' as value from CollatedTable)\nPIVOT(string_agg(distinct col) FOR value IN (collate('Value_1', 'und:ci') AS v1, 'Value_2' AS v2));\n :: {{}}	failing	error expected, we resolved: got (resolved successfully) (want ERROR: Collation "und:ci" in PIVOT IN clause is not supported [at 2:46])

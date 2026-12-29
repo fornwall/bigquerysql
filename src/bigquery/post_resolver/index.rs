@@ -71,9 +71,7 @@ fn vector_index_partitioning(
     if entries.is_empty() {
         return Ok(());
     }
-    let mut options = create.option_list.iter();
-    let index_type = options.find(|option| option.name.eq_ignore_case("index_type"));
-    let index_type = match index_type {
+    let index_type = match named_option(&create.option_list, "index_type") {
         Some(option) => values.value(option, &OptionTarget::VectorIndex.into())?,
         None => None,
     };
@@ -113,7 +111,7 @@ fn search_index_options(
 ) -> Result<Option<Vec<Type>>> {
     let list = OptionsClause::from(target);
     let mut types = Some(Vec::new());
-    check_options(options, &list, |declared, option| {
+    check_options(options, &list, &mut |declared, option| {
         let value = values.valid_value(declared, option, &list)?;
         if declared.name == "data_types" {
             match value.as_deref() {
@@ -128,26 +126,27 @@ fn search_index_options(
 }
 
 fn indexed_types(names: &[r::Value]) -> Result<Vec<Type>> {
+    // BigQuery calls the list of a column the same.
+    let list = OptionTarget::SearchIndex.list_name();
     let mut types = Vec::with_capacity(names.len());
     let mut seen = crate::ascii::NameSet::default();
-    let mut repeats = false;
+    let mut unsupported = None;
     for name in names {
         let r::Value::String(name) = name else {
             continue;
         };
-        types.push(indexed_type(name));
-        repeats |= !seen.insert(name);
+        if !seen.insert(name) {
+            reject!("'data_types' contains duplicates; failed to set 'data_types' in {list}.");
+        }
+        match indexed_type(name) {
+            Ok(ty) => types.push(ty),
+            Err(problem) => unsupported = unsupported.or(Some(problem)),
+        }
     }
-    let types = if repeats {
-        Err("'data_types' contains duplicates".to_owned())
-    } else {
-        types.into_iter().collect()
-    };
-    types.map_err(|problem| {
-        // BigQuery calls the list of a column the same.
-        let list = OptionTarget::SearchIndex.list_name();
-        invalid!("{problem}; failed to set 'data_types' in {list}.")
-    })
+    reject_if(
+        unsupported.map(|problem| format!("{problem}; failed to set 'data_types' in {list}.")),
+    )?;
+    Ok(types)
 }
 
 /// The type that `name`, one that `data_types` takes, stands for, or why a search index does not

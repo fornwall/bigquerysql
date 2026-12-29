@@ -1,4 +1,6 @@
 use super::*;
+use crate::bigquery::option_setting::{NOT_A_CONSTANT_EXPRESSION, unsupported_function_call};
+use crate::bigquery::table_schema::value_over_maximum_length;
 use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn declared_column_default(column: &r::ColumnDefinition) -> Result<()> {
@@ -34,8 +36,7 @@ fn first_overlong_value(field: &DeclaredField<'_>, value: &r::Value) -> Option<S
     i64::try_from(length)
         .is_ok_and(|length| length > max)
         .then(|| {
-            let violation =
-                crate::bigquery::table_schema::value_over_maximum_length(type_name, max, length);
+            let violation = value_over_maximum_length(type_name, max, length);
             format!("Field {}: {violation}", field.path)
         })
 }
@@ -49,15 +50,17 @@ pub(super) fn altered_column_defaults(alter: &r::AlterObjectStmt) -> Result<()> 
     Ok(())
 }
 
-pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Option<String> {
-    let default = column.default_value.as_ref()?;
+pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Result<()> {
+    let Some(default) = &column.default_value else {
+        return Ok(());
+    };
     let (field, sql) = (&column.name, &default.sql);
-    Some(format!(
+    reject!(
         "Add field with default value to an existing table schema is not supported; Field: \
          {field}. You can achieve the same result by executing the following 3 statements: \n1. \
          ALTER TABLE my_table ADD COLUMN {field}; \n2. ALTER TABLE my_table ALTER COLUMN {field} \
          SET DEFAULT {sql}; \n3. UPDATE my_table SET {field} = {sql} WHERE TRUE; \n"
-    ))
+    );
 }
 
 fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
@@ -87,92 +90,65 @@ fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()>
             "Invalid default value expression for column {column}; Function not found: {name}"
         ));
     }
-    let reason = match check_default(&default.expression) {
-        DefaultCheck::UnsupportedCall(name) => {
-            crate::bigquery::option_setting::unsupported_function_call(&name)
-        }
-        DefaultCheck::NotConstant => {
-            crate::bigquery::option_setting::NOT_A_CONSTANT_EXPRESSION.to_string()
-        }
-        DefaultCheck::Constant | DefaultCheck::Unchecked => return Ok(()),
-    };
-    reject_value(format!(
-        "Invalid default value expression for column {column}; {reason}"
-    ))
+    let mut reason = None;
+    if !decides_default(&default.expression, &mut reason) {
+        return Ok(());
+    }
+    reject_value_if(
+        reason.map(|reason| {
+            format!("Invalid default value expression for column {column}; {reason}")
+        }),
+    )
 }
 
-/// What the column default rule finds in a default value expression.
-enum DefaultCheck {
-    /// Literals, and casts, structs, field accesses and allowed calls over them.
-    Constant,
-    /// A call to a function a default value may not call, named as the message names it.
-    UnsupportedCall(String),
-    /// A call rejected as not a constant expression, without naming the function.
-    NotConstant,
-    /// An expression this rule leaves to other checks.
-    Unchecked,
-}
-
-fn check_default(expr: &r::Expr) -> DefaultCheck {
+/// Whether `expr` consists of literals, and of casts, structs, field accesses and builtin calls
+/// over them. Notes in `reason` why the first call that a default value may not have is refused.
+/// Other checks decide about any other expression.
+fn decides_default(expr: &r::Expr, reason: &mut Option<String>) -> bool {
+    let mut decides = |expr| decides_default(expr, reason);
     match expr {
-        r::Expr::Literal { .. } => DefaultCheck::Constant,
+        r::Expr::Literal { .. } => true,
         r::Expr::Cast { expr, format, .. } => {
-            let format = format
-                .as_deref()
-                .into_iter()
-                .flat_map(|cast| std::iter::once(&cast.format).chain(cast.time_zone.iter()));
-            check_each(std::iter::once(expr.as_ref()).chain(format))
+            decides(expr)
+                && format.as_deref().is_none_or(|cast| {
+                    decides(&cast.format) && cast.time_zone.as_ref().is_none_or(decides)
+                })
         }
-        r::Expr::MakeStruct { fields, .. } => check_each(fields.iter()),
-        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => {
-            check_default(expr)
-        }
-        r::Expr::FunctionCall { function, args, .. } => match function {
-            Function::Builtin(builtin) if builtin.definition().column_default => {
-                check_each(args.iter())
+        r::Expr::MakeStruct { fields, .. } => fields.iter().all(decides),
+        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => decides(expr),
+        r::Expr::FunctionCall {
+            function: Function::Builtin(builtin),
+            args,
+            ..
+        } => {
+            if builtin.definition().column_default {
+                return args.iter().all(decides);
             }
-            Function::Builtin(builtin) => check_disallowed_builtin(*builtin),
-            Function::UserDefined(_) => DefaultCheck::Unchecked,
-        },
-        _ => DefaultCheck::Unchecked,
+            reason.get_or_insert_with(|| refused_call(*builtin));
+            true
+        }
+        _ => false,
     }
 }
 
-fn check_each<'a>(exprs: impl Iterator<Item = &'a r::Expr>) -> DefaultCheck {
-    let mut result = DefaultCheck::Constant;
-    for expr in exprs {
-        let checked = check_default(expr);
-        match checked {
-            DefaultCheck::Unchecked => return DefaultCheck::Unchecked,
-            DefaultCheck::UnsupportedCall(_) | DefaultCheck::NotConstant => {
-                if matches!(result, DefaultCheck::Constant) {
-                    result = checked;
-                }
-            }
-            DefaultCheck::Constant => {}
-        }
-    }
-    result
-}
-
-fn check_disallowed_builtin(builtin: BuiltinFunction) -> DefaultCheck {
-    use BuiltinFunction::*;
+fn refused_call(builtin: BuiltinFunction) -> String {
+    use BuiltinFunction as B;
     match builtin {
-        Typeof => DefaultCheck::UnsupportedCall("IF".to_string()),
-        ArrayFirst
-        | ArrayLast
-        | ArraySlice
-        | ArrayIncludes
-        | ArrayIncludesAll
-        | ArrayIncludesAny
-        | InternalLikeAll
-        | InternalLikeAllArray
-        | InternalLikeAny
-        | InternalLikeAnyArray
-        | InternalNotLikeAll
-        | InternalNotLikeAllArray
-        | InternalNotLikeAny
-        | InternalNotLikeAnyArray => DefaultCheck::NotConstant,
-        _ => DefaultCheck::UnsupportedCall(builtin.sql_name()),
+        B::Typeof => unsupported_function_call("IF"),
+        B::ArrayFirst
+        | B::ArrayLast
+        | B::ArraySlice
+        | B::ArrayIncludes
+        | B::ArrayIncludesAll
+        | B::ArrayIncludesAny
+        | B::InternalLikeAll
+        | B::InternalLikeAllArray
+        | B::InternalLikeAny
+        | B::InternalLikeAnyArray
+        | B::InternalNotLikeAll
+        | B::InternalNotLikeAllArray
+        | B::InternalNotLikeAny
+        | B::InternalNotLikeAnyArray => NOT_A_CONSTANT_EXPRESSION.to_owned(),
+        _ => unsupported_function_call(&builtin.sql_name()),
     }
 }

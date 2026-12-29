@@ -1,6 +1,3 @@
-use super::collation::{
-    unsupported_collate_specs, unsupported_collation, unsupported_spec_of_column,
-};
 use super::column_default::added_column_default;
 use super::option_values::{OptionValueChecker, OptionsClause, check_options};
 use super::*;
@@ -33,30 +30,20 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         ColumnWalk { values, target }
     }
 
-    pub(super) fn created_columns(
-        &mut self,
-        stmt: &r::Statement,
-        base: &r::CreateTableBase,
-    ) -> Result<()> {
+    pub(super) fn created_columns(&mut self, base: &r::CreateTableBase) -> Result<()> {
         if self.target != OptionTarget::LoadDataColumn {
             collation::supported(&base.collation_name)?;
         }
-        let written = unsupported_collate_specs(stmt);
         for column in base.column_definition_list.iter().rev() {
             self.column(column)?;
-            reject_if(
-                unsupported_spec_of_column(&column.column.collation, &written)
-                    .map(unsupported_collation),
-            )?;
+            collation::of_column(&column.column)?;
         }
         Ok(())
     }
 
     pub(super) fn annotated_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
-        columns
-            .iter()
-            .rev()
-            .try_for_each(|column| self.column(column))
+        let mut last_to_first = columns.iter().rev();
+        last_to_first.try_for_each(|column| self.column(column))
     }
 
     fn column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
@@ -83,17 +70,13 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         self.column(column)?;
         fields::empty_struct(column)?;
         fields::illegal_field_name(column)?;
-        if column
-            .annotations
-            .as_ref()
-            .is_some_and(|annotations| annotations.not_null)
-        {
+        if DeclaredField::of(column).is_some_and(|field| field.annotations.not_null) {
             reject!(
                 "Cannot add required fields to an existing schema. (field: {})",
                 column.name
             );
         }
-        reject_if(added_column_default(column))
+        added_column_default(column)
     }
 
     fn field(&mut self, field: &DeclaredField<'_>) -> Result<()> {
@@ -126,7 +109,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             return Ok(());
         }
         let list = OptionsClause::of_field(self.target, path);
-        check_options(options, &list, |declared, option| {
+        check_options(options, &list, &mut |declared, option| {
             let value = self.values.valid_value(declared, option, &list)?;
             match (declared.name, value.as_deref()) {
                 ("asynchronous", None) => Err(Error::unsupported(

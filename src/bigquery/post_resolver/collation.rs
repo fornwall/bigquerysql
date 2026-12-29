@@ -7,17 +7,27 @@ pub(super) fn supported(name: &CollationName) -> Result<()> {
     reject_if(name.unsupported_name().map(unsupported_collation))
 }
 
-pub(super) fn unsupported_collation(spec: &str) -> String {
+fn unsupported_collation(spec: &str) -> String {
     format!("Collation '{spec}' is unsupported.")
 }
 
 /// A collation that BigQuery does not support on a column of a view or materialized view.
-pub(super) fn view_columns(stmt: &r::Statement, view: &r::CreateViewBase) -> Result<()> {
-    let written = unsupported_collate_specs(stmt);
+pub(super) fn view_columns(view: &r::CreateViewBase) -> Result<()> {
     let mut outputs = view.output_column_list.iter().rev();
-    let unsupported =
-        outputs.find_map(|output| unsupported_spec_of_column(&output.column.collation, &written));
-    reject_if(unsupported.map(unsupported_collation))
+    outputs.try_for_each(|output| of_column(&output.column))
+}
+
+/// Rejects the collation that a created column takes from its expression, if BigQuery does not
+/// support it.
+pub(super) fn of_column(column: &r::ResolvedColumn) -> Result<()> {
+    reject_if(unsupported_name(&column.collation).map(unsupported_collation))
+}
+
+fn unsupported_name(collation: &Collation) -> Option<&str> {
+    match collation {
+        Collation::Children(children) => children.iter().rev().find_map(unsupported_name),
+        scalar => scalar.unsupported_name(),
+    }
 }
 
 /// Checks a call's collation before its arguments are checked, as BigQuery does: a COLLATE
@@ -118,34 +128,5 @@ fn unsupported_collate_spec(args: &[r::Expr]) -> Option<&str> {
             .unsupported_name()
             .map(|_| spec.as_str()),
         _ => unreachable!("COLLATE's pre-resolution constraint requires a string literal"),
-    }
-}
-
-pub(super) fn unsupported_collate_specs(stmt: &r::Statement) -> Vec<&str> {
-    r::visit::Node::Statement(stmt)
-        .descendants()
-        .filter_map(|node| match node.as_expr() {
-            Some(r::Expr::FunctionCall {
-                function: Function::Builtin(BuiltinFunction::Collate),
-                args,
-                ..
-            }) => unsupported_collate_spec(args),
-            _ => None,
-        })
-        .collect()
-}
-
-pub(super) fn unsupported_spec_of_column<'a>(
-    collation: &'a Collation,
-    written: &[&str],
-) -> Option<&'a str> {
-    match collation {
-        Collation::Children(children) => children
-            .iter()
-            .rev()
-            .find_map(|child| unsupported_spec_of_column(child, written)),
-        scalar => scalar
-            .unsupported_name()
-            .filter(|spec| written.contains(spec)),
     }
 }
