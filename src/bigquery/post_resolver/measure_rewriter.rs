@@ -1,14 +1,11 @@
 use super::*;
 use crate::descendants::Descendants;
-use crate::function::{BuiltinFunction as B, Function};
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved::visit::Node;
 
-/// The measures BigQuery cannot rewrite, which it reports once a statement calls AGG.
+/// The measures that BigQuery cannot rewrite in a statement that calls AGG.
 pub(super) fn unsupported_measure_use(stmt: &r::Statement) -> Result<()> {
     let root = Node::Statement(stmt);
-    if !nodes_except_options(root).any(|node| is_agg(node.as_expr())) {
-        return Ok(());
-    }
     reject_if(Descendants::new(root, push_children_in_rewriter_order).find_map(unsupported))
 }
 
@@ -24,7 +21,7 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
             )
         }
         Node::Expr(r::Expr::AggregateFunctionCall(call))
-            if is_agg_call(call)
+            if is_agg(&call.function)
                 && !matches!(
                     call.args.as_slice(),
                     [r::Expr::ColumnRef { .. }
@@ -53,10 +50,9 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
             )
         }
         Node::MeasureGroup(group)
-            if group
-                .aggregate_list
-                .iter()
-                .any(|computed| is_agg(Some(&computed.expr))) =>
+            if (group.aggregate_list.iter())
+                .filter_map(|computed| computed.expr.as_aggregate_call())
+                .any(|call| is_agg(&call.function)) =>
         {
             Some(
                 "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE \
@@ -83,12 +79,8 @@ fn push_children_in_rewriter_order<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) 
     }
 }
 
-fn is_agg(expr: Option<&r::Expr>) -> bool {
-    matches!(expr, Some(r::Expr::AggregateFunctionCall(call)) if is_agg_call(call))
-}
-
-fn is_agg_call(call: &r::AggregateCall) -> bool {
-    matches!(call.function, Function::Builtin(B::Agg))
+fn is_agg(function: &Function) -> bool {
+    *function == Function::Builtin(BuiltinFunction::Agg)
 }
 
 fn repeats_a_column(columns: &[r::ResolvedColumn]) -> bool {

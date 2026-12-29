@@ -63,19 +63,19 @@ pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
         Function::Builtin(BuiltinFunction::InternalIsNotDistinctFrom) => "IS NOT DISTINCT FROM",
         _ => return Ok(()),
     };
-    compared_composite(operator, args.iter())
+    compared_composite(operator, args)
 }
 
 /// A PIVOT over a composite value, which BigQuery compares with `IS NOT DISTINCT FROM`.
 pub(super) fn pivot_by_composite(pivot: &r::PivotScan) -> Result<()> {
-    compared_composite("IS NOT DISTINCT FROM", [&pivot.for_expr.expr])
+    compared_composite(
+        "IS NOT DISTINCT FROM",
+        std::slice::from_ref(&pivot.for_expr.expr),
+    )
 }
 
-fn compared_composite<'a>(
-    operator: &str,
-    args: impl IntoIterator<Item = &'a r::Expr>,
-) -> Result<()> {
-    let mut types = args.into_iter().map(r::Expr::ty);
+fn compared_composite(operator: &str, args: &[r::Expr]) -> Result<()> {
+    let mut types = args.iter().map(r::Expr::ty);
     reject_if(types.find(|ty| ty.is_composite()).map(|ty| {
         format!(
             "{operator} can't be used with arguments of type {}",
@@ -87,14 +87,11 @@ fn compared_composite<'a>(
 /// A window partitioned by a composite value, which BigQuery rejects before reading the
 /// window's functions.
 pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result<()> {
-    let composite = group.partition_by.as_ref().and_then(|partitioning| {
-        partitioning
-            .partition_by_list
-            .iter()
-            .map(|key| &key.column.ty)
-            .find(|ty| ty.is_composite())
-    });
-    reject_if(composite.map(|ty| {
+    let Some(partitioning) = &group.partition_by else {
+        return Ok(());
+    };
+    let mut types = (partitioning.partition_by_list.iter()).map(|key| &key.column.ty);
+    reject_if(types.find(|ty| ty.is_composite()).map(|ty| {
         format!(
             "Partitioning by expressions of type {} is unsupported",
             ty.external_name()

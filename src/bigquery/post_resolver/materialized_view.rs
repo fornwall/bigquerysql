@@ -123,17 +123,13 @@ pub(super) fn query(
         if plan.has(|scan| matches!(scan, r::Scan::Sample(_))) {
             reject!("{TABLESAMPLE_OPERATOR}");
         }
-        let refusals = plan.exprs.iter().filter_map(|expr| match expr {
+        return first_refusal(&mut plan.exprs.iter().filter_map(|expr| match expr {
             r::Expr::FunctionCall {
                 function: Function::Builtin(function),
                 ..
             } => refused_in_any_view(*function, false),
             _ => None,
-        });
-        if let Some((_, message)) = refusals.min_by_key(|(place, _)| *place) {
-            reject!("{message}");
-        }
-        return Ok(());
+        }));
     }
     let aggregates = plan.has(|scan| {
         use r::Scan::{Aggregate, Pivot, SetOperation};
@@ -141,11 +137,7 @@ pub(super) fn query(
     }) || (plan.exprs.iter()).any(|expr| matches!(expr, r::Expr::SubqueryExpr(_)));
     let exprs = (plan.exprs.iter()).filter_map(|expr| unsupported_expression(expr, aggregates));
     let scans = plan.steps.iter().filter_map(unsupported_scan);
-    let refusals = exprs.chain(scans).chain(repeated_table(tables));
-    let first = refusals.min_by_key(|(place, _)| *place);
-    if let Some((_, message)) = first {
-        reject!("{message}");
-    }
+    first_refusal(&mut exprs.chain(scans).chain(repeated_table(tables)))?;
     let conjuncts = plan.conjuncts(catalog)?;
     if !plan.reads_a_table(&conjuncts) {
         reject!("{NO_BASE_TABLE}");
@@ -159,6 +151,11 @@ pub(super) fn query(
 
 /// Why BigQuery does not refresh a view incrementally, after the place of the rule in its order.
 type Refusal = (u8, Cow<'static, str>);
+
+fn first_refusal(refusals: &mut dyn Iterator<Item = Refusal>) -> Result<()> {
+    let first = refusals.min_by_key(|(place, _)| *place);
+    reject_if(first.map(|(_, message)| message))
+}
 
 /// Refuses a table that is read twice, the first that BigQuery meets again as it reads the scans
 /// level by level (dry runs of 2026-12-22).

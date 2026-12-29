@@ -39,19 +39,20 @@ pub(super) fn first_query_violation(
 ) -> Result<LaterChecks> {
     let mut walk = Walk {
         stmt,
-        folded_script: context.root == AnalysisRoot::FoldedExpression,
         options: context.options,
         functions: CalledFunctions::default(),
         stack: Vec::with_capacity(32),
         groups: Vec::new(),
-        in_a_column_default: 0,
         rewrites: multilevel::Rewrites::default(),
         is_first_count: false,
         later: LaterChecks::default(),
     };
     walk.stack.push(Visit {
         node: Node::Statement(stmt),
-        location: Location::Statement,
+        location: match context.root {
+            AnalysisRoot::FoldedExpression => Location::FoldedScript,
+            AnalysisRoot::Statement | AnalysisRoot::Expression => Location::Statement,
+        },
         is_grouping_key: false,
         has_read_children: false,
     });
@@ -63,12 +64,23 @@ pub(super) fn first_query_violation(
     Ok(walk.later)
 }
 
-/// Where in the walk a node is, as some rules leave a graph table or a called body alone.
+/// Where in the walk a node is, as some rules hold only in some places.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Location {
     Statement,
     GraphTable,
     CalledBody,
+    ColumnDefault,
+    /// A script expression that folds to a constant, whose calls the script checks.
+    FoldedScript,
+}
+
+impl Location {
+    /// Whether the rules on what BigQuery implements hold here. A script and a column default have
+    /// rules of their own.
+    fn is_planned(self) -> bool {
+        !matches!(self, Location::ColumnDefault | Location::FoldedScript)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -82,8 +94,9 @@ struct Visit<'a> {
 
 impl<'a> Visit<'a> {
     fn child(self, node: Node<'a>) -> Visit<'a> {
-        let location = match (self.location, node.as_scan()) {
-            (Location::Statement, Some(r::Scan::GraphTable(_))) => Location::GraphTable,
+        let location = match (self.location, node) {
+            (Location::Statement, Node::Scan(r::Scan::GraphTable(_))) => Location::GraphTable,
+            (_, Node::ColumnDefaultValue(_)) => Location::ColumnDefault,
             (location, _) => location,
         };
         Visit {
@@ -97,13 +110,10 @@ impl<'a> Visit<'a> {
 
 struct Walk<'a, 'o> {
     stmt: &'a r::Statement,
-    /// Whether the statement is a script expression, whose calls the script checks.
-    folded_script: bool,
     options: &'o crate::AnalyzeOptions,
     functions: CalledFunctions,
     stack: Vec<Visit<'a>>,
     groups: Vec<&'a r::AnalyticFunctionGroup>,
-    in_a_column_default: usize,
     rewrites: multilevel::Rewrites,
     is_first_count: bool,
     later: LaterChecks,
@@ -124,10 +134,10 @@ impl<'a> Walk<'a, '_> {
     fn enter(&mut self, visit: Visit<'a>) -> Result<()> {
         match visit.node {
             Node::Expr(expr) => {
-                if !self.folded_script && self.in_a_column_default == 0 {
+                if visit.location.is_planned() {
                     unsupported_calls::safe_prefix(expr)?;
                     if let Some(r::Value::Json(text)) = expr.as_literal() {
-                        json::check_nesting(text).or_else(|message| reject!("{message}"))?;
+                        reject_if(json::check_nesting(text).err())?;
                     }
                     if let r::Expr::Cast {
                         type_parameters: Some(_),
@@ -144,7 +154,8 @@ impl<'a> Walk<'a, '_> {
                     keys.try_for_each(|key| composite_grouping::made_struct_key(&key.expr))?;
                 }
                 aggregate::safe_call(expr)?;
-                collation::before_arguments(expr, self.folded_script)?;
+                let is_folded = visit.location == Location::FoldedScript;
+                collation::before_arguments(expr, is_folded)?;
             }
             Node::AnalyticFunctionGroup(group) => {
                 if visit.location != Location::GraphTable {
@@ -166,17 +177,13 @@ impl<'a> Walk<'a, '_> {
             Node::ComputedColumn(key) if visit.is_grouping_key => {
                 composite_grouping::made_struct_key(&key.expr)?;
             }
-            Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,
             // BigQuery applies these rules to the query that reads a property.
             Node::GraphPropertyDefinition(_) => return Ok(()),
             _ => {}
         }
         if matches!(
             visit.node,
-            Node::Expr(_)
-                | Node::Scan(_)
-                | Node::AnalyticFunctionGroup(_)
-                | Node::ColumnDefaultValue(_)
+            Node::Expr(_) | Node::Scan(_) | Node::AnalyticFunctionGroup(_)
         ) {
             self.stack.push(Visit {
                 has_read_children: true,
@@ -207,10 +214,16 @@ impl<'a> Walk<'a, '_> {
         match visit.node {
             Node::Expr(expr) => {
                 self.after_arguments(visit, expr)?;
-                if let Some(body) = called_body(expr, &mut self.functions) {
+                // A column default may not call a function that has a body.
+                if visit.location != Location::ColumnDefault
+                    && let Some(body) = called_body(expr, &mut self.functions)
+                {
                     self.stack.extend(body.rev().map(|node| Visit {
                         node,
-                        location: Location::CalledBody,
+                        location: match visit.location {
+                            Location::FoldedScript => Location::FoldedScript,
+                            _ => Location::CalledBody,
+                        },
                         is_grouping_key: false,
                         has_read_children: false,
                     }));
@@ -231,7 +244,6 @@ impl<'a> Walk<'a, '_> {
             Node::AnalyticFunctionGroup(_) => {
                 self.groups.pop();
             }
-            Node::ColumnDefaultValue(_) => self.in_a_column_default -= 1,
             _ => {}
         }
         Ok(())
@@ -239,7 +251,8 @@ impl<'a> Walk<'a, '_> {
 
     fn after_arguments(&mut self, visit: Visit<'a>, expr: &'a r::Expr) -> Result<()> {
         let in_the_statement = visit.location != Location::CalledBody;
-        if !self.folded_script {
+        let is_folded = visit.location == Location::FoldedScript;
+        if !is_folded {
             self.observe_later(expr, in_the_statement);
         }
         match expr {
@@ -248,11 +261,11 @@ impl<'a> Walk<'a, '_> {
                 args,
                 ..
             } => {
-                if !self.folded_script && self.in_a_column_default == 0 {
+                if visit.location.is_planned() {
                     unsupported_calls::unsupported_call(*builtin, args)?;
                 }
                 collation::collated_array_is_distinct(expr)?;
-                if !self.folded_script && visit.location != Location::GraphTable {
+                if !is_folded && visit.location != Location::GraphTable {
                     composite_grouping::distinct_from_composite(expr)?;
                 }
             }
@@ -269,7 +282,7 @@ impl<'a> Walk<'a, '_> {
                 aggregate::analytic_call(call)?;
                 analytic::distinct_modifier(call)?;
                 analytic::null_handling_modifier(call)?;
-                if !self.folded_script {
+                if !is_folded {
                     analytic::tf_idf_window(call, group)?;
                 }
                 analytic::range_null_order(call, group)?;

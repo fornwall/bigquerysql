@@ -4,8 +4,12 @@ use crate::function::{BuiltinFunction, Function};
 
 /// DISTINCT on an analytic function that does not support it.
 pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
-    const DISTINCT_OVER_ALLOWED: [&str; 6] = ["any_value", "avg", "count", "max", "min", "sum"];
-    if !call.distinct || DISTINCT_OVER_ALLOWED.contains(&call.function.name().as_ref()) {
+    use BuiltinFunction as B;
+    let takes_distinct = matches!(
+        call.function,
+        Function::Builtin(B::AnyValue | B::Avg | B::Count | B::Max | B::Min | B::Sum)
+    );
+    if !call.distinct || takes_distinct {
         return Ok(());
     }
     Err(invalid!(

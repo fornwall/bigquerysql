@@ -145,49 +145,31 @@ pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Resu
     let Some((columns, is_value_table)) = value_table::result_columns(stmt) else {
         return Ok(());
     };
-    match columns {
-        [output] if is_value_table => match &output.column.ty {
-            Type::Struct(fields) => {
-                let names = fields.iter().map(|field| (field_name_of(field), &field.ty));
-                output_schema(names, is_queried, |name| {
-                    !name.is_empty() && result_field_characters(name)
-                })
-            }
-            _ => Ok(()),
-        },
-        _ => {
-            let names = (columns.iter()).map(|output| (&*output.name, &output.column.ty));
-            output_schema(names, is_queried, |name| {
-                name.starts_with('$') || result_field_characters(name)
-            })
+    let (columns, fields) = match columns {
+        [output] if is_value_table => {
+            let fields = output.column.ty.struct_fields();
+            (&[][..], fields.unwrap_or_default())
         }
-    }
-}
-
-/// The error of a dry run for the first result column or field with a slash in its name.
-pub(crate) fn result_name_with_slash(stmt: &r::Statement) -> Result<()> {
-    let (columns, _) = value_table::result_columns(stmt).unwrap_or_default();
-    let name = (columns.iter()).find_map(|output| name_with_slash(&output.name, &output.column.ty));
-    reject_value_if(name.map(invalid_query_field_name))
-}
-
-fn output_schema<'a>(
-    names: impl Iterator<Item = (&'a str, &'a Type)> + Clone,
-    is_queried: bool,
-    is_valid: fn(&str) -> bool,
-) -> Result<()> {
-    if let Some((name, _)) = names.clone().find(|(name, _)| !is_valid(name)) {
+        _ => (columns, &[][..]),
+    };
+    let columns = columns
+        .iter()
+        .map(|output| (&*output.name, &output.column.ty));
+    let columns = columns.chain(fields.iter().map(|field| (field_name_of(field), &field.ty)));
+    let is_valid = |name: &str| match name {
+        "" => !is_value_table,
+        _ => name.starts_with('$') && !is_value_table || result_field_characters(name),
+    };
+    if let Some((name, _)) = columns.clone().find(|(name, _)| !is_valid(name)) {
         return reject_value(invalid_query_field_name(name));
     }
-    let empty = names.clone().enumerate().find_map(|(at, (name, ty))| {
-        let path = path_to_empty_struct(ty, published_name)?;
-        let column = published_column(name, at);
-        Some(format!(
-            "Unsupported empty struct type for field '{column}{path}'"
-        ))
-    });
-    reject_if(empty)?;
-    for (at, (name, ty)) in names.enumerate() {
+    for (at, (name, ty)) in columns.clone().enumerate() {
+        reject_if(path_to_empty_struct(ty, published_name).map(|path| {
+            let column = published_column(name, at);
+            format!("Unsupported empty struct type for field '{column}{path}'")
+        }))?;
+    }
+    for (at, (name, ty)) in columns.enumerate() {
         reject_if(too_long_name_error(name))?;
         if is_queried {
             let column = || published_column(name, at);
@@ -196,6 +178,13 @@ fn output_schema<'a>(
         reject_if(too_long_nested_name_error(ty))?;
     }
     Ok(())
+}
+
+/// The error of a dry run for the first result column or field with a slash in its name.
+pub(crate) fn result_name_with_slash(stmt: &r::Statement) -> Result<()> {
+    let (columns, _) = value_table::result_columns(stmt).unwrap_or_default();
+    let name = (columns.iter()).find_map(|output| name_with_slash(&output.name, &output.column.ty));
+    reject_value_if(name.map(invalid_query_field_name))
 }
 
 fn published_column(name: &str, at: usize) -> Cow<'_, str> {

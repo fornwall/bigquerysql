@@ -313,13 +313,13 @@ impl<'a> Plan<'a> {
 
     /// The conjuncts of each filter and join condition, by its step.
     pub(super) fn conjuncts(&self, catalog: &dyn Catalog) -> Result<Conjuncts> {
-        let conjuncts_of = |step: &Step<'_>| {
+        let mut conjuncts = vec![Vec::new(); self.steps.len()];
+        for (step, conjuncts) in self.steps.iter().zip(&mut conjuncts) {
             let mut parts = Vec::from_iter(match step.scan {
                 r::Scan::Filter(filter) => Some(&filter.predicate),
                 r::Scan::Join(join) => join.join_expr.as_ref(),
                 _ => None,
             });
-            let mut conjuncts = Vec::new();
             while let Some(part) = parts.pop() {
                 match part {
                     r::Expr::FunctionCall {
@@ -330,9 +330,8 @@ impl<'a> Plan<'a> {
                     _ => conjuncts.push(predicate(part, catalog)?),
                 }
             }
-            Ok(conjuncts)
-        };
-        self.steps.iter().map(conjuncts_of).collect()
+        }
+        Ok(conjuncts)
     }
 
     /// Whether BigQuery still reads a table once it has dropped what a constant condition leaves
