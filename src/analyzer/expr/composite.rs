@@ -83,7 +83,7 @@ impl Analyzer<'_> {
                     reject!(
                         span,
                         "Array elements of types {} do not have a common supertype{explanation}",
-                        functions::argument_type_set(&resolved)
+                        functions::argument_type_set(&mut resolved.iter().map(Arg::of))
                     );
                 };
                 ty

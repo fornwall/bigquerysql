@@ -149,7 +149,7 @@ impl GraphLabelExpr {
 }
 
 /// The common type of the edge costs of a cheapest-path search.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphPathCost {
     pub cost_supertype: Type,

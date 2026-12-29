@@ -341,7 +341,7 @@ pub enum ErrorMode {
 }
 
 /// The collation a call operates under and the collation of its result.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OperationCollation(Option<Box<(Collation, Collation)>>);
 
 impl OperationCollation {

@@ -174,7 +174,7 @@ impl Analyzer<'_> {
         let operand_type = inner.ty().clone();
         let inner = infer_untyped_struct_fields(inner, &target, is_safe);
         let from = inner.ty().clone();
-        if !from.equals(&target) && !explicit_cast_allowed(&from, &target) {
+        if !explicit_cast_allowed(&from, &target) {
             return Err(cast_resolution_error(source.span(), &operand_type, &target));
         }
         if let Type::Struct(target_fields) = &target

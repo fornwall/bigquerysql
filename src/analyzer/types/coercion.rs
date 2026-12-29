@@ -1,9 +1,8 @@
 use super::conversion::{add_cast_or_convert_literal, coerce_null};
-use super::literal::{is_untyped_argument, is_untyped_empty_array};
 use super::supertype::{Arg, Fields, Operand, ValueSource, supertypes};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::{Type, TypeComparisons, TypePairs};
+use crate::types::{Type, VisitedStructs};
 
 pub(crate) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
     from.equals(to)
@@ -86,74 +85,33 @@ impl crate::analyzer::Analyzer<'_> {
 }
 
 pub(crate) fn implicitly_coerces_to(e: &r::Expr, target: &Type) -> bool {
-    if is_untyped_argument(e) || is_untyped_empty_array(e) {
-        return true;
-    }
-    operand_implicitly_coerces_to(
-        Operand::of(e),
-        target,
-        &mut TypePairs::default(),
-        &mut TypeComparisons::default(),
-    )
-}
-
-fn operand_implicitly_coerces_to<'a>(
-    operand: Operand<'a>,
-    target: &'a Type,
-    seen: &mut TypePairs,
-    comparisons: &mut TypeComparisons<'a>,
-) -> bool {
-    let from = operand.ty;
-    if operand.source == ValueSource::Expression
-        && matches!(operand.fields, Fields::FromType)
-        && !seen.first_visit(from, target)
-    {
-        return true;
-    }
-    if comparisons.equals(from, target) {
-        return true;
-    }
-    if coerces_by_value(operand, target) {
-        return true;
-    }
-    if from.is_composite() || target.is_composite() {
-        return composite_coerces_to(operand, target, seen, comparisons);
-    }
-    coerces_implicitly(from, target)
-}
-
-fn composite_coerces_to<'a>(
-    from: Operand<'a>,
-    to: &'a Type,
-    seen: &mut TypePairs,
-    comparisons: &mut TypeComparisons<'a>,
-) -> bool {
-    match (from.ty, to) {
-        (Type::Array(_) | Type::Struct(_), _) if comparisons.equivalent(from.ty, to) => true,
-        (Type::Array(_), Type::Array(_)) => false,
-        (Type::Struct(a), Type::Struct(b)) if a.len() == b.len() => {
-            b.iter()
-                .enumerate()
-                .all(|(index, target)| match from.field(index) {
-                    Arg::Untyped(_) => true,
-                    Arg::Typed(field) => {
-                        operand_implicitly_coerces_to(field, &target.ty, seen, comparisons)
-                    }
-                })
-        }
-        _ => false,
-    }
+    argument_coerces_to(Arg::of(e), target, &mut VisitedStructs::default())
 }
 
 /// Whether a value of type `from` can be assigned to a variable, column or parameter
 /// of type `to`: the types are equal, or `from` coerces implicitly to `to`.
 pub fn type_is_assignable(from: &Type, to: &Type) -> bool {
-    operand_implicitly_coerces_to(
-        Operand::plain(from),
-        to,
-        &mut TypePairs::default(),
-        &mut TypeComparisons::default(),
-    )
+    let from = Arg::Typed(Operand::plain(from));
+    argument_coerces_to(from, to, &mut VisitedStructs::default())
+}
+
+fn argument_coerces_to(arg: Arg<'_>, to: &Type, visited: &mut VisitedStructs) -> bool {
+    let Arg::Typed(operand) = arg else {
+        return true;
+    };
+    match (operand.ty, to) {
+        (Type::Struct(from), Type::Struct(to)) => {
+            let decided_by_type = matches!(operand.fields, Fields::FromType);
+            let mut fields = to.iter().enumerate();
+            from.len() == to.len()
+                && (decided_by_type && !visited.insert(from, to)
+                    || fields.all(|(index, to)| {
+                        argument_coerces_to(operand.field(index), &to.ty, visited)
+                    }))
+        }
+        (Type::Array(_), Type::Array(_)) => operand.ty.equivalent(to),
+        _ => coerces_implicitly(operand.ty, to) || coerces_by_value(operand, to),
+    }
 }
 
 /// Whether `operand` coerces to `to` because its value is written into the query rather than

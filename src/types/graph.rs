@@ -1,11 +1,9 @@
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _, same_names};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::stable_sort;
 
-use super::structural::{Comparison, TypeComparisons};
 use super::{NameStyle, Type, name_with_fields};
 
 /// Whether a graph element is a node or an edge.
@@ -50,13 +48,6 @@ impl PartialEq for GraphPropertyType {
 }
 
 impl Eq for GraphPropertyType {}
-
-impl Hash for GraphPropertyType {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        CaseInsensitiveName(&self.name).hash(state);
-        self.ty.hash(state);
-    }
-}
 
 /// The type of a node or edge of one property graph: its kind and the properties it exposes.
 ///
@@ -145,28 +136,8 @@ impl GraphElementType {
     }
 }
 
-impl PartialEq for GraphElementType {
-    fn eq(&self, other: &Self) -> bool {
-        TypeComparisons::default().graph_elements(self, other, Comparison::Exact)
-    }
-}
-
-impl Eq for GraphElementType {}
-
-impl Hash for GraphElementType {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.kind.hash(state);
-        for name in self.graph_reference.iter().chain(&self.element_table_names) {
-            CaseInsensitiveName(name).hash(state);
-        }
-        for property in &self.property_types {
-            CaseInsensitiveName(&property.name).hash(state);
-        }
-    }
-}
-
 /// The type of a path through one property graph, `GRAPH_PATH`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphPathType {
     /// The type of the path's nodes.
     pub node_type: Arc<GraphElementType>,

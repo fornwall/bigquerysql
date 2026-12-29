@@ -1,5 +1,6 @@
 use crate::analyzer::types::{
-    is_literal, is_untyped_argument, is_untyped_empty_array, is_untyped_null_argument,
+    Arg, Untyped, ValueSource, is_literal, is_untyped_argument, is_untyped_empty_array,
+    is_untyped_null_argument,
 };
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -8,7 +9,6 @@ use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
 
-use super::argument_set::argument_type_set;
 use super::signature::{
     CALL, CallInput, NoMatch, Render, Signature, SpecialArgument, extract_argument_text,
 };
@@ -70,6 +70,53 @@ pub(crate) fn argument_debug_string(e: &r::Expr) -> String {
 
 pub(crate) fn set_member_name(e: &r::Expr) -> String {
     named_or(e, Type::internal_short_type_name)
+}
+
+/// `{INT64, STRING}`: the types of `args`, each once for every kind of source, ordered by type kind
+/// and then with literals last.
+pub(crate) fn argument_type_set<'a>(args: &mut dyn Iterator<Item = Arg<'a>>) -> String {
+    let mut distinct: Vec<Arg<'a>> = Vec::new();
+    for arg in args {
+        let same = |seen: &Arg<'_>| match (seen, &arg) {
+            (Arg::Untyped(seen), Arg::Untyped(arg)) => seen == arg,
+            (Arg::Typed(seen), Arg::Typed(arg)) => {
+                seen.source == arg.source && seen.ty.equals(arg.ty)
+            }
+            _ => false,
+        };
+        if !distinct.iter().any(same) {
+            distinct.push(arg);
+        }
+    }
+    stable_sort::sort_by_key(&mut distinct, |arg| {
+        let ty = arg.type_of();
+        let class = match arg {
+            Arg::Untyped(_) => 2,
+            Arg::Typed(operand) => match operand.source {
+                ValueSource::Expression | ValueSource::Parameter => 0,
+                ValueSource::Literal => 1,
+                ValueSource::LiteralElement => 2,
+            },
+        };
+        let text = match arg {
+            Arg::Untyped(Untyped::EmptyArray) => "empty array".to_string(),
+            _ if ty.is_simple_type() => String::new(),
+            Arg::Typed(operand) if operand.source == ValueSource::LiteralElement => {
+                format!("null {}", ty.debug_string())
+            }
+            _ => ty.debug_string(),
+        };
+        (ty.kind(), class, text)
+    });
+    let names: Vec<String> = distinct
+        .iter()
+        .map(|arg| match arg {
+            Arg::Untyped(Untyped::Null) => "NULL".to_string(),
+            Arg::Untyped(Untyped::EmptyArray) => "[]".to_string(),
+            _ => arg.type_of().internal_short_type_name(),
+        })
+        .collect();
+    format!("{{{}}}", names.join(", "))
 }
 
 fn argument_types_text(args: &[r::Expr], input: &CallInput<'_>) -> String {
@@ -255,7 +302,7 @@ fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
     let mut message = format!(
         "No matching signature for {qualifier} {name} for argument types {} and {}",
         argument_debug_string(lhs),
-        argument_type_set(rest),
+        argument_type_set(&mut rest.iter().map(Arg::of)),
     );
     if rest.iter().any(|rhs| string_literal_vs_bytes(lhs, rhs)) {
         message.push_str(STRING_LITERAL_TO_BYTES_HINT);

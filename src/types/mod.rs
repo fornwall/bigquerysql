@@ -31,14 +31,14 @@ mod measure;
 pub(crate) mod sharing_tests;
 mod structural;
 
-pub(crate) use structural::{TypeComparisons, TypeIdentity, TypePairs};
+pub(crate) use structural::VisitedStructs;
 
 pub use crate::analyzer::types::type_is_assignable;
 pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
 pub use measure::MeasureType;
 
 /// A written collation name, preserving the distinction between absent and explicitly empty.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum CollationName {
     /// No `COLLATE` clause was written.
     #[default]
@@ -107,7 +107,7 @@ impl CollationName {
 ///
 /// BigQuery has no column or variable with a `MAX` parameter, so only
 /// [`analyze_type`](crate::analyze_type) returns one.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TypeParameters {
     /// No parameters were written.
     #[default]
@@ -144,7 +144,7 @@ pub struct AnalyzedType {
 /// Type parameters arranged like the corresponding ARRAY or STRUCT type.
 ///
 /// Nonempty children contain one ARRAY element entry or one entry per STRUCT field.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TypeParameterTree {
     /// Parameters of this level of the type.
     pub parameters: TypeParameters,
@@ -271,7 +271,7 @@ impl CollationNameTree {
 
 /// Resolved collation metadata for a scalar or nested type. Each collation has one spelling, which
 /// [`named`](Self::named) and [`nested`](Self::nested) build.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Collation {
     /// No collation.
     #[default]
@@ -402,6 +402,13 @@ pub enum Type {
     Measure(Arc<MeasureType>),
 }
 
+/// Hashes the kind of the type alone, not what it holds.
+impl Hash for Type {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+    }
+}
+
 impl PartialEq for Type {
     fn eq(&self, other: &Self) -> bool {
         structural::equal(self, other, structural::Comparison::Exact)
@@ -410,15 +417,9 @@ impl PartialEq for Type {
 
 impl Eq for Type {}
 
-impl Hash for Type {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        structural::hash(self, state);
-    }
-}
-
 /// The type of a function argument or option that SQL writes as the name of one of a few values,
 /// such as `ROUNDING_MODE`.
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug)]
 pub struct EnumType {
     /// The type's name in BigQuery's messages.
     pub name: &'static str,
@@ -445,7 +446,7 @@ impl EnumType {
 }
 
 /// A STRUCT field with an optional name and a resolved SQL type.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructField {
     /// The field name; `None` for an anonymous field such as in `STRUCT<INT64>`.
     pub name: Option<String>,
@@ -560,10 +561,6 @@ impl Type {
     /// Compares types structurally while ignoring STRUCT field names.
     pub fn equivalent(&self, other: &Type) -> bool {
         structural::equal(self, other, structural::Comparison::Equivalent)
-    }
-
-    pub(crate) fn same_argument_key(&self, other: &Type) -> bool {
-        structural::equal(self, other, structural::Comparison::ArgumentKey)
     }
 
     /// The element type of an `ARRAY`.

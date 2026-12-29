@@ -4,12 +4,12 @@ use super::properties::ungroupable_description;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
 use crate::resolved as r;
-use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, TypeIdentity};
+use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, StructField, Type};
 use std::borrow::Cow;
 use std::sync::Arc;
 
 pub(crate) fn common_supertype(a: &Type, b: &Type) -> Option<Type> {
-    unify_set(&ArgSet::of_plain([a, b]), &mut Unification::default())
+    unify_args([a, b].map(|ty| Arg::Typed(Operand::plain(ty))).into_iter())
 }
 
 /// Where a typed argument's value comes from, which decides the coercions it takes.
@@ -213,11 +213,12 @@ pub(super) fn supertypes(ty: &Type) -> &'static [Type] {
     }
 }
 
+/// What an argument contributes to the common supertype of `STRUCT`s, by address.
 #[derive(PartialEq, Eq, Hash)]
 enum ArgIdentity {
     Untyped(Untyped),
-    /// A typed argument, by the address of its field expressions or values, or null.
-    Typed(TypeIdentity, ValueSource, *const ()),
+    /// The fields of its type, or `None` when it is no `STRUCT`, and of its value.
+    Typed(Option<*const Vec<StructField>>, ValueSource, *const ()),
 }
 
 impl From<Arg<'_>> for ArgIdentity {
@@ -225,7 +226,10 @@ impl From<Arg<'_>> for ArgIdentity {
         match arg {
             Arg::Untyped(untyped) => Self::Untyped(untyped),
             Arg::Typed(operand) => Self::Typed(
-                TypeIdentity(operand.ty.clone()),
+                match operand.ty {
+                    Type::Struct(fields) => Some(Arc::as_ptr(fields)),
+                    _ => None,
+                },
                 operand.source,
                 match operand.fields {
                     Fields::FromType => std::ptr::null(),
@@ -237,34 +241,27 @@ impl From<Arg<'_>> for ArgIdentity {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
-struct StructArguments {
-    args: Vec<ArgIdentity>,
-    dominant: Option<ArgIdentity>,
-}
+/// The common supertypes of the `STRUCT`s in one call of [`unify_args`], by the arguments and then
+/// the dominant one, since the arguments' types can hold the same `STRUCT`s at exponentially many
+/// paths. Every `STRUCT` among the arguments is a part of the call's.
+type StructSupertypes = HashMap<Vec<ArgIdentity>, Option<Type>>;
 
-#[derive(Default)]
-struct Unification {
-    structures: HashMap<StructArguments, Option<Type>>,
-    without_aliases: HashMap<TypeIdentity, Type>,
-}
-
-fn unify_set(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
-    unify_set_pass(set, false, memo).or_else(|| unify_set_pass(set, true, memo))
+fn unify_set(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Option<Type> {
+    unify_set_pass(set, false, known).or_else(|| unify_set_pass(set, true, known))
 }
 
 fn unify_set_pass(
     set: &ArgSet<'_>,
     treat_parameters_as_literals: bool,
-    memo: &mut Unification,
+    known: &mut StructSupertypes,
 ) -> Option<Type> {
     if set.args.is_empty() {
         return None;
     }
     for operand in set.typed() {
         match operand.ty {
-            Type::Struct(_) => return common_struct_supertype(set, memo),
-            Type::Array(_) => return common_array_supertype(set, memo),
+            Type::Struct(_) => return common_struct_supertype(set, known),
+            Type::Array(_) => return common_array_supertype(set, known),
             Type::GraphElement(_) | Type::GraphPath(_) => return common_graph_supertype(set),
             _ => {}
         }
@@ -286,7 +283,11 @@ fn unify_set_pass(
     };
     let Some(first) = typed.clone().find(|o| !by_value(*o)) else {
         let types = std::iter::once(&dominant).chain(typed.map(|o| o.ty));
-        return unify_set_pass(&ArgSet::of_plain(types), treat_parameters_as_literals, memo);
+        return unify_set_pass(
+            &ArgSet::of_plain(types),
+            treat_parameters_as_literals,
+            known,
+        );
     };
     std::iter::once(first.ty)
         .chain(supertypes(first.ty))
@@ -306,20 +307,18 @@ fn unify_set_pass(
         .cloned()
 }
 
-fn common_struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
-    let key = StructArguments {
-        args: set.args.iter().copied().map(ArgIdentity::from).collect(),
-        dominant: set.dominant.map(ArgIdentity::from),
-    };
-    if let Some(ty) = memo.structures.get(&key) {
+fn common_struct_supertype(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Option<Type> {
+    let args = set.args.iter().chain(&set.dominant);
+    let key = args.copied().map(ArgIdentity::from).collect();
+    if let Some(ty) = known.get(&key) {
         return ty.clone();
     }
-    let ty = struct_supertype(set, memo);
-    memo.structures.insert(key, ty.clone());
+    let ty = struct_supertype(set, known);
+    known.insert(key, ty.clone());
     ty
 }
 
-fn struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
+fn struct_supertype(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Option<Type> {
     let dominant = set.dominant.and_then(Arg::typed)?;
     let Type::Struct(dominant_fields) = dominant.ty else {
         return None;
@@ -347,13 +346,13 @@ fn struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
         }
     }
 
-    let mut supertyped: Vec<crate::types::StructField> = Vec::with_capacity(arity);
+    let mut supertyped: Vec<StructField> = Vec::with_capacity(arity);
     for (index, field_set) in field_sets.iter().enumerate() {
-        let mut field_ty = unify_set(field_set, memo)?;
+        let mut field_ty = unify_set(field_set, known)?;
         if matches!(field_ty, Type::Struct(_)) && dominant.field(index).is_untyped() {
-            field_ty = strip_field_aliases(&field_ty, memo);
+            field_ty = without_field_names(&field_ty, &mut HashMap::default());
         }
-        supertyped.push(crate::types::StructField {
+        supertyped.push(StructField {
             name: dominant_fields[index].name.clone(),
             ty: field_ty,
         });
@@ -411,31 +410,24 @@ fn common_graph_element_supertype(
     ))
 }
 
-fn strip_field_aliases(ty: &Type, memo: &mut Unification) -> Type {
+/// `ty` without the names of its fields and of their fields; `known` holds the `STRUCT`s that the
+/// type shares.
+fn without_field_names(ty: &Type, known: &mut HashMap<*const Vec<StructField>, Type>) -> Type {
     let Type::Struct(fields) = ty else {
         return ty.clone();
     };
-    let key = TypeIdentity(ty.clone());
-    if let Some(ty) = memo.without_aliases.get(&key) {
-        return ty.clone();
+    if let Some(unnamed) = known.get(&Arc::as_ptr(fields)) {
+        return unnamed.clone();
     }
-    let stripped = Type::Struct(
-        fields
-            .iter()
-            .map(|field| crate::types::StructField {
-                name: None,
-                ty: strip_field_aliases(&field.ty, memo),
-            })
-            .collect::<Vec<_>>()
-            .into(),
-    );
-    memo.without_aliases.insert(key, stripped.clone());
-    stripped
+    let unnamed = |field: &StructField| StructField::unnamed(without_field_names(&field.ty, known));
+    let unnamed = Type::Struct(Arc::new(fields.iter().map(unnamed).collect()));
+    known.insert(Arc::as_ptr(fields), unnamed.clone());
+    unnamed
 }
 
 /// Elements do not coerce, so their types differ at most in the names of fields and in the
 /// element tables of a graph.
-fn common_array_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
+fn common_array_supertype(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Option<Type> {
     let Type::Array(dominant) = set.dominant?.type_of() else {
         return None;
     };
@@ -446,7 +438,7 @@ fn common_array_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Ty
             _ => return None,
         }
     }
-    unify_set(&ArgSet::of_plain(elements), memo).map(|element| Type::Array(Arc::new(element)))
+    unify_set(&ArgSet::of_plain(elements), known).map(|element| Type::Array(Arc::new(element)))
 }
 
 pub(crate) fn set_operation_column_supertype(
@@ -496,5 +488,5 @@ pub(crate) fn unify_args<'a>(args: impl Iterator<Item = Arg<'a>> + Clone) -> Opt
     if set.args.is_empty() {
         return Some(Type::Int64);
     }
-    unify_set(&set, &mut Unification::default())
+    unify_set(&set, &mut StructSupertypes::default())
 }

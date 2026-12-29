@@ -62,7 +62,7 @@ pub(super) fn result(args: &[r::Expr], span: Span) -> Result<Type> {
         field.ty = ty;
     }
     for (index, field) in fields.iter().enumerate() {
-        if !field.ty.equals(text) && !explicit_cast_allowed(text, &field.ty) {
+        if !explicit_cast_allowed(text, &field.ty) {
             let group = match &field.name {
                 Some(name) => Cow::Borrowed(name.as_str()),
                 None => (index + 1).to_string().into(),

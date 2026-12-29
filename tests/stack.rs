@@ -1,5 +1,4 @@
 use std::fmt::Write as _;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 use bigquerysql::{
     Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ErrorKind, SimpleCatalog, SimpleTable,
@@ -203,8 +202,6 @@ fn types_resolve_on_the_required_stack() {
         debug_to_sink(&ty);
         let copy = ty.clone();
         assert_eq!(copy, ty);
-        assert_eq!(hash(&copy.ty), hash(&ty.ty));
-        assert_eq!(hash(&copy.type_parameters), hash(&ty.type_parameters));
         assert!(!ty.ty.type_name().is_empty());
     });
 }
@@ -213,12 +210,6 @@ fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
         .with_property_graph(PropertyGraph::new(["g"]))
         .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
-}
-
-fn hash(value: &impl Hash) -> u64 {
-    let mut hash = DefaultHasher::new();
-    value.hash(&mut hash);
-    hash.finish()
 }
 
 fn debug_to_sink(value: &impl std::fmt::Debug) {

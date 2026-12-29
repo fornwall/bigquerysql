@@ -1,6 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
 mod argument_check;
-mod argument_set;
 mod argument_type;
 mod bigquery_builtins;
 pub(crate) mod builtins;
@@ -13,7 +12,6 @@ pub(crate) mod named;
 pub(super) mod regexp_groups;
 mod signature;
 
-pub(super) use argument_set::argument_type_set;
 pub(crate) use builtins::FPE_KEY_TYPE;
 pub(crate) use collation::collation_debug;
 pub(crate) use collation::{
@@ -21,7 +19,7 @@ pub(crate) use collation::{
 };
 pub(crate) use constraint::remove_wrapping_casts;
 pub(super) use message::{
-    argument_debug_string, argument_user_facing_name, check_bitwise_same_type,
+    argument_debug_string, argument_type_set, argument_user_facing_name, check_bitwise_same_type,
     check_shift_first_argument, no_matching_signature_for_case, safe_error_mode_not_supported,
     set_member_name, unable_to_coerce,
 };

@@ -1,73 +1,43 @@
 use crate::error::Error;
-use crate::types::{Type, TypeComparisons, TypePairs};
+use crate::types::{Type, VisitedStructs};
 
-pub(crate) fn cast_allowed(from: &Type, to: &Type) -> bool {
-    use Type::*;
-    if from.is_numeric() && to.is_numeric() {
-        return true;
-    }
-    let textual = |ty: &Type| {
-        matches!(
-            ty,
-            Bool | Bytes
-                | Date
-                | Timestamp
-                | Time
-                | Datetime
-                | Interval
-                | Range(_)
-                | Int64
-                | Float64
-                | Numeric
-                | BigNumeric
-        )
-    };
-    if (*from == String && textual(to)) || (textual(from) && *to == String) {
-        return true;
-    }
-    if let (Range(from_element), Range(to_element)) = (from, to) {
-        return from_element.equals(to_element);
-    }
-    matches!(
-        (from, to),
-        (Bool, Int64)
-            | (Int64, Bool)
-            | (Date, Datetime | Timestamp)
-            | (Timestamp, Date | Datetime | Time)
-            | (Datetime, Date | Time | Timestamp)
-    )
-}
-
+/// Whether `CAST` converts `from` to `to`, which may be the same type.
 pub(crate) fn explicit_cast_allowed(from: &Type, to: &Type) -> bool {
-    explicit_cast_allowed_impl(
-        from,
-        to,
-        &mut TypePairs::default(),
-        &mut TypeComparisons::default(),
-    )
+    casts(from, to, &mut VisitedStructs::default())
 }
 
-fn explicit_cast_allowed_impl<'a>(
-    from: &'a Type,
-    to: &'a Type,
-    seen: &mut TypePairs,
-    comparisons: &mut TypeComparisons<'a>,
-) -> bool {
-    if !seen.first_visit(from, to) {
-        return true;
-    }
+fn casts(from: &Type, to: &Type, visited: &mut VisitedStructs) -> bool {
     match (from, to) {
-        (Type::Struct(a), Type::Struct(b)) => {
-            a.len() == b.len()
-                && a.iter().zip(b.iter()).all(|(p, q)| {
-                    comparisons.exact(&p.ty, &q.ty)
-                        || explicit_cast_allowed_impl(&p.ty, &q.ty, seen, comparisons)
-                })
+        (Type::Struct(from), Type::Struct(to)) => {
+            from.len() == to.len()
+                && (!visited.insert(from, to)
+                    || (from.iter().zip(&**to)).all(|(from, to)| casts(&from.ty, &to.ty, visited)))
         }
-        (Type::Array(_), _) => comparisons.equivalent(from, to),
-        (Type::Struct(_), _) | (_, Type::Struct(_) | Type::Array(_)) => false,
-        _ => cast_allowed(from, to),
+        (Type::Array(_), Type::Array(_)) => from.equivalent(to),
+        _ => from.equals(to) || scalar_casts(from, to),
     }
+}
+
+fn scalar_casts(from: &Type, to: &Type) -> bool {
+    use Type::*;
+    let textual = |ty: &Type| {
+        ty.is_numeric()
+            || matches!(
+                ty,
+                Bool | Bytes | Date | Timestamp | Time | Datetime | Interval | Range(_)
+            )
+    };
+    from.is_numeric() && to.is_numeric()
+        || *from == String && textual(to)
+        || textual(from) && *to == String
+        || matches!(
+            (from, to),
+            (Bool, Int64)
+                | (Int64, Bool)
+                | (Date, Datetime | Timestamp)
+                | (Timestamp, Date | Datetime | Time)
+                | (Datetime, Date | Time | Timestamp)
+        )
 }
 
 pub(crate) fn cast_resolution_error(span: crate::Span, from: &Type, to: &Type) -> Error {

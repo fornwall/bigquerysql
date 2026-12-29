@@ -10,9 +10,8 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
-use super::argument_set::{distinct, type_set};
 use super::argument_type::{ArgumentKind, BuiltinArgumentType, Templated};
-use super::message::argument_user_facing_name;
+use super::message::{argument_type_set, argument_user_facing_name};
 use super::named::undeclared_name;
 use super::signature::{ArgumentLayout, CallInput, Explain, Param, Signature, concat_coerces_from};
 use crate::function::{ArgumentCardinality, BuiltinFunction};
@@ -273,21 +272,15 @@ fn unify<'a>(
     args: impl Iterator<Item = Arg<'a>> + Clone,
     explain: Explain,
 ) -> std::result::Result<Option<Type>, String> {
+    if args.clone().next().is_none() {
+        return Ok(None);
+    }
+    // An untyped argument has a say only where no typed one does.
     let typed = args.clone().filter(|arg| matches!(arg, Arg::Typed(_)));
-    let mut types = typed
-        .clone()
-        .filter_map(Arg::typed)
-        .map(|o| o.ty)
-        .peekable();
-    let unified = if types.peek().is_none() {
-        if args.clone().next().is_none() {
-            return Ok(None);
-        }
+    let unified = if typed.clone().next().is_none() {
         unify_args(args)
-    } else if types.all(Type::is_simple_type) {
-        unify_args(typed.clone())
     } else {
-        unify_args(distinct(typed.clone()).into_iter())
+        unify_args(typed.clone())
     };
     unified.map(Some).ok_or_else(|| {
         explain.say(|| {
@@ -295,7 +288,7 @@ fn unify<'a>(
             format!(
                 "Unable to find common supertype for templated argument {kind}\n  \
                  Input types for {kind}: {}",
-                type_set(distinct(typed))
+                argument_type_set(&mut typed.clone())
             )
         })
     })

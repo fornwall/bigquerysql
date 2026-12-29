@@ -1,4 +1,3 @@
-use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::sync::Arc;
 
 use super::{
@@ -20,19 +19,10 @@ pub(crate) fn dag(depth: usize, mut leaf: Type) -> Type {
 
 pub(crate) const DEEP: usize = 80;
 
-const COMPARISONS: [fn(&Type, &Type) -> bool; 4] = [
-    Type::eq,
-    Type::equals,
-    Type::equivalent,
-    Type::same_argument_key,
-];
-
-fn hash_of(ty: &Type) -> u64 {
-    BuildHasherDefault::<DefaultHasher>::default().hash_one(ty)
-}
+const COMPARISONS: [fn(&Type, &Type) -> bool; 3] = [Type::eq, Type::equals, Type::equivalent];
 
 #[test]
-fn comparing_hashing_and_searching_a_shared_type_finishes() {
+fn comparing_and_searching_a_shared_type_finishes() {
     for (left, right, other) in [
         (
             dag(DEEP, Type::Int64),
@@ -50,7 +40,6 @@ fn comparing_hashing_and_searching_a_shared_type_finishes() {
             assert!(comparison(&left, &right));
             assert!(!comparison(&left, &other));
         }
-        assert_eq!(hash_of(&left), hash_of(&right));
         assert!(!left.contains_measure());
     }
 }
@@ -81,35 +70,23 @@ fn mixed_dag(depth: usize, mut ty: Type) -> Type {
 }
 
 #[test]
-fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
+fn each_comparison_ignores_its_differences() {
     let named = |name| Type::Struct(Arc::new(vec![StructField::named(name, Type::Int64)]));
     let lower = named("field");
     let upper = named("FIELD");
     assert_ne!(lower, upper);
     assert!(lower.equals(&upper));
-    assert!(lower.same_argument_key(&upper));
-    assert_eq!(hash_of(&lower), hash_of(&upper));
     assert!(!lower.equals(&named("different")));
     assert!(lower.equivalent(&named("different")));
-    let mut comparisons = super::TypeComparisons::default();
-    assert!(comparisons.equals(&lower, &upper));
-    assert!(!comparisons.exact(&lower, &upper));
-    assert!(!comparisons.exact(&lower, &upper));
-    assert!(comparisons.equivalent(&lower, &upper));
     let unnamed = Type::Struct(Arc::new(vec![StructField::unnamed(Type::Int64)]));
     assert_ne!(unnamed, named(""));
     assert!(unnamed.equals(&named("")));
-    assert!(unnamed.same_argument_key(&named("")));
-    assert_eq!(hash_of(&unnamed), hash_of(&named("")));
-    assert!(!named("Å").same_argument_key(&named("å")));
 
     let node = |table, ty| Type::GraphElement(graph(GraphElementKind::Node, table, ty));
     let first = node("first", lower.clone());
-    let second = node("second", upper.clone());
+    let second = node("second", upper);
     assert_ne!(first, second);
     assert!(first.equals(&second));
-    assert!(!first.same_argument_key(&second));
-    assert!(!first.same_argument_key(&node("first", upper.clone())));
     let differently_named = node("second", named("different"));
     assert!(!first.equals(&differently_named));
     assert!(first.equivalent(&differently_named));
@@ -117,10 +94,9 @@ fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
         ["GRAPH"],
         GraphElementKind::Node,
         ["FIRST"],
-        vec![GraphPropertyType::new("VALUE", lower.clone())],
+        vec![GraphPropertyType::new("VALUE", lower)],
     )));
     assert_eq!(first, respelled);
-    assert_eq!(hash_of(&first), hash_of(&respelled));
 
     let measure = Type::Measure(Arc::new(MeasureType::new(dag(24, Type::Int64))));
     let another = Type::Measure(Arc::new(MeasureType::new(dag(24, Type::Int64))));

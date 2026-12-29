@@ -55,7 +55,7 @@ pub(crate) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
 }
 
 pub(crate) fn supports_equality(ty: &Type) -> bool {
-    ty.find_leaf(false, |ty| comparison(ty) < Comparison::Equality)
+    ty.find_leaf(false, &mut |ty| comparison(ty) < Comparison::Equality)
         .is_none()
 }
 
@@ -66,7 +66,7 @@ pub(super) enum KeyUse {
 }
 
 pub(super) fn no_key_type(ty: &Type, use_: KeyUse) -> Option<&Type> {
-    ty.find_leaf(true, |ty| {
+    ty.find_leaf(true, &mut |ty| {
         (use_ == KeyUse::Partitioning && *ty == Type::Float64)
             || comparison(ty) < Comparison::Grouping
     })
