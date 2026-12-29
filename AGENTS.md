@@ -48,11 +48,10 @@ scripts/fuzz.sh [seconds]
 ## Design
 
 - Keep analysis clock-free; carry time and table-age inputs for engine evaluation.
-- Keep fixed keywords, DDL object types, system variables, and dialect policy in
-  `src/bigquery/`.
-- Sequence post-resolver checks in `post_resolver::validate`, gating the rules on a body
-  that BigQuery checks only where it is read or called. Positioned rules belong in `analyzer/`; measured
-  unpositioned rules belong in `src/bigquery/post_resolver/`.
+- Keep fixed keywords, DDL object types, system variables and dialect policy in `src/bigquery/`.
+- Sequence post-resolver checks in `post_resolver::validate`, gating the rules on a body that
+  BigQuery checks only where it is read or called. Positioned rules belong in `src/analyzer/`,
+  measured unpositioned rules in `src/bigquery/post_resolver/`.
 - After `evaluate_options`, rules walk with `nodes_except_options` or
   `nodes_through_called_bodies` of `src/bigquery/post_resolver/walk.rs`. Walk separately
   only for ancestry, query-block scope, or another order, using
@@ -67,13 +66,11 @@ scripts/fuzz.sh [seconds]
   their input domain, and ordered against interacting rules.
 - Keep query-block ordering local; combine competing rules in one traversal.
   Implement multi-instance rules as tree passes.
-- Put shared runtime encodings in `src/encoding/`, script validation in `src/script.rs`.
-- Keep `src/column_schema.rs` the data-only stored column schema that smallquery's
-  engine and API crates share.
+- Put script validation in `src/script.rs`, and what the crates of smallquery share in
+  `src/encoding/`, for runtime encodings, and `src/column_schema.rs`, for stored columns as data.
 - Borrow SQL, carry byte spans, and never invent positions for synthesized nodes.
-- Take maps and sets from `src/hash.rs` and sort through `src/stable_sort.rs`, which compile their
-  algorithm once for all types; the standard library's maps, sets and sorts cost 2 to 8 KB for each.
-  Scan a list that a statement cannot make long.
+- Use `src/hash.rs` and `src/stable_sort.rs`, compiled once for all types, where a standard map, set
+  or sort takes 2 to 8 KB for each. Scan a list that a statement cannot make long.
 - Define parse nodes with `node!`, which derives their children and dump line from their
   fields, and list them in `ast/visit.rs`'s `nodes!`. Never hand-write a node or its dump.
 - Define resolved tree types with `tree_types!`, marking the columns a node reads `as read`,
@@ -160,7 +157,6 @@ scripts/fuzz.sh [seconds]
   Benchmark only through `scripts/linux-benchmark-{setup,run,teardown}.sh`. Use
   `linux-benchmark-ab.py` with an A/A arm, reject migrated runs, and read results
   through `linux-benchmark-report.py`. Profile with `cargo bench-prof`.
-- Use background-command completion as the signal, not sleep loops or another
-  agent's output files.
+- Wait for a background command to complete, not with sleep loops or another agent's output.
 - Remove agent worktrees when finished. Remove `target/` when no build is active;
   otherwise use `cargo sweep` for stale artifacts.
