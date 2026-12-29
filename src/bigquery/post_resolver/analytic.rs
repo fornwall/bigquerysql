@@ -78,7 +78,7 @@ pub(super) fn is_first_count_is_valid(
 
 pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
     let mut calls = Vec::new();
-    let liveness = Liveness::of(stmt, |node, ancestors| {
+    let liveness = Liveness::of(stmt, &mut |node, ancestors| {
         if let Some(call) = node.as_expr().and_then(r::Expr::as_analytic_call) {
             let is_valid = is_first_count_is_valid(call, options);
             if is_valid != Some(true) {
@@ -86,18 +86,14 @@ pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOption
             }
         }
     });
-    calls.retain(|(location, _)| !liveness.surely_ignores(location));
+    calls.retain(|(location, _)| liveness.reads(location));
+    if calls.iter().any(|(_, is_valid)| *is_valid == Some(false)) {
+        reject!("The argument to the function is_first() cannot be null or negative");
+    }
     if calls.is_empty() {
         return Ok(());
     }
-    if calls
-        .iter()
-        .any(|(location, is_valid)| *is_valid == Some(false) && liveness.surely_reads(location))
-    {
-        reject!("The argument to the function is_first() cannot be null or negative");
-    }
     Err(Error::unsupported(
-        "the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a \
-         WITH query or computed column the statement may never read",
+        "the NULL or negative IS_FIRST count check of an unevaluated argument",
     ))
 }

@@ -11,7 +11,7 @@
 //! passes unless this module can tell that BigQuery refuses it.
 
 use super::join_predicate::{Sides, join_condition};
-use super::liveness::{Liveness, Location};
+use super::liveness::{Liveness, Location, RowCounts};
 use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
@@ -118,7 +118,7 @@ struct Finding<'a> {
 pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)>) -> Result<()> {
     let mut query = Simplifier::default();
     let mut findings = Vec::new();
-    let liveness = Liveness::of(stmt, |node, ancestors| {
+    let liveness = Liveness::of(stmt, &mut |node, ancestors| {
         query.read(node, ancestors);
         let refused = match node {
             Node::Expr(r::Expr::AnalyticFunctionCall(call)) => {
@@ -186,7 +186,7 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
                 may_drop_rows || filters_constants || query.narrows && is_in_an_entry
             }
         };
-        !finding.is_replaced && !may_be_without_rows && liveness.surely_reads(&finding.location)
+        !finding.is_replaced && !may_be_without_rows && liveness.reads(&finding.location)
     });
     let first = findings.into_iter().min_by_key(|finding| finding.rule);
     reject_if(first.map(|finding| finding.error))
@@ -255,8 +255,7 @@ struct Simplifier<'a> {
     /// What is left of the expression of each computed column, by the id of the column.
     computed: Vec<Option<Simplified<'a>>>,
     with_entries: Vec<&'a r::WithEntry>,
-    /// The names of the `WITH` entries that may not return one row.
-    entries_of_many_rows: Vec<&'a str>,
+    row_counts: RowCounts<'a>,
     /// The scans that may leave no rows, for which BigQuery may drop a whole input or the calls
     /// that compute its columns.
     row_drops: usize,
@@ -284,9 +283,7 @@ impl<'a> Simplifier<'a> {
                 false
             }
             Node::WithEntry(entry) => {
-                if !self.may_return_one_row(&entry.subquery) {
-                    self.entries_of_many_rows.push(&entry.name);
-                }
+                self.row_counts.read(entry);
                 self.with_entries.push(entry);
                 false
             }
@@ -315,7 +312,7 @@ impl<'a> Simplifier<'a> {
                 matches!(scan.tvf, r::TableValuedFunctionIdentity::Catalog(_))
             }
             Node::SetOperationItem(item) => {
-                self.unites_constant_rows |= self.may_return_one_row(&item.scan);
+                self.unites_constant_rows |= self.row_counts.may_be_one(&item.scan);
                 false
             }
             // A branch or an operand that BigQuery drops may hold a query. One in an analytic
@@ -452,35 +449,6 @@ impl<'a> Simplifier<'a> {
         })
     }
 
-    fn may_return_one_row(&self, scan: &r::Scan) -> bool {
-        let mut inputs = vec![scan];
-        while let Some(scan) = inputs.pop() {
-            match scan {
-                r::Scan::Aggregate(aggregate)
-                    if aggregate.base.group_by_list.is_empty()
-                        && aggregate.base.grouping_set_list.is_empty() => {}
-                r::Scan::Project(project) => inputs.push(&project.input),
-                r::Scan::Analytic(analytic) => inputs.push(&analytic.input),
-                r::Scan::OrderBy(order_by) => inputs.push(&order_by.input),
-                r::Scan::LimitOffset(limit) => inputs.push(&limit.input),
-                r::Scan::With(with) => inputs.push(&with.query),
-                r::Scan::Join(join) => inputs.extend([&*join.left, &*join.right]),
-                r::Scan::WithRef(with_ref)
-                    if (self.entries_of_many_rows).contains(&&*with_ref.with_query_name) =>
-                {
-                    return false;
-                }
-                r::Scan::Table(_)
-                | r::Scan::Array(_)
-                | r::Scan::Aggregate(_)
-                | r::Scan::Filter(_)
-                | r::Scan::SetOperation(_) => return false,
-                _ => {}
-            }
-        }
-        true
-    }
-
     /// What is left of `expr`. `inside_expression` is whether `expr` is in a subquery or a `WITH`
     /// expression, or BigQuery reads it after replacing its columns.
     fn simplify<'e>(&self, expr: &'e r::Expr, inside_expression: bool) -> Simplified<'e>
@@ -521,7 +489,9 @@ impl<'a> Simplifier<'a> {
             }
             r::Expr::SubqueryExpr(subquery) => match subquery.subquery_type {
                 r::SubqueryType::Scalar => match subquery.subquery.column_list() {
-                    [column] if self.may_return_one_row(&subquery.subquery) => self.column(column),
+                    [column] if self.row_counts.may_be_one(&subquery.subquery) => {
+                        self.column(column)
+                    }
                     _ => Simplified::Column,
                 },
                 r::SubqueryType::Array => {

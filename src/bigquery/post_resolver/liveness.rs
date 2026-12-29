@@ -1,3 +1,5 @@
+//! What the result of a statement reads. BigQuery drops the rest before it checks some rules.
+
 use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
@@ -8,47 +10,19 @@ pub(super) struct Location<'a> {
     with_entry: Option<&'a str>,
     /// The computed columns it is part of.
     columns: Vec<usize>,
-    analytic_is_local: bool,
 }
 
 impl<'a> Location<'a> {
     pub(super) fn of(ancestors: &[Node<'a>]) -> Self {
-        let columns = ancestors.iter().enumerate().filter_map(|(at, node)| {
-            let Node::ComputedColumn(r::ComputedColumn { column, .. }) = node else {
-                return None;
-            };
-            (!is_the_value_of_a_subquery(&ancestors[..at], column.id)).then_some(column.id)
-        });
         Location {
             with_entry: enclosing_with_entry(ancestors),
-            columns: columns.collect(),
-            analytic_is_local: ancestors.iter().all(|node| match node {
-                Node::WithEntry(_) | Node::Expr(r::Expr::SubqueryExpr(_)) => false,
-                Node::Scan(scan) => matches!(
-                    scan,
-                    r::Scan::Project(_)
-                        | r::Scan::Filter(_)
-                        | r::Scan::OrderBy(_)
-                        | r::Scan::LimitOffset(_)
-                        | r::Scan::Analytic(_)
-                ),
-                _ => true,
-            }),
+            columns: computed_columns(ancestors).collect(),
         }
     }
 
     pub(super) fn is_in_a_with_entry(&self) -> bool {
         self.with_entry.is_some()
     }
-}
-
-/// Whether the innermost of `ancestors` that is an expression is a subquery whose value is `column`,
-/// which is read where the subquery is.
-fn is_the_value_of_a_subquery(ancestors: &[Node<'_>], column: usize) -> bool {
-    let expr = ancestors.iter().rev().find_map(|node| node.as_expr());
-    matches!(expr, Some(r::Expr::SubqueryExpr(subquery))
-        if subquery.subquery_type != r::SubqueryType::Exists
-            && ids(subquery.subquery.column_list()).any(|output| output == column))
 }
 
 fn enclosing_with_entry<'a>(ancestors: &[Node<'a>]) -> Option<&'a str> {
@@ -58,32 +32,72 @@ fn enclosing_with_entry<'a>(ancestors: &[Node<'a>]) -> Option<&'a str> {
     })
 }
 
-/// What the result of a statement reads, as far as that is known.
+fn computed_columns(ancestors: &[Node<'_>]) -> impl Iterator<Item = usize> {
+    ancestors.iter().filter_map(|node| match node {
+        Node::ComputedColumn(computed) => Some(computed.column.id),
+        _ => None,
+    })
+}
+
+/// Which queries of a statement may return one row, once the `WITH` entries that they read are read.
+#[derive(Default)]
+pub(super) struct RowCounts<'a> {
+    entries_of_other_counts: Vec<&'a str>,
+}
+
+impl<'a> RowCounts<'a> {
+    pub(super) fn read(&mut self, entry: &'a r::WithEntry) {
+        if !self.may_be_one(&entry.subquery) {
+            self.entries_of_other_counts.push(&entry.name);
+        }
+    }
+
+    pub(super) fn may_be_one(&self, query: &r::Scan) -> bool {
+        let mut inputs = vec![query];
+        while let Some(scan) = inputs.pop() {
+            match scan {
+                r::Scan::Aggregate(aggregate)
+                    if aggregate.base.group_by_list.is_empty()
+                        && aggregate.base.grouping_set_list.is_empty() => {}
+                r::Scan::Project(project) => inputs.push(&project.input),
+                r::Scan::Analytic(analytic) => inputs.push(&analytic.input),
+                r::Scan::OrderBy(order_by) => inputs.push(&order_by.input),
+                r::Scan::LimitOffset(limit) => inputs.push(&limit.input),
+                r::Scan::With(with) => inputs.push(&with.query),
+                r::Scan::Join(join) => inputs.extend([&*join.left, &*join.right]),
+                r::Scan::WithRef(with_ref)
+                    if (self.entries_of_other_counts).contains(&&*with_ref.with_query_name) =>
+                {
+                    return false;
+                }
+                r::Scan::Table(_)
+                | r::Scan::Array(_)
+                | r::Scan::Aggregate(_)
+                | r::Scan::Filter(_)
+                | r::Scan::SetOperation(_) => return false,
+                _ => {}
+            }
+        }
+        true
+    }
+}
+
 pub(super) struct Liveness<'a> {
     live_entries: Vec<&'a str>,
     /// The columns read if the query they are in is.
     read: ColumnIdSet,
-    maybe_read: ColumnIdSet,
-    has_untracked_scan: bool,
-    has_analytic_scan: bool,
 }
 
 impl<'a> Liveness<'a> {
     /// Calls `on_exit` for each node of `stmt` after its children, with its ancestors.
     pub(super) fn of(
         stmt: &'a r::Statement,
-        mut on_exit: impl FnMut(Node<'a>, &[Node<'a>]),
+        on_exit: &mut dyn FnMut(Node<'a>, &[Node<'a>]),
     ) -> Self {
         let mut read = ColumnIdSet::default();
         referenced_column_ids(Node::Statement(stmt), &mut read);
-        let mut live = Liveness {
-            live_entries: Vec::new(),
-            maybe_read: read.clone(),
-            read,
-            has_untracked_scan: false,
-            has_analytic_scan: false,
-        };
         let mut entries = Vec::new();
+        let mut row_counts = RowCounts::default();
         // Each `WITH` entry read, with the entry that reads it.
         let mut references = Vec::new();
         // Each column that copies another, with that one.
@@ -102,77 +116,73 @@ impl<'a> Liveness<'a> {
             ancestors.pop();
             on_exit(node, &ancestors);
             match node {
-                Node::WithEntry(entry) => entries.push(entry),
-                Node::Expr(r::Expr::SubqueryExpr(subquery))
-                    if subquery.subquery_type != r::SubqueryType::Exists =>
-                {
-                    live.maybe_read.extend(ids(subquery.subquery.column_list()));
+                Node::WithEntry(entry) => {
+                    row_counts.read(entry);
+                    entries.push(entry);
+                }
+                Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
+                    let query = &subquery.subquery;
+                    if subquery.subquery_type != r::SubqueryType::Exists {
+                        read.extend(ids(query.column_list()));
+                    }
+                    // BigQuery computes a column that nothing reads if that may fail because a
+                    // subquery returns several rows (dry runs of 2026-12-29).
+                    if subquery.subquery_type == r::SubqueryType::Scalar
+                        && !row_counts.may_be_one(query)
+                    {
+                        let is_a_subquery =
+                            |node: &Node<'_>| matches!(node, Node::Expr(r::Expr::SubqueryExpr(_)));
+                        let block = ancestors.iter().rposition(is_a_subquery).unwrap_or(0);
+                        read.extend(computed_columns(&ancestors[block..]));
+                    }
                 }
                 Node::Scan(r::Scan::WithRef(reference)) => {
                     let name = reference.with_query_name.as_str();
                     references.push((name, enclosing_with_entry(&ancestors)));
-                    let columns = entry_read(reference, &entries).map(r::Scan::column_list);
-                    copies
-                        .extend(ids(&reference.column_list).zip(ids(columns.unwrap_or_default())));
+                    if let Some(query) = entry_read(reference, &entries) {
+                        copies.extend(ids(&reference.column_list).zip(ids(query.column_list())));
+                    }
                 }
                 Node::Scan(r::Scan::SetOperation(set)) => {
                     for input in &set.input_item_list {
-                        let inputs = &input.output_column_list;
-                        live.maybe_read.extend(ids(inputs));
-                        if set.column_match_mode == r::SetOperationColumnMatchMode::ByPosition {
-                            copies.extend(ids(&set.column_list).zip(ids(inputs)));
+                        let inputs = ids(&input.output_column_list);
+                        if set.op_type == r::SetOperationType::UnionAll {
+                            copies.extend(ids(&set.column_list).zip(inputs));
+                        } else {
+                            read.extend(inputs);
                         }
                     }
                 }
-                Node::Scan(r::Scan::Analytic(_)) => live.has_analytic_scan = true,
+                Node::Scan(r::Scan::Recursive(query)) => {
+                    for input in [&query.non_recursive_term, &query.recursive_term] {
+                        read.extend(ids(&input.output_column_list));
+                    }
+                }
                 Node::Scan(scan) => {
-                    live.has_untracked_scan |= !matches!(
-                        scan,
-                        r::Scan::SingleRow
-                            | r::Scan::Table(_)
-                            | r::Scan::Project(_)
-                            | r::Scan::Filter(_)
-                            | r::Scan::OrderBy(_)
-                            | r::Scan::LimitOffset(_)
-                            | r::Scan::Join(_)
-                            | r::Scan::Array(_)
-                            | r::Scan::With(_)
-                    );
+                    let keys = scan.aggregate_base().map(|base| &base.group_by_list);
+                    read.extend(keys.into_iter().flatten().map(|key| key.column.id));
                 }
                 _ => {}
             }
         }
         // A tree holds what is read before what reads it.
+        let mut live_entries = Vec::new();
         for (name, reader) in references.into_iter().rev() {
-            if reader.is_none_or(|reader| live.live_entries.contains(&reader)) {
-                live.live_entries.push(name);
+            if reader.is_none_or(|reader| live_entries.contains(&reader)) {
+                live_entries.push(name);
             }
         }
         for (copy, column) in copies.into_iter().rev() {
-            for columns in [&mut live.read, &mut live.maybe_read] {
-                if columns.contains(copy) {
-                    columns.insert(column);
-                }
+            if read.contains(copy) {
+                read.insert(column);
             }
         }
-        live
+        Liveness { live_entries, read }
     }
 
-    fn reads_the_query_of(&self, location: &Location<'_>) -> bool {
+    pub(super) fn reads(&self, location: &Location<'_>) -> bool {
         (location.with_entry).is_none_or(|entry| self.live_entries.contains(&entry))
-    }
-
-    pub(super) fn surely_ignores(&self, location: &Location<'_>) -> bool {
-        let mut columns = location.columns.iter();
-        !self.reads_the_query_of(location)
-            || !self.has_untracked_scan
-                && (!self.has_analytic_scan || location.analytic_is_local)
-                && columns.any(|id| !self.maybe_read.contains(*id))
-    }
-
-    pub(super) fn surely_reads(&self, location: &Location<'_>) -> bool {
-        let mut columns = location.columns.iter();
-        self.reads_the_query_of(location) && columns.all(|id| self.read.contains(*id))
+            && location.columns.iter().all(|id| self.read.contains(*id))
     }
 }
 

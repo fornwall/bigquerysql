@@ -728,16 +728,19 @@ WITH t AS (SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1,2])), u AS (SELECT f 
 SELECT f FROM (SELECT TRUE AS f UNION ALL SELECT IS_FIRST(-1) OVER () FROM UNNEST([1,2]))
   The argument to the function is_first() cannot be null or negative
 SELECT 1 FROM (SELECT TRUE AS f UNION ALL SELECT IS_FIRST(-1) OVER () FROM UNNEST([1,2]))
-  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
-  BigQuery: accepted
 SELECT 1 FROM (SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1,2])) CROSS JOIN UNNEST([1])
-  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
-  BigQuery: accepted
 SELECT ARRAY(SELECT IS_FIRST(-1) OVER () FROM UNNEST([1,2]))
   The argument to the function is_first() cannot be null or negative
 WITH t AS (SELECT (SELECT IS_FIRST(-1) OVER () FROM UNNEST([1])) AS k, 1 AS n) SELECT n FROM t
-  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
-  BigQuery: The argument to the function is_first() cannot be null or negative
+  The argument to the function is_first() cannot be null or negative
+# A column nobody reads is computed if a subquery in it may return several rows (dry runs of 2026-12-29)
+SELECT 1 FROM (SELECT NOT (SELECT IS_FIRST(-1) OVER () FROM UNNEST([1])) AS k)
+  The argument to the function is_first() cannot be null or negative
+SELECT 1 FROM (SELECT (SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]) LIMIT 1) AS k)
+  The argument to the function is_first() cannot be null or negative
+SELECT 1 FROM (SELECT ARRAY(SELECT IS_FIRST(-1) OVER () FROM UNNEST([1])) AS k)
+SELECT 1 FROM (SELECT 1 + (SELECT COUNTIF(f) FROM (SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1]))) AS k)
+SELECT x FROM UNNEST([1]) AS x WHERE EXISTS(SELECT IS_FIRST(-1) OVER () AS f FROM UNNEST([1]))
 
 # Percentile cont preserves the last decimal digit in its bound
 SELECT PERCENTILE_CONT(BIGNUMERIC "1", BIGNUMERIC "1.00000000000000000000000000000000000001") OVER () FROM UNNEST([1])

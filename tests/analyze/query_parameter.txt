@@ -241,11 +241,11 @@ none: SELECT 1
 
 # IS_FIRST does not assume a value for an unbound parameter
 @n INT64: SELECT IS_FIRST(@n) OVER () FROM UNNEST([1]) AS x
-  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument
 @n STRING: SELECT IS_FIRST(CAST(@n AS INT64)) OVER () FROM UNNEST([1]) AS x
-  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument
 ?INT64: SELECT IS_FIRST(?) OVER () FROM UNNEST([1]) AS x
-  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument
 
 # LIMIT, TABLESAMPLE and REPEATABLE take an INT64 parameter, also under a cast to its type
 @n INT64: SELECT 1 LIMIT @n

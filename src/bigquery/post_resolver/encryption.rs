@@ -16,7 +16,7 @@ pub(super) fn wraps_a_keyset(builtin: BuiltinFunction) -> bool {
 /// Checks the arguments of the calls that wrap a keyset.
 pub(super) fn wrapped_keysets(stmt: &r::Statement, context: &Context<'_>) -> Result<()> {
     let mut calls = Vec::new();
-    let liveness = Liveness::of(stmt, |node, ancestors| {
+    let liveness = Liveness::of(stmt, &mut |node, ancestors| {
         if let Some(r::Expr::FunctionCall {
             function: Function::Builtin(builtin),
             args,
@@ -27,30 +27,20 @@ pub(super) fn wrapped_keysets(stmt: &r::Statement, context: &Context<'_>) -> Res
             calls.push((*builtin, args, Location::of(ancestors)));
         }
     });
-    let mut malformed = Vec::new();
+    let mut malformed = None;
     for (builtin, args, location) in calls {
-        if !liveness.surely_ignores(&location)
-            && let Some(name) = malformed_destination(builtin, args, context)?
-        {
-            malformed.push((name, liveness.surely_reads(&location)));
+        if liveness.reads(&location) {
+            let name = malformed_destination(builtin, args, context)?;
+            malformed = malformed.or(name);
         }
     }
-    let Some((name, _)) = malformed.first() else {
-        return Ok(());
-    };
-    let same_name = malformed.iter().all(|(other, _)| other == name);
-    let mut is_read = malformed.iter().map(|(_, is_read)| *is_read);
-    if (same_name && is_read.clone().any(|is_read| is_read)) || is_read.all(|is_read| is_read) {
-        reject!(
+    reject_if(malformed.map(|name| {
+        format!(
             "KMS Key should be in the following format: \
              gcp-kms://projects/{{project_id}}/locations/{{location}}/keyRings/{{key_ring_name}}/\
              cryptoKeys/{{key_name}}\nProvided: {name}"
-        );
-    }
-    Err(Error::unsupported(
-        "the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or \
-         computed column the statement may never read",
-    ))
+        )
+    }))
 }
 
 /// Why BigQuery refuses the keyset that an encryption function gets as a STRUCT.
