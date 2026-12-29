@@ -285,8 +285,8 @@ impl crate::analyzer::Analyzer<'_> {
         }
         let variable = crate::system_variable::resolve(&names, span)?;
         Ok(r::Expr::SystemVariable {
-            name_path: variable.name_path(),
-            ty: variable.ty().clone(),
+            name: variable.name(),
+            ty: variable.ty(),
         })
     }
 }

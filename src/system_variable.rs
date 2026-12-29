@@ -1,5 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use crate::ast;
 use crate::bigquery::object_name::project_id_error;
@@ -12,8 +12,8 @@ use crate::types::{StructField, Type};
 /// A BigQuery system variable, such as `@@time_zone` or `@@error.message`.
 #[derive(Debug)]
 pub struct SystemVariable {
-    path: &'static [&'static str],
-    ty: Type,
+    name: &'static str,
+    ty: fn() -> Type,
     access: Access,
 }
 
@@ -27,14 +27,14 @@ enum Access {
 }
 
 impl SystemVariable {
-    /// The lower-case name without `@@`, such as `["error", "message"]`.
-    pub fn name_path(&self) -> &'static [&'static str] {
-        self.path
+    /// The lower-case name without `@@`, such as `error.message`.
+    pub fn name(&self) -> &'static str {
+        self.name
     }
 
     /// The variable's type.
-    pub fn ty(&self) -> &Type {
-        &self.ty
+    pub fn ty(&self) -> Type {
+        (self.ty)()
     }
 
     /// Returns an error at `variable`, the target of a `SET`, if this variable is read-only.
@@ -66,8 +66,8 @@ impl SystemVariable {
         text: Option<String>,
         is_time_zone: impl FnOnce(&str) -> bool,
     ) -> Result<Option<String>> {
-        match (self.path, text) {
-            (["dataset_id"], Some(text)) if !is_dataset_id(&text) => Err(assignment_error(
+        match (self.name, text) {
+            ("dataset_id", Some(text)) if !is_dataset_id(&text) => Err(assignment_error(
                 variable,
                 sql,
                 format!(
@@ -75,11 +75,11 @@ impl SystemVariable {
                      alphanumeric (plus underscores) and must be at most 1024 characters long"
                 ),
             )),
-            (["dataset_project_id"], Some(text)) => match project_id_error(&text) {
+            ("dataset_project_id", Some(text)) => match project_id_error(&text) {
                 Some(error) => Err(assignment_error(variable, sql, error)),
                 None => Ok(Some(text)),
             },
-            (["time_zone"], text) if !text.as_deref().is_some_and(is_time_zone) => {
+            ("time_zone", text) if !text.as_deref().is_some_and(is_time_zone) => {
                 let text = text.as_deref().unwrap_or("NULL");
                 Err(assignment_error(
                     value,
@@ -87,7 +87,7 @@ impl SystemVariable {
                     format!("Invalid timezone: {text}"),
                 ))
             }
-            (["location"], _)
+            ("location", _)
                 if !matches!(value.unparenthesized(), ast::Expr::StringLiteral { .. }) =>
             {
                 Err(assignment_error(
@@ -96,7 +96,7 @@ impl SystemVariable {
                     "System variable @@location can only be set using a string literal",
                 ))
             }
-            (["location"], Some(text)) => match canonical_location(&text) {
+            ("location", Some(text)) => match canonical_location(&text) {
                 Some(location) => Ok(Some(location.to_owned())),
                 None => Err(assignment_error(
                     value,
@@ -104,13 +104,9 @@ impl SystemVariable {
                     crate::bigquery::tables_before_analysis::invalid_location(&text),
                 )),
             },
-            (["query_label"], Some(text)) => normalized_query_labels(&text).map(Some),
+            ("query_label", Some(text)) => normalized_query_labels(&text).map(Some),
             (_, text) => Ok(text),
         }
-    }
-
-    pub(crate) fn folds_in_script_dry_run(&self) -> bool {
-        self.path == ["time_zone"]
     }
 }
 
@@ -123,46 +119,43 @@ fn error_stack_trace_type() -> Type {
     ]))))
 }
 
-static SYSTEM_VARIABLES: LazyLock<Vec<SystemVariable>> = LazyLock::new(|| {
+static SYSTEM_VARIABLES: [SystemVariable; 22] = {
     use Access::{ReadOnly, ReadOnlyAndNotFound, Writable};
-    let variable = |path, ty, access| SystemVariable { path, ty, access };
-    vec![
-        variable(&["dataset_id"], Type::String, Writable),
-        variable(&["dataset_project_id"], Type::String, Writable),
-        variable(&["max_staleness_override"], Type::Interval, Writable),
-        variable(&["time_zone"], Type::String, Writable),
-        variable(&["location"], Type::String, Writable),
-        variable(&["query_label"], Type::String, Writable),
-        variable(&["reservation"], Type::String, Writable),
-        variable(&["project_id"], Type::String, ReadOnly),
-        variable(&["session_id"], Type::String, ReadOnly),
-        variable(&["last_job_id"], Type::String, ReadOnly),
-        variable(&["row_count"], Type::Int64, ReadOnly),
-        variable(&["current_job_id"], Type::String, ReadOnlyAndNotFound),
-        variable(&["error", "message"], Type::String, ReadOnly),
-        variable(&["error", "statement_text"], Type::String, ReadOnly),
-        variable(&["error", "formatted_stack_trace"], Type::String, ReadOnly),
-        variable(
-            &["error", "stack_trace"],
-            error_stack_trace_type(),
-            ReadOnly,
-        ),
-        variable(&["script", "job_id"], Type::String, ReadOnly),
-        variable(&["script", "creation_time"], Type::Timestamp, ReadOnly),
-        variable(&["script", "bytes_processed"], Type::Int64, ReadOnly),
-        variable(&["script", "bytes_billed"], Type::Int64, ReadOnly),
-        variable(&["script", "slot_ms"], Type::Int64, ReadOnly),
-        variable(&["script", "num_child_jobs"], Type::Int64, ReadOnly),
+    const fn variable(name: &'static str, ty: fn() -> Type, access: Access) -> SystemVariable {
+        SystemVariable { name, ty, access }
+    }
+    [
+        variable("dataset_id", || Type::String, Writable),
+        variable("dataset_project_id", || Type::String, Writable),
+        variable("max_staleness_override", || Type::Interval, Writable),
+        variable("time_zone", || Type::String, Writable),
+        variable("location", || Type::String, Writable),
+        variable("query_label", || Type::String, Writable),
+        variable("reservation", || Type::String, Writable),
+        variable("project_id", || Type::String, ReadOnly),
+        variable("session_id", || Type::String, ReadOnly),
+        variable("last_job_id", || Type::String, ReadOnly),
+        variable("row_count", || Type::Int64, ReadOnly),
+        variable("current_job_id", || Type::String, ReadOnlyAndNotFound),
+        variable("error.message", || Type::String, ReadOnly),
+        variable("error.statement_text", || Type::String, ReadOnly),
+        variable("error.formatted_stack_trace", || Type::String, ReadOnly),
+        variable("error.stack_trace", error_stack_trace_type, ReadOnly),
+        variable("script.job_id", || Type::String, ReadOnly),
+        variable("script.creation_time", || Type::Timestamp, ReadOnly),
+        variable("script.bytes_processed", || Type::Int64, ReadOnly),
+        variable("script.bytes_billed", || Type::Int64, ReadOnly),
+        variable("script.slot_ms", || Type::Int64, ReadOnly),
+        variable("script.num_child_jobs", || Type::Int64, ReadOnly),
     ]
-});
+};
 
 /// The system variable `@@path`, matched case-insensitively; `None` if BigQuery has no
 /// such variable.
 pub fn lookup(path: &[&str]) -> Option<&'static SystemVariable> {
-    let variables: &'static [SystemVariable] = &SYSTEM_VARIABLES;
-    variables
+    SYSTEM_VARIABLES
         .iter()
-        .find(|variable| crate::ascii::same_names(variable.path, path))
+        .find(|variable| crate::ascii::same_names(variable.name.split('.'), path))
 }
 
 pub(crate) fn resolve(path: &[&str], span: Span) -> Result<&'static SystemVariable> {

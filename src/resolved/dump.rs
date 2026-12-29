@@ -239,7 +239,7 @@ leaves! {
     str => |text| ("{}", Quoted(text));
     String, unless "" => |text| ("{}", Quoted(text));
     Arc<str> => |text| ("{}", Quoted(text));
-    &'static [&'static str] => |path| ("{}", path.join("."));
+    &'static str => |name| ("{name}");
     Type => |ty| ("{ty}");
     types::TypeParameters, unless Self::Unspecified => |parameters| ("{}", parameters.to_sql());
     types::TypeParameterTree, unless Self::default() => |tree| ("{}", parameters_text(tree));

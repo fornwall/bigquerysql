@@ -45,11 +45,7 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                 r::Expr::Parameter { declaration, .. } => {
                     *declaration == r::ParameterDeclaration::Declared
                 }
-                r::Expr::SystemVariable { name_path, .. } => {
-                    crate::system_variable::lookup(name_path).is_some_and(
-                        crate::service::system_variable::SystemVariable::folds_in_script_dry_run,
-                    )
-                }
+                r::Expr::SystemVariable { name, .. } => *name == "time_zone",
                 r::Expr::FunctionCall { function, args, .. } => match function {
                     Function::Builtin(builtin) => {
                         if *builtin == BuiltinFunction::InternalMakeArray {

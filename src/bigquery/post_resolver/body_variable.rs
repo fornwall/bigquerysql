@@ -8,8 +8,8 @@ pub(super) fn stored_body_variable(stmt: &r::Statement) -> Result<()> {
         .chain(body.aggregates.iter().map(r::visit::Node::ComputedColumn));
     for node in nodes.flat_map(r::visit::Node::descendants) {
         let (variable, is_script_variable) = match node.as_expr() {
-            Some(r::Expr::SystemVariable { name_path, .. }) => {
-                (format!("system variable @@{}", name_path.join(".")), false)
+            Some(r::Expr::SystemVariable { name, .. }) => {
+                (format!("system variable @@{name}"), false)
             }
             Some(r::Expr::Constant { constant, .. }) => {
                 (format!("script variable {}", constant.name), true)

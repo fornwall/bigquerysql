@@ -61,7 +61,8 @@ tree_types! {
         },
         /// A read of a system variable such as `@@time_zone`.
         SystemVariable {
-            name_path: &'static [&'static str],
+            /// The lower-case name, such as `error.message`.
+            name: &'static str,
             ty: Type,
         },
         /// `CAST`, `SAFE_CAST` (`return_null_on_error`) or a coercion the analyzer inserted.

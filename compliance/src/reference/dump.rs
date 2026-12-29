@@ -1384,8 +1384,8 @@ impl Tree for r::Expr {
                 let node = Node::new("Constant").field("", text(&constant.name));
                 fields!(node; type = &constant.ty, value = value)
             }
-            r::Expr::SystemVariable { name_path, ty } => {
-                let node = Node::new("SystemVariable").field("", Text(name_path.join(".")));
+            r::Expr::SystemVariable { name, ty } => {
+                let node = Node::new("SystemVariable").field("", Text((*name).to_owned()));
                 fields!(node; type = ty)
             }
             r::Expr::Cast {

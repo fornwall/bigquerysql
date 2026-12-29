@@ -116,10 +116,10 @@ impl Analyzer<'_> {
                         constant.name
                     );
                 }
-                r::visit::Node::Expr(r::Expr::SystemVariable { name_path, .. }) => {
+                r::visit::Node::Expr(r::Expr::SystemVariable { name: variable, .. }) => {
                     reject!(
-                        "Invalid reference to system variable @@{}; in templated function {name}",
-                        name_path.join(".")
+                        "Invalid reference to system variable @@{variable}; in templated function \
+                         {name}"
                     );
                 }
                 _ => {}
