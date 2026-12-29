@@ -1,9 +1,9 @@
-use super::{Analyzer, name_parts};
-use crate::ascii::{self, EqIgnoreCase as _};
+use super::Analyzer;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
-use crate::bigquery::tables_before_analysis::{TableLookup, tables_looked_up_before_analysis};
+use crate::bigquery::tables_before_analysis::TableLookup;
 use crate::bigquery::temporary_table::path_pieces;
 use crate::catalog::{SnapshotChecks, StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result};
@@ -11,31 +11,9 @@ use crate::function::BuiltinFunction;
 use crate::stable_sort;
 use std::sync::Arc;
 
-fn catalog_tables_read_first<'a>(reads: &TableLookup<'a>) -> Vec<CatalogTablePath<'a>> {
-    let mut tables = reads.reader.catalog_table_paths();
-    remove_self_references(&mut tables, reads);
-    tables
-}
-
-/// The catalog tables a statement names, less a recursive view's reference to itself.
-pub(super) fn statement_catalog_tables(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
-    let mut tables = Node::Statement(stmt).catalog_table_paths();
-    if let Some(reads) = tables_looked_up_before_analysis(stmt) {
-        remove_self_references(&mut tables, &reads);
-    }
-    tables
-}
-
-/// Removes a recursive view's references to itself.
-fn remove_self_references(tables: &mut Vec<CatalogTablePath<'_>>, reads: &TableLookup<'_>) {
-    if let Some(view) = reads.recursive_view {
-        tables.retain(|table| !ascii::same_names(name_parts(view), name_parts(table.path)));
-    }
-}
-
 impl Analyzer<'_> {
     pub(super) fn look_up_tables(&mut self, reads: &TableLookup<'_>) -> Result<()> {
-        let tables = catalog_tables_read_first(reads);
+        let tables = reads.reader.catalog_table_paths();
         let snapshots = [
             snapshots_in_source_order(&reads.named),
             snapshots_in_source_order(&tables),
@@ -51,7 +29,7 @@ impl Analyzer<'_> {
     /// The error of the first table without a dataset that the catalog refuses for that, which
     /// BigQuery gives before it finds that any table is missing.
     fn unqualified_table(&self, reads: &TableLookup<'_>) -> Option<Error> {
-        let mut tables = catalog_tables_read_first(reads);
+        let mut tables = reads.reader.catalog_table_paths();
         tables.extend(&reads.named);
         tables.retain(|table| {
             let mut pieces = path_pieces(table.path);

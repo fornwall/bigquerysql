@@ -1,6 +1,6 @@
 use super::{QueryOutput, QueryProducer, create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
-use crate::analyzer::with::{SubqueryName, references_table_path};
+use crate::analyzer::with::{SubqueryName, reads_table};
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
@@ -80,13 +80,12 @@ impl Analyzer<'_> {
             sql: String::new(),
             sql_security: stmt.sql_security,
             is_value_table: false,
-            recursive: stmt.recursive,
             column_definition_list: Vec::new(),
         };
         let Some(query) = &stmt.query else {
             return Ok(base);
         };
-        let self_reference = (stmt.recursive && references_table_path(query, &base.name_path))
+        let self_reference = (stmt.recursive && reads_table(query, &stmt.name))
             .then(|| SubqueryName::path(base.name_path.clone(), table_name.clone()));
         let (
             QueryOutput {

@@ -1,4 +1,4 @@
-use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns, table_prefetch};
+use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns};
 use crate::analysis::Analysis;
 use crate::ast;
 use crate::ast::visit::Node;
@@ -230,7 +230,8 @@ fn all_named_tables_found(analyzer: &Analyzer, stmt: &ast::Statement) -> bool {
         Node::Statement(stmt),
         analyzer.analyze_options,
     );
-    table_prefetch::statement_catalog_tables(stmt)
+    Node::Statement(stmt)
+        .catalog_table_paths()
         .iter()
         .all(|table| probe.find_table(table.path).is_ok())
 }

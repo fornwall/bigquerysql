@@ -12,10 +12,6 @@ pub(crate) struct TableLookup<'a> {
     pub(crate) reader: Node<'a>,
     /// The tables that the statement names beside those that its queries read.
     pub(crate) named: Vec<CatalogTablePath<'a>>,
-    /// The query of a materialized view that the statement creates.
-    pub(crate) materialized: Option<&'a ast::Query>,
-    /// The name of a recursive view, which its query may read.
-    pub(crate) recursive_view: Option<&'a ast::PathExpression>,
 }
 
 impl<'a> TableLookup<'a> {
@@ -23,8 +19,6 @@ impl<'a> TableLookup<'a> {
         TableLookup {
             reader,
             named: Vec::new(),
-            materialized: None,
-            recursive_view: None,
         }
     }
 }
@@ -79,10 +73,6 @@ pub(crate) fn unsupported_version(version: &ast::ForVersionClause) -> Option<Err
 pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<TableLookup<'_>> {
     use ast::StatementKind as S;
     let stmt = stmt.unhinted();
-    let mut lookup = TableLookup {
-        named: tables_named_beside_queries(stmt),
-        ..TableLookup::of(Node::Statement(stmt))
-    };
     let scope = match &stmt.kind {
         S::CreateTable(create) => create.scope,
         S::CreateExternalTable(create) => create.scope,
@@ -96,21 +86,14 @@ pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<
     }
     match &stmt.kind {
         S::CreateTable(create) if missing_connection(create).is_some() => return None,
-        S::CreateView(create) => {
-            if create.kind == ast::ViewKind::Approx {
-                return None;
-            }
-            lookup.recursive_view = create.recursive.then_some(&create.name);
-            if create.kind == ast::ViewKind::Materialized {
-                lookup.materialized = create.query.as_ref();
-            }
-        }
+        S::CreateView(create) if create.kind == ast::ViewKind::Approx => return None,
         S::CreateSnapshotTable(create) if create.is_or_replace => return None,
         S::CreateSchema(create) if create.is_or_replace => return None,
         S::Query(_)
         | S::CreateTable(_)
         | S::CreateExternalTable(_)
         | S::CreateSnapshotTable(_)
+        | S::CreateView(_)
         | S::CreateFunction(_)
         | S::CreateTableFunction(_)
         | S::CreateSchema(_)
@@ -125,7 +108,10 @@ pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<
         | S::LoadData(_) => {}
         _ => return None,
     }
-    Some(lookup)
+    Some(TableLookup {
+        reader: Node::Statement(stmt),
+        named: tables_named_beside_queries(stmt),
+    })
 }
 
 fn tables_named_beside_queries(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
@@ -135,6 +121,7 @@ fn tables_named_beside_queries(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_
         named.push(CatalogTablePath {
             path,
             for_system_time,
+            is_argument: false,
         });
     };
     match &stmt.kind {

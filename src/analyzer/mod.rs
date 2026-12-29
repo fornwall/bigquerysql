@@ -115,10 +115,6 @@ struct EnclosingConstruct {
     projecting_query: Option<Span>,
 }
 
-fn name_parts(path: &ast::PathExpression) -> impl ExactSizeIterator<Item = &str> {
-    path.names.iter().map(ast::Identifier::as_str)
-}
-
 fn catalog_hit<T>(
     found: std::result::Result<T, CatalogError>,
     at: Option<Span>,

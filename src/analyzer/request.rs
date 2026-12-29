@@ -1,7 +1,7 @@
 //! What BigQuery reads and evaluates for a request before it analyzes the statement.
 
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
-use super::table_prefetch::{sort_tables_in_path_order, statement_catalog_tables};
+use super::table_prefetch::sort_tables_in_path_order;
 use super::{Analyzer, known_value, statement};
 use crate::analysis::Analysis;
 use crate::ascii::EqIgnoreCase as _;
@@ -178,7 +178,7 @@ impl<'a> Request<'a> {
         evaluate_snapshot_times(
             &mut self.analyzer(),
             Node::Statement(self.statement),
-            &statement_catalog_tables(self.statement),
+            &Node::Statement(self.statement).catalog_table_paths(),
         )
     }
 
@@ -187,7 +187,10 @@ impl<'a> Request<'a> {
         analyzer
             .look_up_tables(reads)
             .map_err(|error| error.with_source(self.sql))?;
-        if let Some(query) = reads.materialized {
+        if let ast::StatementKind::CreateView(create) = &self.statement.unhinted().kind
+            && create.kind == ast::ViewKind::Materialized
+            && let Some(query) = &create.query
+        {
             crate::bigquery::materialized_view_sources::read(query, self.catalog)?;
         }
         Ok(())
@@ -238,7 +241,7 @@ impl<'a> Request<'a> {
         let statement = Node::Statement(self.statement);
         let mut analyzer = self.analyzer();
         analyzer
-            .find_views_among(statement_catalog_tables(self.statement), &[])
+            .find_views_among(statement.catalog_table_paths(), &[])
             .and_then(|views| analyzer.read_stored_bodies(views, statement))
             .map_err(|error| error.with_source(self.sql))
     }

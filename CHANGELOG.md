@@ -8,6 +8,8 @@ experimental: any release may change its API.
 
 ### Changed
 
+- A `CatalogTablePath` says whether it is the argument `TABLE t` of a table function, in
+  `is_argument`. `CreateViewBase::recursive` is gone, as BigQuery refuses every recursive view.
 - `Statement::Drop` also drops table functions, materialized views and snapshot tables, and
   `Statement::AlterObject` is every `ALTER TABLE`, one that only sets options too. The statements
   that stood for these are gone.

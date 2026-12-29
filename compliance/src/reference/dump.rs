@@ -687,7 +687,6 @@ fn create_view_base(node: Node, base: &r::CreateViewBase) -> Node {
         sql = base.query.as_ref().map(|_| &base.sql),
         sql_security?,
         is_value_table?,
-        recursive?,
         column_definition_list,
     )
 }

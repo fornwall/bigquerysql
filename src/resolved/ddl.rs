@@ -175,7 +175,6 @@ tree_types! {
         pub sql: String,
         pub sql_security: SqlSecurity,
         pub is_value_table: bool,
-        pub recursive: bool,
         pub column_definition_list: Vec<ColumnDefinition>,
     }
 

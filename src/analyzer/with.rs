@@ -1,9 +1,8 @@
 use crate::analyzer::{Analyzer, Scope, SharedNames, shared_names, wrap_in_with};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::ast::visit::{Node, Visitable};
+use crate::ast::visit::Node;
 use crate::bigquery::with_recursive::top_level_query;
 use crate::error::Result;
 use crate::hash::{HashMap, HashSet};
@@ -343,79 +342,27 @@ fn sort_recursive_entries<'a>(
     Ok(sorted)
 }
 
-fn each_table_path_with_shadowing<'a>(
-    query: &'a ast::Query,
-    mut visit: impl FnMut(&'a ast::TablePathExpression, &[&'a str]) -> bool,
-) -> bool {
-    enum Event<'a> {
-        Visit(Node<'a>),
-        Add(&'a str),
-        LeaveScope(usize),
-    }
-
-    let mut shadowed: Vec<&str> = Vec::new();
-    let mut stack = vec![Event::Visit(query.as_node())];
-    let mut children = Vec::new();
-    while let Some(event) = stack.pop() {
-        match event {
-            Event::Add(name) => shadowed.push(name),
-            Event::LeaveScope(count) => shadowed.truncate(count),
-            Event::Visit(node) => {
-                match node {
-                    Node::Query(_) | Node::Subpipeline(_) => {
-                        stack.push(Event::LeaveScope(shadowed.len()));
-                    }
-                    Node::WithClause(with) if with.recursive => {
-                        shadowed.extend(with.aliased_queries().map(|entry| &*entry.name.name));
-                    }
-                    Node::AliasedQuery(entry) => stack.push(Event::Add(&entry.name.name)),
-                    Node::TablePathExpression(table) if visit(table, &shadowed) => return true,
-                    _ => {}
-                }
-                node.children(&mut children);
-                stack.extend(children.drain(..).rev().map(Event::Visit));
-            }
-        }
-    }
-    false
-}
-
+/// The positions of the `entries` that `query` reads.
 fn entry_references(query: &ast::Query, entries: &[&ast::AliasedQuery]) -> Vec<usize> {
-    let mut found = vec![false; entries.len()];
-    each_table_path_with_shadowing(query, |table, shadowed| {
-        if let ast::TablePathBase::Path(path) = &table.base
-            && let [name] = path.names.as_slice()
-            && !shadowed
-                .iter()
-                .any(|active| active.eq_ignore_case(&name.name))
-            && let Some(index) = entries
-                .iter()
-                .position(|entry| entry.name.name.eq_ignore_case(&name.name))
-        {
-            found[index] = true;
-        }
-        false
-    });
-    found
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, found)| found.then_some(index))
-        .collect()
+    let tables = tables_read(query);
+    let is_read = |index: &usize| {
+        let entry = [&entries[*index].name];
+        (tables.iter()).any(|table| ascii::same_names(entry, &table.names))
+    };
+    (0..entries.len()).filter(is_read).collect()
 }
 
-pub(super) fn references_table_path(query: &ast::Query, target: &[String]) -> bool {
-    let shadowable = match target {
-        [single] => Some(single.as_str()),
-        _ => None,
-    };
-    each_table_path_with_shadowing(query, |table, shadowed| {
-        let ast::TablePathBase::Path(path) = &table.base else {
-            return false;
-        };
-        ascii::same_names(target, super::name_parts(path))
-            && !shadowable
-                .is_some_and(|single| shadowed.iter().any(|name| name.eq_ignore_case(single)))
-    })
+/// Whether `query` reads the table `name`.
+pub(super) fn reads_table(query: &ast::Query, name: &ast::PathExpression) -> bool {
+    (tables_read(query).iter()).any(|table| ascii::same_names(&name.names, &table.names))
+}
+
+/// The tables that `query` names, but for its own `WITH` entries and the arguments of table
+/// functions.
+fn tables_read(query: &ast::Query) -> Vec<&ast::PathExpression> {
+    let mut tables = Node::Query(query).catalog_table_paths();
+    tables.retain(|table| !table.is_argument);
+    tables.iter().map(|table| table.path).collect()
 }
 
 #[cfg(test)]
@@ -424,44 +371,6 @@ mod tests {
     use crate::analyzer::no_columns;
     use crate::parse;
     use crate::{AnalyzeOptions, SimpleCatalog};
-
-    #[test]
-    fn table_path_visitation_restores_query_and_subpipeline_aliases() {
-        let sql = "WITH outer_cte AS (SELECT * FROM base) SELECT * FROM (SELECT 1 |> WITH \
-                   inner_cte AS (SELECT * FROM outer_cte) |> CROSS JOIN inner_cte) AS q CROSS \
-                   JOIN outer_cte |> WITH final_cte AS (SELECT * FROM outer_cte) |> CROSS JOIN \
-                   final_cte |> TEE (|> WITH branch_cte AS (SELECT * FROM outer_cte) |> CROSS \
-                   JOIN branch_cte), (|> CROSS JOIN branch_cte) |> CROSS JOIN branch_cte";
-        let statement = parse(sql).unwrap();
-        let ast::StatementKind::Query(statement) = statement.kind else {
-            panic!("the test input is a query")
-        };
-        let mut paths = Vec::new();
-        each_table_path_with_shadowing(&statement.query, |table, shadowed| {
-            if let ast::TablePathBase::Path(path) = &table.base {
-                paths.push((path.to_sql(), shadowed.to_vec()));
-            }
-            false
-        });
-        assert_eq!(
-            paths,
-            [
-                ("base".to_string(), vec![]),
-                ("outer_cte".to_string(), vec!["outer_cte"]),
-                ("inner_cte".to_string(), vec!["outer_cte", "inner_cte"]),
-                ("outer_cte".to_string(), vec!["outer_cte"]),
-                ("outer_cte".to_string(), vec!["outer_cte"]),
-                ("final_cte".to_string(), vec!["outer_cte", "final_cte"]),
-                ("outer_cte".to_string(), vec!["outer_cte", "final_cte"]),
-                (
-                    "branch_cte".to_string(),
-                    vec!["outer_cte", "final_cte", "branch_cte"]
-                ),
-                ("branch_cte".to_string(), vec!["outer_cte", "final_cte"]),
-                ("branch_cte".to_string(), vec!["outer_cte", "final_cte"]),
-            ]
-        );
-    }
 
     #[test]
     fn failed_queries_restore_the_named_subquery_scope() {

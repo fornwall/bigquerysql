@@ -1,6 +1,7 @@
 //! The tables a statement or expression reads from the catalog, found as BigQuery collects
-//! them before analysis: every table path except references to a `WITH` entry or a table
-//! parameter and paths rooted in a range variable in scope, such as `t.arr`.
+//! them before analysis: every table path except references to a `WITH` entry, a table
+//! parameter or the recursive view that the statement creates, and paths rooted in a range
+//! variable in scope, such as `t.arr`.
 
 use super::visit::{Node, Visitable as _};
 use super::{
@@ -8,7 +9,7 @@ use super::{
     PipeOperatorKind, QueryBody, Statement, StatementKind, TableClauseSource, TablePathBase,
     WithClause,
 };
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::{self, EqIgnoreCase as _};
 use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::error::Error;
 use crate::stable_sort;
@@ -20,6 +21,8 @@ pub struct CatalogTablePath<'a> {
     pub path: &'a PathExpression,
     /// The `FOR SYSTEM_TIME AS OF` clause of this reference.
     pub for_system_time: Option<&'a ForVersionClause>,
+    /// Whether the reference is the argument `TABLE t` of a table function.
+    pub is_argument: bool,
 }
 
 #[derive(Clone, Default)]
@@ -95,9 +98,9 @@ impl<'a> Node<'a> {
         self.table_paths().unsupported
     }
 
-    /// The table paths under this node that name no catalog table: references to a `WITH` entry
-    /// or a table parameter, and paths that start with a range variable in scope, such as
-    /// `t.arr`.
+    /// The table paths under this node that name no catalog table: references to a `WITH` entry,
+    /// a table parameter or the recursive view that the statement creates, and paths that start
+    /// with a range variable in scope, such as `t.arr`.
     pub fn local_table_paths(self) -> Vec<&'a PathExpression> {
         self.table_paths().local
     }
@@ -191,6 +194,9 @@ impl<'a> Node<'a> {
                     scope = scopes.len() - 1;
                     scopes[scope].ctes.extend(table_parameters(declaration));
                 }
+                Node::CreateViewStatement(create) => {
+                    found.recursive_view = create.recursive.then_some(&create.name);
+                }
                 Node::PipeOperator(PipeOperator {
                     kind:
                         PipeOperatorKind::RecursiveUnion {
@@ -269,7 +275,12 @@ impl<'a> Node<'a> {
                 Node::TablePathExpression(table) => {
                     let table_path = match &table.base {
                         TablePathBase::Path(path) => {
-                            found.add(path, table.for_system_time.as_deref(), &scopes[scope]);
+                            let table = CatalogTablePath {
+                                path,
+                                for_system_time: table.for_system_time.as_deref(),
+                                is_argument: false,
+                            };
+                            found.add(table, &scopes[scope]);
                             Some(path)
                         }
                         TablePathBase::StringLiteral(_) | TablePathBase::Unnest(_) => None,
@@ -287,7 +298,12 @@ impl<'a> Node<'a> {
                 }
                 Node::TableClause(table) => {
                     if let TableClauseSource::Path(path) = &table.source {
-                        found.add(path, None, &scopes[scope]);
+                        let table = CatalogTablePath {
+                            path,
+                            for_system_time: None,
+                            is_argument: true,
+                        };
+                        found.add(table, &scopes[scope]);
                     }
                 }
                 _ => {}
@@ -303,33 +319,25 @@ struct TablePaths<'a> {
     catalog: Vec<CatalogTablePath<'a>>,
     local: Vec<&'a PathExpression>,
     unsupported: Option<Error>,
+    /// The name of the recursive view that the statement creates.
+    recursive_view: Option<&'a PathExpression>,
 }
 
 impl<'a> TablePaths<'a> {
-    fn add(
-        &mut self,
-        path: &'a PathExpression,
-        for_system_time: Option<&'a ForVersionClause>,
-        scope: &Scope<'_>,
-    ) {
-        let Some(first) = path.names.first() else {
-            return self.local.push(path);
+    fn add(&mut self, table: CatalogTablePath<'a>, scope: &Scope<'_>) {
+        let shadowing = match &table.path.names[..] {
+            [_] => &scope.ctes,
+            _ => &scope.aliases,
         };
-        let shadowing = if path.names.len() == 1 {
-            &scope.ctes
-        } else {
-            &scope.aliases
+        let is_local = match table.path.names.first() {
+            Some(first) => (shadowing.iter()).any(|name| name.eq_ignore_case(first.as_str())),
+            None => true,
         };
-        if shadowing
-            .iter()
-            .any(|name| name.eq_ignore_case(first.as_str()))
-        {
-            self.local.push(path);
+        let is_the_view = |view: &PathExpression| ascii::same_names(&view.names, &table.path.names);
+        if is_local || self.recursive_view.is_some_and(is_the_view) {
+            self.local.push(table.path);
         } else {
-            self.catalog.push(CatalogTablePath {
-                path,
-                for_system_time,
-            });
+            self.catalog.push(table);
         }
     }
 }
