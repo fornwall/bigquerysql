@@ -204,7 +204,7 @@ impl Analyzer<'_> {
         &mut self,
         list: Option<&ast::OptionsList>,
     ) -> Result<Vec<r::ResolvedOption>> {
-        let options = self.resolve_options_list(list, Some(OptionTarget::MatchRecognize))?;
+        let options = self.resolve_options_list(list, OptionTarget::MatchRecognize)?;
         let entries = list.into_iter().flat_map(|list| list.iter());
         // `use_longest_match` is the only option, and a BOOL.
         for (index, (entry, option)) in entries.zip(&options).enumerate() {

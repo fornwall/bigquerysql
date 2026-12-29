@@ -70,10 +70,7 @@ impl Analyzer<'_> {
             entity_type: stmt.entity_type.name.to_string(),
             entity_body_json,
             entity_body_text,
-            option_list: self.resolve_options_list(
-                stmt.options.as_ref(),
-                entity.option_target(DdlVerb::Create),
-            )?,
+            option_list: self.resolve_options_list(stmt.options.as_ref(), entity.create_options)?,
             condition: match &stmt.with_condition {
                 Some(clause) => Some(self.resolve_data_policy_condition(
                     &clause.condition,
@@ -158,10 +155,7 @@ impl Analyzer<'_> {
             .iter()
             .map(|action| match action {
                 ast::AlterAction::SetOptions { options, .. } => Ok(r::AlterAction::SetOptions {
-                    option_list: self.resolve_options_list(
-                        Some(options),
-                        entity.option_target(DdlVerb::Alter),
-                    )?,
+                    option_list: self.resolve_options_list(Some(options), entity.alter_options)?,
                 }),
                 ast::AlterAction::SetCondition { condition, .. } => {
                     Ok(r::AlterAction::SetCondition {

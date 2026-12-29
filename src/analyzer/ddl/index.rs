@@ -6,6 +6,7 @@ use crate::analyzer::{Analyzer, ColumnIdSet};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::DdlVerb;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::catalog::TableKind;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
@@ -141,7 +142,7 @@ impl Analyzer<'_> {
             reject!("Vector Index options cannot be empty.");
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
-        let resolved = self.resolve_options_list(options, Some(kind.option_target()))?;
+        let resolved = self.resolve_options_list(options, kind.option_target())?;
         if kind == r::IndexType::Vector
             && !resolved.iter().any(|option| {
                 option.name.eq_ignore_case("index_type") && !option.value.is_null_literal()
@@ -200,7 +201,7 @@ impl Analyzer<'_> {
                 });
             }
             reject_repeated_option_names(option_entries(item.options.as_ref()))?;
-            let target = Some(kind.item_option_target());
+            let target = kind.item_option_target();
             let option_list = self.resolve_options_list(item.options.as_ref(), target)?;
             let column_ref = self.resolve_expr(&item.expr, scope)?;
             columns.reject_repeated(&column_ref, item.span)?;
@@ -253,9 +254,8 @@ impl Analyzer<'_> {
             for action in actions {
                 if let ast::AlterAction::SetOptions { options, .. } = action {
                     reject_unpositioned_option_names(kind.option_target(), options)?;
-                    option_lists.push(
-                        self.resolve_options_list(Some(options), Some(kind.option_target()))?,
-                    );
+                    option_lists
+                        .push(self.resolve_options_list(Some(options), kind.option_target())?);
                 }
             }
         }
@@ -270,7 +270,8 @@ impl Analyzer<'_> {
                 ast::AlterAction::SetOptions { options, .. } => r::AlterAction::SetOptions {
                     option_list: match option_lists.next() {
                         Some(option_list) => option_list,
-                        None => self.resolve_options_list(Some(options), None)?,
+                        None => self
+                            .resolve_options_list(Some(options), OptionTarget::AlterSearchIndex)?,
                     },
                 },
                 other => {

@@ -49,12 +49,6 @@ pub(crate) fn invalid_option_value(value: &str, option: &str, list: &str) -> Str
     format!("'{value}' is not a valid value; failed to set '{option}' in {list}")
 }
 
-/// The error BigQuery reports when evaluating the value of option `option` fails with `error`;
-/// `list` is as for [`invalid_option_value`].
-pub(crate) fn option_evaluation_failed(error: &str, option: &str, list: &str) -> String {
-    format!("{error}; {}", failed_to_evaluate(option, list))
-}
-
 /// The error for a table's `partition_expiration_days` option set to zero or less.
 pub(crate) const PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE: &str =
     "partition_expiration_days value in table OPTIONS must be positive";

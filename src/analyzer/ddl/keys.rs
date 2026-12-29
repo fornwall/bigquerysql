@@ -89,7 +89,7 @@ impl Analyzer<'_> {
             column_offset_list.push(offset);
         }
         let options =
-            self.resolve_options_list(pk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
+            self.resolve_options_list(pk.options.as_ref(), OptionTarget::TableConstraint)?;
         self.defer_primary_key_error(pk.enforced, !options.is_empty());
         if pk.constraint_name.is_some() {
             let message = "Named primary key constraint is not supported.";
@@ -207,7 +207,7 @@ impl Analyzer<'_> {
             index,
         )?;
         let options =
-            self.resolve_options_list(fk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
+            self.resolve_options_list(fk.options.as_ref(), OptionTarget::TableConstraint)?;
         self.defer_foreign_key_error(&key, &fk.reference, !options.is_empty());
         Ok(key)
     }

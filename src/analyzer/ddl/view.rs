@@ -68,7 +68,7 @@ impl Analyzer<'_> {
         let create_mode = create_mode_of!(stmt, &statement)?;
         let is_temp = is_temp(stmt.span, stmt.scope, &statement)?;
         let table_name = stmt.name.to_sql();
-        let option_list = self.resolve_options_list(stmt.options.as_ref(), Some(option_target))?;
+        let option_list = self.resolve_options_list(stmt.options.as_ref(), option_target)?;
         let mut base = r::CreateViewBase {
             name_path: identifier_vector(&stmt.name),
             is_temp,

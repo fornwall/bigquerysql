@@ -29,7 +29,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         reject_malformed_model(stmt)?;
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::CreateModel))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::CreateModel)?;
         if let Some(error) = model::clause_error(stmt) {
             return Err(error);
         }

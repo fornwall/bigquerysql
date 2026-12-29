@@ -17,22 +17,10 @@ pub(crate) struct Entity {
     alter_if_exists: IfExists,
     pub(crate) alter_actions: AlterActions,
     name: NameFormat,
-    pub(crate) options: EntityOptions,
-}
-
-/// The options that the statements on an entity type set.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum EntityOptions {
-    Declared {
-        create: Option<OptionTarget>,
-        alter: OptionTarget,
-    },
-    /// Defaults of a region, such as `region-us.default_time_zone`, in a list of this name.
-    /// SHORTCUT: any name is accepted; BigQuery answers `<name> is not a valid option for ALTER
-    /// PROJECT`, which needs the names of the defaults.
-    OfRegion(&'static str),
-    /// No statement gets as far as its options.
-    Unread,
+    /// The options that `CREATE` and `ALTER` set, which nothing reads where BigQuery supports
+    /// neither statement.
+    pub(crate) create_options: OptionTarget,
+    pub(crate) alter_options: OptionTarget,
 }
 
 /// What BigQuery does with one statement on an entity type.
@@ -90,10 +78,8 @@ const RESERVATION: Entity = Entity {
         noun: "Reservation",
         ids: "<reservation_id>",
     },
-    options: EntityOptions::Declared {
-        create: Some(OptionTarget::CreateReservation),
-        alter: OptionTarget::AlterReservation,
-    },
+    create_options: OptionTarget::CreateReservation,
+    alter_options: OptionTarget::AlterReservation,
 };
 
 /// An entity that always exists, so that only `ALTER` supports it.
@@ -105,7 +91,7 @@ const PROJECT: Entity = Entity {
     alter_if_exists: IfExists::DoesNotSupport,
     alter_actions: AlterActions::ExactlyOneSetOptions,
     name: NameFormat::Unchecked,
-    options: EntityOptions::OfRegion("project OPTIONS"),
+    alter_options: OptionTarget::Project,
     ..RESERVATION
 };
 
@@ -120,10 +106,8 @@ static ENTITIES: [Entity; 9] = [
             noun: "Assignment",
             ids: "<reservation_id>.<assignment_id>",
         },
-        options: EntityOptions::Declared {
-            create: Some(OptionTarget::CreateAssignment),
-            alter: OptionTarget::AlterAssignment,
-        },
+        create_options: OptionTarget::CreateAssignment,
+        alter_options: OptionTarget::AlterAssignment,
         ..RESERVATION
     },
     Entity {
@@ -134,10 +118,7 @@ static ENTITIES: [Entity; 9] = [
             noun: "BI_CAPACITY",
             ids: BI_CAPACITY_ID,
         },
-        options: EntityOptions::Declared {
-            create: None,
-            alter: OptionTarget::BiCapacity,
-        },
+        alter_options: OptionTarget::BiCapacity,
         ..PROJECT
     },
     Entity {
@@ -150,10 +131,8 @@ static ENTITIES: [Entity; 9] = [
             noun: "CapacityCommitment",
             ids: "<capacity_commitment_id>",
         },
-        options: EntityOptions::Declared {
-            create: Some(OptionTarget::CreateCapacity),
-            alter: OptionTarget::AlterCapacity,
-        },
+        create_options: OptionTarget::CreateCapacity,
+        alter_options: OptionTarget::AlterCapacity,
         ..RESERVATION
     },
     Entity {
@@ -168,10 +147,8 @@ static ENTITIES: [Entity; 9] = [
             noun: "Data policy",
             ids: "<data_policy_id>",
         },
-        options: EntityOptions::Declared {
-            create: Some(OptionTarget::CreateDataPolicy),
-            alter: OptionTarget::AlterDataPolicy,
-        },
+        create_options: OptionTarget::CreateDataPolicy,
+        alter_options: OptionTarget::AlterDataPolicy,
         ..RESERVATION
     },
     Entity {
@@ -181,14 +158,13 @@ static ENTITIES: [Entity; 9] = [
         drop: UnsupportedExploreDdl,
         alter_actions: AlterActions::OnlySetAs,
         name: NameFormat::Unchecked,
-        options: EntityOptions::Unread,
         ..RESERVATION
     },
     Entity {
         sql: "ORGANIZATION",
         alter: Supported(StatementType::AlterOrganization),
         name: NameFormat::Omitted,
-        options: EntityOptions::OfRegion("organization OPTIONS"),
+        alter_options: OptionTarget::Organization,
         ..PROJECT
     },
     PROJECT,
@@ -202,10 +178,8 @@ static ENTITIES: [Entity; 9] = [
             noun: "Reservation Group",
             ids: "<reservation_group_id>",
         },
-        options: EntityOptions::Declared {
-            create: Some(OptionTarget::CreateReservationGroup),
-            alter: OptionTarget::AlterReservationGroup,
-        },
+        create_options: OptionTarget::CreateReservationGroup,
+        alter_options: OptionTarget::AlterReservationGroup,
         ..RESERVATION
     },
 ];
@@ -262,15 +236,6 @@ impl Entity {
                 self.sql
             )),
             UnsupportedExploreDdl => Err(invalid!("EXPLORE DDL is not supported")),
-        }
-    }
-
-    /// The options that the statement declares, if BigQuery knows them by name.
-    pub(crate) const fn option_target(&self, verb: DdlVerb) -> Option<OptionTarget> {
-        match (self.options, verb) {
-            (EntityOptions::Declared { create, .. }, DdlVerb::Create) => create,
-            (EntityOptions::Declared { alter, .. }, DdlVerb::Alter) => Some(alter),
-            _ => None,
         }
     }
 

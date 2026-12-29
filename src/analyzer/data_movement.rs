@@ -60,7 +60,7 @@ impl Analyzer<'_> {
         let output_column_list = output_columns(&scope.columns);
 
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::ExportData))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportData)?;
 
         Ok(r::Statement::ExportData(r::ExportDataStmt {
             hint_list: Vec::new(),
@@ -82,7 +82,7 @@ impl Analyzer<'_> {
             "EXPORT MODEL statement does not support WITH CONNECTION clause.",
         )?;
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::ExportModel))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportModel)?;
         self.find_model(&stmt.name)?;
         Ok(r::Statement::ExportModel(r::ExportModelStmt {
             hint_list: Vec::new(),
@@ -113,7 +113,7 @@ impl Analyzer<'_> {
         reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
         let mut files = FileOptions::new(OptionTarget::LoadDataFromFiles);
         let from_files_option_list =
-            self.resolve_options_list(Some(from_files), Some(OptionTarget::LoadDataFromFiles))?;
+            self.resolve_options_list(Some(from_files), OptionTarget::LoadDataFromFiles)?;
         for option in &from_files_option_list {
             files.push(
                 &option.name,

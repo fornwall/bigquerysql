@@ -278,7 +278,7 @@ impl Analyzer<'_> {
         } else {
             OptionTarget::Function
         };
-        let option_list = self.resolve_options_list(stmt.options.as_ref(), Some(target))?;
+        let option_list = self.resolve_options_list(stmt.options.as_ref(), target)?;
 
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             hint_list: Vec::new(),
@@ -391,7 +391,7 @@ impl Analyzer<'_> {
         let sql_security = stmt.sql_security;
 
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::TableFunction))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
 
         let is_value_table = return_schema
             .as_ref()

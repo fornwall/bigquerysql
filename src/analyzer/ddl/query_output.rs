@@ -80,10 +80,8 @@ impl Analyzer<'_> {
                         );
                     }
                     check_duplicate(&column.name.name, column.name.span)?;
-                    let option_list = self.resolve_options_list(
-                        column.options.as_ref(),
-                        Some(OptionTarget::ViewColumn),
-                    )?;
+                    let option_list = self
+                        .resolve_options_list(column.options.as_ref(), OptionTarget::ViewColumn)?;
                     explicit_annotations.push((!option_list.is_empty()).then(|| {
                         r::ColumnAnnotations {
                             option_list,

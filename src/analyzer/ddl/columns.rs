@@ -168,8 +168,7 @@ impl Analyzer<'_> {
         reject_repeated_attributes(schema)?;
         let not_null = column_attributes(schema)
             .any(|attribute| matches!(attribute, ast::ColumnAttribute::NotNull { .. }));
-        let option_list =
-            self.resolve_options_list(schema.options.as_ref(), Some(option_target))?;
+        let option_list = self.resolve_options_list(schema.options.as_ref(), option_target)?;
         let mut child_list: Vec<r::ColumnAnnotations> = Vec::new();
 
         let ty = match &schema.kind {

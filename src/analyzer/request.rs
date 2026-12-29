@@ -148,7 +148,7 @@ impl<'a> Request<'a> {
             .into_iter()
             .map(|entry| {
                 let option = self.analyzer().in_request_time_zone(|analyzer| {
-                    analyzer.resolve_option(entry, Some(OptionTarget::Table))
+                    analyzer.resolve_option(entry, OptionTarget::Table)
                 })?;
                 let failed = failed_to_set("kms_key_name");
                 evaluated_request_option(self.catalog, &option.value, &failed)
@@ -247,7 +247,7 @@ impl<'a> Request<'a> {
         let Some((entry, target)) = location_read_before_analysis(self.statement) else {
             return Ok(());
         };
-        let option = self.analyzer().resolve_option(entry, Some(target))?;
+        let option = self.analyzer().resolve_option(entry, target)?;
         let value = match known_value(&option.value, self.options) {
             Some(value) => value.clone(),
             None => {

@@ -32,6 +32,9 @@ pub(crate) enum OptionTarget {
     MatchRecognize,
     SearchIndex,
     SearchIndexColumn,
+    /// SHORTCUT: any name is accepted, as BigQuery refuses the statement for its lack of a
+    /// BACKGROUND reservation; its answers with one are not known.
+    AlterSearchIndex,
     VectorIndex,
     VectorIndexColumn,
     AiIndex,
@@ -60,6 +63,12 @@ pub(crate) enum OptionTarget {
     CreateDataPolicy,
     AlterDataPolicy,
     BiCapacity,
+    /// Defaults of a region, such as `region-us.default_time_zone`. SHORTCUT: any name is accepted;
+    /// BigQuery answers `<name> is not a valid option for ALTER PROJECT`, which needs the names of
+    /// the defaults.
+    Project,
+    /// As for [`Project`](Self::Project).
+    Organization,
 }
 
 impl OptionTarget {
@@ -148,6 +157,7 @@ impl OptionTarget {
             O::MatchRecognize => ("table OPTIONS", &[MATCH_RECOGNIZE], ""),
             O::SearchIndex => ("SEARCH INDEX OPTIONS", &[SEARCH_INDEX], ""),
             O::SearchIndexColumn => ("SEARCH INDEX COLLUMN OPTIONS", &[SEARCH_INDEX], ""),
+            O::AlterSearchIndex => ("SEARCH INDEX OPTIONS", &[], ""),
             O::VectorIndex => ("VECTOR INDEX OPTIONS", &[VECTOR_INDEX], ""),
             O::VectorIndexColumn => ("VECTOR INDEX COLUMN OPTIONS", &[INDEX_COLUMN], ""),
             O::AiIndex | O::AiIndexColumn => ("AI INDEX OPTIONS", &[INDEX_COLUMN], ""),
@@ -186,12 +196,21 @@ impl OptionTarget {
             O::CreateDataPolicy => ("CREATE DATA_POLICY OPTIONS", &[DATA_POLICY], ""),
             O::AlterDataPolicy => ("ALTER DATA_POLICY OPTIONS", &[DATA_POLICY], ""),
             O::BiCapacity => ("BI_CAPACITY OPTIONS", &[BI_CAPACITY], ""),
+            O::Project => ("project OPTIONS", &[], ""),
+            O::Organization => ("organization OPTIONS", &[], ""),
         }
     }
 
     /// What errors about the values in the list call it.
     pub(crate) const fn list_name(self) -> &'static str {
         self.definition().0
+    }
+
+    pub(crate) const fn takes_any_name(self) -> bool {
+        matches!(
+            self,
+            OptionTarget::AlterSearchIndex | OptionTarget::Project | OptionTarget::Organization
+        )
     }
 
     /// Whether BigQuery sets every option of the list before it analyzes the statement, and so

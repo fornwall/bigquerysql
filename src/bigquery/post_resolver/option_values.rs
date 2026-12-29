@@ -472,6 +472,7 @@ pub(super) fn check_options<'o>(
     let mut seen = crate::hash::HashSet::default();
     for option in options {
         let Some(declared) = lookup(list.target, &option.name) else {
+            list.constant_value(option)?;
             continue;
         };
         let name = declared.name;

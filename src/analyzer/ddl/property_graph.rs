@@ -71,7 +71,7 @@ impl Analyzer<'_> {
             self.find_table(&table.name)?;
         }
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::PropertyGraph))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::PropertyGraph)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
 
         let mut declarations = GraphDeclarations::default();
@@ -273,7 +273,7 @@ impl Analyzer<'_> {
                     (alias.to_string(), options.as_ref().or(of_table.as_ref()))
                 }
             };
-            let target = Some(OptionTarget::GraphLabel);
+            let target = OptionTarget::GraphLabel;
             let option_list = self.resolve_options_list(options, target)?;
             let mut property_names: Vec<String> = Vec::new();
             for (definition, span) in
@@ -473,7 +473,7 @@ impl Analyzer<'_> {
             scope,
         )?;
         validate_property_value_expr(&expr, input.span())?;
-        let target = Some(OptionTarget::GraphProperty);
+        let target = OptionTarget::GraphProperty;
         let option_list = self.resolve_options_list(property.options.as_ref(), target)?;
         let sql = input.span().text(self.src).to_string();
         if is_measure {

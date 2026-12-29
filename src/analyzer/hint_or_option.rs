@@ -27,7 +27,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_options_list(
         &mut self,
         list: Option<&ast::OptionsList>,
-        target: Option<OptionTarget>,
+        target: OptionTarget,
     ) -> Result<Vec<r::ResolvedOption>> {
         option_entries(list)
             .iter()
@@ -42,7 +42,7 @@ impl Analyzer<'_> {
     ) -> Result<Vec<r::ResolvedOption>> {
         self.enclosed(
             |enclosing| enclosing.altered_option = true,
-            |analyzer| analyzer.resolve_options_list(Some(list), Some(target)),
+            |analyzer| analyzer.resolve_options_list(Some(list), target),
         )
     }
 
@@ -103,13 +103,11 @@ impl Analyzer<'_> {
     pub(super) fn resolve_option(
         &mut self,
         entry: &ast::OptionsEntry,
-        target: Option<OptionTarget>,
+        target: OptionTarget,
     ) -> Result<r::ResolvedOption> {
         let name = &entry.name;
-        let option = target.and_then(|target| lookup(target, &name.name));
-        if let Some(target) = target
-            && option.is_none()
-        {
+        let option = lookup(target, &name.name);
+        if option.is_none() && !target.takes_any_name() {
             let error = invalid!(name.span, "{}", unknown_option_message(name));
             match target {
                 OptionTarget::Function
@@ -154,7 +152,7 @@ impl Analyzer<'_> {
             if !entry.name.name.eq_ignore_case("library") {
                 continue;
             }
-            let option = self.resolve_option(entry, Some(OptionTarget::Function))?;
+            let option = self.resolve_option(entry, OptionTarget::Function)?;
             if let Some(error) = library_type_error(&option.value)? {
                 reject!(entry.name.span, "{error}; {}", failed_to_set("library"));
             }

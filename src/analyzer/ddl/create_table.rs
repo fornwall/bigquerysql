@@ -192,7 +192,7 @@ impl Analyzer<'_> {
         self.report_lookup_failure(&stmt.name)?;
         let clone_from = self.resolve_clone_or_copy_source(source, snapshot)?;
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::SnapshotTable))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::SnapshotTable)?;
         Ok(r::Statement::CreateSnapshotTable(
             r::CreateSnapshotTableStmt {
                 hint_list: Vec::new(),
@@ -262,7 +262,7 @@ impl Analyzer<'_> {
 
         let create_mode = create_mode_of!(ast, ast.statement)?;
         let is_temp = is_temp(ast.span, ast.scope, ast.statement)?;
-        let option_list = self.resolve_options_list(ast.options, Some(ast.option_target))?;
+        let option_list = self.resolve_options_list(ast.options, ast.option_target)?;
         if is_temp && !option_list.is_empty() {
             reject!("OPTIONS on temporary tables are not supported");
         }

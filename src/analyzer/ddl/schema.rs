@@ -18,8 +18,7 @@ impl Analyzer<'_> {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
-            option_list: self
-                .resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::Schema))?,
+            option_list: self.resolve_options_list(stmt.options.as_ref(), OptionTarget::Schema)?,
             collation_name: stmt
                 .collate
                 .as_ref()
@@ -41,7 +40,7 @@ impl Analyzer<'_> {
         }
         let create_mode = create_mode_of!(stmt, "CREATE CONNECTION")?;
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::Connection))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::Connection)?;
         Ok(r::Statement::CreateConnection(r::CreateConnectionStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
@@ -65,7 +64,7 @@ impl Analyzer<'_> {
         let is_temp = is_temp(stmt.span, stmt.scope, statement)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         let option_list =
-            self.resolve_options_list(Some(&stmt.options), Some(OptionTarget::ExternalSchema))?;
+            self.resolve_options_list(Some(&stmt.options), OptionTarget::ExternalSchema)?;
         Ok(r::Statement::CreateExternalSchema(
             r::CreateExternalSchemaStmt {
                 hint_list: Vec::new(),
@@ -85,7 +84,7 @@ impl Analyzer<'_> {
             .map(|clause| self.resolve_undrop_for_system_time(clause))
             .transpose()?;
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::UndropSchema))?;
+            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::UndropSchema)?;
         Ok(r::Statement::Undrop(r::UndropStmt {
             hint_list: Vec::new(),
             schema_object_kind: ast::SchemaObjectKind::Schema.name().to_string(),

@@ -317,7 +317,7 @@ impl Analyzer<'_> {
                 let added = r::AlterAction::AddReplica {
                     is_if_not_exists: add.is_if_not_exists,
                     name: add.name.name.to_string(),
-                    option_list: self.resolve_options_list(add.options.as_ref(), Some(target))?,
+                    option_list: self.resolve_options_list(add.options.as_ref(), target)?,
                 };
                 (Some(added), "AddSubEntityAction")
             }
