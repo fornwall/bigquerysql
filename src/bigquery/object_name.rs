@@ -139,10 +139,9 @@ fn named_object(node: Node<'_>) -> Option<(&PathExpression, ObjectKind, PathRole
             (&s.target, Table, Changed)
         }
         StatementKind::CreateRowAccessPolicy(s) => (&s.target, Table, Written),
-        StatementKind::Drop(s) => (&s.name, dropped_kind(s.object_kind)?, Changed),
-        StatementKind::DropObject(s) => match &s.target {
+        StatementKind::Drop(s) => match &s.target {
             Some(indexed) => (indexed, Table, Changed),
-            None => (&s.name, dropped_kind(s.kind)?, Changed),
+            None => (&s.name, dropped_kind(s.object_kind)?, Changed),
         },
         StatementKind::DropRowAccessPolicy(s) => (&s.target, Table, PoliciesDropped),
         StatementKind::DropAllRowAccessPolicies(s) => (&s.target, Table, PoliciesDropped),

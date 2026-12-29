@@ -106,7 +106,7 @@ nodes! {
     CreateTableFunctionStatement, CreateTableStatement, CreateViewStatement, DeleteStatement,
     DeleteUsingClause, Descriptor, DescriptorColumn, DescriptorColumnList, DotStar,
     DotStarWithModifiers, DropAllRowAccessPoliciesStatement, DropEntityStatement,
-    DropObjectStatement, DropRowAccessPolicyStatement, DropStatement, ElseifClause,
+    DropRowAccessPolicyStatement, DropStatement, ElseifClause,
     ElseifClauseList, ExceptionHandler, ExceptionHandlerList, ExecuteImmediateStatement,
     ExecuteIntoClause, ExecuteUsingArgument, ExecuteUsingClause, ExportDataStatement,
     ExportMetadataStatement, ExportModelStatement, Expr, ExpressionWithOptAlias, FilterUsingClause,

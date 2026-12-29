@@ -175,7 +175,6 @@ statement_kinds! {
     CreateRowAccessPolicy: CreateRowAccessPolicyStatement,
     CreateEntity: CreateEntityStatement,
     Drop: DropStatement,
-    DropObject: DropObjectStatement,
     DropRowAccessPolicy: DropRowAccessPolicyStatement,
     DropAllRowAccessPolicies: DropAllRowAccessPoliciesStatement,
     Undrop: UndropStatement,

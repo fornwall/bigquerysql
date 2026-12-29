@@ -8,6 +8,12 @@ use crate::resolved as r;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_drop(&self, stmt: &ast::DropStatement) -> Result<r::Statement> {
+        if let Some(index_type) = stmt.object_kind.index_type() {
+            return resolve_drop_index(stmt, index_type);
+        }
+        if stmt.object_kind == ast::SchemaObjectKind::Function {
+            return self.resolve_drop_function(stmt);
+        }
         if drop_statement_type(stmt.object_kind).is_none() {
             reject!(
                 stmt.span,
@@ -22,28 +28,10 @@ impl Analyzer<'_> {
             drop_mode: stmt.drop_mode,
         }))
     }
-
-    pub(crate) fn resolve_drop_object(
-        &self,
-        stmt: &ast::DropObjectStatement,
-    ) -> Result<r::Statement> {
-        if let Some(index_type) = stmt.kind.index_type() {
-            return resolve_drop_index(stmt, index_type);
-        }
-        if stmt.kind == ast::SchemaObjectKind::Function {
-            return self.resolve_drop_function(stmt);
-        }
-        Ok(r::Statement::Drop(r::DropStmt {
-            object_type: stmt.kind.name().to_string(),
-            is_if_exists: stmt.is_if_exists,
-            name_path: identifier_vector(&stmt.name),
-            drop_mode: ast::DropMode::Unspecified,
-        }))
-    }
 }
 
 fn resolve_drop_index(
-    stmt: &ast::DropObjectStatement,
+    stmt: &ast::DropStatement,
     index_type: ast::IndexType,
 ) -> Result<r::Statement> {
     let kind = index_type.check_statement(DdlVerb::Drop, stmt.span)?;

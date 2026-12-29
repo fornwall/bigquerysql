@@ -31,15 +31,7 @@ impl Parser<'_> {
             Some(kw::SNAPSHOT) => {
                 self.bump();
                 self.expect(kw::TABLE);
-                DropObjectStatement {
-                    kind: SchemaObjectKind::SnapshotTable,
-                    is_if_exists: self.parse_if_exists(),
-                    name: self.parse_maybe_dashed_path_expression(),
-                    parameters: None,
-                    target: None,
-                    span: start.to(self.prev_span()),
-                }
-                .into()
+                self.parse_drop_of_dashed_name(start, SchemaObjectKind::SnapshotTable)
             }
             Some(kw::TABLE) => self.parse_drop_table(start),
             _ if self.at_generic_entity_type() => self.parse_drop_entity(start),
@@ -49,41 +41,39 @@ impl Parser<'_> {
 
     fn parse_drop_table(&mut self, start: Span) -> Statement {
         self.bump();
-        let is_table_function = self.eat(kw::FUNCTION);
-        let is_if_exists = self.parse_if_exists();
-        let name = self.parse_maybe_dashed_path_expression();
-        let span = start.to(name.span);
+        let (object_kind, message) = if self.eat(kw::FUNCTION) {
+            (
+                SchemaObjectKind::TableFunction,
+                "Parameters are not supported for DROP TABLE FUNCTION because table \
+                 functions don't support overloading",
+            )
+        } else {
+            (SchemaObjectKind::Table, "Unexpected \"(\"")
+        };
+        let statement = self.parse_drop_of_dashed_name(start, object_kind);
         if self.at(TokenKind::LParen) {
             let parameters = self.span();
             self.parse_function_parameters();
-            let message = if is_table_function {
-                "Parameters are not supported for DROP TABLE FUNCTION because table \
-                 functions don't support overloading"
-            } else {
-                "Unexpected \"(\""
-            };
             self.fail(parameters, message);
         }
-        if is_table_function {
-            DropObjectStatement {
-                kind: SchemaObjectKind::TableFunction,
-                name,
-                parameters: None,
-                target: None,
-                is_if_exists,
-                span,
-            }
-            .into()
-        } else {
-            DropStatement {
-                object_kind: SchemaObjectKind::Table,
-                is_if_exists,
-                drop_mode: DropMode::Unspecified,
-                name,
-                span,
-            }
-            .into()
+        statement
+    }
+
+    fn parse_drop_of_dashed_name(
+        &mut self,
+        start: Span,
+        object_kind: SchemaObjectKind,
+    ) -> Statement {
+        DropStatement {
+            object_kind,
+            is_if_exists: self.parse_if_exists(),
+            drop_mode: DropMode::Unspecified,
+            name: self.parse_maybe_dashed_path_expression(),
+            parameters: None,
+            target: None,
+            span: start.to(self.prev_span()),
         }
+        .into()
     }
 
     fn parse_drop_schema_object(&mut self, start: Span) -> Statement {
@@ -124,26 +114,15 @@ impl Parser<'_> {
             self.fail_on_clause("DROP", on.to(target.span), object_kind);
         }
 
-        let span = start.to(self.prev_span());
-        if object_kind.drop_object_node_name().is_some() {
-            DropObjectStatement {
-                kind: object_kind,
-                name,
-                parameters,
-                target,
-                is_if_exists,
-                span,
-            }
-            .into()
-        } else {
-            DropStatement {
-                object_kind,
-                is_if_exists,
-                drop_mode: drop_mode.unwrap_or(DropMode::Unspecified),
-                name,
-                span,
-            }
-            .into()
+        DropStatement {
+            object_kind,
+            is_if_exists,
+            drop_mode: drop_mode.unwrap_or(DropMode::Unspecified),
+            name,
+            parameters,
+            target,
+            span: start.to(self.prev_span()),
         }
+        .into()
     }
 }

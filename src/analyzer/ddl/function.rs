@@ -694,10 +694,7 @@ impl Analyzer<'_> {
         Ok(arguments)
     }
 
-    pub(crate) fn resolve_drop_function(
-        &self,
-        stmt: &ast::DropObjectStatement,
-    ) -> Result<r::Statement> {
+    pub(crate) fn resolve_drop_function(&self, stmt: &ast::DropStatement) -> Result<r::Statement> {
         let argument_types = stmt
             .parameters
             .as_ref()

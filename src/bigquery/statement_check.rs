@@ -45,7 +45,6 @@ pub fn statement_check(statement: &ast::Statement) -> StatementCheck {
         | S::Raise(_)
         | S::ExecuteImmediate(_) => Stop,
         S::Drop(drop) => drop_check(drop.object_kind),
-        S::DropObject(drop) => drop_check(drop.kind),
         S::Alter(alter) => match alter.object {
             ast::AlterObject::Table | ast::AlterObject::View
                 if alter.actions.iter().any(changes_columns_or_name) =>

@@ -175,7 +175,6 @@ impl StatementKind {
             StatementKind::CreatePropertyGraph(_) => StatementType::CreatePropertyGraph,
             StatementKind::CreateRowAccessPolicy(_) => StatementType::CreateRowAccessPolicy,
             StatementKind::Drop(s) => drop_statement_type(s.object_kind)?,
-            StatementKind::DropObject(s) => drop_statement_type(s.kind)?,
             StatementKind::DropRowAccessPolicy(_) => StatementType::DropRowAccessPolicy,
             StatementKind::Alter(s) => match s.object {
                 AlterObject::Table => StatementType::AlterTable,

@@ -138,7 +138,6 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         }
         ast::StatementKind::CreateEntity(c) => analyzer.resolve_create_entity(c),
         ast::StatementKind::Drop(d) => analyzer.resolve_drop(d),
-        ast::StatementKind::DropObject(s) => analyzer.resolve_drop_object(s),
         ast::StatementKind::DropRowAccessPolicy(d) => analyzer.resolve_drop_row_access_policy(d),
         ast::StatementKind::DropAllRowAccessPolicies(d) => {
             analyzer.resolve_drop_all_row_access_policies(d)
