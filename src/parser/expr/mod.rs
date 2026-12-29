@@ -188,7 +188,7 @@ impl Parser<'_> {
                         self.fail_unexpected();
                     }
                     self.bump();
-                    self.fail_expected([kw::BETWEEN, kw::IN, kw::LIKE]);
+                    self.fail_expected(&["BETWEEN", "IN", "LIKE"]);
                 }
                 InfixOperator::Binary(op) => {
                     let shift_loc = self.bump();

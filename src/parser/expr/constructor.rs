@@ -52,7 +52,7 @@ impl Parser<'_> {
         while self.eat(TokenKind::Comma) {
             fields.push(self.parse_expr(0));
         }
-        let close = self.expect_list_close(TokenKind::RParen);
+        let close = self.expect_or(TokenKind::RParen, &[","]);
         Expr::StructConstructorWithParens {
             fields,
             span: open.to(close),
@@ -66,7 +66,7 @@ impl Parser<'_> {
             return self.parse_exists_graph_subquery(start, hint);
         }
         if !self.at(TokenKind::LParen) {
-            self.fail_expected_one_of(if hint.is_some() { &["(", "{"] } else { &[] });
+            self.fail_expected(if hint.is_some() { &["(", "{"] } else { &[] });
         }
         self.parse_subquery_after_keyword(SubqueryModifier::Exists, start, hint)
     }
@@ -99,7 +99,7 @@ impl Parser<'_> {
             return self.parse_braced_constructor("StructBracedConstructor", start);
         }
         if !self.at(TokenKind::LParen) {
-            self.fail_expected_one_of(if ty.is_some() {
+            self.fail_expected(if ty.is_some() {
                 &["(", "{"][..]
             } else {
                 &["(", "<", "{"][..]
@@ -108,7 +108,7 @@ impl Parser<'_> {
         self.bump();
         let args =
             self.comma_separated_until(TokenKind::RParen, Self::parse_struct_constructor_arg);
-        let close = self.expect_list_close(TokenKind::RParen);
+        let close = self.expect_or(TokenKind::RParen, &[","]);
         Expr::StructConstructorWithKeyword {
             ty,
             args,

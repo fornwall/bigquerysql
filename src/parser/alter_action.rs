@@ -60,7 +60,7 @@ impl Parser<'_> {
                 span: start.to(self.prev_span()),
             };
         }
-        self.fail_expected([kw::AS, kw::DEFAULT, kw::ON, kw::OPTIONS]);
+        self.fail_expected(&["AS", "DEFAULT", "ON", "OPTIONS"]);
         AlterAction::Rebuild { span: start }
     }
 
@@ -174,7 +174,7 @@ impl Parser<'_> {
                 } else if self.eat(kw::ENFORCED) || self.eat_all(&[kw::NOT, kw::ENFORCED]) {
                     AlterConstraintKind::Enforcement
                 } else {
-                    self.fail_expected([kw::ENFORCED, kw::NOT, kw::SET]);
+                    self.fail_expected(&["ENFORCED", "NOT", "SET"]);
                     AlterConstraintKind::Enforcement
                 },
                 span: start.to(self.prev_span()),
@@ -183,7 +183,7 @@ impl Parser<'_> {
         if self.at_generic_sub_entity_type() {
             return self.parse_alter_sub_entity_action(start);
         }
-        self.fail_expected_one_of(&["identifier", "COLUMN", "CONSTRAINT", "REPLICA"]);
+        self.fail_expected(&["identifier", "COLUMN", "CONSTRAINT", "REPLICA"]);
         AlterAction::Rebuild { span: start }
     }
 
@@ -202,7 +202,7 @@ impl Parser<'_> {
                 let mode = self.parse_generated_mode();
                 AlterColumnKind::SetGenerated(self.parse_identity_column_info(start, mode))
             } else {
-                self.fail_expected([kw::DATA, kw::DEFAULT, kw::GENERATED, kw::OPTIONS]);
+                self.fail_expected(&["DATA", "DEFAULT", "GENERATED", "OPTIONS"]);
                 AlterColumnKind::DropDefault
             }
         } else if self.eat_pair(kw::DROP, kw::DEFAULT).is_some() {
@@ -255,9 +255,7 @@ impl Parser<'_> {
                 span: start.to(self.prev_span()),
             };
         }
-        if !self.eat(kw::TO) {
-            self.fail_expected([kw::COLUMN, kw::TO]);
-        }
+        self.expect_or(kw::TO, &["COLUMN"]);
         AlterAction::RenameTo {
             name: self.parse_path_expression(),
             span: start.to(self.prev_span()),

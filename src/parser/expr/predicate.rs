@@ -167,7 +167,7 @@ impl Parser<'_> {
                 };
             }
             _ => {
-                self.fail_expected_one_of(&["FALSE", "NULL", "TRUE", "UNKNOWN"]);
+                self.fail_expected(&["FALSE", "NULL", "TRUE", "UNKNOWN"]);
                 self.no_expr()
             }
         };
@@ -280,7 +280,7 @@ impl Parser<'_> {
             return PredicateRhs::Subquery(Box::new(self.parse_braced_graph_subquery()));
         }
         if !self.at(TokenKind::LParen) {
-            self.fail_expected_one_of(if is_unhinted_in {
+            self.fail_expected(if is_unhinted_in {
                 &[]
             } else if hinted {
                 &["(", "UNNEST"]
@@ -315,7 +315,7 @@ impl Parser<'_> {
         if list.len() == 1 {
             self.expect_paren_after_single_expression();
         } else {
-            self.expect_list_close(TokenKind::RParen);
+            self.expect_or(TokenKind::RParen, &[","]);
         }
         PredicateRhs::List(Box::new(list.into()))
     }
@@ -401,7 +401,7 @@ impl Parser<'_> {
         let close = if array_zip_mode.is_some() {
             self.expect(TokenKind::RParen)
         } else {
-            self.expect_list_close(TokenKind::RParen)
+            self.expect_or(TokenKind::RParen, &[","])
         };
         UnnestExpression {
             args,

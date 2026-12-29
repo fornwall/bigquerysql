@@ -110,7 +110,7 @@ impl Parser<'_> {
             } else if p.eat(TokenKind::LParen) {
                 let types = p.comma_separated(Parser::parse_type);
                 let span = start.to(p.prev_span());
-                p.expect_list_close(TokenKind::RParen);
+                p.expect_or(TokenKind::RParen, &[","]);
                 (types, span).into()
             } else {
                 let ty = p.parse_type();
@@ -137,7 +137,7 @@ impl Parser<'_> {
             parameters.push(self.parse_type_parameter());
         }
         let span = start.to(self.prev_span());
-        self.expect_list_close(TokenKind::RParen);
+        self.expect_or(TokenKind::RParen, &[","]);
         Some((parameters, span).into())
     }
 
@@ -188,7 +188,7 @@ impl Parser<'_> {
             return Vec::new();
         }
         if !self.at_type_start(0) {
-            self.fail_expected(TokenKind::Gt);
+            self.fail_expected(&[">"]);
         }
         self.comma_separated(f)
     }

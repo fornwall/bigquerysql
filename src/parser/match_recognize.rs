@@ -24,7 +24,7 @@ impl Parser<'_> {
         self.expect(kw::PATTERN);
         self.expect(TokenKind::LParen);
         let pattern = self.recurse(Self::parse_row_pattern).pattern;
-        self.expect_row_pattern_close();
+        self.expect_or(TokenKind::RParen, &["|", "||"]);
         self.expect(kw::DEFINE);
         let definitions = self.comma_separated(Self::parse_pattern_variable_definition);
         let options = self.parse_optional_options_list();
@@ -147,7 +147,7 @@ impl Parser<'_> {
         } else {
             self.expect(TokenKind::LParen);
             let mut inner = self.recurse(Self::parse_row_pattern).pattern;
-            self.expect_row_pattern_close();
+            self.expect_or(TokenKind::RParen, &["|", "||"]);
             inner.parenthesized = true;
             inner
         };
@@ -159,13 +159,6 @@ impl Parser<'_> {
             quantifier: Box::new(quantifier),
         };
         row_pattern(kind, start.to(self.prev_span()))
-    }
-
-    fn expect_row_pattern_close(&mut self) -> Span {
-        if !self.at(TokenKind::RParen) {
-            self.fail_expected_one_of(&[")", "|", "||"]);
-        }
-        self.bump()
     }
 
     fn parse_row_pattern_quantifier(&mut self) -> Option<Quantifier> {

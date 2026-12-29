@@ -47,9 +47,7 @@ impl Parser<'_> {
             Some(body) => body,
             None => {
                 let block = self.parse_graph_operation_block(operators);
-                if !self.at(TokenKind::RParen) {
-                    self.fail_expected_one_of(&[")", "NEXT"]);
-                }
+                self.require_or(TokenKind::RParen, &["NEXT"]);
                 GraphTableBody::Block(block)
             }
         };

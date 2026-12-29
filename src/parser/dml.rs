@@ -33,7 +33,7 @@ impl Parser<'_> {
         let mut allows_conflict = true;
         let columns = if in_pipe {
             if version_aware.is_none() && self.eat(kw::WITH) {
-                self.fail_expected(kw::TIMESTAMP);
+                self.fail_expected(&["TIMESTAMP"]);
             }
             self.at(TokenKind::LParen)
                 .then(|| self.parse_insert_column_list())
@@ -90,7 +90,7 @@ impl Parser<'_> {
             None
         };
         if target.is_none() && !self.at(kw::DO) {
-            self.fail_expected_one_of(&["(", "DO", "ON"]);
+            self.fail_expected(&["(", "DO", "ON"]);
         }
         self.expect(kw::DO);
         let action = self.expect_choice(&[
@@ -127,7 +127,7 @@ impl Parser<'_> {
             }
         }
         if or {
-            self.fail_expected([kw::IGNORE, kw::REPLACE, kw::UPDATE]);
+            self.fail_expected(&["IGNORE", "REPLACE", "UPDATE"]);
         }
         InsertMode::Default
     }
@@ -158,7 +158,7 @@ impl Parser<'_> {
         let start = self.bump();
         let function = self.parse_argument_value(&[kw::FUNCTION]);
         if !matches!(function, Expr::FunctionRefArg { .. } | Expr::Lambda { .. }) {
-            self.fail_expected(TokenKind::Arrow);
+            self.fail_expected(&["->"]);
         }
         let default = self.eat(kw::DEFAULT).then(|| self.parse_expr(0));
         InsertColumnUsingClause {
@@ -229,7 +229,7 @@ impl Parser<'_> {
                 let start = self.bump();
                 let table = self.parse_from_contents();
                 if self.at(kw::USING) {
-                    self.fail_expected(kw::JOIN);
+                    self.fail_expected(&["JOIN"]);
                 }
                 DeleteUsingClause {
                     table,
@@ -302,9 +302,7 @@ impl Parser<'_> {
 
     fn parse_update_set_value(&mut self) -> UpdateSetValue {
         let target = self.parse_generalized_path_expression();
-        if !self.eat(TokenKind::Eq) {
-            self.fail_expected([TokenKind::Dot, TokenKind::Eq, TokenKind::LBracket]);
-        }
+        self.expect_or(TokenKind::Eq, &[".", "["]);
         let value = self.parse_expression_or_default();
         UpdateSetValue {
             span: target
@@ -321,7 +319,7 @@ impl Parser<'_> {
             Some(kw::DELETE) => p.parse_delete_statement(),
             Some(kw::UPDATE) => p.parse_update_statement(),
             _ => {
-                p.fail_expected([kw::DELETE, kw::INSERT, kw::UPDATE]);
+                p.fail_expected(&["DELETE", "INSERT", "UPDATE"]);
                 p.no_statement()
             }
         })
@@ -337,7 +335,7 @@ impl Parser<'_> {
             at_version => at_version,
         };
         if version_aware.is_none() && !self.at_nth(1, kw::OFFSET) && self.eat(kw::WITH) {
-            self.fail_expected([kw::OFFSET, kw::TIMESTAMP]);
+            self.fail_expected(&["OFFSET", "TIMESTAMP"]);
         }
         DmlTarget {
             target,

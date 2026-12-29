@@ -69,8 +69,8 @@ impl Parser<'_> {
         let has_access_keyword = self.eat(kw::ACCESS);
         if has_access_keyword {
             self.expect(kw::POLICIES);
-        } else if !self.eat(kw::POLICIES) {
-            self.fail_expected([kw::ACCESS, kw::POLICIES]);
+        } else {
+            self.expect_or(kw::POLICIES, &["ACCESS"]);
         }
         self.expect(kw::ON);
         DropAllRowAccessPoliciesStatement {
@@ -96,7 +96,7 @@ impl Parser<'_> {
         let start = self.span();
         let has_filter_keyword = self.eat(kw::FILTER);
         if !has_filter_keyword && !self.at(kw::USING) {
-            self.fail_expected([kw::FILTER, kw::USING]);
+            self.fail_expected(&["FILTER", "USING"]);
         }
         self.expect(kw::USING);
         FilterUsingClause {

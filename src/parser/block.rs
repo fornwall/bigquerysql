@@ -24,9 +24,7 @@ impl Parser<'_> {
         head: HeadLookback,
     ) -> Statement {
         let statements = self.parse_statement_list(&[kw::EXCEPTION, kw::END], head);
-        if !self.at([kw::END, kw::EXCEPTION]) {
-            self.fail_expected([kw::END, kw::EXCEPTION]);
-        }
+        self.require([kw::END, kw::EXCEPTION]);
         let handlers = self
             .at(kw::EXCEPTION)
             .then(|| self.parse_exception_handler());
@@ -102,9 +100,7 @@ impl Parser<'_> {
                 statements,
             });
         }
-        if !self.at([kw::ELSE, kw::END]) {
-            self.fail_expected([kw::ELSE, kw::END, kw::WHEN]);
-        }
+        self.require_or([kw::ELSE, kw::END], &["WHEN"]);
         let else_list = self.parse_else_clause();
         self.expect_all(&[kw::END, kw::CASE]);
         CaseStatement {

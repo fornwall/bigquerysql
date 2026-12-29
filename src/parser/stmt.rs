@@ -118,7 +118,7 @@ impl Parser<'_> {
         let statement = CallStatement {
             name: self.parse_path_expression(),
             args: {
-                self.require_after_path(TokenKind::LParen);
+                self.require_or(TokenKind::LParen, &["."]);
                 self.parenthesized(Self::parse_tvf_arguments).0
             },
             span: start.to(self.prev_span()),

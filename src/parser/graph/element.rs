@@ -155,7 +155,7 @@ impl Parser<'_> {
                 span: start.to(p.prev_span()),
             }
         });
-        let end = self.expect_list_close(TokenKind::RBrace);
+        let end = self.expect_or(TokenKind::RBrace, &[","]);
         GraphPropertySpecification {
             properties,
             span: start.to(end),

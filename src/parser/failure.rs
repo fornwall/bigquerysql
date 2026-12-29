@@ -1,5 +1,4 @@
 use super::Parser;
-use super::cursor::Terminal;
 use crate::ascii::is_space_char;
 use crate::ast::{Expr, Statement};
 use crate::error::{Error, Result, Span};
@@ -76,12 +75,7 @@ impl Parser<'_> {
     /// Fails at a token that nothing can start with.
     #[cold]
     pub(super) fn fail_unexpected(&mut self) {
-        self.fail_expected_one_of(&[]);
-    }
-
-    #[cold]
-    pub(super) fn fail_expected(&mut self, want: impl Terminal) {
-        self.fail_expected_one_of(&want.names());
+        self.fail_expected(&[]);
     }
 
     /// Fails at a token other than the `alternatives`, which are rendered as
@@ -89,7 +83,7 @@ impl Parser<'_> {
     /// only the unexpected one, and leaves out alternatives that would confuse more than they
     /// help or be offered almost everywhere.
     #[cold]
-    pub(super) fn fail_expected_one_of(&mut self, alternatives: &[&'static str]) {
+    pub(super) fn fail_expected(&mut self, alternatives: &[&'static str]) {
         const HINT: &str = "@ for hint";
         const MAX_TOKENS: usize = 4;
         if self.failure.is_some() || self.fail_at_special_token() {
@@ -104,7 +98,7 @@ impl Parser<'_> {
         let found = self.describe_current();
         let message = if tokens > MAX_TOKENS || names.is_empty() {
             if let Some(closer) = self.closer_of_list_starting_here() {
-                return self.fail_expected(closer);
+                return self.require(closer);
             }
             format!("Unexpected {found}")
         } else {
@@ -211,7 +205,7 @@ mod tests {
                 None => "Syntax error: Unexpected keyword SELECT".to_string(),
             };
             let mut p = Parser::new(crate::lexer::lex(sql, 0), sql, "statement", 0);
-            p.fail_expected_one_of(alternatives);
+            p.fail_expected(alternatives);
             let error = p.finish(()).unwrap_err();
             assert_eq!(error.message(), want, "{alternatives:?}");
         }

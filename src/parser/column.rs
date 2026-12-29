@@ -36,7 +36,7 @@ impl Parser<'_> {
             }
         }
 
-        let rparen = self.expect_list_close(TokenKind::RParen);
+        let rparen = self.expect_or(TokenKind::RParen, &[","]);
         (elements, lparen.to(rparen)).into()
     }
 
@@ -231,9 +231,9 @@ impl Parser<'_> {
                     let clause = not.to(self.bump());
                     self.apply_constraint_enforcement(&mut attributes, false, clause);
                 } else if attributes.is_empty() {
-                    self.fail_expected(kw::NULL);
+                    self.fail_expected(&["NULL"]);
                 } else {
-                    self.fail_expected_one_of(&["ENFORCED", "NULL"]);
+                    self.fail_expected(&["ENFORCED", "NULL"]);
                 }
             } else if self.at(kw::HIDDEN) {
                 attributes.push(ColumnAttribute::Hidden { span: self.bump() });
@@ -333,9 +333,7 @@ impl Parser<'_> {
         if self.at(kw::IDENTITY) {
             return self.parse_identity_column_info(start, generated_mode);
         }
-        if !self.at(TokenKind::LParen) {
-            self.fail_expected_one_of(&["(", "IDENTITY"]);
-        }
+        self.require_or(TokenKind::LParen, &["IDENTITY"]);
         let (value, _) = self.parse_expr_in_parens();
         let stored_mode = if self.eat(kw::STORED) {
             if self.eat(kw::VOLATILE) {
@@ -360,8 +358,8 @@ impl Parser<'_> {
             return GeneratedMode::ByDefault;
         }
         if self.eat_all(&[kw::ALWAYS, kw::AS]) {
-        } else if !self.eat(kw::AS) {
-            self.fail_expected([kw::ALWAYS, kw::AS, kw::BY]);
+        } else {
+            self.expect_or(kw::AS, &["ALWAYS", "BY"]);
         }
         GeneratedMode::Always
     }

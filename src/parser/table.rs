@@ -78,7 +78,7 @@ impl Parser<'_> {
             } else {
                 &["(", "DEFAULT", "LIKE", "OPTIONS", "WITH"]
             };
-            self.fail_expected_one_of(missing);
+            self.fail_expected(missing);
         }
         CreateExternalTableStatement {
             name,

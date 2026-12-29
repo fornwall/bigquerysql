@@ -79,7 +79,7 @@ impl Parser<'_> {
             metadata.push(self.parse_graph_set_operation_metadata());
             let mut operators = self.parse_graph_linear_operators(Vec::new());
             if !self.at(kw::RETURN) {
-                self.fail_expected_one_of(if operators.is_empty() {
+                self.fail_expected(if operators.is_empty() {
                     &[]
                 } else {
                     &["RETURN"]
@@ -131,9 +131,7 @@ impl Parser<'_> {
                 if self.at(kw::CALL) {
                     return self.parse_graph_call_operator(start, true);
                 }
-                if !self.at(kw::MATCH) {
-                    self.fail_expected([kw::CALL, kw::MATCH]);
-                }
+                self.require_or(kw::MATCH, &["CALL"]);
                 let mut match_op = self.parse_graph_match_operator();
                 match_op.optional = true;
                 match_op.span = start.to(match_op.span);

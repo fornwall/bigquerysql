@@ -56,9 +56,7 @@ impl Parser<'_> {
                 "Using SET with multiple variables requires parentheses around the variable list",
             );
         }
-        if !self.at(TokenKind::Eq) {
-            self.fail_expected([TokenKind::Comma, TokenKind::Eq]);
-        }
+        self.require_or(TokenKind::Eq, &[","]);
         SingleAssignment {
             variable,
             value: self.parse_assigned_value(),

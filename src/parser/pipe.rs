@@ -120,7 +120,7 @@ impl Parser<'_> {
                 p.bump();
                 let hint = p.parse_optional_hint();
                 if hint.is_none() && !p.at(TokenKind::LParen) {
-                    p.fail_expected_one_of(&["(", "@ for hint"]);
+                    p.fail_expected(&["(", "@ for hint"]);
                 }
                 Kind::Fork {
                     hint,
@@ -154,7 +154,7 @@ impl Parser<'_> {
                 }
             },
             _ => |p| {
-                p.fail_expected(kw::JOIN);
+                p.fail_expected(&["JOIN"]);
                 Kind::Distinct
             },
         };
@@ -259,7 +259,7 @@ impl Parser<'_> {
                 let name = p.parse_identifier();
                 let rule = "SET can only update columns by column name alone; Setting";
                 p.reject_path_in_pipe(name.span, rule);
-                p.expect_after_path(TokenKind::Eq);
+                p.expect_or(TokenKind::Eq, &["."]);
                 let value = p.parse_expr(0);
                 PipeSetItem {
                     span: name.span.to(value.span_with_parentheses()),
@@ -360,9 +360,7 @@ impl Parser<'_> {
             if self.at(kw::IF) {
                 self.fail(start, "Unexpected ELSE IF; Expected ELSEIF");
             }
-            if !self.at(TokenKind::LParen) {
-                self.fail_expected_one_of(&["(", "IF"]);
-            }
+            self.require_or(TokenKind::LParen, &["IF"]);
             self.parse_subpipeline()
         });
         PipeOperatorKind::If {
@@ -396,9 +394,7 @@ impl Parser<'_> {
         if self.at(kw::TABLE) {
             return PipeSetInput::Table(Box::new(self.parse_table_clause()));
         }
-        if !self.at(TokenKind::LParen) {
-            self.fail_expected_one_of(&["(", "TABLE"]);
-        }
+        self.require_or(TokenKind::LParen, &["TABLE"]);
         self.reject_plain_table_behind_parens(lookback);
         let (query, _) = self.parse_parenthesized_query();
         PipeSetInput::Query(query)

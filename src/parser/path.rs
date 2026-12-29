@@ -1,5 +1,4 @@
 use super::Parser;
-use super::cursor::Terminal;
 use crate::ast::{
     Expr, Identifier, IdentifierList, IdentifierOrUnpack, Location, PathExpression, Spine,
 };
@@ -197,7 +196,7 @@ impl Parser<'_> {
         self.bump();
         if self.eat(TokenKind::LParen) {
             let path = self.parse_path_expression();
-            let close = self.expect_after_path(TokenKind::RParen);
+            let close = self.expect_or(TokenKind::RParen, &["."]);
             return Expr::DotGeneralizedField {
                 span: base.span_with_parentheses().to(close),
                 expr: Spine::new(base),
@@ -224,7 +223,7 @@ impl Parser<'_> {
         }
         let open = self.bump();
         let extension = self.parse_path_expression();
-        let close = self.expect_after_path(TokenKind::RParen);
+        let close = self.expect_or(TokenKind::RParen, &["."]);
         let mut path = Expr::Parenthesized {
             inner: Box::new(Expr::Path(extension)),
             span: open.to(close),
@@ -233,21 +232,5 @@ impl Parser<'_> {
             path = self.parse_field_access(path);
         }
         path
-    }
-
-    /// Fails unless `want` follows a path expression, which a `.` would have continued.
-    pub(super) fn require_after_path(&mut self, want: impl Terminal) {
-        if self.at(&want) {
-            return;
-        }
-        let mut names = want.names();
-        names.push(".");
-        self.fail_expected_one_of(&names);
-    }
-
-    /// Consumes `want` after a path expression, which a `.` would have continued.
-    pub(super) fn expect_after_path(&mut self, want: impl Terminal) -> Span {
-        self.require_after_path(want);
-        self.bump()
     }
 }

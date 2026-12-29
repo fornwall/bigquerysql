@@ -61,7 +61,7 @@ impl Parser<'_> {
             if hint.is_none() && !and_order {
                 expected.push("@ for hint");
             }
-            self.fail_expected_one_of(&expected);
+            self.fail_expected(&expected);
         }
         (start, hint, and_order)
     }

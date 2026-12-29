@@ -117,7 +117,7 @@ impl Parser<'_> {
         ]) {
             version_type
         } else {
-            self.fail_expected([kw::SYSTEM, kw::SYSTEM_TIME, kw::TIMESTAMP, kw::VERSION]);
+            self.fail_expected(&["SYSTEM", "SYSTEM_TIME", "TIMESTAMP", "VERSION"]);
             VersionType::SystemTime
         };
         self.expect_all(&[kw::AS, kw::OF]);
@@ -156,7 +156,7 @@ impl Parser<'_> {
             PivotExpression { expr, alias, span }
         });
         if !self.at_for() {
-            self.fail_expected_one_of(&[",", "FOR"]);
+            self.fail_expected(&[",", "FOR"]);
         }
         self.bump();
         let for_expr =
@@ -164,9 +164,7 @@ impl Parser<'_> {
         if !self.eat(kw::IN) {
             self.fail_unexpected();
         }
-        if !self.at(TokenKind::LParen) {
-            self.fail_expected_one_of(&["@ for hint", "UNNEST", "("]);
-        }
+        self.require_or(TokenKind::LParen, &["@ for hint", "UNNEST"]);
         let (values, _) = self.comma_list_in_parens(|p| {
             let (expr, alias, span) = p.parse_aliased_expr(false);
             PivotValue { expr, alias, span }
@@ -193,11 +191,11 @@ impl Parser<'_> {
         self.expect(TokenKind::LParen);
         let value_columns = self.parse_unpivot_column_list();
         if !self.at_for() {
-            self.fail_expected(kw::FOR);
+            self.fail_expected(&["FOR"]);
         }
         self.bump();
         let for_expr = self.parse_path_expression();
-        self.expect_after_path(kw::IN);
+        self.expect_or(kw::IN, &["."]);
         let in_items = self
             .comma_list_in_parens(Self::parse_unpivot_in_item)
             .into();
@@ -245,9 +243,7 @@ impl Parser<'_> {
         let label_start = self.span();
         let has_label = self.eat(kw::AS) || self.at(LABEL);
         let label = has_label.then(|| {
-            if !self.at(LABEL) {
-                self.fail_expected(LABEL);
-            }
+            self.require(LABEL);
             UnpivotInItemLabel {
                 value: self.parse_atom(),
                 span: label_start.to(self.prev_span()),

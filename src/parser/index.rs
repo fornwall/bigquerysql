@@ -18,7 +18,7 @@ impl Parser<'_> {
         self.expect(kw::INDEX);
         let is_if_not_exists = self.parse_if_not_exists();
         let name = self.parse_path_expression();
-        self.expect_after_path(kw::ON);
+        self.expect_or(kw::ON, &["."]);
         let target = self.parse_path_expression();
         let table_alias = self.parse_optional_alias();
         let unnest = self.parse_index_unnest_expression_list();
@@ -85,14 +85,14 @@ impl Parser<'_> {
         let lparen = self.expect(TokenKind::LParen);
         if self.eat_all(&[kw::ALL, kw::COLUMNS]) {
             if !self.at(kw::WITH) && !self.at(TokenKind::RParen) {
-                self.fail_expected_one_of(&[")", "WITH"]);
+                self.fail_expected(&[")", "WITH"]);
             }
             let column_options = self.eat(kw::WITH).then(|| {
                 self.expect_all(&[kw::COLUMN, kw::OPTIONS]);
                 let lparen = self.expect(TokenKind::LParen);
                 let items = self.comma_separated(Self::parse_index_item);
                 let span = lparen.to(list_span(&items));
-                self.expect_list_close(TokenKind::RParen);
+                self.expect_or(TokenKind::RParen, &[","]);
                 Box::new((items, span).into())
             });
             let span = lparen.to(self.expect(TokenKind::RParen));
@@ -108,7 +108,7 @@ impl Parser<'_> {
             return vec![IndexItem::AutoColumns { columns, span }].into();
         }
         let items = self.comma_separated(Self::parse_index_item);
-        let span = lparen.to(self.expect_list_close(TokenKind::RParen));
+        let span = lparen.to(self.expect_or(TokenKind::RParen, &[","]));
         (items, span).into()
     }
 

@@ -67,7 +67,7 @@ impl Parser<'_> {
                     (statements.is_empty() && head == HeadLookback::Unknown).then_some(p.mark());
                 statements.push(p.parse_script_statement());
                 let Some(semicolon) = p.eat_span(TokenKind::Semicolon) else {
-                    p.fail_expected(TokenKind::Semicolon);
+                    p.fail_expected(&[";"]);
                     break;
                 };
                 end = semicolon;

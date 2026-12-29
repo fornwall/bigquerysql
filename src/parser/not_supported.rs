@@ -38,7 +38,7 @@ impl Parser<'_> {
             self.at(TokenKind::LParen).then(|| self.parse_run_args());
         } else {
             self.parse_path_expression();
-            self.require_after_path(TokenKind::LParen);
+            self.require_or(TokenKind::LParen, &["."]);
             self.parse_run_args();
         }
         self.fail_unprefixed(start, "RUN statement is not supported.");
@@ -105,7 +105,7 @@ impl Parser<'_> {
     pub(super) fn parse_define(&mut self) -> Statement {
         let start = self.bump();
         if self.eat([kw::PUBLIC, kw::PRIVATE]) && !self.at(kw::MACRO) {
-            self.fail_expected(kw::MACRO);
+            self.fail_expected(&["MACRO"]);
         }
         if self.at(kw::MACRO) {
             self.fail(
@@ -113,11 +113,9 @@ impl Parser<'_> {
                 "DEFINE MACRO statements are not supported because macro expansions are disabled",
             );
         }
-        if !self.eat(kw::TABLE) {
-            self.fail_expected([kw::MACRO, kw::TABLE]);
-        }
+        self.expect_or(kw::TABLE, &["MACRO"]);
         self.parse_path_expression();
-        self.require_after_path(TokenKind::LParen);
+        self.require_or(TokenKind::LParen, &["."]);
         self.parse_options_list();
         self.not_supported("DefineTableStatement", start)
     }
@@ -126,7 +124,7 @@ impl Parser<'_> {
         let start = self.bump();
         self.parse_identifier();
         self.parse_path_expression();
-        self.expect_after_path(kw::TO);
+        self.expect_or(kw::TO, &["."]);
         self.parse_path_expression();
         self.not_supported("RenameStatement", start)
     }
@@ -183,7 +181,7 @@ impl Parser<'_> {
     pub(super) fn parse_create_constant(&mut self, head: CreateHead) -> Statement {
         self.parse_if_not_exists();
         self.parse_path_expression();
-        self.expect_after_path(TokenKind::Eq);
+        self.expect_or(TokenKind::Eq, &["."]);
         self.parse_expr(0);
         self.not_supported("CreateConstantStatement", head.start)
     }
@@ -210,7 +208,7 @@ impl Parser<'_> {
     pub(super) fn parse_create_property_graph_type(&mut self, head: CreateHead) -> Statement {
         self.parse_if_not_exists();
         self.parse_path_expression();
-        self.expect_after_path(kw::NODE);
+        self.expect_or(kw::NODE, &["."]);
         self.expect(kw::TYPES);
         self.parse_graph_element_types();
         self.eat(kw::EDGE).then(|| {
@@ -228,7 +226,7 @@ impl Parser<'_> {
                 !p.at(TokenKind::RParen)
             });
         }
-        self.expect_list_close(TokenKind::RParen);
+        self.expect_or(TokenKind::RParen, &[","]);
     }
 
     fn parse_graph_element_type(&mut self) {
@@ -271,9 +269,7 @@ impl Parser<'_> {
                 if self.eat(kw::ALL) {
                     return;
                 }
-                if !self.at(TokenKind::LParen) {
-                    self.fail_expected_one_of(&["(", "ALL"]);
-                }
+                self.require_or(TokenKind::LParen, &["ALL"]);
                 self.parenthesized(Self::parse_grantee_list);
             }
             Some(kw::RENAME) => {
@@ -281,7 +277,7 @@ impl Parser<'_> {
                 self.parse_identifier();
             }
             _ if self.text(self.prev_span()) == "," => {
-                self.fail_expected([kw::FILTER, kw::GRANT, kw::RENAME, kw::REVOKE]);
+                self.fail_expected(&["FILTER", "GRANT", "RENAME", "REVOKE"]);
             }
             _ => self.fail_unexpected(),
         }
@@ -329,7 +325,7 @@ impl Parser<'_> {
         } else if self.eat(kw::REMOVE) {
             self.parse_if_exists();
         } else {
-            self.fail_expected([kw::ADD, kw::REMOVE, kw::RESTRICT]);
+            self.fail_expected(&["ADD", "REMOVE", "RESTRICT"]);
         }
         self.parse_restrictees();
     }

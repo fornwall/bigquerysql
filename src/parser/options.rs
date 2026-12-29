@@ -29,7 +29,7 @@ impl Parser<'_> {
             TokenKind::PlusEq => AssignmentOp::AddAssign,
             TokenKind::MinusEq => AssignmentOp::SubAssign,
             _ => {
-                self.fail_expected_one_of(&["+=", "-=", "="]);
+                self.fail_expected(&["+=", "-=", "="]);
                 AssignmentOp::Assign
             }
         };

@@ -304,9 +304,7 @@ impl Parser<'_> {
         }
         let expr = match self.eat_pair(TokenKind::LParen, TokenKind::RParen) {
             Some(span) => {
-                if !self.at(TokenKind::Arrow) {
-                    self.fail_expected(TokenKind::Arrow);
-                }
+                self.require(TokenKind::Arrow);
                 Expr::StructConstructorWithParens {
                     fields: Vec::new(),
                     span,
@@ -351,7 +349,7 @@ impl Parser<'_> {
             p.expect(kw::AS);
             operands.push(p.parse_replace_fields_target());
         });
-        let close = self.expect_list_close(TokenKind::RParen);
+        let close = self.expect_or(TokenKind::RParen, &[","]);
         Expr::ReplaceFields {
             operands,
             span: start.to(close),

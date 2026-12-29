@@ -68,7 +68,7 @@ impl Parser<'_> {
     ) {
         let has_partition_columns = self.at_pair(kw::WITH, kw::PARTITION);
         if !has_partition_columns && !self.at_nth(1, kw::CONNECTION) && self.eat(kw::WITH) {
-            self.fail_expected([kw::CONNECTION, kw::PARTITION]);
+            self.fail_expected(&["CONNECTION", "PARTITION"]);
         }
         (
             has_partition_columns.then(|| self.parse_with_partition_columns_clause()),

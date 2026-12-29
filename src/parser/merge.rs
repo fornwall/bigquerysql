@@ -64,9 +64,7 @@ impl Parser<'_> {
         if self.eat(kw::MATCHED) {
             return MergeMatchType::Matched;
         }
-        if !self.eat(kw::NOT) {
-            self.fail_expected([kw::MATCHED, kw::NOT]);
-        }
+        self.expect_or(kw::NOT, &["MATCHED"]);
         self.expect(kw::MATCHED);
         if !self.eat(kw::BY) {
             return MergeMatchType::NotMatchedByTarget;
@@ -90,7 +88,7 @@ impl Parser<'_> {
         } else if self.eat(kw::DELETE) {
             MergeActionKind::Delete
         } else {
-            self.fail_expected([kw::DELETE, kw::INSERT, kw::UPDATE]);
+            self.fail_expected(&["DELETE", "INSERT", "UPDATE"]);
             MergeActionKind::Delete
         };
         MergeAction {
@@ -106,9 +104,7 @@ impl Parser<'_> {
                 span: self.bump(),
             };
         }
-        if !self.eat(kw::VALUES) {
-            self.fail_expected([kw::ROW, kw::VALUES]);
-        }
+        self.expect_or(kw::VALUES, &["ROW"]);
         self.parse_insert_values_row()
     }
 }

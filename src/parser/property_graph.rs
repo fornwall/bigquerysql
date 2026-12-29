@@ -50,7 +50,7 @@ impl Parser<'_> {
         if trailing_comma.is_some() && !self.at(TokenKind::RParen) {
             self.fail_unexpected();
         }
-        let end = self.expect_list_close(TokenKind::RParen);
+        let end = self.expect_or(TokenKind::RParen, &[","]);
         (tables, start.to(end)).into()
     }
 
@@ -162,7 +162,7 @@ impl Parser<'_> {
             GraphPropertiesKind::Derived(properties.into())
         } else {
             if !self.eat_all(&[kw::ARE, kw::ALL]) && !self.eat(kw::ALL) {
-                self.fail_expected_one_of(&["(", "ALL", "ARE"]);
+                self.fail_expected(&["(", "ALL", "ARE"]);
             }
             self.expect(kw::COLUMNS);
             let has_except = self.at_pair(kw::EXCEPT, TokenKind::LParen);

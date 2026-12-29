@@ -151,7 +151,7 @@ impl Parser<'_> {
             self.parse_join_rest(&mut chain);
         }
         if chain.is_single_table() || !self.at(TokenKind::RParen) {
-            self.fail_expected(kw::JOIN);
+            self.fail_expected(&["JOIN"]);
         }
         let close = self.bump();
         let join = self.finish_join_chain(chain);
@@ -197,7 +197,7 @@ impl Parser<'_> {
             );
         }
         if base == TableNameBase::Unnest {
-            self.fail_expected(TokenKind::LParen);
+            self.fail_expected(&["("]);
         }
         self.fail_unexpected();
     }

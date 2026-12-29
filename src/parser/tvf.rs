@@ -14,13 +14,11 @@ pub(super) enum TvfSuffix {
 impl Parser<'_> {
     pub(super) fn parse_tvf(&mut self, suffix: TvfSuffix) -> Tvf {
         let name = if let Some(span) = self.eat_span(kw::IF) {
-            if !self.at(TokenKind::LParen) {
-                self.fail_expected(TokenKind::LParen);
-            }
+            self.require(TokenKind::LParen);
             self.path_from(span)
         } else {
             let name = self.parse_path_expression();
-            self.require_after_path(TokenKind::LParen);
+            self.require_or(TokenKind::LParen, &["."]);
             name
         };
         self.parse_tvf_call(name, suffix)

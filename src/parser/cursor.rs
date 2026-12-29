@@ -239,12 +239,30 @@ impl Parser<'_> {
         self.at(want).then(|| self.bump())
     }
 
+    /// Consumes the current token, which must be `want`.
     #[inline(never)]
     pub(super) fn expect(&mut self, want: impl Terminal) -> Span {
-        if !self.at(&want) {
-            self.fail_expected(want);
-        }
+        self.expect_or(want, &[])
+    }
+
+    /// [`Self::expect`], whose error also names the `alternatives` that would have been valid.
+    pub(super) fn expect_or(&mut self, want: impl Terminal, alternatives: &[&'static str]) -> Span {
+        self.require_or(want, alternatives);
         self.bump()
+    }
+
+    /// Fails unless the current token is `want`, which it leaves to be consumed.
+    pub(super) fn require(&mut self, want: impl Terminal) {
+        self.require_or(want, &[]);
+    }
+
+    /// [`Self::require`], whose error also names the `alternatives` that would have been valid.
+    pub(super) fn require_or(&mut self, want: impl Terminal, alternatives: &[&'static str]) {
+        if !self.at(&want) {
+            let mut names = want.names();
+            names.extend(alternatives);
+            self.fail_expected(&names);
+        }
     }
 
     /// Consumes all of `keywords`, one after the other.
@@ -284,8 +302,11 @@ impl Parser<'_> {
 
     pub(super) fn expect_choice<T: Copy>(&mut self, choices: &[(Keyword, T)]) -> T {
         self.eat_choice(choices).unwrap_or_else(|| {
-            let keywords: Vec<Keyword> = choices.iter().map(|&(keyword, _)| keyword).collect();
-            self.fail_expected(keywords.as_slice());
+            let names: Vec<_> = choices
+                .iter()
+                .map(|(keyword, _)| keyword.as_str())
+                .collect();
+            self.fail_expected(&names);
             choices[0].1
         })
     }

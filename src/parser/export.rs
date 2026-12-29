@@ -26,7 +26,7 @@ impl Parser<'_> {
             }
             Some(kw::TABLE) => self.parse_export_table_metadata(start),
             _ => {
-                self.fail_expected([kw::DATA, kw::MODEL, kw::TABLE]);
+                self.fail_expected(&["DATA", "MODEL", "TABLE"]);
                 self.no_statement()
             }
         }

@@ -30,9 +30,7 @@ impl Parser<'_> {
                 span: start.to(self.prev_span()),
             });
         }
-        if !self.eat(kw::FOREIGN) {
-            self.fail_expected([kw::CHECK, kw::FOREIGN, kw::PRIMARY]);
-        }
+        self.expect_or(kw::FOREIGN, &["CHECK", "PRIMARY"]);
         self.expect(kw::KEY);
         let columns = self.parse_column_list();
         let mut reference = self.parse_foreign_key_reference();
@@ -76,7 +74,7 @@ impl Parser<'_> {
     pub(super) fn parse_foreign_key_reference(&mut self) -> ForeignKeyReference {
         let start = self.expect(kw::REFERENCES);
         let path = self.parse_path_expression();
-        self.require_after_path(TokenKind::LParen);
+        self.require_or(TokenKind::LParen, &["."]);
         let columns = self.parse_column_list();
         let match_mode = if !self.eat(kw::MATCH) || self.eat(kw::SIMPLE) {
             ForeignKeyMatch::Simple
@@ -85,7 +83,7 @@ impl Parser<'_> {
         } else if self.eat_pair(kw::NOT, kw::DISTINCT).is_some() {
             ForeignKeyMatch::NotDistinct
         } else {
-            self.fail_expected([kw::FULL, kw::NOT, kw::SIMPLE]);
+            self.fail_expected(&["FULL", "NOT", "SIMPLE"]);
             ForeignKeyMatch::Simple
         };
         ForeignKeyReference {
@@ -108,11 +106,11 @@ impl Parser<'_> {
             } else if update.is_none() && self.eat(kw::UPDATE) {
                 update = Some(self.parse_foreign_key_action());
             } else if delete.is_some() {
-                self.fail_expected(kw::UPDATE);
+                self.fail_expected(&["UPDATE"]);
             } else if update.is_some() {
-                self.fail_expected(kw::DELETE);
+                self.fail_expected(&["DELETE"]);
             } else {
-                self.fail_expected([kw::DELETE, kw::UPDATE]);
+                self.fail_expected(&["DELETE", "UPDATE"]);
             }
         }
         ForeignKeyActions {

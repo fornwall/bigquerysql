@@ -46,13 +46,13 @@ impl Parser<'_> {
         let mut name = self.parse_identifier();
         while object_type.len() < 2 && !self.at(TokenKind::Dot) && !self.at(before_grantees) {
             if !self.at_identifier() {
-                self.require_after_path(before_grantees);
+                self.require_or(before_grantees, &["."]);
             }
             object_type.push(name);
             name = self.parse_identifier();
         }
         let target = self.continue_path_expression(name);
-        self.expect_after_path(before_grantees);
+        self.expect_or(before_grantees, &["."]);
         (object_type, target)
     }
 

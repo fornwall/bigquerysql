@@ -44,7 +44,7 @@ impl Parser<'_> {
                 && !self.at(kw::SELECT)
                 && !(table_opens_query && self.at(kw::TABLE))
             {
-                self.fail_expected_one_of(&["(", "SELECT", "TABLE", "FROM"]);
+                self.fail_expected(&["(", "SELECT", "TABLE", "FROM"]);
             }
             self.reject_plain_table_behind_parens(lookback);
             inputs.push(self.parse_query_primary());
@@ -133,7 +133,7 @@ impl Parser<'_> {
                 span: self.bump(),
             },
             None => {
-                self.fail_expected([kw::EXCEPT, kw::INTERSECT, kw::UNION]);
+                self.fail_expected(&["EXCEPT", "INTERSECT", "UNION"]);
                 SetOperationType {
                     kind: SetOpType::Union,
                     span: self.span(),

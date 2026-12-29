@@ -13,7 +13,7 @@ impl Parser<'_> {
     ) -> (Vec<T>, Span) {
         let open = self.expect(TokenKind::LParen);
         let items = self.comma_separated(item);
-        let close = self.expect_list_close(TokenKind::RParen);
+        let close = self.expect_or(TokenKind::RParen, &[","]);
         (items, open.to(close))
     }
 
@@ -62,14 +62,6 @@ impl Parser<'_> {
         self.comma_separated_until(closer, item)
     }
 
-    /// Consumes the token that ends a list, where a `,` would also have been valid.
-    pub(super) fn expect_list_close(&mut self, closer: TokenKind) -> Span {
-        if !self.at(closer) {
-            self.fail_expected([closer, TokenKind::Comma]);
-        }
-        self.bump()
-    }
-
     /// Parses `( ... )` around what `f` parses, and returns the span with the parentheses.
     pub(super) fn parenthesized<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, Span) {
         let open = self.expect(TokenKind::LParen);
@@ -80,7 +72,7 @@ impl Parser<'_> {
 
     pub(super) fn expect_paren_after_single_expression(&mut self) -> Span {
         if !self.at(TokenKind::RParen) {
-            self.fail_expected_one_of(&[","]);
+            self.fail_expected(&[","]);
         }
         self.bump()
     }

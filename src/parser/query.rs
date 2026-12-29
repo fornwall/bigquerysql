@@ -174,7 +174,7 @@ impl Parser<'_> {
                     "Trailing comma after the WITH clause before the main query is not allowed",
                 );
             }
-            self.fail_expected(kw::SELECT);
+            self.fail_expected(&["SELECT"]);
         }
         if let Some(parens) = self.plain_table_after_depth_modifier() {
             self.fail_table_after_parens(parens);

@@ -66,7 +66,7 @@ impl Parser<'_> {
             && self.at_nth(1, TokenKind::Eq)
             && self.at_nth(2, TokenKind::LBrace);
         self.parse_path_expression();
-        self.expect_after_path(TokenKind::Eq);
+        self.expect_or(TokenKind::Eq, &["."]);
         if !sets_all_properties {
             values.push(self.parse_expr(0));
         } else if self

@@ -62,9 +62,7 @@ impl Parser<'_> {
         }
         if self.eat(TokenKind::LParen) {
             let mut inner = self.recurse(|p| p.parse_graph_label_expr(0));
-            if !self.eat(TokenKind::RParen) {
-                self.fail_expected_one_of(&["&", ")", "|"]);
-            }
+            self.expect_or(TokenKind::RParen, &["&", "|"]);
             if let GraphLabelExpr::Operation(operation) = &mut inner {
                 operation.parenthesized = true;
             }

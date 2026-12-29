@@ -55,7 +55,7 @@ impl Parser<'_> {
         if self.at(TokenKind::StringLiteral) {
             return self.parse_string_literal();
         }
-        self.fail_expected_one_of(&["JSON", "string literal"]);
+        self.fail_expected(&["JSON", "string literal"]);
         self.no_expr()
     }
 
@@ -103,7 +103,7 @@ impl Parser<'_> {
             name: (is_data_policy || self.at_entity_object_name())
                 .then(|| self.parse_path_expression()),
             actions: if is_data_policy {
-                self.require_after_path(kw::SET);
+                self.require_or(kw::SET, &["."]);
                 self.parse_alter_action_list(Self::parse_data_policy_alter_action)
             } else {
                 self.parse_alter_action_list(Self::parse_alter_action)
@@ -127,7 +127,7 @@ impl Parser<'_> {
                 span: start.to(self.prev_span()),
             };
         }
-        self.fail_expected([kw::CONDITION, kw::OPTIONS]);
+        self.fail_expected(&["CONDITION", "OPTIONS"]);
         AlterAction::Rebuild { span: start }
     }
 

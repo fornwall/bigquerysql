@@ -37,7 +37,7 @@ impl Parser<'_> {
             } else {
                 &[")", "ORDER", "RANGE", "ROWS"]
             };
-            self.fail_expected_one_of(missing);
+            self.fail_expected(missing);
         }
         WindowSpecification {
             name,

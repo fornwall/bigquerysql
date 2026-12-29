@@ -107,7 +107,7 @@ impl Parser<'_> {
                         };
                     } else if self.eat(TokenKind::LParen) {
                         let path = self.parse_path_expression();
-                        let close = self.expect_after_path(TokenKind::RParen);
+                        let close = self.expect_or(TokenKind::RParen, &["."]);
                         expr = if self.at_chained_call(&expr) {
                             self.finish_call(path, Some(expr))
                         } else {
@@ -291,9 +291,7 @@ impl Parser<'_> {
             }
             TokenKind::Keyword(_) if self.at(FUNCTION_NAME_KEYWORDS) => {
                 self.bump();
-                if !self.at(TokenKind::LParen) {
-                    self.fail_expected(TokenKind::LParen);
-                }
+                self.require(TokenKind::LParen);
                 self.finish_call(self.path_from(start), None)
             }
             TokenKind::Keyword(kw::WITH) if self.peek_with_expression(0) => {
@@ -347,7 +345,7 @@ impl Parser<'_> {
             }
             _ => {
                 self.bump();
-                self.fail_expected_one_of(&["(", "<", "[", "{"]);
+                self.fail_expected(&["(", "<", "[", "{"]);
                 self.no_expr()
             }
         }
@@ -414,9 +412,7 @@ impl Parser<'_> {
             self.expect(kw::THEN);
             when_thens.push((condition, self.parse_expr(0)));
         }
-        if !self.at([kw::ELSE, kw::END]) {
-            self.fail_expected([kw::ELSE, kw::END]);
-        }
+        self.require([kw::ELSE, kw::END]);
         let else_result = self.eat(kw::ELSE).then(|| Box::new(self.parse_expr(0)));
         Expr::Case {
             operand,
@@ -458,7 +454,7 @@ impl Parser<'_> {
             })
         });
         if format.is_none() && !self.at(TokenKind::RParen) {
-            self.fail_expected_one_of(after_type);
+            self.fail_expected(after_type);
         }
         Expr::Cast {
             operand: Box::new(operand),
@@ -484,7 +480,7 @@ impl Parser<'_> {
         let source = self.parse_expr(0);
         let time_zone = self.parse_optional_at_time_zone();
         if time_zone.is_none() && !self.at(TokenKind::RParen) {
-            self.fail_expected_one_of(&[")", "AT"]);
+            self.fail_expected(&[")", "AT"]);
         }
         Expr::Extract {
             part: Box::new(part),

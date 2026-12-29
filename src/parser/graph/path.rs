@@ -191,7 +191,7 @@ impl Parser<'_> {
     }
 
     fn fail_expected_graph_path_factor(&mut self) {
-        self.fail_expected_one_of(&["(", "-", "<", "->"]);
+        self.fail_expected(&["(", "-", "<", "->"]);
     }
 
     fn parse_graph_path_factor(&mut self) -> GraphPathBase {
@@ -270,7 +270,7 @@ impl Parser<'_> {
         let lower = self.parse_graph_quantifier_bound();
         if !self.eat(TokenKind::Comma) {
             let Some(bound) = lower.bound.filter(|_| self.at(TokenKind::RBrace)) else {
-                self.fail_expected(TokenKind::Comma);
+                self.fail_expected(&[","]);
                 return None;
             };
             self.bump();

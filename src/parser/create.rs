@@ -53,7 +53,7 @@ impl Parser<'_> {
                     } else if p.eat(kw::SCHEMA) {
                         p.parse_create_external_schema(head)
                     } else {
-                        p.fail_expected([kw::SCHEMA, kw::TABLE]);
+                        p.fail_expected(&["SCHEMA", "TABLE"]);
                         p.no_statement()
                     }
                 }

@@ -56,7 +56,7 @@ impl Iterator for Statements<'_> {
             p.parse_statement()
         };
         if !p.eat(TokenKind::Semicolon) && !p.at_eof() {
-            p.fail_expected([TokenKind::Semicolon, TokenKind::Eof]);
+            p.fail_expected(&[";", "end of input"]);
         }
         let outcome = p.finish(statement);
         self.done = p.at_eof();

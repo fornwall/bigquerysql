@@ -83,7 +83,7 @@ impl Parser<'_> {
     ) -> Statement {
         let is_if_not_exists = self.parse_if_not_exists();
         let name = self.parse_path_expression();
-        self.require_after_path(TokenKind::LParen);
+        self.require_or(TokenKind::LParen, &["."]);
         let declaration = self.parse_function_declaration(name);
         let mut returns = None;
         let mut templated_returns = None;
@@ -147,7 +147,7 @@ impl Parser<'_> {
     pub(super) fn parse_create_procedure(&mut self, head: CreateHead) -> Statement {
         let is_if_not_exists = self.parse_if_not_exists();
         let name = self.parse_path_expression();
-        self.require_after_path(TokenKind::LParen);
+        self.require_or(TokenKind::LParen, &["."]);
         let (parameters, span) = self.parenthesized(|p| {
             p.comma_separated_until(TokenKind::RParen, Self::parse_procedure_parameter)
         });
@@ -228,10 +228,7 @@ impl Parser<'_> {
         if self.at(TokenKind::StringLiteral) {
             return FunctionBody::Code(self.parse_string_literal());
         }
-        if !self.at(TokenKind::LParen) {
-            self.fail_expected([TokenKind::LParen, TokenKind::StringLiteral]);
-        }
-        let lparen = self.bump();
+        let lparen = self.expect_or(TokenKind::LParen, &["string literal"]);
         if self.at(kw::SELECT) {
             self.fail_unprefixed(
                 self.span(),
@@ -359,7 +356,7 @@ impl Parser<'_> {
         self.expect(TokenKind::Lt);
         let columns = self.comma_separated(Self::parse_tvf_schema_column);
         if !self.at_template_close() {
-            self.fail_expected([TokenKind::Comma, TokenKind::Gt]);
+            self.fail_expected(&[",", ">"]);
         }
         let end = self.expect_template_close();
         TvfSchema {

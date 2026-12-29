@@ -106,11 +106,9 @@ impl Parser<'_> {
         if self.at(TokenKind::LBrace) {
             return self.parse_braced_constructor("BracedNewConstructor", start);
         }
-        if !self.eat(TokenKind::LParen) {
-            self.fail_expected_one_of(&["(", "{"]);
-        }
+        self.expect_or(TokenKind::LParen, &["{"]);
         let args = self.comma_separated_until(TokenKind::RParen, Self::parse_new_constructor_arg);
-        let close = self.expect_list_close(TokenKind::RParen);
+        let close = self.expect_or(TokenKind::RParen, &[","]);
         Expr::NewConstructor {
             ty,
             args,
@@ -123,7 +121,7 @@ impl Parser<'_> {
         if self.eat(kw::AS) {
             if self.eat(TokenKind::LParen) {
                 self.parse_path_expression();
-                self.expect_after_path(TokenKind::RParen);
+                self.expect_or(TokenKind::RParen, &["."]);
             } else {
                 self.parse_identifier();
             }

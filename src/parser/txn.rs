@@ -8,9 +8,7 @@ impl Parser<'_> {
     pub(super) fn parse_begin_statement(&mut self) -> Statement {
         let start = self.span();
         if self.eat(kw::START) {
-            if !self.eat(kw::TRANSACTION) {
-                self.fail_expected([kw::BATCH, kw::TRANSACTION]);
-            }
+            self.expect_or(kw::TRANSACTION, &["BATCH"]);
         } else {
             self.bump();
             self.eat(kw::TRANSACTION);
@@ -26,7 +24,7 @@ impl Parser<'_> {
         let start = self.bump();
         self.bump();
         if self.parse_transaction_modes().is_none() {
-            self.fail_expected([TokenKind::Comma, TokenKind::Eq]);
+            self.fail_expected(&[",", "="]);
         }
         self.not_supported("SetTransactionStatement", start)
     }
@@ -70,9 +68,7 @@ impl Parser<'_> {
                 span: start.to(self.prev_span()),
             };
         }
-        if !self.eat(kw::ISOLATION) {
-            self.fail_expected([kw::READ, kw::ISOLATION]);
-        }
+        self.expect_or(kw::ISOLATION, &["READ"]);
         self.expect(kw::LEVEL);
         let mut levels = vec![self.parse_identifier()];
         if self.at_identifier() {

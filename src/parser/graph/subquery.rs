@@ -27,7 +27,7 @@ impl Parser<'_> {
         let graph = self.parse_optional_graph_name();
         self.require_graph_operation_block();
         let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new()));
-        let span = open.to(self.expect_graph_subquery_close());
+        let span = open.to(self.expect_or(TokenKind::RBrace, &["NEXT"]));
         Query::bare(graph_query_body(graph, block, span), span)
     }
 
@@ -59,7 +59,7 @@ impl Parser<'_> {
                 (QueryBody::GqlLinearOps(Box::new(query)), span)
             } else {
                 let block = self.recurse(|p| p.parse_graph_operation_block(operators));
-                let span = open.to(self.expect_graph_subquery_close());
+                let span = open.to(self.expect_or(TokenKind::RBrace, &["NEXT"]));
                 (graph_query_body(graph, block, span), span)
             }
         };
@@ -77,12 +77,5 @@ impl Parser<'_> {
             self.bump();
             self.parse_path_expression()
         })
-    }
-
-    fn expect_graph_subquery_close(&mut self) -> Span {
-        if !self.at(TokenKind::RBrace) {
-            self.fail_expected_one_of(&["}", "NEXT"]);
-        }
-        self.bump()
     }
 }
