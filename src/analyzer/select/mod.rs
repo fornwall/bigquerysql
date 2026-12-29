@@ -2,7 +2,7 @@ pub(super) mod dot_star;
 pub(super) mod select_as;
 pub(super) mod star;
 
-use super::aggregate::{AggregationOutput, PrivacyMode};
+use super::aggregate::PrivacyMode;
 use super::expr::name::implicit_field_name;
 use super::expr::subquery::SelectSubqueries;
 use super::index::Named;
@@ -39,18 +39,6 @@ pub(super) struct SelectInput<'a> {
     pub(super) privacy: Option<(PrivacyMode, Vec<r::ResolvedOption>)>,
 }
 
-#[derive(Default)]
-pub(super) struct SelectProjects {
-    pub(super) before_aggregation: Vec<r::ComputedColumn>,
-    pub(super) after_aggregation: Vec<r::ComputedColumn>,
-    pub(super) after_analytic: Vec<r::ComputedColumn>,
-    pub(super) column_widths: Vec<usize>,
-    pub(super) pipe_aggregate_group_columns: Vec<NamedColumn>,
-    /// The first pass's expressions, which an ORDER BY after DISTINCT may repeat.
-    distinct_sources: Vec<r::Expr>,
-    pub(super) subqueries: SelectSubqueries,
-}
-
 /// A SELECT item as the subqueries of later items see it. BigQuery takes a path in a FROM clause
 /// that starts with the name of such an item for an array, though the item itself is out of reach.
 pub(super) struct EarlierItem {
@@ -77,6 +65,8 @@ struct SelectOutput<'a> {
     /// The column of each item, after the columns that stay ahead of the list's own.
     columns: Vec<NamedColumn>,
     computed: Vec<r::ComputedColumn>,
+    /// The first pass's expressions, if an ORDER BY after DISTINCT may repeat them.
+    distinct_sources: Vec<r::Expr>,
 }
 
 /// The query or operator a select list belongs to.
@@ -127,10 +117,18 @@ impl SelectKind {
         !matches!(self, Self::QueryWithoutFrom | Self::PipeAggregate)
     }
 
-    /// Whether the columns belong to a GQL operator. They need an alias or a path to name them,
-    /// where SQL invents `$colN`, and an ORDER BY takes no ordinals.
+    /// The name of the GQL operator that the columns belong to, if one does. They need an alias or
+    /// a path to name them, where SQL invents `$colN`, and an ORDER BY takes no ordinals.
+    pub(super) const fn graph_operator(self) -> Option<&'static str> {
+        match self {
+            Self::GraphReturn => Some("RETURN"),
+            Self::GraphWith => Some("WITH"),
+            _ => None,
+        }
+    }
+
     const fn is_graph(self) -> bool {
-        matches!(self, Self::GraphReturn | Self::GraphWith)
+        self.graph_operator().is_some()
     }
 
     const fn ordinals(self) -> OrderByOrdinals {
@@ -208,6 +206,8 @@ pub(super) struct SelectItem<'a> {
 pub(super) enum SelectItemKind<'a> {
     Expr {
         ast: &'a ast::Expr,
+        /// The order that a pipe AGGREGATE gives the item.
+        order: Option<&'a ast::GroupingItemOrder>,
         /// For an expression that calls an aggregate with GROUP BY modifiers, which resolves
         /// only after the query's GROUP BY: what it calls, read from its syntax.
         group_by_modifier_calls: Option<CallKinds>,
@@ -230,6 +230,13 @@ impl<'a> SelectItem<'a> {
     pub(super) fn ast(&self) -> Option<&'a ast::Expr> {
         match self.kind {
             SelectItemKind::Expr { ast, .. } => Some(ast),
+            SelectItemKind::Star { .. } => None,
+        }
+    }
+
+    pub(super) fn order(&self) -> Option<&'a ast::GroupingItemOrder> {
+        match self.kind {
+            SelectItemKind::Expr { order, .. } => order,
             SelectItemKind::Star { .. } => None,
         }
     }
@@ -472,23 +479,20 @@ impl Analyzer<'_> {
         let privacy_mode = input.privacy.as_ref().map(|(mode, _)| *mode);
         if input.kind != SelectKind::QueryWithoutFrom {
             let options = input.privacy.take().map_or_default(|(_, options)| options);
-            let output = match input.kind {
-                SelectKind::GraphReturn => AggregationOutput::GraphReturn,
-                SelectKind::GraphWith => AggregationOutput::GraphWith,
-                _ => AggregationOutput::Sql,
-            };
-            self.begin_aggregation(input.scope, privacy_mode, options, output);
+            let graph_operator = input.kind.graph_operator();
+            self.begin_aggregation(input.scope, privacy_mode, options, graph_operator);
         }
         if let Some(window_clause) = &select.window_clause {
             self.set_window_clause(window_clause)?;
         }
-        let output = self.resolve_select_list(select, order_by, &input)?;
+        let items = self.resolve_select_items(select, &input)?;
+        let output = self.resolve_select_list(select, order_by, &input, items)?;
         if input.kind == SelectKind::ModelTransform {
             self.check_model_columns(select, &output)?;
         }
         input.scan = wrap_in_project(
             input.scan,
-            std::mem::take(&mut self.block.projects.before_aggregation),
+            std::mem::take(&mut self.block.before_aggregation),
         );
         if let Some(mode) = privacy_mode {
             reject_privacy_query_without_grouping(select, mode, self.aggregates())?;
@@ -584,13 +588,13 @@ impl Analyzer<'_> {
         project_scan(scan, below, column_list)
     }
 
-    fn resolve_select_list<'s>(
+    /// The first pass over the select list, which resolves its items over the rows of the input.
+    fn resolve_select_items<'s>(
         &mut self,
         select: &'s ast::Select,
-        order_by: Option<&ast::OrderBy>,
         input: &SelectInput<'_>,
-    ) -> Result<SelectOutput<'s>> {
-        self.block.projects.subqueries =
+    ) -> Result<Vec<SelectItem<'s>>> {
+        self.block.subqueries =
             SelectSubqueries::recording(select_may_resolve_twice(select, input.kind));
         let mut items = Vec::new();
         // The items before the last one that may hold a subquery.
@@ -605,9 +609,6 @@ impl Analyzer<'_> {
         for (index, column) in select.select_list.iter().enumerate() {
             let before = items.len();
             self.resolve_select_column(select, column, index, input.scope, input.kind, &mut items)?;
-            if input.kind == SelectKind::PipeAggregate {
-                self.block.projects.column_widths.push(items.len() - before);
-            }
             if index < earlier_columns {
                 let has_alias = matches!(column, ast::SelectColumn::Expr { alias: Some(_), .. });
                 let added = items[before..].iter();
@@ -619,10 +620,8 @@ impl Analyzer<'_> {
             }
         }
         self.block.earlier_items = Vec::new();
-        self.block.projects.subqueries.pause();
-        let output = self.resolve_select_list_after_first_pass(select, order_by, input, items)?;
-        self.block.projects.subqueries = SelectSubqueries::default();
-        Ok(output)
+        self.block.subqueries.pause();
+        Ok(items)
     }
 
     fn resolve_select_column<'a>(
@@ -654,7 +653,9 @@ impl Analyzer<'_> {
                 modifiers,
                 span,
             }) => self.resolve_dot_star(expr, Some(modifiers), *span, scope, kind, items),
-            ast::SelectColumn::Expr { expr, alias, .. } => {
+            ast::SelectColumn::Expr {
+                expr, alias, order, ..
+            } => {
                 if let ast::Expr::Unpack { span, .. } = expr.unparenthesized() {
                     return Err(star::unpack_is_not_supported(*span));
                 }
@@ -676,6 +677,7 @@ impl Analyzer<'_> {
                     resolved,
                     kind: SelectItemKind::Expr {
                         ast: expr,
+                        order: order.as_ref(),
                         group_by_modifier_calls,
                     },
                 };
@@ -686,7 +688,8 @@ impl Analyzer<'_> {
         }
     }
 
-    fn resolve_select_list_after_first_pass<'s>(
+    /// Resolves GROUP BY and, over its groups or for its analytic calls, the select list again.
+    fn resolve_select_list<'s>(
         &mut self,
         select: &ast::Select,
         order_by: Option<&ast::OrderBy>,
@@ -706,10 +709,11 @@ impl Analyzer<'_> {
             self.qualify_pre_pass(qualify, scope, &items, query_alias)?;
         }
 
-        if select.distinct && order_by.is_some() {
-            self.block.projects.distinct_sources =
-                items.iter().map(|item| item.resolved.clone()).collect();
-        }
+        let distinct_sources = if select.distinct && order_by.is_some() {
+            items.iter().map(|item| item.resolved.clone()).collect()
+        } else {
+            Vec::new()
+        };
 
         if (order_by.is_some() || select.having.is_some() || select.qualify.is_some())
             && (select.group_by.is_some() || self.aggregates())
@@ -717,29 +721,25 @@ impl Analyzer<'_> {
             self.precompute_before_aggregation(&mut items);
         }
 
-        let groups = match &select.group_by {
-            Some(group_by) => {
-                let pipe_aggregate = kind == SelectKind::PipeAggregate;
-                self.resolve_group_by(group_by, scope, &items, pipe_aggregate)?;
-                true
-            }
-            None if kind.is_graph() && self.aggregates() => {
-                self.group_by_items_of_graph_select(&items)?;
-                true
-            }
-            None => false,
-        };
-        if groups {
-            for item in &mut items {
-                if let SelectItemKind::Expr {
-                    ast,
-                    group_by_modifier_calls: Some(_),
-                    ..
-                } = item.kind
-                {
-                    item.resolved =
-                        self.resolve_expr_in(kind.item_context(&item.name, Some(ast)), ast, scope)?;
-                }
+        // The columns ahead of the list's own.
+        let mut columns = Vec::new();
+        if let Some(group_by) = &select.group_by {
+            let pipe_aggregate = kind == SelectKind::PipeAggregate;
+            columns = self.resolve_group_by(group_by, scope, &items, pipe_aggregate)?;
+        } else if kind.is_graph() && self.aggregates() {
+            self.group_by_items_of_graph_select(&items)?;
+        } else if kind.keeps_input_columns() {
+            columns = scope.columns.to_vec();
+        }
+        for item in &mut items {
+            if let SelectItemKind::Expr {
+                ast,
+                group_by_modifier_calls: Some(_),
+                ..
+            } = item.kind
+            {
+                let context = kind.item_context(&item.name, Some(ast));
+                item.resolved = self.resolve_expr_in(context, ast, scope)?;
             }
         }
 
@@ -750,19 +750,13 @@ impl Analyzer<'_> {
             self.reset_analytic();
             let grouping = self.block.aggregation.as_ref();
             let retained = grouping.into_iter();
-            let projects = &mut self.block.projects;
-            let computed = projects.before_aggregation.iter();
+            let computed = self.block.before_aggregation.iter();
             let retained = retained
                 .flat_map(super::aggregate::Aggregation::retained_expressions)
                 .chain(computed.map(|computed| &computed.expr));
             let grouping = grouping.filter(|_| aggregating);
-            projects.subqueries.replay(retained, grouping);
+            self.block.subqueries.replay(retained, grouping);
         }
-        let mut columns = if kind.keeps_input_columns() {
-            scope.columns.to_vec()
-        } else {
-            std::mem::take(&mut self.block.projects.pipe_aggregate_group_columns)
-        };
         columns.reserve_exact(items.len());
         let mut computed = Vec::with_capacity(items.len());
         for (index, item) in items.iter_mut().enumerate() {
@@ -791,10 +785,12 @@ impl Analyzer<'_> {
             self.retain_select_analytics(&columns, &computed);
         }
         self.reject_window_without_surviving_calls(kind)?;
+        self.block.subqueries = SelectSubqueries::default();
         Ok(SelectOutput {
             items,
             columns,
             computed,
+            distinct_sources,
         })
     }
 
@@ -869,6 +865,7 @@ impl Analyzer<'_> {
             items,
             columns,
             computed: mut exprs,
+            distinct_sources,
         } = output;
         self.recorded_column_access
             .extend(columns.iter().map(|named| named.column.id));
@@ -883,10 +880,7 @@ impl Analyzer<'_> {
         )?;
 
         let scan = self.finish_aggregation(scan)?;
-        let mut scan = wrap_in_project(
-            scan,
-            std::mem::take(&mut self.block.projects.after_aggregation),
-        );
+        let mut scan = wrap_in_project(scan, std::mem::take(&mut self.block.after_aggregation));
         if let Some(predicate) = having {
             scan = self.project_select_columns_without_analytic(scan, &mut exprs);
             scan = wrap_in_filter(scan, predicate);
@@ -895,10 +889,7 @@ impl Analyzer<'_> {
             scan = self.project_select_columns_without_analytic(scan, &mut exprs);
         }
         scan = self.finish_analytic(scan)?;
-        scan = wrap_in_project(
-            scan,
-            std::mem::take(&mut self.block.projects.after_analytic),
-        );
+        scan = wrap_in_project(scan, std::mem::take(&mut self.block.after_analytic));
         if let Some(predicate) = qualify {
             scan = wrap_in_project(scan, std::mem::take(&mut exprs));
             scan = wrap_in_filter(scan, predicate);
@@ -913,10 +904,13 @@ impl Analyzer<'_> {
             columns = distinct_columns;
             order = order_by
                 .map(|order_by| {
-                    let sources = std::mem::take(&mut self.block.projects.distinct_sources);
                     let ordinals = kind.ordinals();
                     self.resolve_order_by_after_distinct(
-                        order_by, scope, &columns, sources, ordinals,
+                        order_by,
+                        scope,
+                        &columns,
+                        distinct_sources,
+                        ordinals,
                     )
                 })
                 .transpose()?;
@@ -929,8 +923,7 @@ impl Analyzer<'_> {
             None => project_scan(scan, exprs, column_list()),
         };
         if kind == SelectKind::PipeAggregate {
-            let widths = &self.block.projects.column_widths;
-            scan = pipe_aggregate_ordering(select, scan, &columns, widths)?;
+            scan = pipe_aggregate_ordering(select, scan, &columns, &items)?;
         }
         Ok((scan, columns))
     }

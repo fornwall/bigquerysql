@@ -9,19 +9,23 @@ const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND
 type SelectList<'a> = Names<&'a [SelectItem<'a>]>;
 
 impl Analyzer<'_> {
+    /// Returns the columns that a pipe AGGREGATE puts before those of its list.
     pub(crate) fn resolve_group_by(
         &mut self,
         group_by: &ast::GroupBy,
         scope: &Scope,
         select_columns: &[SelectItem<'_>],
         each_grouping_item_is_an_output_column: bool,
-    ) -> Result<()> {
+    ) -> Result<Vec<NamedColumn>> {
         let hints = self.resolve_hint(group_by.hint.as_ref())?;
         let aggregation = self.aggregation_mut();
         aggregation.hints = hints;
         aggregation.has_group_by = true;
         let items = match &group_by.kind {
-            ast::GroupByKind::All(_) => return self.resolve_group_by_all(select_columns),
+            ast::GroupByKind::All(_) => {
+                self.resolve_group_by_all(select_columns)?;
+                return Ok(Vec::new());
+            }
             ast::GroupByKind::Items(items) => items,
         };
         let select_list =
@@ -35,8 +39,9 @@ impl Analyzer<'_> {
         and_order_by: bool,
         scope: &Scope,
         select_list: Option<&SelectList<'_>>,
-    ) -> Result<()> {
+    ) -> Result<Vec<NamedColumn>> {
         let pipe_aggregate = select_list.is_none();
+        let mut output = Vec::new();
 
         let check_grouping_sets = |name: &str, item: Span, at: Span| {
             if and_order_by {
@@ -73,10 +78,7 @@ impl Analyzer<'_> {
                             || column.name.clone(),
                             |alias| Arc::clone(&alias.name.name),
                         );
-                        self.block
-                            .projects
-                            .pipe_aggregate_group_columns
-                            .push(NamedColumn::explicit(name, column));
+                        output.push(NamedColumn::explicit(name, column));
                     }
                 }
                 ast::GroupingItemKind::Empty => {
@@ -113,9 +115,9 @@ impl Analyzer<'_> {
         if pipe_aggregate && !self.aggregation().grouping_set_list.is_empty() {
             let keys = self.aggregation().group_by_list.iter();
             let columns = keys.map(|key| NamedColumn::explicit_of(key.column.clone()));
-            self.block.projects.pipe_aggregate_group_columns = columns.collect();
+            output = columns.collect();
         }
-        Ok(())
+        Ok(output)
     }
 
     fn resolve_rollup_or_cube(
@@ -404,13 +406,8 @@ impl Analyzer<'_> {
         let Some(select_list) = select_list else {
             return invalid("GROUP BY ordinal not allowed in pipe AGGREGATE".to_owned());
         };
-        for (output, operator) in [
-            (AggregationOutput::GraphReturn, "RETURN"),
-            (AggregationOutput::GraphWith, "WITH"),
-        ] {
-            if self.aggregates_into(output) {
-                return invalid(format!("GROUP BY ordinal is not allowed in {operator}"));
-            }
+        if let Some(operator) = self.aggregating_graph_operator() {
+            return invalid(format!("GROUP BY ordinal is not allowed in {operator}"));
         }
         let index = usize::try_from(ordinal).unwrap_or(0).wrapping_sub(1);
         let Some(item) = select_list.get(index) else {

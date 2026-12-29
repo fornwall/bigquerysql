@@ -295,7 +295,7 @@ impl Analyzer<'_> {
         query: &ast::Query,
         scope: &Scope,
     ) -> Result<(r::Scan, SharedNames)> {
-        if let Some(resolved) = self.block.projects.subqueries.take(query) {
+        if let Some(resolved) = self.block.subqueries.take(query) {
             self.recorded_column_access.extend(resolved.reads);
             return Ok((resolved.scan, resolved.names));
         }
@@ -306,7 +306,7 @@ impl Analyzer<'_> {
         let resolved = resolved.map(|(scan, scope)| (scan, scope.columns));
         self.leave_subquery(outer_correlation);
         if let Ok((scan, names)) = &resolved
-            && self.block.projects.subqueries.recording
+            && self.block.subqueries.recording
         {
             self.record_subquery(query, scan, names);
         }
@@ -325,7 +325,7 @@ impl Analyzer<'_> {
             correlated: !free.is_empty(),
             reads: own.map(|column| column.id).collect(),
         };
-        let queries = &mut self.block.projects.subqueries.queries;
+        let queries = &mut self.block.subqueries.queries;
         queries.insert(std::ptr::from_ref(query).addr(), recorded);
     }
 

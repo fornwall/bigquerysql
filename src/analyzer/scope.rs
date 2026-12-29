@@ -503,13 +503,15 @@ impl Scope {
             .fold(found, |found, column| found.or(column.lookup_field(name)))
     }
 
-    /// `arguments` as the scope for the arguments of an aggregate or analytic call in this scope,
-    /// whose variables they may not read.
-    pub(super) fn arguments_scope(&self, mut arguments: Scope) -> Scope {
-        let errors = &self.name_errors;
-        if self.variables.is_empty()
-            && (errors.is_empty() || Rc::ptr_eq(errors, &arguments.name_errors))
-        {
+    /// The scope for the arguments of an aggregate or analytic call in this scope: that of the
+    /// `ungrouped` rows, if the call aggregates them, without the variables of this one.
+    pub(super) fn arguments_scope(&self, ungrouped: Option<&Scope>) -> Scope {
+        let mut arguments = ungrouped.unwrap_or(self).clone();
+        let errors = match ungrouped {
+            Some(_) => &self.name_errors[..],
+            None => &[],
+        };
+        if self.variables.is_empty() && errors.is_empty() {
             return arguments;
         }
         let variables = self

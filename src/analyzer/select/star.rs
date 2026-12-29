@@ -259,6 +259,7 @@ impl Analyzer<'_> {
                 resolved,
                 kind: SelectItemKind::Expr {
                     ast: &item.expr,
+                    order: None,
                     group_by_modifier_calls: None,
                 },
             };

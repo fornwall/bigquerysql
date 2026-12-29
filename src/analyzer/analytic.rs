@@ -7,9 +7,9 @@ use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scop
 use crate::analysis::DeprecationKind;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::ast::visit::Node;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, WindowOrdering, WindowSupport};
-use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -26,44 +26,6 @@ pub(super) struct AnalyticState<'a> {
     num_analytic: usize,
     /// The PREV and NEXT calls of the DEFINE list being resolved.
     pub(super) navigation_calls: Vec<r::ComputedColumn>,
-}
-
-/// The `WINDOW` clauses of the parse tree an analyzer resolves, found by address.
-///
-/// Named windows are defined in one place and read wherever a call names them, so the
-/// analyzer keeps their definitions across the select they belong to. The analyzer neither
-/// builds nor copies parse nodes, so every `WINDOW` clause it resolves is one of the tree's,
-/// and looking it up there borrows it for the whole analysis.
-pub(super) struct WindowClauses<'a> {
-    tree: ast::visit::Node<'a>,
-    by_address: Option<HashMap<usize, &'a ast::WindowClause>>,
-}
-
-impl<'a> WindowClauses<'a> {
-    pub(super) fn of(tree: ast::visit::Node<'a>) -> Self {
-        Self {
-            tree,
-            by_address: None,
-        }
-    }
-
-    fn find(&mut self, clause: &ast::WindowClause) -> &'a ast::WindowClause {
-        let tree = self.tree;
-        let by_address = self.by_address.get_or_insert_with(|| {
-            tree.descendants()
-                .filter_map(|node| match node {
-                    ast::visit::Node::WindowClause(clause) => {
-                        Some((std::ptr::from_ref(clause).addr(), clause))
-                    }
-                    _ => None,
-                })
-                .collect()
-        });
-        by_address
-            .get(&std::ptr::from_ref(clause).addr())
-            .copied()
-            .expect("the analyzer resolves only the WINDOW clauses of its own parse tree")
-    }
 }
 
 /// The analytic calls over one window; its clauses are indexes into [`AnalyticState::clauses`].
@@ -119,7 +81,7 @@ impl<'a> Analyzer<'a> {
         span: Span,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
-        let scope = &scope.arguments_scope(scope.clone());
+        let scope = &scope.arguments_scope(None);
         self.in_context(
             ExprContext {
                 analytic: AnalyticContext::InAnalyticArgument(span),
@@ -140,7 +102,7 @@ impl<'a> Analyzer<'a> {
         }
         let mut referenced: super::prune::ColumnIdSet =
             columns.iter().map(|named| named.column.id).collect();
-        for computed in computed.iter().chain(&self.block.projects.after_analytic) {
+        for computed in computed.iter().chain(&self.block.after_analytic) {
             super::prune::referenced_column_ids(
                 r::visit::Node::Expr(&computed.expr),
                 &mut referenced,
@@ -198,7 +160,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn set_window_clause(&mut self, clause: &ast::WindowClause) -> Result<()> {
-        let clause = self.window_clauses.find(clause);
+        let clause = self.window_clause_of_root(clause);
         for definition in &clause.definitions {
             let window = self.flatten_window(&definition.window)?;
             let name = definition.name.as_str();
@@ -208,6 +170,23 @@ impl<'a> Analyzer<'a> {
             self.block.analytic.named_windows.push((name, window));
         }
         Ok(())
+    }
+
+    /// `clause`, borrowed for as long as the parse tree that it is a part of. The windows it defines
+    /// are kept while the calls that name them resolve.
+    fn window_clause_of_root(&self, clause: &ast::WindowClause) -> &'a ast::WindowClause {
+        let mut nodes = self.root.descendants();
+        while let Some(node) = nodes.next() {
+            let span = node.span();
+            match node {
+                Node::WindowClause(found) if std::ptr::eq(found, clause) => return found,
+                _ if clause.span.start < span.start || span.end < clause.span.end => {
+                    nodes.skip_children();
+                }
+                _ => {}
+            }
+        }
+        unreachable!("the analyzer resolves only the WINDOW clauses of its own parse tree")
     }
 
     fn named_window(&self, name: &str) -> Option<&Window<'a>> {

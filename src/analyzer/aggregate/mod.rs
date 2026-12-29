@@ -83,18 +83,10 @@ pub(super) struct AggregateFunctionBody {
     pub(super) expr: r::Expr,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum AggregationOutput {
-    #[default]
-    Sql,
-    GraphReturn,
-    GraphWith,
-    Pivot,
-}
-
 #[derive(Default)]
 pub(super) struct Aggregation {
-    output: AggregationOutput,
+    /// The name of the GQL operator that aggregates, if one does.
+    graph_operator: Option<&'static str>,
     privacy_mode: Option<PrivacyMode>,
     is_multi_level: bool,
     privacy_options: Vec<r::ResolvedOption>,
@@ -315,9 +307,9 @@ impl Analyzer<'_> {
             .and_then(|aggregation| aggregation.privacy_mode)
     }
 
-    fn aggregates_into(&self, output: AggregationOutput) -> bool {
-        let aggregation = self.block.aggregation.as_ref();
-        aggregation.is_some_and(|aggregation| aggregation.output == output)
+    /// The name of the GQL operator that aggregates, if one does.
+    fn aggregating_graph_operator(&self) -> Option<&'static str> {
+        self.block.aggregation.as_ref()?.graph_operator
     }
 
     pub(super) fn begin_aggregation(
@@ -325,10 +317,10 @@ impl Analyzer<'_> {
         from_scope: &Scope,
         privacy_mode: Option<PrivacyMode>,
         privacy_options: Vec<r::ResolvedOption>,
-        output: AggregationOutput,
+        graph_operator: Option<&'static str>,
     ) {
         self.block.aggregation = Some(Aggregation {
-            output,
+            graph_operator,
             privacy_mode,
             privacy_options,
             pre_scope: from_scope.clone(),
@@ -337,9 +329,7 @@ impl Analyzer<'_> {
     }
 
     fn aggregation_column_producer(&self, default: &'static str) -> &'static str {
-        if self.aggregates_into(AggregationOutput::GraphReturn)
-            || self.aggregates_into(AggregationOutput::GraphWith)
-        {
+        if self.aggregating_graph_operator().is_some() {
             super::graph::GRAPH_TABLE_PRODUCER
         } else {
             default
@@ -418,12 +408,10 @@ impl Analyzer<'_> {
     fn resolve_in_fresh_aggregation(
         &mut self,
         clause: &'static str,
-        output: AggregationOutput,
         ast_expr: &ast::Expr,
         scope: &Scope,
     ) -> (Result<r::Expr>, Aggregation) {
         let saved = self.block.aggregation.replace(Aggregation {
-            output,
             pre_scope: scope.clone(),
             ..Aggregation::default()
         });
@@ -441,8 +429,7 @@ impl Analyzer<'_> {
         ast_expr: &ast::Expr,
         scope: &Scope,
     ) -> Result<(r::Expr, Vec<r::ComputedColumn>)> {
-        let (resolved, pivot_state) =
-            self.resolve_in_fresh_aggregation("PIVOT", AggregationOutput::Pivot, ast_expr, scope);
+        let (resolved, pivot_state) = self.resolve_in_fresh_aggregation("PIVOT", ast_expr, scope);
         let resolved = resolved?;
 
         let Aggregation {
@@ -481,12 +468,8 @@ impl Analyzer<'_> {
         clause: &'static str,
         ast_expr: &ast::Expr,
     ) -> Result<AggregateFunctionBody> {
-        let (resolved, state) = self.resolve_in_fresh_aggregation(
-            clause,
-            AggregationOutput::Sql,
-            ast_expr,
-            &Scope::default(),
-        );
+        let (resolved, state) =
+            self.resolve_in_fresh_aggregation(clause, ast_expr, &Scope::default());
         let expr = resolved?;
 
         let Aggregation {
@@ -516,7 +499,7 @@ impl Analyzer<'_> {
     pub(super) fn clear_after_qualify_pre_pass(&mut self) {
         let aggregation = self.aggregation_mut();
         *aggregation = Aggregation {
-            output: aggregation.output,
+            graph_operator: aggregation.graph_operator,
             privacy_mode: aggregation.privacy_mode,
             privacy_options: std::mem::take(&mut aggregation.privacy_options),
             pre_scope: aggregation.pre_scope.clone(),

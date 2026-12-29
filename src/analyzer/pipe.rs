@@ -4,7 +4,7 @@ use super::scope::{
     no_columns, shared_names,
 };
 use super::{
-    Analyzer, ExprContext, SelectInput, SelectKind, order_by_item, wrap_in_filter,
+    Analyzer, ExprContext, SelectInput, SelectItem, SelectKind, order_by_item, wrap_in_filter,
     wrap_in_order_by, wrap_in_project, wrap_in_with,
 };
 use crate::analysis::DeprecationKind;
@@ -394,10 +394,9 @@ pub(super) fn pipe_aggregate_ordering(
     select: &ast::Select,
     scan: r::Scan,
     output: &[NamedColumn],
-    column_widths: &[usize],
+    select_items: &[SelectItem<'_>],
 ) -> Result<r::Scan> {
-    let (grouped, mut aggregated) =
-        output.split_at(output.len() - column_widths.iter().sum::<usize>());
+    let (grouped, aggregated) = output.split_at(output.len() - select_items.len());
     let mut items = Vec::new();
     if let Some(group_by) = &select.group_by
         && let ast::GroupByKind::Items(groups) = &group_by.kind
@@ -412,17 +411,9 @@ pub(super) fn pipe_aggregate_ordering(
             }
         }
     }
-    for (item, width) in select.select_list.iter().zip(column_widths) {
-        let (columns, rest) = aggregated.split_at(*width);
-        aggregated = rest;
-        if let ast::SelectColumn::Expr { expr, order, .. } = item
-            && order.is_some()
-        {
-            items.push(pipe_order_by_item(
-                &columns[0].column,
-                order.as_ref(),
-                expr.span(),
-            )?);
+    for (item, named) in select_items.iter().zip(aggregated) {
+        if let order @ Some(_) = item.order() {
+            items.push(pipe_order_by_item(&named.column, order, item.span())?);
         }
     }
     if items.is_empty() {

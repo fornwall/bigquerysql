@@ -355,7 +355,7 @@ impl Analyzer<'_> {
             &scope_of(MatchList::MeasuresAggregate, &input_scope),
             None,
             Vec::new(),
-            super::aggregate::AggregationOutput::Sql,
+            None,
         );
         self.record_partition_columns_as_grouping_keys(&partition_columns, &input);
         let enclosing = self.match_measures.replace(Measures {

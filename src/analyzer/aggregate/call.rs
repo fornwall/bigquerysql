@@ -113,7 +113,7 @@ impl Analyzer<'_> {
         }
         if let Function::Builtin(builtin) = function {
             if builtin == BuiltinFunction::Grouping {
-                if self.aggregates_into(AggregationOutput::GraphReturn) {
+                if self.aggregating_graph_operator() == Some("RETURN") {
                     reject!(call.span, "GROUPING function is not allowed in RETURN");
                 }
                 if self.expr_context.is_graph_measure {
@@ -421,7 +421,7 @@ impl Analyzer<'_> {
     /// The scope for the arguments of an aggregate call in `scope`.
     pub(super) fn aggregate_arguments_scope(&self, scope: &Scope) -> Scope {
         let ungrouped = self.block.aggregation.as_ref().map(|agg| &agg.pre_scope);
-        scope.arguments_scope(ungrouped.unwrap_or(scope).clone())
+        scope.arguments_scope(ungrouped)
     }
 
     pub(super) fn in_aggregate_arguments<T>(

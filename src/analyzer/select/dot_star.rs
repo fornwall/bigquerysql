@@ -87,7 +87,7 @@ impl Analyzer<'_> {
             && let Some(computed) = computed
         {
             self.recorded_column_access.insert(computed.column.id);
-            self.block.projects.before_aggregation.push(computed);
+            self.block.before_aggregation.push(computed);
         }
         let source = Rc::new(DeferredDotStar {
             ast: expr,
@@ -132,6 +132,8 @@ impl Analyzer<'_> {
             return Ok(None);
         };
         let calls = self.column_calls(&source.column);
+        // Outside an aggregation the source resolves again whatever it calls, as in GoogleSQL,
+        // which the ids of the columns in its subqueries show.
         if !calls.any() && self.aggregates() {
             return Ok(None);
         }
@@ -153,20 +155,18 @@ impl Analyzer<'_> {
                         column: source.column.clone(),
                         expr,
                     };
+                    let before_aggregation = &mut self.block.before_aggregation;
                     if calls.analytic {
-                        self.block.projects.after_analytic.push(computed);
+                        self.block.after_analytic.push(computed);
                     } else if calls.aggregate {
-                        self.block.projects.after_aggregation.push(computed);
-                    } else if let Some(previous) = self
-                        .block
-                        .projects
-                        .before_aggregation
+                        self.block.after_aggregation.push(computed);
+                    } else if let Some(previous) = before_aggregation
                         .iter_mut()
-                        .find(|cc| cc.column.id == source.column.id)
+                        .find(|previous| previous.column.id == source.column.id)
                     {
                         *previous = computed;
                     } else {
-                        self.block.projects.before_aggregation.push(computed);
+                        before_aggregation.push(computed);
                     }
                     source.column.clone()
                 }

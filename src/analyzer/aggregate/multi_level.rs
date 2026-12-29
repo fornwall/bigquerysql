@@ -102,11 +102,6 @@ impl Analyzer<'_> {
             row_range: outer.and_then(|agg| agg.row_range.clone()),
             privacy_mode: self.privacy_mode(),
             pre_scope: self.aggregate_arguments_scope(scope),
-            output: if self.aggregates_into(AggregationOutput::Pivot) {
-                AggregationOutput::Pivot
-            } else {
-                AggregationOutput::Sql
-            },
             ..Aggregation::default()
         };
         let enclosing = self.block.aggregation.replace(local);

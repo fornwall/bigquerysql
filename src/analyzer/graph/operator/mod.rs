@@ -182,11 +182,9 @@ impl Analyzer<'_> {
         span: crate::Span,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
-        if let Some(span) = advanced_grouping_span(select) {
-            let operator = match kind {
-                SelectKind::GraphWith => "WITH",
-                _ => "RETURN",
-            };
+        if let Some(operator) = kind.graph_operator()
+            && let Some(span) = advanced_grouping_span(select)
+        {
             reject!(
                 span,
                 "{operator} does not support ROLLUP, CUBE, or GROUPING SETS"

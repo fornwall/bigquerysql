@@ -34,10 +34,10 @@ impl Analyzer<'_> {
                 };
                 let alias = alias.name.as_str();
                 let expr = analyzer.resolve_expr(value, &visible)?;
-                let subqueries = &mut analyzer.block.projects.subqueries;
+                let subqueries = &mut analyzer.block.subqueries;
                 let column = subqueries.take_variable(value).unwrap_or_else(|| {
                     let column = analyzer.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
-                    let subqueries = &mut analyzer.block.projects.subqueries;
+                    let subqueries = &mut analyzer.block.subqueries;
                     subqueries.record_variable(value, &column);
                     column
                 });

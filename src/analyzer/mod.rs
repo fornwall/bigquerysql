@@ -64,7 +64,8 @@ pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
 pub(crate) use tvf::check_planned_builtin_tvf;
 
 use aggregate::{Aggregation, PrivacyMode};
-use analytic::{AnalyticState, WindowClauses};
+use analytic::AnalyticState;
+use expr::subquery::SelectSubqueries;
 use match_recognize::Navigation;
 use order_by::{
     ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
@@ -78,8 +79,8 @@ use scope::{
 use select::dot_star::DeferredDotStar;
 use select::star::{StarNames, StarReplacements};
 use select::{
-    CallKinds, SelectInput, SelectItem, SelectItemKind, SelectKind, SelectProjects,
-    group_by_modifier_calls, names_itself, output_name, unnamed_column,
+    CallKinds, SelectInput, SelectItem, SelectItemKind, SelectKind, group_by_modifier_calls,
+    names_itself, output_name, unnamed_column,
 };
 pub(crate) use statement::analyze;
 use with::WithClauses;
@@ -136,7 +137,13 @@ struct QueryBlock<'a> {
     aggregation: Option<Aggregation>,
     horizontal_input: Option<aggregate::HorizontalAggregateInput>,
     analytic: AnalyticState<'a>,
-    projects: SelectProjects,
+    /// The columns that the scan below the aggregation computes.
+    before_aggregation: Vec<r::ComputedColumn>,
+    /// The columns that a scan over the aggregation computes.
+    after_aggregation: Vec<r::ComputedColumn>,
+    /// The columns that a scan over the analytic calls computes.
+    after_analytic: Vec<r::ComputedColumn>,
+    subqueries: SelectSubqueries,
     /// The columns whose expressions call an aggregate, themselves or through a column they read.
     aggregate_columns: ColumnIdSet,
     /// The same of analytic calls.
@@ -195,7 +202,6 @@ struct Analyzer<'a> {
     uses: StatementUses,
     defers_body: bool,
     privacy_policy: privacy::PrivacyPolicyReads,
-    window_clauses: WindowClauses<'a>,
     function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_functions: templated_function::TemplatedFunctions<'a>,
     warnings: Vec<DeprecationWarning>,
@@ -242,7 +248,6 @@ impl<'a> Analyzer<'a> {
             uses: StatementUses::default(),
             defers_body: false,
             privacy_policy: privacy::PrivacyPolicyReads::default(),
-            window_clauses: WindowClauses::of(root),
             function_arguments: Vec::new(),
             templated_functions: templated_function::TemplatedFunctions::default(),
             warnings: Vec::new(),

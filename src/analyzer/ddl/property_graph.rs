@@ -1,5 +1,4 @@
 use super::{create_mode_of, identifier_vector, is_temp};
-use crate::analyzer::aggregate::AggregationOutput;
 use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
@@ -404,7 +403,7 @@ impl Analyzer<'_> {
                     );
                 }
                 self.measure_context().unrecognized = None;
-                self.begin_aggregation(scope, None, Vec::new(), AggregationOutput::Sql);
+                self.begin_aggregation(scope, None, Vec::new(), None);
                 let error = match self.resolve_derived_property(property, scope) {
                     Ok(measure) => {
                         let ty = MeasureType::new(measure.0.expr.ty().clone());
