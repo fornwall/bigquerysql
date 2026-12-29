@@ -40,16 +40,6 @@ fn float_literals_compare_without_the_id_of_their_source_digits() {
     assert_eq!(literal(1), literal(2));
 }
 
-#[test]
-fn catalog_objects_compare_by_identity() {
-    let (first, second) = (catalog(), catalog());
-    for sql in ["SELECT 1 AS a FROM t", "GRAPH g LET a = 1 RETURN a"] {
-        let analyze = |catalog| crate::analyze(sql, catalog).unwrap().into_statement();
-        assert_eq!(analyze(&first), analyze(&first), "{sql}");
-        assert_ne!(analyze(&first), analyze(&second), "{sql}");
-    }
-}
-
 /// The first scan of each kind that the filter accepts.
 pub(super) fn one_of_each_scan(filter: impl Fn(&Scan) -> bool) -> Vec<Scan> {
     let mut scans: Vec<Scan> = Vec::new();

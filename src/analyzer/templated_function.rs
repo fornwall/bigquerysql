@@ -37,19 +37,16 @@ impl Analyzer<'_> {
                 "The function Templated_SQL_Function:{name} is recursive\nInvalid function {name}"
             );
         }
-        let mut arguments = function.signature().arguments.clone();
-        for (argument, arg) in arguments.iter_mut().zip(&args) {
-            argument.ty = Some(arg.ty().clone());
-        }
         let specializations = &self.templated_functions.specializations;
         let known = specializations.iter().find(|[template, specialized]| {
-            Arc::ptr_eq(template, function) && specialized.signature().arguments == arguments
+            let mut arguments = specialized.signature().arguments.iter().zip(&args);
+            Arc::ptr_eq(template, function)
+                && arguments.all(|(argument, arg)| argument.ty.as_ref() == Some(arg.ty()))
         });
         let specialized = match known {
             Some([_, specialized]) => Arc::clone(specialized),
             None => {
-                let specialized =
-                    self.specialize_template(&**function, name, call.span, arguments, &args)?;
+                let specialized = self.specialize_template(&**function, name, call.span, &args)?;
                 let specializations = &mut self.templated_functions.specializations;
                 specializations.push([Arc::clone(function), Arc::clone(&specialized)]);
                 specialized
@@ -63,12 +60,15 @@ impl Analyzer<'_> {
         function: &dyn UserDefinedFunction,
         name: &str,
         span: Span,
-        arguments: Vec<r::FunctionSignatureArgument>,
         args: &[r::Expr],
     ) -> Result<Arc<dyn UserDefinedFunction>> {
         let template = function
             .templated_body()
             .expect("the caller selected a SQL template");
+        let mut arguments = function.signature().arguments.clone();
+        for (argument, arg) in arguments.iter_mut().zip(args) {
+            argument.ty = Some(arg.ty().clone());
+        }
         let mut analyzer = Analyzer::new(
             self.catalog,
             template.source,

@@ -17,7 +17,7 @@ pub struct UndeclaredParameter {
 /// [`output_columns`](Self::output_columns) and [`table_scans`](Self::table_scans) answer the
 /// common questions directly; [`statement`](Self::statement) is the root of the tree that the
 /// [`resolved`](crate::resolved) module describes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Analysis {
     pub(crate) statement: r::Statement,
     pub(crate) undeclared_parameters: Vec<UndeclaredParameter>,
@@ -34,7 +34,7 @@ pub(crate) enum ExpressionContext {
 
 /// The result of [`analyze_expression`](crate::analyze_expression): the resolved expression,
 /// with the types inferred for undeclared query parameters.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct ExpressionAnalysis(pub(crate) Analysis);
 
 impl ExpressionAnalysis {

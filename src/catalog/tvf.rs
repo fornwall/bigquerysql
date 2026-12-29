@@ -149,7 +149,7 @@ impl fmt::Debug for dyn TableValuedFunction {
 }
 
 /// The name, the signature and the output of a table-valued function.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct SimpleTableValuedFunction {
     /// The function's full identifier path.
     pub name_path: Vec<String>,

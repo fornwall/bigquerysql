@@ -38,6 +38,8 @@ experimental: any release may change its API.
   `undeclared_parameters()` lists each inferred `UndeclaredParameter`.
 - `TimeZone` is an enum of its two forms, and `TimeZoneOffsets` returns seconds, or `None` for a zone
   that does not exist.
+- `Analysis`, the statements and scans of the resolved tree, and the objects of a catalog are not
+  `PartialEq`; resolved expressions are, and a subquery equals only itself.
 
 ### Removed
 

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 tree_types! {
     /// A resolved scalar expression; [`ty`](Expr::ty) gives its type.
+    #[derive(PartialEq)]
     pub enum Expr {
         /// A constant; `has_explicit_type` marks a type that coercion must keep, as
         /// for `DATE '2024-01-01'` or a folded cast, unlike a bare literal such as `1`.
@@ -99,6 +100,7 @@ tree_types! {
 
     /// The `WITH(name AS value, ..., result)` expression: computed columns visible
     /// to later assignments and to the result.
+    #[derive(PartialEq)]
     pub struct WithExpr {
         pub assignment_list: Vec<ComputedColumn>,
         pub expr: Expr,
@@ -106,6 +108,7 @@ tree_types! {
     }
 
     /// An aggregate function call.
+    #[derive(PartialEq)]
     pub struct AggregateCall {
         pub hint_list: Vec<ResolvedOption>,
         pub function: Function,
@@ -129,6 +132,7 @@ tree_types! {
     }
 
     /// The grouping inside a multi-level aggregate call.
+    #[derive(PartialEq)]
     pub struct AggregateGrouping {
         pub group_by_list: Vec<ComputedColumn>,
         pub hint_list: Vec<ResolvedOption>,
@@ -137,6 +141,7 @@ tree_types! {
     }
 
     /// A window function call; [`AnalyticScan`] computes it.
+    #[derive(PartialEq)]
     pub struct AnalyticCall {
         pub hint_list: Vec<ResolvedOption>,
         pub function: Function,
@@ -155,6 +160,7 @@ tree_types! {
     }
 
     /// The `FORMAT` clause of a `CAST`, with its optional `AT TIME ZONE`.
+    #[derive(PartialEq)]
     pub struct CastFormat {
         pub format: Expr,
         pub time_zone: Option<Expr>,
@@ -162,6 +168,7 @@ tree_types! {
 
     /// An aggregate's `HAVING MAX expr` or `HAVING MIN expr`: only rows where
     /// `expr` reaches its maximum or minimum are aggregated.
+    #[derive(PartialEq)]
     pub struct AggregateHavingModifier {
         pub kind: HavingModifierKind,
         pub expr: Expr,
@@ -169,6 +176,7 @@ tree_types! {
 
     /// An aggregate applied to the elements of one array value, such as a
     /// horizontal aggregation like `SUM(array_column.field)`.
+    #[derive(PartialEq)]
     pub struct ArrayAggregate {
         pub array: Expr,
         /// The column holding the current element inside `aggregate`.
@@ -190,6 +198,13 @@ tree_types! {
         pub in_collation: Collation,
         pub subquery: Box<Scan>,
         pub ty: Type,
+    }
+}
+
+/// A subquery equals only itself, since each one produces columns of its own.
+impl PartialEq for SubqueryExpr {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
     }
 }
 

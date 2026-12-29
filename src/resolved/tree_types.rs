@@ -98,13 +98,6 @@ macro_rules! tree_types {
             $( $(#[$field_meta])* pub $field: $ty, )*
         }
 
-        // Not derived: the derive moves out of an `Arc<dyn _>` field (rust-lang/rust#31740).
-        impl PartialEq for $name {
-            fn eq(&self, other: &Self) -> bool {
-                $( PartialEq::eq(&self.$field, &other.$field) )&&*
-            }
-        }
-
         impl $crate::resolved::tree_types::Fields for $name {
             fn variant(&self) -> &'static str {
                 ""
@@ -141,7 +134,7 @@ macro_rules! tree_types {
         $($rest:tt)*
     ) => {
         $(#[$meta])*
-        #[derive(Debug, PartialEq)]
+        #[derive(Debug)]
         #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
         pub enum $name {
             $(

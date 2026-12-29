@@ -129,6 +129,7 @@ tree_types! {
     }
 
     /// A column defined by an expression.
+    #[derive(PartialEq)]
     pub struct ComputedColumn {
         pub column: ResolvedColumn,
         pub expr: Expr,
@@ -304,6 +305,7 @@ tree_types! {
 
     /// A reference to a column used as a key: a partitioning or ordering column,
     /// or a subquery parameter.
+    #[derive(PartialEq)]
     pub struct KeyColumnRef {
         pub column: ResolvedColumn as read,
         /// Whether the column comes from an enclosing query.
@@ -323,6 +325,7 @@ tree_types! {
     }
 
     /// A window frame: `ROWS` or `RANGE` between two boundaries.
+    #[derive(PartialEq)]
     pub struct WindowFrame {
         pub unit: FrameUnit,
         pub start: WindowFrameExpr,
@@ -330,6 +333,7 @@ tree_types! {
     }
 
     /// One boundary of a [`WindowFrame`].
+    #[derive(PartialEq)]
     pub enum WindowFrameExpr {
         UnboundedPreceding,
         OffsetPreceding(Expr),
@@ -347,6 +351,7 @@ tree_types! {
     }
 
     /// One key of an `ORDER BY`.
+    #[derive(PartialEq)]
     pub struct OrderByItem {
         pub column_ref: KeyColumnRef,
         pub collation: Collation,

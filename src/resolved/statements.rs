@@ -102,6 +102,7 @@ tree_types! {
     }
 
     /// One entry of an `OPTIONS(...)` list or a hint.
+    #[derive(PartialEq)]
     pub struct ResolvedOption {
         /// The hint qualifier, as `q` in `@{q.name = value}`.
         pub qualifier: Option<String>,

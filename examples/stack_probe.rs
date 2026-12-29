@@ -24,7 +24,7 @@ mod sink;
 use nestings::{Nesting, nesting, nestings};
 use sink::Sink;
 
-const PHASES: [&str; 12] = [
+const PHASES: [&str; 11] = [
     "parse",
     "parse_error",
     "drop",
@@ -33,7 +33,6 @@ const PHASES: [&str; 12] = [
     "resolve",
     "drop_resolved",
     "clone_resolved",
-    "compare_resolved",
     "debug_resolved",
     "render_resolved",
     "validate",
@@ -74,7 +73,6 @@ fn prepare_resolved(phase: &str, nesting: Nesting) -> Option<Phase> {
     let Some((tree, sql)) = resolved else {
         exit(UNRESOLVABLE);
     };
-    let copy = tree.clone();
     Some(match phase {
         "resolve" => {
             let parsed = parse(&sql).unwrap();
@@ -85,7 +83,6 @@ fn prepare_resolved(phase: &str, nesting: Nesting) -> Option<Phase> {
         }
         "drop_resolved" => Box::new(move || drop(tree)),
         "clone_resolved" => Box::new(move || forget((tree.clone(), tree))),
-        "compare_resolved" => Box::new(move || forget((tree == copy, tree, copy))),
         "debug_resolved" => Box::new(move || forget((write!(Sink(0), "{tree:?}"), tree))),
         "render_resolved" => Box::new(move || {
             forget((tree.statement().debug_string(), tree));

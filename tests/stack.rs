@@ -254,9 +254,9 @@ fn check_analysis(template: &str, levels: usize) {
 
 fn check_tree(analysis: Analysis) {
     assert!(resolved::validate::validate(analysis.statement()).is_empty());
-    assert_eq!(analysis.clone(), analysis);
+    let copy = analysis.clone().into_statement();
+    assert_eq!(copy.debug_string(), analysis.statement().debug_string());
     debug_to_sink(&analysis);
-    assert!(!analysis.statement().debug_string().is_empty());
 }
 
 fn check_syntax_error(error: &Error, sql: &str) {

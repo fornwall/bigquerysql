@@ -1,3 +1,4 @@
+use super::aggregate::same_field_path;
 use super::ddl::AssignedColumn;
 use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, types};
 use crate::ascii::AsciiCase as _;
@@ -781,10 +782,10 @@ fn verify_update_item_overlap(
     earlier: &[r::UpdateItem],
 ) -> Result<()> {
     for (prior_ast, prior) in earlier_targets.iter().zip(earlier) {
-        let conflict = if *target == prior.target {
+        let conflict = if same_field_path(target, &prior.target) {
             "assigned more than once".to_string()
-        } else if field_prefixes(target).any(|prefix| *prefix == prior.target)
-            || field_prefixes(&prior.target).any(|prefix| prefix == target)
+        } else if field_prefixes(target).any(|prefix| same_field_path(prefix, &prior.target))
+            || field_prefixes(&prior.target).any(|prefix| same_field_path(prefix, target))
         {
             format!("overlaps with {}", generalized_path_string(prior_ast))
         } else {

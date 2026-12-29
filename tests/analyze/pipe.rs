@@ -20,7 +20,10 @@ fn a_deep_pipe_chain_survives_a_small_stack() {
         .stack_size(STACK)
         .spawn(move || {
             let copy = stmt.clone();
-            assert!(copy == stmt, "a clone of a deep pipe chain differs from it");
+            assert!(
+                copy.debug_string() == stmt.debug_string(),
+                "a clone of a deep pipe chain differs from it"
+            );
             let mut sink = Sink(0);
             std::fmt::write(&mut sink, format_args!("{stmt:?}")).expect("Debug renders");
             assert!(
@@ -54,7 +57,10 @@ fn a_deep_pipe_set_operation_chain_survives_a_small_stack() {
         .stack_size(128 * 1024)
         .spawn(move || {
             let copy = statement.clone();
-            assert!(statement == copy, "the clone differs");
+            assert!(
+                statement.debug_string() == copy.debug_string(),
+                "the clone differs"
+            );
             let rendering = format!("{statement:?}");
             assert!(
                 rendering.len() > depth * 50,

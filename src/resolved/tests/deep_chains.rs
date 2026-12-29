@@ -54,8 +54,12 @@ pub(super) fn deep_chain(depth: usize) -> Scan {
     chain(left_join, Scan::SingleRow, depth)
 }
 
+fn labels(scan: &Scan) -> Vec<(&'static str, &'static str)> {
+    scan.descendants().map(Node::label).collect()
+}
+
 #[test]
-fn chains_in_every_position_clone_compare_and_drop() {
+fn chains_in_every_position_clone_and_drop() {
     type Build = fn(usize) -> Scan;
     let kinds: [(&str, Build); 6] = [
         ("join", deep_chain),
@@ -73,12 +77,9 @@ fn chains_in_every_position_clone_compare_and_drop() {
     ];
     for (name, build) in kinds {
         let scan = build(DEEP);
-        assert!(scan == scan.clone(), "{name}: a clone differs");
-        assert!(scan != build(DEEP - 1), "{name}: two depths compare equal");
+        let copy = scan.clone();
+        assert!(labels(&copy) == labels(&scan), "{name}: a clone differs");
     }
-    let other_base = array(Scan::SingleRow);
-    let other_base = chain(left_join, other_base, DEEP);
-    assert!(other_base != deep_chain(DEEP), "two bases compare equal");
 }
 
 /// The scan with another input in place of the one that continues its chain.
@@ -99,7 +100,7 @@ fn with_spine_child(scan: &Scan, input: Scan) -> Scan {
 }
 
 #[test]
-fn chains_of_every_kind_clone_compare_render_and_drop_on_a_small_stack() {
+fn chains_of_every_kind_clone_render_and_drop_on_a_small_stack() {
     struct Length(usize);
 
     impl std::fmt::Write for Length {
@@ -127,7 +128,7 @@ fn chains_of_every_kind_clone_compare_render_and_drop_on_a_small_stack() {
     let run = move || {
         for (scan, depth) in trees {
             let copy = scan.clone();
-            assert!(scan == copy, "a clone differs");
+            assert!(labels(&copy) == labels(&scan), "a clone differs");
             let mut length = Length(0);
             if depth == pretty_depth {
                 write!(length, "{scan:#?}").unwrap();

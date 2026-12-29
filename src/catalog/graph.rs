@@ -10,7 +10,7 @@ use std::sync::Arc;
 /// Its parts refer to each other by `Arc`: a label, property or node table that one of them
 /// names is the same `Arc` as in the lists here, not an equal copy. Names are unique in their
 /// list ignoring ASCII case, and node and edge tables share one namespace.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct PropertyGraph {
     /// The full identifier path; never empty.
     pub name_path: Vec<String>,
@@ -66,7 +66,7 @@ pub struct GraphPropertyDeclaration {
 }
 
 /// A graph label and the properties it exposes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct GraphElementLabel {
     /// The label name.
     pub name: String,
@@ -84,7 +84,7 @@ pub enum GraphPropertyValue {
 }
 
 /// A property declaration bound to its value on one element table.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct GraphPropertyDefinition {
     /// The property being defined.
     pub declaration: Arc<GraphPropertyDeclaration>,
@@ -110,13 +110,6 @@ pub struct GraphElementTable {
     pub property_definitions: Vec<GraphPropertyDefinition>,
 }
 
-/// Element tables are equal when they are the same object.
-impl PartialEq for GraphElementTable {
-    fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self, other)
-    }
-}
-
 impl GraphElementTable {
     /// The graph's name path and the element table's name, joined with dots.
     pub fn full_name(&self) -> String {
@@ -126,7 +119,7 @@ impl GraphElementTable {
 
 /// One endpoint of an edge table: the node table it connects to and the columns that join
 /// them, pairwise.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct GraphNodeTableReference {
     /// The node table at this endpoint.
     pub node_table: Arc<GraphElementTable>,
@@ -137,7 +130,7 @@ pub struct GraphNodeTableReference {
 }
 
 /// An edge table of a property graph, connecting a source node table to a destination.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct GraphEdgeTable {
     /// The edge table's input table, key, labels and properties.
     pub element: GraphElementTable,

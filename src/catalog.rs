@@ -29,12 +29,6 @@ macro_rules! downcast_catalog_objects {
             }
         }
 
-        /// Handles are equal when they are the same object.
-        impl PartialEq for dyn $object {
-            fn eq(&self, other: &Self) -> bool {
-                std::ptr::addr_eq(self, other)
-            }
-        }
     )*};
 }
 
@@ -521,7 +515,7 @@ pub struct Constant {
 }
 
 /// A stored procedure that a `CALL` statement invokes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Procedure {
     /// The procedure's full identifier path.
     pub name_path: Vec<String>,

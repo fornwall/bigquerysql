@@ -112,7 +112,7 @@ fn renumbering_columns_and_back_restores_the_tree() {
     for body in bodies {
         let sql = format!("CREATE FUNCTION f(x INT64) AS ({body})");
         let mut statement = analyzed(&sql);
-        let original = statement.clone();
+        let original = statement.debug_string();
         let mut renumber = |change: fn(usize) -> usize| {
             let Statement::CreateFunction(function) = &mut statement else {
                 unreachable!("{sql}");
@@ -124,7 +124,7 @@ fn renumbering_columns_and_back_restores_the_tree() {
                 [""; 0],
                 "{sql}"
             );
-            statement.clone()
+            statement.debug_string()
         };
         assert_ne!(renumber(|id| id + 1_000), original, "{sql}");
         assert_eq!(renumber(|id| id - 1_000), original, "{sql}");

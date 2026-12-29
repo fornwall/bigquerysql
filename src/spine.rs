@@ -1,6 +1,6 @@
 //! Links of the chains a statement can repeat without bound, such as `a + b + c`.
 //!
-//! A node's derived `Clone`, `PartialEq` and `Debug` recurse into its link, which would
+//! A node's derived `Clone` and `Debug` recurse into its link, which would
 //! overflow the stack on a long chain. A [`Spine`] instead visits the chain's nodes in a loop,
 //! running each node's derived implementation with the node's own link skipped.
 
@@ -38,8 +38,8 @@ fn skipping<T, R>(child: &T, visit: impl FnOnce() -> R) -> R {
 
 /// A boxed child on a chain of nested nodes, such as the left operand of a long `a + b + c ...`.
 ///
-/// It dereferences to the node. Its `Clone`, `PartialEq`, `Debug` and `Drop` walk the
-/// chain iteratively, so they do not overflow the stack however long the chain grows.
+/// It dereferences to the node. Its `Clone`, `Debug` and `Drop` walk the chain iteratively, so they
+/// do not overflow the stack however long the chain grows.
 pub struct Spine<T: SpineNode>(Box<T>);
 
 impl<T: SpineNode> Spine<T> {
@@ -96,27 +96,6 @@ impl<T: SpineNode + Clone + 'static> Clone for Spine<T> {
     }
 }
 
-impl<T: SpineNode + PartialEq> PartialEq for Spine<T> {
-    fn eq(&self, other: &Self) -> bool {
-        if self.is_skipped() {
-            return true;
-        }
-        let (mut a, mut b): (&T, &T) = (self, other);
-        loop {
-            match (a.spine_child(), b.spine_child()) {
-                (Some(next_a), Some(next_b)) => {
-                    if !skipping(next_a, || a == b) {
-                        return false;
-                    }
-                    (a, b) = (next_a, next_b);
-                }
-                (None, None) => return a == b,
-                _ => return false,
-            }
-        }
-    }
-}
-
 /// Renders a chain of several nodes as a flat list, the outermost first, with `..` for each link.
 impl<T: SpineNode + fmt::Debug> fmt::Debug for Spine<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -142,7 +121,8 @@ impl<T: SpineNode + fmt::Debug> fmt::Debug for Spine<T> {
 mod tests {
     use super::*;
 
-    #[derive(Debug, Clone, PartialEq, Default)]
+    #[derive(Debug, Clone, Default)]
+    #[expect(dead_code, reason = "the tests read the fields through `Debug`")]
     struct Node {
         before: Option<Spine<Node>>,
         link: Option<Spine<Node>>,
@@ -176,18 +156,12 @@ mod tests {
     }
 
     #[test]
-    fn chains_beside_a_link_are_cloned_and_compared_too() {
+    fn chains_beside_a_link_are_cloned_too() {
         let (a, b) = (chain(&[1, 2, 3], None, None), chain(&[1, 2, 4], None, None));
-        let nested = |before, after| chain(&[5, 6, 7], Some(before), Some(after));
-        let node = nested(&a, &b);
-        assert_eq!(node.clone(), node);
-        for other in [
-            nested(&b, &b),
-            nested(&a, &a),
-            chain(&[5, 6], Some(&a), Some(&b)),
-        ] {
-            assert_ne!(other, node);
-        }
+        let node = chain(&[5, 6, 7], Some(&a), Some(&b));
+        let (copy, text) = (node.clone(), format!("{node:?}"));
+        drop(node);
+        assert_eq!(format!("{copy:?}"), text);
     }
 
     #[test]

@@ -99,6 +99,7 @@ tree_types! {
     }
 
     /// A property read of a graph element, such as `p.name`.
+    #[derive(PartialEq)]
     pub struct GraphGetElementProperty {
         pub expr: Box<Expr>,
         pub property: Arc<GraphPropertyDeclaration>,

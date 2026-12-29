@@ -1,8 +1,8 @@
 use super::{assert_well_formed, catalog};
 use bigquerysql::ast::visit::Node;
 use bigquerysql::{
-    AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameter, ast,
-    resolved as r,
+    Analysis, AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameter,
+    ast, resolved as r,
 };
 use bigquerysql::{
     analyze, analyze_expression, analyze_parsed, analyze_statements, analyze_with, parse,
@@ -23,8 +23,9 @@ fn the_three_analyze_entry_points_agree_on_the_defaults() {
     )
     .expect("resolves");
 
-    assert_eq!(plain, with);
-    assert_eq!(plain, from_stmt);
+    let tree = |analysis: &Analysis| analysis.statement().debug_string();
+    assert_eq!(tree(&with), tree(&plain));
+    assert_eq!(tree(&from_stmt), tree(&plain));
 }
 
 #[test]

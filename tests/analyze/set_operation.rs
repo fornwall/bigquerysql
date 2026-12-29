@@ -28,7 +28,7 @@ fn a_long_set_operation_resolves_dumps_clones_and_drops() {
         "one scan, not one per operator"
     );
     let clone = stmt.clone();
-    assert_eq!(clone, stmt);
+    assert_eq!(clone.debug_string(), stmt.debug_string());
     assert!(format!("{stmt:?}").contains("SetOperation"));
     drop(clone);
     drop(stmt);
