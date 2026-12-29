@@ -50,13 +50,15 @@ pub fn validate_labels<K: AsRef<str>, V: AsRef<str>>(
         );
     }
     let valid = |text: &str| text.chars().count() <= 63 && text.chars().all(is_label_character);
-    let mut seen = std::collections::BTreeSet::new();
-    for (key, value) in &pairs {
+    for (at, (key, value)) in pairs.iter().enumerate() {
         let (key, value) = (key.as_ref(), value.as_ref());
         if key.is_empty() || !valid(key) || !key.starts_with(is_lowercase_or_other_letter) {
             return Err(format!("Label key \"{key}\" has invalid characters."));
         }
-        if !seen.insert(key) {
+        if pairs[..at]
+            .iter()
+            .any(|(earlier, _)| earlier.as_ref() == key)
+        {
             return Err(format!(
                 "Label key \"{key}\" is not unique within this resource."
             ));

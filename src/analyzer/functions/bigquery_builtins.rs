@@ -1,7 +1,7 @@
 use crate::analyzer::types::is_literal;
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::hash::HashSet;
 use crate::stable_sort;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::argument_type::BuiltinArgumentType as A;
@@ -343,7 +343,7 @@ fn expansion(builtin: B, args: &[r::Expr], span: Span) -> Result<Type> {
         };
         reject!(span, "{message}");
     }
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     for (index, field) in fields.iter().enumerate() {
         if field.name.as_deref().unwrap_or("").is_empty() {
             reject!(
@@ -560,7 +560,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
         }
     }
     fn order_fields(fields: &mut [StructField], span: Span) -> Result<()> {
-        let mut names = HashSet::new();
+        let mut names = HashSet::default();
         for field in fields.iter() {
             if !names.insert(field.name.clone()) {
                 reject!(

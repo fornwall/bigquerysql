@@ -1,4 +1,5 @@
 use super::*;
+use crate::stable_sort;
 
 const MOST_GROUPING_SETS: usize = 4096;
 const MOST_COLUMNS: usize = 50;
@@ -93,7 +94,7 @@ fn distinct_grouping_columns(list: &[r::GroupingSet]) -> usize {
             }
         }
     }
-    ids.sort_unstable();
+    stable_sort::sort_by(&mut ids, Ord::cmp);
     ids.dedup();
     ids.len()
 }

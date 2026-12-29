@@ -1,5 +1,5 @@
+use crate::hash::HashSet;
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _};
@@ -99,7 +99,7 @@ impl Eq for UpperCaseless<'_> {}
 /// `names`: a repeated (case-insensitively), empty, `_field_`-prefixed or otherwise
 /// unpublishable name becomes `_field_N`, where `N` is its 1-based position.
 pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
-    let mut earlier = HashSet::with_capacity(names.len());
+    let mut earlier = HashSet::default();
     names
         .iter()
         .enumerate()

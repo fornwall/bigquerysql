@@ -48,7 +48,7 @@ pub(super) fn first_query_violation(
         stmt,
         folded_script: context.root == AnalysisRoot::FoldedExpression,
         options: context.options,
-        functions: CalledFunctions::new(),
+        functions: CalledFunctions::default(),
         stack: Vec::with_capacity(32),
         groups: Vec::new(),
         in_a_column_default: 0,

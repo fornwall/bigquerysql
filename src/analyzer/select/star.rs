@@ -6,7 +6,7 @@ use crate::analyzer::{
 use crate::ascii::{self, AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
@@ -17,7 +17,7 @@ use std::sync::Arc;
 pub(crate) struct StarReplacements<'a> {
     excluded: NameSet<'a>,
     /// The REPLACE items by lowercased name.
-    replaced: FastMap<String, SelectItem<'a>>,
+    replaced: HashMap<String, SelectItem<'a>>,
 }
 
 impl<'a> StarReplacements<'a> {

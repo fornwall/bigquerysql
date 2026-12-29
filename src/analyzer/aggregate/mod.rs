@@ -12,7 +12,7 @@ use crate::ast;
 use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::resolved as r;
 pub(super) use crate::resolved::PrivacyMode;
 use crate::types::Type;
@@ -108,11 +108,11 @@ pub(super) struct Aggregation {
     grouping_set_list: Vec<r::GroupingSet>,
     /// The columns of the three lists: keys, aggregates and GROUPING calls.
     column_ids: ColumnIdSet,
-    resolved_calls: FastMap<Span, r::ResolvedColumn>,
-    grouped: FastMap<usize, r::ResolvedColumn>,
+    resolved_calls: HashMap<Span, r::ResolvedColumn>,
+    grouped: HashMap<usize, r::ResolvedColumn>,
     grouped_paths: Vec<(usize, Vec<String>, r::ResolvedColumn)>,
     /// The keys that are select list items, by the index of the item.
-    select_item_keys: FastMap<usize, r::ResolvedColumn>,
+    select_item_keys: HashMap<usize, r::ResolvedColumn>,
     /// The columns computed before aggregation, whose ids ascend.
     pre_aggregate_list: Vec<r::ComputedColumn>,
     has_group_by: bool,

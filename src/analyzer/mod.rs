@@ -4,7 +4,7 @@ use crate::bigquery::deferred_errors;
 use crate::bigquery::post_resolver::StatementUses;
 use crate::catalog::{Catalog, CatalogError};
 use crate::error::{Error, Position, Result, Span};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
 use crate::types::Type;
@@ -203,7 +203,7 @@ struct Analyzer<'a> {
     float_literals: float_literals::FloatLiterals,
     struct_field_spans: std::collections::BTreeMap<usize, Vec<Span>>,
     /// Where the literal is written that computes a select-list column, by column id.
-    literal_column_spans: FastMap<usize, Span>,
+    literal_column_spans: HashMap<usize, Span>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -249,7 +249,7 @@ impl<'a> Analyzer<'a> {
             undeclared: undeclared::UndeclaredParameterLog::default(),
             float_literals: float_literals::FloatLiterals::default(),
             struct_field_spans: std::collections::BTreeMap::new(),
-            literal_column_spans: FastMap::default(),
+            literal_column_spans: HashMap::default(),
         }
     }
 

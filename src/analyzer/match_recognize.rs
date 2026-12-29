@@ -14,7 +14,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
-use crate::hash::{FastMap, FastSet};
+use crate::hash::{HashMap, HashSet};
 use crate::resolved as r;
 use crate::types::Type;
 use std::collections::BTreeMap;
@@ -315,7 +315,7 @@ impl Analyzer<'_> {
         );
 
         let definitions = pattern_variable_names(clause)?;
-        let mut referenced = FastSet::default();
+        let mut referenced = HashSet::default();
         let pattern = self.resolve_pattern(&clause.pattern, &definitions, &mut referenced)?;
 
         // Only the arguments of an aggregate read columns through a pattern variable.
@@ -431,7 +431,7 @@ impl Analyzer<'_> {
     fn resolve_pattern_variable_definitions(
         &mut self,
         clause: &ast::MatchRecognizeClause,
-        referenced: &FastSet<String>,
+        referenced: &HashSet<String>,
         pattern_scope: &Scope,
     ) -> Result<Vec<r::MatchRecognizeVariableDefinition>> {
         let mut variable_definitions = Vec::with_capacity(clause.definitions.len());
@@ -511,8 +511,8 @@ impl Analyzer<'_> {
     fn resolve_pattern(
         &mut self,
         pattern: &ast::RowPattern,
-        definitions: &FastMap<String, String>,
-        referenced: &mut FastSet<String>,
+        definitions: &HashMap<String, String>,
+        referenced: &mut HashSet<String>,
     ) -> Result<r::MatchRecognizePatternExpr> {
         Ok(match &pattern.kind {
             ast::RowPatternKind::Empty => r::MatchRecognizePatternExpr::Empty,
@@ -613,8 +613,8 @@ impl Analyzer<'_> {
 }
 
 /// The DEFINE list's pattern variables, by case-folded name.
-fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<FastMap<String, String>> {
-    let mut definitions = FastMap::<String, String>::default();
+fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<HashMap<String, String>> {
+    let mut definitions = HashMap::<String, String>::default();
     for definition in &clause.definitions {
         let ast::SelectColumn::Expr {
             alias: Some(alias), ..
@@ -640,7 +640,7 @@ fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<FastMap<
 fn measure_groups(
     aggregate_list: Vec<r::ComputedColumn>,
     ranged_over: &[(usize, String)],
-    definitions: &FastMap<String, String>,
+    definitions: &HashMap<String, String>,
 ) -> Vec<r::MeasureGroup> {
     let mut groups = BTreeMap::<Option<&String>, Vec<r::ComputedColumn>>::new();
     for aggregate in aggregate_list {

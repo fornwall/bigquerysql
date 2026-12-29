@@ -1,7 +1,7 @@
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
+use crate::hash::{HashMap, HashSet};
 use crate::resolved::visit::Node;
-use std::collections::{HashMap, HashSet};
 
 /// Where an expression is computed.
 pub(super) struct Location<'a> {
@@ -77,13 +77,13 @@ impl<'a> Liveness<'a> {
         let mut read = ColumnIdSet::default();
         referenced_column_ids(Node::Statement(stmt), &mut read);
         let mut live = Liveness {
-            live_entries: HashSet::new(),
+            live_entries: HashSet::default(),
             maybe_read: read.clone(),
             read,
             has_untracked_scan: false,
             has_analytic_scan: false,
         };
-        let mut entries = HashMap::new();
+        let mut entries = HashMap::default();
         // Each `WITH` entry read, with the entry that reads it.
         let mut references = Vec::new();
         // Each column that copies another, with that one.

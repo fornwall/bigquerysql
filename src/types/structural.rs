@@ -4,7 +4,7 @@
 //! paths. The walks here visit each shared part once.
 
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _, same_names};
-use crate::hash::{FastMap, FastSet};
+use crate::hash::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::mem::{Discriminant, discriminant};
@@ -66,7 +66,7 @@ impl Hash for TypeIdentity {
 
 /// The pairs of types that a walk over two types at once has visited.
 #[derive(Default)]
-pub(crate) struct TypePairs(FastSet<(IdentityKey, IdentityKey)>);
+pub(crate) struct TypePairs(HashSet<(IdentityKey, IdentityKey)>);
 
 impl TypePairs {
     pub(crate) fn first_visit(&mut self, left: &Type, right: &Type) -> bool {
@@ -85,7 +85,7 @@ pub(super) fn equal(left: &Type, right: &Type, comparison: Comparison) -> bool {
 /// Comparisons of types that live for `'a`, remembering their results by address.
 #[derive(Default)]
 pub(crate) struct TypeComparisons<'a> {
-    results: FastMap<(*const (), *const (), Comparison), bool>,
+    results: HashMap<(*const (), *const (), Comparison), bool>,
     borrowed: PhantomData<&'a Type>,
 }
 
@@ -227,7 +227,7 @@ impl Type {
             ty: &'t Type,
             arrays: bool,
             matches: &mut dyn FnMut(&Type) -> bool,
-            visited: &mut FastSet<*const Vec<super::StructField>>,
+            visited: &mut HashSet<*const Vec<super::StructField>>,
         ) -> Option<&'t Type> {
             match ty {
                 Type::Struct(fields) => {
@@ -243,7 +243,7 @@ impl Type {
             }
         }
         if self.is_composite() {
-            find(self, arrays, &mut matches, &mut FastSet::default())
+            find(self, arrays, &mut matches, &mut HashSet::default())
         } else {
             matches(self).then_some(self)
         }

@@ -13,10 +13,11 @@
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 
-use crate::hash::{FastMap, FastSet};
+use crate::hash::{HashMap, HashSet};
 use crate::resolved::dump::ColumnName;
 use crate::resolved::visit::Node;
 use crate::resolved::{Expr, RecursiveScan, ResolvedColumn, Statement};
+use crate::stable_sort;
 use crate::types::{Collation, CollationName, Type};
 use std::fmt;
 use std::rc::Rc;
@@ -80,7 +81,7 @@ impl IdSet {
     }
 
     fn from_ids(mut ids: Vec<usize>) -> IdSet {
-        ids.sort_unstable();
+        stable_sort::sort_by(&mut ids, Ord::cmp);
         IdSet(Rc::new(ids))
     }
 
@@ -128,10 +129,10 @@ impl Scope<'_> {
 #[derive(Default)]
 struct Validator<'stmt> {
     /// Each column by id, as its definition has it.
-    defined: FastMap<usize, &'stmt ResolvedColumn>,
-    with_entries: FastMap<&'stmt str, &'stmt [ResolvedColumn]>,
+    defined: HashMap<usize, &'stmt ResolvedColumn>,
+    with_entries: HashMap<&'stmt str, &'stmt [ResolvedColumn]>,
     /// The aggregate and window function calls in a position that takes one.
-    computed_calls: FastSet<*const Expr>,
+    computed_calls: HashSet<*const Expr>,
     /// The node being checked.
     node: Option<Node<'stmt>>,
     out: Vec<String>,

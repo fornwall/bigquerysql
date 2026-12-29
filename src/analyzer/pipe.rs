@@ -12,7 +12,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::CaseInsensitiveName;
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::hash::{FastMap, FastSet};
+use crate::hash::{HashMap, HashSet};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use std::rc::Rc;
@@ -194,7 +194,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let context = ExprContext::with_inline_windows("pipe SET clause");
         let mut names: Vec<&str> = Vec::with_capacity(items.len());
-        let mut position_of: FastMap<CaseInsensitiveName<'_>, usize> = FastMap::default();
+        let mut position_of: HashMap<CaseInsensitiveName<'_>, usize> = HashMap::default();
         let mut computed: Vec<r::ComputedColumn> = Vec::with_capacity(items.len());
         for item in items {
             let name = item.name.as_str();
@@ -235,7 +235,7 @@ impl Analyzer<'_> {
             "is not supported in pipe DISTINCT",
             |_| at,
         )?;
-        let distinct_column_of: FastMap<usize, &r::ResolvedColumn> = scope
+        let distinct_column_of: HashMap<usize, &r::ResolvedColumn> = scope
             .columns
             .iter()
             .zip(remapped.iter())
@@ -327,7 +327,7 @@ fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>
 
 fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Result<Scope> {
     let mut names: Vec<&ast::Identifier> = Vec::with_capacity(list.items.len());
-    let mut dropped: FastSet<CaseInsensitiveName<'_>> = FastSet::default();
+    let mut dropped: HashSet<CaseInsensitiveName<'_>> = HashSet::default();
     for item in &list.items {
         let name = super::select::star::listed_identifier(item)?;
         reject_internal_alias(name, "DROP")?;
@@ -346,7 +346,7 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
 }
 
 fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
-    let mut renames: FastMap<CaseInsensitiveName<'_>, &str> = FastMap::default();
+    let mut renames: HashMap<CaseInsensitiveName<'_>, &str> = HashMap::default();
     for item in items {
         reject_internal_alias(&item.old_name, "RENAME")?;
         reject_internal_alias(&item.new_name, "RENAME")?;

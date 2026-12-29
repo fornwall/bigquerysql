@@ -6,6 +6,7 @@ use crate::ast::{self, ProcedureParameterMode};
 use crate::bigquery::temporary_table::is_empty_path;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 
 impl Analyzer<'_> {
@@ -80,7 +81,7 @@ impl Analyzer<'_> {
                 self.resolve_procedure_argument(&argument)?,
             ));
         }
-        resolved.sort_unstable_by_key(|(position, _)| *position);
+        stable_sort::sort_by_key(&mut resolved, |(position, _)| *position);
         Ok(resolved.into_iter().map(|(_, argument)| argument).collect())
     }
 

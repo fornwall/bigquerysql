@@ -5,8 +5,8 @@ use super::plan::{Column, Plan, computed_columns};
 use super::*;
 use crate::bigquery::post_resolver::partition_by::{PartitionBy, date_part, partition_by};
 use crate::column_schema::PartitionKind;
+use crate::hash::HashMap;
 use crate::types::DateTimestampPart;
-use std::collections::HashMap;
 
 /// The parts by which the partitioning column may be truncated, the widest first.
 const TRUNCATIONS: [DateTimestampPart; 10] = {
@@ -66,7 +66,7 @@ fn partitioning(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     // The columns that the output is a copy of, each with the parts that truncate it on the way.
-    let mut columns: HashMap<Column, &[r::Expr]> = HashMap::new();
+    let mut columns: HashMap<Column, &[r::Expr]> = HashMap::default();
     let origins = |view, column: &r::ResolvedColumn| plan.origins(view, [column.id]).into_iter();
     columns.extend(origins(0, &output.column).map(|column| (column, &[][..])));
     let mut sources = Vec::new();

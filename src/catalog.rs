@@ -9,11 +9,11 @@
 
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::column_schema::PartitionKind;
+use crate::hash::HashMap;
 use crate::resolved::{Expr, ProcedureSignature, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use crate::{AnalysisKind, Error};
 use std::any::Any;
-use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 

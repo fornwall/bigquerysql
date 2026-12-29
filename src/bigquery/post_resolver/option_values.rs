@@ -469,7 +469,7 @@ pub(super) fn check_options<'o>(
     list: &OptionsClause<'_>,
     mut check_value: impl FnMut(&'static str, &'o r::ResolvedOption) -> Result<()>,
 ) -> Result<()> {
-    let mut seen = crate::hash::FastSet::default();
+    let mut seen = crate::hash::HashSet::default();
     for option in options {
         let Some(declared) = lookup(list.target, &option.name) else {
             continue;

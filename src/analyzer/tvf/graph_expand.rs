@@ -221,7 +221,7 @@ fn expansion_root<'g>(
         [only] => Ok(only),
         _ => {
             let mut names: Vec<&str> = roots.iter().map(|root| root.name.as_str()).collect();
-            names.sort_unstable();
+            stable_sort::sort_by(&mut names, Ord::cmp);
             let count = names.len();
             let mut found = names[..count.min(ROOT_NAMES_LISTED)].join(", ");
             if count > ROOT_NAMES_LISTED {

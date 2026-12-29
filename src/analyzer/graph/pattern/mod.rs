@@ -4,7 +4,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{Result, Span};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -240,7 +240,7 @@ impl Analyzer<'_> {
     }
 
     fn validate_graph_pattern(&self, pattern: &ast::GraphPattern) -> Result<()> {
-        let mut variables_with_cost: FastMap<String, bool> = FastMap::default();
+        let mut variables_with_cost: HashMap<String, bool> = HashMap::default();
         for path in &pattern.paths {
             if path.parenthesized && path.search_prefix.is_some() {
                 reject!(
@@ -273,7 +273,7 @@ impl Analyzer<'_> {
     fn path_info(
         &self,
         path: &ast::GraphPathPattern,
-        variables_with_cost: &mut FastMap<String, bool>,
+        variables_with_cost: &mut HashMap<String, bool>,
         in_cheapest: bool,
         depth: usize,
     ) -> Result<PathInfo> {
@@ -384,7 +384,7 @@ fn reject_redeclared_group_variable(
 /// none for BigQuery, even if one is written.
 fn declares_edge_cost(
     edge: &ast::GraphEdgePattern,
-    variables_with_cost: &mut FastMap<String, bool>,
+    variables_with_cost: &mut HashMap<String, bool>,
 ) -> Result<bool> {
     let Some(filler) = &edge.filler else {
         return Ok(false);

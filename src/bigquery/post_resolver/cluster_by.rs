@@ -31,7 +31,7 @@ pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
 /// A query or load job checks for duplicate names while planning the write.
 /// The table's field count and type limits still apply later.
 pub(super) fn repeated_write_column(created: Created<'_>) -> Result<()> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::hash::HashSet::default();
     for column in clustering_columns(created) {
         let name = &column.name;
         if !seen.insert(name) {

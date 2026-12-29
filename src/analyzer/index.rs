@@ -1,7 +1,7 @@
 //! Finds the entries of a list by hash.
 
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _};
-use crate::hash::{FastHasher, FastMap};
+use crate::hash::{FastHasher, HashMap};
 use std::cell::OnceCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::ops::Deref;
@@ -11,7 +11,7 @@ use std::ops::Deref;
 #[derive(Clone, Default)]
 pub(super) struct HashIndex {
     /// The first and last link of each hash.
-    chains: FastMap<u64, (usize, usize)>,
+    chains: HashMap<u64, (usize, usize)>,
     /// A position and the next link of the same hash.
     links: Vec<(usize, Option<usize>)>,
 }
@@ -19,7 +19,7 @@ pub(super) struct HashIndex {
 impl HashIndex {
     fn with_capacity(capacity: usize) -> Self {
         Self {
-            chains: FastMap::with_capacity_and_hasher(capacity, Default::default()),
+            chains: HashMap::with_capacity_and_hasher(capacity, Default::default()),
             links: Vec::with_capacity(capacity),
         }
     }

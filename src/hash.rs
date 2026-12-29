@@ -1,13 +1,13 @@
-//! A fast hasher for the analyzer's own lookups.
+//! The crate's hash tables, which all hash with [`FastHasher`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections;
 use std::hash::{BuildHasherDefault, Hasher};
 
-/// Maps small keys, such as column ids, spans and names, without the standard library's
-/// protection against chosen keys, which costs more than the lookup itself.
-pub(crate) type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHasher>>;
-pub(crate) type FastSet<K> = HashSet<K, BuildHasherDefault<FastHasher>>;
+pub(crate) type HashMap<K, V> = collections::HashMap<K, V, BuildHasherDefault<FastHasher>>;
+pub(crate) type HashSet<K> = collections::HashSet<K, BuildHasherDefault<FastHasher>>;
 
+/// Hashes small keys, such as column ids, spans and names, without the standard library's
+/// protection against chosen keys, which costs more than the lookup itself.
 #[derive(Default)]
 pub(crate) struct FastHasher(u64);
 

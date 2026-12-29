@@ -17,8 +17,9 @@ use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
 use crate::catalog::TableKind;
 use crate::function::BuiltinFunction as B;
+use crate::hash::HashMap;
 use crate::resolved::visit::{Node, Visitable as _};
-use std::collections::HashMap;
+use crate::stable_sort;
 
 /// The arguments of `call` that must be constant and are not literals, with their positions.
 pub(super) fn constant_arguments(
@@ -123,7 +124,7 @@ pub(super) fn validate(stmt: &r::Statement, later: &LaterChecks) -> Result<()> {
             });
         }
     }
-    findings.sort_by_key(|finding| finding.rule);
+    stable_sort::sort_by_key(&mut findings, |finding| finding.rule);
     let refused = findings.into_iter().find(|finding| {
         // BigQuery filters the rows of `SELECT 1 UNION ALL SELECT 2`, and may leave constants. A
         // reader may filter a WITH entry's rows.

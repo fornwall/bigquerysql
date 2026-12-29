@@ -4,8 +4,9 @@ use super::*;
 use crate::Catalog;
 use crate::bigquery::materialized_view_sources::{Sources, source_name};
 use crate::catalog::{MaterializedViewPredicate, evaluated_predicate};
+use crate::hash::{HashMap, HashSet};
 use crate::resolved::visit::Node;
-use std::collections::{HashMap, HashSet};
+use crate::stable_sort;
 use std::rc::Rc;
 
 /// A column by the view in whose query it is, 0 for the materialized view itself, and its id.
@@ -69,11 +70,11 @@ impl<'a> Plan<'a> {
         let mut plan = Plan {
             steps: Vec::new(),
             exprs: Vec::new(),
-            copies: HashMap::new(),
+            copies: HashMap::default(),
         };
-        let mut with_entries = HashMap::new();
+        let mut with_entries = HashMap::default();
         // Two visits show that a body repeats its tables, and a third would find nothing else.
-        let mut visits = HashMap::new();
+        let mut visits = HashMap::default();
         let mut enters = |body: usize| {
             let visits = visits.entry(body).or_insert(0);
             *visits += 1;
@@ -185,7 +186,7 @@ impl<'a> Plan<'a> {
             }
             node.children(&mut children);
             // What a scan computes comes before its inputs.
-            children.sort_by_key(|child| matches!(child, Node::Scan(_)));
+            stable_sort::sort_by_key(&mut children, |child| matches!(child, Node::Scan(_)));
             pending.extend(children.drain(..).rev().map(|child| (child, place)));
         }
         Ok(plan)
@@ -248,7 +249,7 @@ impl<'a> Plan<'a> {
         view: usize,
         columns: impl IntoIterator<Item = usize>,
     ) -> HashSet<Column> {
-        let mut origins = HashSet::new();
+        let mut origins = HashSet::default();
         let mut pending: Vec<Column> = columns.into_iter().map(|id| (view, id)).collect();
         while let Some(column) = pending.pop() {
             if origins.insert(column) {

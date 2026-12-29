@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use crate::hash::HashSet;
 use std::hash::{Hash, Hasher};
 
 use crate::analyzer::types::{Arg, Untyped, ValueSource};
@@ -8,7 +8,7 @@ use crate::types::Type;
 
 /// The arguments that differ in type or in what their value comes from, in argument order.
 pub(super) fn distinct<'a>(args: impl Iterator<Item = Arg<'a>>) -> Vec<Arg<'a>> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     args.filter(|arg| {
         seen.insert(match arg {
             Arg::Untyped(untyped) => ArgKey::Untyped(*untyped),

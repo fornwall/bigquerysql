@@ -1,4 +1,4 @@
-use crate::hash::{FastSet, words};
+use crate::hash::{HashSet, words};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
@@ -115,7 +115,7 @@ impl PartialOrd for CaseInsensitiveName<'_> {
 }
 
 #[derive(Default)]
-pub(crate) struct NameSet<'a>(FastSet<CaseInsensitiveName<'a>>);
+pub(crate) struct NameSet<'a>(HashSet<CaseInsensitiveName<'a>>);
 
 impl<'a> NameSet<'a> {
     pub(crate) fn insert(&mut self, name: &'a str) -> bool {

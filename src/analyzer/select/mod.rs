@@ -19,7 +19,7 @@ use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, FunctionKind};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
@@ -988,7 +988,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, SharedNames)> {
         let mut group_by_list: Vec<r::ComputedColumn> = Vec::new();
         let mut remapped = Vec::with_capacity(names.len());
-        let mut by_input: FastMap<usize, r::ResolvedColumn> = FastMap::default();
+        let mut by_input: HashMap<usize, r::ResolvedColumn> = HashMap::default();
 
         for (index, named) in names.iter().enumerate() {
             if let Some(description) = types::ungroupable_description(&named.column.ty) {

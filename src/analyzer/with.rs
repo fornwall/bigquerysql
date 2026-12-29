@@ -6,7 +6,7 @@ use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::with_recursive::top_level_query;
 use crate::error::Result;
-use crate::hash::{FastMap, FastSet};
+use crate::hash::{HashMap, HashSet};
 use crate::resolved as r;
 use std::sync::Arc;
 
@@ -51,7 +51,7 @@ pub(super) struct WithClauses {
     /// Every recursive reference resolved so far, in resolution order.
     pub(super) recursive_refs: Vec<RecursiveRefInfo>,
     /// The lowercased names given to WITH scans, unique across the statement.
-    unique_aliases: FastSet<String>,
+    unique_aliases: HashSet<String>,
 }
 
 impl WithClauses {
@@ -223,7 +223,7 @@ impl Analyzer<'_> {
                 "Recursive reference is not allowed in non-recursive UNION term"
             );
         }
-        let mut names = FastMap::default();
+        let mut names = HashMap::default();
         for named in subquery.namelist.iter() {
             names.entry(named.column.id).or_insert(&named.name);
         }
@@ -244,7 +244,7 @@ impl Analyzer<'_> {
         self.recorded_column_access
             .extend(columns.iter().map(|c| c.id));
         let column_ids = subquery.column_list.iter().map(|old| old.id);
-        let renewed: FastMap<usize, &r::ResolvedColumn> = column_ids.zip(&columns).collect();
+        let renewed: HashMap<usize, &r::ResolvedColumn> = column_ids.zip(&columns).collect();
         let namelist = shared_names(subquery.namelist.iter().map(|named| {
             let column = renewed.get(&named.column.id).copied();
             named.with_column(column.unwrap_or(&named.column).clone())

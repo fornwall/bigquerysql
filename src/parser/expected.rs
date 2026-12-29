@@ -4,6 +4,7 @@ use crate::ascii::is_space_char;
 use crate::error::{Error, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
+use crate::stable_sort;
 use std::fmt;
 
 /// Renders one alternative of an `Expected ... but got ...` message: a keyword in upper case,
@@ -67,7 +68,7 @@ impl Parser<'_> {
         const HINT: &str = "@ for hint";
         const MAX_TOKENS: usize = 4;
         let mut names = alternatives.to_vec();
-        names.sort_unstable();
+        stable_sort::sort_by(&mut names, Ord::cmp);
         names.dedup();
         // A hint starts with one of three tokens.
         let tokens = names.len() + if names.contains(&HINT) { 2 } else { 0 };
@@ -78,7 +79,7 @@ impl Parser<'_> {
         self.special_case_error().unwrap_or_else(|| {
             let mut expected: Vec<String> =
                 names.iter().map(|name| render_expected(name)).collect();
-            expected.sort_unstable();
+            stable_sort::sort_by(&mut expected, Ord::cmp);
             self.error(
                 self.cursor_error_span(),
                 format!(

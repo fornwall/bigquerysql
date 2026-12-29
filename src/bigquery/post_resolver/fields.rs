@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::{HashMap, HashSet};
+use crate::hash::{HashMap, HashSet};
 
 use crate::ascii::NameSet;
 use crate::bigquery::field_name::{
@@ -82,7 +82,7 @@ fn nested_field_error(path: &str, ty: &Type) -> Option<String> {
         Type::Struct(fields) => fields,
         _ => return None,
     };
-    let mut earlier = HashSet::with_capacity(fields.len());
+    let mut earlier = HashSet::default();
     for (at, field) in fields.iter().enumerate() {
         let Some(name) = field.name.as_deref().filter(|name| !name.is_empty()) else {
             return Some(format!(
@@ -112,7 +112,7 @@ pub(super) fn added_field_repeated_in_another_case(alter: &r::AlterObjectStmt) -
 pub(super) fn declared_field_repeated_in_another_case(
     columns: &[r::ColumnDefinition],
 ) -> Result<()> {
-    let mut earlier = HashSet::with_capacity(columns.len());
+    let mut earlier = HashSet::default();
     for column in columns {
         if !earlier.insert(UpperCaseless(&column.name)) {
             return reject_value(already_exists(&column.name));
@@ -128,7 +128,7 @@ fn repeated_field_error(parent: Option<&str>, ty: &Type) -> Option<String> {
         Type::Struct(fields) => fields,
         _ => return None,
     };
-    let mut earlier = HashSet::with_capacity(fields.len());
+    let mut earlier = HashSet::default();
     for field in fields.iter() {
         let name = field_name_of(field);
         let path = || match parent {
@@ -275,7 +275,7 @@ fn repeated_published_column(columns: &[r::OutputColumn]) -> Option<String> {
         .filter(|(_, output)| !output.name.is_empty() && !output.name.starts_with('$'))
         .map(|(at, output)| (&*output.name, published_column_name(&output.name, at)))
         .collect();
-    let mut first: HashMap<UpperCaseless<'_>, usize> = HashMap::with_capacity(published.len());
+    let mut first: HashMap<UpperCaseless<'_>, usize> = HashMap::default();
     for (at, (declared, name)) in published.iter().enumerate() {
         let earlier = *first.entry(UpperCaseless(name)).or_insert(at);
         let (earlier_declared, earlier_name) = &published[earlier];
@@ -306,7 +306,7 @@ fn repeated_published_field(fields: &[crate::types::StructField]) -> Option<Stri
     if could_repeat {
         let names: Vec<&str> = fields.iter().map(field_name_of).collect();
         let published = published_field_names(&names);
-        let mut earlier = HashSet::with_capacity(published.len());
+        let mut earlier = HashSet::default();
         for name in &published {
             if let Some(UpperCaseless(first)) = earlier.get(&UpperCaseless(name)) {
                 return Some(repeated_published_name(first, name));

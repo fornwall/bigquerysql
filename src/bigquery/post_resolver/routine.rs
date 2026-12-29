@@ -399,7 +399,7 @@ pub(super) fn declared_table_columns(function: &r::CreateTableFunctionStmt) -> R
 }
 
 fn unnamed_or_repeated_column(columns: &[Column]) -> Result<()> {
-    let mut seen = crate::hash::FastSet::default();
+    let mut seen = crate::hash::HashSet::default();
     match columns
         .iter()
         .find(|column| column.name.is_empty() || !seen.insert(&*column.name))

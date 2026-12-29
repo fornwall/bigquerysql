@@ -230,7 +230,7 @@ impl Analyzer<'_> {
                 selected_paths.extend(paths);
             }
         }
-        selected.sort_unstable();
+        stable_sort::sort_by(&mut selected, Ord::cmp);
 
         for index in selected {
             let item = &select_columns[index];

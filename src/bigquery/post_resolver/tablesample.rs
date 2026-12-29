@@ -61,7 +61,7 @@ fn sampled_table(sample: &r::SampleScan) -> Option<&r::TableScan> {
 /// It reads the scans level by level, and names the reference that makes a table both sampled
 /// and read twice.
 pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
-    let mut entries = HashMap::new();
+    let mut entries: HashMap<&str, (&r::Scan, usize)> = HashMap::default();
     let mut read: Vec<&r::TableScan> = Vec::new();
     let mut sampled: Vec<&r::TableScan> = Vec::new();
     let mut level = VecDeque::from([Node::Statement(stmt)]);

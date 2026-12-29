@@ -1,8 +1,8 @@
 use super::walk::{CalledFunctions, called_body};
 use super::*;
 use crate::analyzer::free_columns;
+use crate::hash::HashMap;
 use crate::resolved::visit::Node;
-use std::collections::HashMap;
 
 pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
     let mut walk = Walk::default();
@@ -190,7 +190,7 @@ impl<'a> JoinPredicate<'a> {
 /// Whether `node` reads a table, also through a `WITH` entry or the body of a function it calls.
 fn reads_a_table<'a>(node: Node<'a>, with_entries: &HashMap<&'a str, Node<'a>>) -> bool {
     let mut with_entries = with_entries.clone();
-    let mut functions = CalledFunctions::new();
+    let mut functions = CalledFunctions::default();
     let mut stack = vec![node];
     while let Some(node) = stack.pop() {
         match node {

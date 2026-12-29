@@ -8,7 +8,7 @@ use crate::analyzer::{
 };
 use crate::ast;
 use crate::error::{Error, Result};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut as _, for_each_column_mut};
@@ -33,8 +33,8 @@ const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 pub(crate) struct SelectSubqueries {
     recording: bool,
     replaying: bool,
-    queries: FastMap<usize, ResolvedSubquery>,
-    variables: FastMap<usize, r::ResolvedColumn>,
+    queries: HashMap<usize, ResolvedSubquery>,
+    variables: HashMap<usize, r::ResolvedColumn>,
 }
 
 struct ResolvedSubquery {
@@ -58,7 +58,7 @@ impl ResolvedSubquery {
     /// Makes the subquery read the columns of `grouping` instead of those that they replace, or
     /// returns `false` if it reads another column of the SELECT that is not in `variables`.
     fn read_grouped(&mut self, variables: &ColumnIdSet, grouping: &Aggregation) -> bool {
-        let mut replaced = FastMap::default();
+        let mut replaced = HashMap::default();
         for id in &mut self.reads {
             if variables.contains(*id) {
                 continue;

@@ -12,7 +12,7 @@ use crate::analyzer::{
 };
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 use std::borrow::Cow;
@@ -437,7 +437,7 @@ pub(super) fn column_supertypes(
 }
 
 /// The expressions the last projection of `scan` computes, by column id.
-fn computed_exprs(scan: &r::Scan) -> FastMap<usize, &r::Expr> {
+fn computed_exprs(scan: &r::Scan) -> HashMap<usize, &r::Expr> {
     match scan {
         r::Scan::Project(project) => project
             .exprs
@@ -445,12 +445,12 @@ fn computed_exprs(scan: &r::Scan) -> FastMap<usize, &r::Expr> {
             .map(|computed| (computed.column.id, &computed.expr))
             .collect(),
         r::Scan::GraphLinear(linear) => linear.scan_list.last().map_or_default(computed_exprs),
-        _ => FastMap::default(),
+        _ => HashMap::default(),
     }
 }
 
 fn value_of<'a>(
-    computed: &FastMap<usize, &'a r::Expr>,
+    computed: &HashMap<usize, &'a r::Expr>,
     column: &r::ResolvedColumn,
 ) -> Cow<'a, r::Expr> {
     match computed.get(&column.id) {

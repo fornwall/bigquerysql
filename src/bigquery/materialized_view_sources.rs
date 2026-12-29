@@ -3,8 +3,8 @@ use crate::ast;
 use crate::catalog::{Catalog, Table, TableKind, TableValuedFunction};
 use crate::error::{Error, Result};
 use crate::function::UserDefinedFunction;
+use crate::hash::HashMap;
 use crate::resolved::{self as r, visit::Node};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -71,8 +71,8 @@ impl<'c> Sources<'c> {
     fn of(catalog: &'c dyn Catalog) -> Self {
         Sources {
             catalog,
-            depths: HashMap::new(),
-            views: HashMap::new(),
+            depths: HashMap::default(),
+            views: HashMap::default(),
             reads_a_snapshot: false,
             table_function: None,
         }

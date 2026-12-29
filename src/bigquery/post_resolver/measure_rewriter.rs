@@ -94,6 +94,6 @@ fn is_agg_call(call: &r::AggregateCall) -> bool {
 }
 
 fn repeats_a_column(columns: &[r::ResolvedColumn]) -> bool {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::hash::HashSet::default();
     columns.iter().any(|column| !seen.insert(column.id))
 }

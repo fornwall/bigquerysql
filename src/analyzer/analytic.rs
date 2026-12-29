@@ -9,7 +9,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, WindowOrdering, WindowSupport};
-use crate::hash::FastMap;
+use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -36,7 +36,7 @@ pub(super) struct AnalyticState<'a> {
 /// and looking it up there borrows it for the whole analysis.
 pub(super) struct WindowClauses<'a> {
     tree: ast::visit::Node<'a>,
-    by_address: Option<FastMap<usize, &'a ast::WindowClause>>,
+    by_address: Option<HashMap<usize, &'a ast::WindowClause>>,
 }
 
 impl<'a> WindowClauses<'a> {

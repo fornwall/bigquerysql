@@ -3,11 +3,11 @@
 use super::simplified::is_a_full_join;
 use crate::descendants::Descendants;
 use crate::function::UserDefinedFunction;
+use crate::hash::HashSet;
 use crate::resolved::{
     self as r,
     visit::{Node, Visitable as _},
 };
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Which of the constructs few statements hold a statement does, so that a rule about one can
@@ -99,7 +99,7 @@ pub(super) fn nodes_through_called_bodies(
     root: Node<'_>,
 ) -> impl Iterator<Item = (Node<'_>, bool)> {
     let mut stack = vec![(root, false)];
-    let mut functions = CalledFunctions::new();
+    let mut functions = CalledFunctions::default();
     std::iter::from_fn(move || {
         let (node, in_a_called_body) = stack.pop()?;
         node.push_children(&mut stack, |child| {

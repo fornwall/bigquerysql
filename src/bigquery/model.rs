@@ -4,6 +4,7 @@ use crate::ast::visit::Node;
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction, FunctionKind};
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 
 const MODEL_TYPES: &str = "arima arima_plus arima_plus_xreg autoencoder automl_classifier \
@@ -149,7 +150,7 @@ fn check_transform(transform: &ast::TransformClause) -> Result<()> {
         refused.push("Subquery is not supported in TRANSFORM clause".to_owned());
     }
     if !unsupported.is_empty() {
-        unsupported.sort_unstable();
+        stable_sort::sort_by(&mut unsupported, Ord::cmp);
         let mut names: Vec<&str> = Vec::new();
         for (_, name) in &unsupported {
             if !names.contains(&name.as_str()) {
