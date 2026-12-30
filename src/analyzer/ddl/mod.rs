@@ -15,10 +15,7 @@ mod row_access_policy;
 pub(super) mod schema;
 mod view;
 
-pub(super) use columns::{
-    column_annotations_collation, column_attributes, resolve_column_collation,
-    resolve_default_collation,
-};
+pub(super) use columns::{column_attributes, resolve_column_collation, resolve_default_collation};
 pub(super) use create_table::{
     CreateTableClauses, reject_malformed_created_name, reject_replacing_a_snapshot,
 };

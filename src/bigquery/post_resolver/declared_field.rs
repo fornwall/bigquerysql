@@ -19,18 +19,13 @@ pub(super) struct DeclaredField<'a> {
 }
 
 impl<'a> DeclaredField<'a> {
-    pub(super) fn new(name: &'a str, ty: &'a Type, annotations: &'a r::ColumnAnnotations) -> Self {
-        DeclaredField {
-            path: name.into(),
-            name,
-            ty,
-            annotations,
-        }
-    }
-
     pub(super) fn of(column: &'a r::ColumnDefinition) -> Self {
-        let annotations = column.annotations.as_ref().unwrap_or(PLAIN);
-        Self::new(&column.name, &column.ty, annotations)
+        DeclaredField {
+            path: column.name.as_str().into(),
+            name: &column.name,
+            ty: &column.ty,
+            annotations: column.annotations.as_ref().unwrap_or(PLAIN),
+        }
     }
 
     /// The fields of a STRUCT, or the element of an ARRAY, which goes by its array's name.

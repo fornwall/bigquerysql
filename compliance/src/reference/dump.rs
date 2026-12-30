@@ -884,11 +884,11 @@ impl Tree for r::AlterAction {
                     "AlterColumnSetDefaultAction", a;
                     is_if_exists?, column, default_value = default_value,
                 ),
-                C::SetDataType(set) => node!(
+                C::SetDataType { updated, .. } => node!(
                     "AlterColumnSetDataTypeAction", a;
-                    is_if_exists?, column, updated_type = &set.updated_type,
-                    updated_type_parameters = &set.updated_type_parameter_tree.parameters,
-                    updated_annotations = &set.updated_annotations,
+                    is_if_exists?, column, updated_type = &updated.ty,
+                    updated_type_parameters = &updated.type_parameter_tree().parameters,
+                    updated_annotations = &updated.annotations,
                 ),
             },
         }

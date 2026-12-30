@@ -60,11 +60,8 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             match action {
                 r::AlterAction::AddColumn(add) => self.added_column(&add.column_definition)?,
                 r::AlterAction::AlterColumn(altered) => {
-                    if let r::ColumnChange::SetDataType(set) = &altered.change
-                        && let Some(annotations) = &set.updated_annotations
-                    {
-                        let (column, ty) = (&altered.column, &set.updated_type);
-                        self.field(&DeclaredField::new(column, ty, annotations), None)?;
+                    if let r::ColumnChange::SetDataType { updated, .. } = &altered.change {
+                        self.column(updated)?;
                     }
                 }
                 _ => {}

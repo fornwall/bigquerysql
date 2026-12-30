@@ -723,7 +723,7 @@ mod tests {
             .expect("nested annotation");
         assert_eq!(a.child_list[0].collation_name, CollationName::UndCi);
         assert_eq!(
-            ddl::column_annotations_collation(Some(a), &table.base.column_definition_list[0].ty,),
+            table.base.column_definition_list[0].collation(),
             Collation::nested([Collation::UndCi])
         );
         let b = table.base.column_definition_list[1]
@@ -732,7 +732,7 @@ mod tests {
             .expect("nested annotation");
         assert_eq!(b.child_list[0].collation_name, CollationName::Empty);
         assert_eq!(
-            ddl::column_annotations_collation(Some(b), &table.base.column_definition_list[1].ty),
+            table.base.column_definition_list[1].collation(),
             Collation::Unspecified,
             "a written `COLLATE ''` stays in the tree and annotates nothing"
         );

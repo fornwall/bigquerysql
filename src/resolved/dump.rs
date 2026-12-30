@@ -294,6 +294,10 @@ enums! {
 impl Field for CallSignature {}
 impl Field for FloatLiteralId {}
 impl Field for catalog::Column {
+    fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        d.text(name, format_args!("{}", self.ty));
+    }
+
     fn write_slice<'a>(_: &'a [Self], _: &'static str, _: &mut Dumper<'a>) {}
 }
 

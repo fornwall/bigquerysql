@@ -225,7 +225,7 @@ node_parts! {
     KeyColumnRef, LikeTable, LimitOffsetScan, MatchRecognizeScan, OrderByScan, PivotExpr,
     PivotForExpr, PivotScan, PrivacyAggregateScan, ProcedureSignature, ProcedureSignatureArgument,
     ProjectScan, RecursiveRefScan, RecursiveScan, RelationArgument, RelationArgumentScan,
-    SampleScan, SetDataTypeAction, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
+    SampleScan, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
     WindowFrame, WindowFrameExpr, WindowOrdering, WindowPartitioning, WithExpr, WithRefScan,
     WithScan,
 }

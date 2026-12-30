@@ -1,5 +1,5 @@
 use super::*;
-use crate::catalog::Table;
+use crate::catalog::{Column, Table};
 use crate::labelled_enum::labelled_enum;
 use crate::types::{Collation, CollationName, Type, TypeParameterTree};
 use std::sync::Arc;
@@ -483,7 +483,11 @@ tree_types! {
         SetOptions {
             option_list: Vec<ResolvedOption>,
         },
-        SetDataType(SetDataTypeAction),
+        SetDataType {
+            /// The column of the table; `None` when `IF EXISTS` names a missing one.
+            existing: Option<Column>,
+            updated: Box<ColumnDefinition>,
+        },
         SetDefault {
             /// Those of the table's column of exactly this name, for which alone BigQuery checks
             /// how long the value is.
@@ -496,18 +500,6 @@ tree_types! {
         DropDefault,
         DropGenerated,
         DropNotNull,
-    }
-
-    /// `SET DATA TYPE`, with the column's current and new type.
-    pub struct SetDataTypeAction {
-        /// The column's current type; `None` when `IF EXISTS` names a missing column.
-        pub existing_type: Option<Type>,
-        pub existing_collation_names: crate::types::CollationNameTree,
-        pub existing_type_parameters: crate::types::TypeParameterTree,
-        pub updated_type: Type,
-        pub updated_collation: Collation,
-        pub updated_type_parameter_tree: crate::types::TypeParameterTree,
-        pub updated_annotations: Option<ColumnAnnotations>,
     }
 
     /// `ADD PRIMARY KEY` or `ADD CONSTRAINT ... FOREIGN KEY`.
@@ -614,6 +606,11 @@ impl ColumnDefinition {
     pub fn type_parameter_tree(&self) -> TypeParameterTree {
         ColumnAnnotations::type_parameter_tree(self.annotations.as_ref(), &self.ty)
     }
+
+    /// The collation that the definition writes, which a default collation does not count to.
+    pub fn collation(&self) -> Collation {
+        ColumnAnnotations::collation(self.annotations.as_ref(), &self.ty)
+    }
 }
 
 impl ColumnAnnotations {
@@ -634,6 +631,25 @@ impl ColumnAnnotations {
             children,
         }
     }
+
+    /// The collation in the annotations of a column of type `ty`.
+    fn collation(annotations: Option<&Self>, ty: &Type) -> Collation {
+        let Some(annotations) = annotations else {
+            return Collation::Unspecified;
+        };
+        if annotations.collation_name.is_specified() {
+            return annotations.collation_name.clone().into_collation();
+        }
+        let child = |index, ty| Self::collation(annotations.child_list.get(index), ty);
+        match ty {
+            Type::Array(element) => Collation::nested([child(0, element)]),
+            Type::Struct(fields) => {
+                let fields = fields.iter().enumerate();
+                Collation::nested(fields.map(|(index, field)| child(index, &field.ty)))
+            }
+            _ => Collation::Unspecified,
+        }
+    }
 }
 
 impl AlterAction {
@@ -652,7 +668,7 @@ impl AlterAction {
             AlterAction::SetCondition { .. } => "SET CONDITION",
             AlterAction::AlterColumn(alter) => match alter.change {
                 ColumnChange::SetOptions { .. } => "ALTER COLUMN SET OPTIONS",
-                ColumnChange::SetDataType(_) => "ALTER COLUMN SET DATA TYPE",
+                ColumnChange::SetDataType { .. } => "ALTER COLUMN SET DATA TYPE",
                 ColumnChange::SetDefault { .. } => "ALTER COLUMN SET DEFAULT",
                 ColumnChange::SetGenerated { .. } => "ALTER COLUMN SET GENERATED",
                 ColumnChange::DropDefault => "ALTER COLUMN DROP DEFAULT",

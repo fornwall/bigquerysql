@@ -1,5 +1,5 @@
 use super::{Alter, CatalogTable, column_action_name, column_named};
-use crate::analyzer::ddl::{column_annotations_collation, column_attributes};
+use crate::analyzer::ddl::column_attributes;
 use crate::analyzer::{Analyzer, NamedColumn, Scope, column_default, range_variable_name, types};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -192,7 +192,7 @@ impl Analyzer<'_> {
                 ));
             }
             ast::AlterColumnKind::SetDataType(schema) => {
-                r::ColumnChange::SetDataType(self.resolve_set_data_type(action, schema, column)?)
+                self.resolve_set_data_type(action, schema, column, &alter.stmt.name)?
             }
             ast::AlterColumnKind::SetDefault(expr) => {
                 let ty = column.map(|column| &column.ty);
@@ -230,7 +230,8 @@ impl Analyzer<'_> {
         action: &ast::AlterColumnAction,
         schema: &ast::ColumnSchema,
         existing: Option<&crate::catalog::Column>,
-    ) -> Result<r::SetDataTypeAction> {
+        table: &ast::PathExpression,
+    ) -> Result<r::ColumnChange> {
         assert!(
             schema.info.is_none(),
             "SET DATA TYPE parses neither a DEFAULT value nor a generated expression",
@@ -254,9 +255,6 @@ impl Analyzer<'_> {
                 );
             }
         }
-        let updated_type_parameter_tree =
-            r::ColumnAnnotations::type_parameter_tree(updated_annotations.as_ref(), &updated_type);
-
         if let Some(column) = existing {
             if !types::type_is_assignable(&column.ty, &updated_type) {
                 return Err(Error::type_mismatch(
@@ -272,17 +270,14 @@ impl Analyzer<'_> {
             keep_struct_field_case(&column.ty, &mut updated_type);
         }
 
-        Ok(r::SetDataTypeAction {
-            existing_type: existing.map(|column| column.ty.clone()),
-            existing_collation_names: existing.map_or_default(|it| it.collation_names.clone()),
-            existing_type_parameters: existing.map_or_default(|it| it.type_parameters.clone()),
-            updated_collation: column_annotations_collation(
-                updated_annotations.as_ref(),
-                &updated_type,
-            ),
-            updated_type,
-            updated_type_parameter_tree,
-            updated_annotations,
+        let name = &action.name.name;
+        let column = self.new_column(table.to_sql(), Arc::clone(name), updated_type);
+        Ok(r::ColumnChange::SetDataType {
+            existing: existing.cloned(),
+            updated: Box::new(r::ColumnDefinition {
+                annotations: updated_annotations,
+                ..r::ColumnDefinition::plain(name.to_string(), column)
+            }),
         })
     }
 }

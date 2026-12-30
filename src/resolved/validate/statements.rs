@@ -100,14 +100,6 @@ impl Validator<'_> {
                     self.check_expr_type("default value", expression, &definition.ty);
                 }
             }
-            Node::AlterAction(AlterAction::AlterColumn(alter)) => {
-                if let ColumnChange::SetDataType(set) = &alter.change {
-                    self.check_collation(&set.updated_type, &set.updated_collation);
-                    if let Some(annotations) = &set.updated_annotations {
-                        self.check_annotations(&set.updated_type, annotations);
-                    }
-                }
-            }
             Node::GraphElementTable(table) => return IdSet::of(&table.input_scan.column_list),
             Node::GraphNodeTableReference(reference) => {
                 let referenced = &reference.node_table_column_list;

@@ -1,4 +1,3 @@
-use super::columns::column_annotations_collation;
 use crate::analyzer::with::SubqueryName;
 use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, output_columns, types};
 use crate::ascii::NameSet;
@@ -222,10 +221,7 @@ impl Analyzer<'_> {
             .map(|(nc, definition)| AssignedColumn {
                 source: &nc.column,
                 ty: &definition.ty,
-                collation: column_annotations_collation(
-                    definition.annotations.as_ref(),
-                    &definition.ty,
-                ),
+                collation: definition.collation(),
             });
         self.cast_query_output_to_assigned_types(scan, CREATE_AS_CAST_PRODUCER, assignments)
     }

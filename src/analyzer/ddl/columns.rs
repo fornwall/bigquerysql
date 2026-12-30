@@ -4,7 +4,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result};
 use crate::resolved as r;
-use crate::types::{Collation, CollationName, Type};
+use crate::types::{CollationName, Type};
 use std::mem::discriminant;
 
 impl Analyzer<'_> {
@@ -266,31 +266,6 @@ pub(crate) fn resolve_column_collation(collate: &ast::Collate, ty: &Type) -> Res
         ));
     }
     resolve_default_collation(collate)
-}
-
-pub(crate) fn column_annotations_collation(
-    annotations: Option<&r::ColumnAnnotations>,
-    ty: &Type,
-) -> Collation {
-    let Some(annotations) = annotations else {
-        return Collation::Unspecified;
-    };
-    if annotations.collation_name.is_specified() {
-        return annotations.collation_name.clone().into_collation();
-    }
-    match ty {
-        Type::Array(element) => {
-            let element = column_annotations_collation(annotations.child_list.first(), element);
-            Collation::nested([element])
-        }
-        Type::Struct(fields) => {
-            let fields = fields.iter().enumerate();
-            Collation::nested(fields.map(|(index, field)| {
-                column_annotations_collation(annotations.child_list.get(index), &field.ty)
-            }))
-        }
-        _ => Collation::Unspecified,
-    }
 }
 
 pub(super) fn column_definitions(elements: &[ast::TableElement]) -> Vec<&ast::ColumnDefinition> {

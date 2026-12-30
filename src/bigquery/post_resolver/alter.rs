@@ -13,20 +13,17 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
         let r::AlterAction::AlterColumn(altered) = action else {
             continue;
         };
-        let (column, r::ColumnChange::SetDataType(set)) = (&altered.column, &altered.change) else {
+        let r::ColumnChange::SetDataType {
+            existing: Some(existing),
+            updated,
+        } = &altered.change
+        else {
             continue;
         };
-        let Some(existing_type) = &set.existing_type else {
-            continue;
-        };
-        reject_if(renamed_field(
-            column,
-            column,
-            existing_type,
-            &set.updated_type,
-        ))?;
-        let compatibility = column_compatibility(alter, column, set, existing_type);
-        let is_refused_record = compatibility.is_err() && existing_type.nests_fields();
+        let column = &altered.column;
+        reject_if(renamed_field(column, column, &existing.ty, &updated.ty))?;
+        let compatibility = column_compatibility(alter, existing, updated);
+        let is_refused_record = compatibility.is_err() && existing.ty.nests_fields();
         first_failure = first_failure.and(compatibility);
         if is_refused_record {
             break;
@@ -37,34 +34,31 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
 
 fn column_compatibility(
     alter: &r::AlterObjectStmt,
-    column: &str,
-    set: &r::SetDataTypeAction,
-    existing_type: &Type,
+    existing: &crate::Column,
+    updated: &r::ColumnDefinition,
 ) -> Result<()> {
     reject_if(changed_collation(
-        column,
-        existing_type,
-        Some(&set.existing_collation_names),
-        set.updated_annotations.as_ref(),
+        &updated.name,
+        &existing.ty,
+        Some(&existing.collation_names),
+        updated.annotations.as_ref(),
         false,
     ))?;
-    let is_compatible = type_change_allowed(existing_type, &set.updated_type);
-    let (existing, updated) = (
-        &set.existing_type_parameters,
-        &set.updated_type_parameter_tree,
-    );
-    if is_compatible && parameters_widen(existing, updated) {
+    let is_compatible = type_change_allowed(&existing.ty, &updated.ty);
+    if is_compatible && parameters_widen(&existing.type_parameters, &updated.type_parameter_tree())
+    {
         return Ok(());
     }
-    let problem = if existing_type.nests_fields() {
+    let problem = if existing.ty.nests_fields() {
         invalid!("Incompatible field change within RECORD column")
     } else if is_compatible {
         invalid!("Narrowing type parameters is not compatible")
     } else {
         invalid!(
-            "Field {column} has changed type from {} to {}",
-            schema_type_name(existing_type),
-            schema_type_name(&set.updated_type)
+            "Field {} has changed type from {} to {}",
+            updated.name,
+            schema_type_name(&existing.ty),
+            schema_type_name(&updated.ty)
         )
     };
     Err(problem.with_object_path(alter.name_path.iter().map(String::as_str)))
@@ -223,7 +217,7 @@ pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> R
         return Ok(());
     };
     let column = &altered.column;
-    let sets_type = matches!(altered.change, r::ColumnChange::SetDataType(_));
+    let sets_type = matches!(altered.change, r::ColumnChange::SetDataType { .. });
     if !altered_columns(&alter.alter_action_list[..at]).any(|earlier| {
         discriminant(&earlier.change) == discriminant(&altered.change)
             && (earlier.column == *column || sets_type && earlier.column.eq_ignore_case(column))
@@ -316,7 +310,7 @@ fn action_group(action: &r::AlterAction) -> &'static str {
         | r::AlterAction::RenameColumn { .. } => CHANGED_COLUMNS,
         r::AlterAction::SetCollate { .. } => "SET DEFAULT COLLATE",
         r::AlterAction::AlterColumn(altered) => match altered.change {
-            r::ColumnChange::SetDataType(_) => CHANGED_COLUMNS,
+            r::ColumnChange::SetDataType { .. } => CHANGED_COLUMNS,
             _ => {
                 "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP \
                  GENERATED | SET GENERATED}"
