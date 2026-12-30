@@ -15,7 +15,9 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import bq_oracle as oracle
@@ -105,6 +107,41 @@ class OracleTest(unittest.TestCase):
         self.assertIsNone(refusal)
         self.assertEqual(json.loads(stdout), reply)
         self.assertEqual(self.requests, [])
+
+
+class ATokenIsSharedForMinutes(unittest.TestCase):
+    def test_many_threads_start_gcloud_once_until_the_token_is_old(self):
+        now, started = [1000.0], []
+
+        def gcloud(command, **_):
+            time.sleep(0.02)
+            started.append(command)
+            return mock.Mock(stdout=f"token {len(started)}\n")
+
+        def tokens():
+            with ThreadPoolExecutor(8) as pool:
+                return set(pool.map(lambda _: oracle.access_token(), range(32)))
+
+        with (
+            mock.patch.object(oracle, "TOKEN", (None, 0)),
+            mock.patch.object(oracle.subprocess, "run", gcloud),
+            mock.patch.object(oracle.time, "time", lambda: now[0]),
+        ):
+            self.assertEqual(tokens(), {"token 1"})
+            now[0] += oracle.TOKEN_SECONDS - 1
+            self.assertEqual(tokens(), {"token 1"})
+            now[0] += 1
+            self.assertEqual(tokens(), {"token 2"})
+        self.assertEqual(len(started), 2)
+
+    def test_a_failure_of_gcloud_is_not_kept(self):
+        failure = subprocess.CalledProcessError(1, "gcloud")
+        with (
+            mock.patch.object(oracle, "TOKEN", (None, 0)),
+            mock.patch.object(oracle.subprocess, "run", side_effect=[failure, mock.Mock(stdout="token\n")]),
+        ):
+            self.assertRaises(subprocess.CalledProcessError, oracle.access_token)
+            self.assertEqual(oracle.access_token(), "token")
 
 
 class TransportFailuresAreNotEvidence(OracleTest):

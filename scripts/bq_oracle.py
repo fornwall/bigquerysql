@@ -42,6 +42,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -127,11 +128,26 @@ def unescape(s):
     return "".join(out)
 
 
+# Tokens live an hour.
+TOKEN_SECONDS = 600
+TOKEN_LOCK = threading.Lock()
+TOKEN = None, 0
+
+
 def access_token():
-    return subprocess.run(
-        ["gcloud", "auth", "application-default", "print-access-token"],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
+    """A token that all threads share for some minutes, since `gcloud` takes a second of CPU time."""
+    global TOKEN
+    with TOKEN_LOCK:
+        token, fetched = TOKEN
+        # Not the monotonic clock, which stands still while the machine sleeps.
+        if token is None or not 0 <= time.time() - fetched < TOKEN_SECONDS:
+            fetched = time.time()
+            token = subprocess.run(
+                ["gcloud", "auth", "application-default", "print-access-token"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            TOKEN = token, fetched
+        return token
 
 
 def is_account_reply(reply):
