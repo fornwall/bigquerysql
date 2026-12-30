@@ -74,7 +74,7 @@ pub fn buffer(region: &Region, shape: BufferShape, snapping: Snapping) -> Polygo
     // Any other point can be the reference if a path comes too near to the first one.
     let others = (1..).map(|at| Point::from_degrees(f64::from(at) * 17.0, 3.0));
     let polygon = std::iter::once(ORIGIN).chain(others).find_map(|reference| {
-        let is_inside = region.polygon().contains(reference);
+        let is_inside = region.contains(reference);
         let mut outline = Outline::new(shape, radius, error, most_error, reference);
         outline.winding = i32::from(is_inside);
         outline.add(region);

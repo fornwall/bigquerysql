@@ -2,7 +2,7 @@
 
 use super::crossing::crossing_sign;
 use super::distance::{ChordAngle, update_edge_pair_min_distance, update_min_distance};
-use super::{Edge, Point};
+use super::{Edge, Point, count_step};
 
 /// A box in space with sides along the axes.
 #[derive(Debug, Clone, Copy)]
@@ -12,9 +12,16 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    const EMPTY: Bounds = Bounds {
+    /// The box of nothing, which is apart from all others.
+    pub const EMPTY: Bounds = Bounds {
         low: [f64::INFINITY; 3],
         high: [f64::NEG_INFINITY; 3],
+    };
+
+    /// A box around the whole sphere.
+    pub const SPHERE: Bounds = Bounds {
+        low: [-1.1; 3],
+        high: [1.1; 3],
     };
 
     /// A box around an edge.
@@ -47,15 +54,17 @@ impl Bounds {
         }
     }
 
-    fn add(&mut self, other: &Bounds) {
+    /// Makes the box large enough for another one.
+    pub fn add(&mut self, other: &Bounds) {
         for axis in 0..3 {
             self.low[axis] = self.low[axis].min(other.low[axis]);
             self.high[axis] = self.high[axis].max(other.high[axis]);
         }
     }
 
+    /// Whether two boxes have a point in common.
     #[inline]
-    fn intersects(&self, other: &Bounds) -> bool {
+    pub fn intersects(&self, other: &Bounds) -> bool {
         (0..3).all(|axis| self.low[axis] <= other.high[axis] && other.low[axis] <= self.high[axis])
     }
 
@@ -83,6 +92,50 @@ impl Bounds {
     }
 }
 
+/// The arc between two points, which tells quickly from most boxes that it is not in them.
+struct Arc {
+    /// At a right angle to all of the arc.
+    across: Point,
+    /// The direction of its middle, and how far all of it lies that way.
+    along: Point,
+    least: f64,
+}
+
+impl Arc {
+    /// Coordinates and products of points are off by less.
+    const MARGIN: f64 = 1e-14;
+
+    fn new([a, b]: Edge) -> Arc {
+        let along = a + b;
+        Arc {
+            across: a.cross(b),
+            along,
+            least: along.dot(a).min(along.dot(b)) - Arc::MARGIN,
+        }
+    }
+
+    #[inline]
+    fn may_meet(&self, bounds: &Bounds) -> bool {
+        // The products of a direction with the points of the box go from `middle` - `reach` to
+        // `middle` + `reach`, both doubled.
+        let range = |direction: Point| {
+            let (mut middle, mut reach) = (0.0, 0.0);
+            for axis in 0..3 {
+                let part = direction.0[axis];
+                middle += part * (bounds.high[axis] + bounds.low[axis]);
+                reach += part.abs() * (bounds.high[axis] - bounds.low[axis]);
+            }
+            (middle, reach)
+        };
+        let (middle, reach) = range(self.across);
+        if middle.abs() > reach + 2.0 * Arc::MARGIN {
+            return false;
+        }
+        let (middle, reach) = range(self.along);
+        middle + reach >= 2.0 * self.least
+    }
+}
+
 /// How many edges a leaf of the tree holds.
 const LEAF: usize = 8;
 
@@ -107,17 +160,24 @@ struct Node {
 impl Tree {
     /// Holds the edges, numbered in their order.
     pub fn new(edges: impl Iterator<Item = Edge>) -> Tree {
+        Tree::of_boxes(edges.map(Bounds::of_edge))
+    }
+
+    /// Holds boxes, numbered in their order.
+    pub fn of_boxes(boxes: impl Iterator<Item = Bounds>) -> Tree {
         let mut tree = Tree {
             nodes: Vec::new(),
-            items: edges
-                .enumerate()
-                .map(|(number, edge)| (number as u32, Bounds::of_edge(edge)))
-                .collect(),
+            items: (0..).zip(boxes).collect(),
         };
         if !tree.items.is_empty() {
             tree.add_node(0, tree.items.len());
         }
         tree
+    }
+
+    /// A box around everything in the tree.
+    pub fn bounds(&self) -> Bounds {
+        self.nodes.first().map_or(Bounds::EMPTY, |root| root.bounds)
     }
 
     // The depth is the logarithm of the number of edges.
@@ -154,13 +214,25 @@ impl Tree {
     /// Calls `visit` with the number of every edge whose box touches `bounds`, in no particular
     /// order.
     pub fn visit(&self, bounds: &Bounds, visit: &mut dyn FnMut(usize)) {
-        let mut pending = Vec::new();
-        if !self.nodes.is_empty() {
-            pending.push(0);
+        self.visit_where(|item| item.intersects(bounds), visit);
+    }
+
+    /// Calls `visit` with the number of every edge that the arc between two points may meet, in no
+    /// particular order.
+    pub fn visit_along(&self, arc: Edge, visit: &mut dyn FnMut(usize)) {
+        let arc = Arc::new(arc);
+        self.visit_where(|item| arc.may_meet(item), visit);
+    }
+
+    fn visit_where(&self, is_near: impl Fn(&Bounds) -> bool, visit: &mut dyn FnMut(usize)) {
+        if !self.nodes.first().is_some_and(|root| is_near(&root.bounds)) {
+            return;
         }
+        let mut pending = vec![0];
         while let Some(at) = pending.pop() {
+            count_step();
             let node = &self.nodes[at];
-            if !node.bounds.intersects(bounds) {
+            if at > 0 && !is_near(&node.bounds) {
                 continue;
             }
             if node.second != 0 {
@@ -169,7 +241,7 @@ impl Tree {
                 continue;
             }
             for (number, item) in &self.items[node.start as usize..node.end as usize] {
-                if item.intersects(bounds) {
+                if is_near(item) {
                     visit(*number as usize);
                 }
             }
@@ -219,6 +291,7 @@ impl Tree {
             pending.push((key(&root.bounds), 0));
         }
         while let Some((node_key, at)) = pending.pop() {
+            count_step();
             if !visit(None, node_key) {
                 continue;
             }

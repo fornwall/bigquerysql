@@ -15,7 +15,7 @@
 
 use super::crossing::{crossing_sign, intersection, robust_cross};
 use super::predicates::{sign, sign_with_cross};
-use super::{Edge, Point};
+use super::{Edge, Point, count_step};
 
 /// An angle between 0 and π held as the square of the chord, which is cheap to find from two
 /// points and exact for small angles.
@@ -212,6 +212,7 @@ pub fn distance_to_edge(x: Point, edge: Edge) -> ChordAngle {
 /// Lowers `least` to the distance from a point to an edge, if that is less, and says whether it
 /// was.
 pub fn update_min_distance(x: Point, edge: Edge, least: &mut ChordAngle) -> bool {
+    count_step();
     let ends = ((x - edge[0]).norm2(), (x - edge[1]).norm2());
     if let Some(distance) = interior_distance(x, edge, ends, Some(*least)) {
         *least = distance;

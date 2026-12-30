@@ -6,6 +6,7 @@ use super::overlay::{
 };
 use super::polygon::{Loop, Polygon};
 use super::predicates::sign;
+use super::tree::Bounds;
 use super::{Point, crossing};
 
 /// Numbers from 0 up to 1 that look random and are the same in each run.
@@ -119,4 +120,83 @@ fn an_intersection_is_the_same_from_all_sides() {
         assert_eq!(found, crossing::intersection([c, d], [b, a]));
     }
     assert!(crossings > 100, "{crossings}");
+}
+
+/// A loop of `count` vertices around a place, with a coast that is rough.
+fn island(numbers: &mut Numbers, center: [f64; 2], radius: f64, count: usize) -> Loop {
+    let vertices = (0..count).map(|at| {
+        let angle = at as f64 / count as f64 * std::f64::consts::TAU;
+        let radius = radius * (0.7 + 10.0 / count as f64 * numbers.next());
+        Point::from_degrees(
+            center[0] + radius * angle.cos(),
+            center[1] + radius * angle.sin(),
+        )
+    });
+    Loop::new(vertices.collect())
+}
+
+#[test]
+fn a_region_contains_what_its_polygon_does() {
+    let mut numbers = Numbers(4);
+    let mut inside = 0;
+    for round in 0..400 {
+        let polygon = match round % 4 {
+            0 => numbers.triangle(),
+            1 => Polygon::from_nested(vec![island(&mut numbers, [4.0, 4.0], 4.0, 50)]),
+            2 => Polygon::from_nested(vec![
+                island(&mut numbers, [4.0, 4.0], 4.0, 50),
+                island(&mut numbers, [4.0, 4.0], 2.0, 30),
+                island(&mut numbers, [15.0, 4.0], 4.0, 20),
+            ]),
+            // All but an island, and what is around a pole.
+            _ if round % 8 == 3 => {
+                Polygon::from_parts(vec![island(&mut numbers, [4.0, 4.0], 4.0, 50).inverted()])
+            }
+            _ => Polygon::from_oriented(vec![Loop::new(
+                (0..12)
+                    .map(|at| Point::from_degrees(f64::from(at) * 30.0, 70.0 + numbers.next()))
+                    .collect(),
+            )]),
+        };
+        let line = vec![numbers.vertex(), numbers.vertex()];
+        let region = Region::new(&[numbers.vertex()], &[line], polygon.clone());
+        let vertices: Vec<Point> = region.edges().iter().map(|edge| edge[0]).collect();
+        let everywhere = (0..60).map(|_| {
+            Point::from_degrees(
+                numbers.next() * 360.0 - 180.0,
+                numbers.next() * 180.0 - 90.0,
+            )
+        });
+        let everywhere: Vec<Point> = everywhere.collect();
+        let near = (0..60).map(|_| numbers.vertex());
+        for point in near.chain(everywhere).chain(vertices.clone()).chain([
+            super::polygon::ORIGIN,
+            -super::polygon::ORIGIN,
+            -vertices[0],
+        ]) {
+            let contained = polygon.contains(point);
+            assert_eq!(region.contains(point), contained, "{point:?} {polygon:?}");
+            let is_near = region.bounds().intersects(&Bounds::of_edge([point; 2]));
+            assert!(is_near || !contained, "{point:?} {polygon:?}");
+            inside += usize::from(contained);
+        }
+    }
+    assert!(inside > 5000, "{inside}");
+}
+
+#[test]
+fn a_point_is_compared_with_few_edges_of_a_polygon() {
+    let mut numbers = Numbers(5);
+    let polygon = Polygon::from_nested(vec![island(&mut numbers, [10.0, 50.0], 8.0, 10_000)]);
+    let region = Region::new(&[], &[], polygon);
+    region.bounds();
+    let before = super::steps_done();
+    let mut inside = 0;
+    for _ in 0..1000 {
+        let point = Point::from_degrees(numbers.next() * 20.0, 40.0 + numbers.next() * 20.0);
+        inside += u64::from(region.contains(point));
+    }
+    let steps = super::steps_done() - before;
+    assert!((200..800).contains(&inside), "{inside}");
+    assert!(steps < 100 * 1000, "{steps}");
 }

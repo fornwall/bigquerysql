@@ -18,7 +18,7 @@ use std::f64::consts::PI;
 
 use super::crossing::{Crosser, angle_contains_vertex, robust_cross};
 use super::predicates::{ordered_ccw, sign};
-use super::{Edge, Point, compare};
+use super::{Edge, Point, compare, count_step};
 use crate::hash::HashSet;
 
 /// The point from which loops are known to have it inside or not. It is in the Arctic Ocean and
@@ -278,6 +278,7 @@ fn surface_integral(vertices: &[Point], visit: &mut dyn FnMut(Point, Point, Poin
 
 /// The area of a triangle, negative if it is clockwise.
 fn signed_area(a: Point, b: Point, c: Point) -> f64 {
+    count_step();
     f64::from(sign(a, b, c)) * triangle_area(a, b, c)
 }
 
@@ -323,6 +324,7 @@ fn triangle_centroid(a: Point, b: Point, c: Point) -> Point {
 
 /// The angle by which a line turns to the left at `b` on its way from `a` to `c`.
 pub(super) fn turn_angle(a: Point, b: Point, c: Point) -> f64 {
+    count_step();
     let angle = robust_cross(a, b).angle(robust_cross(b, c));
     if sign(a, b, c) > 0 { angle } else { -angle }
 }

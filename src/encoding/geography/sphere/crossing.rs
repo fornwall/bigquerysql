@@ -15,7 +15,7 @@
 
 use super::exact::ExactPoint;
 use super::predicates::{expensive_sign, likely_sign, ordered_ccw, sign, sign_with_cross};
-use super::{Edge, Point};
+use super::{Edge, Point, count_step};
 
 /// Half of the distance from 1 to the next double.
 const ROUNDING: f64 = f64::EPSILON / 2.0;
@@ -99,6 +99,7 @@ impl Crosser {
     /// both, 0 if they share a vertex, and -1 otherwise. The chain then ends at `d`.
     #[inline]
     pub fn crossing_sign(&mut self, d: Point) -> i32 {
+        count_step();
         let mut bda = likely_sign(d, self.cross);
         if self.acb == -bda && bda != 0 {
             self.c = d;

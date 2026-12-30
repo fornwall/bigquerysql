@@ -35,11 +35,34 @@ mod simplify;
 pub mod tree;
 mod winding;
 
+#[cfg(debug_assertions)]
+use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::ops::{Add, Mul, Neg, Sub};
 
 /// How far a double is from the number it is the nearest one to, relative to that number.
 const ROUNDING: f64 = f64::EPSILON / 2.0;
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static STEPS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many steps this thread has done, such as to compare a point with an edge, or an edge with
+/// another. Only builds with debug assertions count them, for tests of how the work grows.
+pub fn steps_done() -> u64 {
+    #[cfg(debug_assertions)]
+    return STEPS.get();
+    #[cfg(not(debug_assertions))]
+    0
+}
+
+/// Counts for [`steps_done`].
+#[inline]
+fn count_step() {
+    #[cfg(debug_assertions)]
+    STEPS.set(STEPS.get() + 1);
+}
 
 /// A vector in space; as a position on the sphere it has unit length.
 ///

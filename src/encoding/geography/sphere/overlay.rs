@@ -13,13 +13,15 @@
 // limitations under the License.
 //! Combines two regions: what is in one of them, in both, or in one but not in the other.
 
+use std::sync::OnceLock;
+
 pub use super::builder::Snapping;
 use super::builder::snap;
-use super::crossing::{crossing_sign, intersection, vertex_crossing};
+use super::crossing::{Crosser, crossing_sign, intersection, vertex_crossing};
 use super::graph::{
     BEFORE_REDUCTION, Graph, InputSet, InputSets, Link, UNDIRECTED_POLYGON_EDGES, reduce,
 };
-use super::polygon::{Polygon, turn_angle};
+use super::polygon::{ORIGIN, Polygon, turn_angle};
 use super::predicates::{ordered_ccw, sign};
 use super::simplify::simplify;
 use super::tree::{Bounds, Tree};
@@ -32,7 +34,14 @@ pub struct Region {
     edges: Vec<Edge>,
     chains: Vec<Chain>,
     polygon: Polygon,
+    /// The number of the first edge of the polygon, after which only others of it come.
+    first_side: usize,
+    contains_origin: bool,
     tree: Tree,
+    // What takes a look at every edge is computed once, when it is needed.
+    area: OnceLock<f64>,
+    bounds: OnceLock<Bounds>,
+    line_ends: OnceLock<Vec<Point>>,
 }
 
 /// Edges that follow each other: a point, a line or a loop.
@@ -54,9 +63,11 @@ impl Region {
         for line in lines {
             region.add_chain(line.windows(2).map(|ends| [ends[0], ends[1]]), 1);
         }
+        region.first_side = region.edges.len();
         for each in polygon.loops() {
             region.add_chain(each.oriented_edges(), 2);
         }
+        region.contains_origin = polygon.contains_origin();
         region.polygon = polygon;
         region.tree = Tree::new(region.edges.iter().copied());
         region
@@ -74,9 +85,57 @@ impl Region {
         }
     }
 
+    /// Whether a point is in the polygon, as [`Polygon::contains`] has it. Only edges that the way
+    /// there from [`ORIGIN`] may cross are looked at.
+    pub fn contains(&self, point: Point) -> bool {
+        let mut inside = self.contains_origin;
+        if self.edges.len() > self.first_side {
+            let way = [ORIGIN, point];
+            let mut crosser = Crosser::new(way, point);
+            self.tree.visit_along(way, &mut |number| {
+                if number >= self.first_side {
+                    let [from, to] = self.edges[number];
+                    crosser.move_to(from);
+                    inside ^= crosser.edge_or_vertex_crossing(to);
+                }
+            });
+        }
+        inside
+    }
+
+    /// The area of the polygon, on a sphere with the radius 1.
+    pub fn area(&self) -> f64 {
+        *self.area.get_or_init(|| self.polygon.area())
+    }
+
+    /// A box around all of the region, with the inside of its polygon.
+    pub fn bounds(&self) -> &Bounds {
+        self.bounds.get_or_init(|| {
+            let edges = self.tree.bounds();
+            if self.polygon.is_empty() {
+                return edges;
+            }
+            let vertices = || self.edges[self.first_side..].iter().map(|edge| edge[0]);
+            let sum = vertices().fold(Point::default(), |sum, vertex| sum + vertex);
+            let center = sum.normalize();
+            let least = vertices().fold(1.0, |least, vertex| center.dot(vertex).min(least));
+            if least <= 0.01 || self.contains(-center) {
+                return Bounds::SPHERE;
+            }
+            // The polygon is in the cap around the center that has all of its vertices. So each
+            // point of it is above a mean of vertices, which is in their box and at least as far
+            // from the center of the sphere as the edge of the cap is along the axis.
+            edges.expanded(1.0 - least + 1e-14)
+        })
+    }
+
+    fn line_ends(&self) -> &[Point] {
+        self.line_ends.get_or_init(|| self.find_line_ends())
+    }
+
     /// The ends of the lines after they are cut where other than two of their edges meet. What
     /// starts and ends at the same point then has no end there.
-    fn line_ends(&self) -> Vec<Point> {
+    fn find_line_ends(&self) -> Vec<Point> {
         let is_line = |chain: &&Chain| chain.dimension == 1;
         let lines = || self.chains.iter().filter(is_line);
         let lines = || lines().map(|chain| &self.edges[chain.start..chain.end]);
@@ -314,10 +373,17 @@ pub fn is_empty(operation: Operation, a: &Region, b: &Region, boundaries: Bounda
 /// is otherwise empty.
 fn is_full(operation: Operation, a: &Region, b: &Region) -> bool {
     const SPHERE: f64 = 4.0 * std::f64::consts::PI;
-    if a.polygon.is_empty() && b.polygon.is_empty() {
+    let is_never = match operation {
+        Operation::Union | Operation::SymmetricDifference => {
+            a.polygon.is_empty() && b.polygon.is_empty()
+        }
+        Operation::Intersection => a.polygon.is_empty() || b.polygon.is_empty(),
+        Operation::Difference => a.polygon.is_empty(),
+    };
+    if is_never {
         return false;
     }
-    let (a, b) = (a.polygon.area(), b.polygon.area());
+    let (a, b) = (a.area(), b.area());
     let (least, most) = match operation {
         Operation::Union => (a.max(b), SPHERE.min(a + b)),
         Operation::Intersection => ((a + b - SPHERE).max(0.0), a.min(b)),
@@ -408,7 +474,7 @@ struct Combination<'a> {
     /// Without it only whether there is any edge matters.
     output: Option<&'a mut ClippedEdges>,
     /// The ends of the lines of both regions for [`LineModel::Open`].
-    line_ends: [Vec<Point>; 2],
+    line_ends: [&'a [Point]; 2],
     crossings: Vec<Crossing>,
     /// The number in the output of each edge that others cross.
     numbers: [Vec<(usize, u32)>; 2],
@@ -511,7 +577,12 @@ impl<'a> Combination<'a> {
 
     fn find_crossings(&mut self) {
         let (a, b) = (self.a, self.b);
-        for (number, &edge) in a.edges.iter().enumerate() {
+        let mut near = Vec::new();
+        a.tree
+            .visit(&b.tree.bounds(), &mut |number| near.push(number));
+        near.sort_unstable();
+        for number in near {
+            let edge = a.edges[number];
             b.tree.visit(&Bounds::of_edge(edge), &mut |other| {
                 let other_edge = b.edges[other];
                 let crossing = crossing_sign(edge, other_edge);
@@ -610,7 +681,7 @@ impl<'a> Combination<'a> {
                 side,
                 invert,
                 chain,
-                inside: other.polygon.contains(start) != invert.other,
+                inside: other.contains(start) != invert.other,
                 emitted: None,
             };
             let mut edge = chain.start;
