@@ -1,4 +1,3 @@
-use crate::ascii::AsciiCase as _;
 mod by_name;
 mod recursive;
 
@@ -10,6 +9,7 @@ use crate::analyzer::{
     Analyzer, NameList, NamedColumn, Scope, SharedNames, columns_of, functions, is_internal_alias,
     numbered_name, project_scan, shared_names,
 };
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
