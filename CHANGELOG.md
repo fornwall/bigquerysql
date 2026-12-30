@@ -3,7 +3,7 @@
 The crate is experimental: any release may change its API. This lists what a caller has to change
 and what is new. How each answer moved closer to BigQuery's is in the history of the repository.
 
-## Unreleased
+## 0.5.0 - 2026-12-30
 
 ### Changed
 
@@ -47,6 +47,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `SetDataType` holds the `Column` of the table and the new `ColumnDefinition`.
 - `DropRowAccessPolicyStmt::name` is `None` for `DROP ALL ROW ACCESS POLICIES`.
 - `WITH CONNECTION DEFAULT` names `$connection_default` without asking the catalog.
+- `GapFillCall` and `RangeSessionizeCall` hold the columns that the calls name, and `GraphExpandCall`
+  each join with the edge and the keys that it follows.
 
 ### Added
 
@@ -60,6 +62,15 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `resolved::Expr::is_known_null_for_null` says whether BigQuery's planner knows a call, a cast or a
   field to be NULL for a NULL, which the bytes billed below an outer join show.
 - `ExportDataStmt::connection` is the connection with which `EXPORT DATA` writes to a service.
+- `Catalog::check_procedure_body`, `check_dataset_of_created` and `unusable_format`, for what BigQuery
+  checks amid the analysis of a statement and only a caller knows.
+- `AnalyzeOptions::follows_temporary_function` and `UserDefinedFunction::is_temporary`: no view and no
+  function that stays may call a temporary function.
+- `templated_body` and `specialize_sql_body` of `TableValuedFunction`, for a table function with an
+  argument of type `ANY TYPE` or `ANY TABLE`, as `UserDefinedFunction` has them.
+- `service::tables_named_by`, `service::index_columns`, `service::script::check_script_step`, and
+  `stored_field_name_error` and `value_out_of_precision` of `service::resource`.
+- `AI.PARSE_DOCUMENT`, `SECURE_CONTEXT` and `||` of graph paths, as new variants of `BuiltinFunction`.
 
 ### Removed
 
@@ -68,8 +79,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   thing.
 - `analyze_statements`, `SimpleTableValuedFunction::unsupported_call_reason`,
   `SimpleCatalog::with_shared_function`, `encoding::unicode_version`,
-  `encoding::interval::parse_range_from_string`, `encoding::temporal::seconds_of_day` and
-  `SignatureArgument::optional`.
+  `encoding::interval::parse_range_from_string`, `encoding::temporal::seconds_of_day`,
+  `service::script::procedure_strict_mode_is_off` and `SignatureArgument::optional`.
 - `encoding::geography`, which analysis did not use. `resolved::Value::Geography` holds the bytes in
   which the caller encodes the value.
 - `ast::visit::Node::as_table_path`: `catalog_paths()` finds the tables.
