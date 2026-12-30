@@ -1,6 +1,6 @@
 use crate::resolved as r;
 use crate::types::Type;
-use std::mem::{self, ManuallyDrop};
+use std::mem::ManuallyDrop;
 
 /// A query parameter that the options leave undeclared, with the type analysis inferred from how the
 /// statement uses it; see [`QueryParameters`](crate::QueryParameters).
@@ -20,9 +20,10 @@ pub struct UndeclaredParameter {
 /// [`resolved`](crate::resolved) module describes.
 #[derive(Debug, Clone)]
 pub struct Analysis {
-    /// Dropped in [`Drop::drop`]. A crate that drops an `Analysis` compiles the code to drop its
-    /// fields for itself, which for a tree is a lot, but calls the `Drop` that this crate compiles.
-    pub(crate) statement: ManuallyDrop<r::Statement>,
+    /// Dropped in [`Drop::drop`], and `None` only after it. A crate that drops an `Analysis`
+    /// compiles the code to drop its fields for itself, which for a tree is a lot, but calls the
+    /// `Drop` that this crate compiles.
+    pub(crate) statement: ManuallyDrop<Option<Box<r::Statement>>>,
     pub(crate) undeclared_parameters: Vec<UndeclaredParameter>,
 }
 
@@ -65,7 +66,7 @@ impl Analysis {
 
     /// The root of the resolved tree. [`resolved::visit`](crate::resolved::visit) walks it.
     pub fn statement(&self) -> &r::Statement {
-        &self.statement
+        self.statement.as_ref().expect("only dropped later")
     }
 
     /// The columns a query returns, in order, each with its name and type; `None` if the
@@ -114,26 +115,19 @@ impl Analysis {
     /// ```
     pub fn table_scans(&self) -> impl Iterator<Item = &r::TableScan> {
         use r::visit::Visitable as _;
-        self.statement
+        self.statement()
             .descendants()
             .filter_map(r::visit::Node::base_table)
     }
 
     /// The root of the resolved tree, discarding the inferred parameter types.
     pub fn into_statement(mut self) -> r::Statement {
-        self.take_statement()
-    }
-
-    /// Moves the tree out and leaves a statement that holds nothing.
-    fn take_statement(&mut self) -> r::Statement {
-        let command = r::TransactionCommand::Commit;
-        let empty = r::Statement::Transaction(r::TransactionStmt { command });
-        mem::replace(&mut *self.statement, empty)
+        *self.statement.take().expect("only dropped later")
     }
 }
 
 impl Drop for Analysis {
     fn drop(&mut self) {
-        drop(self.take_statement());
+        drop(self.statement.take());
     }
 }

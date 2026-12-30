@@ -46,15 +46,16 @@ pub(crate) fn analyze_expression(
     };
     let computed = analyzer.compute_column("$query", "$col1".into(), resolved);
     let column = computed.column.clone();
-    let projected = r::Statement::Query(r::QueryStmt {
+    let projected = Box::new(r::Statement::Query(r::QueryStmt {
         output_columns: vec![r::OutputColumn {
             name: column.name.clone(),
             column: column.clone(),
         }],
         is_value_table: false,
         query: super::project_scan(r::Scan::SingleRow, vec![computed], vec![column]),
-    });
-    super::statement::finish_analysis(analyzer, projected, src, root, None).map(ExpressionAnalysis)
+    }));
+    super::statement::finish_analysis(&mut analyzer, projected, src, root, None)
+        .map(ExpressionAnalysis)
 }
 
 impl super::Analyzer<'_> {

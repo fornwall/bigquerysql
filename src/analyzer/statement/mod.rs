@@ -39,12 +39,12 @@ pub(crate) fn analyze(
         };
         request.error_before_analysis_or(error)
     })?;
-    finish_analysis(analyzer, resolved, src, AnalysisRoot::Statement, None)
+    finish_analysis(&mut analyzer, resolved, src, AnalysisRoot::Statement, None)
 }
 
 pub(super) fn finish_analysis(
-    mut analyzer: Analyzer<'_>,
-    mut resolved: r::Statement,
+    analyzer: &mut Analyzer<'_>,
+    mut resolved: Box<r::Statement>,
     src: &str,
     root: AnalysisRoot,
     request_catalog: Option<&dyn Catalog>,
@@ -54,10 +54,7 @@ pub(super) fn finish_analysis(
         std::mem::take(&mut analyzer.recorded_column_access),
     );
     let analyze_options = analyzer.analyze_options;
-    let (next_column_id, aggregates_measures) =
-        (analyzer.next_column_id, analyzer.uses.measure_aggregate);
-    let undeclared_parameters = analyzer
-        .undeclared
+    let undeclared_parameters = std::mem::take(&mut analyzer.undeclared)
         .finish()
         .map_err(|e| e.with_source(src))?;
     let context = post_resolver::Context {
@@ -69,19 +66,19 @@ pub(super) fn finish_analysis(
         contents,
         hints: &analyzer.statement_hints,
     };
-    post_resolver::validate(&resolved, context, analyzer.deferred_errors)
-        .map_err(|e| e.with_source(src))?;
-    if aggregates_measures {
-        super::aggregate::aggregate_measures(&mut resolved, next_column_id);
+    let deferred = std::mem::take(&mut analyzer.deferred_errors);
+    post_resolver::validate(&resolved, context, deferred).map_err(|e| e.with_source(src))?;
+    if analyzer.uses.measure_aggregate {
+        super::aggregate::aggregate_measures(&mut resolved, analyzer.next_column_id);
     }
     r::validate::debug_assert_valid(&resolved, src);
     Ok(Analysis {
-        statement: ManuallyDrop::new(resolved),
+        statement: ManuallyDrop::new(Some(resolved)),
         undeclared_parameters,
     })
 }
 
-pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<r::Statement> {
+pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<Box<r::Statement>> {
     if let S::Hinted(hinted) = &stmt.kind {
         let resolved = resolve(analyzer, &hinted.statement)?;
         analyzer.statement_hints = analyzer.resolve_hint(Some(&hinted.hint))?;
@@ -187,7 +184,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         | S::Return(_)
         | S::Raise(_) => Err(Error::unsupported("a statement that only a script runs")),
         S::NotSupported(statement) => Err(crate::bigquery::statement_not_supported(statement)),
-    }?;
+    }
+    .map(Box::new)?;
     if let Some(error) =
         target_error(stmt, analyzer.analyze_options.in_script_or_session).or(recursion_error)
     {

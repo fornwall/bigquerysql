@@ -128,7 +128,7 @@ impl<'a> Request<'a> {
             set_kms_keys(&mut resolved, keys)?;
         }
         statement::finish_analysis(
-            analyzer,
+            &mut analyzer,
             resolved,
             self.sql,
             AnalysisRoot::Statement,
