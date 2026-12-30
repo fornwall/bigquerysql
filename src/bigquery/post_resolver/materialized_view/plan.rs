@@ -4,7 +4,7 @@ use super::*;
 use crate::Catalog;
 use crate::analyzer::ColumnIdSet;
 use crate::bigquery::materialized_view_sources::Sources;
-use crate::catalog::{MaterializedViewPredicate, evaluated_predicate};
+use crate::catalog::{ConstantEvaluation, ConstantEvaluator, evaluated_constant};
 use std::iter;
 
 /// A scan of the query, or of a view or `WITH` entry that it reads.
@@ -334,7 +334,7 @@ impl<'a> Plan<'a> {
             while let Some(part) = parts.pop() {
                 match part.as_builtin_call() {
                     Some((B::InternalAnd, args)) => parts.extend(args),
-                    _ => conjuncts.push(predicate(part, catalog)?),
+                    _ => conjuncts.push(Predicate::of(part, catalog)?),
                 }
             }
         }
@@ -415,24 +415,62 @@ pub(super) fn computed_columns(scan: &r::Scan) -> &[r::ComputedColumn] {
     }
 }
 
-type Conjuncts = Vec<Vec<MaterializedViewPredicate>>;
+type Conjuncts = Vec<Vec<Predicate>>;
 
-fn predicate(expression: &r::Expr, catalog: &dyn Catalog) -> Result<MaterializedViewPredicate> {
-    if let Some(value) = evaluated_predicate(catalog, expression)? {
-        return Ok(value);
+/// A condition as BigQuery's planner reads it.
+#[derive(Clone, Default)]
+pub(super) struct Predicate {
+    /// Its value if that is the same for every row, with `None` for `NULL`.
+    value: Option<Option<bool>>,
+    columns: Vec<usize>,
+}
+
+impl Predicate {
+    fn of(expression: &r::Expr, catalog: &dyn Catalog) -> Result<Self> {
+        if let Some((B::InternalOr, args)) = expression.as_builtin_call() {
+            let mut any = Predicate {
+                value: Some(Some(false)),
+                columns: Vec::new(),
+            };
+            for arg in args {
+                let arg = Predicate::of(arg, catalog)?;
+                if arg.value == Some(Some(true)) {
+                    return Ok(arg);
+                }
+                any.value = any.value.and_then(|any| Some(any.and(arg.value?)));
+                any.columns.extend(arg.columns);
+            }
+            return Ok(any);
+        }
+        if let Some((B::If, [_, value, otherwise])) = expression.as_builtin_call()
+            && value.as_literal().is_some()
+            && value.as_literal() == otherwise.as_literal()
+        {
+            return Predicate::of(value, catalog);
+        }
+        let nodes = Node::Expr(expression).descendants();
+        let columns = nodes.filter_map(|node| match node.as_expr()? {
+            r::Expr::ColumnRef { column, .. } => Some(column.id),
+            _ => None,
+        });
+        let columns = Vec::from_iter(columns);
+        let value = match expression.as_literal() {
+            Some(value) => Some(value.clone()),
+            None if columns.is_empty() => {
+                match evaluated_constant(catalog, expression, ConstantEvaluator::Statement)? {
+                    ConstantEvaluation::Evaluated(value) => Some(value),
+                    _ => None,
+                }
+            }
+            None => None,
+        };
+        Ok(Predicate {
+            value: value.and_then(|value| match value {
+                r::Value::Bool(value) => Some(Some(value)),
+                r::Value::Null => Some(None),
+                _ => None,
+            }),
+            columns,
+        })
     }
-    let value = expression.as_literal().and_then(|value| match value {
-        r::Value::Bool(value) => Some(Some(*value)),
-        r::Value::Null => Some(None),
-        _ => None,
-    });
-    let nodes = Node::Expr(expression).descendants();
-    let columns = nodes.filter_map(|node| match node.as_expr()? {
-        r::Expr::ColumnRef { column, .. } => Some(column.id),
-        _ => None,
-    });
-    Ok(MaterializedViewPredicate {
-        value,
-        columns: columns.collect(),
-    })
 }

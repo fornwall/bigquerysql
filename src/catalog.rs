@@ -273,15 +273,6 @@ pub trait Catalog {
         Ok(())
     }
 
-    /// Evaluates a filter predicate in a materialized view's query. `None` makes analysis read
-    /// the predicate itself, which it can only if that is a literal.
-    fn materialized_view_predicate(
-        &self,
-        _expression: &Expr,
-    ) -> Result<Option<MaterializedViewPredicate>, CatalogError> {
-        Ok(None)
-    }
-
     /// The analysis of a view's stored query, for materialized view checks that look through
     /// views to the tables beneath them; `None` skips the view's body.
     fn resolved_view_body(
@@ -366,15 +357,6 @@ fn evaluator_failure(error: CatalogError, evaluator: &str) -> Error {
     }
 }
 
-pub(crate) fn evaluated_predicate(
-    catalog: &dyn Catalog,
-    predicate: &Expr,
-) -> crate::Result<Option<MaterializedViewPredicate>> {
-    catalog
-        .materialized_view_predicate(predicate)
-        .map_err(|error| evaluator_failure(error, "The materialized view predicate"))
-}
-
 pub(crate) fn evaluated_constant(
     catalog: &dyn Catalog,
     value: &Expr,
@@ -408,16 +390,6 @@ pub(crate) fn evaluated_request_option(
             "an option value that the catalog did not evaluate",
         )),
     }
-}
-
-/// A materialized view filter predicate as [`Catalog::materialized_view_predicate`] evaluates
-/// it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MaterializedViewPredicate {
-    /// `None` means not folded; `Some(None)` is SQL `NULL`.
-    pub value: Option<Option<bool>>,
-    /// Resolved column identifiers referenced by the predicate.
-    pub columns: Vec<usize>,
 }
 
 /// A stored body a statement reads, offered to [`Catalog::read_stored_body`].

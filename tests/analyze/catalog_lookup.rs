@@ -1,8 +1,8 @@
 use super::analyzed_against;
 use crate::schema::table;
 use bigquerysql::catalog::{
-    CatalogError, CatalogFailure, Constant, ConstantEvaluation, ConstantEvaluator,
-    MaterializedViewPredicate, Table, TableSnapshot,
+    CatalogError, CatalogFailure, Constant, ConstantEvaluation, ConstantEvaluator, Table,
+    TableSnapshot,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
@@ -28,7 +28,6 @@ enum CallSite {
     Snapshot,
     TableAtSnapshot,
     Constant(ConstantEvaluator),
-    Predicate,
 }
 
 struct FailingCatalog {
@@ -69,14 +68,6 @@ impl Catalog for FailingCatalog {
         self.check(CallSite::Constant(evaluator))?;
         Ok(ConstantEvaluation::NotEvaluated)
     }
-
-    fn materialized_view_predicate(
-        &self,
-        _value: &r::Expr,
-    ) -> Result<Option<MaterializedViewPredicate>, CatalogError> {
-        self.check(CallSite::Predicate)?;
-        Ok(None)
-    }
 }
 
 #[test]
@@ -100,8 +91,8 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
             "CREATE TABLE d.t (x INT64 OPTIONS(description = REVERSE('a')))",
         ),
         (
-            CallSite::Predicate,
-            "CREATE MATERIALIZED VIEW d.mv AS SELECT x FROM t WHERE x = 1",
+            CallSite::Constant(ConstantEvaluator::Statement),
+            "CREATE MATERIALIZED VIEW d.mv AS SELECT x FROM t WHERE 1 = 1",
         ),
     ] {
         let first = CatalogFailure::from_error(Refusal(1));

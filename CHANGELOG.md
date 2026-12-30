@@ -26,6 +26,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `StatementType::name()` returns a `String`, in place of `as_str()`.
 - `SimpleTable::dataset` and `SimpleTableValuedFunction::project` give the names that the hooks
   `canonical_table_name`, `canonical_table_function_name` and `numbered_table_name` of `Catalog` gave.
+- `Catalog::materialized_view_predicate` is gone: analysis asks `evaluate_constant` for the
+  value of a filter that reads no column.
 
 ## 0.5.0 - 2026-12-30
 
