@@ -104,18 +104,6 @@ pub(crate) const fn str_eq(a: &str, b: &str) -> bool {
     true
 }
 
-pub(crate) const fn str_lt(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let mut i = 0;
-    while i < a.len() && i < b.len() {
-        if a[i] != b[i] {
-            return a[i] < b[i];
-        }
-        i += 1;
-    }
-    a.len() < b.len()
-}
-
 const MAX_LEN: usize = {
     let mut max = 0;
     let mut i = 0;

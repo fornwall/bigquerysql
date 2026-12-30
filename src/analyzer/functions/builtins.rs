@@ -1,7 +1,10 @@
+use std::cmp::Ordering;
+use std::sync::LazyLock;
+
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
 use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
-use crate::lexer::keyword::str_lt;
+use crate::stable_sort;
 
 use super::argument_check::{self as check, ArgumentCheck, DatePartUse::*};
 use super::argument_type::BuiltinArgumentType;
@@ -231,83 +234,21 @@ macro_rules! builtin_functions {
     };
 }
 
-/// A name a function has: its own for `alias` 0, or else the alias before that index.
-#[derive(Clone, Copy)]
-struct Name {
-    function: BuiltinFunction,
-    alias: u8,
-}
-
-impl Name {
-    const fn text(self) -> &'static str {
-        match self.alias {
-            0 => self.function.name(),
-            alias => self.function.aliases()[alias as usize - 1],
-        }
+/// Every name and alias, in the order of [`by_length`].
+static NAMES: LazyLock<Vec<(&str, BuiltinFunction)>> = LazyLock::new(|| {
+    let mut names = Vec::new();
+    for &function in BuiltinFunction::ALL {
+        names.push((function.name(), function));
+        names.extend(function.aliases().iter().map(|&alias| (alias, function)));
     }
-}
+    stable_sort::sort_by(&mut names, |(a, _), (b, _)| by_length(a, b));
+    names
+});
 
 /// Shorter names come first, so that a search compares few texts.
-const fn sorts_before(name: &str, other: &str) -> bool {
-    name.len() < other.len() || name.len() == other.len() && str_lt(name, other)
+fn by_length(a: &str, b: &str) -> Ordering {
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
-
-const NAME_COUNT: usize = {
-    let (mut count, mut at) = (0, 0);
-    while at < BuiltinFunction::ALL.len() {
-        count += 1 + BuiltinFunction::ALL[at].aliases().len();
-        at += 1;
-    }
-    count
-};
-
-/// Every name and alias, in the order of [`sorts_before`].
-static NAMES: [Name; NAME_COUNT] = {
-    let mut name = Name {
-        function: BuiltinFunction::ALL[0],
-        alias: 0,
-    };
-    let mut names = [name; NAME_COUNT];
-    // The compiler takes long to read a variant of an enum with many.
-    let mut texts = [""; NAME_COUNT];
-    let (mut count, mut at) = (0, 0);
-    while at < BuiltinFunction::ALL.len() {
-        name.function = BuiltinFunction::ALL[at];
-        name.alias = 0;
-        while name.alias as usize <= name.function.aliases().len() {
-            let text = name.text();
-            let mut insertion = count;
-            while insertion > 0 && sorts_before(text, texts[insertion - 1]) {
-                names[insertion] = names[insertion - 1];
-                texts[insertion] = texts[insertion - 1];
-                insertion -= 1;
-            }
-            names[insertion] = name;
-            texts[insertion] = text;
-            count += 1;
-            name.alias += 1;
-        }
-        at += 1;
-    }
-    names
-};
-
-const _: () = {
-    let mut at = 0;
-    while at < NAMES.len() {
-        let name = NAMES[at].text().as_bytes();
-        let mut byte = 0;
-        while byte < name.len() {
-            assert!(name[byte].is_ascii() && !name[byte].is_ascii_uppercase());
-            byte += 1;
-        }
-        assert!(
-            at == 0 || sorts_before(NAMES[at - 1].text(), NAMES[at].text()),
-            "a builtin name or alias is registered twice"
-        );
-        at += 1;
-    }
-};
 
 impl BuiltinFunction {
     pub(crate) const fn definition(self) -> &'static Builtin {
@@ -452,9 +393,8 @@ impl BuiltinFunction {
             [name] => name.to_lower(),
             _ => path.join(".").to_lower(),
         };
-        let by_length = |a: &str, b: &str| a.len().cmp(&b.len()).then_with(|| a.cmp(b));
-        let at = NAMES.binary_search_by(|registered| by_length(registered.text(), &name));
-        Some(NAMES[at.ok()?].function).filter(|function| !function.is_internal())
+        let at = NAMES.binary_search_by(|(registered, _)| by_length(registered, &name));
+        Some(NAMES[at.ok()?].1).filter(|function| !function.is_internal())
     }
 
     pub(crate) const fn registered_name(self) -> &'static str {
