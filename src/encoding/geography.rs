@@ -69,13 +69,13 @@ pub fn point(longitude: f64, latitude: f64) -> Result<Geography, Error> {
     shapes::point([longitude, latitude], hint).map(Geography::from)
 }
 
-/// The geography that `ST_GEOGFROM` reads of a text, which is WKT, GeoJSON, or WKB as hexadecimal
-/// digits.
+/// The geography that `ST_GEOGFROM` and what loads a value read of a text, which is WKT, GeoJSON, or
+/// WKB as hexadecimal digits. The `options` are for WKT and WKB: GeoJSON is always planar.
 ///
 /// # Errors
 ///
 /// [`Error`] as for the function of the format that the text looks like.
-pub fn from_any_text(text: &str) -> Result<Geography, Error> {
+pub fn from_any_text(text: &str, options: Options) -> Result<Geography, Error> {
     let text = super::trim_ascii_space(text);
     if text.is_empty() {
         return Err(missing());
@@ -89,9 +89,9 @@ pub fn from_any_text(text: &str) -> Result<Geography, Error> {
         if text.len() % 2 == 1 {
             return Err(Error("Invalid hex encoding of WKB.".to_owned()));
         }
-        return from_wkb_hex(text);
+        return from_wkb_hex(text, options);
     }
-    from_text(text, Options::default())
+    from_text(text, options)
 }
 
 /// The geography that `ST_GEOGFROM` reads of bytes, which are WKB.

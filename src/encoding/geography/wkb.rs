@@ -69,7 +69,7 @@ pub fn from_wkb(bytes: &[u8], options: Options) -> Result<Geography, Error> {
 
 /// Parses WKB that is written as hexadecimal digits. Of an odd number of them, the first one is a
 /// byte of its own.
-pub(super) fn from_wkb_hex(text: &str) -> Result<Geography, Error> {
+pub(super) fn from_wkb_hex(text: &str, options: Options) -> Result<Geography, Error> {
     let mut bytes = Vec::with_capacity(text.len().div_ceil(2));
     let mut high = (text.len() % 2 == 1).then_some(0);
     for (at, character) in text.char_indices() {
@@ -84,7 +84,7 @@ pub(super) fn from_wkb_hex(text: &str) -> Result<Geography, Error> {
             None => high = Some(digit),
         }
     }
-    from_wkb(&bytes, Options::default())
+    from_wkb(&bytes, options)
 }
 
 struct Reader<'a> {
