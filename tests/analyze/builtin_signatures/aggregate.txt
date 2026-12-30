@@ -85,6 +85,8 @@ SELECT ARRAY_CONCAT_AGG(x) FROM (SELECT [1] x UNION ALL SELECT [2])
   tree: array_concat_agg(ARRAY<INT64>) -> ARRAY<INT64>
 SELECT ARRAY_AGG([x]) FROM UNNEST([1]) x
   The argument to ARRAY_AGG must not be an array type but was ARRAY<INT64> at [1:8]
+SELECT ARRAY_AGG([])
+  The argument to ARRAY_AGG must not be an array type but was empty array at [1:8]
 SELECT ARRAY_AGG([STRUCT(1 AS a, 1.5 AS b, 1 AS c, 1 AS d)])
   The argument to ARRAY_AGG must not be an array type but was ARRAY<STRUCT<a INT64, b DOUBLE, c INT64, d INT64>> at [1:8]
 SELECT STRING_AGG(x, x) FROM UNNEST(['a']) x

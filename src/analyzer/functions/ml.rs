@@ -5,7 +5,7 @@ use super::argument_type::BuiltinArgumentType as A;
 use super::matcher::input_argument_type;
 use crate::analyzer::types::{is_literal, is_untyped_null};
 use crate::ascii::{AsciiCase as _, NameSet};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
@@ -196,15 +196,13 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
         unreachable!("the signature requires STRUCT")
     };
     let cross = call.function == BuiltinFunction::MlFeatureCross;
-    if (cross && !(2..=10).contains(&fields.len())) || (!cross && !(1..=10).contains(&fields.len()))
-    {
-        let message = if cross {
-            "Argument 1 STRUCT to ML.FEATURE_CROSS must have at least 2 and at most 10 fields"
-        } else {
-            "Argument 1 STRUCT to ML.POLYNOMIAL_EXPAND should contain more than 0 and less than 10 \
-             fields"
-        };
-        reject!(span, "{message}");
+    let (fewest, bounds) = if cross {
+        (2, "must have at least 2 and at most 10 fields")
+    } else {
+        (1, "should contain more than 0 and less than 10 fields")
+    };
+    if !(fewest..=10).contains(&fields.len()) {
+        reject!(span, "Argument 1 STRUCT to {name} {bounds}");
     }
     let mut names = Vec::with_capacity(fields.len());
     let mut seen = NameSet::default();
@@ -247,19 +245,13 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
     }
     let degree = match args.get(1) {
         None => 2,
-        Some(expr) => match literal(expr) {
-            Some(r::Value::Int64(degree)) => *degree,
-            _ => {
-                return Err(Error::unsupported(format!(
-                    "{name} with a degree whose value is unavailable during analysis"
-                )));
-            }
-        },
+        Some(r::Expr::Literal {
+            value: r::Value::Int64(degree),
+            has_explicit_type: false,
+            ..
+        }) => *degree as usize,
+        Some(_) => reject!(span, "Argument 2 to {name} should be an integer literal"),
     };
-    assert!(
-        (2..=4).contains(&degree),
-        "degree constraints run before result construction"
-    );
     fn visit<'a>(
         names: &[&'a str],
         cross: bool,
@@ -283,13 +275,6 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
         }
     }
     let mut output = Vec::new();
-    visit(
-        &names,
-        cross,
-        degree as usize,
-        0,
-        &mut Vec::new(),
-        &mut output,
-    );
+    visit(&names, cross, degree, 0, &mut Vec::new(), &mut output);
     Ok(Type::Struct(output.into()))
 }

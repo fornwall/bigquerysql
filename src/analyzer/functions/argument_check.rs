@@ -361,10 +361,10 @@ pub(super) fn path_concatenation(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn array_agg(call: &Arguments<'_>) -> Result<()> {
-    match call.args.first().map(r::Expr::ty) {
-        Some(ty @ Type::Array(_)) => call.type_mismatch(format!(
+    match call.args.first() {
+        Some(arg) if matches!(arg.ty(), Type::Array(_)) => call.type_mismatch(format!(
             "The argument to ARRAY_AGG must not be an array type but was {}",
-            ty.internal_type_name()
+            argument_debug_string(arg)
         )),
         _ => Ok(()),
     }

@@ -907,8 +907,21 @@ SELECT OBJ.MAKE_REF(1)
       Argument 1: Unable to coerce type INT64 to expected type JSON
     Signature: OBJ.MAKE_REF(STRUCT<uri STRING, version STRING, authorizer STRING, ...>, STRING)
       Signature requires at least 2 arguments, found 1 argument at [1:8]
+SELECT OBJ.MAKE_REF(version => 'a')
+  No matching signature for function BIGQUERYGOOGLESQL:OBJ.MAKE_REF
+    Argument types: version => STRING
+    Signature: OBJ.MAKE_REF(STRING, [[authorizer=>]STRING], [version => STRING])
+      Required named argument `uri` is not provided
+    Signature: OBJ.MAKE_REF(STRING, [[authorizer=>]STRING], [version => STRING], [details => JSON])
+      Required named argument `uri` is not provided
+    Signature: OBJ.MAKE_REF(JSON)
+      Named argument `version` does not exist in signature
+    Signature: OBJ.MAKE_REF(STRUCT<uri STRING, version STRING, authorizer STRING, ...>, STRING)
+      Named argument `version` does not exist in signature at [1:8]
 SELECT ST_REGIONSTATS(ST_GEOGPOINT(1, 2), 'a', options => PARSE_JSON('{}'))
   Argument 'options' to BIGQUERYGOOGLESQL:ST_REGIONSTATS must be a literal or query parameter at [1:48]
+SELECT ML.POLYNOMIAL_EXPAND(STRUCT(1 AS x), CAST(2 AS INT64))
+  Argument 2 to ML.POLYNOMIAL_EXPAND should be an integer literal at [1:8]
 SELECT ML.TFDV_VALIDATE(j, j, CONCAT('SK', 'EW')) FROM (SELECT JSON '1' AS j)
   Argument 3 to BIGQUERYGOOGLESQL:ML.TFDV_VALIDATE must be a literal or query parameter at [1:31]
 SELECT ML.TFDV_VALIDATE(j, j, 'SKEW', 2.0) FROM (SELECT JSON '1' AS j)

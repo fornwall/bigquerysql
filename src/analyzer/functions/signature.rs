@@ -534,7 +534,7 @@ impl Signature {
                 places.push((index, by_name));
             } else if param.cardinality == ArgumentCardinality::Required {
                 return Err(explain
-                    .say(|| super::named::required_argument_is_not_provided(declared, place)));
+                    .say(|| super::named::required_argument_is_not_provided(param.name, place)));
             }
         }
         debug_assert_eq!(places.len(), n, "every argument has a place");
