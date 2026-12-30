@@ -213,6 +213,11 @@ pub(crate) fn functions() -> SimpleCatalog {
     .with_property_graph(linked("behind_parallel", &["ab", "ab", "bc"]))
     .with_property_graph(linked("uneven", &["ab", "ac", "bc"]))
     .with_property_graph(own_rows())
+    .with_property_graph(linked(
+        "crowded",
+        &["ab", "bc", "cd", "de", "ef", "fg", "gh", "hi", "ij", "jk"],
+    ))
+    .with_property_graph(linked("entangled", &["ab"; 11]))
 }
 
 /// The graph `ds.<name>` of node tables with names of one letter and the edges `e0`, `e1` and so

@@ -6,9 +6,10 @@ use crate::resolved::visit::{NodeMut, Visitable as _, VisitableMut as _};
 use crate::stable_sort;
 use crate::types::{MeasureDefinition, MeasureType, StructField};
 use std::borrow::Cow;
-use std::iter;
 
 pub(super) const SQL_NAME: &str = "GRAPH_EXPAND";
+/// How many node tables a graph may have, and how many edge tables that can be followed.
+const MAX_TABLES: usize = 10;
 const ROOT_NAMES_LISTED: usize = 3;
 
 impl Analyzer<'_> {
@@ -96,6 +97,16 @@ fn expand_graph(
         .iter()
         .filter_map(DirectedEdge::of)
         .collect();
+    for (count, tables) in [
+        (node_tables.len(), "node tables"),
+        (valid_edges.len(), "valid edge tables"),
+    ] {
+        if count > MAX_TABLES {
+            reject!(
+                "Property graph has {count} {tables}, which exceeds the maximum of {MAX_TABLES}."
+            );
+        }
+    }
     let root = expansion_root(node_tables, &valid_edges, start_node)?;
     let mut walk = Walk::default();
     if let Some(repeated) = walk.follow(root, &valid_edges) {
@@ -126,7 +137,7 @@ fn expand_graph(
              edge table."
         );
     }
-    let edges = walk.edges_to_join()?;
+    let edges = walk.edges_to_join();
     // SHORTCUT: flatten_results => FALSE over a join publishes each joined table as one
     // ROW-typed column, which can be read by field but neither selected nor passed to a
     // function. Replace this rejection with a ROW type in `Type`.
@@ -141,16 +152,29 @@ fn expand_graph(
         schema: Vec::new(),
     };
     let values = columns.add_element(root, &root.name)?;
+    let is_joined_twice = |node: &Arc<GraphElementTable>| {
+        let mut joined = edges.iter().map(|(_, edge)| &edge.to.node_table);
+        joined.any(|table| Arc::ptr_eq(table, node)) && joined.any(|table| Arc::ptr_eq(table, node))
+    };
+    // A node table is joined for each path that leads to it. If there are several, its columns
+    // have the edge in their names, and before that what distinguishes the table it starts from.
     let mut joins = Vec::with_capacity(edges.len());
-    for (from, followed) in edges {
-        let (edge, to) = (followed.edge, followed.to);
+    let mut names_by_path: Vec<Option<String>> = Vec::with_capacity(edges.len());
+    for (from, followed) in &edges {
+        let (from, edge, to) = (*from, followed.edge, followed.to);
+        let start = from.and_then(|from| names_by_path[from].as_deref());
+        let edge_name = start.map_or(Cow::Borrowed(&*edge.element.name), |start| {
+            Cow::Owned(format!("{start}_{}", edge.element.name))
+        });
+        let name_by_path =
+            is_joined_twice(&to.node_table).then(|| format!("{edge_name}_{}", to.node_table.name));
         let read_edge = if followed.is_the_row_it_starts_from() {
             None
         } else {
             Some(r::GraphExpandEdge {
                 table: Arc::clone(edge),
                 values: if edge_has_result_columns(edge) {
-                    columns.add_element(&edge.element, &edge.element.name)?
+                    columns.add_element(&edge.element, &edge_name)?
                 } else {
                     Vec::new()
                 },
@@ -161,18 +185,15 @@ fn expand_graph(
             None => &followed.from.node_table,
             Some(_) => &edge.element,
         };
-        let prefix = if walk.is_reached_twice(&to.node_table) {
-            Cow::Owned(format!("{}_{}", edge.element.name, to.node_table.name))
-        } else {
-            Cow::Borrowed(to.node_table.name.as_str())
-        };
+        let name = name_by_path.as_ref().unwrap_or(&to.node_table.name);
         joins.push(r::GraphExpandJoin {
             from,
             edge: read_edge,
             node_table: Arc::clone(&to.node_table),
-            values: columns.add_element(&to.node_table, &prefix)?,
+            values: columns.add_element(&to.node_table, name)?,
             keys: join_keys(row_of_the_edge, to)?,
         });
+        names_by_path.push(name_by_path);
     }
     let call = r::GraphExpandCall {
         node_table: Arc::clone(root),
@@ -311,33 +332,13 @@ impl<'g> Walk<'g> {
         None
     }
 
-    fn is_reached_twice(&self, node: &Arc<GraphElementTable>) -> bool {
-        let leading_there = |edge: &&DirectedEdge<'_>| Arc::ptr_eq(&edge.to.node_table, node);
-        self.followed.iter().filter(leading_there).nth(1).is_some()
-    }
-
-    /// The followed edges in the order of their joins, those near the root first, each with the
-    /// position of the one that leads to its start.
-    fn edges_to_join(&self) -> Result<Vec<(Option<usize>, DirectedEdge<'g>)>> {
+    /// The edge that ends each path from the root, those near the root first, with the position
+    /// of the one before it.
+    fn edges_to_join(&self) -> Vec<(Option<usize>, DirectedEdge<'g>)> {
         let starting_at = |node: &'g Arc<GraphElementTable>| {
             let edges = self.followed.iter().copied();
             edges.filter(move |edge| Arc::ptr_eq(&edge.from.node_table, node))
         };
-        let shared = |edge: &DirectedEdge<'g>| self.is_reached_twice(&edge.to.node_table);
-        let leads_on = |edge: &DirectedEdge<'g>| starting_at(&edge.to.node_table).next().is_some();
-        // SHORTCUT: BigQuery's names of the tables behind one that several edges lead to are not
-        // measured, nor is the order of such edges from tables at different distances from the
-        // root. Replace both rejections with what it answers.
-        if self
-            .followed
-            .iter()
-            .any(|edge| shared(edge) && leads_on(edge))
-        {
-            return Err(static_schema_gap(
-                "several edges lead to a node table that another edge starts from, and how the \
-                 columns behind it are named is not measured",
-            ));
-        }
         let mut edges: Vec<_> = starting_at(self.reached[0])
             .map(|edge| (None, edge))
             .collect();
@@ -347,20 +348,7 @@ impl<'g> Walk<'g> {
             edges.extend(behind);
             next += 1;
         }
-        let distance = |from: Option<usize>| iter::successors(from, |edge| edges[*edge].0).count();
-        let is_uneven = |(from, edge): &(Option<usize>, DirectedEdge<'g>)| {
-            edges.iter().any(|(other_from, other)| {
-                Arc::ptr_eq(&edge.to.node_table, &other.to.node_table)
-                    && distance(*from) != distance(*other_from)
-            })
-        };
-        if edges.iter().any(is_uneven) {
-            return Err(static_schema_gap(
-                "edges from tables at different distances lead to one node table, and the order \
-                 of the columns is not measured",
-            ));
-        }
-        Ok(edges)
+        edges
     }
 }
 

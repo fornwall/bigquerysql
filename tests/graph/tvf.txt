@@ -318,9 +318,34 @@ SELECT * FROM GRAPH_EXPAND('ds.two_roots', start_node => 'a')
         argument_list: Expr Literal(String("a"), STRING)
         argument_list: Expr Literal(Null, BOOL, has_explicit_type)
 SELECT * FROM GRAPH_EXPAND('ds.behind_parallel')
-  unsupported: GRAPH_EXPAND is not implemented for this graph: several edges lead to a node table that another edge starts from, and how the columns behind it are named is not measured
+  tree: QueryStmt
+    output_columns: name=a_id column=GRAPH_EXPAND.a_id#1 INT64
+    output_columns: name=e0_b_id column=GRAPH_EXPAND.e0_b_id#2 INT64
+    output_columns: name=e1_b_id column=GRAPH_EXPAND.e1_b_id#3 INT64
+    output_columns: name=e0_b_e2_c_id column=GRAPH_EXPAND.e0_b_e2_c_id#4 INT64
+    output_columns: name=e1_b_e2_c_id column=GRAPH_EXPAND.e1_b_e2_c_id#5 INT64
+    query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.e0_b_id#2, GRAPH_EXPAND.e1_b_id#3, GRAPH_EXPAND.e0_b_e2_c_id#4, GRAPH_EXPAND.e1_b_e2_c_id#5]
+      input: TvfScan tvf=GraphExpand node_table=ds.behind_parallel.a values=[Property(InputColumn(0))] joins=[(edge=(ds.behind_parallel.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (edge=(ds.behind_parallel.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=0, edge=(ds.behind_parallel.e2, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=1, edge=(ds.behind_parallel.e2, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2, 3, 4] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.e0_b_id#2, GRAPH_EXPAND.e1_b_id#3, GRAPH_EXPAND.e0_b_e2_c_id#4, GRAPH_EXPAND.e1_b_e2_c_id#5]
+        argument_list: Expr Literal(String("ds.behind_parallel"), STRING)
+        argument_list: Expr Literal(Null, STRING, has_explicit_type)
+        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
 SELECT * FROM GRAPH_EXPAND('ds.uneven')
-  unsupported: GRAPH_EXPAND is not implemented for this graph: edges from tables at different distances lead to one node table, and the order of the columns is not measured
+  tree: QueryStmt
+    output_columns: name=a_id column=GRAPH_EXPAND.a_id#1 INT64
+    output_columns: name=b_id column=GRAPH_EXPAND.b_id#2 INT64
+    output_columns: name=e1_c_id column=GRAPH_EXPAND.e1_c_id#3 INT64
+    output_columns: name=e2_c_id column=GRAPH_EXPAND.e2_c_id#4 INT64
+    query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.e1_c_id#3, GRAPH_EXPAND.e2_c_id#4]
+      input: TvfScan tvf=GraphExpand node_table=ds.uneven.a values=[Property(InputColumn(0))] joins=[(edge=(ds.uneven.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.uneven.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (edge=(ds.uneven.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.uneven.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=0, edge=(ds.uneven.e2, keys=[(InputColumn(0), InputColumn(0))]), ds.uneven.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2, 3] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.e1_c_id#3, GRAPH_EXPAND.e2_c_id#4]
+        argument_list: Expr Literal(String("ds.uneven"), STRING)
+        argument_list: Expr Literal(Null, STRING, has_explicit_type)
+        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+
+# A graph has ten node tables and ten edge tables to follow at most
+SELECT 1 FROM GRAPH_EXPAND('ds.crowded', start_node => 'nope')
+  Invalid table-valued function GRAPH_EXPAND⏎Property graph has 11 node tables, which exceeds the maximum of 10. at [1:15]
+SELECT 1 FROM GRAPH_EXPAND('ds.entangled')
+  Invalid table-valued function GRAPH_EXPAND⏎Property graph has 11 valid edge tables, which exceeds the maximum of 10. at [1:15]
 
 # A graph without a valid edge has as many roots as node tables
 # BigQuery dry runs of 2026-12-25; before, it asked for a valid edge.
