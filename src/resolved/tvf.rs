@@ -172,16 +172,6 @@ impl BuiltinTableValuedFunctionCall {
     }
 }
 
-impl RangeSessionizeCall {
-    /// The columns of the table argument that the call names or returns.
-    pub(super) fn positions(&self) -> impl Iterator<Item = usize> {
-        let named = [self.range]
-            .into_iter()
-            .chain(self.partitions.iter().copied());
-        named.chain(self.kept.iter().copied())
-    }
-}
-
 impl GapFillCall {
     /// The columns of the table argument that the result has, in its order.
     pub fn positions(&self) -> impl Iterator<Item = usize> {
