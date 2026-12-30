@@ -1,6 +1,4 @@
-use super::Parser;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 /// How GoogleSQL's lexer reads a `TABLE` behind one or more `(`, which depends on the token
 /// before the parentheses: as opening a `TABLE name` query, or as a plain word no query

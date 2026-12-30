@@ -1,7 +1,4 @@
-use crate::ast::{AssignmentOp, Expr, Identifier, OptionsEntry, OptionsList};
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 use crate::parser::path::path_of;
 
 impl Parser<'_> {

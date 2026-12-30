@@ -1,7 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_optional_partition_by(&mut self, takes_hint: bool) -> Option<PartitionBy> {

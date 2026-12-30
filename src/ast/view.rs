@@ -1,8 +1,4 @@
-use super::node::node;
-use super::{
-    ClusterBy, CreateScope, Identifier, OptionsList, PartitionBy, PathExpression, Query,
-    SqlSecurity,
-};
+use super::*;
 
 node! {
     /// `CREATE [MATERIALIZED | APPROX] [RECURSIVE] VIEW name ... AS query`; a materialized

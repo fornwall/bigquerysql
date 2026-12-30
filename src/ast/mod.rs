@@ -7,7 +7,7 @@
 //! produce an [`Expr`], a [`Type`] and a [`Script`]. Parsing needs no catalog
 //! and accepts SQL that analysis may still reject.
 //!
-//! Every node records the [`Span`](crate::Span) of source bytes it was parsed from, so a
+//! Every node records the [`Span`] of source bytes it was parsed from, so a
 //! tool can point back into the original SQL. Node names follow
 //! GoogleSQL's parse tree without its `AST` prefix: its `ASTQueryStatement` is
 //! [`QueryStatement`] here. [`visit`] walks any tree generically, and
@@ -106,6 +106,8 @@ pub use ty::*;
 pub use view::*;
 pub use window::*;
 
+use crate::error::Span;
+use crate::labelled_enum::labelled_enum;
 use node::node;
 
 node! {

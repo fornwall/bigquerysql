@@ -1,16 +1,11 @@
-use super::node::node;
-use super::{
-    AliasedExpr, Expr, Identifier, IdentifierList, PathExpression, Statement, TvfArgument, Type,
-};
-use crate::error::Span;
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// A multi-statement script, as [`parse_script`](crate::parse_script) returns it.
     Script {
         statements: StatementList,
         /// The query parameters in the script, those of its
-        /// [`NotSupportedStatement`](super::NotSupportedStatement)s included.
+        /// [`NotSupportedStatement`]s included.
         -parameters: Vec<QueryParameter>,
     },
     /// The statements of a script or of a block or loop body.

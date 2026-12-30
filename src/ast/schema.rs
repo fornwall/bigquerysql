@@ -1,5 +1,4 @@
-use super::node::node;
-use super::{Collate, CreateScope, OptionsList, PathExpression, WithConnectionClause};
+use super::*;
 
 node! {
     /// `CREATE SCHEMA name [DEFAULT COLLATE ...] [OPTIONS (...)]`.

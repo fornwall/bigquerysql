@@ -1,8 +1,5 @@
-use super::Parser;
 use super::lookahead::ParenLookback;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::{Keyword, kw};
+use super::*;
 use crate::parser::script::HeadLookback;
 
 impl Parser<'_> {

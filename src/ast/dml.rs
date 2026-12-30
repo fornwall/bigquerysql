@@ -1,9 +1,4 @@
-use super::node::node;
-use super::{
-    Alias, AtVersionClause, Expr, ExprClause, FromClause, Hint, Identifier, PathExpression, Query,
-    SelectList, Statement, TableExpr,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `INSERT [OR mode] [INTO] target [(column, ...)] {VALUES ... | query}`; `target` is a

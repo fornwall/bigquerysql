@@ -6,13 +6,8 @@ pub use operand::*;
 
 use super::node::node;
 use super::visit::SyntaxNode;
-use super::{
-    Alias, GraphLabelExpr, Hint, Identifier, PathExpression, Query, SelectList, Type,
-    WindowSpecification,
-};
-use crate::error::Span;
-use crate::labelled_enum::labelled_enum;
-use crate::spine::{Spine, SpineNode};
+use super::*;
+use crate::spine::SpineNode;
 
 node! {
     /// An expression. Every variant carries its byte range as `span`, or inside its payload.

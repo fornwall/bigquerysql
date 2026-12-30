@@ -1,9 +1,4 @@
-use super::node::node;
-use super::{
-    ClusterBy, Collate, CreateScope, ForVersionClause, IndexType, OptionsList, PartitionBy,
-    PathExpression, Query, TableElementList, WhereClause, WithConnectionClause,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 labelled_enum! {
     /// The kind of object a `DROP` statement, or `ALTER` or `CREATE SNAPSHOT`, names.

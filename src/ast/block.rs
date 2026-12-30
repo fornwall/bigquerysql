@@ -1,5 +1,4 @@
-use super::node::node;
-use super::{Expr, ExprClause, Identifier, Label, Query, StatementList};
+use super::*;
 
 node! {
     /// A script block, `[label:] BEGIN ... [EXCEPTION WHEN ERROR THEN ...] END [label]`.

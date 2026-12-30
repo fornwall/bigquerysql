@@ -1,6 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_load_data_statement(&mut self) -> Statement {

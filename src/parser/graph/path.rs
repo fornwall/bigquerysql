@@ -1,8 +1,4 @@
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 
 impl Parser<'_> {
     pub(crate) fn parse_graph_pattern(&mut self) -> GraphPattern {

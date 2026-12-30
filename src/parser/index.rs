@@ -1,10 +1,7 @@
-use super::Parser;
 use super::create::CreateHead;
 use super::query::OrderingItemKind;
+use super::*;
 use crate::ast::visit::list_span;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_create_index(&mut self, head: CreateHead) -> Statement {

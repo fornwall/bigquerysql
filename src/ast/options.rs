@@ -1,6 +1,4 @@
-use super::node::node;
-use super::{Expr, Identifier};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `OPTIONS (name = value, ...)`.

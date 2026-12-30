@@ -1,7 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 /// The clauses that can follow the arguments and hint of a table-valued function call.
 #[derive(Clone, Copy)]

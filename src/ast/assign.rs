@@ -1,5 +1,4 @@
-use super::node::node;
-use super::{Expr, Identifier, IdentifierList};
+use super::*;
 
 node! {
     /// `SET variable = value` for a script variable.

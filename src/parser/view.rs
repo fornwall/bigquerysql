@@ -1,8 +1,5 @@
-use super::Parser;
 use super::create::CreateHead;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_create_view(&mut self, head: CreateHead, kind: ViewKind) -> Statement {

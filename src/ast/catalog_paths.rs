@@ -4,11 +4,7 @@
 //! variable in scope, such as `t.arr`.
 
 use super::visit::{Node, Visitable as _};
-use super::{
-    Alias, Expr, ForVersionClause, FunctionDeclaration, PathExpression, PipeOperator,
-    PipeOperatorKind, QueryBody, Statement, StatementKind, TableClauseSource, TablePathBase,
-    WithClause,
-};
+use super::*;
 use crate::ascii::{self, AsciiCase as _};
 use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::error::Error;

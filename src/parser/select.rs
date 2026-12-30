@@ -1,11 +1,7 @@
-use super::Parser;
 use super::expr::ExprContext;
+use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::ast::visit::list_span;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::{Keyword, kw};
-use crate::lexer::token::TokenKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectionList {

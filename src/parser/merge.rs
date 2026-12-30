@@ -1,7 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_merge_statement(&mut self) -> Statement {

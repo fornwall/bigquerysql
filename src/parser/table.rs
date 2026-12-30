@@ -1,7 +1,5 @@
-use super::Parser;
 use super::create::CreateHead;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_create_table(&mut self, head: CreateHead) -> Statement {

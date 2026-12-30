@@ -1,12 +1,7 @@
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 use super::node::{node, with_modifiers};
-use super::{
-    Alias, Expr, GraphTableQuery, Hint, Identifier, Location, PathExpression, PivotOrUnpivot,
-    PostfixTableOperator, Query, Tvf, UnnestExpression, WithOffset,
-};
-use crate::error::Span;
-use crate::spine::{Spine, SpineNode};
+use crate::spine::SpineNode;
 
 node! {
     /// `FROM table_expression`.

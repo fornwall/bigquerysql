@@ -1,9 +1,4 @@
-use super::node::node;
-use super::{
-    Alias, ColumnList, CreateScope, Expr, ExprClause, Identifier, OptionsList, PathExpression,
-    WithConnectionClause,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `CREATE PROPERTY GRAPH name [NODE TABLES (...)] [EDGE TABLES (...)] [WITH CONNECTION ...]`.

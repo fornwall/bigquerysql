@@ -1,9 +1,4 @@
-use crate::ast::{
-    Collate, PathExpression, StructField, Type, TypeKind, TypeParameter, TypeParameterList,
-};
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 
 impl Parser<'_> {
     pub(crate) fn parse_type(&mut self) -> Type {

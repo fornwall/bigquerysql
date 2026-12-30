@@ -1,9 +1,6 @@
-use super::Parser;
 use super::expr::ExprContext;
 use super::expr::binding_power;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     /// Whether the cursor is at a `FOR` other than that of `FOR UPDATE`.

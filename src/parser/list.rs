@@ -1,6 +1,4 @@
-use super::Parser;
-use crate::error::Span;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn comma_separated<T>(&mut self, item: impl FnMut(&mut Self) -> T) -> Vec<T> {

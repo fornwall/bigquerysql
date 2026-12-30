@@ -5,11 +5,8 @@ mod literal;
 mod predicate;
 mod primary;
 
-use super::Parser;
-use crate::ast::*;
+use super::*;
 use crate::error::{Error, Span};
-use crate::lexer::keyword::{Keyword, kw};
-use crate::lexer::token::TokenKind;
 use predicate::Predicate;
 
 /// How tightly each operator holds its operands: an operand extends over every operator

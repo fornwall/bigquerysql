@@ -1,5 +1,4 @@
-use super::node::node;
-use super::{Expr, Identifier, Statement};
+use super::*;
 
 node! {
     /// A statement prefixed with a statement-level hint, as in `@{key = value} SELECT ...`.

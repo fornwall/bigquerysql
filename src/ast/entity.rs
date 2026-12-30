@@ -1,5 +1,4 @@
-use super::node::node;
-use super::{AlterActionList, Expr, ExprClause, Identifier, OptionsList, PathExpression};
+use super::*;
 
 node! {
     /// `CREATE entity_type name ...` for an object kind without dedicated syntax, such as

@@ -1,10 +1,4 @@
-use super::Parser;
-use crate::ast::{
-    Expr, Identifier, IdentifierList, IdentifierOrUnpack, Location, PathExpression, Spine,
-};
-use crate::error::Span;
-use crate::lexer::keyword::Keyword;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 pub(super) fn path_of(name: Identifier) -> PathExpression {
     PathExpression {

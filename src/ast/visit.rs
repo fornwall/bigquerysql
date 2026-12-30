@@ -10,7 +10,6 @@ pub use crate::descendants::Descendants;
 
 use super::dump::render;
 use super::*;
-use crate::error::Span;
 
 /// What the generic traversal needs of a syntax node; the `node!` macro implements it.
 pub(crate) trait SyntaxNode {

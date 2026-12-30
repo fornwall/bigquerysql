@@ -5,11 +5,7 @@ mod linear;
 mod op;
 mod path;
 mod subquery;
-
-use super::Parser;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_gql_query(&mut self) -> Query {

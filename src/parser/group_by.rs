@@ -1,8 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     /// Parses a `GROUP BY` clause, which may be `GROUP BY ALL` if it `takes_all`.

@@ -1,7 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
+use super::*;
 
 impl Alias {
     /// The alias `AS name`, whose `AS` is at `as_span`.

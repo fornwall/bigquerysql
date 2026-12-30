@@ -1,8 +1,4 @@
-use crate::ast::{
-    GraphElementLabel, GraphLabelExpr, GraphLabelFilter, GraphLabelOp, GraphLabelOperation,
-};
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_graph_label_filter(&mut self) -> GraphLabelFilter {

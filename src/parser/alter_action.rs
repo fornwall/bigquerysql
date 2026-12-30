@@ -1,7 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::{Keyword, kw};
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_alter_action_list(

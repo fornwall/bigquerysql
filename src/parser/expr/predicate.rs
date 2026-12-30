@@ -1,9 +1,4 @@
-use super::{NonassocLeft, PredicateState, binary, binding_power};
-use crate::ast::*;
-use crate::error::{Error, Span};
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Predicate {

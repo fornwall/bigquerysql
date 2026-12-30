@@ -1,6 +1,4 @@
-use super::node::node;
-use super::{Expr, Hint, Identifier, OptionsList, PathExpression};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 labelled_enum! {
     /// The scope keyword after `CREATE [OR REPLACE]`.

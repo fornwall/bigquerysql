@@ -1,13 +1,9 @@
-use super::Parser;
 use super::lookahead::ParenLookback;
 use super::query::{DepthLookback, OrderingItemKind};
 use super::select::SelectionList;
 use super::tvf::TvfSuffix;
+use super::*;
 use crate::ast::visit::list_span;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_pipe_operators(&mut self) -> Vec<PipeOperator> {

@@ -1,9 +1,6 @@
-use super::Parser;
 use super::create::CreateHead;
+use super::*;
 use crate::ascii::AsciiCase as _;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
 use crate::parser::script::HeadLookback;
 
 const TEMPLATED_RETURNS: &str = "Templated types are not allowed in the RETURNS clause";

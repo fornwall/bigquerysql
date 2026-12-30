@@ -1,10 +1,6 @@
+use super::*;
 use crate::ascii::AsciiCase as _;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
 use crate::lexer::string;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
 
 impl Parser<'_> {
     pub(crate) fn parse_typed_literal(&mut self, kind: TypedLiteralKind) -> Expr {

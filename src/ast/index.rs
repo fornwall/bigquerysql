@@ -1,9 +1,4 @@
-use super::node::node;
-use super::{
-    Alias, Expr, OptionsList, OrderingExpression, PartitionBy, PathExpression, UnnestExpression,
-    WithConnectionClause, WithOffset,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `CREATE [UNIQUE] [SEARCH | VECTOR | AI] INDEX name ON target (items) ...`.

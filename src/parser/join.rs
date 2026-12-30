@@ -1,7 +1,5 @@
-use super::Parser;
-use crate::ast::{Hint, Join, JoinCondition, JoinHint, JoinType, Location, Spine, TableExpr};
-use crate::error::{Error, Span};
-use crate::lexer::keyword::kw;
+use super::*;
+use crate::error::Error;
 
 struct JoinOp {
     join_type: JoinType,

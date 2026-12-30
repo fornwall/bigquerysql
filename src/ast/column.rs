@@ -1,9 +1,5 @@
 use super::node::{Kind as _, node};
-use super::{
-    Collate, ColumnList, Expr, ExprClause, Identifier, OptionsList, PathExpression,
-    TypeParameterList,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// The parenthesized column definitions and table constraints of a table definition.

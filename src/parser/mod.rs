@@ -63,11 +63,12 @@ mod ty;
 mod view;
 mod window;
 
-use crate::ast::{ColumnSchema, Expr, Script, Statement, Type};
-use crate::error::Result;
+use crate::ast::*;
+use crate::error::{Result, Span};
 use crate::lexer;
+use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
-use crate::parser::cursor::Parser;
+use cursor::Parser;
 
 /// Parses exactly one SQL statement, allowing one trailing semicolon.
 ///

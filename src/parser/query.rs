@@ -1,12 +1,9 @@
-use super::Parser;
 use super::lookahead::ParenLookback;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::{Keyword, kw};
-use crate::lexer::token::TokenKind;
+use super::*;
 
 /// Whether GoogleSQL's parser overrides the lexer's lookback after the tokens of a
 /// `WITH DEPTH` modifier, as it does at the end of a `WITH RECURSIVE` entry.
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DepthLookback {
     EndOfWithRecursive,

@@ -1,8 +1,4 @@
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 
 impl Parser<'_> {
     /// Parses a node pattern from after its `(` at `lparen` and the `hint` after that.

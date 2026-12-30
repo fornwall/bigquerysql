@@ -1,8 +1,4 @@
-use super::node::node;
-use super::{
-    Alias, AtVersionClause, ConnectionClause, Expr, Hint, Identifier, OrderBy, PartitionBy,
-    PathExpression, PivotOrUnpivot, PostfixTableOperator, Query,
-};
+use super::*;
 
 node! {
     /// A table-valued function call in `FROM`, `[LATERAL] name(argument, ...) [AS alias]`, with

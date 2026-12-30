@@ -1,9 +1,8 @@
+use super::*;
 use std::mem;
 
-use super::Parser;
-use crate::ast::Statement;
-use crate::error::{Error, Result};
-use crate::lexer::token::{Token, TokenKind};
+use crate::error::Error;
+use crate::lexer::token::Token;
 
 /// Parses the statements of a script one at a time, returning each procedural block as one
 /// statement.

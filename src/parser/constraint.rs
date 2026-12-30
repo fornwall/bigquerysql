@@ -1,8 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     /// Parses a constraint from its `PRIMARY`, `CHECK` or `FOREIGN` on. `start` is where its

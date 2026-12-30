@@ -1,8 +1,4 @@
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 use crate::parser::query::OrderingItemKind;
 use crate::parser::tvf::TvfSuffix;
 

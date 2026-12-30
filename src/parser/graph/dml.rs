@@ -1,7 +1,4 @@
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 
 impl Parser<'_> {
     /// Parses `INSERT`, `SET`, `REMOVE` or `[DETACH | NODETACH] DELETE`.

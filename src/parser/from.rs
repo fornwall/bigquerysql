@@ -1,10 +1,6 @@
-use super::Parser;
 use super::join::JoinChain;
 use super::tvf::TvfSuffix;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TableNameBase {

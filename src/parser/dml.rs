@@ -1,9 +1,6 @@
-use super::Parser;
 use super::lookahead::ParenLookback;
+use super::*;
 use crate::ast::visit::list_span;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_insert_statement(&mut self) -> Statement {

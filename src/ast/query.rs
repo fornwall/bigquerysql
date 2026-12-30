@@ -1,11 +1,4 @@
-use super::node::node;
-use super::{
-    Alias, Collate, Expr, FromClause, GqlGraphPatternQuery, GqlLinearOpsQuery, GqlQuery, Hint,
-    Identifier, IdentifierOrUnpackList, OptionsList, PipeOperator, PipeOperatorKind, Select,
-    TableClause,
-};
-use crate::error::Span;
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// A query used as a statement.

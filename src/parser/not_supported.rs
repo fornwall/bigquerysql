@@ -1,11 +1,7 @@
 //! Statements GoogleSQL has and BigQuery lacks, read for the syntax errors in them alone.
 
-use super::Parser;
 use super::create::CreateHead;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     /// The statement from `start` up to the cursor, which GoogleSQL calls `name`.

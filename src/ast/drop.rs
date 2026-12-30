@@ -1,6 +1,4 @@
-use super::node::node;
-use super::{ForVersionClause, FunctionParameters, OptionsList, PathExpression, SchemaObjectKind};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `DROP object_kind [IF EXISTS] name ... [RESTRICT | CASCADE]`; `parameters` holds a

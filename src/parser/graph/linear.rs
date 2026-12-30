@@ -1,7 +1,5 @@
+use super::*;
 use crate::ast::visit::list_span;
-use crate::ast::*;
-use crate::lexer::keyword::{Keyword, kw};
-use crate::parser::Parser;
 use crate::parser::query::OrderingItemKind;
 
 const LINEAR_OPERATORS: &[Keyword] = &[

@@ -1,9 +1,4 @@
-use super::node::node;
-use super::{
-    Alias, Expr, FromClause, GroupBy, GroupingItemOrder, Hint, Identifier, IdentifierOrUnpackList,
-    OptionsList, PathExpression, WindowClause,
-};
-use crate::error::Span;
+use super::*;
 
 node! {
     /// One `SELECT` block: `SELECT [DISTINCT] ... [FROM ...] [WHERE ...] [GROUP BY ...] ...`.

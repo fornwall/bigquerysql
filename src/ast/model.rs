@@ -1,9 +1,6 @@
 use super::node::{Nodes, node};
 use super::visit::Node;
-use super::{
-    AliasedQuery, CreateScope, OptionsList, PathExpression, Query, Select, TableElementList,
-    WithConnectionClause,
-};
+use super::*;
 
 node! {
     /// `CREATE MODEL name ... [AS query]`; `is_remote` marks a `REMOTE` model, and `queries`

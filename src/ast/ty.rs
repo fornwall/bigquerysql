@@ -1,5 +1,5 @@
 use super::node::{Kind as _, node};
-use super::{Expr, Identifier, PathExpression};
+use super::*;
 
 node! {
     /// A written type, such as `INT64`, `STRING(10) COLLATE 'und:ci'` or

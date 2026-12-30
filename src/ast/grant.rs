@@ -1,5 +1,4 @@
-use super::node::node;
-use super::{GranteeList, Identifier, PathExpression};
+use super::*;
 
 node! {
     /// `GRANT privileges ON [object_type] target TO grantee, ...` or

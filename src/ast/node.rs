@@ -21,13 +21,8 @@
 //! node's own. Its [`name`](Kind::name) is the variant's name or label.
 
 use super::visit::Node;
-use super::{
-    AnySomeAll, BoundaryType, ConflictAction, CreateScope, DropMode, FrameUnit, GeneratedMode,
-    GraphLabelOp, GraphNodeReferenceKind, InsertMode, LoadInsertionMode, MergeMatchType,
-    OrderingDirection, SqlSecurity, StoredMode, UnpivotNullFilter,
-};
-use crate::error::Span;
-use crate::spine::{Spine, SpineNode};
+use super::*;
+use crate::spine::SpineNode;
 use std::borrow::Cow;
 
 macro_rules! node {

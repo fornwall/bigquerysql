@@ -1,8 +1,4 @@
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 
 pub(super) fn graph_query_body(
     graph: Option<PathExpression>,

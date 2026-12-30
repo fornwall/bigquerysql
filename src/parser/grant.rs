@@ -1,8 +1,5 @@
-use super::Parser;
+use super::*;
 use crate::ast::visit::list_span;
-use crate::ast::*;
-use crate::lexer::keyword::{Keyword, kw};
-use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_grant_or_revoke_statement(&mut self) -> Statement {

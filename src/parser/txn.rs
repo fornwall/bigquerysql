@@ -1,7 +1,4 @@
-use super::Parser;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     /// Parses `BEGIN [TRANSACTION]` or `START TRANSACTION`, and the transaction modes after it.

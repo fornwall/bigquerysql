@@ -1,9 +1,5 @@
-use super::Parser;
 use super::select::aliased_select_column;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 /// A pattern and the tokens it was parsed from, if any. The span of a parenthesized pattern
 /// leaves out the parentheses, which that of an operation on it includes.

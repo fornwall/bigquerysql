@@ -1,9 +1,6 @@
-use super::Parser;
+use super::*;
 use crate::ascii::is_space_char;
-use crate::ast::{Expr, Statement};
-use crate::error::{Error, ErrorKind, Result, Span};
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use crate::error::{Error, ErrorKind};
 use crate::stable_sort;
 use std::fmt::Display;
 

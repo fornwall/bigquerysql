@@ -1,7 +1,4 @@
-use crate::ast::{Hint, HintEntry};
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
-use crate::parser::Parser;
+use super::*;
 use std::mem;
 
 impl Parser<'_> {

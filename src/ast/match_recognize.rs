@@ -1,5 +1,5 @@
 use super::node::{Kind as _, node, with_modifiers};
-use super::{Alias, Expr, Identifier, OptionsList, OrderBy, PartitionBy, SelectList};
+use super::*;
 
 node! {
     /// `MATCH_RECOGNIZE (... MEASURES ... PATTERN (...) DEFINE ...) [AS alias]` after a table.

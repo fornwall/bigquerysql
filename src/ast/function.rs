@@ -1,10 +1,6 @@
 use super::node::{node, with_modifiers};
 use super::visit::Visitable as _;
-use super::{
-    Alias, CreateScope, Expr, Identifier, OptionsList, PathExpression, Query, Script, SqlSecurity,
-    Type, WithConnectionClause,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `CREATE [TEMP] [AGGREGATE] FUNCTION name(parameters) [RETURNS type] ...`, with a SQL,

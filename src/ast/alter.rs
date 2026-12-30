@@ -1,9 +1,5 @@
 use super::node::{Kind as _, node};
-use super::{
-    Collate, ColumnDefinition, ColumnSchema, Expr, GeneratedColumnInfo, Identifier, IndexType,
-    OptionsList, PathExpression, TableConstraint,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `ALTER object_kind [IF EXISTS] name action, ...`, such as `ALTER TABLE t ADD COLUMN c INT64`.

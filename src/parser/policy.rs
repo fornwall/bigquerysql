@@ -1,9 +1,6 @@
-use super::Parser;
 use super::create::CreateHead;
 use super::path::path_of;
-use crate::ast::*;
-use crate::error::Span;
-use crate::lexer::keyword::kw;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_create_row_access_policy(&mut self, head: CreateHead) -> Statement {

@@ -1,9 +1,5 @@
 use super::node::{Kind as _, node};
-use super::{
-    Alias, AtVersionClause, ColumnList, Expr, InsertValuesRow, PathExpression, TableExpr,
-    UpdateItemList,
-};
-use crate::labelled_enum::labelled_enum;
+use super::*;
 
 node! {
     /// `MERGE [INTO] target [AT (...)] [AS alias] USING source ON condition WHEN ...`, of which

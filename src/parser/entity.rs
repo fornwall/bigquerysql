@@ -1,11 +1,8 @@
-use super::Parser;
 use super::create::CreateHead;
+use super::*;
 use crate::ascii::AsciiCase as _;
-use crate::ast::*;
 use crate::bigquery::entity::Entity;
-use crate::error::Span;
-use crate::lexer::keyword::{Keyword, kw, to_identifier_literal};
-use crate::lexer::token::TokenKind;
+use crate::lexer::keyword::to_identifier_literal;
 
 impl Parser<'_> {
     pub(super) fn at_generic_entity_type(&self) -> bool {

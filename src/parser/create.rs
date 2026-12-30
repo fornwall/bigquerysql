@@ -1,11 +1,9 @@
-use super::Parser;
-use crate::ast::*;
+use super::*;
 use crate::bigquery::entity::Entity;
-use crate::error::Span;
-use crate::lexer::keyword::{Keyword, kw};
 
 /// `CREATE [OR REPLACE] [TEMP | TEMPORARY | PUBLIC | PRIVATE]`, which starts every `CREATE`
 /// statement.
+
 #[derive(Clone, Copy)]
 pub(super) struct CreateHead {
     pub start: Span,

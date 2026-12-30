@@ -1,5 +1,4 @@
-use super::node::node;
-use super::{Expr, PathExpression};
+use super::*;
 
 node! {
     /// `CREATE [OR REPLACE] ROW ACCESS POLICY [IF NOT EXISTS] [name] ON target

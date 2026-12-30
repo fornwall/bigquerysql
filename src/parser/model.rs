@@ -1,8 +1,5 @@
-use super::Parser;
 use super::create::CreateHead;
-use crate::ast::*;
-use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
+use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_create_model(&mut self, head: CreateHead) -> Statement {
