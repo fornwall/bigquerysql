@@ -11,6 +11,7 @@ use crate::catalog::Column;
 use std::sync::Arc;
 
 use crate::encoding::range::RangeElement;
+use crate::labelled_enum::labelled_enum;
 use crate::types::{CollationName, StructField, Type, TypeParameterTree};
 
 macro_rules! scalar_types {
@@ -181,9 +182,8 @@ impl ColumnType {
     /// element, whose repetition the field's mode carries.
     pub fn legacy_field_type_name(&self) -> &'static str {
         match self {
-            ColumnType::Scalar(s) => s.legacy_type_name(),
-            ColumnType::Struct(_) => "RECORD",
             ColumnType::Array(element) => element.legacy_field_type_name(),
+            _ => self.schema_type_name(),
         }
     }
 }
@@ -254,29 +254,24 @@ pub struct FieldMetadata {
     pub fields: Vec<FieldMetadata>,
 }
 
-/// How a `NUMERIC` or `BIGNUMERIC` column rounds values written to it, its
-/// `rounding_mode` option.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum RoundingMode {
-    /// `ROUND_HALF_AWAY_FROM_ZERO`, the default.
-    #[default]
-    HalfAwayFromZero,
-    /// `ROUND_HALF_EVEN`.
-    HalfEven,
+labelled_enum! {
+    /// How a `NUMERIC` or `BIGNUMERIC` column rounds values written to it, its
+    /// `rounding_mode` option.
+    #[derive(Default)]
+    pub enum RoundingMode {
+        /// `ROUND_HALF_AWAY_FROM_ZERO`, the default.
+        #[default]
+        HalfAwayFromZero => "ROUND_HALF_AWAY_FROM_ZERO",
+        /// `ROUND_HALF_EVEN`.
+        HalfEven => "ROUND_HALF_EVEN",
+    }
+    #[must_use]
+    pub fn as_str(self) -> &'static str;
 }
 
 impl RoundingMode {
     /// Every mode, in the order of the `ROUNDING_MODE` enum's numbers.
     pub const ALL: [Self; 2] = [Self::HalfAwayFromZero, Self::HalfEven];
-
-    /// The REST and `INFORMATION_SCHEMA` spelling.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::HalfAwayFromZero => "ROUND_HALF_AWAY_FROM_ZERO",
-            Self::HalfEven => "ROUND_HALF_EVEN",
-        }
-    }
 
     /// The mode an option value names, in any case.
     #[must_use]
@@ -287,30 +282,22 @@ impl RoundingMode {
     }
 }
 
-/// The unit of time partitioning, declared from finest to coarsest, which is
-/// the order `Ord` compares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum TimeGranularity {
-    /// One partition per hour.
-    Hour,
-    /// One partition per day.
-    Day,
-    /// One partition per month.
-    Month,
-    /// One partition per year.
-    Year,
-}
-
-impl TimeGranularity {
-    /// The REST `TimePartitioning.type` spelling.
-    pub fn rest_name(self) -> &'static str {
-        match self {
-            TimeGranularity::Hour => "HOUR",
-            TimeGranularity::Day => "DAY",
-            TimeGranularity::Month => "MONTH",
-            TimeGranularity::Year => "YEAR",
-        }
+labelled_enum! {
+    /// The unit of time partitioning, declared from finest to coarsest, which is
+    /// the order `Ord` compares.
+    #[derive(PartialOrd, Ord)]
+    pub enum TimeGranularity {
+        /// One partition per hour.
+        Hour => "HOUR",
+        /// One partition per day.
+        Day => "DAY",
+        /// One partition per month.
+        Month => "MONTH",
+        /// One partition per year.
+        Year => "YEAR",
     }
+    /// It is also the REST `TimePartitioning.type` spelling.
+    pub fn rest_name(self) -> &'static str;
 }
 
 /// How a table's rows are assigned to partitions.

@@ -1,27 +1,21 @@
 use std::sync::Arc;
 
 use crate::ascii::{AsciiCase as _, CaseInsensitiveName, same_names};
+use crate::labelled_enum::labelled_enum;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::stable_sort;
 
 use super::{NameStyle, Type, name_with_fields};
 
-/// Whether a graph element is a node or an edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GraphElementKind {
-    /// A node, typed `GRAPH_NODE`.
-    Node,
-    /// An edge, typed `GRAPH_EDGE`.
-    Edge,
-}
-
-impl GraphElementKind {
-    pub(crate) fn type_name(self) -> &'static str {
-        match self {
-            GraphElementKind::Node => "GRAPH_NODE",
-            GraphElementKind::Edge => "GRAPH_EDGE",
-        }
+labelled_enum! {
+    /// Whether a graph element is a node or an edge.
+    pub enum GraphElementKind {
+        /// A node, typed `GRAPH_NODE`.
+        Node => "GRAPH_NODE",
+        /// An edge, typed `GRAPH_EDGE`.
+        Edge => "GRAPH_EDGE",
     }
+    pub(crate) fn type_name(self) -> &'static str;
 }
 
 /// A property's name and type within a [`GraphElementType`]; names compare case-insensitively.

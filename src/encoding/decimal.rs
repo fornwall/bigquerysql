@@ -27,16 +27,7 @@ pub const BIGNUMERIC_COEFFICIENT_BYTES: usize = 32;
 
 /// The most decimal digits that always fit a `u64`.
 const CHUNK_DIGITS: usize = 19;
-const POWERS_OF_TEN: [u64; CHUNK_DIGITS + 1] = {
-    let mut powers = [1; CHUNK_DIGITS + 1];
-    let mut exponent = 1;
-    while exponent <= CHUNK_DIGITS {
-        powers[exponent] = powers[exponent - 1] * 10;
-        exponent += 1;
-    }
-    powers
-};
-const TEN_POW_19: u64 = POWERS_OF_TEN[CHUNK_DIGITS];
+const TEN_POW_19: u64 = 10_u64.pow(CHUNK_DIGITS as u32);
 const NUMERIC_MAX_COEFFICIENT: i128 = 10_i128.pow(38) - 1;
 const NUMERIC_SCALING_FACTOR: u128 = 10_u128.pow(9);
 
@@ -61,7 +52,7 @@ impl U256 {
             if *self == U256::ZERO {
                 self.0[0] = value;
             } else {
-                self.multiply_add(POWERS_OF_TEN[chunk.len()], value)?;
+                self.multiply_add(10_u64.pow(chunk.len() as u32), value)?;
             }
         }
         Some(())
@@ -87,7 +78,7 @@ impl U256 {
     fn multiply_by_power_of_ten(&mut self, mut exponent: usize) -> Option<()> {
         while exponent > 0 && *self != U256::ZERO {
             let step = exponent.min(CHUNK_DIGITS);
-            self.multiply_add(POWERS_OF_TEN[step], 0)?;
+            self.multiply_add(10_u64.pow(step as u32), 0)?;
             exponent -= step;
         }
         Some(())

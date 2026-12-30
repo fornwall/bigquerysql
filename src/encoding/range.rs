@@ -2,29 +2,22 @@
 
 use super::{temporal, trim_ascii_space};
 use crate::ascii::AsciiCase as _;
+use crate::labelled_enum::labelled_enum;
 use std::cmp::Ordering;
 use std::fmt;
 
-/// The element type of a `RANGE`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum RangeElement {
-    /// `RANGE<DATE>`.
-    Date,
-    /// `RANGE<DATETIME>`.
-    Datetime,
-    /// `RANGE<TIMESTAMP>`.
-    Timestamp,
-}
-
-impl RangeElement {
-    /// The element type's SQL name, such as `DATE`.
-    pub fn name(self) -> &'static str {
-        match self {
-            RangeElement::Date => "DATE",
-            RangeElement::Datetime => "DATETIME",
-            RangeElement::Timestamp => "TIMESTAMP",
-        }
+labelled_enum! {
+    /// The element type of a `RANGE`.
+    #[derive(PartialOrd, Ord)]
+    pub enum RangeElement {
+        /// `RANGE<DATE>`.
+        Date => "DATE",
+        /// `RANGE<DATETIME>`.
+        Datetime => "DATETIME",
+        /// `RANGE<TIMESTAMP>`.
+        Timestamp => "TIMESTAMP",
     }
+    pub fn name(self) -> &'static str;
 }
 
 /// A `RANGE` value, the half-open interval `[start, end)`.

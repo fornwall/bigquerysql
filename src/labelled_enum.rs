@@ -17,7 +17,7 @@ macro_rules! labelled_enum {
         impl $name {
             /// The fixed text that names this value.
             $(#[$method_meta])*
-            $method_vis fn $method($self) -> $label_ty {
+            $method_vis const fn $method($self) -> $label_ty {
                 match $self {
                     $($name::$variant => $label,)+
                 }
