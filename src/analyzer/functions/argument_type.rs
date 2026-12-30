@@ -201,7 +201,7 @@ impl BuiltinArgumentType {
     /// The type of an argument that is not templated or computed.
     pub(super) fn concrete(self) -> &'static Type {
         let ArgumentKind::Concrete(ty) = self.kind() else {
-            unreachable!("{self:?} is not a concrete type");
+            unreachable!("the type is not concrete");
         };
         ty
     }

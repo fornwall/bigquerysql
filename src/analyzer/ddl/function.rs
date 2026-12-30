@@ -139,7 +139,7 @@ impl FunctionArgument {
         match &self.kind {
             TableValuedFunctionArgumentKind::Scalar(ty) => Some(ty.clone()),
             TableValuedFunctionArgumentKind::AnyScalar => None,
-            other => unreachable!("an earlier check rejects a parameter that takes {other:?}"),
+            _ => unreachable!("an earlier check rejects a parameter that takes a table"),
         }
     }
 }

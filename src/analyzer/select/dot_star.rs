@@ -171,11 +171,7 @@ impl Analyzer<'_> {
                     source.column.clone()
                 }
             };
-            source
-                .resolved_column
-                .set(column.clone())
-                .expect("a dot-star source is resolved once per SELECT pass");
-            column
+            source.resolved_column.get_or_init(|| column).clone()
         };
         let r::Expr::GetStructField { ty, field_idx, .. } = &item.resolved else {
             unreachable!("a deferred dot-star expands to struct field getters");
