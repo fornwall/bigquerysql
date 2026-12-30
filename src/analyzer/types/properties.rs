@@ -29,8 +29,7 @@ fn comparison(ty: &Type) -> Comparison {
         | Type::BigNumeric
         | Type::Interval
         | Type::Range(_) => Comparison::Ordering,
-        Type::GraphElement(_) => Comparison::Grouping,
-        Type::GraphPath(_) => Comparison::Equality,
+        Type::GraphElement(_) | Type::GraphPath(_) => Comparison::Grouping,
         Type::Array(_) | Type::Struct(_) | Type::Json | Type::Geography | Type::Measure(_) => {
             Comparison::Unsupported
         }

@@ -180,6 +180,11 @@ GRAPH g MATCH p=(n) RETURN STRUCT(n,p) AS s
   Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
 GRAPH g MATCH p=(n) RETURN [p] AS a
   Returning expressions of type GRAPH_PATH is not allowed at [1:1]
+GRAPH g MATCH p=(:Person)-[]->{1,2}(:Person) RETURN NODES(p)[0].id AS a
+GRAPH g MATCH p=(n) RETURN COUNT(DISTINCT p) AS a
+  Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
+GRAPH g MATCH p=(n) RETURN APPROX_COUNT_DISTINCT(p) AS a
+  Unsupported type STRUCT for aggregate function APPROX_COUNT_DISTINCT
 SELECT AS VALUE n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
   Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
 SELECT AS STRUCT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)

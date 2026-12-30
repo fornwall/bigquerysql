@@ -15,9 +15,11 @@ impl Analyzer<'_> {
         &mut self,
         graph: &PropertyGraph,
         name: &ast::Identifier,
-        element_columns: &[r::ResolvedColumn],
+        path: &[r::Scan],
     ) -> NamedColumn {
-        let element = |kind| common_element_type(graph, element_columns, kind);
+        let mut elements = Vec::new();
+        add_element_types(path, &mut elements);
+        let element = |kind| common_element_type(graph, &elements, kind);
         let ty = Type::GraphPath(Arc::new(GraphPathType {
             node_type: element(GraphElementKind::Node),
             edge_type: element(GraphElementKind::Edge),
@@ -95,16 +97,33 @@ impl Analyzer<'_> {
     }
 }
 
+/// The types of the nodes and edges that `scans` find, with those in repetitions and those that
+/// have no variable.
+fn add_element_types<'s>(scans: &'s [r::Scan], elements: &mut Vec<&'s GraphElementType>) {
+    for scan in scans {
+        let columns = match scan {
+            r::Scan::GraphNode(node) => &node.column_list,
+            r::Scan::GraphEdge(edge) => &edge.column_list,
+            r::Scan::GraphPath(path) => {
+                add_element_types(&path.input_scan_list, elements);
+                continue;
+            }
+            _ => unreachable!("a graph path has nodes, edges and paths"),
+        };
+        elements.extend(columns.iter().filter_map(|column| match &column.ty {
+            Type::GraphElement(element) => Some(&**element),
+            _ => None,
+        }));
+    }
+}
+
 /// The type that the nodes, or the edges, of a path share.
 fn common_element_type(
     graph: &PropertyGraph,
-    columns: &[r::ResolvedColumn],
+    elements: &[&GraphElementType],
     kind: GraphElementKind,
 ) -> Arc<GraphElementType> {
-    let elements = columns.iter().filter_map(|column| match &column.ty {
-        Type::GraphElement(element) if element.kind == kind => Some(element),
-        _ => None,
-    });
+    let elements = elements.iter().filter(|element| element.kind == kind);
     let tables = elements
         .clone()
         .flat_map(|element| &element.element_table_names);

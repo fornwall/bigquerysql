@@ -53,10 +53,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         );
     }
     if let Some((name, ty)) = unsupported_sketch_argument(function, *alias, args) {
-        reject!(
-            "Unsupported type {} for aggregate function {name}",
-            ty.external_name()
-        );
+        reject!("Unsupported type {ty} for aggregate function {name}");
     }
     if *distinct {
         composite_distinct("Aggregate functions", args)?;
@@ -204,32 +201,39 @@ fn is_kll_sketch(builtin: BuiltinFunction) -> bool {
     )
 }
 
+/// What an aggregate calls the type of a composite value. A graph path is one.
+fn composite_name(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::GraphPath(_) => Some("STRUCT"),
+        ty => ty.is_composite().then(|| ty.external_name()),
+    }
+}
+
 fn composite_distinct(subject: &str, args: &[r::Expr]) -> Result<()> {
-    let composite = args.iter().map(r::Expr::ty).find(|ty| ty.is_composite());
-    reject_if(composite.map(|ty| {
-        format!(
-            "{subject} with DISTINCT cannot be used with arguments of type {}",
-            ty.external_name()
-        )
-    }))
+    let composite = args.iter().find_map(|arg| composite_name(arg.ty()));
+    reject_if(
+        composite.map(|ty| {
+            format!("{subject} with DISTINCT cannot be used with arguments of type {ty}")
+        }),
+    )
 }
 
 fn unsupported_sketch_argument<'a>(
     function: &'a Function,
     alias: Option<u8>,
     args: &'a [r::Expr],
-) -> Option<(Cow<'a, str>, &'a Type)> {
+) -> Option<(Cow<'a, str>, &'static str)> {
     use crate::function::BuiltinFunction as B;
     let Function::Builtin(builtin) = function else {
         return None;
     };
     let ty = args.first()?.ty();
     match builtin {
-        B::ApproxQuantiles if *ty == Type::Interval => Some((function.called_name(alias), ty)),
-        B::ApproxCountDistinct | B::ApproxTopCount | B::ApproxTopSum
-            if matches!(ty, Type::Struct(_) | Type::Array(_)) =>
-        {
-            Some((Cow::Owned(builtin.sql_name()), ty))
+        B::ApproxQuantiles if *ty == Type::Interval => {
+            Some((function.called_name(alias), ty.external_name()))
+        }
+        B::ApproxCountDistinct | B::ApproxTopCount | B::ApproxTopSum => {
+            composite_name(ty).map(|ty| (Cow::Owned(builtin.sql_name()), ty))
         }
         _ => None,
     }

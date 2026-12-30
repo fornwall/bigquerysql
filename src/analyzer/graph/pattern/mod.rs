@@ -182,7 +182,7 @@ impl Analyzer<'_> {
             .map(|(head, tail)| (head.clone(), tail.clone()))
             .expect("a graph path has a node");
         let path_column = path.path_name.as_ref().map(|path_name| {
-            let named = self.bind_named_graph_path(context.graph, path_name, &element_columns);
+            let named = self.bind_named_graph_path(context.graph, path_name, &input_scan_list);
             names.push(named.clone());
             named.column
         });
