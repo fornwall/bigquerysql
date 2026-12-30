@@ -16,6 +16,11 @@ tree_types! {
         pub default_value: Option<ColumnDefaultValue>,
         /// The sequence that fills the column, if it is an identity column.
         pub identity: Option<IdentityColumn>,
+        /// Whether the column is `HIDDEN`, which BigQuery supports for no column.
+        pub is_hidden: bool,
+        /// The error for the expression or the sequence that generates the column, if BigQuery
+        /// does not support it.
+        pub generation_error: Option<&'static str>,
     }
 
     /// `GENERATED ... AS IDENTITY (...)` of a column. BigQuery supports neither limits nor a cycle.

@@ -19,6 +19,13 @@ pub(super) fn written_identity_column(table: &r::CreateTableBase) -> Result<()> 
     }))
 }
 
+fn hidden_column(columns: &[r::ColumnDefinition]) -> Result<()> {
+    if columns.iter().any(|column| column.is_hidden) {
+        reject!("HIDDEN columns are not supported");
+    }
+    Ok(())
+}
+
 /// The rules on the columns that a statement declares or alters, and on their fields.
 pub(super) struct ColumnWalk<'w, 'c> {
     values: &'w mut OptionValueChecker<'c>,
@@ -31,9 +38,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     }
 
     pub(super) fn created_columns(&mut self, base: &r::CreateTableBase) -> Result<()> {
-        if self.target != OptionTarget::LoadDataColumn {
-            collation::supported(&base.collation_name)?;
-        }
+        hidden_column(&base.column_definition_list)?;
         for column in base.column_definition_list.iter().rev() {
             self.column(column)?;
             collation::of_column(&column.column)?;
@@ -42,12 +47,13 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     }
 
     pub(super) fn annotated_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
+        hidden_column(columns)?;
         let mut last_to_first = columns.iter().rev();
         last_to_first.try_for_each(|column| self.column(column))
     }
 
     fn column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
-        self.field(&DeclaredField::of(column))
+        self.field(&DeclaredField::of(column), column.generation_error)
     }
 
     pub(super) fn altered_columns(&mut self, alter: &r::AlterObjectStmt) -> Result<()> {
@@ -57,7 +63,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                 r::AlterAction::AlterColumnSetDataType(set) => {
                     if let Some(annotations) = &set.updated_annotations {
                         let (column, ty) = (&set.column, &set.updated_type);
-                        self.field(&DeclaredField::new(column, ty, annotations))?;
+                        self.field(&DeclaredField::new(column, ty, annotations), None)?;
                     }
                 }
                 _ => {}
@@ -67,6 +73,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     }
 
     fn added_column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
+        hidden_column(std::slice::from_ref(column))?;
         self.column(column)?;
         fields::empty_struct(column)?;
         fields::illegal_field_name(column)?;
@@ -79,7 +86,12 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         added_column_default(column)
     }
 
-    fn field(&mut self, field: &DeclaredField<'_>) -> Result<()> {
+    /// `generation_error` is that of a column.
+    fn field(
+        &mut self,
+        field: &DeclaredField<'_>,
+        generation_error: Option<&'static str>,
+    ) -> Result<()> {
         let (path, annotations) = (&*field.path, field.annotations);
         let is_array = matches!(field.ty, Type::Array(_));
         if is_array && annotations.not_null {
@@ -98,13 +110,19 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                  to after ARRAY<>."
             );
         }
-        self.field_options(path, &annotations.option_list)?;
+        self.field_options(path, &annotations.option_list, generation_error.is_some())?;
         collation::supported(&annotations.collation_name)?;
+        reject_if(generation_error)?;
         let mut last_to_first = field.children().rev();
-        last_to_first.try_for_each(|field| self.field(&field))
+        last_to_first.try_for_each(|field| self.field(&field, None))
     }
 
-    fn field_options(&mut self, path: &str, options: &[r::ResolvedOption]) -> Result<()> {
+    fn field_options(
+        &mut self,
+        path: &str,
+        options: &[r::ResolvedOption],
+        is_generated: bool,
+    ) -> Result<()> {
         if options.is_empty() {
             return Ok(());
         }
@@ -115,7 +133,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                 ("asynchronous", None) => Err(Error::unsupported(
                     "a column's `asynchronous` option whose value the catalog did not evaluate",
                 )),
-                ("asynchronous", Some(r::Value::Bool(true))) => Err(invalid!(
+                ("asynchronous", Some(r::Value::Bool(true))) if !is_generated => Err(invalid!(
                     "asynchronous option is only supported for generated columns."
                 )),
                 // `embedding_column` checks FALSE.

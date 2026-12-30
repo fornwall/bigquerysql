@@ -367,6 +367,8 @@ impl Analyzer<'_> {
                     column: resolved,
                     default_value: None,
                     identity: None,
+                    is_hidden: false,
+                    generation_error: None,
                 }
             })
             .collect()

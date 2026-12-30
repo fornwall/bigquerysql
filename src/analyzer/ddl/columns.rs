@@ -2,7 +2,6 @@ use crate::analyzer::{Analyzer, Scope, column_default, types};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
@@ -102,29 +101,25 @@ impl Analyzer<'_> {
             .map(|expr| self.resolve_column_default_value(expr, Some(&ty), scope))
             .transpose()?;
         let resolved = self.new_column(table_name, column.name.name.clone(), ty.clone());
-        if column_attributes(schema)
-            .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. }))
-        {
-            self.deferred_errors.defer(
-                Before::Declaration,
-                invalid!("HIDDEN columns are not supported"),
-            );
-        }
-        let mut identity = None;
-        if let Some(generated) = generated {
-            let error = if let ast::GeneratedColumnValue::Identity(clause) = &generated.value {
-                let mode = generated.generated_mode;
-                let (resolved, error) = self.resolve_identity(mode, clause, Some(&ty), false)?;
-                identity = Some(resolved);
-                error
-            } else {
-                let declared = (!matches!(schema.kind, ast::ColumnSchemaKind::Inferred))
-                    .then_some((&ty, annotations.as_ref()));
-                Some(self.generated_column_error(generated, declared, scope)?)
-            };
-            self.deferred_errors
-                .defer(Before::Declaration, error.map(|error| invalid!("{error}")));
-        }
+        let is_hidden = column_attributes(schema)
+            .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. }));
+        let (identity, generation_error) = match generated {
+            None => (None, None),
+            Some(generated) => match &generated.value {
+                ast::GeneratedColumnValue::Identity(clause) => {
+                    let mode = generated.generated_mode;
+                    let (identity, error) =
+                        self.resolve_identity(mode, clause, Some(&ty), false)?;
+                    (Some(identity), error)
+                }
+                ast::GeneratedColumnValue::Expr(_) => {
+                    let declared = (!matches!(schema.kind, ast::ColumnSchemaKind::Inferred))
+                        .then_some((&ty, annotations.as_ref()));
+                    let error = self.generated_column_error(generated, declared, scope)?;
+                    (None, Some(error))
+                }
+            },
+        };
         Ok(r::ColumnDefinition {
             name: column.name.name.to_string(),
             ty,
@@ -132,6 +127,8 @@ impl Analyzer<'_> {
             column: resolved,
             default_value,
             identity,
+            is_hidden,
+            generation_error,
         })
     }
 

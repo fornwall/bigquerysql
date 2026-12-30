@@ -114,27 +114,21 @@ ALTER TABLE sq_scratch.sweep ADD COLUMN c FLOAT64 AS ((SELECT RAND())) STORED
 CREATE TABLE sq_scratch.zz (a INT64 HIDDEN, b INT64 AS (a))
   HIDDEN columns are not supported
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) DEFAULT COLLATE 'x'
-  Unsupported generated column expression.
-  BigQuery: Collation 'x' is unsupported.
+  Collation 'x' is unsupported.
 CREATE TABLE sq_scratch.zz (a INT64, c INT64 AS (a), b ARRAY<INT64> NOT NULL)
-  Unsupported generated column expression.
-  BigQuery: NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
+  NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
 CREATE TABLE sq_scratch.zz (a INT64, b ARRAY<INT64> NOT NULL, c INT64 AS (a))
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a INT64, b AS ([a]) NOT NULL)
-  Unsupported generated column expression.
-  BigQuery: NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
+  NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
 CREATE TABLE sq_scratch.zz (a INT64, c INT64 AS (a) OPTIONS(description='a', description='b'))
-  Unsupported generated column expression.
-  BigQuery: 'description' is specified more than once in OPTIONS for field c
+  'description' is specified more than once in OPTIONS for field c
 CREATE TABLE sq_scratch.zz (a INT64, b STRING COLLATE 'x' AS ('a'))
-  Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
-  BigQuery: Collation 'x' is unsupported.
+  Collation 'x' is unsupported.
 CREATE TABLE sq_scratch.zz (a INT64, c INT64 AS (a) OPTIONS(asynchronous=true))
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a INT64, c INT64 AS (a), b INT64 OPTIONS(asynchronous=true))
-  Unsupported generated column expression.
-  BigQuery: asynchronous option is only supported for generated columns.
+  asynchronous option is only supported for generated columns.
 CREATE TABLE sq_scratch.zz (a INT64, b STRUCT<x ARRAY<INT64> NOT NULL> AS (STRUCT([1] AS x)))
   Unsupported generated column expression.
 
@@ -144,26 +138,72 @@ CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) CLUSTER BY nope
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (a)) PARTITION BY b
   PARTITION BY expression may not be a floating point type at [1:69]
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a) PRIMARY KEY)
-  Unsupported generated column expression.
-  BigQuery: Enforcement of primary keys is not supported
+  Enforcement of primary keys is not supported
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(description='a', description='b')
-  Unsupported generated column expression.
-  BigQuery: 'description' is specified more than once in table OPTIONS
+  'description' is specified more than once in table OPTIONS
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(partition_expiration_days=1)
-  Unsupported generated column expression.
-  BigQuery: partition_expiration_days value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
+  partition_expiration_days value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) AS SELECT 1 AS a
   The number of columns in the column definition list does not match the number of columns produced by the query at [1:28]
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) AS SELECT 1 AS a, 'x' AS b
   Column 'b' has type INT64 which cannot be coerced from query output type STRING at [1:38]
 CREATE EXTERNAL TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(format='CSV')
-  Unsupported generated column expression.
-  BigQuery: required option uris missing
+  required option uris missing
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(labels=[('A','b')])
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) CLUSTER BY a, a
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) AS SELECT 1 AS a, 2 AS b INTERSECT ALL SELECT 1, 2
+  Unsupported generated column expression.
+
+# A hidden column comes after the default collation and the options of the table, and before its columns
+CREATE TABLE sq_scratch.zz (a INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5)) DEFAULT COLLATE 'x'
+  Collation 'x' is unsupported.
+CREATE TABLE sq_scratch.zz (a INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5), b ARRAY<INT64> NOT NULL)
+  NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
+CREATE TABLE sq_scratch.zz (b ARRAY<INT64> NOT NULL, a INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5))
+  MAXVALUE for identity columns is not supported
+CREATE TABLE sq_scratch.zz (a INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5)) OPTIONS(partition_expiration_days=1)
+  partition_expiration_days value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
+CREATE TABLE sq_scratch.zz (a INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5) PRIMARY KEY)
+  Enforcement of primary keys is not supported
+CREATE TABLE sq_scratch.zz (a INT64 HIDDEN, b INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5))
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.zz (a INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5) OPTIONS(description='a', description='b'))
+  'description' is specified more than once in OPTIONS for field a
+CREATE TABLE sq_scratch.zz (a INT64 HIDDEN, b ARRAY<INT64> NOT NULL)
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a), c INT64 AS (a) OPTIONS(description='a', description='b'))
+  'description' is specified more than once in OPTIONS for field c
+CREATE TABLE sq_scratch.zz (a INT64, c INT64 AS (a) OPTIONS(description='a', description='b'), b INT64 AS (a))
+  Unsupported generated column expression.
+CREATE TABLE sq_scratch.zz (a INT64, b STRUCT<x STRING COLLATE 'x'> AS (STRUCT('a' AS x)))
+  Unsupported generated column expression.
+CREATE TABLE sq_scratch.zz (a INT64, b STRING(MAX) AS ('a'))
+  Field 'b' has unsupported type parameter MAX
+CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(file_format='PARQUET')
+  file_format is not supported
+ALTER TABLE sq_scratch.sweep ADD COLUMN a INT64 HIDDEN NOT NULL
+  HIDDEN columns are not supported
+ALTER TABLE sq_scratch.sweep ADD COLUMN c ARRAY<INT64> HIDDEN NOT NULL
+  HIDDEN columns are not supported
+ALTER TABLE sq_scratch.sweep ADD COLUMN a INT64 HIDDEN, ADD COLUMN c INT64 NOT NULL
+  HIDDEN columns are not supported
+ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 NOT NULL, ADD COLUMN a INT64 HIDDEN
+  Cannot add required fields to an existing schema. (field: c)
+ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 GENERATED ALWAYS AS IDENTITY (MAXVALUE 5) NOT NULL
+  ALTER TABLE ADD COLUMN does not support generated identity columns yet at [1:41]
+CREATE EXTERNAL TABLE sq_scratch.zz (a INT64 HIDDEN) OPTIONS(format='CSV')
+  required option uris missing
+CREATE TABLE sq_scratch.zz (a INT64 HIDDEN, a2 STRING) DEFAULT COLLATE 'x' OPTIONS(description='a', description='b')
+  Collation 'x' is unsupported.
+CREATE EXTERNAL TABLE sq_scratch.zz (a INT64 HIDDEN, b ARRAY<INT64> NOT NULL) OPTIONS(format='CSV', uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  HIDDEN columns are not supported
+CREATE EXTERNAL TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(format='CSV', uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  Unsupported generated column expression.
+LOAD DATA INTO sq_scratch.zz_t (a INT64 HIDDEN) FROM FILES(format='CSV', uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
+  HIDDEN columns are not supported
+LOAD DATA INTO sq_scratch.zz_t (a INT64, b INT64 AS (a)) FROM FILES(format='CSV', uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
   Unsupported generated column expression.
 
 # An added generated column reads the table and the columns added before it
@@ -202,18 +242,15 @@ ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (SUM(c_int64) OVER ()) STORED
 
 # An added generated column's error comes in the order of the actions
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 NOT NULL, ADD COLUMN d INT64 AS (c_int64) STORED
-  Unsupported generated column expression.
-  BigQuery: Cannot add required fields to an existing schema. (field: c)
+  Cannot add required fields to an existing schema. (field: c)
 ALTER TABLE sq_scratch.sweep ADD COLUMN d INT64 AS (c_int64) STORED, ADD COLUMN c INT64 NOT NULL
   Unsupported generated column expression.
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (1) STORED HIDDEN
   HIDDEN columns are not supported
 ALTER TABLE sq_scratch.sweep ADD COLUMN c ARRAY<INT64> AS ([1]) STORED NOT NULL
-  Unsupported generated column expression.
-  BigQuery: NOT NULL cannot be applied to ARRAY field 'c'. NULL arrays are always stored as an empty array.
+  NOT NULL cannot be applied to ARRAY field 'c'. NULL arrays are always stored as an empty array.
 ALTER TABLE sq_scratch.sweep ADD COLUMN `d!` INT64, ADD COLUMN c INT64 AS (1) STORED
-  Unsupported generated column expression.
-  BigQuery: Illegal field name: d!
+  Illegal field name: d!
 ALTER TABLE sq_scratch.sweep ADD COLUMN `d!` INT64 AS (c_int64) STORED
   Unsupported generated column expression.
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (1) STORED, DROP COLUMN nope

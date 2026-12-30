@@ -363,6 +363,9 @@ fn declaration(
             let Some(table) = created.table else {
                 return Ok(());
             };
+            if !matches!(stmt, S::LoadData(_)) {
+                collation::supported(&table.collation_name)?;
+            }
             option_values::table_option_values(created, table, values)?;
             partition_by::partition_only_table_options(created, table, values)?;
             if table.connection.is_none() && !matches!(stmt, S::LoadData(_)) {
