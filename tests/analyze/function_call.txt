@@ -761,6 +761,7 @@ SELECT ML.ROBUST_SCALER(x, [25, 75, 80]) OVER () FROM UNNEST([1.0]) AS x
   The quantile_range of ML.ROBUST_SCALER should be a non-null 2-elements ARRAY<INT64>, but its length is 3. at [1:8]
 SELECT ML.BUCKETIZE(1.0, [])
   Argument 2 to ML.BUCKETIZE should be non-empty array at [1:8]
+SELECT ML.BUCKETIZE(1.0, CAST([] AS ARRAY<FLOAT64>)), ML.BUCKETIZE(1.0, ARRAY<INT64>[])
 
 # CONTAINS_SUBSTR needs a constant to look for, but may be given a column as json_scope
 SELECT SAFE.CONTAINS_SUBSTR(label, label) FROM t

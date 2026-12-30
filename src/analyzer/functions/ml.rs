@@ -1,9 +1,9 @@
 //! The checks and result types of the `ML.` functions.
 
-use super::argument_check::{Arguments, literal, string};
+use super::argument_check::{Arguments, string};
 use super::argument_type::BuiltinArgumentType as A;
 use super::matcher::input_argument_type;
-use crate::analyzer::types::{is_literal, is_untyped_null};
+use crate::analyzer::types::{is_literal, is_untyped_empty_array, is_untyped_null};
 use crate::ascii::{AsciiCase as _, NameSet};
 use crate::error::Result;
 use crate::function::BuiltinFunction;
@@ -135,7 +135,7 @@ pub(super) fn bucketize(call: &Arguments<'_>) -> Result<()> {
     let points = &call.args[1];
     let required = if !matches!(points.ty(), Type::Array(element) if element.is_numeric()) {
         "numerical"
-    } else if matches!(literal(points), Some(r::Value::Array(points)) if points.is_empty()) {
+    } else if is_untyped_empty_array(points) {
         "non-empty"
     } else {
         return Ok(());
