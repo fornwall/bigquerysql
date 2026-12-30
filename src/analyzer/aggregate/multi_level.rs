@@ -6,9 +6,13 @@ impl Analyzer<'_> {
         &self,
         group_by: &ast::GroupBy,
         call: &UnresolvedCall<'_>,
-        function: BuiltinFunction,
+        function: &Function,
     ) -> Result<()> {
         let (name, span) = (&call.name, call.span);
+        let builtin = match *function {
+            Function::Builtin(builtin) => Some(counted_aggregate(builtin, call.args)),
+            Function::UserDefined(_) => None,
+        };
         if (call.modifiers).is_some_and(|modifiers| modifiers.having_modifier.is_some()) {
             reject!(
                 group_by.span,
@@ -60,10 +64,16 @@ impl Analyzer<'_> {
             reject!(
                 span,
                 "Aggregate function {} not allowed in {}",
-                function.sql_name_as(name),
+                builtin.map_or_else(|| name.to_string(), |builtin| builtin.sql_name_as(name)),
                 self.expr_context.error_clause()
             );
         }
+        let Some(function) = builtin.filter(|builtin| *builtin != BuiltinFunction::AiAgg) else {
+            reject!(
+                span,
+                "GROUP BY modifiers are not yet supported on user-defined functions."
+            );
+        };
         let differential_privacy_variant = self.privacy_mode()
             == Some(PrivacyMode::DifferentialPrivacy)
             && (function == BuiltinFunction::Grouping

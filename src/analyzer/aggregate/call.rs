@@ -43,15 +43,7 @@ impl Analyzer<'_> {
         scope: &Scope,
         group_by: &ast::GroupBy,
     ) -> Result<r::Expr> {
-        let builtin = match function {
-            Function::Builtin(builtin) if builtin != BuiltinFunction::AiAgg => builtin,
-            _ => reject!(
-                call.span,
-                "GROUP BY modifiers are not yet supported on user-defined functions."
-            ),
-        };
-        let counted = counted_aggregate(builtin, call.args);
-        self.validate_aggregate_group_by(group_by, &call, counted)?;
+        self.validate_aggregate_group_by(group_by, &call, &function)?;
         let enclosing = self.enter_multi_level_aggregation(scope);
         let grouped = self.resolve_aggregate_group_by(group_by);
         let call =

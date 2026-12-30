@@ -261,6 +261,10 @@ SELECT AI.AGG(x, 'sum' WHERE TRUE) FROM (SELECT 'a' AS x)
   WHERE clause not supported in AI.AGG
 SELECT AI.AGG(x, 'sum' GROUP BY x) FROM (SELECT 'a' AS x)
   GROUP BY modifiers are not yet supported on user-defined functions. at [1:8]
+SELECT AI.AGG(x, 'sum' GROUP BY CUBE(x)) FROM (SELECT 'a' AS x)
+  GROUP BY CUBE is not supported inside an aggregate function. at [1:33]
+SELECT x FROM (SELECT 'a' AS x) WHERE AI.AGG(x, 'sum' GROUP BY x) = ''
+  Aggregate function BIGQUERYGOOGLESQL:AI.AGG not allowed in WHERE clause at [1:39]
 SELECT AI.AGG(x, 'sum' IGNORE NULLS) FROM (SELECT 'a' AS x)
   IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function ai.agg at [1:8]
 SELECT AI.AGG(DISTINCT x, 'sum') FROM (SELECT COLLATE('a', 'und:ci') AS x)
@@ -287,5 +291,6 @@ SELECT AI.CLASSIFY('a', ['b']), AI.SCORE((x, x)) FROM UNNEST(['a']) AS x
 SELECT AI.SCORE(x, max_error_ratio => 2.0) FROM UNNEST(['a']) AS x
   The max_error_ratio argument to ai.score must be between 0.0 and 1.0.
 SELECT AI.SCORE((x, 'b')), AI.SCORE(CONCAT('b', x)) FROM UNNEST(['a']) AS x
+SELECT AI.SCORE((SELECT 'b' |> DISTINCT))
 SELECT AI.SCORE(p) FROM (SELECT (x, 'b') AS p FROM UNNEST(['a']) AS x)
 SELECT AI.SCORE(x) FROM UNNEST(['a']) AS x WHERE FALSE

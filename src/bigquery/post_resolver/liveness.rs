@@ -60,6 +60,7 @@ impl<'a> RowCounts<'a> {
                 r::Scan::Aggregate(aggregate)
                     if aggregate.base.group_by_list.is_empty()
                         && aggregate.base.grouping_set_list.is_empty() => {}
+                r::Scan::Aggregate(aggregate) => inputs.push(&aggregate.input),
                 r::Scan::Project(project) => inputs.push(&project.input),
                 r::Scan::Analytic(analytic) => inputs.push(&analytic.input),
                 r::Scan::OrderBy(order_by) => inputs.push(&order_by.input),
@@ -73,7 +74,6 @@ impl<'a> RowCounts<'a> {
                 }
                 r::Scan::Table(_)
                 | r::Scan::Array(_)
-                | r::Scan::Aggregate(_)
                 | r::Scan::Filter(_)
                 | r::Scan::SetOperation(_) => return false,
                 _ => {}
