@@ -170,18 +170,12 @@ pub(super) fn property_graph_option_values(
     graph: &r::CreatePropertyGraphStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let mut check = |options, target| {
-        let list = OptionsClause::from(target);
-        check_options(options, &list, &mut |declared, option| {
-            values.valid_value(declared, option, &list).map(|_| ())
-        })
-    };
     for label in &graph.label_list {
-        check(&label.option_list, OptionTarget::GraphLabel)?;
+        plain_options(&label.option_list, OptionTarget::GraphLabel, values)?;
     }
     let tables = graph.node_table_list.iter().chain(&graph.edge_table_list);
     for property in tables.flat_map(|table| &table.property_definition_list) {
-        check(&property.option_list, OptionTarget::GraphProperty)?;
+        plain_options(&property.option_list, OptionTarget::GraphProperty, values)?;
     }
     Ok(())
 }
@@ -312,7 +306,7 @@ pub(super) fn materialized_view_options(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let (options, target) = (&view.base.option_list, OptionTarget::MaterializedView);
-    constant_options(options, target)?;
+    plain_options(options, target, values)?;
     let Some(option) = named_option(options, "replication_interval_seconds") else {
         return Ok(());
     };
@@ -418,8 +412,20 @@ impl OptionsClause<'_> {
     }
 }
 
-pub(super) fn constant_options(options: &[r::ResolvedOption], target: OptionTarget) -> Result<()> {
-    check_options(options, &target.into(), &mut |_, _| Ok(()))
+/// Checks and evaluates the options of a list that has no rules of its own, one after the other.
+pub(super) fn plain_options(
+    options: &[r::ResolvedOption],
+    target: OptionTarget,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    let list = target.into();
+    // No later rule reads these values, so none becomes uncertain where one is not evaluated.
+    let skipped_a_value = values.skipped_a_value;
+    check_options(options, &list, &mut |declared, option| {
+        values.valid_value(declared, option, &list).map(|_| ())
+    })?;
+    values.skipped_a_value = skipped_a_value;
+    Ok(())
 }
 
 /// Checks each option's name and constancy, then passes its declaration and the option itself to
@@ -515,6 +521,6 @@ pub(super) fn altered_options(
             }
             schema_options::expirations_are_positive(options)
         }
-        _ => constant_options(options, target),
+        _ => plain_options(options, target, values),
     }
 }

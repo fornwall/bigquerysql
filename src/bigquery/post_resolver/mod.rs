@@ -159,7 +159,7 @@ fn rules(
     }
     match stmt {
         S::CreateView(view) => {
-            option_values::constant_options(&view.base.option_list, OptionTarget::View)?;
+            option_values::plain_options(&view.base.option_list, OptionTarget::View, values)?;
         }
         S::CreateMaterializedView(view) => {
             option_values::materialized_view_options(view, values)?;
@@ -288,9 +288,11 @@ fn declaration(
         S::Drop(drop) if drop.object_kind == SchemaObjectKind::Connection => {
             connection_and_schema::connection_name(&drop.name_path)
         }
-        S::CreateConnection(create) => connection_and_schema::created_connection(create),
-        S::CreateExternalSchema(create) => connection_and_schema::created_external_schema(create),
-        S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop),
+        S::CreateConnection(create) => connection_and_schema::created_connection(create, values),
+        S::CreateExternalSchema(create) => {
+            connection_and_schema::created_external_schema(create, values)
+        }
+        S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop, values),
         S::CreatePropertyGraph(create) if create.is_temp => {
             Err(invalid!("CREATE TEMP PROPERTY GRAPH is unsupported"))
         }
@@ -346,7 +348,8 @@ fn declaration(
         }
         S::CreateSnapshotTable(snapshot) => {
             partition_by::whole_source(&snapshot.clone_from, "CLONE")?;
-            option_values::constant_options(&snapshot.option_list, OptionTarget::SnapshotTable)
+            let target = OptionTarget::SnapshotTable;
+            option_values::plain_options(&snapshot.option_list, target, values)
         }
         S::CreateView(view) => {
             deferred.report(Before::Declaration)?;

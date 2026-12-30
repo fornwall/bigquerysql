@@ -227,8 +227,8 @@ pub trait Catalog {
         Ok(())
     }
 
-    /// The default time zone of [`ConstantEvaluator::Request`] and of the expression of a table's
-    /// `FOR SYSTEM_TIME AS OF` clause, overriding the one in
+    /// The default time zone of the literals that [`ConstantEvaluator::Request`] and the
+    /// expression of a table's `FOR SYSTEM_TIME AS OF` clause read, overriding the one in
     /// [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
     ///
     /// In BigQuery it is `America/Los_Angeles` in a request that does not set `@@time_zone`.
@@ -316,7 +316,7 @@ pub trait Catalog {
 }
 
 /// The two evaluators of constant expressions in BigQuery, which differ in the functions they
-/// know and in their default time zone.
+/// know. Both evaluate calls in the zone of [`Catalog::request_option_time_zone`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConstantEvaluator {
     /// Evaluates what the analysis of a statement reads.

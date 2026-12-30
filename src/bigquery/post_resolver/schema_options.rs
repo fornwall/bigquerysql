@@ -88,7 +88,7 @@ fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<
         reject!("Invalid REPLICA location ''");
     }
     let target = OptionTarget::Replica;
-    option_values::constant_options(options, target)?;
+    option_values::plain_options(options, target, values)?;
     let is_empty = match named_option(options, "location") {
         Some(location) => values
             .value(location, &target.into())?

@@ -110,21 +110,21 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                  to after ARRAY<>."
             );
         }
-        self.field_options(path, &annotations.option_list, generation_error.is_some())?;
+        let is_asynchronous = self.field_options(path, &annotations.option_list)?;
         collation::supported(&annotations.collation_name)?;
+        if is_asynchronous && generation_error.is_none() {
+            reject!("asynchronous option is only supported for generated columns.");
+        }
         reject_if(generation_error)?;
         let mut last_to_first = field.children().rev();
         last_to_first.try_for_each(|field| self.field(&field, None))
     }
 
-    fn field_options(
-        &mut self,
-        path: &str,
-        options: &[r::ResolvedOption],
-        is_generated: bool,
-    ) -> Result<()> {
+    /// Checks the options of a field, and returns whether `asynchronous` is `TRUE` among them.
+    fn field_options(&mut self, path: &str, options: &[r::ResolvedOption]) -> Result<bool> {
+        let mut is_asynchronous = false;
         if options.is_empty() {
-            return Ok(());
+            return Ok(is_asynchronous);
         }
         let list = OptionsClause::of_field(self.target, path);
         check_options(options, &list, &mut |declared, option| {
@@ -133,12 +133,14 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                 ("asynchronous", None) => Err(Error::unsupported(
                     "a column's `asynchronous` option whose value the catalog did not evaluate",
                 )),
-                ("asynchronous", Some(r::Value::Bool(true))) if !is_generated => Err(invalid!(
-                    "asynchronous option is only supported for generated columns."
-                )),
                 // `embedding_column` checks FALSE.
+                ("asynchronous", Some(value)) => {
+                    is_asynchronous = *value == r::Value::Bool(true);
+                    Ok(())
+                }
                 _ => Ok(()),
             }
-        })
+        })?;
+        Ok(is_asynchronous)
     }
 }

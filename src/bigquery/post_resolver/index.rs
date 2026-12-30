@@ -1,4 +1,4 @@
-use super::option_values::{OptionValueChecker, OptionsClause, check_options, constant_options};
+use super::option_values::{OptionValueChecker, OptionsClause, check_options, plain_options};
 use super::partition_by::partition_by;
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -31,7 +31,7 @@ pub(super) fn created_index(
              double when creating a vector index"
         );
     }
-    constant_options(&create.option_list, OptionTarget::VectorIndex)?;
+    plain_options(&create.option_list, OptionTarget::VectorIndex, values)?;
     vector_index_partitioning(create, values)?;
     let mut stored = create.storing_expression_list.iter();
     if !stored.all(|stored| matches!(stored, r::Expr::ColumnRef { .. })) {

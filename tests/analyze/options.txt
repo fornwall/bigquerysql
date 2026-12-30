@@ -50,6 +50,12 @@ CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(kms_key_name = 'x
   Unsupported option 'kms_key_name' in OPTIONS for field a.b
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(asynchronous = true))
   asynchronous option is only supported for generated columns.
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(asynchronous = true, kms_key_name = 'x'))
+  Unsupported option 'kms_key_name' in OPTIONS for field a
+CREATE TABLE sq_scratch.opt_probe_zz (a STRING COLLATE 'zzz' OPTIONS(asynchronous = true))
+  Collation 'zzz' is unsupported.
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<x STRING(MAX)> OPTIONS(asynchronous = true))
+  asynchronous option is only supported for generated columns.
 # FALSE stands for a generated embedding column (measured 2026-10-24)
 CREATE TABLE sq_scratch.opt_probe_zz (a STRING OPTIONS(asynchronous = NULL))
 CREATE TABLE sq_scratch.opt_probe_zz (a STRING OPTIONS(asynchronous = (1 = 2)))

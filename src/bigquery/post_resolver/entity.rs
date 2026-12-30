@@ -1,4 +1,4 @@
-use super::option_values::constant_options;
+use super::option_values::{OptionValueChecker, plain_options};
 use super::*;
 use crate::bigquery::entity::{AlterActions, Entity};
 
@@ -24,7 +24,7 @@ pub(super) fn generic_statement(
             if entity.has_own_grammar() {
                 reject_if(entity.name_error(name_path))?;
             }
-            constant_options(&create.option_list, entity.create_options)?;
+            plain_options(&create.option_list, entity.create_options, values)?;
         }
         r::Statement::AlterEntity(alter) => {
             if alter.is_if_exists {
@@ -36,7 +36,7 @@ pub(super) fn generic_statement(
                     region_defaults::altered_defaults(entity, options, values, time_zones)?;
                 }
             } else {
-                altered_entity(entity, alter)?;
+                altered_entity(entity, alter, values)?;
             }
         }
         _ => {}
@@ -44,7 +44,11 @@ pub(super) fn generic_statement(
     reject_if(entity.name_error(name_path))
 }
 
-fn altered_entity(entity: &Entity, alter: &r::AlterEntityStmt) -> Result<()> {
+fn altered_entity(
+    entity: &Entity,
+    alter: &r::AlterEntityStmt,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
     let actions = &alter.alter_action_list;
     let options = || actions.iter().filter_map(set_options_list);
     if entity.alter_actions != AlterActions::DataPolicy {
@@ -55,7 +59,7 @@ fn altered_entity(entity: &Entity, alter: &r::AlterEntityStmt) -> Result<()> {
                 entity.sql
             );
         }
-        return options().try_for_each(|list| constant_options(list, entity.alter_options));
+        return options().try_for_each(|list| plain_options(list, entity.alter_options, values));
     }
     reject_if(entity.name_error(&alter.name_path))?;
     let (mut sets_options, mut sets_condition) = (false, false);
@@ -71,7 +75,7 @@ fn altered_entity(entity: &Entity, alter: &r::AlterEntityStmt) -> Result<()> {
             );
         }
         if let Some(list) = set_options_list(action) {
-            constant_options(list, entity.alter_options)?;
+            plain_options(list, entity.alter_options, values)?;
         }
     }
     Ok(())
