@@ -127,7 +127,9 @@ impl Analyzer<'_> {
             }
             None => self.resolve_option_value(&entry.value, OPTION_CLAUSE)?,
         };
-        if option.is_some()
+        let is_default_of_regions =
+            matches!(target, OptionTarget::Project | OptionTarget::Organization);
+        if (option.is_some() || is_default_of_regions)
             && entry.op != ast::AssignmentOp::Assign
             && !(self.enclosing.altered_option && name.name.eq_ignore_case("tags"))
         {

@@ -48,6 +48,35 @@ ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = '', nope = 1)
 ALTER PROJECT SET OPTIONS (default_location = 'US', `region-us.nope` = 1)
   nope is not a valid option for ALTER PROJECT
 
+# The fairness of reservations is set alone
+ALTER PROJECT SET OPTIONS (`region-us.enable_reservation_based_fairness` = TRUE)
+ALTER ORGANIZATION SET OPTIONS (`region-us.enable_reservation_based_fairness` = TRUE, `region-us.default_time_zone` = 'UTC')
+  You cannot set enable_reservation_based_fairness with other options. Please use a separate query to set the other options.
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'nope', `region-eu.ENABLE_reservation_based_fairness` = 1)
+  You cannot set enable_reservation_based_fairness with other options. Please use a separate query to set the other options.
+ALTER PROJECT SET OPTIONS (`region-us.x.enable_reservation_based_fairness` = TRUE, nope = (SELECT 1))
+  You cannot set enable_reservation_based_fairness with other options. Please use a separate query to set the other options.
+ALTER PROJECT SET OPTIONS (`region-us.enable_reservation_based_fairness` = TRUE, `region-us.enable_reservation_based_fairness` = TRUE)
+  You cannot set enable_reservation_based_fairness with other options. Please use a separate query to set the other options.
+ALTER PROJECT SET OPTIONS (`region-us.nope` = 1, `region-us.enable_reservation_based_fairness` = TRUE)
+  nope is not a valid option for ALTER PROJECT
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = '', `region-us.enable_reservation_based_fairness` = TRUE)
+  Error parsing value of default_time_zone. Project options may not be set to the empty string. To clear default_time_zone (restore default behavior) set it to NULL.
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'UTC', `region-eu.default_time_zone` = 'UTC', `region-us.enable_reservation_based_fairness` = TRUE)
+  Duplicate option 'default_time_zone'
+ALTER PROJECT SET OPTIONS (`region-us.enable_reservation_based_fairness` = (SELECT TRUE), `region-us.default_time_zone` = 'UTC')
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'region-us.enable_reservation_based_fairness' in project OPTIONS
+ALTER PROJECT SET OPTIONS (`region-us.my_enable_reservation_based_fairness` = TRUE, `region-us.default_time_zone` = 'UTC')
+  my_enable_reservation_based_fairness is not a valid option for ALTER PROJECT
+
+# Nothing is added to a default, of whatever name
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` += 'UTC')
+  Operators '+=' and '-=' are not allowed for option region-us.default_time_zone at [1:28]
+ALTER ORGANIZATION SET OPTIONS (nope -= 'UTC')
+  Operators '+=' and '-=' are not allowed for option nope at [1:33]
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` += nope(1))
+  Function not found: nope at [1:61]
+
 # A default has a type
 ALTER PROJECT SET OPTIONS (`region-us.DEFAULT_TIME_ZONE` = 1)
   Option default_time_zone value has type INT64 which cannot be coerced to expected type STRING
@@ -94,6 +123,10 @@ ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = NULL, `region-eu.defa
   Duplicate option 'default_time_zone'
 ALTER PROJECT SET OPTIONS (`region-us.query_runtime` = 'nope', `region-us.query_runtime` = 'nope')
   Duplicate option 'query_runtime'
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'UTC', `region-us.default_time_zone` = 'UTC', `region-us.nope` = TRUE)
+  Duplicate option 'default_time_zone'
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'UTC', `region-us.default_time_zone` = 1)
+  Option default_time_zone value has type INT64 which cannot be coerced to expected type STRING
 ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'UTC', `region-eu.default_kms_key_name` = NULL)
   Only one region is supported per ALTER PROJECT statement
 ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'UTC', `region-US.default_kms_key_name` = NULL)

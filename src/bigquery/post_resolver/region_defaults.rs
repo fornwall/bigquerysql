@@ -26,6 +26,9 @@ use Takes as T;
 /// The one option for all regions.
 const DEFAULT_LOCATION: &str = "default_location";
 
+/// The option that a statement sets alone.
+const RESERVATION_FAIRNESS: &str = "enable_reservation_based_fairness";
+
 /// The options in the order in which BigQuery validates their values.
 const OPTIONS: [(&str, Takes); 18] = [
     ("default_kms_key_name", T::String),
@@ -56,7 +59,7 @@ const OPTIONS: [(&str, Takes); 18] = [
     ("enable_global_queries_data_access", T::Bool),
     ("enable_global_queries_execution", T::Bool),
     ("enable_info_schema_storage", T::Bool),
-    ("enable_reservation_based_fairness", T::Bool),
+    (RESERVATION_FAIRNESS, T::Bool),
     (DEFAULT_LOCATION, T::String),
 ];
 
@@ -92,9 +95,9 @@ struct Setting<'a> {
     takes: Takes,
 }
 
-/// Checks the options that a statement sets on `entity`: one after another as far as an option is
-/// wrong by itself, then together, and last the values that have the form of theirs. A region or a location that does not exist
-/// is not refused, which takes the names of all.
+/// Checks the options that a statement sets on `entity`: one after another, then their regions, and
+/// last the values that have the form of theirs. A region or a location that does not exist is not
+/// refused, which takes the names of all.
 pub(super) fn altered_defaults(
     entity: &Entity,
     options: &[r::ResolvedOption],
@@ -102,10 +105,18 @@ pub(super) fn altered_defaults(
     time_zones: Option<&dyn crate::TimeZoneOffsets>,
 ) -> Result<()> {
     let list = OptionsClause::from(entity.alter_options);
-    let mut settings = Vec::new();
+    let mut settings: Vec<(Setting<'_>, _)> = Vec::new();
     for option in options {
         list.constant_value(option)?;
         let value = values.value(option, &list)?;
+        let unqualified = option.name.rsplit('.').next();
+        if options.len() > 1 && unqualified.is_some_and(|n| n.eq_ignore_case(RESERVATION_FAIRNESS))
+        {
+            reject!(
+                "You cannot set {RESERVATION_FAIRNESS} with other options. Please use a separate \
+                 query to set the other options."
+            );
+        }
         let setting = named(entity, &option.name)?;
         let (name, takes) = (setting.name, setting.takes);
         if !takes.takes(&option.value) {
@@ -118,9 +129,12 @@ pub(super) fn altered_defaults(
         if let Some(value) = &value {
             settable(entity, &setting, value)?;
         }
+        if settings.iter().any(|(earlier, _)| earlier.name == name) {
+            reject!("Duplicate option '{name}'");
+        }
         settings.push((setting, value));
     }
-    one_region_and_no_repetition(entity, &settings)?;
+    one_region(entity, &settings)?;
     let evaluated = || {
         let settings = settings.iter();
         settings.filter_map(|(setting, value)| Some((setting, value.as_deref()?)))
@@ -222,15 +236,7 @@ fn settable(entity: &Entity, setting: &Setting<'_>, value: &Value) -> Result<()>
     }
 }
 
-fn one_region_and_no_repetition<V>(entity: &Entity, settings: &[(Setting<'_>, V)]) -> Result<()> {
-    for (at, (Setting { name, .. }, _)) in settings.iter().enumerate() {
-        if settings[..at]
-            .iter()
-            .any(|(earlier, _)| earlier.name == *name)
-        {
-            reject!("Duplicate option '{name}'");
-        }
-    }
+fn one_region<V>(entity: &Entity, settings: &[(Setting<'_>, V)]) -> Result<()> {
     let Some(((first, _), others)) = settings.split_first() else {
         return Ok(());
     };
