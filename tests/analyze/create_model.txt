@@ -45,11 +45,12 @@ CREATE MODEL m TRANSFORM (a) OPTIONS(l1_reg=1, model_type=NULL) AS SELECT nope
   Option MODEL_TYPE must be specified in the model training.
 CREATE MODEL m REMOTE OPTIONS(ENDPOINT='text-embedding-005')
   REMOTE WITH CONNECTION clause is required for vertex models.
-CREATE MODEL m OPTIONS(model_type='Arima_Plus', time_series_id_col=['a'], holiday_region='US', non_seasonal_order=(1, 2, 3), time_series_data_col='d', time_series_timestamp_col='t', horizon=NULL) AS SELECT 'x' AS a, DATE '2020-01-01' AS t, 1 AS d
+CREATE MODEL m OPTIONS(model_type='Arima_Plus', time_series_id_col=['a'], holiday_region='US', auto_arima=FALSE, non_seasonal_order=(1, 2, 3), time_series_data_col='d', time_series_timestamp_col='t', horizon=NULL) AS SELECT 'x' AS a, DATE '2020-01-01' AS t, 1 AS d
   tree: CreateModelStmt name_path=[m]
     option_list: name=model_type value=Literal(String("Arima_Plus"), STRING)
     option_list: name=time_series_id_col value=Literal(Array([String("a")]), ARRAY<STRING>)
     option_list: name=holiday_region value=Literal(String("US"), STRING)
+    option_list: name=auto_arima value=Literal(Bool(false), BOOL)
     option_list: name=non_seasonal_order value=Literal(Struct([Int64(1), Int64(2), Int64(3)]), STRUCT<p INT64, d INT64, q INT64>)
     option_list: name=time_series_data_col value=Literal(String("d"), STRING)
     option_list: name=time_series_timestamp_col value=Literal(String("t"), STRING)
@@ -251,7 +252,7 @@ CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = []
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = ['a', NULL]) AS SELECT 1 AS label, 2 AS x
   NULL elements are not allowed; failed to set 'learn_rate' in OPTIONS() at [1:66]
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = NUMERIC '1') AS SELECT 1 AS label, 2 AS x
-  BigQuery: learn_rate can only be set if learn_rate_strategy='constant'. Try using ls_init_learn_rate instead.
+  learn_rate can only be set if learn_rate_strategy='constant'. Try using ls_init_learn_rate instead.
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = [('a', 1.5), ('b', 2)]) AS SELECT 1 AS label, 2 AS x
   Option(s) LEARN_RATE_ARRAY are not supported for LINEAR_REG model training.
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = [STRUCT('a' AS b)]) AS SELECT 1 AS label, 2 AS x
@@ -456,3 +457,261 @@ CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG') AS WITH RECURSIVE r A
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG') AS (training_data AS (WITH RECURSIVE r AS (SELECT 1 AS n) SELECT n, 2 AS label FROM r))
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+
+# What an option requires of its value and of the others, ahead of the query
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', vertex_ai_model_id='x') AS SELECT 1 a, 2 label
+  vertex_ai_model_id or vertex_ai_model_version_aliases can only be set when model_registry is set to 'vertex_ai'.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', model_registry='VERTEX_AI', vertex_ai_model_version_aliases=['x']) AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', max_iterations=0) AS SELECT nope
+  Option `max_iterations` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', min_rel_progress=1) AS SELECT 1 a, 2 label
+  Option `min_rel_progress` should be less than 1 and greater than or equal to 0, but was 1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', early_stop=FALSE, min_rel_progress=0.1) AS SELECT 1 a, 2 label
+  Training option MIN_REL_PROGRESS can be used only when EARLY_STOP is true.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', min_rel_progress=-1) AS SELECT 1 a, 2 label
+  Option `min_rel_progress` should be greater than or equal to 0, but was -1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_col='a') AS SELECT nope
+  Training option 'DATA_SPLIT_COL' is not allowed for 'AUTO_SPLIT' SPLIT_METHOD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION', data_split_col='a') AS SELECT 1 user, 2 item, 3.0 rating
+  Training option 'DATA_SPLIT_COL' is not allowed for 'NO_SPLIT' SPLIT_METHOD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='custom') AS SELECT 1 a, 2 label
+  Training option 'DATA_SPLIT_COL' is required for 'CUSTOM' SPLIT_METHOD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='SEQ', data_split_eval_fraction=0.2) AS SELECT 1 a, 2 label, TRUE s
+  Training option 'DATA_SPLIT_COL' is required for 'SEQ' SPLIT_METHOD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_eval_fraction=0.2, calculate_p_values=TRUE) AS SELECT 1 a, 2 label
+  Training option 'DATA_SPLIT_EVAL_FRACTION' is not allowed for 'AUTO_SPLIT' DATA_SPLIT_METHOD. Please use 'RANDOM' or 'SEQ' for 'DATA_SPLIT_EVAL_FRACTION'.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', num_trials=2, data_split_test_fraction=0.2) AS SELECT 1 a, 2 label
+  Training option 'DATA_SPLIT_TEST_FRACTION' is not allowed for 'AUTO_SPLIT' DATA_SPLIT_METHOD. Please use 'RANDOM' or 'SEQ' for 'DATA_SPLIT_TEST_FRACTION'.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='RANDOM', data_split_test_fraction=0.2) AS SELECT 1 a, 2 label
+  'DATA_SPLIT_TEST_FRACTION' is only allowed in hyperparameter tuning jobs.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='RANDOM', data_split_eval_fraction=-0.5) AS SELECT 1 a, 2 label
+  Option `data_split_eval_fraction` should be greater than or equal to 0, but was -0.5.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='RANDOM', data_split_eval_fraction=1.5) AS SELECT 1 a, 2 label
+  Option `data_split_eval_fraction` should be less than 1 and greater than or equal to 0, but was 1.5.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='SEQ', data_split_eval_fraction=0.2, data_split_col='s') AS SELECT 1 a, 2 label, TRUE s
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', hidden_units=[-1, 2]) AS SELECT 1 a, 2 label
+  Option `hidden_units` should be greater than 0, but was -1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', l1_reg=-1e-5) AS SELECT 1 a, 2 label
+  Option `l1_reg` should be greater than or equal to 0, but was -1e-05.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', l1_reg=NUMERIC '-1.50') AS SELECT 1 a, 2 label
+  Option `l1_reg` should be greater than or equal to 0, but was -1.5.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', l1_reg=0.1, optimize_strategy='NORMAL_EQUATION') AS SELECT 1 a, 2 label
+  Can not use NORMAL_EQUATION optimize strategy when L1_REG is present. Please use BATCH_GRADIENT_DESCENT or AUTO_STRATEGY instead.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', learn_rate=0.1, l1_reg=-1) AS SELECT 1 a, 2 label
+  Option `l1_reg` should be greater than or equal to 0, but was -1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', learn_rate=0.1, learn_rate_strategy='LINE_SEARCH') AS SELECT 1 a, 2 label
+  learn_rate can only be set if learn_rate_strategy='constant'. Try using ls_init_learn_rate instead.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', learn_rate=0.1, learn_rate_strategy='CONSTANT') AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', ls_init_learn_rate=0.1, learn_rate_strategy='CONSTANT') AS SELECT 1 a, 2 label
+  ls_init_learn_rate can only be used when learn_rate_strategy='line_search'.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', learn_rate=-1) AS SELECT 1 a, 2 label
+  Option `learn_rate` should be greater than or equal to 0, but was -1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', learn_rate=0) AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', learn_rate=0) AS SELECT 1 a, 2 label
+  Option `learn_rate` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', ls_init_learn_rate=0) AS SELECT 1 a, 2 label
+  Option `ls_init_learn_rate` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LOGISTIC_REG', class_weights=[('a',0.1)], auto_class_weights=TRUE) AS SELECT 1 a, 2 label
+  class_weights can't be set at the same time as auto_class_weights.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LOGISTIC_REG', class_weights=[('a',0.1)], auto_class_weights=FALSE) AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', calculate_p_values=TRUE) AS SELECT 1 a, 2 label
+  Please specify `CATEGORY_ENCODING_METHOD=DUMMY_ENCODING` to enable p_values calculation.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', num_trials=101) AS SELECT 1 a, 2 label
+  NUM_TRIALS option 101 should be in the range of [1, 100]. If you need to run more trials, please contact support at https://cloud.google.com/bigquery/support
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', num_clusters=0) AS SELECT 1 a, 2 b
+  Option `num_clusters` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', num_clusters=101) AS SELECT 1 a, 2 b
+  num_clusters must be no larger than 100. If you need more clusters, please contact support at https://cloud.google.com/bigquery/support.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', kmeans_init_method='RANDOM', kmeans_init_col='b') AS SELECT 1 a, 2 b
+  Training option KMEANS_INIT_COL can be used only when KMEANS_INIT_METHOD is set to 'CUSTOM'.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', kmeans_init_method='CUSTOM', num_clusters=2) AS SELECT 1 a, 2 b
+  Training option KMEANS_INIT_COL is required for 'CUSTOM' KMEANS_INIT_METHOD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', kmeans_init_method='CUSTOM', kmeans_init_col='b') AS SELECT 1 a, TRUE b
+  Training option NUM_CLUSTERS is required for 'CUSTOM' KMEANS_INIT_METHOD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION', num_factors=0) AS SELECT 1 user, 2 item, 3.0 rating
+  Option `num_factors` should be less than or equal to 200 and greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', activation_fn='identity') AS SELECT 1 a, 2 label
+  Invalid activation_fn 'identity'. Valid options are: crelu, elu, relu, relu6, selu, sigmoid, tanh.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', activation_fn='RELU6') AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', optimizer='ZZ') AS SELECT 1 a, 2 label
+  Invalid OPTIMIZER 'zz'. Valid options are: Adagrad, Adam, Ftrl, RMSProp and SGD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', batch_size=100000) AS SELECT 1 a, 2 label
+  Option `batch_size` should be less than or equal to 8192 and greater than or equal to 0, but was 100000.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', dropout=0.1) AS SELECT 1 a, 2 label
+  Option(s) DROPOUT are found. It can only be set for boosted tree models using dart booster.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', booster_type='GBTREE', dart_normalize_type='TREE') AS SELECT 1 a, 2 label
+  Option(s) DART_NORMALIZE_TYPE are found. It can only be set for boosted tree models using dart booster.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', dropout=1) AS SELECT 1 a, 2 label
+  Option `dropout` should be less than 1 and greater than or equal to 0, but was 1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', colsample_bytree=0) AS SELECT 1 a, 2 label
+  Option `colsample_bytree` should be less than or equal to 1 and greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', num_parallel_tree=0) AS SELECT 1 a, 2 label
+  Option `num_parallel_tree` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='RANDOM_FOREST_CLASSIFIER', num_parallel_tree=1) AS SELECT 1 a, 2 label
+  Option `num_parallel_tree` should be greater than or equal to 2, but was 1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', min_split_loss=-1) AS SELECT 1 a, 2 label
+  Option `min_split_loss` should be greater than or equal to 0, but was -1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', max_tree_depth=0) AS SELECT 1 a, 2 label
+  Option `max_tree_depth` should be less than or equal to 20 and greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', subsample=1) AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='RANDOM_FOREST_CLASSIFIER', subsample=1) AS SELECT 1 a, 2 label
+  Option `subsample` should be less than 1 and greater than 0, but was 1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='RANDOM_FOREST_CLASSIFIER', subsample=0) AS SELECT 1 a, 2 label
+  Option `subsample` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_REGRESSOR', objective='zz') AS SELECT 1 a, 2 label
+  Invalid objective zz. Valid choices are: reg:squared_error, count:poisson, reg:gamma, reg:tweedie.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_REGRESSOR', objective='reg:squarederror') AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_REGRESSOR', objective='reg:gamma', tweedie_variance_power=1.5) AS SELECT 1 a, 2 label
+  Option tweedie_variance_power can only be set when objective is TWEEDIE.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_REGRESSOR', objective='reg:tweedie', tweedie_variance_power=3) AS SELECT 1 a, 2 label
+  Option `tweedie_variance_power` should be less than 2 and greater than 1, but was 3.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='PCA', num_principal_components=0) AS SELECT 1 a, 2 b
+  Option `num_principal_components` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='PCA', pca_explained_variance_ratio=1) AS SELECT 1 a, 2 b
+  Option `pca_explained_variance_ratio` should be less than 1 and greater than 0, but was 1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_REGRESSOR', budget_hours=0) AS SELECT 1 a, 2 label
+  Invalid budget_hours 0. Must be between 1 and 72, inclusive.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', non_seasonal_order=(1,1,1)) AS SELECT DATE '2020-01-01' d, 1 x
+  Auto-ARIMA is enabled (by default), in this case non_seasonal_order option is not allowed. To use non_seasonal_order option, please specify auto_arima=false in the query.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', include_drift=FALSE) AS SELECT DATE '2020-01-01' d, 1 x
+  Auto-ARIMA is enabled (by default), in this case the include_drift option is not allowed, so please remove this option from the query. Model with drift is always considered in finding the best model via Auto-ARIMA.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', auto_arima=FALSE, horizon=0) AS SELECT DATE '2020-01-01' d, 1 x
+  Auto-ARIMA is disabled, please specify non_seasonal_order in the query.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', auto_arima=FALSE, non_seasonal_order=(1,1,1), auto_arima_max_order=3) AS SELECT DATE '2020-01-01' d, 1 x
+  Auto-ARIMA is disabled, in this case auto_arima_max_order is not allowed.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', auto_arima=FALSE, non_seasonal_order=(1,1,1), auto_arima_min_order=1) AS SELECT DATE '2020-01-01' d, 1 x
+  Auto-ARIMA is disabled, in this case auto_arima_min_order is not allowed.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', auto_arima_max_order=0) AS SELECT DATE '2020-01-01' d, 1 x
+  Option `auto_arima_max_order` should be less than or equal to 5 and greater than or equal to 1, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', auto_arima_max_order=2, auto_arima_min_order=3) AS SELECT DATE '2020-01-01' d, 1 x
+  Option `auto_arima_min_order` should be less than or equal to 2 and greater than or equal to 0, but was 3.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', horizon=10001) AS SELECT DATE '2020-01-01' d, 1 x
+  Option `horizon` should be less than or equal to 10000, but was 10001.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', trend_smoothing_window_size=0) AS SELECT DATE '2020-01-01' d, 1 x
+  Option `trend_smoothing_window_size` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', max_time_series_length=5, min_time_series_length=5) AS SELECT DATE '2020-01-01' d, 1 x
+  Missing TIME_SERIES_LENGTH_FRACTION, which must be present when MIN_TIME_SERIES_LENGTH is specified for fast time series training.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', max_time_series_length=5, time_series_length_fraction=0.5) AS SELECT DATE '2020-01-01' d, 1 x
+  Can't use both time series length fraction and max time series length in fast time series training.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', time_series_length_fraction=2) AS SELECT DATE '2020-01-01' d, 1 x
+  Option `time_series_length_fraction` should be less than or equal to 1 and greater than 0, but was 2.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', max_time_series_length=3) AS SELECT DATE '2020-01-01' d, 1 x
+  Option `max_time_series_length` should be greater than 3, but was 3.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='CONTRIBUTION_ANALYSIS', is_test_col='t', contribution_metric='SUM(m)', top_k_insights_by_apriori_support=5, min_apriori_support=0.1) AS SELECT 1 a, TRUE t, 2 m
+  Model options MIN_APRIORI_SUPPORT and TOP_K_INSIGHTS_BY_APRIORI_SUPPORT are both present in the query. Please specify only one of the MIN_APRIORI_SUPPORT or TOP_K_INSIGHTS_BY_APRIORI_SUPPORT options.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='CONTRIBUTION_ANALYSIS', is_test_col='t', contribution_metric='SUM(m)', min_apriori_support=2) AS SELECT 1 a, TRUE t, 2 m
+  Option `min_apriori_support` should be less than or equal to 1 and greater than or equal to 0, but was 2.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='CONTRIBUTION_ANALYSIS', is_test_col='t', contribution_metric='SUM(m)', top_k_insights_by_apriori_support=0) AS SELECT 1 a, TRUE t, 2 m
+  Option `top_k_insights_by_apriori_support` should be less than or equal to 1000000 and greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOENCODER', hidden_units=[2,3]) AS SELECT nope
+  Autoencoder model requires hidden_units to be odd length. Current length is 2.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='DNN_CLASSIFIER', hidden_units=[]) AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', max_iterations=0, warm_start=TRUE) AS SELECT 1 a, 2 label
+  warm_start model option can only be used with a CREATE OR REPLACE model query.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_col='', hidden_units=[1]) AS SELECT 1 a, 2 label
+  Option data_split_col is empty. Please update its value
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', input_label_cols=[''], max_iterations=0) AS SELECT 1 a, 2 label
+  Invalid option input_label_cols: one of the elements is empty
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', input_label_cols=['a','b'], max_iterations=0) AS SELECT 1 a, 2 label
+  Option `max_iterations` should be greater than 0, but was 0.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', input_label_cols=[]) AS SELECT 1 a, 2 label
+  Empty arrays are not allowed; failed to set 'input_label_cols' in OPTIONS() at [1:60]
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LOGISTIC_REG', class_weights=[]) AS SELECT 1 a, 2 label
+  Empty arrays are not allowed; failed to set 'class_weights' in OPTIONS() at [1:62]
+
+# What training requires, after the columns of the query
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', max_iterations=51) AS SELECT nope
+  Unrecognized name: nope at [1:89]
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', max_iterations=51) AS SELECT 1 a, 2 label
+  max_iterations must be less than 50 in one training run. Use warm_start if additional iterations are desired.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', max_iterations=50) AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', max_iterations=1001) AS SELECT 1 a, 2 label
+  The current model has run 0 iterations overall. Trying to run 1001 iterations will exceed the maximum number of iterations that a model can be trained, which is 1000. Please set max_iterations to 1000 or less.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', horizon=0) AS SELECT DATE '2020-01-01' d, 1 x
+  HORIZON must be positive. Was passed 0.
+
+# The columns that split the data and that weigh the rows
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='CUSTOM', data_split_col='s') AS SELECT 1 a, 2 label, 3 s
+  'DATA_SPLIT_COL' column should be of type BOOL.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='CUSTOM', data_split_col='nope') AS SELECT 1 a, 2 label, TRUE s
+  Missing 'nope' column in query statement, which is specified as DATA_SPLIT_COL in input options.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w') AS SELECT 1 a, 2 label
+  Missing column 'w', which is specified as INSTANCE_WEIGHT_COL in input options.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w') AS SELECT 1 a, 2 label, 'x' w
+  'instance_weight_column' must be numerical.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w') AS SELECT 1 a, 2 label, 1.5 w
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', kmeans_init_method='CUSTOM', kmeans_init_col='nope') AS SELECT 1 a, 2 b
+  Training option NUM_CLUSTERS is required for 'CUSTOM' KMEANS_INIT_METHOD.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='CUSTOM', data_split_col='nope') AS SELECT 1 a, 2 b
+  Missing 'label' column in query statement. Update OPTIONS(input_label_cols=['your_label_col']) to indicate the correct label column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='CUSTOM', data_split_col='s') AS SELECT 2 label, 3 s
+  'DATA_SPLIT_COL' column should be of type BOOL.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='CUSTOM', data_split_col='S') AS SELECT 1 a, 2 label, TRUE s
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', data_split_method='CUSTOM', data_split_col='s', num_trials=2) AS SELECT 1 a, 2 label, 'x' s
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w') AS SELECT 1 a, 2 b
+  Missing 'label' column in query statement. Update OPTIONS(input_label_cols=['your_label_col']) to indicate the correct label column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w') AS SELECT 2 label
+  No feature column was found in the query. Please make sure there are more columns passed in other than label, instance_weight and data_split columns in query statement.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w') AS SELECT ST_GEOGPOINT(1,2) a, 2 label
+  Column a in query statement is a GEOGRAPHY column, which is currently not supported for BOOSTED_TREE_CLASSIFIER models.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w') AS SELECT 'x' w, ST_GEOGPOINT(1,2) a, 2 label
+  'instance_weight_column' must be numerical.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', instance_weight_col='w', data_split_method='CUSTOM', data_split_col='nope') AS SELECT 1 a, 2 label
+  Missing 'nope' column in query statement, which is specified as DATA_SPLIT_COL in input options.
+CREATE MODEL sq_scratch.m TRANSFORM(a, label) OPTIONS(model_type='LINEAR_REG', data_split_method='CUSTOM', data_split_col='s') AS SELECT 1 a, 2 label, TRUE s
+  Missing 's' column in TRANSFORM clause, which is specified as DATA_SPLIT_COL in input options.
+CREATE MODEL sq_scratch.m TRANSFORM(a, label) OPTIONS(model_type='BOOSTED_TREE_REGRESSOR', instance_weight_col='w') AS SELECT 1 a, 2 label, 1.5 w
+  Missing column 'w', which is specified as INSTANCE_WEIGHT_COL in input options.
+
+# The columns of a matrix factorization
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 item
+  Input data in query statement for matrix factorization is missing columns. Expected 3 received 2.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 u, 2 item, 3.0 rating
+  Missing 'user' column in query statement. Update OPTIONS(user_col='your_user_col') to indicate the correct user column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 i, 3.0 rating
+  Missing 'item' column in query statement. Update OPTIONS(item_col='your_item_col') to indicate the correct item column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 item, 3.0 r
+  Missing 'rating' column in query statement. Update OPTIONS(rating_col='your_rating_col') to indicate the correct rating column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 item, 'a' rating
+  'rating' column should be numerical in query statement.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 item, 3.0 rating, 4 more
+  Input data in query statement for matrix factorization is missing columns. Expected 3 received 4.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 a
+  Input data in query statement for matrix factorization is missing columns. Expected 3 received 1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION', user_col='u') AS SELECT 1 u, 2 item, 3.0 rating
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION', user_col='nope') AS SELECT 1 u, 2 item, 3.0 rating
+  Missing 'nope' column in query statement. Update OPTIONS(user_col='your_user_col') to indicate the correct user column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION', rating_col='nope') AS SELECT 1 user, 2 item, 3.0 rating
+  Missing 'nope' column in query statement. Update OPTIONS(rating_col='your_rating_col') to indicate the correct rating column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 'a' user, 'b' item, 3.0 rating
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT DATE '2020-01-01' user, 2 item, 3.0 rating
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, NUMERIC '2' item, 3.0 rating
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 item, NULL rating
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION', data_split_method='CUSTOM', data_split_col='s') AS SELECT 1 user, 2 item, 3.0 rating, TRUE s
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION', data_split_method='CUSTOM', data_split_col='s') AS SELECT 1 user, 2 item, 3.0 rating
+  Input data in query statement for matrix factorization is missing columns. Expected 4 received 3.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 a, 2 b, 3 c
+  Missing 'rating' column in query statement. Update OPTIONS(rating_col='your_rating_col') to indicate the correct rating column name.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 a, 2 item, 'x' rating
+  'rating' column should be numerical in query statement.
+CREATE MODEL sq_scratch.m TRANSFORM(user, item) OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 item, 3.0 rating
+  Transform clause is not supported for the model type MATRIX_FACTORIZATION

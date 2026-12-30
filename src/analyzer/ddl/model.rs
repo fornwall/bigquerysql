@@ -87,7 +87,8 @@ impl Analyzer<'_> {
             .find(|aliased| aliased.alias == "training_data")
             .map_or(&output_column_list, |aliased| &aliased.output_column_list);
         if (query.is_some() || !aliased_query_list.is_empty())
-            && let Err(error) = training.check_columns(trains_with, stmt.transform.as_ref())
+            && let Err(error) = (training.check_columns(trains_with, stmt.transform.as_ref()))
+                .and_then(|()| training.check_training())
         {
             self.deferred_errors.defer(Before::Names, error);
         }

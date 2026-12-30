@@ -286,8 +286,15 @@ impl DdlOption {
         }
         let holds_null = matches!(value, Value::Array(_)) && elements.contains(&Value::Null);
         let takes_null = self.name == "labels" || self.ty == OptionType::StringOrStringArray;
-        (holds_null && !takes_null)
-            .then(|| format!("NULL elements are not allowed; failed to set '{written}' in {list}"))
+        let takes_none = !matches!(self.name, "class_weights" | "input_label_cols");
+        let refused = match elements {
+            [] if !takes_none => "Empty arrays",
+            _ if holds_null && !takes_null => "NULL elements",
+            _ => return None,
+        };
+        Some(format!(
+            "{refused} are not allowed; failed to set '{written}' in {list}"
+        ))
     }
 
     /// Why the option takes no value of type `ty` or not `value`, if it takes several types.
