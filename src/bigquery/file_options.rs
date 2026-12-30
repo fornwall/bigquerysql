@@ -83,7 +83,8 @@ impl FileOptions {
         }
     }
 
-    /// Checks the options against each other and the clauses of the statement.
+    /// Checks the options against each other and the clauses of the statement, in the order in which
+    /// BigQuery does.
     pub(crate) fn check(
         &self,
         declares_columns: bool,
@@ -91,86 +92,73 @@ impl FileOptions {
         time_zones: Option<&dyn TimeZoneOffsets>,
         catalog: &dyn Catalog,
     ) -> Result<()> {
-        self.check_in_order(declares_columns, has_partition_columns, time_zones, catalog)
-            .map_err(|message| {
-                if self.unknown.is_empty() {
-                    invalid!("{message}")
-                } else {
-                    unevaluated_option()
-                }
-            })
-    }
-
-    /// The rules in the order BigQuery applies them, each with its message.
-    fn check_in_order(
-        &self,
-        declares_columns: bool,
-        has_partition_columns: bool,
-        time_zones: Option<&dyn TimeZoneOffsets>,
-        catalog: &dyn Catalog,
-    ) -> std::result::Result<(), String> {
-        reject_if(
+        self.reject_if(
             !has_partition_columns && self.is_set("hive_partition_uri_prefix"),
             "hive_partition_uri_prefix needs to be used with WITH PARTITION COLUMNS.",
         )?;
-        reject_if(self.is_missing("uris"), "required option uris missing")?;
-        reject_if(
+        self.reject_if(self.is_missing("uris"), "required option uris missing")?;
+        self.reject_if(
             self.is_set("object_metadata") && self.is_set("format"),
             "cannot explicitly specify format for object table",
         )?;
         let Some(format) = self.format() else {
-            return reject_if(self.is_missing("format"), "required option format missing");
+            return self.reject_if(self.is_missing("format"), "required option format missing");
         };
         let maps_column_names = self.is_set("column_name_character_map");
-        reject_if(
+        self.reject_if(
             maps_column_names && declares_columns,
             "column_name_character_map is not allowed when table schema is specified",
         )?;
-        reject_if(
+        self.reject_if(
             self.is_negative("max_bad_records"),
             "max_bad_records may not be negative.",
         )?;
         if let Some(delimiter) = self.string("field_delimiter") {
-            let character = single_character(delimiter).ok_or_else(|| {
-                format!("Field delimiter must be a single character, found:\"{delimiter}\".")
-            })?;
-            reject_if(
-                !matches!(character, '\u{1}'..='\u{ff}'),
+            let character = single_character(delimiter);
+            self.reject_if(
+                character.is_none(),
+                format_args!("Field delimiter must be a single character, found:\"{delimiter}\"."),
+            )?;
+            self.reject_if(
+                !matches!(character, Some('\u{1}'..='\u{ff}')),
                 "Field delimiter must be a Unicode code point between 1 and 255 inclusive.",
             )?;
         }
         if let Some(quote) = self.string("quote").filter(|quote| !quote.is_empty()) {
-            let character =
-                single_character(quote).ok_or("Quote char must be at most a single character.")?;
-            reject_if(
-                character > '\u{ff}',
+            let character = single_character(quote);
+            self.reject_if(
+                character.is_none(),
+                "Quote char must be at most a single character.",
+            )?;
+            self.reject_if(
+                character > Some('\u{ff}'),
                 "Quote char must be a Unicode code point between 0 and 255 inclusive.",
             )?;
         }
-        reject_if(
+        self.reject_if(
             self.is_negative("skip_leading_rows"),
             "skip_leading_rows may not be negative.",
         )?;
-        reject_if(
+        self.reject_if(
             self.is_set("null_marker") && self.is_set("null_markers"),
             "null_marker and null_markers are mutually exclusive and should not be set together.",
         )?;
         let column_match = self.string("source_column_match").unwrap_or_default();
-        reject_if(
+        self.reject_if(
             !declares_columns && column_match.eq_ignore_case("POSITION"),
             "source_column_match cannot be set to POSITION when using autodetect.",
         )?;
-        reject_if(
+        self.reject_if(
             declares_columns && column_match.eq_ignore_case("NAME"),
             "source_column_match cannot be set to NAME when providing the table schema.",
         )?;
         let is_text = matches!(format, "CSV" | "JSON");
         if let Some(zone) = self.string("time_zone") {
-            reject_if(
+            self.reject_if(
                 time_zones.is_some_and(|zones| !is_time_zone_name(zone, zones)),
                 format_args!("time_zone {zone} is not valid."),
             )?;
-            reject_if(
+            self.reject_if(
                 !is_text,
                 format_args!("option 'time_zone' is not supported for format {format}"),
             )?;
@@ -178,34 +166,45 @@ impl FileOptions {
         for (option, ty) in &TIME_FORMATS {
             let format = self.string(option);
             if let Some(problem) = format.and_then(|format| catalog.unusable_format(ty, format)) {
-                return Err(format!("Invalid format for option '{option}': {problem}"));
+                let message = format_args!("Invalid format for option '{option}': {problem}");
+                self.reject_if(true, message)?;
             }
         }
         let sets_date_format = TIME_FORMATS.iter().any(|(option, _)| self.is_set(option));
-        reject_if(
+        self.reject_if(
             !is_text && sets_date_format,
             format_args!("Option 'date_format' not supported for format {format}"),
         )?;
         for (option, formats) in FORMAT_OPTIONS {
-            reject_if(
+            self.reject_if(
                 !formats.contains(&format) && self.is_set(option),
                 format_args!("{option} option not valid for format {format}."),
             )?;
         }
         if self.target != OptionTarget::ExternalTable {
-            return reject_if(
+            return self.reject_if(
                 NOT_LOADED.contains(&format),
                 format_args!("Unknown storage format: {format}"),
             );
         }
-        reject_if(
+        self.reject_if(
             maps_column_names,
             "column_name_character_map is not allowed in CREATE EXTERNAL TABLE.",
         )?;
-        reject_if(
+        self.reject_if(
             format == "CLOUD_BIGTABLE" && !self.is_set("bigtable_options"),
             "format CLOUD_BIGTABLE needs a valid bigtable_option.",
         )
+    }
+
+    fn reject_if(&self, is_rejected: bool, message: impl fmt::Display) -> Result<()> {
+        if !is_rejected {
+            return Ok(());
+        }
+        if !self.unknown.is_empty() {
+            return Err(unevaluated_option());
+        }
+        reject!("{message}")
     }
 
     /// The format that errors name, which an object table does not set.
@@ -261,13 +260,6 @@ impl FileOptions {
             _ => None,
         }
     }
-}
-
-fn reject_if(is_rejected: bool, message: impl fmt::Display) -> std::result::Result<(), String> {
-    if is_rejected {
-        return Err(message.to_string());
-    }
-    Ok(())
 }
 
 fn single_character(text: &str) -> Option<char> {
