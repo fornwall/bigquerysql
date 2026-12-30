@@ -254,13 +254,14 @@ impl Analyzer<'_> {
         }
         let assignment = AssignedColumn {
             source: column,
+            name: &column.name,
             ty: &target,
             collation: column.collation.clone(),
         };
         let producer = "$in_subquery_cast";
-        let (subquery, _) =
-            self.cast_query_output_to_assigned_types(subquery, producer, [assignment].into_iter())?;
-        Ok((lhs, subquery))
+        let cast =
+            self.cast_assigned_columns(subquery, producer, [assignment].into_iter(), false)?;
+        Ok((lhs, cast.query))
     }
 }
 

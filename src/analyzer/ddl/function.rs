@@ -1,8 +1,7 @@
-use super::{create_mode_of, identifier_vector, is_temp};
+use super::{AssignedColumn, create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::table_prefetch::sort_in_path_order;
 use crate::analyzer::{
-    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan,
-    query_stmt, types,
+    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, query_stmt, types,
 };
 use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
@@ -19,7 +18,7 @@ use crate::catalog::{
 };
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::Type;
+use crate::types::{Collation, Type};
 
 const ANY_STRING_ARGUMENT: &str = "Templated arguments with ANY STRING are not supported";
 
@@ -737,12 +736,11 @@ impl Analyzer<'_> {
         &mut self,
         at: Span,
         required: &[Column],
-        mut query: r::QueryStmt,
+        query: r::QueryStmt,
     ) -> Result<r::QueryStmt> {
         let required_is_value_table = is_value_table_schema(required);
-        let provided = &mut query.output_columns;
+        let provided = &query.output_columns;
         let provided_is_value_table = matches!(&provided[..], [only] if &*only.name == "$value");
-        query.is_value_table = required_is_value_table;
 
         let mut chosen = Vec::with_capacity(required.len());
         for column in required {
@@ -803,61 +801,17 @@ impl Analyzer<'_> {
             chosen.push((index, column));
         }
 
-        let rearranges = required.len() != provided.len()
-            || (!required_is_value_table && provided_is_value_table)
-            || chosen
-                .iter()
-                .enumerate()
-                .any(|(required_index, (provided_index, column))| {
-                    required_index != *provided_index
-                        || provided[*provided_index].column.ty != column.ty
-                });
-        if !rearranges {
-            if required_is_value_table && !is_internal_alias(&provided[0].name) {
-                provided[0].name = "$value".into();
-            }
-            return Ok(query);
-        }
-
-        let producer = self.new_subquery_producer();
-        let mut computed = Vec::new();
-        let mut outputs = Vec::with_capacity(chosen.len());
-        for (provided_index, column) in chosen {
-            let source = &provided[provided_index].column;
-            let renamed = if required_is_value_table {
-                &source.name
-            } else {
-                &column.name
-            };
-            let reused = source.ty == column.ty && renamed.eq_ignore_case(&source.name);
-            let output_column = if reused {
-                source.clone()
-            } else {
-                let expr = types::add_cast_or_convert_literal(
-                    r::Expr::local_column_ref(source.clone()),
-                    &column.ty,
-                    self.fold_env(),
-                    None,
-                )?;
-                computed.push(self.compute_column(&producer, renamed.clone(), expr));
-                computed[computed.len() - 1].column.clone()
-            };
-            let name = if required_is_value_table && !is_internal_alias(&output_column.name) {
-                "$value".into()
-            } else if !required_is_value_table && provided_is_value_table {
-                required[outputs.len()].name.clone()
-            } else {
-                output_column.name.clone()
-            };
-            outputs.push(r::OutputColumn {
-                name,
-                column: output_column,
-            });
-        }
-        let column_list = outputs.iter().map(|o| o.column.clone()).collect();
-        query.query = project_scan(query.query, computed, column_list);
-        query.output_columns = outputs;
-        Ok(query)
+        let assignments = chosen.iter().map(|(index, column)| AssignedColumn {
+            source: &provided[*index].column,
+            name: &column.name,
+            ty: &column.ty,
+            collation: Collation::default(),
+        });
+        let rearranges = !(chosen.iter().map(|(index, _)| *index)).eq(0..provided.len());
+        let mut assigned =
+            self.cast_assigned_columns(query.query, "$return_schema", assignments, rearranges)?;
+        assigned.is_value_table = required_is_value_table;
+        Ok(assigned)
     }
 }
 

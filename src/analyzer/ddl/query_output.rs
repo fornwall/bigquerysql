@@ -139,7 +139,7 @@ impl Analyzer<'_> {
         targets: impl Iterator<Item = (&'t r::ResolvedColumn, Collation)> + Clone,
         mismatch: impl Fn(usize, &Type, &r::ResolvedColumn) -> Error,
     ) -> Result<r::QueryStmt> {
-        let assignments = output.iter().zip(targets.clone());
+        let assignments = output.iter().zip(targets);
         for (i, (from, (to, _))) in assignments.clone().enumerate() {
             if !from.ty.equals(&to.ty)
                 && !types::type_is_assignable(&from.ty, &to.ty)
@@ -150,77 +150,71 @@ impl Analyzer<'_> {
         }
         let assignments = assignments.map(|(source, (to, collation))| AssignedColumn {
             source,
+            name: &to.name,
             ty: &to.ty,
             collation,
         });
-        let (query, columns) =
-            self.cast_query_output_to_assigned_types(scan, producer, assignments)?;
-        let columns = targets.zip(columns);
-        Ok(r::QueryStmt {
-            output_columns: columns
-                .map(|((target, _), column)| r::OutputColumn {
-                    name: Arc::clone(&target.name),
-                    column,
-                })
-                .collect(),
-            is_value_table: false,
-            query,
-        })
+        self.cast_assigned_columns(scan, producer, assignments, false)
     }
 
-    /// Casts the columns of `scan` that need it to the types that they are assigned to, unless all
-    /// have them but for collations.
-    pub(crate) fn cast_query_output_to_assigned_types<'a>(
+    /// The query `scan` with the columns of the `assignments`, cast to the types that they are
+    /// assigned to unless all have them but for collations. `rearranges` says that they leave out
+    /// columns of the query or have another order.
+    pub(crate) fn cast_assigned_columns<'a>(
         &mut self,
         scan: r::Scan,
         producer: &'static str,
         assignments: impl Iterator<Item = AssignedColumn<'a>> + Clone,
-    ) -> Result<(r::Scan, Vec<r::ResolvedColumn>)> {
+        rearranges: bool,
+    ) -> Result<r::QueryStmt> {
+        let mut query = r::QueryStmt {
+            output_columns: Vec::new(),
+            is_value_table: false,
+            query: scan,
+        };
         let mut assigned = assignments.clone();
-        if assigned.all(|column| column.source.ty.equals(column.ty)) {
-            let sources = assignments.map(|column| column.source.clone());
-            return Ok((scan, sources.collect()));
-        }
-        let mut column_list = Vec::new();
+        let projects = rearranges || !assigned.all(|column| column.source.ty.equals(column.ty));
         let mut exprs = Vec::new();
         for AssignedColumn {
             source,
+            name,
             ty,
             collation,
         } in assignments
         {
-            if source.ty.equals(ty) && source.collation == collation {
-                column_list.push(source.clone());
-                continue;
+            let mut column = source.clone();
+            if projects && !(source.ty.equals(ty) && source.collation == collation) {
+                let argument = match crate::analyzer::column_producing_expr(&query.query, source) {
+                    Some(literal @ r::Expr::Literal { .. }) => literal.clone(),
+                    _ => r::Expr::local_column_ref(source.clone()),
+                };
+                let expr = types::add_cast_or_convert_literal_with_collation(
+                    argument,
+                    ty,
+                    collation.clone(),
+                    self.fold_env(),
+                    self.literal_column_spans.get(&source.id).copied(),
+                )?;
+                let source_name = Arc::clone(&source.name);
+                column =
+                    self.new_column_with_collation(producer, source_name, ty.clone(), collation);
+                self.recorded_column_access.insert(column.id);
+                exprs.push(r::ComputedColumn {
+                    column: column.clone(),
+                    expr,
+                });
             }
-            let argument = match crate::analyzer::column_producing_expr(&scan, source) {
-                Some(literal @ r::Expr::Literal { .. }) => literal.clone(),
-                _ => r::Expr::local_column_ref(source.clone()),
-            };
-            let expr = types::add_cast_or_convert_literal_with_collation(
-                argument,
-                ty,
-                collation.clone(),
-                self.fold_env(),
-                self.literal_column_spans.get(&source.id).copied(),
-            )?;
-            let casted = self.new_column_with_collation(
-                producer,
-                Arc::clone(&source.name),
-                ty.clone(),
-                collation,
-            );
-            self.recorded_column_access.insert(casted.id);
-            column_list.push(casted.clone());
-            exprs.push(r::ComputedColumn {
-                column: casted,
-                expr,
+            query.output_columns.push(r::OutputColumn {
+                name: Arc::clone(name),
+                column,
             });
         }
-        Ok((
-            crate::analyzer::project_scan(scan, exprs, column_list.clone()),
-            column_list,
-        ))
+        if projects {
+            let columns = query.output_columns.iter();
+            let columns = columns.map(|output| output.column.clone()).collect();
+            query.query = crate::analyzer::project_scan(query.query, exprs, columns);
+        }
+        Ok(query)
     }
 }
 
@@ -235,6 +229,8 @@ pub(super) fn duplicate_column(object_type: &str, name: &str, span: Span) -> Err
 #[derive(Clone)]
 pub(crate) struct AssignedColumn<'a> {
     pub(crate) source: &'a r::ResolvedColumn,
+    /// The name that the query gives it.
+    pub(crate) name: &'a Arc<str>,
     pub(crate) ty: &'a Type,
     pub(crate) collation: Collation,
 }
