@@ -83,6 +83,8 @@ ALTER TABLE sq_scratch.gt_person ALTER COLUMN name SET DATA TYPE a.b
 # Names of types that GoogleSQL has and BigQuery lacks
 SELECT CAST(1 AS `double`)
   Type not found: double at [1:18]
+SELECT CAST(1 AS DOUBLE)
+  Type not found: DOUBLE at [1:18]
 SELECT CAST(1 AS `uint64`)
   Type not found: uint64 at [1:18]
 SELECT CAST(1 AS UINT32)

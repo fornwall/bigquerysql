@@ -134,6 +134,8 @@ ALTER ACCESS a SET OPTIONS (a=b)
   Syntax error: Unexpected keyword ACCESS at [1:7]
 
 # A nested type the engine lacks is rejected in its own words
+ALTER SCHEMA schema_name⏎ALTER REPLICA replica_name1 ADD CHILD_OF_REPLICA child_1 OPTIONS (a=b)
+  CHILD_OF_REPLICA is not a supported nested object type at [2:33]
 ALTER SCHEMA s ADD PARTITION_SPEC r OPTIONS(a=b)
   PARTITION_SPEC is not a supported nested object type at [1:20]
 
