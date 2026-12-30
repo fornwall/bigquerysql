@@ -273,3 +273,14 @@ SELECT AI.AGG(x, prompt => 'sum') FROM (SELECT 'a' AS x)
       Named argument `prompt` does not exist in signature at [1:8]
 SELECT AI.PARSE_DOCUMENT([1.5])
   The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but got ARRAY<DOUBLE>. at [1:8]
+
+# AI.SCORE needs a prompt with a constant text, not columns alone
+SELECT AI.SCORE(x) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.CLASSIFY('a', ['b']), AI.SCORE((x, x)) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.SCORE(x, max_error_ratio => 2.0) FROM UNNEST(['a']) AS x
+  The max_error_ratio argument to ai.score must be between 0.0 and 1.0.
+SELECT AI.SCORE((x, 'b')), AI.SCORE(CONCAT('b', x)) FROM UNNEST(['a']) AS x
+SELECT AI.SCORE(p) FROM (SELECT (x, 'b') AS p FROM UNNEST(['a']) AS x)
+SELECT AI.SCORE(x) FROM UNNEST(['a']) AS x WHERE FALSE

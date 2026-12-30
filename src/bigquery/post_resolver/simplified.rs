@@ -40,6 +40,7 @@ pub(super) enum Rule {
     EmbeddingModel,
     Endpoint,
     ErrorRatio,
+    Prompt,
     Categories,
     ConstantArgument,
     FullJoin,
@@ -176,7 +177,16 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
                     Some((Rule::ConstantArgument, error))
                 })
             }
-            Node::Expr(expr) => refused_call(expr),
+            Node::Expr(expr) => refused_call(expr).or_else(|| {
+                let prompt = match expr.as_builtin_call() {
+                    Some((B::AiScore, args)) => &args[0],
+                    _ => return None,
+                };
+                let error = "Input prompt of ai.score must contain at least one string-literal \
+                             instruction field.";
+                (query.lacks_an_instruction(prompt, inside_expression(ancestors)))
+                    .then(|| (Rule::Prompt, error.to_owned()))
+            }),
             _ if is_a_full_join(node) && query.lacks_an_equality(node, ancestors) => {
                 let error = "FULL OUTER JOIN cannot be used without a condition that is an \
                              equality of fields from both sides of the join.";
@@ -219,7 +229,7 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
         let may_drop_rows = query.row_drops > finding.drops_before;
         let may_be_without_rows = match finding.rule {
             Rule::EmbeddingModel | Rule::Endpoint | Rule::ErrorRatio => false,
-            Rule::Categories | Rule::Aggregate => may_drop_rows,
+            Rule::Prompt | Rule::Categories | Rule::Aggregate => may_drop_rows,
             Rule::ConstantArgument => may_drop_rows || filters_constants,
             Rule::FullJoin => {
                 let is_in_an_entry = finding.location.is_in_a_with_entry();
@@ -404,6 +414,20 @@ impl<'a> Simplifier<'a> {
             _ => None,
         };
         condition.is_some_and(|condition| self.simplify(condition, true).as_bool() != Some(true))
+    }
+
+    /// Whether only columns are left of `prompt`, and so no text that says what to do with them.
+    fn lacks_an_instruction(&self, prompt: &r::Expr, inside_expression: bool) -> bool {
+        let is_column = |part: &r::Expr| match (part, part.ty()) {
+            // The text may be in a field of a computed one.
+            (r::Expr::ColumnRef { column, .. }, Type::Struct(_)) => self.computed(column).is_none(),
+            (_, Type::Struct(_)) => false,
+            _ => matches!(self.simplify(part, inside_expression), Simplified::Column),
+        };
+        match prompt {
+            r::Expr::MakeStruct { fields, .. } => fields.iter().all(is_column),
+            _ => is_column(prompt),
+        }
     }
 
     /// Whether `node` surely stays the FULL JOIN that it is, without an equality to join on.

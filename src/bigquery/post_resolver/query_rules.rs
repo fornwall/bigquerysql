@@ -324,6 +324,7 @@ impl<'a> Walk<'a, '_> {
             || (expr.as_analytic_call())
                 .is_some_and(|call| simplified::constant_arguments(call).next().is_some());
         if let Some((builtin, args)) = expr.as_builtin_call() {
+            later.simplified |= builtin == B::AiScore;
             later.wrapped_keyset |= encryption::wraps_a_keyset(builtin);
             later.keyset_argument =
                 (later.keyset_argument).or_else(|| encryption::keyset_argument(builtin, args));
