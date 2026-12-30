@@ -112,6 +112,9 @@ impl Parser<'_> {
             let literal = self.parse_string_literal();
             return self.finish_table_path(TablePathBase::StringLiteral(Box::new(literal)));
         }
+        if self.at(TokenKind::Slash) {
+            self.fail_slashed_table_name();
+        }
         let (mut path, is_dashed) = self.parse_maybe_dashed_name();
         if is_dashed {
             path = self.extend_path_expression(path);

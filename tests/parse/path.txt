@@ -33,3 +33,17 @@ SELECT * FROM a-b.c.
   Syntax error: Unexpected end of statement at [1:21]
 SELECT * FROM t.
   Syntax error: Unexpected end of statement at [1:17]
+
+# A slashed table name needs backquotes, and is read as far as they would reach
+SELECT * FROM /a/b-c:1 x
+  Syntax error: Table name contains '/' character. It needs to be quoted: `/a/b-c:1` at [1:15]
+MERGE t USING /a/1.b.c ON TRUE WHEN MATCHED THEN DELETE
+  Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be quoted: `/a/1` at [1:15]
+SELECT * FROM /a/b .
+  Syntax error: Unexpected end of statement at [1:21]
+SELECT * FROM /a/ b
+  Syntax error: Unexpected "/" at [1:17]
+SELECT * FROM /a/`b`
+  Syntax error: Unexpected "/" at [1:17]
+SELECT * FROM /a//b
+  Syntax error: Unexpected "/" at [1:18]

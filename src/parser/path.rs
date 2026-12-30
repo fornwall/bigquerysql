@@ -150,6 +150,41 @@ impl Parser<'_> {
         (PathExpression { names, span }, true)
     }
 
+    /// Fails at a table name such as `/a/b-c.d`, which GoogleSQL has outside BigQuery.
+    pub(super) fn fail_slashed_table_name(&mut self) {
+        let start = self.span();
+        let mut slashed = Span::new(start.start, start.start);
+        let mut ends_in_float = false;
+        while !ends_in_float && self.at([TokenKind::Slash, TokenKind::Minus, TokenKind::Colon]) {
+            let separator = self.bump();
+            let is_quoted = self.at_quoted_identifier();
+            ends_in_float = self.at(TokenKind::FloatLiteral);
+            let word = if ends_in_float || self.at(TokenKind::IntLiteral) {
+                self.bump()
+            } else {
+                self.parse_identifier().span
+            };
+            if is_quoted || slashed.end != separator.start || separator.end != word.start {
+                let separator_text = self.text(separator);
+                self.fail(separator, format_args!("Unexpected \"{separator_text}\""));
+            }
+            slashed = slashed.to(word);
+        }
+        let mut subject = "It";
+        // The lexer reads the `1.` of `/a/1.b` as a number.
+        while std::mem::take(&mut ends_in_float) || self.eat(TokenKind::Dot) {
+            self.parse_identifier();
+            subject = "The slashed identifier part of the table name";
+        }
+        let slashed = self.text(slashed).trim_end_matches('.');
+        self.fail(
+            start,
+            format_args!(
+                "Table name contains '/' character. {subject} needs to be quoted: `{slashed}`"
+            ),
+        );
+    }
+
     fn at_quoted_identifier(&self) -> bool {
         matches!(self.kind(), TokenKind::Identifier { quoted: true, .. })
     }

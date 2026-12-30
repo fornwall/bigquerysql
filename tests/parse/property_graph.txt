@@ -196,6 +196,10 @@ CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e) OPTIONS(a=1) EDGE TABLES
 
 # A static clause after a dynamic one or a duplicate dynamic is refused
 CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u DYNAMIC LABEL (c) LABEL l)
-  Syntax error: Expected ")" or "," but got keyword LABEL at [1:94]
+  Syntax error: LABEL or PROPERTIES clause should be moved before DYNAMIC LABEL/PROPERTIES clause at [1:94]
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (c) DEFAULT LABEL)
+  Syntax error: LABEL or PROPERTIES clause should be moved before DYNAMIC LABEL/PROPERTIES clause at [1:63]
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (c) NO x)
+  Syntax error: Expected keyword PROPERTIES but got identifier "x" at [1:66]
 CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u DYNAMIC LABEL (c) DYNAMIC LABEL (d))
   DYNAMIC LABEL cannot be used more than once in a single element table at [1:94]

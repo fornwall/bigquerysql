@@ -215,6 +215,17 @@ impl Parser<'_> {
             };
             *clause = Some(ExprClause { name, expr, span });
         }
+        let misplaced = self.span();
+        if (label.is_some() || properties.is_some())
+            && (self.at([kw::LABEL, kw::PROPERTIES])
+                || self.eat_all(&[kw::DEFAULT, kw::LABEL])
+                || self.eat_all(&[kw::NO, kw::PROPERTIES]))
+        {
+            self.fail(
+                misplaced,
+                "LABEL or PROPERTIES clause should be moved before DYNAMIC LABEL/PROPERTIES clause",
+            );
+        }
         (label, properties)
     }
 

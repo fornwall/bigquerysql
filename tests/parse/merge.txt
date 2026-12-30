@@ -11,9 +11,7 @@ MERGE INTO T USING S ON t1 = s1 WHEN NOT MATCHED BY TARGET x
 MERGE INTO T USING S ON t1 = s1 WHEN MATCHED AND c = 1 x
   Syntax error: Expected keyword THEN but got identifier "x" at [1:56]
 
-# A slashed merge source or target is a syntax error
-MERGE INTO t USING /span/db/x ON true WHEN MATCHED THEN DELETE
-  Syntax error: Unexpected "/" at [1:20]
+# A target is not read as a slashed name, which `path.txt` has for sources
 MERGE INTO /a/b USING s ON true WHEN MATCHED THEN DELETE
   Syntax error: Unexpected "/" at [1:12]
 
