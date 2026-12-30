@@ -8,12 +8,8 @@ use std::hash::{Hash, Hasher};
 #[derive(Debug, Clone)]
 pub(crate) struct HashMap<K, V> {
     entries: Vec<(K, V)>,
-    /// Of more than [`SCANNED`] entries.
     index: HashIndex,
 }
-
-/// The entries of a map up to which looking at each key is faster than hashing.
-const SCANNED: usize = 8;
 
 impl<K, V> Default for HashMap<K, V> {
     fn default() -> Self {
@@ -29,22 +25,20 @@ impl<K: Hash + Eq, V> HashMap<K, V> {
     where
         K: Borrow<Q>,
     {
-        if self.entries.len() <= SCANNED {
-            return self.entries.iter().position(|(k, _)| k.borrow() == key);
+        if self.entries.is_empty() {
+            return None;
         }
         self.index
-            .find(hash_of(key), &mut |at| self.entries[at].0.borrow() == key)
+            .find(self.entries.len(), &|| hash_of(key), &mut |at| {
+                self.entries[at].0.borrow() == key
+            })
     }
 
     /// Adds `key`, which the map has not.
     fn push(&mut self, key: K, value: V) {
         self.entries.push((key, value));
-        let last = self.entries.len() - 1;
-        if last >= SCANNED {
-            for at in if last == SCANNED { 0 } else { last }..=last {
-                self.index.insert(hash_of(&self.entries[at].0), at);
-            }
-        }
+        self.index
+            .cover(self.entries.len(), &|at| hash_of(&self.entries[at].0));
     }
 
     pub(crate) fn get<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Option<&V>
@@ -170,6 +164,9 @@ impl<K: Hash + Eq> Extend<K> for HashSet<K> {
     }
 }
 
+/// The entries of a map up to which looking at each key is faster than hashing.
+const SCANNED: usize = 8;
+
 /// Positions in a list, by the hash of what stands there. Lookups yield them in insertion
 /// order, and callers compare the entries, since different ones can share a hash.
 #[derive(Debug, Clone, Default)]
@@ -227,9 +224,27 @@ impl HashIndex {
         })
     }
 
-    /// The first position with `hash` whose entry `is_sought`.
-    fn find(&self, hash: u64, is_sought: &mut dyn FnMut(usize) -> bool) -> Option<usize> {
-        self.positions(hash).find(|&at| is_sought(at))
+    /// Indexes the entries of a list of `len` that are not indexed yet, if it is not one to scan.
+    fn cover(&mut self, len: usize, hash: &dyn Fn(usize) -> u64) {
+        if len > SCANNED {
+            for at in self.len..len {
+                self.insert(hash(at), at);
+            }
+        }
+    }
+
+    /// The first position in a list of `len` whose entry `is_sought` and has the hash that `hash`
+    /// gives.
+    fn find(
+        &self,
+        len: usize,
+        hash: &dyn Fn() -> u64,
+        is_sought: &mut dyn FnMut(usize) -> bool,
+    ) -> Option<usize> {
+        if len <= SCANNED {
+            return (0..len).find(|&at| is_sought(at));
+        }
+        self.positions(hash()).find(|&at| is_sought(at))
     }
 }
 
