@@ -164,7 +164,7 @@ impl Analyzer<'_> {
         scope: Scope,
         order_by: &ast::OrderBy,
     ) -> Result<(r::Scan, Scope)> {
-        let context = ExprContext::with_inline_windows("pipe ORDER BY clause");
+        let context = ExprContext::with_inline_windows(super::order_by::PIPE_ORDER_BY);
         let names = Rc::clone(&scope.columns);
         let plan = self.in_context(context, |a| {
             a.resolve_order_by(order_by, &scope, &names, super::OrderByOrdinals::Allowed)

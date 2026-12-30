@@ -17564,9 +17564,9 @@ pipe_named_windows.test :: FROM KeyValue\n|> WINDOW sum(key) OVER (w) > 0\n :: {
 pipe_order_by.test :: FROM EnumTable\n|> ORDER BY 3\n :: {{3}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
 pipe_order_by.test :: FROM EnumTable\n|> ORDER BY 4\n :: {{4}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
 pipe_order_by.test :: FROM Int32ValueTable\n|> ORDER BY 1\n :: {{Int32ValueTable,1}}	failing	tree expected, we errored: got ERROR: Only value tables of type struct are supported but result type is INT64 (want QueryStmt ⏎ +-output_column_list= ⏎ | +-Int32ValueTable.value#1 AS `$value` [INT64] …
-pipe_order_by.test :: FROM Int32ValueTable\n|> ORDER BY 2\n :: {{Int32ValueTable,2}}	failing	wrong error message (position matches): got ERROR: ORDER BY is out of SELECT column number range: 2 [at 2:13] (want ERROR: ORDER BY column number exceeds input table column count: 2 vs 1 [at 2:13])
+pipe_order_by.test :: FROM Int32ValueTable\n|> ORDER BY 2\n :: {{Int32ValueTable,2}}	passing	
 pipe_order_by.test :: FROM KeyValue\n|> DROP key\n|> ORDER BY 1\n :: {{1}}	passing	
-pipe_order_by.test :: FROM KeyValue\n|> DROP key\n|> ORDER BY 2\n :: {{2}}	failing	wrong error message (position matches): got ERROR: ORDER BY is out of SELECT column number range: 2 [at 3:13] (want ERROR: ORDER BY column number exceeds input table column count: 2 vs 1 [at 3:13])
+pipe_order_by.test :: FROM KeyValue\n|> DROP key\n|> ORDER BY 2\n :: {{2}}	passing	
 pipe_order_by.test :: FROM TestExtraValueTable\n|> ORDER BY 1\n :: {{TestExtraValueTable,1}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestExtraValueTable
 pipe_order_by.test :: FROM TestExtraValueTable\n|> ORDER BY 2\n :: {{TestExtraValueTable,2}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestExtraValueTable
 pipe_order_by.test :: from KeyValue\n|> ORDER BY count(*) OVER w\n	passing	
@@ -17574,7 +17574,7 @@ pipe_order_by.test :: from TestExtraValueTable\n|> ORDER BY sum(int32_val1) OVER
 pipe_order_by.test :: select "abc" x, 2 y\n|> ORDER BY x COLLATE "abc"\n|> ORDER BY y DESC NULLS LAST\n	passing(override)	
 pipe_order_by.test :: select 1 x, 2 y, 3 z\n|> ORDER BY x,\n            x+1,\n            1+sum(x) OVER (),\n            avg(y+1) OVER (order by x),\n            max(x) OVER (partition by x+1)\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.x#1 AS x [INT64] ⏎ | +-$query.y#2 AS y [INT64] ⏎ | +-$query.z#3 AS z [INT64] ⏎ +-query= ⏎   +-OrderByScan ⏎     +-column_list=$query.[x#1…
 pipe_order_by.test :: select 1 x, 2 y\n|> ORDER BY -1\n	passing	
-pipe_order_by.test :: select 1 x, 2 y\n|> ORDER BY 3\n	failing	wrong error message (position matches): got ERROR: ORDER BY is out of SELECT column number range: 3 [at 2:13] (want ERROR: ORDER BY column number exceeds input table column count: 3 vs 2 [at 2:13])
+pipe_order_by.test :: select 1 x, 2 y\n|> ORDER BY 3\n	passing	
 pipe_order_by.test :: select 1 x, 2 y\n|> ORDER BY sum(x) OVER ()\n :: {{,+ANALYTIC_FUNCTIONS}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.x#1 AS x [INT64] ⏎ | +-$query.y#2 AS y [INT64] ⏎ +-query= ⏎   +-OrderByScan ⏎     +-column_list=$query.[x#1, y#2] ⏎     +-input_scan= ⏎  …
 pipe_order_by.test :: select 1 x, 2 y\n|> ORDER BY sum(x) OVER ()\n :: {{}}	passing(override)	
 pipe_order_by.test :: select 1 x, 2 y\n|> ORDER BY sum(x)\n	passing	

@@ -12,6 +12,8 @@ pub(super) struct OrderByPlan {
 
 pub(super) const ORDER_BY_PRODUCER: &str = "$orderby";
 
+pub(super) const PIPE_ORDER_BY: &str = "pipe ORDER BY clause";
+
 pub(super) enum SortKey {
     Ordinal(i64),
     Expr(r::Expr),
@@ -142,6 +144,13 @@ impl Analyzer<'_> {
                 SortKey::Ordinal(n) => {
                     let at = usize::try_from(n - 1).ok();
                     let Some(named) = at.and_then(|at| select_columns.get(at)) else {
+                        if self.expr_context.clause == PIPE_ORDER_BY {
+                            let count = select_columns.len();
+                            reject!(
+                                item.span,
+                                "ORDER BY column number exceeds input table column count: {n} vs {count}"
+                            );
+                        }
                         reject!(
                             item.span,
                             "ORDER BY is out of SELECT column number range: {n}"
