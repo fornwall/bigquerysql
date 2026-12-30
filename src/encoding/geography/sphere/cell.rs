@@ -36,11 +36,7 @@ impl CellId {
     /// The smallest cell that holds a point.
     pub fn of_point(point: Point) -> CellId {
         let (face, u, v) = face_uv(point);
-        let ij = |uv: f64| {
-            let position = (f64::from(MAX_SIZE) * uv_to_st(uv) - 0.5).round_ties_even();
-            (position as i32).clamp(0, MAX_SIZE - 1)
-        };
-        CellId::from_face_ij(face, ij(u), ij(v))
+        CellId::from_face_ij(face, st_to_ij(uv_to_st(u)), st_to_ij(uv_to_st(v)))
     }
 
     /// The smallest cell at the position `i`, `j` of a face.
@@ -135,6 +131,65 @@ impl CellId {
         [i, j].map(|low| [low, low + self.size()].map(ij_to_uv))
     }
 
+    /// The point in the middle of the cell's numbers.
+    pub fn center(self) -> Point {
+        let (i, j) = self.to_ij();
+        let [u, v] = [i, j].map(|low| {
+            let twice = 2 * i64::from(low) + i64::from(self.size());
+            st_to_uv(1.0 / (2.0 * f64::from(MAX_SIZE)) * twice as f64)
+        });
+        face_uv_to_point(self.face(), u, v).normalize()
+    }
+
+    /// The smallest cell that holds both, if they are on the same face.
+    pub fn common_ancestor(self, other: CellId) -> Option<CellId> {
+        let differing = (self.0 ^ other.0)
+            .max(self.lowest_bit())
+            .max(other.lowest_bit());
+        Some(self.parent(60u32.checked_sub(differing.checked_ilog2()?)? / 2))
+    }
+
+    /// The cells of a level lower than this one's that share the corner nearest to it: three at
+    /// a corner of the cube and four elsewhere.
+    pub fn vertex_neighbors(self, level: u32) -> Vec<CellId> {
+        let half = 1i32 << (MAX_LEVEL - level - 1);
+        let (i, j) = self.to_ij();
+        let beside = |position: i32| {
+            position
+                + if position & half != 0 {
+                    2 * half
+                } else {
+                    -2 * half
+                }
+        };
+        let (other_i, other_j) = (beside(i), beside(j));
+        let is_on_face = |position: i32| (0..MAX_SIZE).contains(&position);
+        let mut places = vec![(i, j), (other_i, j), (i, other_j)];
+        if is_on_face(other_i) || is_on_face(other_j) {
+            places.push((other_i, other_j));
+        }
+        let cells = places.into_iter().map(|(i, j)| {
+            if is_on_face(i) && is_on_face(j) {
+                CellId::from_face_ij(self.face(), i, j)
+            } else {
+                CellId::beside_face(self.face(), i, j)
+            }
+        });
+        cells.map(|cell| cell.parent(level)).collect()
+    }
+
+    /// The smallest cell nearest to a position outside of a face.
+    fn beside_face(face: usize, i: i32, j: i32) -> CellId {
+        const LIMIT: f64 = 1.0 + f64::EPSILON;
+        let [u, v] = [i, j].map(|position| {
+            let position = position.clamp(-1, MAX_SIZE);
+            let uv = 1.0 / f64::from(MAX_SIZE) * f64::from(2 * (position - MAX_SIZE / 2) + 1);
+            uv.clamp(-LIMIT, LIMIT)
+        });
+        let (face, u, v) = face_uv(face_uv_to_point(face, u, v));
+        CellId::from_face_ij(face, st_to_ij(0.5 * (u + 1.0)), st_to_ij(0.5 * (v + 1.0)))
+    }
+
     /// The corners of the cell, counterclockwise.
     pub fn vertices(self) -> [Point; 4] {
         let [[u0, u1], [v0, v1]] = self.bounds_uv();
@@ -146,6 +201,12 @@ impl CellId {
 /// The coordinate on a face of the lower side of the smallest cells at a position.
 pub fn ij_to_uv(position: i32) -> f64 {
     st_to_uv(1.0 / f64::from(MAX_SIZE) * f64::from(position))
+}
+
+/// The position of the smallest cells at a coordinate in which they have equal sizes.
+pub fn st_to_ij(s: f64) -> i32 {
+    let position = (f64::from(MAX_SIZE) * s - 0.5).round_ties_even();
+    (position as i32).clamp(0, MAX_SIZE - 1)
 }
 
 /// From a coordinate in which the cells have equal sizes to one on the face of the cube.
@@ -178,6 +239,19 @@ pub fn face_uv(point: Point) -> (usize, f64, f64) {
         (1, true) => (4, z / y, -x / y),
         (_, true) => (5, -y / z, -x / z),
     }
+}
+
+/// A point in the axes of a face: the directions of its two coordinates and the one outward.
+pub fn to_face(face: usize, point: Point) -> Point {
+    let [x, y, z] = point.0;
+    Point(match face {
+        0 => [y, z, x],
+        1 => [-x, z, y],
+        2 => [-x, -y, z],
+        3 => [-z, -y, -x],
+        4 => [-z, x, -y],
+        _ => [y, x, -z],
+    })
 }
 
 /// The point of the cube at a position on one of its faces; it does not have unit length.

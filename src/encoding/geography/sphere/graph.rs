@@ -25,7 +25,7 @@ use crate::stable_sort::{sort_by, sort_by_key};
 /// An edge from one vertex to another, by their numbers.
 pub(super) type Link = (u32, u32);
 
-fn reversed((from, to): Link) -> Link {
+pub(super) fn reversed((from, to): Link) -> Link {
     (to, from)
 }
 
@@ -46,7 +46,7 @@ pub(super) enum InputSet {
 pub(super) struct InputSets(Vec<u32>);
 
 impl InputSets {
-    fn members<'a>(&'a self, set: &'a InputSet) -> &'a [u32] {
+    pub(super) fn members<'a>(&'a self, set: &'a InputSet) -> &'a [u32] {
         match set {
             InputSet::None => &[],
             InputSet::One(input) => std::slice::from_ref(input),
@@ -58,7 +58,7 @@ impl InputSets {
         self.members(&set).first().copied().unwrap_or(NO_INPUT)
     }
 
-    fn union(&mut self, sets: impl Iterator<Item = InputSet>) -> InputSet {
+    pub(super) fn union(&mut self, sets: impl Iterator<Item = InputSet>) -> InputSet {
         let mut members: Vec<u32> = Vec::new();
         for set in sets {
             members.extend(self.members(&set));
@@ -96,6 +96,8 @@ pub(super) enum Opposite {
     /// One pair is kept if there is no other edge between the vertices.
     KeepIsolated,
     Keep,
+    /// Every edge gets one that goes the other way if it has none.
+    Create,
 }
 
 /// Which edges a graph keeps.
@@ -117,12 +119,12 @@ pub(super) struct Graph {
 }
 
 /// For each vertex, a range of edges.
-struct Incidence {
+pub(super) struct Incidence {
     begins: Vec<u32>,
 }
 
 impl Incidence {
-    fn new(vertices: usize, sorted: impl Iterator<Item = u32>) -> Incidence {
+    pub(super) fn new(vertices: usize, sorted: impl Iterator<Item = u32>) -> Incidence {
         let mut begins = vec![0; vertices + 1];
         for vertex in sorted {
             begins[vertex as usize + 1] += 1;
@@ -133,7 +135,7 @@ impl Incidence {
         Incidence { begins }
     }
 
-    fn of(&self, vertex: u32) -> std::ops::Range<usize> {
+    pub(super) fn of(&self, vertex: u32) -> std::ops::Range<usize> {
         self.begins[vertex as usize] as usize..self.begins[vertex as usize + 1] as usize
     }
 }
@@ -164,7 +166,7 @@ impl Graph {
     }
 
     /// [`Graph::new`] for edges that already have the ones that go the other way.
-    fn with_all_edges(
+    pub(super) fn with_all_edges(
         edges: &[Link],
         inputs: &[InputSet],
         options: GraphOptions,
@@ -219,6 +221,7 @@ impl Graph {
                 }
             } else {
                 match options.opposite {
+                    Opposite::Create => 1,
                     Opposite::Keep if options.merge_duplicates && out_count > 1 => 1,
                     Opposite::Keep => {
                         for &edge in &outgoing[out_begin..out] {
@@ -244,7 +247,7 @@ impl Graph {
         graph
     }
 
-    fn incoming(&self) -> Vec<u32> {
+    pub(super) fn incoming(&self) -> Vec<u32> {
         sorted_edges(&self.edges, reversed)
     }
 
@@ -291,7 +294,7 @@ impl Graph {
     }
 
     /// For each edge, the one that a loop goes on with.
-    fn left_turns(&self, vertices: &[Point]) -> Vec<Option<u32>> {
+    pub(super) fn left_turns(&self, vertices: &[Point]) -> Vec<Option<u32>> {
         /// An edge at a vertex.
         struct End {
             is_incoming: bool,
@@ -599,6 +602,14 @@ pub(super) const BEFORE_REDUCTION: [GraphOptions; 3] = [
     },
 ];
 
+/// The edges that [`Graph::polygon`] takes.
+pub(super) const POLYGON_EDGES: GraphOptions = GraphOptions {
+    undirected: false,
+    degenerate: Degenerate::Discard,
+    merge_duplicates: false,
+    opposite: Opposite::Discard,
+};
+
 const REDUCED: [GraphOptions; 3] = [
     GraphOptions {
         undirected: false,
@@ -612,12 +623,7 @@ const REDUCED: [GraphOptions; 3] = [
         merge_duplicates: true,
         opposite: Opposite::Keep,
     },
-    GraphOptions {
-        undirected: false,
-        degenerate: Degenerate::Discard,
-        merge_duplicates: false,
-        opposite: Opposite::Discard,
-    },
+    POLYGON_EDGES,
 ];
 
 /// Makes points of lines without length and lines of polygons without area, and removes the

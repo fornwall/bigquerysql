@@ -128,24 +128,25 @@ pub(super) fn snap(edges: &[Edge], crossings: &[Point], snapping: Snapping) -> S
 
 /// The places that vertices move to are called sites. Each edge passes the sites whose Voronoi
 /// regions it goes through, as far as they are within the snap radius.
-struct Snapper<'a> {
+pub(super) struct Snapper<'a> {
     snapping: Snapping,
     edges: &'a [Edge],
     edge_tree: Tree,
-    sites: Vec<Point>,
+    pub(super) sites: Vec<Point>,
     /// The sites near each edge by their distance from its start.
-    edge_sites: Vec<Vec<u32>>,
+    pub(super) edge_sites: Vec<Vec<u32>>,
     min_site_separation: ChordAngle,
     /// How near an edge can pass to a site that is not one of its vertices.
-    min_edge_separation: ChordAngle,
-    snap_radius: ChordAngle,
+    pub(super) min_edge_separation: ChordAngle,
+    pub(super) snap_radius: ChordAngle,
     snap_radius_sin2: f64,
     /// How far from a site an edge can be and still be affected by it.
     query_radius: f64,
     max_adjacent_separation: ChordAngle,
     /// How far a snapped edge can be from the original one.
     max_deviation: f64,
-    min_length_to_split: ChordAngle,
+    /// Edges that are shorter have no point too far from the original one.
+    pub(super) min_length_to_split: ChordAngle,
     check_all_crossings: bool,
 }
 
@@ -182,6 +183,15 @@ impl<'a> Snapper<'a> {
             ),
             check_all_crossings: max_deviation > radius + min_edge_separation,
         }
+    }
+
+    /// Chooses the sites for edges that do not cross.
+    pub(super) fn snapped(edges: &'a [Edge], snapping: Snapping) -> Snapper<'a> {
+        let mut snapper = Snapper::new(edges, snapping);
+        snapper.choose_sites(edges.as_flattened());
+        snapper.collect_edge_sites();
+        snapper.add_extra_sites();
+        snapper
     }
 
     /// Makes sites of the places of vertices, except where they are too near to another site, and
@@ -403,7 +413,7 @@ impl<'a> Snapper<'a> {
     }
 
     /// The sites that an edge passes.
-    fn chain(&self, edge: usize) -> Vec<u32> {
+    pub(super) fn chain(&self, edge: usize) -> Vec<u32> {
         let [x, y] = self.edges[edge];
         let site_at = |site: u32| self.sites[site as usize];
         let mut chain: Vec<u32> = Vec::new();

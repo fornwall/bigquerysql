@@ -65,6 +65,18 @@ impl ChordAngle {
         2.0 * (0.5 * self.0.sqrt()).asin()
     }
 
+    /// The smaller of two angles.
+    #[must_use]
+    pub fn min(self, other: ChordAngle) -> ChordAngle {
+        ChordAngle(self.0.min(other.0))
+    }
+
+    /// The larger of two angles.
+    #[must_use]
+    pub fn max(self, other: ChordAngle) -> ChordAngle {
+        ChordAngle(self.0.max(other.0))
+    }
+
     /// The square of the length of the chord.
     #[inline]
     pub fn length2(self) -> f64 {
@@ -217,7 +229,7 @@ pub fn update_min_distance(x: Point, edge: Edge, least: &mut ChordAngle) -> bool
 /// and says whether it was.
 pub fn update_max_distance(x: Point, [a, b]: Edge, most: &mut ChordAngle) -> bool {
     let (to_a, to_b) = (ChordAngle::between(x, a), ChordAngle::between(x, b));
-    let mut distance = if to_a < to_b { to_b } else { to_a };
+    let mut distance = to_a.max(to_b);
     if distance > ChordAngle::RIGHT {
         distance = ChordAngle::STRAIGHT.minus(distance_to_edge(-x, [a, b]));
     }

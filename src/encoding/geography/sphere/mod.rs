@@ -20,6 +20,8 @@
 //! doubles, then exactly; this port goes from doubles to exact numbers, which gives the same
 //! signs.
 
+pub mod angles;
+pub mod buffer;
 mod builder;
 pub mod cell;
 pub mod crossing;
@@ -29,10 +31,15 @@ mod graph;
 pub mod overlay;
 pub mod polygon;
 pub mod predicates;
+mod simplify;
 pub mod tree;
+mod winding;
 
 use std::hash::{Hash, Hasher};
 use std::ops::{Add, Mul, Neg, Sub};
+
+/// How far a double is from the number it is the nearest one to, relative to that number.
+const ROUNDING: f64 = f64::EPSILON / 2.0;
 
 /// A vector in space; as a position on the sphere it has unit length.
 ///
@@ -68,13 +75,14 @@ impl Point {
 
     /// The longitude in degrees, from -180 to 180.
     pub fn longitude(self) -> f64 {
-        self.0[1].atan2(self.0[0]) * (180.0 / std::f64::consts::PI)
+        // Adding zero makes a negative zero positive, for which the angle would be 180 degrees.
+        (self.0[1] + 0.0).atan2(self.0[0] + 0.0) * (180.0 / std::f64::consts::PI)
     }
 
     /// The latitude in degrees, from -90 to 90.
     pub fn latitude(self) -> f64 {
         let [x, y, z] = self.0;
-        z.atan2((x * x + y * y).sqrt()) * (180.0 / std::f64::consts::PI)
+        (z + 0.0).atan2((x * x + y * y).sqrt()) * (180.0 / std::f64::consts::PI)
     }
 
     /// The scalar product.

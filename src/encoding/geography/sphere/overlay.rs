@@ -19,6 +19,7 @@ use super::crossing::{crossing_sign, intersection, vertex_crossing};
 use super::graph::{BEFORE_REDUCTION, Graph, InputSet, InputSets, Link, reduce};
 use super::polygon::{Polygon, turn_angle};
 use super::predicates::{ordered_ccw, sign};
+use super::simplify::simplify;
 use super::tree::{Bounds, Tree};
 use super::{Edge, Point, compare};
 use crate::stable_sort::sort_by_key;
@@ -118,6 +119,18 @@ impl Region {
     /// The edges of all points, lines and loops; a point is an edge that ends where it starts.
     pub fn edges(&self) -> &[Edge] {
         &self.edges
+    }
+
+    /// The vertices of every point, line and loop with its dimension: 0 for a point, 1 for a line,
+    /// and 2 for a loop, the first vertex of which is not there again at the end.
+    pub fn chains(&self) -> impl Iterator<Item = (usize, Vec<Point>)> + '_ {
+        self.chains.iter().map(|chain| {
+            let edges = &self.edges[chain.start..chain.end];
+            let end = edges.last().filter(|_| chain.dimension == 1);
+            let vertices = edges.iter().map(|edge| edge[0]);
+            let vertices = vertices.chain(end.map(|edge| edge[1]));
+            (chain.dimension, vertices.collect())
+        })
     }
 
     /// The first vertex of every point, line and loop.
@@ -222,16 +235,44 @@ pub fn overlay(
         dimension += 1;
         Graph::new(edges, inputs, BEFORE_REDUCTION[dimension - 1], &mut sets)
     });
-    let is_full = || is_full(operation, a, b);
-    let [points, lines, polygon] = reduce(graphs, vertices, &is_full, &mut sets);
+    assemble(graphs, vertices, &|| is_full(operation, a, b), &mut sets)
+}
+
+/// Leaves out the vertices of a region that an edge can pass within `radius`, in radians, of. The
+/// parts of a region stay on the same sides of each other, but those nearer than `radius` can
+/// become one.
+pub fn simplified(region: &Region, radius: f64) -> Overlay {
+    let dimensions: Vec<usize> = region
+        .chains
+        .iter()
+        .flat_map(|chain| (chain.start..chain.end).map(|_| chain.dimension))
+        .collect();
+    let mut sets = InputSets::default();
+    let (vertices, links) = simplify(&region.edges, &dimensions, radius, &mut sets);
+    let mut options = BEFORE_REDUCTION.into_iter();
+    let graphs = links.map(|(edges, inputs)| match options.next() {
+        Some(options) => Graph::with_all_edges(&edges, &inputs, options, &mut sets),
+        None => Graph::default(),
+    });
+    let is_full = || is_full(Operation::Union, region, &Region::default());
+    assemble(graphs, &vertices, &is_full, &mut sets)
+}
+
+fn assemble(
+    graphs: [Graph; 3],
+    vertices: &[Point],
+    is_full: &dyn Fn() -> bool,
+    sets: &mut InputSets,
+) -> Overlay {
+    let [points, lines, polygon] = reduce(graphs, vertices, is_full, sets);
     Overlay {
         points: points
             .edges
             .iter()
             .map(|&(vertex, _)| vertices[vertex as usize])
             .collect(),
-        lines: lines.lines(vertices, &sets),
-        polygon: polygon.polygon(vertices, &sets, &is_full),
+        lines: lines.lines(vertices, sets),
+        polygon: polygon.polygon(vertices, sets, is_full),
     }
 }
 
