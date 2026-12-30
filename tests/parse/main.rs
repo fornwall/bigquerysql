@@ -26,7 +26,7 @@ fn statement_type(sql: &str) -> Result<String, Error> {
         panic!("one statement");
     };
     let statement_type = statement.kind.statement_type();
-    Ok(statement_type.map_or("none", StatementType::as_str).into())
+    Ok(statement_type.map_or_else(|| "none".into(), StatementType::name))
 }
 
 #[test]

@@ -2,7 +2,6 @@ use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
-use crate::bigquery::DdlVerb;
 use crate::bigquery::entity::{AlterActions, Entity};
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -49,7 +48,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateEntityStatement,
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
-        entity.check_statement(DdlVerb::Create, stmt.span)?;
+        entity.check_statement("CREATE", stmt.span)?;
         let statement = format!("CREATE {}", stmt.entity_type.name);
         let create_mode = create_mode_of!(stmt, &statement)?;
         if is_temp(stmt.span, stmt.scope, &statement)? {
@@ -149,7 +148,7 @@ impl Analyzer<'_> {
         for action in actions {
             reject_entity_alter_action(entity, action)?;
         }
-        entity.check_statement(DdlVerb::Alter, stmt.span)?;
+        entity.check_statement("ALTER", stmt.span)?;
         let alter_action_list = actions
             .iter()
             .map(|action| match action {
@@ -187,7 +186,7 @@ impl Analyzer<'_> {
         stmt: &ast::DropEntityStatement,
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
-        entity.check_statement(DdlVerb::Drop, stmt.span)?;
+        entity.check_statement("DROP", stmt.span)?;
         Ok(r::Statement::DropEntity(r::DropEntityStmt {
             entity_type: stmt.entity_type.name.to_string(),
             is_if_exists: stmt.is_if_exists,

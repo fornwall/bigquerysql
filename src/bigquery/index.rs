@@ -1,26 +1,21 @@
 use crate::ascii::AsciiCase as _;
 use crate::ast;
-use crate::bigquery::DdlVerb;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::resolved::IndexType;
 
 impl ast::IndexType {
     /// The resolved index type of a statement BigQuery supports, or its error for another.
-    pub(crate) fn check_statement(self, verb: DdlVerb, span: Span) -> Result<IndexType> {
-        let (span, message) = match (self, verb) {
-            (ast::IndexType::Search, _) => return Ok(IndexType::Search),
-            (ast::IndexType::Vector, _) => return Ok(IndexType::Vector),
-            (ast::IndexType::Ai, DdlVerb::Create | DdlVerb::Drop) => return Ok(IndexType::Ai),
-            (ast::IndexType::Default, _) => {
-                (Some(span), format!("{} INDEX is not supported", verb.sql()))
+    pub(crate) fn check_statement(self, verb: &str, span: Span) -> Result<IndexType> {
+        match (self, verb) {
+            (ast::IndexType::Search, _) => Ok(IndexType::Search),
+            (ast::IndexType::Vector, _) => Ok(IndexType::Vector),
+            (ast::IndexType::Ai, "ALTER") => {
+                reject!("Unsupported index type in ALTER INDEX statement: 3")
             }
-            (ast::IndexType::Ai, DdlVerb::Alter) => (
-                None,
-                "Unsupported index type in ALTER INDEX statement: 3".to_string(),
-            ),
-        };
-        reject!(span, "{message}")
+            (ast::IndexType::Ai, _) => Ok(IndexType::Ai),
+            (ast::IndexType::Default, _) => reject!(span, "{verb} INDEX is not supported"),
+        }
     }
 }
 
@@ -81,10 +76,10 @@ impl IndexType {
         Some(invalid!(span, "{message}"))
     }
 
-    pub(crate) fn missing_on_clause(self, verb: DdlVerb) -> Error {
+    pub(crate) fn missing_on_clause(self, verb: &str) -> Error {
         invalid!(
             "{} {} statement must have the ON <table> clause.",
-            verb.sql(),
+            verb,
             self.sql()
         )
     }

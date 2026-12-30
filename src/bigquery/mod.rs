@@ -75,23 +75,6 @@ pub(crate) fn statement_not_supported(statement: &NotSupportedStatement) -> Erro
     )
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DdlVerb {
-    Create,
-    Alter,
-    Drop,
-}
-
-impl DdlVerb {
-    pub(crate) const fn sql(self) -> &'static str {
-        match self {
-            DdlVerb::Create => "CREATE",
-            DdlVerb::Alter => "ALTER",
-            DdlVerb::Drop => "DROP",
-        }
-    }
-}
-
 /// The object types BigQuery accepts in the generic `CREATE`, `ALTER` and `DROP`
 /// statements, such as `RESERVATION`, as written in SQL.
 pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::ENTITY_TYPES;

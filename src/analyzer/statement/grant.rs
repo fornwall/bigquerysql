@@ -1,7 +1,7 @@
 use crate::analyzer::ddl::identifier_vector;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
-use crate::bigquery::statement_type::grant_and_revoke_types;
+use crate::bigquery::statement_type::granted_object;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
@@ -18,7 +18,7 @@ impl Analyzer<'_> {
         if object_type_list.is_empty() {
             reject!(stmt.span, "object_type is required, but missing");
         }
-        if grant_and_revoke_types(&stmt.object_type).is_none() {
+        if granted_object(&stmt.object_type).is_none() {
             reject!(
                 stmt.span,
                 "Invalid object type for {verb} statement: {}",

@@ -5,7 +5,6 @@ use crate::analyzer::scope::Scope;
 use crate::analyzer::{Analyzer, ColumnIdSet};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
-use crate::bigquery::DdlVerb;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::catalog::TableKind;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -41,9 +40,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateIndexStatement,
     ) -> Result<r::Statement> {
-        let kind = stmt
-            .index_type
-            .check_statement(DdlVerb::Create, stmt.span)?;
+        let kind = stmt.index_type.check_statement("CREATE", stmt.span)?;
         let create_mode = create_mode_of!(stmt, "CREATE INDEX")?;
 
         let options_come_first = kind == r::IndexType::Vector;
@@ -241,9 +238,9 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::AlterIndexStatement,
     ) -> Result<r::Statement> {
-        let kind = stmt.index_type.check_statement(DdlVerb::Alter, stmt.span)?;
+        let kind = stmt.index_type.check_statement("ALTER", stmt.span)?;
         let Some(table_name) = &stmt.table_name else {
-            return Err(kind.missing_on_clause(DdlVerb::Alter));
+            return Err(kind.missing_on_clause("ALTER"));
         };
         let actions = &stmt.actions;
         let mut refusals = actions.iter();

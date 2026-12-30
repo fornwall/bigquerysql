@@ -3,7 +3,7 @@
 
 use super::clauses::{clause_error, missing_connection};
 use super::path::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
-use super::statement_type::{StatementType, grant_and_revoke_types};
+use super::statement_type::granted_object;
 use super::unicode::valid_table_id_char;
 use crate::ascii::{AsciiCase as _, has_identifier_spelling, is_identifier_byte};
 use crate::ast::visit::Node;
@@ -184,11 +184,9 @@ fn granted<'a>(
     object_type: &[Identifier],
     target: &'a PathExpression,
 ) -> Option<(&'a PathExpression, ObjectKind, PathRole)> {
-    match grant_and_revoke_types(object_type)?.0 {
-        StatementType::GrantOnTable | StatementType::GrantOnView => {
-            Some((target, ObjectKind::Table, PathRole::Changed))
-        }
-        StatementType::GrantOnSchema => Some((target, ObjectKind::Dataset, PathRole::Read)),
+    match granted_object(object_type)? {
+        "TABLE" | "VIEW" => Some((target, ObjectKind::Table, PathRole::Changed)),
+        "SCHEMA" => Some((target, ObjectKind::Dataset, PathRole::Read)),
         _ => None,
     }
 }

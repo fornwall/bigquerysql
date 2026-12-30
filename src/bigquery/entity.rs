@@ -1,5 +1,4 @@
 use crate::ascii::AsciiCase as _;
-use crate::bigquery::DdlVerb;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::statement_type::StatementType;
 use crate::error::{Result, Span};
@@ -9,34 +8,13 @@ use crate::resolved::CreateMode;
 #[derive(Debug)]
 pub(crate) struct Entity {
     pub(crate) sql: &'static str,
-    create: Support,
-    alter: Support,
-    drop: Support,
-    allows_or_replace: bool,
     allows_if_not_exists: bool,
-    alter_if_exists: IfExists,
     pub(crate) alter_actions: AlterActions,
     name: NameFormat,
     /// The options that `CREATE` and `ALTER` set, which nothing reads where BigQuery supports
     /// neither statement.
     pub(crate) create_options: OptionTarget,
     pub(crate) alter_options: OptionTarget,
-}
-
-/// What BigQuery does with one statement on an entity type.
-#[derive(Debug, Clone, Copy)]
-enum Support {
-    Supported(StatementType),
-    /// Unsupported, reported at the statement.
-    Unsupported,
-    UnsupportedExploreDdl,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum IfExists {
-    Allowed,
-    NotSupported,
-    DoesNotSupport,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,17 +40,10 @@ enum NameFormat {
     Unchecked,
 }
 
-use Support::{Supported, Unsupported, UnsupportedExploreDdl};
-
 /// An entity type all three statements support, with the most common restrictions.
 const RESERVATION: Entity = Entity {
     sql: "RESERVATION",
-    create: Supported(StatementType::CreateReservation),
-    alter: Supported(StatementType::AlterReservation),
-    drop: Supported(StatementType::DropReservation),
-    allows_or_replace: false,
     allows_if_not_exists: true,
-    alter_if_exists: IfExists::NotSupported,
     alter_actions: AlterActions::OnlySetOptions,
     name: NameFormat::InRegion {
         noun: "Reservation",
@@ -85,10 +56,6 @@ const RESERVATION: Entity = Entity {
 /// An entity that always exists, so that only `ALTER` supports it.
 const PROJECT: Entity = Entity {
     sql: "PROJECT",
-    create: Unsupported,
-    alter: Supported(StatementType::AlterProject),
-    drop: Unsupported,
-    alter_if_exists: IfExists::DoesNotSupport,
     alter_actions: AlterActions::ExactlyOneSetOptions,
     name: NameFormat::Unchecked,
     alter_options: OptionTarget::Project,
@@ -98,9 +65,6 @@ const PROJECT: Entity = Entity {
 static ENTITIES: [Entity; 9] = [
     Entity {
         sql: "ASSIGNMENT",
-        create: Supported(StatementType::CreateAssignment),
-        alter: Supported(StatementType::AlterAssignment),
-        drop: Supported(StatementType::DropAssignment),
         allows_if_not_exists: false,
         name: NameFormat::InRegion {
             noun: "Assignment",
@@ -112,7 +76,6 @@ static ENTITIES: [Entity; 9] = [
     },
     Entity {
         sql: "BI_CAPACITY",
-        alter: Supported(StatementType::AlterBiCapacity),
         alter_actions: AlterActions::SetOptionsOrSetAs,
         name: NameFormat::InRegion {
             noun: "BI_CAPACITY",
@@ -123,9 +86,6 @@ static ENTITIES: [Entity; 9] = [
     },
     Entity {
         sql: "CAPACITY",
-        create: Supported(StatementType::CreateCapacity),
-        alter: Supported(StatementType::AlterCapacity),
-        drop: Supported(StatementType::DropCapacity),
         allows_if_not_exists: false,
         name: NameFormat::InRegion {
             noun: "CapacityCommitment",
@@ -137,11 +97,6 @@ static ENTITIES: [Entity; 9] = [
     },
     Entity {
         sql: "DATA_POLICY",
-        create: Supported(StatementType::CreateDataPolicy),
-        alter: Supported(StatementType::AlterDataPolicy),
-        drop: Supported(StatementType::DropDataPolicy),
-        allows_or_replace: true,
-        alter_if_exists: IfExists::Allowed,
         alter_actions: AlterActions::DataPolicy,
         name: NameFormat::InRegion {
             noun: "Data policy",
@@ -153,16 +108,12 @@ static ENTITIES: [Entity; 9] = [
     },
     Entity {
         sql: "EXPLORE",
-        create: UnsupportedExploreDdl,
-        alter: Unsupported,
-        drop: UnsupportedExploreDdl,
         alter_actions: AlterActions::OnlySetAs,
         name: NameFormat::Unchecked,
         ..RESERVATION
     },
     Entity {
         sql: "ORGANIZATION",
-        alter: Supported(StatementType::AlterOrganization),
         name: NameFormat::Omitted,
         alter_options: OptionTarget::Organization,
         ..PROJECT
@@ -171,9 +122,6 @@ static ENTITIES: [Entity; 9] = [
     RESERVATION,
     Entity {
         sql: "RESERVATION_GROUP",
-        create: Supported(StatementType::CreateReservationGroup),
-        alter: Supported(StatementType::AlterReservationGroup),
-        drop: Supported(StatementType::DropReservationGroup),
         name: NameFormat::InRegion {
             noun: "Reservation Group",
             ids: "<reservation_group_id>",
@@ -211,27 +159,15 @@ impl Entity {
             .find(|entity| name.eq_ignore_case(entity.sql))
     }
 
-    const fn support(&self, verb: DdlVerb) -> Support {
-        match verb {
-            DdlVerb::Create => self.create,
-            DdlVerb::Alter => self.alter,
-            DdlVerb::Drop => self.drop,
+    /// Checks that BigQuery has the statement that does what `verb` says to the entity.
+    pub(crate) fn check_statement(&self, verb: &str, span: Span) -> Result<()> {
+        if StatementType::of(verb, self.sql).is_some() {
+            return Ok(());
         }
-    }
-
-    pub(crate) const fn statement_type(&self, verb: DdlVerb) -> Option<StatementType> {
-        match self.support(verb) {
-            Supported(statement_type) => Some(statement_type),
-            Unsupported | UnsupportedExploreDdl => None,
+        if self.sql == "EXPLORE" && verb != "ALTER" {
+            reject!("EXPLORE DDL is not supported");
         }
-    }
-
-    pub(crate) fn check_statement(&self, verb: DdlVerb, span: Span) -> Result<()> {
-        match self.support(verb) {
-            Supported(_) => Ok(()),
-            Unsupported => reject!(span, "{} {} is not supported", verb.sql(), self.sql),
-            UnsupportedExploreDdl => reject!("EXPLORE DDL is not supported"),
-        }
+        reject!(span, "{verb} {} is not supported", self.sql)
     }
 
     /// Whether `CREATE` and `ALTER` have a grammar of their own, which takes no `TEMP`.
@@ -247,7 +183,7 @@ impl Entity {
     pub(crate) fn create_mode_error(&self, mode: CreateMode) -> Option<String> {
         let entity = self.sql;
         match mode {
-            CreateMode::CreateOrReplace if !self.allows_or_replace => {
+            CreateMode::CreateOrReplace if !self.has_own_grammar() => {
                 Some(format!("CREATE OR REPLACE {entity} is not supported"))
             }
             CreateMode::CreateIfNotExists if !self.allows_if_not_exists => {
@@ -258,15 +194,12 @@ impl Entity {
     }
 
     pub(crate) fn alter_if_exists_error(&self) -> Option<String> {
-        match self.alter_if_exists {
-            IfExists::Allowed => None,
-            IfExists::NotSupported => {
-                Some(format!("ALTER {} IF EXISTS is not supported", self.sql))
-            }
-            IfExists::DoesNotSupport => {
-                Some(format!("ALTER {} does not support IF EXISTS", self.sql))
-            }
-        }
+        let refusal = match StatementType::of("CREATE", self.sql) {
+            _ if self.has_own_grammar() => return None,
+            Some(_) => "IF EXISTS is not supported",
+            None => "does not support IF EXISTS",
+        };
+        Some(format!("ALTER {} {refusal}", self.sql))
     }
 
     pub(crate) fn name_error(&self, name_path: &[String]) -> Option<String> {

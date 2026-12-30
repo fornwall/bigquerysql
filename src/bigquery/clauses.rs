@@ -7,7 +7,6 @@ use crate::ast::{
     ConnectionClause, CreateScope, CreateTableStatement, Expr, Identifier, OptionsEntry, Statement,
     StatementKind, WithConnectionClause,
 };
-use crate::bigquery::DdlVerb;
 use crate::bigquery::path::is_temporary_table_path;
 use crate::bigquery::routine_language::{PYTHON, is_spark_language};
 use crate::error::Error;
@@ -100,10 +99,7 @@ pub(crate) fn clause_error(statement: &Statement) -> Option<Error> {
         StatementKind::CreateTable(create) => IcebergTable::of(create)?.config_error(),
         StatementKind::CreateModel(create) => model::clause_error(create),
         StatementKind::CreateIndex(create) => {
-            match create
-                .index_type
-                .check_statement(DdlVerb::Create, create.span)
-            {
+            match create.index_type.check_statement("CREATE", create.span) {
                 Ok(kind) => kind.unsupported_create_clause(create),
                 Err(error) => Some(error),
             }

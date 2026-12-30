@@ -1,8 +1,7 @@
 use super::identifier_vector;
 use crate::analyzer::Analyzer;
 use crate::ast;
-use crate::bigquery::DdlVerb;
-use crate::bigquery::statement_type::drop_statement_type;
+use crate::bigquery::statement_type::StatementType;
 use crate::error::Result;
 use crate::resolved as r;
 
@@ -14,7 +13,7 @@ impl Analyzer<'_> {
         if stmt.object_kind == ast::SchemaObjectKind::Function {
             return self.resolve_drop_function(stmt);
         }
-        if drop_statement_type(stmt.object_kind).is_none() {
+        if StatementType::of("DROP", stmt.object_kind.name()).is_none() {
             reject!(
                 stmt.span,
                 "Unsupported target type {} in DROP statement",
@@ -34,9 +33,9 @@ fn resolve_drop_index(
     stmt: &ast::DropStatement,
     index_type: ast::IndexType,
 ) -> Result<r::Statement> {
-    let kind = index_type.check_statement(DdlVerb::Drop, stmt.span)?;
+    let kind = index_type.check_statement("DROP", stmt.span)?;
     let Some(target) = &stmt.target else {
-        return Err(kind.missing_on_clause(DdlVerb::Drop));
+        return Err(kind.missing_on_clause("DROP"));
     };
     let [name] = &stmt.name.names[..] else {
         reject!(
