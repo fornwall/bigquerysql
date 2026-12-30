@@ -2,6 +2,7 @@ use super::{ColumnName, IdSet, Scope, Validator};
 use crate::analyzer::tvf::declared_arguments;
 use crate::ascii::{CaseInsensitiveName, same_names};
 use crate::catalog::{Column, GraphElementTable, GraphPropertyValue};
+use crate::resolved::GraphExpandValue;
 use crate::resolved::*;
 use crate::stable_sort;
 use crate::types::{GraphElementKind, Type};
@@ -264,7 +265,9 @@ impl Validator<'_> {
                 if join.from.is_some_and(|earlier| earlier >= position) =>
                     "GRAPH_EXPAND: join {position} starts from {:?}", join.from;
             }
-            parts.push((&join.edge_table.element, &join.edge_values));
+            if let Some(edge) = &join.edge {
+                parts.push((&edge.table.element, &edge.values));
+            }
             parts.push((&*join.node_table, &join.values));
         }
         let width: usize = parts.iter().map(|(_, values)| values.len()).sum();
@@ -274,7 +277,11 @@ impl Validator<'_> {
         }
         for (element, values) in parts {
             let columns = element.input_table.columns.len();
-            for value in values {
+            let read = values.iter().flat_map(|value| match value {
+                GraphExpandValue::Property(value) => std::slice::from_ref(value),
+                GraphExpandValue::Measure(fields) => fields,
+            });
+            for value in read {
                 report! { self,
                     if matches!(value, GraphPropertyValue::InputColumn(index) if *index >= columns) =>
                         "GRAPH_EXPAND reads {value:?} of {}, which has {columns}", element.name;

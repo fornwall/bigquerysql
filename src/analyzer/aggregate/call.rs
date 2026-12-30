@@ -207,6 +207,15 @@ impl Analyzer<'_> {
         let span = aggregate.call.span;
         resolved.where_expr = self.resolve_aggregate_where(aggregate)?;
         self.reject_threshold_aggregate_modifiers(modifiers, span)?;
+        if let Some(mode) = self.privacy_mode()
+            && *aggregate.function == Function::Builtin(BuiltinFunction::Agg)
+        {
+            let mode = match mode {
+                PrivacyMode::DifferentialPrivacy => "Differential Privacy",
+                PrivacyMode::AggregationThreshold => "Aggregation Threshold",
+            };
+            reject!(span, "{mode} Aggregation does not support the AGG function");
+        }
         let having_expr = match &modifiers.having {
             Some(having) => Some(self.resolve_multi_level_having(having, scope)?),
             None => None,

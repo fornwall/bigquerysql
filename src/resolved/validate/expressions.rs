@@ -36,7 +36,12 @@ impl Validator<'_> {
                 ty,
                 ..
             } => {
-                let fields = expr.ty().struct_fields().unwrap_or_default();
+                let fields = match expr.ty() {
+                    Type::Measure(measure) => (measure.definition())
+                        .and_then(|defined| defined.value_type.struct_fields()),
+                    ty => ty.struct_fields(),
+                };
+                let fields = fields.unwrap_or_default();
                 let is_declared = fields.get(*field_idx).is_some_and(|field| field.ty == *ty);
                 report! { self,
                     if !is_declared => "field {field_idx} of {} is not {ty}", expr.ty();

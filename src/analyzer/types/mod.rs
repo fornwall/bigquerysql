@@ -26,8 +26,8 @@ pub(super) use properties::{
     supports_ordering, ungroupable_description, unpartitionable_description,
 };
 pub(super) use supertype::{
-    Arg, Operand, Untyped, ValueSource, common_supertype, set_operation_column_supertype,
-    unify_args,
+    Arg, Operand, Untyped, ValueSource, common_supertype, no_supertype_of_measures,
+    set_operation_column_supertype, unify_args,
 };
 pub(super) use type_syntax::{
     array_of, resolve_cast_type, resolve_constructor_array_type, resolve_constructor_struct_type,

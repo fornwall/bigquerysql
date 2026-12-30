@@ -89,8 +89,8 @@ pub use graph::{
 pub use scans::*;
 pub use statements::*;
 pub use tvf::{
-    GraphExpandCall, GraphExpandJoin, GraphExpandJoinKey, RelationArgument,
-    TableValuedFunctionIdentity, TvfArgument, TvfScan,
+    GraphExpandCall, GraphExpandEdge, GraphExpandJoin, GraphExpandJoinKey, GraphExpandValue,
+    RelationArgument, TableValuedFunctionIdentity, TvfArgument, TvfScan,
 };
 
 use crate::ast::{

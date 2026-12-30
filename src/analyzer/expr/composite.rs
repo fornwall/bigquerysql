@@ -3,7 +3,8 @@ use crate::analyzer::expr::name::implicit_field_name;
 use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::types::{
     Arg, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
-    resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
+    no_supertype_of_measures, resolve_constructor_array_type, resolve_constructor_struct_type,
+    unify_args,
 };
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii::AsciiCase as _;
@@ -76,14 +77,7 @@ impl Analyzer<'_> {
             Some(ty) => ty,
             None => {
                 let Some(ty) = unify_args(resolved.iter().map(Arg::of).collect()) else {
-                    let explanation = if resolved
-                        .iter()
-                        .any(|operand| matches!(operand.ty(), Type::Measure(_)))
-                    {
-                        "; each MEASURE type is unique and does not coerce to other MEASURE types"
-                    } else {
-                        ""
-                    };
+                    let explanation = no_supertype_of_measures(resolved.iter().map(r::Expr::ty));
                     reject!(
                         span,
                         "Array elements of types {} do not have a common supertype{explanation}",

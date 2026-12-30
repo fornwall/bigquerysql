@@ -9,8 +9,9 @@ use bigquerysql::catalog::{
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
+use bigquerysql::resolved::{Statement, Value};
 use bigquerysql::types::{MeasureType, StructField};
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, resolved::Value};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, analyze};
 
 type Property = Arc<GraphPropertyDeclaration>;
 type Label = Arc<GraphElementLabel>;
@@ -202,8 +203,8 @@ pub(crate) fn functions() -> SimpleCatalog {
     .with_property_graph(expandable("ambiguous", 2, Some(0), Int64))
     .with_property_graph(expandable("joined", 2, Some(1), Int64))
     .with_property_graph(expandable("retyped", 2, Some(1), Text))
-    .with_property_graph(one_table("unsorted", &["Zeta", "apple", "Bravo"], None))
-    .with_property_graph(one_table("measured", &["id"], Some("score")))
+    .with_property_graph(one_table("unsorted", &["Zeta", "apple", "Bravo"]))
+    .with_property_graph(measured())
     .with_property_graph(linked("chain", &["ab", "bc"]))
     .with_property_graph(linked("fork", &["ab", "ac"]))
     .with_property_graph(linked("parallel", &["ab", "ab"]))
@@ -211,6 +212,7 @@ pub(crate) fn functions() -> SimpleCatalog {
     .with_property_graph(linked("two_roots", &["ab", "cb"]))
     .with_property_graph(linked("behind_parallel", &["ab", "ab", "bc"]))
     .with_property_graph(linked("uneven", &["ab", "ac", "bc"]))
+    .with_property_graph(own_rows())
 }
 
 /// The graph `ds.<name>` of node tables with names of one letter and the edges `e0`, `e1` and so
@@ -308,24 +310,13 @@ fn expandable(
     }
 }
 
-/// The graph `ds.<name>` of one node table with these properties, the last one a measure.
-fn one_table(name: &str, properties: &[&str], measure: Option<&str>) -> PropertyGraph {
+/// The graph `ds.<name>` of one node table with these properties.
+fn one_table(name: &str, properties: &[&str]) -> PropertyGraph {
     let graph = ["ds", name];
-    let mut declared: Vec<_> = properties
-        .iter()
+    let declared: Vec<_> = (properties.iter())
         .map(|name| property(name, Int64))
         .collect();
-    declared.extend(measure.map(|name| {
-        Arc::new(GraphPropertyDeclaration {
-            name: name.to_owned(),
-            ty: Int64,
-            is_measure: true,
-        })
-    }));
-    let columns: Vec<_> = declared
-        .iter()
-        .map(|property| (property.name.as_str(), Int64))
-        .collect();
+    let columns: Vec<_> = properties.iter().map(|name| (*name, Int64)).collect();
     let definitions: Vec<_> = declared.iter().zip(0..).collect();
     let person = label("Person", &declared.iter().collect::<Vec<_>>());
     let element = element(
@@ -342,6 +333,51 @@ fn one_table(name: &str, properties: &[&str], measure: Option<&str>) -> Property
         property_declarations: declared,
         ..PropertyGraph::new(graph)
     }
+}
+
+/// The graph `ds.measured`, whose node table has the properties `id` and `score` and measures of
+/// them.
+fn measured() -> PropertyGraph {
+    let mut graph = one_table("measured", &["id", "score"]);
+    let sql = "CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(id) PROPERTIES(id, score, \
+               MEASURE(SUM(score)) AS total, MEASURE(AGG(total) / COUNT(DISTINCT id)) AS mean))";
+    let nodes = table("nodes", &[("id", Int64), ("score", Int64)]);
+    let analysis = analyze(sql, &SimpleCatalog::new().with_table(nodes)).expect("a valid graph");
+    let Statement::CreatePropertyGraph(create) = analysis.statement() else {
+        panic!("{sql} creates a graph")
+    };
+    let mut element = GraphElementTable::clone(&graph.node_tables[0]);
+    for definition in &create.node_table_list[0].property_definition_list {
+        if definition.is_measure {
+            let declaration = Arc::new(GraphPropertyDeclaration {
+                name: definition.property_declaration_name.clone(),
+                ty: definition.expr.ty().clone(),
+                is_measure: true,
+            });
+            graph.property_declarations.push(Arc::clone(&declaration));
+            element.property_definitions.push(GraphPropertyDefinition {
+                declaration,
+                value: GraphPropertyValue::Measure(definition.expr.clone()),
+            });
+        }
+    }
+    graph.node_tables = vec![Arc::new(element)];
+    graph
+}
+
+/// A graph whose edges are the rows of the node table that they start from.
+fn own_rows() -> PropertyGraph {
+    let mut graph = linked("own_rows", &["ab"]);
+    let mut node = GraphElementTable::clone(&graph.node_tables[0]);
+    node.input_table = Arc::new(table("a", &[("id", Int64), ("b_id", Int64)]));
+    let node = Arc::new(node);
+    let mut edge = GraphEdgeTable::clone(&graph.edge_tables[0]);
+    edge.element.input_table = Arc::clone(&node.input_table);
+    edge.element.property_definitions.clear();
+    edge.source.node_table = Arc::clone(&node);
+    graph.node_tables[0] = node;
+    graph.edge_tables = vec![Arc::new(edge)];
+    graph
 }
 
 /// Tables with columns of a `MEASURE` type, each a type of its own.

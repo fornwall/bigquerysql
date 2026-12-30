@@ -81,6 +81,9 @@ pub enum GraphPropertyValue {
     InputColumn(usize),
     /// An expression whose column references use input table column indexes as their ids.
     Expression(Expr),
+    /// An aggregation of other properties of the element, which it names in
+    /// `CatalogColumnRef`s: the argument of an `AGG` is another measure.
+    Measure(Expr),
 }
 
 /// A property declaration bound to its value on one element table.

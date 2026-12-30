@@ -79,7 +79,7 @@ fn push_children_in_rewriter_order<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) 
     }
 }
 
-fn is_agg(function: &Function) -> bool {
+pub(super) fn is_agg(function: &Function) -> bool {
     *function == Function::Builtin(BuiltinFunction::Agg)
 }
 

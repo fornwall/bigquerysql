@@ -337,8 +337,11 @@ fn element_type<'a>(
     let mut properties = Vec::new();
     for table in element_tables {
         element_table_names.push(&table.name);
-        properties.extend(table.property_definitions.iter().map(|definition| {
-            let GraphPropertyDeclaration { name, ty, .. } = &*definition.declaration;
+        let declared = table.property_definitions.iter();
+        let declared = declared.map(|definition| &definition.declaration);
+        let of_a_row = declared.filter(|property| !property.is_measure);
+        properties.extend(of_a_row.map(|property| {
+            let GraphPropertyDeclaration { name, ty, .. } = &**property;
             GraphPropertyType::new(name, ty.clone())
         }));
     }

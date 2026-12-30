@@ -7,8 +7,8 @@ use crate::analyzer::types::{
     add_cast_or_convert_literal, is_untyped_null, set_operation_column_supertype,
 };
 use crate::analyzer::{
-    Analyzer, NameList, NamedColumn, Scope, SharedNames, columns_of, functions, project_scan,
-    shared_names,
+    Analyzer, NameList, NamedColumn, Scope, SharedNames, columns_of, functions, is_internal_alias,
+    project_scan, shared_names,
 };
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -158,6 +158,7 @@ impl Analyzer<'_> {
             branches.push(self.resolve_set_operation_input(syntax, index)?);
         }
         let (items, columns, names) = self.combine_branches(syntax, branches)?;
+        reject_measures(&names, syntax)?;
         let scan = set_operation_scan(syntax, hint_list, items, columns);
         Ok((scan, self.scope_of(names)))
     }
@@ -379,6 +380,31 @@ impl Analyzer<'_> {
         }
         Ok((casts, columns))
     }
+}
+
+/// Refuses a set operation with a column of measures. The ones that compare their rows have
+/// refused the type already.
+fn reject_measures(columns: &NameList, syntax: &SetOperationSyntax<'_>) -> Result<()> {
+    let mut columns = columns.iter().zip(1..);
+    let Some((named, position)) = columns.find(|(named, _)| named.column.ty.contains_measure())
+    else {
+        return Ok(());
+    };
+    let ty = &named.column.ty;
+    reject!(
+        syntax.span,
+        "Column {} of type {ty} cannot propagate through {}{}",
+        if is_internal_alias(&named.name) || named.name.is_empty() {
+            format!("at position {position}")
+        } else {
+            named.name.to_string()
+        },
+        syntax.op_type.sql().replace(' ', "_"),
+        match ty {
+            Type::Measure(_) => "",
+            _ => " because it contains a MEASURE type",
+        }
+    );
 }
 
 fn set_operation_scan(

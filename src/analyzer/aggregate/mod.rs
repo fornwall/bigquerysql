@@ -24,6 +24,7 @@ mod call;
 mod group_by;
 mod group_key;
 mod horizontal;
+mod measure;
 mod modifiers;
 mod multi_level;
 mod post_grouping;
@@ -35,6 +36,7 @@ use group_key::field_path;
 pub(crate) use group_key::field_path_root;
 pub(super) use group_key::{group_key_hash, same_expression_for_group_by, same_field_path};
 pub(super) use horizontal::HorizontalAggregateInput;
+pub(super) use measure::{aggregate_measures, measured_field};
 use modifiers::grouping_or_filter_modifier;
 
 pub(super) const GROUP_BY_PRODUCER: &str = "$groupby";
@@ -481,6 +483,9 @@ impl Analyzer<'_> {
             _ => return invalid("PIVOT expression must be an aggregate function call"),
         };
         if let Some(aggregate) = call.as_aggregate_call() {
+            if aggregate.function == Function::Builtin(BuiltinFunction::Agg) {
+                return invalid("PIVOT expression cannot be a measure type AGG function call");
+            }
             if aggregate.multi_level.is_some() {
                 return invalid("PIVOT expression cannot be a multi-level aggregate function call");
             }

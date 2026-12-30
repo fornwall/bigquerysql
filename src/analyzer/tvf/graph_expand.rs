@@ -1,6 +1,10 @@
 use super::*;
+use crate::analyzer::aggregate::measured_field;
 use crate::catalog::{GraphElementTable, GraphNodeTableReference, PropertyGraph};
+use crate::function::{BuiltinFunction, Function};
+use crate::resolved::visit::{NodeMut, Visitable as _, VisitableMut as _};
 use crate::stable_sort;
+use crate::types::{MeasureDefinition, MeasureType, StructField};
 use std::borrow::Cow;
 use std::iter;
 
@@ -123,18 +127,6 @@ fn expand_graph(
         );
     }
     let edges = walk.edges_to_join()?;
-    // SHORTCUT: a measure property expands to a MEASURE-typed column. Replace this rejection with
-    // a resolved column bound to the measure's definition and its source keys.
-    if graph
-        .property_declarations
-        .iter()
-        .any(|property| property.is_measure)
-    {
-        return Err(static_schema_gap(
-            "the catalog graph declares a measure property whose definition and source keys are \
-             not yet bound to an expanded result column",
-        ));
-    }
     // SHORTCUT: flatten_results => FALSE over a join publishes each joined table as one
     // ROW-typed column, which can be read by field but neither selected nor passed to a
     // function. Replace this rejection with a ROW type in `Type`.
@@ -152,10 +144,22 @@ fn expand_graph(
     let mut joins = Vec::with_capacity(edges.len());
     for (from, followed) in edges {
         let (edge, to) = (followed.edge, followed.to);
-        let edge_values = if edge_has_result_columns(edge) {
-            columns.add_element(&edge.element, &edge.element.name)?
+        let read_edge = if followed.is_the_row_it_starts_from() {
+            None
         } else {
-            Vec::new()
+            Some(r::GraphExpandEdge {
+                table: Arc::clone(edge),
+                values: if edge_has_result_columns(edge) {
+                    columns.add_element(&edge.element, &edge.element.name)?
+                } else {
+                    Vec::new()
+                },
+                keys: join_keys(&edge.element, followed.from)?,
+            })
+        };
+        let row_of_the_edge = match read_edge {
+            None => &followed.from.node_table,
+            Some(_) => &edge.element,
         };
         let prefix = if walk.is_reached_twice(&to.node_table) {
             Cow::Owned(format!("{}_{}", edge.element.name, to.node_table.name))
@@ -164,12 +168,10 @@ fn expand_graph(
         };
         joins.push(r::GraphExpandJoin {
             from,
-            edge_table: Arc::clone(edge),
-            edge_values,
+            edge: read_edge,
             node_table: Arc::clone(&to.node_table),
             values: columns.add_element(&to.node_table, &prefix)?,
-            from_keys: join_keys(edge, followed.from)?,
-            to_keys: join_keys(edge, to)?,
+            keys: join_keys(row_of_the_edge, to)?,
         });
     }
     let call = r::GraphExpandCall {
@@ -239,9 +241,23 @@ struct DirectedEdge<'g> {
 impl<'g> DirectedEdge<'g> {
     fn of(edge: &'g Arc<GraphEdgeTable>) -> Option<Self> {
         let (source, destination) = (&edge.source, &edge.destination);
-        if !references_node_key(source) || !references_node_key(destination) {
-            return None;
-        }
+        let is_of_the_edge_table = |end| is_of_the_edge_table(edge, end);
+        let (from, to) = match (
+            is_of_the_edge_table(source),
+            is_of_the_edge_table(destination),
+        ) {
+            (true, false) => (source, destination),
+            (false, true) => (destination, source),
+            (true, true) | (false, false) => Self::ends_by_key(edge)?,
+        };
+        references_node_key(to).then_some(Self { edge, from, to })
+    }
+
+    /// The end that the key of the edge names one node of, and the other end.
+    fn ends_by_key(
+        edge: &'g GraphEdgeTable,
+    ) -> Option<(&'g GraphNodeTableReference, &'g GraphNodeTableReference)> {
+        let (source, destination) = (&edge.source, &edge.destination);
         let key = &edge.element.key_columns;
         let (from, to) = if same_columns(key, &source.edge_columns) {
             (source, destination)
@@ -252,7 +268,13 @@ impl<'g> DirectedEdge<'g> {
         } else {
             return None;
         };
-        Some(Self { edge, from, to })
+        references_node_key(from).then_some((from, to))
+    }
+
+    /// Whether each row that the edge starts from is taken for the edge itself, so that no table
+    /// is joined to itself.
+    fn is_the_row_it_starts_from(&self) -> bool {
+        is_of_the_edge_table(self.edge, self.from) && !edge_has_result_columns(self.edge)
     }
 }
 
@@ -354,7 +376,8 @@ impl ResultColumns {
         &mut self,
         element: &GraphElementTable,
         prefix: &str,
-    ) -> Result<Vec<GraphPropertyValue>> {
+    ) -> Result<Vec<r::GraphExpandValue>> {
+        use r::GraphExpandValue as Value;
         let mut definitions: Vec<&GraphPropertyDefinition> =
             element.property_definitions.iter().collect();
         stable_sort::sort_by(&mut definitions, |left, right| {
@@ -362,12 +385,16 @@ impl ResultColumns {
         });
         let mut values = Vec::with_capacity(definitions.len());
         for definition in &definitions {
-            values.push(definition.value.clone());
-            self.add_column(
-                prefix,
-                &definition.declaration.name,
-                &definition.declaration.ty,
-            )?;
+            let declaration = &definition.declaration;
+            let (value, ty) = match &definition.value {
+                GraphPropertyValue::Measure(expr) => {
+                    let (fields, ty) = measure_value(element, expr)?;
+                    (Value::Measure(fields), Type::Measure(ty.into()))
+                }
+                value => (Value::Property(value.clone()), declaration.ty.clone()),
+            };
+            values.push(value);
+            self.add_column(prefix, &declaration.name, &ty)?;
         }
         let columns = &element.input_table.columns;
         for key in &element.key_columns {
@@ -378,7 +405,7 @@ impl ResultColumns {
                 .iter()
                 .any(|definition| definition.declaration.name.eq_ignore_case(&column.name))
             {
-                values.push(GraphPropertyValue::InputColumn(*key));
+                values.push(Value::Property(GraphPropertyValue::InputColumn(*key)));
                 self.add_column(prefix, &column.name, &column.ty)?;
             }
         }
@@ -408,8 +435,89 @@ impl ResultColumns {
     }
 }
 
+/// The fields of the values of a measure of `element`, and its type.
+fn measure_value(
+    element: &GraphElementTable,
+    expr: &r::Expr,
+) -> Result<(Vec<GraphPropertyValue>, MeasureType)> {
+    let expr = without_other_measures(element, expr)?;
+    let mut fields = Vec::new();
+    let mut types = Vec::new();
+    for key in &element.key_columns {
+        let column = (element.input_table.columns.get(*key))
+            .ok_or_else(|| static_schema_gap("a key names no input column"))?;
+        fields.push(GraphPropertyValue::InputColumn(*key));
+        types.push(StructField::named(&*column.name, column.ty.clone()));
+    }
+    let key_len = fields.len();
+    for node in expr.descendants() {
+        let Some(r::Expr::CatalogColumnRef { name, ty }) = node.as_expr() else {
+            continue;
+        };
+        if measured_field(&types, key_len, name).is_none() {
+            fields.push(property_value(element, name)?.clone());
+            types.push(StructField::named(&**name, ty.clone()));
+        }
+    }
+    let definition = MeasureDefinition {
+        value_type: Type::Struct(types.into()),
+        key_len,
+        expr,
+    };
+    Ok((fields, MeasureType::defined_by(definition)))
+}
+
+/// `expr`, of a measure of `element`, with each `AGG` of another measure replaced by the
+/// definition of that one.
+fn without_other_measures(element: &GraphElementTable, expr: &r::Expr) -> Result<r::Expr> {
+    let mut expanded = expr.clone();
+    let mut outcome = Ok(());
+    expanded.for_each_node_mut(|node| {
+        let NodeMut::Expr(expr) = node else { return };
+        let Some(name) = other_measure(expr) else {
+            return;
+        };
+        let definition = property_value(element, &name).and_then(|value| match value {
+            GraphPropertyValue::Measure(other) => without_other_measures(element, other),
+            _ => Err(static_schema_gap("a measure aggregates no measure")),
+        });
+        match definition {
+            Ok(definition) => **expr = definition,
+            Err(error) => outcome = Err(error),
+        }
+    });
+    outcome.map(|()| expanded)
+}
+
+/// The measure that `expr` is an `AGG` of, in the definition of a measure.
+fn other_measure(expr: &r::Expr) -> Option<Arc<str>> {
+    let call = expr.as_aggregate_call()?;
+    match &call.args[..] {
+        [r::Expr::CatalogColumnRef { name, .. }]
+            if call.function == Function::Builtin(BuiltinFunction::Agg) =>
+        {
+            Some(Arc::clone(name))
+        }
+        _ => None,
+    }
+}
+
+fn property_value<'a>(
+    element: &'a GraphElementTable,
+    name: &str,
+) -> Result<&'a GraphPropertyValue> {
+    let mut definitions = element.property_definitions.iter();
+    (definitions.find(|property| property.declaration.name.eq_ignore_case(name)))
+        .map(|property| &property.value)
+        .ok_or_else(|| static_schema_gap("a measure reads no property of its element"))
+}
+
 fn folded(name: &str) -> String {
     name.to_lowercase()
+}
+
+fn is_of_the_edge_table(edge: &GraphEdgeTable, end: &GraphNodeTableReference) -> bool {
+    Arc::ptr_eq(&edge.element.input_table, &end.node_table.input_table)
 }
 
 fn references_node_key(reference: &GraphNodeTableReference) -> bool {
@@ -440,8 +548,9 @@ fn edge_has_result_columns(edge: &GraphEdgeTable) -> bool {
         .all(is_an_endpoint_column)
 }
 
+/// The equalities of a node and an edge, which `edge` has the row of.
 fn join_keys(
-    edge: &GraphEdgeTable,
+    edge: &GraphElementTable,
     reference: &GraphNodeTableReference,
 ) -> Result<Vec<r::GraphExpandJoinKey>> {
     let node = &reference.node_table;
@@ -451,7 +560,7 @@ fn join_keys(
         .zip(&reference.edge_columns)
         .map(|(node_column, edge_column)| {
             let node_side = read_by_name(node, *node_column)?;
-            let edge_side = read_by_name(&edge.element, *edge_column)?;
+            let edge_side = read_by_name(edge, *edge_column)?;
             // SHORTCUT: a property that renames a join column to another type answers an
             // internal error in BigQuery, which settles nothing. Replace this rejection once the
             // service answers such a join.

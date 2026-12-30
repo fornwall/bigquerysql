@@ -35,7 +35,7 @@ pub(crate) use structural::VisitedStructs;
 
 pub use crate::analyzer::types::type_is_assignable;
 pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
-pub use measure::MeasureType;
+pub use measure::{MeasureDefinition, MeasureType};
 
 /// A written collation name, preserving the distinction between absent and explicitly empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -145,7 +145,7 @@ violations! {
                 let TableValuedFunctionIdentity::GraphExpand(call) = &mut scan.tvf else {
                     unreachable!()
                 };
-                call.values[0] = GraphPropertyValue::InputColumn(9);
+                call.values[0] = GraphExpandValue::Property(GraphPropertyValue::InputColumn(9));
             },
             ["TvfScan: GRAPH_EXPAND reads InputColumn(9) of person, which has 1"];
         "GRAPH g MATCH (a:Person) RETURN 1 AS x",

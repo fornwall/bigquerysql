@@ -48,11 +48,20 @@ tree_types! {
     /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
     /// node table, left joined to those of the node tables that its edges lead to.
     ///
-    /// The result columns are `values`, then the `edge_values` and `values` of each join.
+    /// The result columns are `values`, then those of the edge and the `values` of each join.
     pub struct GraphExpandCall {
         pub node_table: Arc<GraphElementTable>,
-        pub values: Vec<GraphPropertyValue>,
+        pub values: Vec<GraphExpandValue>,
         pub joins: Vec<GraphExpandJoin>,
+    }
+
+    /// A column of the result of a [`GraphExpandCall`], computed from a row of one of its tables.
+    pub enum GraphExpandValue {
+        /// NULL where a join finds no row.
+        Property(GraphPropertyValue),
+        /// The fields of the [`value_type`](crate::types::MeasureDefinition::value_type) of a
+        /// measure. The STRUCT of them is not NULL, even where a join finds no row.
+        Measure(Vec<GraphPropertyValue>),
     }
 
     /// An edge that a [`GraphExpandCall`] follows from one of its node tables to another.
@@ -60,15 +69,22 @@ tree_types! {
         /// The join whose node table the edge starts from, an earlier one; `None` for the
         /// node table of the call.
         pub from: Option<usize>,
-        pub edge_table: Arc<GraphEdgeTable>,
-        pub edge_values: Vec<GraphPropertyValue>,
+        /// The table of the edge, or `None` where each row that it starts from is itself the
+        /// edge.
+        pub edge: Option<GraphExpandEdge>,
         /// The node table the edge leads to.
         pub node_table: Arc<GraphElementTable>,
-        pub values: Vec<GraphPropertyValue>,
-        /// The equalities that join the edge to the node table it starts from.
-        pub from_keys: Vec<GraphExpandJoinKey>,
-        /// The equalities that join the edge to `node_table`.
-        pub to_keys: Vec<GraphExpandJoinKey>,
+        pub values: Vec<GraphExpandValue>,
+        /// The equalities that join `node_table` to the edge.
+        pub keys: Vec<GraphExpandJoinKey>,
+    }
+
+    /// An edge table that a [`GraphExpandJoin`] reads.
+    pub struct GraphExpandEdge {
+        pub table: Arc<GraphEdgeTable>,
+        pub values: Vec<GraphExpandValue>,
+        /// The equalities that join it to the node table it starts from.
+        pub keys: Vec<GraphExpandJoinKey>,
     }
 
     /// One equality of a join: a value of a node table against a value of the edge.

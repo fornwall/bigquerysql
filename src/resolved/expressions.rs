@@ -83,7 +83,7 @@ tree_types! {
             ty: Type,
         },
         SubqueryExpr(Box<SubqueryExpr>),
-        /// A struct field read.
+        /// A read of a field of a STRUCT, or of the value of a measure with a definition.
         GetStructField {
             expr: Box<Expr>,
             field_idx: usize,

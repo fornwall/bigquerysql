@@ -50,6 +50,8 @@ pub(super) fn finish_analysis(
     request_catalog: Option<&dyn Catalog>,
 ) -> Result<Analysis> {
     let analyze_options = analyzer.analyze_options;
+    let (next_column_id, aggregates_measures) =
+        (analyzer.next_column_id, analyzer.uses.measure_aggregate);
     let undeclared_parameters = analyzer
         .undeclared
         .finish()
@@ -64,6 +66,9 @@ pub(super) fn finish_analysis(
     };
     post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
         .map_err(|e| e.with_source(src))?;
+    if aggregates_measures {
+        super::aggregate::aggregate_measures(&mut resolved, next_column_id);
+    }
     Ok(Analysis {
         statement: ManuallyDrop::new(resolved),
         undeclared_parameters,

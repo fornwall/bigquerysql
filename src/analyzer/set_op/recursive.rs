@@ -194,14 +194,15 @@ fn reject_uncoercible_recursive_columns(
             }
         };
         let value = value_of(&computed, &column.column);
-        if !implicitly_coerces_to(&value, &target.column.ty) {
+        let target_ty = &target.column.ty;
+        if target_ty.contains_measure() || !implicitly_coerces_to(&value, target_ty) {
             return Err(Error::type_mismatch(
                 at,
                 format!(
                     "Cannot coerce type ({}) of column {source_label} in the recursive term to \
                      type ({}) of column {target_label} in non-recursive term",
                     value.ty(),
-                    target.column.ty,
+                    target_ty,
                 ),
             ));
         }

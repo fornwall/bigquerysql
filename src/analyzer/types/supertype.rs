@@ -422,6 +422,17 @@ fn common_array_supertype(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Opt
     unify_set(&ArgSet::of_plain(elements), known).map(|element| Type::Array(Arc::new(element)))
 }
 
+/// What an error adds if there is no common supertype because of a measure among `types`.
+pub(crate) fn no_supertype_of_measures<'a>(
+    mut types: impl Iterator<Item = &'a Type>,
+) -> &'static str {
+    if types.any(|ty| matches!(ty, Type::Measure(_))) {
+        "; each MEASURE type is unique and does not coerce to other MEASURE types"
+    } else {
+        ""
+    }
+}
+
 pub(crate) fn set_operation_column_supertype(
     args: &[Cow<'_, r::Expr>],
     column: &dyn Fn() -> String,
@@ -431,13 +442,14 @@ pub(crate) fn set_operation_column_supertype(
     let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e)).collect()) else {
         reject!(
             at,
-            "Column {} in {} has incompatible types: {}",
+            "Column {} in {} has incompatible types: {}{}",
             column(),
             op_type.sql(),
             args.iter()
                 .map(|e| crate::analyzer::functions::set_member_name(e))
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", "),
+            no_supertype_of_measures(args.iter().map(|arg| arg.ty()))
         );
     };
     if op_type != r::SetOperationType::UnionAll

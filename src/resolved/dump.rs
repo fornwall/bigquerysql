@@ -306,6 +306,7 @@ impl Field for catalog::GraphPropertyValue {
         match self {
             Self::InputColumn(index) => d.text(name, format_args!("InputColumn({index})")),
             Self::Expression(expr) => expr.write_item(name, d),
+            Self::Measure(expr) => expr.write_item(name, d),
         }
     }
 }

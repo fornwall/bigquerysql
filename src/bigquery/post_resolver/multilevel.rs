@@ -142,6 +142,11 @@ fn modifier_restriction(call: &r::AggregateCall) -> Option<String> {
     Some(format!("Multi-level aggregation not supported in {call}"))
 }
 
+fn calls_agg(column: &r::ComputedColumn) -> bool {
+    let call = column.expr.as_aggregate_call();
+    call.is_some_and(|call| measure_rewriter::is_agg(&call.function))
+}
+
 fn is_multi_level(column: &r::ComputedColumn) -> bool {
     let call = column.expr.as_aggregate_call();
     call.is_some_and(|call| call.multi_level.is_some())
@@ -151,7 +156,9 @@ fn has_grouping_sets(scan: &r::Scan) -> bool {
     let r::Scan::Aggregate(scan) = scan else {
         return false;
     };
-    !scan.base.grouping_set_list.is_empty() && scan.base.aggregate_list.iter().any(is_multi_level)
+    // AGG of a measure becomes a multi-level aggregate.
+    let is_one = |column| is_multi_level(column) || calls_agg(column);
+    !scan.base.grouping_set_list.is_empty() && scan.base.aggregate_list.iter().any(is_one)
 }
 
 fn ranges_over_a_pattern_variable(scan: &r::Scan) -> bool {
