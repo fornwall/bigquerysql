@@ -1,5 +1,5 @@
 use crate::ascii::AsciiCase as _;
-use crate::encoding::literal::c_escaped;
+use crate::encoding::literal::start_escaped;
 use crate::encoding::temporal::{
     self, MICROS, MICROS_IN_DAY, MICROS_IN_SECOND, civil_seconds, normalized_zone_offset,
     render_date, render_datetime, render_time, render_timestamp,
@@ -452,13 +452,13 @@ pub(super) fn parse_date(text: &str) -> Option<i32> {
 /// `CAST(text AS TIMESTAMP)`.
 pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<i64, TextFailure> {
     let parts = temporal::scan_timestamp(text)
-        .ok_or_else(|| format!("Invalid timestamp: '{}'", c_escaped(text.as_bytes())))?;
+        .ok_or_else(|| format!("Invalid timestamp: '{}'", start_escaped(text, 50)))?;
     let invalid_zone = || format!("Invalid time zone: {}", parts.zone.unwrap_or_default());
     let written_zone = parts
         .zone
         .map(|zone| crate::TimeZone::parse(zone).ok_or_else(invalid_zone))
         .transpose()?;
-    let no_such_time = || format!("Invalid timestamp string \"{text}\"");
+    let no_such_time = || format!("Invalid timestamp string \"{}\"", start_escaped(text, 50));
     if !temporal::timestamp_fields_in_range(parts) {
         return Err(no_such_time().into());
     }

@@ -9,6 +9,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 - `StepAnalyzer::ends_early` is called if the check of a script leaves out steps that a run may come
   to.
+- `encoding::literal::start_escaped` quotes a text as errors do that show only the start of it.
 - `TypeParameters::widen_to()` tells whether a type with other parameters holds every value.
 
 ## 0.6.0 - 2026-12-30

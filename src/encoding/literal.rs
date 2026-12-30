@@ -25,6 +25,16 @@ pub fn c_escaped(bytes: &[u8]) -> String {
     out
 }
 
+/// The first `most` bytes of a text as BigQuery's errors quote it, with `...` if there are more.
+pub fn start_escaped(text: &str, most: usize) -> String {
+    let text = text.as_bytes();
+    let mut shown = c_escaped(&text[..text.len().min(most)]);
+    if text.len() > most {
+        shown.push_str("...");
+    }
+    shown
+}
+
 fn preferred_quote(content: &[u8]) -> u8 {
     if content.contains(&b'"') && !content.contains(&b'\'') {
         b'\''
@@ -139,7 +149,7 @@ pub fn to_bytes_literal(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        c_escaped, escape, escape_backquoted, escape_bytes, to_bytes_literal,
+        c_escaped, escape, escape_backquoted, escape_bytes, start_escaped, to_bytes_literal,
         to_double_quoted_string_literal, to_string_literal,
     };
 
@@ -202,6 +212,13 @@ mod tests {
         ];
         for (byte, want) in cases {
             assert_eq!(c_escaped(&[byte]), want, "byte {byte:#04x}");
+        }
+    }
+
+    #[test]
+    fn the_start_of_a_text_ends_also_within_a_character() {
+        for (text, want) in [("abc", "abc"), ("ab\n", "ab\\n"), ("abé", "ab\\303...")] {
+            assert_eq!(start_escaped(text, 3), want);
         }
     }
 

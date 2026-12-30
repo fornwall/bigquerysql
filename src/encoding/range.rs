@@ -1,6 +1,6 @@
 //! `RANGE` values: their endpoints, text and parser.
 
-use super::literal::c_escaped;
+use super::literal::start_escaped;
 use super::{temporal, trim_ascii_space};
 use crate::ascii::AsciiCase as _;
 use crate::labelled_enum::labelled_enum;
@@ -116,7 +116,7 @@ pub fn parse<E: From<String>>(
     element: RangeElement,
     mut decode_timestamp: impl FnMut(&str) -> Result<i64, E>,
 ) -> Result<RangeValue, E> {
-    let quoted = |text: &str| c_escaped(text.as_bytes());
+    let quoted = |text: &str| start_escaped(text, 50);
     let mut endpoint = |text: &str| -> Result<Option<i64>, E> {
         if text.eq_ignore_case(UNBOUNDED) || text.eq_ignore_case("NULL") {
             return Ok(None);
