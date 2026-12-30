@@ -85,6 +85,13 @@ pub(crate) fn unevaluated_key(expression: &str) -> bigquerysql::Result<String> {
     Ok(analysis?.statement().debug_string())
 }
 
+// BigQuery's dry run of a script lets a variable pass there (measured 2026-12-30).
+#[test]
+fn an_option_that_reads_a_variable_passes_without_its_value() {
+    let sql = "CREATE SCHEMA s OPTIONS(max_time_travel_hours = int64 + 0)";
+    crate::tree(&crate::procedure_call::Script, sql).expect("the variable is not known");
+}
+
 #[test]
 fn only_request_analysis_needs_a_key_evaluator() {
     let sql = "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('')) AS SELECT 1 x";

@@ -91,6 +91,9 @@ CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 10080.1
   Materialized view refresh interval in milliseconds (604806000) must be between 60000 and 604800000
 CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 1e300) AS SELECT id FROM sq_scratch.lcc_src
   Materialized view refresh interval in milliseconds (9223372036854775807) must be between 60000 and 604800000
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 0 + 0) AS SELECT id FROM sq_scratch.lcc_src
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
+  BigQuery: Materialized view refresh interval in milliseconds (0) must be between 60000 and 604800000
 CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = NULL) AS SELECT id FROM sq_scratch.lcc_src
 CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 0, enable_refresh = FALSE) AS SELECT id FROM sq_scratch.lcc_src
 CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 0, max_staleness = INTERVAL '0:0:1' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src

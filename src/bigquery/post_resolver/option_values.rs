@@ -71,6 +71,9 @@ impl<'c> OptionValueChecker<'c> {
                 continue;
             }
             let value = self.value(option, list)?;
+            if value.is_none() && list.refuses_by_value(name) && !reads_a_variable(&option.value) {
+                return Err(unevaluated_option());
+            }
             if is_library
                 && let Some(error) = declared.type_error(option.value.ty(), value.as_deref())
             {
@@ -134,6 +137,12 @@ impl<'c> OptionValueChecker<'c> {
             }
         }
     }
+}
+
+/// Whether `value` reads a variable of the script, which BigQuery's dry run lets pass.
+fn reads_a_variable(value: &r::Expr) -> bool {
+    let mut nodes = value.descendants();
+    nodes.any(|node| matches!(node.as_expr(), Some(r::Expr::Constant { .. })))
 }
 
 fn positive_partition_expiration(options: &OptionValues<'_>) -> Result<()> {
@@ -301,6 +310,26 @@ impl OptionsClause<'_> {
             OptionTarget::SearchIndex => name == "index_granularity",
             OptionTarget::SearchIndexColumn => !matches!(name, "data_types" | "index_granularity"),
             _ => name == "use_longest_match",
+        }
+    }
+
+    /// Whether BigQuery refuses the option `name` for so many of its values, or a function in SQL for
+    /// all of them, that a value which the catalog does not evaluate settles nothing.
+    fn refuses_by_value(&self, name: &str) -> bool {
+        match self.target {
+            OptionTarget::Schema => matches!(
+                name,
+                "default_partition_expiration_days"
+                    | "default_table_expiration_days"
+                    | "max_time_travel_hours"
+                    | "storage_billing_model"
+            ),
+            _ => match name {
+                "asynchronous" | "data_governance_type" | "engine" | "refresh_interval_minutes" => {
+                    true
+                }
+                _ => name == "library" && self.language == SQL,
+            },
         }
     }
 

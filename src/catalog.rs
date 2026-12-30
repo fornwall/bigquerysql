@@ -245,8 +245,9 @@ pub trait Catalog {
 
     /// Evaluates a constant expression whose value a rule of analysis depends on: the value of
     /// an option, or a key argument of `KEYS.NEW_WRAPPED_KEYSET`. The default leaves it
-    /// unevaluated, as a script's dry run does with a variable. An option then passes whatever its
-    /// value, and a value that analysis cannot do without is unsupported.
+    /// unevaluated, as a script's dry run does with a variable. Analysis then reports a value that it
+    /// cannot do without as unsupported, such as that of `max_time_travel_hours` if it reads no
+    /// variable. Any other option passes, even if BigQuery refuses its value.
     fn evaluate_constant(
         &self,
         _value: &Expr,
