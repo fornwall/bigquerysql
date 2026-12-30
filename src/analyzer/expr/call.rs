@@ -364,7 +364,7 @@ impl Analyzer<'_> {
         if let Function::Builtin(function) = function
             && !is_safe
         {
-            functions::ai::connection_literal(function, path, args)?;
+            functions::ai::service_literals(function, path, args)?;
         }
         let name = match &function {
             Function::Builtin(function) => single.unwrap_or_else(|| function.name()).into(),

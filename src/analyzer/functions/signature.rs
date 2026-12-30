@@ -719,10 +719,8 @@ pub(super) const CALL: Sql = Sql {
     no_match: NoMatch::NewLine,
 };
 
-pub(super) const BIGQUERY_GROUP: &str = "BigQueryGoogleSQL";
-
 pub(super) const BIGQUERY_CALL: Sql = Sql {
-    group: Some(BIGQUERY_GROUP),
+    group: Some("BigQueryGoogleSQL"),
     ..CALL
 };
 

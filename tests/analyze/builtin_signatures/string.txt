@@ -376,7 +376,7 @@ SELECT ML.BAG_OF_WORDS(w, -1, 1) OVER () FROM (SELECT ['a'] AS w)
 SELECT ML.BAG_OF_WORDS(w, 1048577) OVER () FROM (SELECT ['a'] AS w)
   Argument 2 to BIGQUERYGOOGLESQL:ML.BAG_OF_WORDS must be between 1 and 1048576 at [1:27]
 SELECT ML.BAG_OF_WORDS(w, 1048576, 0) OVER () FROM (SELECT ['a'] AS w)
-  tree: ml.bag_of_words(ARRAY<STRING>, INT64, INT64) -> ARRAY<STRUCT<index INT64, value FLOAT64>>
+  tree: ml.bag_of_words(ARRAY<STRING>, top_k => INT64, frequency_threshold => INT64) -> ARRAY<STRUCT<index INT64, value FLOAT64>>
 SELECT ML.MULTI_HOT_ENCODER(w, 1, -1) OVER () FROM (SELECT ['a'] AS w)
   Argument 3 to BIGQUERYGOOGLESQL:ML.MULTI_HOT_ENCODER must be at least 0 at [1:35]
 SELECT ML.ONE_HOT_ENCODER(w, 'nosuch', 0) OVER () FROM (SELECT 'a' AS w)

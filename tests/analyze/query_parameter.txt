@@ -290,3 +290,34 @@ default: SELECT x FROM t WHERE x = ?
 
 @p INT64: CREATE TABLE t (a INT64 DEFAULT @p)
   Query parameters cannot be used inside a column default expression at [1:33]
+
+# BigQuery evaluates no undeclared parameter but takes it for NULL
+@…: WITH unread AS (SELECT 1 AS x LIMIT @l) SELECT 1
+  LIMIT value should not be NULL
+@…: SELECT ARRAY_AGG(x LIMIT @l) FROM (SELECT 1 AS x)
+  LIMIT value should not be NULL
+@…: SELECT STRING_AGG(x HAVING MAX x LIMIT @l) FROM (SELECT 'a' AS x)
+  Unsupported having modifier in the aggregate function string_agg.
+@…: SELECT IS_FIRST(@k) OVER (ORDER BY x) FROM (SELECT 1 AS x)
+  The argument to the function is_first() cannot be null or negative
+@…: SELECT KEYS.NEW_WRAPPED_KEYSET(@k, 'AEAD_AES_GCM_256')
+  keys.new_wrapped_keyset requires argument at index 0 to be non null
+@…: SELECT ARRAY_IS_DISTINCT(@a)
+  ARRAY_IS_DISTINCT cannot be used on non-array type INT64 at [1:8]
+
+# An undeclared parameter does not decide the type of a range
+@…: SELECT RANGE_START(@r)
+  No matching signature for function RANGE_START
+    Argument types: INT64
+    Signature: RANGE_START(RANGE)
+      Unable to determine type for untyped null for argument kind <range<T>> at [1:8]
+@…: SELECT RANGE_CONTAINS(@r, @d)
+  No matching signature for function RANGE_CONTAINS
+    Argument types: INT64, INT64
+    Signature: RANGE_CONTAINS(RANGE, RANGE)
+      Unable to determine type for untyped null for argument kind <range<T>>
+    Signature: RANGE_CONTAINS(RANGE, T1)
+      Unsupported type: RANGE<INT64> is not supported at [1:8]
+@…: SELECT RANGE_CONTAINS(@r, DATE '2020-01-01')
+@…: SELECT RANGE(@a, @b)
+  INT64 is not supported by RANGE() at [1:8]

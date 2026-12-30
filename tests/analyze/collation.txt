@@ -656,3 +656,13 @@ SELECT REGEXP_CONTAINS(AI.TRANSLATE(COLLATE('a','und:ci'), 'en'), 'a')
   Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
 SELECT REGEXP_CONTAINS(ARRAY_AGG(x ORDER BY y)[0], 'a') FROM (SELECT 'a' AS x, COLLATE('b','und:ci') AS y)
 SELECT REGEXP_CONTAINS(TYPEOF(COLLATE('a','und:ci')), 'a')
+
+# A path with a collation is taken of a JSON value, not of text
+SELECT JSON_VALUE('1', COLLATE('$', 'und:ci'))
+  Collation is not allowed on argument 2 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+
+# Only a string gets the advice to remove its collation
+SELECT APPROX_TOP_COUNT(x, 1) FROM (SELECT [COLLATE('a', 'und:ci')] AS x)
+  Collation is not allowed on argument 1 (<"und:ci">) at [1:8]
+SELECT APPROX_TOP_COUNT(x, 1) FROM (SELECT COLLATE('a', 'und:ci') AS x)
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]

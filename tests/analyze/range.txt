@@ -429,3 +429,10 @@ SELECT GENERATE_RANGE_ARRAY(RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00
   tree: name=v column=$query.v#1 ARRAY<RANGE<DATETIME>>
 SELECT GENERATE_RANGE_ARRAY(RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, 2020-02-01 00:00:00+00)', INTERVAL 1 DAY) AS v
   tree: name=v column=$query.v#1 ARRAY<RANGE<TIMESTAMP>>
+
+# ERROR() is an untyped NULL too
+SELECT RANGE_CONTAINS(ERROR('a'), DATE '2020-01-01')
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-01-02)', ERROR('a'))
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-01-02)', ERROR('a'))

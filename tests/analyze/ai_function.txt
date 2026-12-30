@@ -1,0 +1,275 @@
+# BigQuery takes a cast of a literal for no literal
+SELECT AI.TRANSLATE('hi', 'fr', return_details => CAST(TRUE AS BOOL))
+  The return_details argument of AI.TRANSLATE must be a bool literal. at [1:8]
+
+# The categories of AI.CLASSIFY are a literal or a parameter
+SELECT AI.CLASSIFY('a', [CONCAT('x', 'y')])
+  Argument 2 to BIGQUERYGOOGLESQL:AI.CLASSIFY must be a literal or query parameter at [1:25]
+SELECT AI.CLASSIFY('a', categories => x) FROM (SELECT ['a'] AS x)
+  Argument 'categories' to BIGQUERYGOOGLESQL:AI.CLASSIFY must be a literal or query parameter at [1:25]
+SELECT AI.CLASSIFY('a', x) FROM (SELECT [1] AS x)
+  Argument 2 to BIGQUERYGOOGLESQL:AI.CLASSIFY must be a literal or query parameter at [1:25]
+SELECT AI.CLASSIFY('a', CAST(NULL AS ARRAY<STRING>))
+
+# The connection of an AI function has a well-formed name, in a branch never taken and in a view too
+SELECT AI.IF('a', connection_id => 'us.c'), AI.IF('a', connection_id => 'projects/p/locations/us/connections/c')
+SELECT AI.GENERATE('a', connection_id => '')
+  InvalidValue: Connection name cannot be missing or empty.
+SELECT IF(FALSE, AI.IF('a', connection_id => 'c'), TRUE)
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+CREATE VIEW v AS SELECT AI.SCORE('a', connection_id => 'projects/p/connections/c') AS x
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+
+# The connection of an AI function is a string literal, whatever its other arguments are
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.IF('a', connection_id => ('us.c'))
+SELECT ai.if(nope, connection_id => c) FROM (SELECT 'us.c' AS c)
+  The connection_id argument of ai.if() must be a string literal. at [1:37]
+SELECT AI.GENERATE('a', connection_id => CAST('us.c' AS STRING))
+  The connection_id argument of AI.GENERATE() must be a string literal. at [1:42]
+SELECT AI.AGG('a', 'b', connection_id => 1) OVER () FROM UNNEST([1])
+  The connection_id argument of AI.AGG() must be a string literal. at [1:42]
+SELECT AI.TRANSLATE('a', 'fr', connection_id => @p)
+  The connection_id argument of AI.TRANSLATE() must be a string literal. at [1:49]
+SELECT AI.IF('a', connection_id => NULL)
+  The connection_id argument of ai.if must be a string literal. at [1:8]
+SELECT SAFE.AI.PARSE_DOCUMENT('a', connection_id => 1)
+  No matching signature for function BIGQUERYGOOGLESQL:AI.PARSE_DOCUMENT
+    Argument types: STRING, connection_id => INT64
+    Signature: AI.PARSE_DOCUMENT([document=>]T1, [connection_id => STRING], [options => JSON])
+      Named argument `connection_id`: Unable to coerce type INT64 to expected type STRING at [1:8]
+
+# AI.PARSE_DOCUMENT takes the address of a document or a STRUCT of any fields
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.PARSE_DOCUMENT('gs://b/x'), AI.PARSE_DOCUMENT(document => OBJ.MAKE_REF('gs://b/x', 'us.c')), AI.PARSE_DOCUMENT((1, 2), options => JSON '1')
+  tree: FunctionCall(ai.parse_document, args=[Literal(String("gs://b/x"), STRING)], JSON)
+SELECT AI.PARSE_DOCUMENT(NULL)
+  The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but got INT64. at [1:8]
+SELECT AI.PARSE_DOCUMENT(['a'])
+  The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but got ARRAY<STRING>. at [1:8]
+SELECT AI.PARSE_DOCUMENT('a', options => PARSE_JSON('{}'))
+  Argument 'options' to BIGQUERYGOOGLESQL:AI.PARSE_DOCUMENT must be an analysis time constant at [1:31]
+SELECT AI.PARSE_DOCUMENT('a', options => 1)
+  No matching signature for function BIGQUERYGOOGLESQL:AI.PARSE_DOCUMENT
+    Argument types: STRING, options => INT64
+    Signature: AI.PARSE_DOCUMENT([document=>]T1, [connection_id => STRING], [options => JSON])
+      Named argument `options`: Unable to coerce type INT64 to expected type JSON at [1:8]
+SELECT SAFE.AI.PARSE_DOCUMENT('gs://b/x')
+  SAFE with function ai.parse_document is not supported.
+
+# The output schema of an AI function: BigQuery returns the fields by name, those of AI.GENERATE before two of its own
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.AGG('x', 'y', output_schema => 'b STRING, a ARRAY<STRUCT<d BOOL, c FLOAT64>> NOT NULL OPTIONS(description="x")') FROM UNNEST([1])
+  tree: STRUCT<a ARRAY<STRUCT<c FLOAT64, d BOOL>>, b STRING>
+SELECT AI.GENERATE('x', output_schema => 'b STRING, a INT64')
+  tree: STRUCT<a INT64, b STRING, full_response JSON, status STRING>
+SELECT AI.GENERATE('x', output_schema => ' ')
+  tree: STRUCT<full_response JSON, status STRING>
+SELECT AI.GENERATE('x', output_schema => '')
+  The output_schema argument of ai.generate must not be empty if set. at [1:8]
+SELECT AI.AGG('x', 'y', output_schema => '') FROM UNNEST([1])
+  Invalid AI.AGG() output_schema argument value. Argument output_schema can only be non-empty string literal. at [1:8]
+SELECT AI.AGG('x', 'y', output_schema => NULL) FROM UNNEST([1])
+  Invalid AI.AGG() output_schema argument value. Argument output_schema can only be non-empty string literal. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a DATE, b NUMERIC')
+  Failed to parse the option `output_schema`. It must be a valid Google SQL string that specifies the column names and types. For example, to specify a schema with two columns, foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar INT64`. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a STRING,')
+  Failed to parse the option `output_schema`. It must be a valid Google SQL string that specifies the column names and types. For example, to specify a schema with two columns, foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar INT64`. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a ARRAY<ARRAY<STRING>>')
+  Failed to parse the option `output_schema`. It must be a valid Google SQL string that specifies the column names and types. For example, to specify a schema with two columns, foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar INT64`. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'STRING, a DATE')
+  Field name in option `output_schema` cannot be empty. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 's STRUCT<a DATE>, s INT64')
+  Duplicate field in option `output_schema`: s at [1:8]
+SELECT AI.GENERATE('x', output_schema => 's STRUCT<a INT64, a INT64>, b DATE')
+  Unsupported field type: TYPE_DATE. Only INT64, FLOAT64, BOOL, STRING, ARRAY, and STRUCT are supported. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a ARRAY<DATE>')
+  Unsupported array element type: TYPE_DATE. Only INT64, FLOAT64, BOOL, STRING, and STRUCT are supported. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a double, b ARRAY<DOUBLE>, c BOOLEAN')
+  tree: STRUCT<a FLOAT64, b ARRAY<FLOAT64>, c BOOL, full_response JSON, status STRING>
+SELECT AI.GENERATE('x', output_schema => 'a FLOAT, b DATE')
+  Unsupported field type: TYPE_FLOAT. Only INT64, FLOAT64, BOOL, STRING, ARRAY, and STRUCT are supported. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a INTEGER')
+  Failed to parse the option `output_schema`. It must be a valid Google SQL string that specifies the column names and types. For example, to specify a schema with two columns, foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar INT64`. at [1:8]
+SELECT AI.GENERATE('x', output_schema => CAST('a STRING' AS STRING))
+  The output_schema argument of ai.generate must be a string literal. at [1:8]
+SELECT AI.AGG('x', 'y', output_schema => CAST('a STRING' AS STRING)) FROM UNNEST([1])
+  Invalid AI.AGG() output_schema argument value. Argument output_schema can only be non-empty string literal. at [1:8]
+
+# What AI.AGG takes, which BigQuery checks last, though the instruction is a literal or a parameter
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.AGG(('a', ['b']), 'y'), AI.AGG(JSON '1', ' ') FROM UNNEST([1])
+SELECT AI.AGG('x', s) FROM (SELECT 's' AS s)
+  Argument 2 to BIGQUERYGOOGLESQL:AI.AGG must be a literal or query parameter at [1:20]
+SELECT AI.AGG(1, 'y'), nope FROM UNNEST([1])
+  Unrecognized name: nope at [1:24]
+SELECT AI.AGG(['a'], 2) FROM UNNEST([1])
+  The first argument to AI.AGG() must be a STRING, OBJECTREF, or STRUCT. The type provided was ARRAY<STRING>.
+SELECT AI.AGG(STRUCT('a', 1 AS n), '') FROM UNNEST([1])
+  Unsupported type INT64 for field `n`. Supported types are STRING or ObjectRef.; An ARRAY of these types is also supported.
+SELECT AI.AGG('x', CAST(NULL AS STRING)) FROM UNNEST([1])
+  AI.AGG() function requires a non-empty STRING instruction argument.
+SELECT AI.AGG('x', (1, 'a')) FROM UNNEST([1])
+  The second argument (instruction) to AI.AGG() must be a STRING. The type provided was STRUCT<INT64, STRING>.
+
+# A prompt may have JSON, as OBJ.GET_ACCESS_URL returns it. Refusals name the element of an ARRAY.
+SELECT AI.GENERATE(('a', OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), 'r'))), AI.AGG(('a', [JSON '1']), 'y') FROM UNNEST([1])
+SELECT AI.IF(('a', [1.5]))
+  Unsupported type FLOAT64 for field ``. Supported types are STRING or ObjectRef.; An ARRAY of these types is also supported. at [1:8]
+
+# With an output mode, AI.CLASSIFY returns an array, and its examples have arrays of labels
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.CLASSIFY('x', ['a', 'b'], output_mode => 'single', examples => [('t', ['a'])])
+  tree: ARRAY<STRING>)
+SELECT AI.CLASSIFY('x', ['a', 'b'], output_mode => 'multi', examples => [('t', 'a')])
+  The examples argument to ai.classify must be an array of struct with two fields for content values and labels. The content values can be string or objectref. at [1:8]
+SELECT AI.CLASSIFY('x', ['a', 'b'], examples => [('t', ['a'])])
+  The examples argument to ai.classify must be an array of struct with two fields for content values and labels. The content values can be string or objectref. at [1:8]
+
+# A second model of Gemini embeds a STRUCT of texts and objects
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.EMBED(('a', ['b']), endpoint => 'gemini-embedding-2-preview'), AI.EMBED(('a', OBJ.MAKE_REF('gs://a/b', 'us.c')), endpoint => 'projects/p/locations/global/publishers/google/models/gemini-embedding-2')
+SELECT AI.EMBED((1, 'b'), endpoint => 'gemini-embedding-2')
+  Unsupported type INT64 for field ``. Supported types are STRING or ObjectRef.; An ARRAY of these types is also supported. at [1:8]
+SELECT AI.EMBED(('a', 'b'), endpoint => 'gemini-embedding-001')
+  Unsupported type STRUCT<STRING, STRING> for field `content`. Supported types are STRING or ObjectRef. at [1:8]
+SELECT AI.SIMILARITY(('a', 'b'), 'z', endpoint => 'gemini-embedding-2')
+  Unsupported type STRUCT<STRING, STRING> for field `content1`. Supported types are STRING or ObjectRef. at [1:8]
+SELECT AI.SIMILARITY(JSON '1', 'z', endpoint => 'text-embedding-005')
+
+# The options of an AI function
+SELECT AI.IF('a', optimization_mode => 'minimize_cost', max_error_ratio => NULL), AI.IF('a', optimization_mode => NULL, max_error_ratio => 1.0)
+SELECT AI.IF('a', optimization_mode => 'x', max_error_ratio => 1.5)
+  optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY). at [1:8]
+SELECT AI.SCORE('a', max_error_ratio => CAST(1 AS FLOAT64))
+  The max_error_ratio argument to ai.score must be a double literal. at [1:8]
+SELECT AI.GENERATE('a', endpoint => CAST('b' AS STRING))
+  The endpoint argument of ai.generate must be a string literal. at [1:8]
+SELECT AI.IF('a', max_error_ratio => 1.5), CAST('x' AS STRING(1))
+  Parameterized types are not allowed in CAST expressions.
+SELECT AI.IF('a', max_error_ratio => 1.5), KEYS.REWRAP_KEYSET('x', 'b', b'x'), LAG(1, 1, x) OVER (ORDER BY x) FROM UNNEST([1]) AS x
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+SELECT IF(x > 0, AI.CLASSIFY('a', ['b'], max_error_ratio => -1), NULL) FROM UNNEST([1]) AS x LIMIT 0
+  The max_error_ratio argument to ai.classify must be between 0.0 and 1.0.
+SELECT 1 FROM (SELECT AI.IF('a', max_error_ratio => 1.5) AS x)
+CREATE VIEW v AS SELECT AI.IF('a', max_error_ratio => 1.5) AS x
+SELECT AI.CLASSIFY('a', ['b'])
+  categories must be an array containing at least 2 and at most 100 elements.
+SELECT AI.CLASSIFY('a', ['b', NULL])
+  The category list contains a null element.
+SELECT EXISTS(SELECT AI.CLASSIFY('a', ['b']))
+
+# BigQuery checks the arguments of an AI function once it has simplified the expressions, and the
+# categories only where the query may return rows
+SELECT TYPEOF(AI.CLASSIFY('a', ['b'])), IF(TRUE, 'x', AI.CLASSIFY('a', ['b'], max_error_ratio => 2.0))
+SELECT IF(AI.IF('a', max_error_ratio => 2.0), 'x', 'x')
+SELECT 1 FROM UNNEST([1]) AS x WHERE x > 1 AND FALSE AND AI.IF('a', max_error_ratio => 2.0)
+SELECT 1 FROM UNNEST([1]) AS x WHERE x > 1 AND AI.IF('a', max_error_ratio => 2.0)
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+SELECT AI.CLASSIFY('a', ['b']) FROM UNNEST([1]) AS x LIMIT 0
+SELECT AI.CLASSIFY('a', ['b']) FROM UNNEST([1]) AS x WHERE 1 = 2
+SELECT AI.CLASSIFY('a', ['b']) FROM UNNEST([1]) AS x WHERE x = 2
+  categories must be an array containing at least 2 and at most 100 elements.
+SELECT AI.CLASSIFY('a', ['b']), AI.IF('a', max_error_ratio => 2.0) FROM UNNEST([1]) AS x WHERE FALSE
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+SELECT AI.CLASSIFY('a', ['b']), AI.IF('a', max_error_ratio => 2.0)
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+# The model that AI.EMBED and AI.SIMILARITY embed with
+SELECT AI.EMBED('x', model => 'EmbeddingGemma-300M') AS e, AI.SIMILARITY('x', 'y', model => 'embeddinggemma-300m') AS s
+SELECT AI.EMBED('x', model => LOWER('embeddinggemma-300m')) AS e
+  Argument 'model' to BIGQUERYGOOGLESQL:AI.EMBED must be a literal or query parameter at [1:22]
+SELECT AI.SIMILARITY('x', 'y', model => LOWER('embeddinggemma-300m')) AS e
+  Argument 'model' to BIGQUERYGOOGLESQL:AI.SIMILARITY must be a literal or query parameter at [1:32]
+SELECT AI.EMBED('x', model => NULL) AS e, nope
+  The model argument of ai.embed must be a non-null string literal. at [1:8]
+SELECT AI.SIMILARITY('x', 'y', model => CAST('embeddinggemma-300m' AS STRING)) AS e
+  The model argument of ai.similarity must be a non-null string literal. at [1:8]
+SELECT AI.IF('x', max_error_ratio => 2.0) AS i, AI.EMBED('x', model => 'nosuch') AS e LIMIT 0
+  Model nosuch is not supported for AI.EMBED.
+SELECT a FROM (SELECT 1 AS a) ORDER BY AI.SIMILARITY('x', 'y', model => 'nosuch')
+  Model nosuch is not supported for AI.SIMILARITY.
+SELECT IF(FALSE, AI.EMBED('x', model => 'nosuch'), NULL) AS e, EXISTS(SELECT AI.EMBED('x', model => 'nosuch')) AS f
+
+# BigQuery reads the connection of an AI function before its arguments
+SELECT AI.SCORE(nosuch, connection_id => 'c')
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+SELECT AI.SCORE('a', connection_id => 'c', connection_id => NULL, nosuch => 1)
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+SELECT SAFE.AI.SCORE('a', connection_id => 'c')
+  SAFE with function ai.score is not supported.
+SELECT AI.AGG(nosuch, 'sum', endpoint => 'e', connection_id => x) FROM (SELECT 'c' AS x)
+  The connection_id argument of AI.AGG() must be a string literal. at [1:64]
+SELECT AI.AGG(nosuch, 'sum', endpoint => 1)
+  The endpoint argument of AI.AGG() must be a string literal. at [1:42]
+SELECT AI.AGG(x, 'sum', endpoint => NULL) FROM (SELECT 'a' AS x)
+SELECT AI.AGG(x, 'sum', connection_id => NULL) FROM (SELECT 'a' AS x)
+  The connection_id argument of AI.AGG() must be a string literal. at [1:8]
+SELECT AI.SCORE('a', connection_id => NULL)
+  The connection_id argument of ai.score must be a string literal. at [1:8]
+
+# AI.IF and AI.CLASSIFY check their own arguments before the prompt, and that before the service
+SELECT AI.CLASSIFY(1, [1], examples => [1])
+  The categories argument to ai.classify must be an array of string or array of struct with two string fields for label and description. at [1:8]
+SELECT AI.CLASSIFY(1, ['a', 'b'], examples => [1], optimization_mode => 'nosuch')
+  The examples argument to ai.classify must be an array of struct with two fields for content values and labels. The content values can be string or objectref. at [1:8]
+SELECT AI.IF(1, optimization_mode => 'nosuch', endpoint => NULL)
+  optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY). at [1:8]
+SELECT AI.IF(1, endpoint => NULL)
+  The first argument to ai.if must be a string or a struct. at [1:8]
+SELECT AI.IF('a', endpoint => NULL, max_error_ratio => CAST(0.5 AS FLOAT64))
+  The endpoint argument of ai.if must be a string literal. at [1:8]
+SELECT AI.IF('a', model_params => JSON '1', max_error_ratio => CAST(0.5 AS FLOAT64))
+  The max_error_ratio argument to ai.if must be a double literal. at [1:8]
+SELECT AI.SCORE('a', model_params => JSON '1')
+  'model_params' parameter is not supported. at [1:8]
+
+# AI.EMBED takes a NULL endpoint for none, and a literal task type
+SELECT AI.EMBED('a', endpoint => NULL)
+  ai.embed requires exactly one of 'endpoint' or 'model' argument. at [1:8]
+SELECT AI.EMBED('a', endpoint => 'gemini-embedding-001', task_type => NULL)
+SELECT AI.EMBED('a', endpoint => 'gemini-embedding-2', task_type => CAST(NULL AS STRING))
+  The task_type argument of ai.embed must be a string literal. at [1:8]
+SELECT AI.EMBED('a', endpoint => 'gemini-embedding-2', title => 'b')
+  The task_type and title arguments of ai.embed are not supported for gemini-embedding-2 model. at [1:8]
+SELECT AI.EMBED('a', endpoint => 'gemini-embedding-2', task_type => 'b', title => NULL)
+  The task_type and title arguments of ai.embed are not supported for gemini-embedding-2 model. at [1:8]
+
+# No model that AI.GENERATE takes is known
+SELECT AI.GENERATE('a', model => 'gemini-2.5-flash')
+  Model gemini-2.5-flash is not supported for ai.generate. at [1:8]
+SELECT AI.GENERATE('a', model => NULL)
+  The model argument of ai.generate must be a non-NULL string literal. at [1:8]
+
+# An AI function calls only models of its kind, if its result is read
+SELECT AI.SCORE('a', endpoint => 'GEMINI-2.5-flash') LIMIT 0
+  Unsupported remote model endpoint GEMINI-2.5-flash.
+SELECT AI.GENERATE_BOOL('a', endpoint => 'gemini-embedding-001')
+  The endpoint gemini-embedding-001 is not supported in ai.generate_bool. Only Gemini models are supported currently.
+SELECT AI.EMBED('a', endpoint => 'gemini-2.5-flash')
+  The endpoint gemini-2.5-flash is not supported in ai.embed. Only Vertex embedding models are supported currently.
+SELECT AI.SIMILARITY('a', 'b', endpoint => 'gemini-embedding-001'), AI.SIMILARITY('a', 'b', endpoint => 'gemini-2.5-flash')
+SELECT AI.EMBED('a', endpoint => 'text-embedding-005'), AI.AGG(x, 'sum', endpoint => 'nosuch') FROM (SELECT 'a' AS x) GROUP BY ALL
+SELECT 1 FROM (SELECT AI.SCORE('a', endpoint => 'nosuch') AS s)
+
+# AI.AGG takes no modifier but DISTINCT, of strings without a collation
+SELECT AI.AGG(x, 'sum' WHERE TRUE) FROM (SELECT 'a' AS x)
+  WHERE clause not supported in AI.AGG
+SELECT AI.AGG(x, 'sum' GROUP BY x) FROM (SELECT 'a' AS x)
+  GROUP BY modifiers are not yet supported on user-defined functions. at [1:8]
+SELECT AI.AGG(x, 'sum' IGNORE NULLS) FROM (SELECT 'a' AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function ai.agg at [1:8]
+SELECT AI.AGG(DISTINCT x, 'sum') FROM (SELECT COLLATE('a', 'und:ci') AS x)
+  Function 'ai.agg' with collation 'und:ci' is not supported.
+SELECT AI.AGG(x, 1.5) FROM (SELECT 'a' AS x)
+  The second argument (instruction) to AI.AGG() must be a STRING. The type provided was FLOAT64.
+SELECT AI.AGG(1.5, 'sum') FROM (SELECT 'a' AS x)
+  The first argument to AI.AGG() must be a STRING, OBJECTREF, or STRUCT. The type provided was FLOAT64.
+SELECT AI.AGG(x, prompt => 'sum') FROM (SELECT 'a' AS x)
+  No matching signature for aggregate function BIGQUERYGOOGLESQL:AI.AGG
+    Argument types: STRING, prompt => STRING
+    Signature: AI.AGG(T1, T2, [connection_id => STRING], [endpoint => STRING], [max_error_ratio => FLOAT64])
+      Named argument `prompt` does not exist in signature
+    Signature: AI.AGG(T1, T2, [connection_id => STRING], [endpoint => STRING], [max_error_ratio => FLOAT64], [output_schema => STRING])
+      Named argument `prompt` does not exist in signature at [1:8]
+SELECT AI.PARSE_DOCUMENT([1.5])
+  The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but got ARRAY<DOUBLE>. at [1:8]

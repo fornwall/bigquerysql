@@ -37,6 +37,13 @@ file: analytic_function_window_frame.test
 - tree
 
 [configuration]
+An undeclared parameter is NULL in a dry run, which a LIMIT and an OFFSET refuse (dry runs of
+SELECT 1 LIMIT @p, LIMIT 1 OFFSET @p and the like, 2026-12-30).
+file: positional_query_params.test
++ LIMIT value should not be NULL
+- tree
+
+[configuration]
 BigQuery has no minimum length for the suggestion of a function, where upstream's is three (dry run
 of SELECT mx(1), 2026-12-22).
 file: did_you_mean.test

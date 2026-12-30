@@ -109,6 +109,7 @@ fn name_without_collation_support(builtin: BuiltinFunction) -> Option<&'static s
     match builtin {
         B::InternalIsDistinctFrom
         | B::InternalIsNotDistinctFrom
+        | B::AiAgg
         | B::ApproxCountDistinct
         | B::ArrayIncludesAll
         | B::ArrayIncludesAny

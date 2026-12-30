@@ -14,9 +14,7 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     };
     if let Function::Builtin(builtin) = function
         && builtin.supports_safe_prefix()
-        && !args
-            .first()
-            .is_some_and(|first| overload_does_not_support_safe(*builtin, first.ty()))
+        && !overload_does_not_support_safe(*builtin, args)
     {
         return Ok(());
     }
@@ -88,11 +86,14 @@ pub(super) fn unsupported_call(builtin: BuiltinFunction, args: &[r::Expr]) -> Re
     }
 }
 
-/// Whether BigQuery does not support `SAFE.` on the overload of `builtin` with this first
-/// argument type, though it supports it on another one. An untyped `NULL` selects the `STRING`
+/// Whether BigQuery does not support `SAFE.` on the overload of `builtin` for `args`, though it supports it on another one. An untyped `NULL` selects the `STRING`
 /// overload of a JSON function (dry runs 2026-08-13 and 2026-08-19).
-fn overload_does_not_support_safe(builtin: BuiltinFunction, first_argument: &Type) -> bool {
+fn overload_does_not_support_safe(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
+    let Some(first_argument) = args.first().map(r::Expr::ty) else {
+        return false;
+    };
     match builtin {
+        B::KeysKeysetChain => args.len() == 3,
         B::Ascii => *first_argument == Type::Bytes,
         B::Date => matches!(first_argument, Type::Date | Type::String),
         B::Datetime => matches!(first_argument, Type::Datetime | Type::String),

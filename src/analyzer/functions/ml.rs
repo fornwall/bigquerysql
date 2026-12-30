@@ -3,7 +3,7 @@
 use super::argument_check::{Arguments, literal, string};
 use super::argument_type::BuiltinArgumentType as A;
 use super::matcher::input_argument_type;
-use crate::analyzer::types::is_literal;
+use crate::analyzer::types::{is_literal, is_untyped_null};
 use crate::ascii::{AsciiCase as _, NameSet};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
@@ -159,7 +159,10 @@ pub(super) fn lp_norm(call: &Arguments<'_>) -> Result<()> {
 
 pub(super) fn distance(call: &Arguments<'_>) -> Result<()> {
     let first = vector_kind(call.args[0].ty());
-    if first.is_some() && first == vector_kind(call.args[1].ty()) {
+    if first.is_some()
+        && first == vector_kind(call.args[1].ty())
+        && !call.args.iter().take(2).any(is_untyped_null)
+    {
         return Ok(());
     }
     Err(invalid!(
@@ -178,7 +181,8 @@ pub(super) fn normalized(call: &Arguments<'_>) -> Result<Type> {
         None => reject!(
             call.span,
             "Argument 1 to ML.NORMALIZER should be of type ARRAY<numerical>, ARRAY<STRUCT<INT64, \
-             numerical>> or ARRAY<STRUCT<STRING, numerical>>, but is {vector}."
+             numerical>> or ARRAY<STRUCT<STRING, numerical>>, but is {}.",
+            vector.short_type_name()
         ),
     };
     Ok(ty.concrete().clone())

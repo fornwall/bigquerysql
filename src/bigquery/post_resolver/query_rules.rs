@@ -233,6 +233,10 @@ impl<'a> Walk<'a, '_> {
             }
             Node::Scan(scan) => {
                 match scan {
+                    r::Scan::LimitOffset(scan) => {
+                        self.count_is_not_null("LIMIT", Some(&scan.limit))?;
+                        self.count_is_not_null("OFFSET", scan.offset.as_ref())?;
+                    }
                     r::Scan::Sample(sample) => tablesample::sample_of_a_base_table(sample)?,
                     r::Scan::Pivot(pivot) => composite_grouping::pivot_by_composite(pivot)?,
                     r::Scan::SetOperation(set) if visit.location != Location::GraphTable => {
@@ -248,6 +252,15 @@ impl<'a> Walk<'a, '_> {
                 self.groups.pop();
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Checks the operand of a LIMIT or OFFSET, `clause`.
+    fn count_is_not_null(&self, clause: &str, count: Option<&r::Expr>) -> Result<()> {
+        let value = count.and_then(|count| crate::analyzer::known_value(count, self.options));
+        if value == Some(&r::Value::Null) {
+            reject!("{clause} value should not be NULL");
         }
         Ok(())
     }
@@ -274,6 +287,7 @@ impl<'a> Walk<'a, '_> {
             }
             r::Expr::AggregateFunctionCall(call) => {
                 aggregate::aggregate_call(call)?;
+                self.count_is_not_null("LIMIT", call.limit.as_deref())?;
                 self.rewrites.observe_call(call);
                 if self.multilevel_form.is_none() {
                     self.multilevel_form = multilevel::unsupported_form(call).err();
@@ -285,7 +299,6 @@ impl<'a> Walk<'a, '_> {
                     .last()
                     .expect("an analytic call is computed by its function group");
                 aggregate::analytic_call(call)?;
-                analytic::distinct_modifier(call)?;
                 analytic::null_handling_modifier(call)?;
                 if !is_folded {
                     analytic::partitioned_window(call, group)?;

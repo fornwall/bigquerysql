@@ -323,8 +323,8 @@ impl TemplatedTypes {
                 }
                 Templated::Range => {
                     let mut ranges = args.clone().filter(|(param, _)| *param == kind);
-                    if ranges.any(|(_, arg)| is_untyped_empty_array(arg)) {
-                        types.check_range_of_empty_array(explain)?;
+                    if let Some((_, arg)) = ranges.find(|(_, arg)| is_untyped(arg)) {
+                        types.check_untyped_range(arg, explain)?;
                     }
                     None
                 }
@@ -364,16 +364,23 @@ impl TemplatedTypes {
         Ok(types)
     }
 
-    /// Checks that the other arguments decide a range type an untyped `[]` can stand for.
-    fn check_range_of_empty_array(&self, explain: Explain) -> std::result::Result<(), String> {
+    /// Checks that the other arguments decide a range type that the untyped `arg` can stand for.
+    fn check_untyped_range(
+        &self,
+        arg: &r::Expr,
+        explain: Explain,
+    ) -> std::result::Result<(), String> {
         match self.get(Templated::Any(1)) {
             Some(Type::Date | Type::Datetime | Type::Timestamp) => Ok(()),
             Some(element) => Err(explain.say(|| {
                 let element = element.short_type_name();
                 format!("Unsupported type: RANGE<{element}> is not supported")
             })),
-            None => Err(explain
+            None if is_untyped_empty_array(arg) => Err(explain
                 .say(|| "Unexpected untyped empty array for argument type <range<T>>".to_owned())),
+            None => Err(explain.say(|| {
+                "Unable to determine type for untyped null for argument kind <range<T>>".to_owned()
+            })),
         }
     }
 

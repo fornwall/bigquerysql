@@ -188,14 +188,18 @@ pub(super) fn resolve_call_collations(
         if !collation.is_specified() {
             continue;
         }
-        if collation_use == Rejects {
+        // A collated path may read a JSON value, though not a text.
+        if collation_use == Rejects && *args[0].ty() != Type::Json {
             return Err(Error::type_mismatch(
                 span,
                 format!(
-                    "Collation is not allowed on argument {} ({}). Use COLLATE(arg, '') to remove \
-                     collation",
+                    "Collation is not allowed on argument {} ({}){}",
                     index + 1,
                     collation_debug(&collation),
+                    match arg.ty() {
+                        Type::String => ". Use COLLATE(arg, '') to remove collation",
+                        _ => "",
+                    }
                 ),
             ));
         }

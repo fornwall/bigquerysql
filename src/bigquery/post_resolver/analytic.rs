@@ -2,13 +2,13 @@ use super::liveness::{Liveness, Location};
 use super::walk::{CalledFunctions, called_body};
 use super::*;
 
-/// DISTINCT on an analytic function that does not support it.
+/// The DISTINCT of `call`, if the function does not support it.
 pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
     let takes_distinct = matches!(
         call.function,
         Function::Builtin(B::AnyValue | B::Avg | B::Count | B::Max | B::Min | B::Sum)
     );
-    if !call.distinct || takes_distinct {
+    if takes_distinct {
         return Ok(());
     }
     reject!(
@@ -73,11 +73,7 @@ pub(super) fn is_first_count_is_valid(
     if call.function != Function::Builtin(B::IsFirst) {
         return Some(true);
     }
-    let value = match call.args.first()? {
-        r::Expr::Parameter { binding, .. } => options.query_parameters.value(binding)?,
-        count => count.as_literal()?,
-    };
-    match value {
+    match crate::analyzer::known_value(call.args.first()?, options)? {
         r::Value::Null => Some(false),
         r::Value::Int64(count) => Some(*count >= 0),
         _ => None,

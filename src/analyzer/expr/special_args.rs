@@ -35,7 +35,7 @@ pub(crate) fn rewrite_count_star(
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_call_arguments<'a>(
+    pub(in crate::analyzer) fn resolve_call_arguments<'a>(
         &'a mut self,
         function: BuiltinFunction,
         call: &'a UnresolvedCall<'_>,

@@ -1,5 +1,5 @@
 //! The rules BigQuery checks once it has simplified the query: the values of some arguments of the
-//! AI functions, the arguments that must be constant (the default of LAG and LEAD, and the point
+//! AI and search functions, the arguments that must be constant (the default of LAG and LEAD, and the point
 //! and count of ST_NEAREST_NEIGHBORS), that a FULL JOIN compares its sides for equality, also the
 //! one that a MERGE is, and the aggregate calls that BigQuery does not support.
 //!
@@ -38,6 +38,7 @@ const EMBEDDING_MODEL: &str = "embeddinggemma-300m";
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Rule {
     EmbeddingModel,
+    Endpoint,
     ErrorRatio,
     Categories,
     ConstantArgument,
@@ -73,8 +74,15 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
         r::Expr::FunctionCall {
             function:
                 Function::Builtin(
-                    function
-                    @ (B::AiClassify | B::AiEmbed | B::AiIf | B::AiScore | B::AiSimilarity),
+                    function @ (B::AiClassify
+                    | B::AiEmbed
+                    | B::AiGenerate
+                    | B::AiGenerateBool
+                    | B::AiGenerateDouble
+                    | B::AiGenerateInt
+                    | B::AiIf
+                    | B::AiScore
+                    | B::AiSimilarity),
                 ),
             signature,
             args,
@@ -89,6 +97,11 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
         let name = function.name().to_upper();
         let error = format!("Model {model} is not supported for {name}.");
         return Some((Rule::EmbeddingModel, error));
+    }
+    if let Some(r::Value::String(endpoint)) = literal("endpoint")
+        && let Some(error) = unsupported_endpoint(*function, endpoint)
+    {
+        return Some((Rule::Endpoint, error));
     }
     if let Some(r::Value::Float64(ratio)) = literal("max_error_ratio")
         && !(0.0..=1.0).contains(ratio)
@@ -108,6 +121,27 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
         return None;
     };
     Some((Rule::Categories, error.to_owned()))
+}
+
+/// Why the AI function `function` does not call the model that `endpoint` names, if that is so.
+/// It is not known which other embedding models BigQuery calls, so none is refused.
+fn unsupported_endpoint(function: B, endpoint: &str) -> Option<String> {
+    if !endpoint.starts_with("gemini-") {
+        let may_be_supported = endpoint.contains('/') || endpoint.contains("embedding");
+        return (!may_be_supported)
+            .then(|| format!("Unsupported remote model endpoint {endpoint}."));
+    }
+    let supported = match (function, endpoint.starts_with("gemini-embedding")) {
+        (B::AiSimilarity, _) | (B::AiEmbed, true) => return None,
+        (B::AiEmbed, false) => "Vertex embedding",
+        (_, true) => "Gemini",
+        (_, false) => return None,
+    };
+    Some(format!(
+        "The endpoint {endpoint} is not supported in {}. Only {supported} models are supported \
+         currently.",
+        function.name()
+    ))
 }
 
 struct Finding<'a> {
@@ -184,7 +218,7 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
         let filters_constants = query.narrows && query.unites_constant_rows;
         let may_drop_rows = query.row_drops > finding.drops_before;
         let may_be_without_rows = match finding.rule {
-            Rule::EmbeddingModel | Rule::ErrorRatio => false,
+            Rule::EmbeddingModel | Rule::Endpoint | Rule::ErrorRatio => false,
             Rule::Categories | Rule::Aggregate => may_drop_rows,
             Rule::ConstantArgument => may_drop_rows || filters_constants,
             Rule::FullJoin => {
@@ -611,7 +645,7 @@ impl<'a> Simplifier<'a> {
                 (otherwise.first()).map_or(Simplified::Unknown, |arg| self.simplify(arg, is_late))
             }
             B::Typeof => Simplified::NotNull,
-            B::AiClassify | B::AiIf | B::AiScore => Simplified::Call,
+            B::AiClassify | B::AiIf | B::AiScore | B::Collate | B::Error => Simplified::Call,
             _ if function.is_volatile() => Simplified::Column,
             _ => {
                 let is_computed_late = matches!(

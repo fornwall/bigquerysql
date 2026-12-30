@@ -1096,3 +1096,28 @@ SELECT 1 AS k FROM UNNEST([1]) AS x QUALIFY SUM(x) = (SELECT x + (SELECT MAX(q) 
   SELECT without FROM clause expression references table alias x which is neither grouped nor aggregated at [1:62]
 SELECT ROW_NUMBER() OVER () AS k FROM UNNEST([1]) AS x QUALIFY SUM((SELECT k + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))) OVER () = 1
   Column k contains an analytic function, which is computed after this subquery at [1:76]
+
+# A call that BigQuery does not evaluate is no constant
+SELECT LAG(x, 1, ERROR('a')) OVER (ORDER BY x) FROM (SELECT 1 AS x)
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, COLLATE('a', '')) OVER (ORDER BY x) FROM (SELECT 'a' AS x)
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+
+# BigQuery resolves the arguments of a function before it looks at its OVER clause, and refuses DISTINCT
+# before what it applies to
+SELECT DATE_TRUNC(d, MONTH) OVER () FROM (SELECT DATE '2020-01-01' AS d)
+  Function DATE_TRUNC does not support an OVER clause at [1:8]
+SELECT DATE_TRUNC(d, NOSUCH) OVER () FROM (SELECT DATE '2020-01-01' AS d)
+  A valid date part name is required but found NOSUCH at [1:22]
+SELECT DATE_TRUNC(nosuch, MONTH) OVER () FROM (SELECT DATE '2020-01-01' AS d)
+  Unrecognized name: nosuch at [1:19]
+SELECT NORMALIZE('a', NOSUCH) OVER ()
+  Analytic function not allowed in SELECT without FROM clause at [1:8]
+SELECT ARRAY_AGG(DISTINCT x) OVER () FROM (SELECT [1] AS x)
+  The argument to ARRAY_AGG must not be an array type but was ARRAY<INT64> at [1:8]
+SELECT COUNT(DISTINCT x) OVER () FROM (SELECT [1] AS x)
+  Analytic aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
+SELECT ARRAY_CONCAT_AGG(DISTINCT x) OVER () FROM (SELECT [1] AS x)
+  Analytic function array_concat_agg does not support DISTINCT.
+SELECT SAFE.DATE_TRUNC(d, DAY) OVER () FROM (SELECT DATE '2020-01-01' AS d)
+  Function DATE_TRUNC does not support an OVER clause at [1:8]

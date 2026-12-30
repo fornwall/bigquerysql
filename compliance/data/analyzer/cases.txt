@@ -18673,7 +18673,7 @@ positional_query_params.test :: select 1\n|> where ?\n|> select ? as a, ? as b, 
 positional_query_params.test :: select 5 from KeyValue group by ?;\n	passing	
 positional_query_params.test :: select ?, ? from KeyValue group by 1, 2;\n	passing	
 positional_query_params.test :: select ?, sum(?) from KeyValue group by 1;\n	passing	
-positional_query_params.test :: select ?\nfrom KeyValue\norder by ?\nlimit ?\noffset ?;\n	passing	
+positional_query_params.test :: select ?\nfrom KeyValue\norder by ?\nlimit ?\noffset ?;\n	passing(override)	
 positional_query_params.test :: select a, any_value(b), c\nfrom (select ? as a, ? as b, ? as c from (select 1) where ?)\ngroup by a, b = "foo", c;\n	passing	
 positional_query_params.test :: select c, key, value, a\nfrom (select key, value, ? as a, ? as b, ? as c from KeyValue)\nwhere a and cast(key as int32) in unnest(b)\norder by c\nlimit ?\noffset 2\n	passing(override)	
 positional_query_params.test :: select fn_on_TestEnum(?),\n       fn_on_TestEnum(?),\n       fn_on_TestEnum(?)\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: function fn_on_TestEnum

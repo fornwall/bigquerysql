@@ -38,20 +38,34 @@ fn not_null<'a>(call: &'a Arguments<'_>, name: &str) -> Option<&'a r::Expr> {
 }
 
 pub(super) fn agg(call: &Arguments<'_>) -> Result<()> {
-    service(call)?;
+    if call
+        .named("connection_id")
+        .is_some_and(|id| string(id).is_none())
+    {
+        reject!(
+            call.span,
+            "The connection_id argument of AI.AGG() must be a string literal."
+        );
+    }
     max_error_ratio(call)
 }
 
 pub(super) fn generate(call: &Arguments<'_>) -> Result<()> {
+    if let Some(model) = call.named("model") {
+        // BigQuery documents no model that this overload takes, and refuses all that were tried.
+        let Some(model) = string(model) else {
+            reject!(
+                call.span,
+                "The model argument of ai.generate must be a non-NULL string literal."
+            );
+        };
+        reject!(call.span, "Model {model} is not supported for ai.generate.");
+    }
     prompt(call)?;
     service(call)
 }
 
 pub(super) fn score(call: &Arguments<'_>) -> Result<()> {
-    generate(call)?;
-    if not_null(call, "model_params").is_some() {
-        reject!(call.span, "'model_params' parameter is not supported.");
-    }
     if let Some(mode) = not_null(call, "optimization_mode")
         && !string(mode).is_some_and(|mode| {
             mode.eq_ignore_case("MINIMIZE_COST") || mode.eq_ignore_case("MAXIMIZE_QUALITY")
@@ -62,17 +76,21 @@ pub(super) fn score(call: &Arguments<'_>) -> Result<()> {
             "optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY)."
         );
     }
-    max_error_ratio(call)
+    generate(call)?;
+    max_error_ratio(call)?;
+    if not_null(call, "model_params").is_some() {
+        reject!(call.span, "'model_params' parameter is not supported.");
+    }
+    Ok(())
 }
 
 /// `AI.IF`.
 pub(super) fn condition(call: &Arguments<'_>) -> Result<()> {
-    score(call)?;
-    examples_and_embeddings(call, &Type::Bool)
+    examples_and_embeddings(call, &Type::Bool)?;
+    score(call)
 }
 
 pub(super) fn classify(call: &Arguments<'_>) -> Result<()> {
-    score(call)?;
     let valid = match call.args[1].ty() {
         Type::Array(element) => match &**element {
             Type::String => true,
@@ -94,25 +112,42 @@ pub(super) fn classify(call: &Arguments<'_>) -> Result<()> {
         Some(_) => A::ArrayString.concrete(),
         None => &Type::String,
     };
-    examples_and_embeddings(call, label)
+    examples_and_embeddings(call, label)?;
+    score(call)
 }
 
 pub(super) fn embed(call: &Arguments<'_>) -> Result<()> {
     let ty = call.args[0].ty();
     text_or_struct(call, ty, "first")?;
-    if call.named("endpoint").is_some() == call.named("model").is_some() {
+    if not_null(call, "endpoint").is_some() == call.named("model").is_some() {
         reject!(
             call.span,
             "ai.embed requires exactly one of 'endpoint' or 'model' argument."
         );
     }
     let endpoint = call.named("endpoint").and_then(string);
-    if endpoint.is_some_and(|name| name.contains("gemini-embedding-2")) {
+    let reads_prompts = endpoint.is_some_and(|name| name.contains("gemini-embedding-2"));
+    if reads_prompts {
         prompt_fields(call, ty)?;
     } else {
         struct_is_object_ref(call, ty, "content")?;
     }
-    service(call)
+    service(call)?;
+    let task = not_null(call, "task_type");
+    if task.is_some_and(|task| string(task).is_none()) {
+        reject!(
+            call.span,
+            "The task_type argument of ai.embed must be a string literal."
+        );
+    }
+    if reads_prompts && (task.is_some() || not_null(call, "title").is_some()) {
+        reject!(
+            call.span,
+            "The task_type and title arguments of ai.embed are not supported for \
+             gemini-embedding-2 model."
+        );
+    }
+    Ok(())
 }
 
 pub(super) fn similarity(call: &Arguments<'_>) -> Result<()> {
@@ -132,7 +167,7 @@ pub(super) fn parse_document(call: &Arguments<'_>) -> Result<()> {
             call.span,
             "The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but \
              got {}.",
-            ty.short_type_name()
+            ty.internal_short_type_name()
         );
     }
     service(call)
@@ -170,9 +205,9 @@ fn struct_is_object_ref(call: &Arguments<'_>, ty: &Type, name: &str) -> Result<(
     Ok(())
 }
 
-/// Checks that a call of `function`, written as `path`, names its connection in a literal, which
-/// BigQuery reads before it resolves the arguments.
-pub(crate) fn connection_literal(
+/// Checks that a call of `function`, written as `path`, names its connection, and the endpoint of
+/// `AI.AGG`, in a literal. BigQuery reads them before it resolves the arguments.
+pub(crate) fn service_literals(
     function: BuiltinFunction,
     path: &ast::PathExpression,
     args: &[ast::Expr],
@@ -180,22 +215,27 @@ pub(crate) fn connection_literal(
     if !function.name().starts_with("ai.") || function == BuiltinFunction::AiCountTokens {
         return Ok(());
     }
+    let mut connections = Vec::new();
     for arg in args {
-        let value = argument_value(arg).unparenthesized();
-        if argument_name(arg).is_some_and(|name| name.name.eq_ignore_case("connection_id"))
-            && !matches!(
-                value,
-                ast::Expr::StringLiteral { .. } | ast::Expr::NullLiteral { .. }
-            )
-        {
-            reject!(
+        let Some(name) = argument_name(arg) else {
+            continue;
+        };
+        let is_connection = name.name.eq_ignore_case("connection_id");
+        let is_endpoint =
+            function == BuiltinFunction::AiAgg && name.name.eq_ignore_case("endpoint");
+        match argument_value(arg).unparenthesized() {
+            ast::Expr::StringLiteral { value, .. } if is_connection => connections.push(value),
+            ast::Expr::StringLiteral { .. } | ast::Expr::NullLiteral { .. } => {}
+            value if is_connection || is_endpoint => reject!(
                 value.span(),
-                "The connection_id argument of {}() must be a string literal.",
+                "The {} argument of {}() must be a string literal.",
+                name.name.to_lower(),
                 path.name_strs().join(".")
-            );
+            ),
+            _ => {}
         }
     }
-    Ok(())
+    (connections.into_iter()).try_for_each(|name| crate::analyzer::connection::check_name(name))
 }
 
 /// Checks which service answers the call.
@@ -204,15 +244,12 @@ fn service(call: &Arguments<'_>) -> Result<()> {
         let Some(expr) = call.named(parameter) else {
             continue;
         };
-        let Some(name) = string(expr) else {
+        if string(expr).is_none() {
             reject!(
                 call.span,
                 "The {parameter} argument of {} must be a string literal.",
                 call.function.name()
             );
-        };
-        if parameter == "connection_id" {
-            crate::analyzer::connection::check_name(name)?;
         }
     }
     let model = call.named("model");

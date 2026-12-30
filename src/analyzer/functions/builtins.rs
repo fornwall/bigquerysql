@@ -466,7 +466,7 @@ impl BuiltinFunction {
 
     pub(crate) fn null_handling_error_name(self, written: &str) -> String {
         match self {
-            Self::Agg => self.registered_name().to_owned(),
+            Self::Agg | Self::AiAgg => self.registered_name().to_owned(),
             _ => crate::function::bare_function_name(written).to_ascii_lowercase(),
         }
     }
@@ -579,8 +579,12 @@ const FPE: &[Signature] = signatures!(
     [StructKeysetChain, ArrayInt64, opt(Bytes)] -> ArrayInt64
 );
 
-const DLP_CRYPT: &[Signature] =
-    signatures!([StructDlpKeyChain, String, String, opt(String)] -> String);
+const DLP_CRYPT: &[Signature] = signatures!([
+        StructDlpKeyChain,
+        req(String).constrained(&NON_NULL),
+        req(String).constrained(&NON_NULL),
+        opt(String),
+    ] -> String);
 
 const AI_GENERATE_SCALAR: &[Param] = &[
     pos_or_named(BuiltinArgumentType::Arbitrary, "prompt").required(),
@@ -766,6 +770,13 @@ const INT64_OR_TIMESTAMP_TO_TIMESTAMP: &[Signature] = signatures!(
     [Int64] -> Timestamp;
     [Timestamp] -> Timestamp, NoStringLiterals
 );
+
+const ML_TERM_COUNTS: &[Param] = &[
+    req(BuiltinArgumentType::ArrayString),
+    pos_or_named(BuiltinArgumentType::Int64, "top_k").constrained(&VOCABULARY_SIZE),
+    pos_or_named(BuiltinArgumentType::Int64, "frequency_threshold")
+        .constrained(&NON_NEGATIVE_LITERAL),
+];
 
 const ML_ARRAY_ENCODER: &[Signature] = signatures!([
     ArrayString,
@@ -1397,11 +1408,9 @@ builtin_functions! {
         script_evaluation: Some(Fold),
         volatile: true,
     },
-    Range => "range" = SAFE_SCALAR(
-        [Date, Date] -> RangeDate;
-        [Datetime, Datetime] -> RangeDatetime;
-        [Timestamp, Timestamp] -> RangeTimestamp
-    ) { argument_check: Some(check::range_constructor) },
+    Range => "range" = SAFE_SCALAR([Any1, Any1] -> RangeAny1) {
+        argument_check: Some(check::range_constructor),
+    },
     RangeBucket => "range_bucket" = SAFE_SCALAR([Any1, ArrayAny1] -> Int64) {
         constant_expression: RejectedWhenCollated,
         argument_check: Some(check::range_bucket),
@@ -1713,7 +1722,7 @@ builtin_functions! {
         String,
         pos_or_named(String, "band"),
         named_opt(String, "include"),
-        named_opt(Json, "options"),
+        named_literal(Json, "options"),
     ] -> GeographyRegionStats),
     StSimplify => "st_simplify" = RUNTIME_SCALAR([Geography, Float64] -> Geography) {
         null_for_null: Known,
@@ -1772,11 +1781,7 @@ builtin_functions! {
         named_opt(String, "analyzer").default(&DefaultArgument::String("LOG_ANALYZER")),
         named_opt(String, "analyzer_options").default(&DefaultArgument::String("{}")),
     ] -> ArrayString),
-    TfIdf => "tf_idf" = ML_ANALYTIC([
-        ArrayString,
-        opt(Int64).constrained(&VOCABULARY_SIZE),
-        opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-    ] -> ArrayIndexValue) { coerced_argument_check: Some(ml::exact_input) },
+    TfIdf => "tf_idf" = ML_ANALYTIC(ML_TERM_COUNTS -> ArrayIndexValue) { coerced_argument_check: Some(ml::exact_input) },
     Time => "time" = SAFE_SCALAR(
         [Int64, Int64, Int64] -> Time;
         [Timestamp, opt(String)] -> Time;
@@ -1908,14 +1913,14 @@ builtin_functions! {
     AiAgg => "ai.agg" = AGGREGATE(
         [
             Any1,
-            req(Any2).constrained(&LITERAL_OR_PARAMETER),
+            pos_named(Any2, "instruction").constrained(&LITERAL_OR_PARAMETER),
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Float64, "max_error_ratio"),
         ] -> String;
         [
             Any1,
-            req(Any2).constrained(&LITERAL_OR_PARAMETER),
+            pos_named(Any2, "instruction").constrained(&LITERAL_OR_PARAMETER),
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Float64, "max_error_ratio"),
@@ -1974,14 +1979,20 @@ builtin_functions! {
             named_literal(String, "task_type"),
         ] -> AiEmbedding
     ) { coerced_argument_check: Some(ai::embed) },
-    AiGenerate => "ai.generate" = REMOTE_SCALAR([
-        pos_or_named(Arbitrary, "prompt").required(),
-        named_literal(String, "connection_id"),
-        named_literal(String, "endpoint"),
-        named_literal(Json, "model_params"),
-        named_literal(String, "output_schema"),
-        named_literal(String, "request_type"),
-    ] -> AiGenerated) { coerced_argument_check: Some(ai::generate) },
+    AiGenerate => "ai.generate" = REMOTE_SCALAR(
+        [
+            pos_or_named(Arbitrary, "prompt").required(),
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(Json, "model_params"),
+            named_literal(String, "output_schema"),
+            named_literal(String, "request_type"),
+        ] -> AiGenerated;
+        [
+            pos_or_named(String, "prompt").required(),
+            named_literal(String, "model").required(),
+        ] -> AiGenerated
+    ) { coerced_argument_check: Some(ai::generate) },
     AiGenerateBool => "ai.generate_bool" = REMOTE_SCALAR(AI_GENERATE_SCALAR -> AiGenerateBool) { coerced_argument_check: Some(ai::generate) },
     AiGenerateDouble => "ai.generate_double" = REMOTE_SCALAR(AI_GENERATE_SCALAR -> AiGenerateFloat64) { coerced_argument_check: Some(ai::generate) },
     AiGenerateInt => "ai.generate_int" = REMOTE_SCALAR(AI_GENERATE_SCALAR -> AiGenerateInt64) { coerced_argument_check: Some(ai::generate) },
@@ -2115,10 +2126,10 @@ builtin_functions! {
     KllQuantilesMergePointInt64 => "kll_quantiles.merge_point_int64" = AGGREGATE(
         [Bytes, req(Float64).constrained(&PERCENTILE)] -> Int64
     ),
-    MlBagOfWords => "ml.bag_of_words" = ML_ANALYTIC(ML_ARRAY_ENCODER) { coerced_argument_check: Some(ml::encoder) },
+    MlBagOfWords => "ml.bag_of_words" = ML_ANALYTIC(ML_TERM_COUNTS -> MlSparse) { coerced_argument_check: Some(ml::encoder) },
     MlBucketize => "ml.bucketize" = REMOTE_SCALAR([
         Float64,
-        ArrayAny1,
+        req(ArrayAny1).constrained(&NON_NULL),
         opt(Bool).constrained(&NON_NULL_LITERAL),
         opt(String).constrained(&NON_NULL_LITERAL),
     ] -> String) { coerced_argument_check: Some(ml::bucketize) },
@@ -2186,18 +2197,14 @@ builtin_functions! {
     MlTfdvValidate => "ml.tfdv_validate" = REMOTE_SCALAR([
         Json,
         Json,
-        opt(String),
-        opt(Float64),
-        opt(String),
-        opt(Float64),
-        opt(String),
-        opt(ArrayTfdvThreshold),
+        opt(String).constrained(&NON_NULL_LITERAL),
+        opt(Float64).constrained(&PERCENTILE),
+        opt(String).constrained(&NON_NULL_LITERAL),
+        opt(Float64).constrained(&PERCENTILE),
+        opt(String).constrained(&NON_NULL_LITERAL),
+        opt(ArrayTfdvThreshold).constrained(&NON_NULL_LITERAL),
     ] -> Json),
-    MlTfIdf => "ml.tf_idf" = ML_ANALYTIC([
-        ArrayString,
-        opt(Int64).constrained(&VOCABULARY_SIZE),
-        opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-    ] -> MlSparse) { coerced_argument_check: Some(ml::exact_input) },
+    MlTfIdf => "ml.tf_idf" = ML_ANALYTIC(ML_TERM_COUNTS -> MlSparse) { coerced_argument_check: Some(ml::exact_input) },
     NetHost => "net.host" = SCALAR([String] -> String),
     NetIpFromString => "net.ip_from_string" = SCALAR([String] -> Bytes),
     NetIpInNet => "net.ip_in_net" = SCALAR([String, String] -> Bool) {
@@ -2226,9 +2233,13 @@ builtin_functions! {
         [ArrayObjectRef] -> ArrayObjectReadUrl
     ),
     ObjMakeRef => "obj.make_ref" = REMOTE_SCALAR(
-        [String, pos_or_named(String, "authorizer"), named_opt(String, "version")] -> ObjectRef;
         [
-            String,
+            pos_named(String, "uri"),
+            pos_or_named(String, "authorizer"),
+            named_opt(String, "version"),
+        ] -> ObjectRef;
+        [
+            pos_named(String, "uri"),
             pos_or_named(String, "authorizer"),
             named_opt(String, "version"),
             named_opt(Json, "details"),

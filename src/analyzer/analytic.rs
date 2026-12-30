@@ -79,14 +79,21 @@ impl<'a> Analyzer<'a> {
         span: Span,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
+        self.in_analytic_argument(span, scope, |a, scope| a.resolve_arguments(args, scope))
+    }
+
+    fn in_analytic_argument<T>(
+        &mut self,
+        span: Span,
+        scope: &Scope,
+        resolve: impl FnOnce(&mut Self, &Scope) -> Result<T>,
+    ) -> Result<T> {
         let scope = &scope.arguments_scope(None);
-        self.in_context(
-            ExprContext {
-                analytic: AnalyticContext::InAnalyticArgument(span),
-                ..self.expr_context.clone()
-            },
-            |a| a.resolve_arguments(args, scope),
-        )
+        let context = ExprContext {
+            analytic: AnalyticContext::InAnalyticArgument(span),
+            ..self.expr_context.clone()
+        };
+        self.in_context(context, |a| resolve(a, scope))
     }
 
     /// Drops the calls that neither the `columns` of the select list read nor what computes them.
@@ -412,8 +419,10 @@ impl<'a> Analyzer<'a> {
             self.resolve_property_exists(&call, scope)?;
         }
         // BigQuery resolves the arguments, though not the window, before the errors.
-        let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
         let Some(support) = support else {
+            self.in_analytic_argument(call.span, scope, |a, scope| {
+                a.resolve_call_arguments(builtin, &call, scope).map(drop)
+            })?;
             if builtin == BuiltinFunction::Agg {
                 reject!(
                     call.span,
@@ -427,6 +436,7 @@ impl<'a> Analyzer<'a> {
                 call.span,
             ));
         };
+        let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
         let mut matched = super::functions::Call::written(builtin, &call, args, self.fold_env());
         // BigQuery's errors leave out that an OVER call is chained.
         matched.input.chained = false;

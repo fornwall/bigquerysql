@@ -256,10 +256,7 @@ pub(super) fn range_constructor(call: &Arguments<'_>) -> Result<()> {
     if call.args.len() != 2 {
         return call.type_mismatch("RANGE() must take exactly two arguments");
     }
-    let mut typed = call
-        .args
-        .iter()
-        .filter(|arg| !types::is_untyped_argument(arg));
+    let mut typed = (call.args.iter()).filter(|arg| !types::is_untyped_null_argument(arg));
     let Some(first) = typed.next() else {
         return call.type_mismatch("at least one of RANGE() arguments must be typed");
     };
@@ -302,7 +299,7 @@ fn same_struct_type_instance(a: &r::Expr, b: &r::Expr) -> Result<bool> {
 /// The first `ranges` arguments are ranges, none of them an untyped `NULL`.
 pub(super) fn typed_ranges(call: &Arguments<'_>, ranges: usize) -> Result<()> {
     let ranges = call.args.get(..ranges).unwrap_or_default();
-    if ranges.iter().any(types::is_untyped_null) {
+    if ranges.iter().any(types::is_untyped_null_argument) {
         return call.type_mismatch(
             "A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify \
              the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP",
@@ -388,7 +385,7 @@ pub(super) fn array_is_distinct(call: &Arguments<'_>) -> Result<()> {
     let Some(arg) = call
         .args
         .first()
-        .filter(|arg| !types::is_untyped_argument(arg))
+        .filter(|arg| !types::is_untyped_null_argument(arg))
     else {
         return Ok(());
     };

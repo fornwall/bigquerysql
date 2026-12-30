@@ -5,7 +5,7 @@ use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 
-use super::signature::{BIGQUERY_GROUP, Param};
+use super::signature::Param;
 
 /// The name in `name => value`.
 #[derive(Clone, Copy)]
@@ -14,8 +14,8 @@ pub(crate) struct ArgumentName<'a> {
     pub(crate) span: Span,
 }
 
-/// Rejects a repeated name, an argument by position after a named one and an incomplete run of
-/// repeated arguments, where a signature of `builtin` declares the names and takes as many
+/// Rejects a repeated name, an argument by position after a named one and a named argument in a
+/// run of repeated ones, where a signature of `builtin` declares the names and takes as many
 /// arguments.
 pub(super) fn check_named_arguments(
     builtin: BuiltinFunction,
@@ -36,7 +36,7 @@ pub(super) fn check_named_arguments(
         return Err(misplaced.error(&full_name(builtin)));
     }
     if candidates.any(|signature| {
-        signature.repeated() > 0 && signature.repeated_end(names.len()) > positional
+        (signature.required()..signature.repeated_end(names.len())).contains(&positional)
     }) {
         reject!(
             span,
@@ -192,9 +192,6 @@ pub(crate) fn duplicates_positional_argument(declared: &str, slot: usize) -> Str
 }
 
 fn full_name(builtin: BuiltinFunction) -> String {
-    let group = match builtin.sql().group {
-        Some(BIGQUERY_GROUP) => BIGQUERY_GROUP,
-        _ => "GoogleSQL",
-    };
+    let group = builtin.sql().group.unwrap_or("GoogleSQL");
     format!("{group}:{}", builtin.name())
 }

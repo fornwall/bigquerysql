@@ -123,7 +123,7 @@ fn ai_aggregate(function: &Function, args: &[r::Expr]) -> Result<()> {
         reject!(
             "The first argument to AI.AGG() must be a STRING, OBJECTREF, or STRUCT. The type \
              provided was {}.",
-            ty.debug_string()
+            ty.short_type_name()
         );
     }
     if let Some(why) = unsupported_prompt_field(ty) {
@@ -141,7 +141,7 @@ fn ai_aggregate(function: &Function, args: &[r::Expr]) -> Result<()> {
         reject!(
             "The second argument (instruction) to AI.AGG() must be a STRING. The type provided was \
              {}.",
-            instruction.ty().debug_string()
+            instruction.ty().short_type_name()
         );
     }
     Ok(())
@@ -151,6 +151,7 @@ fn ai_aggregate(function: &Function, args: &[r::Expr]) -> Result<()> {
 pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
     bitwise_mode(&call.function, &call.args)?;
     if call.distinct {
+        analytic::distinct_modifier(call)?;
         composite_distinct("Analytic aggregate functions", &call.args)?;
     }
     if call.where_expr.is_some() {
@@ -165,6 +166,7 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
     };
     let name = match builtin {
         B::MaxBy | B::MinBy => "ANY_VALUE".to_owned(),
+        B::AiAgg => builtin.name().to_upper(),
         _ => builtin.sql_name(),
     };
     let has_no_filter = matches!(
@@ -174,6 +176,7 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
             | B::HllCountInit
             | B::HllCountMerge
             | B::HllCountMergePartial
+            | B::AiAgg
     ) || is_kll_sketch(builtin);
     let reason = if has_no_filter {
         String::new()
