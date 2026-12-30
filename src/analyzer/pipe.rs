@@ -1,7 +1,7 @@
 use super::index::Names;
 use super::scope::{
-    Lookup, NameList, NamedColumn, RangeVariable, Scope, TableNames, columns_of, is_internal_alias,
-    no_columns, shared_names,
+    Lookup, NameList, NamedColumn, RangeVariable, Scope, columns_of, is_internal_alias, no_columns,
+    shared_names,
 };
 use super::{
     Analyzer, ExprContext, SelectInput, SelectItem, SelectKind, order_by_item, wrap_in_filter,
@@ -61,7 +61,10 @@ impl Analyzer<'_> {
             ast::PipeOperatorKind::OrderBy(order_by) => {
                 self.resolve_pipe_order_by(scan, scope, order_by)
             }
-            ast::PipeOperatorKind::As(alias) => Ok((scan, self.pipe_as(scope, alias))),
+            ast::PipeOperatorKind::As(alias) => {
+                let alias = Some(Arc::clone(&alias.name.name));
+                Ok((scan, self.operand_scope(alias, scope.into())))
+            }
             ast::PipeOperatorKind::Drop(list) => Ok((scan, pipe_drop(scope, list, at)?)),
             ast::PipeOperatorKind::Rename(items) => Ok((scan, pipe_rename(scope, items)?)),
             ast::PipeOperatorKind::Set(items) => self.resolve_pipe_set(scan, scope, items),
@@ -101,7 +104,10 @@ impl Analyzer<'_> {
                 with_modifier,
                 select,
             } => {
-                reject_pipe_aggregate_with_modifier(with_modifier.as_ref())?;
+                if let Some(with) = with_modifier {
+                    let name = with.kind.name.to_upper();
+                    reject!(with.span, "AGGREGATE WITH {name} is not supported");
+                }
                 reject_empty_pipe_aggregate(select)?;
                 self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeAggregate)
             }
@@ -114,11 +120,9 @@ impl Analyzer<'_> {
                 partition_by,
                 order_by,
             } => {
-                let clause = match (partition_by, order_by) {
-                    (Some(partition_by), _) => Some(partition_by.span),
-                    (None, order_by) => order_by.as_ref().map(|order_by| order_by.span),
-                };
-                if let Some(span) = clause {
+                let partition_by = partition_by.as_ref().map(|clause| clause.span);
+                let order_by = order_by.as_ref().map(|clause| clause.span);
+                if let Some(span) = partition_by.or(order_by) {
                     reject!(
                         span,
                         "PARTITION BY and ORDER BY in pipe CALL are not supported"
@@ -169,14 +173,6 @@ impl Analyzer<'_> {
         let column_list = scan.column_list().to_vec();
         let scan = self.finish_analytic(scan)?;
         Ok((wrap_in_order_by(scan, plan, column_list), scope))
-    }
-
-    fn pipe_as(&mut self, scope: Scope, alias: &ast::Alias) -> Scope {
-        let names = TableNames {
-            columns: scope.columns,
-            pseudo_columns: scope.pseudo_columns,
-        };
-        self.operand_scope(Some(Arc::clone(&alias.name.name)), names)
     }
 
     fn resolve_pipe_set(
@@ -307,17 +303,6 @@ fn reject_unsupported_pipe_select(select: &ast::Select) -> Result<()> {
     Err(invalid!(at, "{message}"))
 }
 
-fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>) -> Result<()> {
-    let Some(with_modifier) = with_modifier else {
-        return Ok(());
-    };
-    Err(invalid!(
-        with_modifier.span,
-        "AGGREGATE WITH {} is not supported",
-        with_modifier.kind.name.to_upper()
-    ))
-}
-
 fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Result<Scope> {
     let mut dropped: Vec<&ast::Identifier> = Vec::with_capacity(list.items.len());
     let mut names = Names::<Vec<&str>>::default();
@@ -355,10 +340,7 @@ fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
 }
 
 fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {
-    if !select.select_list.is_empty() {
-        return Ok(());
-    }
-    let grouping_items_are_empty = match &select.group_by {
+    let groups_by_nothing = match &select.group_by {
         None => true,
         Some(ast::GroupBy {
             kind: ast::GroupByKind::Items(items),
@@ -368,13 +350,13 @@ fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {
             .all(|item| matches!(item.kind, ast::GroupingItemKind::Empty)),
         Some(_) => false,
     };
-    if !grouping_items_are_empty {
-        return Ok(());
+    if select.select_list.is_empty() && groups_by_nothing {
+        reject!(
+            select.span,
+            "Pipe AGGREGATE cannot have both an empty aggregate list and an empty GROUP BY"
+        );
     }
-    Err(invalid!(
-        select.span,
-        "Pipe AGGREGATE cannot have both an empty aggregate list and an empty GROUP BY"
-    ))
+    Ok(())
 }
 
 pub(super) fn pipe_aggregate_ordering(
@@ -446,14 +428,14 @@ fn push_pipe_column<'a>(
 }
 
 fn reject_internal_alias(name: &ast::Identifier, operator: &str) -> Result<()> {
-    if !is_internal_alias(&name.name) {
-        return Ok(());
+    if is_internal_alias(&name.name) {
+        let name_literal = to_identifier_literal(&name.name);
+        reject!(
+            name.span,
+            "Cannot use pipe {operator} with internal alias {name_literal}"
+        );
     }
-    Err(invalid!(
-        name.span,
-        "Cannot use pipe {operator} with internal alias {}",
-        to_identifier_literal(&name.name)
-    ))
+    Ok(())
 }
 
 /// Checks that `names` are columns of the pipe input. All but DROP need one column of the name.

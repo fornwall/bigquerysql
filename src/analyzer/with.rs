@@ -296,47 +296,31 @@ fn sort_recursive_entries<'a>(
         .iter()
         .map(|entry| entry_references(&entry.query, entries))
         .collect();
-    let mut state = vec![0_u8; entries.len()];
+    let mut is_sorted = vec![false; entries.len()];
+    // The entries that wait for one another, each for the next.
     let mut chain: Vec<usize> = Vec::new();
     let mut sorted = Vec::with_capacity(entries.len());
-
-    #[derive(Clone, Copy)]
-    enum Task {
-        Start(usize),
-        Finish(usize),
-    }
-
-    let mut stack = Vec::with_capacity(entries.len());
-    stack.extend((0..entries.len()).map(Task::Start));
-    while let Some(task) = stack.pop() {
-        match task {
-            Task::Start(index) => {
-                if state[index] == 2 {
-                    continue;
-                }
-                if state[index] == 1 {
-                    let mut names: Vec<&str> =
-                        chain.iter().map(|&at| entries[at].name.as_str()).collect();
-                    names.push(entries[index].name.as_str());
-                    reject!(
-                        span,
-                        "Unsupported WITH entry dependency cycle: {}",
-                        names.join(" => ")
-                    );
-                }
-                state[index] = 1;
-                chain.push(index);
-                stack.push(Task::Finish(index));
-                let others = references[index].iter().filter(|&&read| read != index);
-                stack.extend(others.map(|&read| Task::Start(read)));
+    let mut stack: Vec<usize> = (0..entries.len()).collect();
+    while let Some(&index) = stack.last() {
+        if chain.last() == Some(&index) {
+            chain.pop();
+            is_sorted[index] = true;
+            sorted.push((entries[index], references[index].contains(&index)));
+        } else if !is_sorted[index] {
+            let is_cycle = chain.contains(&index);
+            chain.push(index);
+            if is_cycle {
+                let names: Vec<_> = chain.iter().map(|&at| entries[at].name.as_str()).collect();
+                reject!(
+                    span,
+                    "Unsupported WITH entry dependency cycle: {}",
+                    names.join(" => ")
+                );
             }
-            Task::Finish(index) => {
-                debug_assert_eq!(chain.last(), Some(&index));
-                chain.pop();
-                state[index] = 2;
-                sorted.push((entries[index], references[index].contains(&index)));
-            }
+            stack.extend(references[index].iter().filter(|&&read| read != index));
+            continue;
         }
+        stack.pop();
     }
     Ok(sorted)
 }

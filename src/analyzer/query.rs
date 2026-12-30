@@ -1,7 +1,6 @@
 use super::index::Names;
 use super::{
-    Analyzer, ExprContext, NamedColumn, Scope, TableNames, set_op, shared_names, wrap_in_order_by,
-    wrap_in_with,
+    Analyzer, ExprContext, NamedColumn, Scope, set_op, shared_names, wrap_in_order_by, wrap_in_with,
 };
 use crate::ast;
 use crate::error::Result;
@@ -67,11 +66,7 @@ impl Analyzer<'_> {
                 ..column.clone()
             }));
         }
-        let names = TableNames {
-            columns: scope.columns,
-            pseudo_columns: scope.pseudo_columns,
-        };
-        let mut scope = self.operand_scope(Some(Arc::clone(alias)), names);
+        let mut scope = self.operand_scope(Some(Arc::clone(alias)), scope.into());
         if !value_table
             && scope
                 .columns

@@ -320,14 +320,10 @@ impl Analyzer<'_> {
 }
 
 fn reject_value_table(scope: &Scope, operator: &str, at: Span) -> Result<()> {
-    if !scope
-        .columns
-        .iter()
-        .any(|named| named.is_value_table_column)
-    {
-        return Ok(());
+    if (scope.columns.value_tables().next()).is_some() {
+        reject!(at, "{operator} is not allowed on value tables");
     }
-    Err(invalid!(at, "{operator} is not allowed on value tables"))
+    Ok(())
 }
 
 fn unpivot_value_name(expr: &ast::Expr) -> Result<&str> {

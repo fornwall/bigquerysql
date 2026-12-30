@@ -294,6 +294,15 @@ impl From<SharedNames> for TableNames {
     }
 }
 
+impl From<Scope> for TableNames {
+    fn from(scope: Scope) -> Self {
+        TableNames {
+            columns: scope.columns,
+            pseudo_columns: scope.pseudo_columns,
+        }
+    }
+}
+
 /// What a name stands for.
 #[derive(Clone, Copy)]
 pub(super) enum Lookup<'a> {
