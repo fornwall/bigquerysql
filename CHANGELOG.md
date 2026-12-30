@@ -14,6 +14,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   and `TableDataSource`. `Limit::count` is a `LimitCount`.
 - `Analysis`, the statements and scans of the resolved tree and the objects of a catalog are not
   `PartialEq`. What a `Type` holds, `TypeParameterTree` and the collations are not `Hash`.
+- `MeasureType` is not `Clone` or `PartialEq`: the `Arc` that `Type::Measure` holds is its identity.
 - `ast::DropStatement` is every `DROP` of a schema object. Of the resolved statements, `Drop` is too,
   with a `SchemaObjectKind`, `DropEntity` drops a generic object, `AlterObject` is every
   `ALTER TABLE`, and `Transaction` is `BEGIN`, `COMMIT` and `ROLLBACK`.
@@ -65,7 +66,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   thing.
 - `analyze_statements`, `SimpleTableValuedFunction::unsupported_call_reason`,
   `SimpleCatalog::with_shared_function`, `encoding::unicode_version`,
-  `encoding::interval::parse_range_from_string` and `encoding::temporal::seconds_of_day`.
+  `encoding::interval::parse_range_from_string`, `encoding::temporal::seconds_of_day` and
+  `SignatureArgument::optional`.
 - `encoding::geography`, which analysis did not use. `resolved::Value::Geography` holds the bytes in
   which the caller encodes the value.
 - `ast::visit::Node::as_table_path`: `catalog_paths()` finds the tables.
