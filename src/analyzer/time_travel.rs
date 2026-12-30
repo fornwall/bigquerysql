@@ -74,12 +74,14 @@ impl Analyzer<'_> {
         clause: &ast::ForVersionClause,
     ) -> Result<AcceptedSnapshot> {
         let (expression, as_timestamp) = self.read_snapshot_time(source, clause)?;
+        let table_path = &self.table_lookup_path(source)?;
         let found = self.catalog.find_table_at(&TableSnapshot {
-            table_path: &self.table_lookup_path(source)?,
+            table_path,
             expression: &expression,
             as_timestamp: Some(&as_timestamp),
         });
-        let table = catalog_hit(found, None)?;
+        let table = catalog_hit(found, None)
+            .map_err(|error| error.with_object_path(table_path.iter().copied()))?;
         Ok(AcceptedSnapshot { expression, table })
     }
 

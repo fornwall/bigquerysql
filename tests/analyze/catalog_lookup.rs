@@ -193,6 +193,29 @@ fn a_missing_table_carries_the_path_the_catalog_was_asked_for() {
 }
 
 #[test]
+fn a_failed_table_lookup_carries_the_path_the_catalog_was_asked_for() {
+    for (site, sql) in [
+        (CallSite::Table, "SELECT x FROM ds.t"),
+        (
+            CallSite::TableAtSnapshot,
+            "SELECT x FROM ds.t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
+        ),
+        (
+            CallSite::TableAtSnapshot,
+            "CREATE TABLE ds.copy CLONE ds.t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
+        ),
+    ] {
+        let failure = CatalogFailure::from_error(Refusal(1));
+        let err = analyze(sql, &FailingCatalog { site, failure }).expect_err("the lookup fails");
+        assert_eq!(
+            err.object_path(),
+            Some(["ds", "t"].map(Box::from).as_slice()),
+            "for `{sql}`"
+        );
+    }
+}
+
+#[test]
 fn a_constant_lookup_that_fails_is_not_a_missing_name() {
     struct Outage;
     impl Catalog for Outage {
