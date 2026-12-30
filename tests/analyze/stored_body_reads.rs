@@ -3,6 +3,8 @@ use super::{assert_cases, tree};
 use crate::schema::table;
 use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
+use bigquerysql::column_schema::DatasetRef;
+use bigquerysql::encoding::project::numbered_table;
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Error, SimpleCatalog, SimpleTable,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
@@ -149,19 +151,25 @@ fn a_history_call_over_a_view_is_refused() {
 #[test]
 fn a_snapshot_has_a_history_as_the_input_of_a_pipe_alone() {
     let named = |name: &str, kind| SimpleTable {
+        dataset: Some(DatasetRef::new("p", "d").into()),
+        change_history_enabled: kind != TableKind::BaseTable,
         kind,
-        change_history_enabled: true,
         ..table(name, "a INT64")
     };
     let catalog = SimpleCatalog::new()
         .with_table(named("s", TableKind::Snapshot))
-        .with_table(named("m", TableKind::MaterializedView));
+        .with_table(named("m", TableKind::MaterializedView))
+        .with_table(named("t", TableKind::BaseTable));
+    let error = tree(&catalog, "SELECT a FROM CHANGES(TABLE t)").unwrap_err();
+    let numbered = numbered_table("p", "d", "t");
+    let start = format!("Change history is not enabled for table {numbered}. ");
+    assert!(error.message().starts_with(&start), "{error}");
     for function in ["APPENDS", "CHANGES"] {
         for (name, is_answered) in [("s", true), ("m", false)] {
             let error = tree(&catalog, &format!("SELECT x FROM {function}(TABLE {name})"));
             assert_eq!(
                 error.unwrap_err().message(),
-                format!("Change history are not supported on {name}")
+                format!("Change history are not supported on p:d.{name}")
             );
             let piped = tree(
                 &catalog,

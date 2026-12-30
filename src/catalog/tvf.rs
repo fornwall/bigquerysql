@@ -167,6 +167,9 @@ impl fmt::Debug for dyn TableValuedFunction {
 pub struct SimpleTableValuedFunction {
     /// The function's full identifier path.
     pub name_path: Vec<String>,
+    /// The project of a stored function, which an error about a call in a stored body names ahead
+    /// of the path.
+    pub project: Option<String>,
     /// The signature that calls are matched against.
     pub signature: TableValuedFunctionSignature,
     /// The columns of a call. If the signature has no [`result`](TableValuedFunctionSignature), they
@@ -185,6 +188,7 @@ impl SimpleTableValuedFunction {
     ) -> Self {
         Self {
             name_path: name_path.into_iter().map(Into::into).collect(),
+            project: None,
             output_columns: signature.result.clone().unwrap_or_default(),
             signature,
             resolved_body: None,

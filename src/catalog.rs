@@ -8,7 +8,7 @@
 //! as its documentation shows.
 
 use crate::ascii::AsciiCase as _;
-use crate::column_schema::PartitionKind;
+use crate::column_schema::{DatasetId, PartitionKind};
 use crate::resolved::{Expr, ProcedureSignatureArgument, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use crate::{AnalysisKind, Error, Span};
@@ -282,18 +282,6 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// The fully qualified name that identifies a table-valued function in materialized view
-    /// diagnostics; `None` uses its name path.
-    fn canonical_table_function_name(&self, _function: &dyn TableValuedFunction) -> Option<String> {
-        None
-    }
-
-    /// The fully qualified name that identifies a table, so materialized view checks recognize
-    /// two references to it as the same source; `None` uses its [name](SimpleTable::name).
-    fn canonical_table_name(&self, _table: &dyn Table) -> Option<String> {
-        None
-    }
-
     /// The analysis of a view's stored query, for materialized view checks that look through
     /// views to the tables beneath them; `None` skips the view's body.
     fn resolved_view_body(
@@ -320,12 +308,6 @@ pub trait Catalog {
         _statement: &crate::resolved::Statement,
     ) -> crate::Result<()> {
         Ok(())
-    }
-
-    /// The table's name with its project number in place of the project ID, as some BigQuery
-    /// error messages show it; `None` uses the name as written.
-    fn numbered_table_name(&self, _table: &dyn Table) -> Option<String> {
-        None
     }
 }
 
@@ -814,6 +796,9 @@ fn path_matches(registered: &[String], written: &[&str]) -> bool {
 pub struct SimpleTable {
     /// The table's name, as the resolved tree and error messages show it.
     pub name: String,
+    /// The dataset that holds the table, which some errors name. It also tells the tables of one
+    /// name apart that a materialized view reads.
+    pub dataset: Option<DatasetId>,
     /// The columns in schema order, which column indexes elsewhere refer to.
     pub columns: Vec<Column>,
     /// The kind of object behind the name.
@@ -847,6 +832,7 @@ impl SimpleTable {
     pub fn new(name: impl Into<String>, columns: Vec<Column>) -> Self {
         SimpleTable {
             name: name.into(),
+            dataset: None,
             columns,
             kind: TableKind::BaseTable,
             primary_key: Vec::new(),
@@ -857,6 +843,14 @@ impl SimpleTable {
             change_history_enabled: false,
             is_temporary: false,
             is_value_table: false,
+        }
+    }
+
+    /// `project:dataset.table`, or the name of a table that is in no dataset.
+    pub fn full_name(&self) -> String {
+        match &self.dataset {
+            Some(dataset) => format!("{}.{}", dataset.as_ref(), self.name),
+            None => self.name.clone(),
         }
     }
 }

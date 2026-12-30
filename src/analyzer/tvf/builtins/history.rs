@@ -1,9 +1,10 @@
 use super::Call;
 use super::gap_fill::{interval_literal, interval_of_parts};
 use crate::AnalyzeOptions;
+use crate::analyzer::known_value;
 use crate::analyzer::value::{FoldEnv, fold_cast};
-use crate::analyzer::{Analyzer, known_value};
 use crate::catalog::{Column, TableKind};
+use crate::encoding::project::numbered_table;
 use crate::encoding::{interval, temporal};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction as F;
@@ -11,7 +12,7 @@ use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
 
-pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Call<'_>) -> Result<Vec<Column>> {
+pub(super) fn resolve(call: Call<'_>) -> Result<Vec<Column>> {
     let relation = call.relation();
     let input = &relation.schema;
     let is_table_clause = relation.scan.node_source() == Some(r::NodeSource::TableClause);
@@ -21,11 +22,12 @@ pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Call<'_>) -> Result<Vec<Col
                 TableKind::View | TableKind::MaterializedView | TableKind::Snapshot
                     if is_table_clause =>
                 {
-                    let name = analyzer.catalog.canonical_table_name(&*scan.table);
-                    let name = name.unwrap_or_else(|| scan.path.to_string());
                     return Err(Error::analysis(
                         AnalysisKind::InvalidValue,
-                        format!("Change history are not supported on {name}"),
+                        format!(
+                            "Change history are not supported on {}",
+                            scan.table.full_name()
+                        ),
                     ));
                 }
                 TableKind::View | TableKind::MaterializedView => {
@@ -56,7 +58,7 @@ pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Call<'_>) -> Result<Vec<Col
                     ));
                 }
                 if call.name == "CHANGES" {
-                    check_change_history(analyzer, scan)?;
+                    check_change_history(scan)?;
                 }
             }
             let columns = scan.table.columns.iter();
@@ -81,11 +83,12 @@ fn base_table(scan: &r::Scan) -> Option<&r::TableScan> {
     }
 }
 
-fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<()> {
+fn check_change_history(scan: &r::TableScan) -> Result<()> {
     if scan.table.change_history_enabled {
         return Ok(());
     }
-    let numbered = analyzer.catalog.numbered_table_name(&*scan.table);
+    let numbered = (scan.table.dataset.as_ref())
+        .map(|dataset| numbered_table(&dataset.project, &dataset.dataset, &scan.table.name));
     let table = numbered.unwrap_or_else(|| scan.path.to_string());
     Err(Error::analysis(
         AnalysisKind::InvalidValue,

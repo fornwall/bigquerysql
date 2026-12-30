@@ -24,6 +24,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `AnalysisKind::TableValuedFunctionNotFound` is gone: a missing table function is `NameNotFound`,
   as a missing function is.
 - `StatementType::name()` returns a `String`, in place of `as_str()`.
+- `SimpleTable::dataset` and `SimpleTableValuedFunction::project` give the names that the hooks
+  `canonical_table_name`, `canonical_table_function_name` and `numbered_table_name` of `Catalog` gave.
 
 ## 0.5.0 - 2026-12-30
 

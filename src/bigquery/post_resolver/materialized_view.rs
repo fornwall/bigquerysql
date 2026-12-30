@@ -95,8 +95,8 @@ pub(super) fn query(
         }
         reject!("Materialized view may not reference TVFs. Referenced '{name}'.");
     }
-    let plan = Plan::of(query, &sources, catalog)?;
-    let tables = plan.base_tables(catalog, &sources);
+    let plan = Plan::of(query, &sources)?;
+    let tables = plan.base_tables(&sources);
     if non_incremental {
         if tables.is_empty() {
             reject!("{NO_BASE_TABLE}");

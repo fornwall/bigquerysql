@@ -72,7 +72,7 @@ impl Analyzer<'_> {
         graph: Option<&PropertyGraph>,
     ) -> Result<(Identity, Vec<Column>)> {
         let columns = match call.name {
-            "APPENDS" | "CHANGES" => history::resolve(self, call)?,
+            "APPENDS" | "CHANGES" => history::resolve(call)?,
             "EXTERNAL_OBJECT_TRANSFORM" => external_object_transform::resolve(call)?,
             "EXTERNAL_QUERY" => external_query::resolve(self, call)?,
             "GAP_FILL" => return gap_fill::resolve(call),

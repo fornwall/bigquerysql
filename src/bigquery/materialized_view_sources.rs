@@ -49,12 +49,6 @@ pub(crate) fn read_resolved<'c>(query: &r::Scan, catalog: &'c dyn Catalog) -> Re
     Ok(sources)
 }
 
-/// The name that identifies `table` among the sources of a materialized view.
-pub(crate) fn source_name(catalog: &dyn Catalog, table: &dyn Table) -> String {
-    let canonical = catalog.canonical_table_name(table);
-    canonical.unwrap_or_else(|| table.name.clone())
-}
-
 fn function_name(function: &Arc<dyn UserDefinedFunction>) -> String {
     format!("function:{:p}", Arc::as_ptr(function))
 }
@@ -113,7 +107,7 @@ impl<'c> Sources<'c> {
             self.reads_a_base_table = true;
             return Ok(());
         }
-        let name = source_name(self.catalog, table);
+        let name = table.full_name();
         let Some(at) = self.reaches(name, depth)? else {
             return Ok(());
         };
@@ -171,11 +165,11 @@ impl<'c> Sources<'c> {
                 }
                 Node::Scan(r::Scan::Tvf(tvf)) => match &tvf.tvf {
                     r::TableValuedFunctionIdentity::Catalog(function) => {
-                        let canonical = self.catalog.canonical_table_function_name(&**function);
-                        let name = canonical
-                            .filter(|_| depth > 1)
-                            .unwrap_or_else(|| function.name_path.join("."));
-                        self.table_function.get_or_insert(name);
+                        self.table_function.get_or_insert_with(|| {
+                            let project = function.project.iter().filter(|_| depth > 1);
+                            let path = project.chain(&function.name_path).map(String::as_str);
+                            path.collect::<Vec<_>>().join(".")
+                        });
                         self.read_table_function(function, depth)?;
                     }
                     r::TableValuedFunctionIdentity::GraphExpand(_) => {

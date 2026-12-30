@@ -3,7 +3,7 @@
 use super::*;
 use crate::Catalog;
 use crate::analyzer::ColumnIdSet;
-use crate::bigquery::materialized_view_sources::{Sources, source_name};
+use crate::bigquery::materialized_view_sources::Sources;
 use crate::catalog::{MaterializedViewPredicate, evaluated_predicate};
 use std::iter;
 
@@ -63,11 +63,7 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    pub(super) fn of(
-        query: &'a r::Scan,
-        sources: &'a Sources<'_>,
-        catalog: &dyn Catalog,
-    ) -> Result<Self> {
+    pub(super) fn of(query: &'a r::Scan, sources: &'a Sources<'_>) -> Result<Self> {
         let mut plan = Plan {
             steps: Vec::new(),
             exprs: Vec::new(),
@@ -114,7 +110,7 @@ impl<'a> Plan<'a> {
                             }
                         }
                         r::Scan::Table(table) => {
-                            let name = source_name(catalog, &*table.table);
+                            let name = table.table.full_name();
                             if let Some((at, body)) = sources.view(&name) {
                                 let S::Query(view) = body.statement() else {
                                     return Err(Error::unsupported(
@@ -292,13 +288,9 @@ impl<'a> Plan<'a> {
     }
 
     /// The tables that the query reads, in views too, each with its level.
-    pub(super) fn base_tables(
-        &self,
-        catalog: &dyn Catalog,
-        sources: &Sources<'_>,
-    ) -> Vec<(usize, String)> {
+    pub(super) fn base_tables(&self, sources: &Sources<'_>) -> Vec<(usize, String)> {
         let tables = self.steps.iter().filter_map(|step| match step.scan {
-            r::Scan::Table(table) => Some((step.place.level, source_name(catalog, &*table.table))),
+            r::Scan::Table(table) => Some((step.place.level, table.table.full_name())),
             _ => None,
         });
         tables
