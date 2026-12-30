@@ -133,57 +133,48 @@ impl Analyzer<'_> {
     }
 
     fn resolve_expr_at(&mut self, expr: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
+        use ast::Expr as E;
         match expr {
-            ast::Expr::IntLiteral { .. }
-            | ast::Expr::FloatLiteral { .. }
-            | ast::Expr::StringLiteral { .. }
-            | ast::Expr::BytesLiteral { .. }
-            | ast::Expr::BoolLiteral { .. }
-            | ast::Expr::NullLiteral { .. } => self.resolve_simple_literal(expr),
+            E::IntLiteral { .. }
+            | E::FloatLiteral { .. }
+            | E::StringLiteral { .. }
+            | E::BytesLiteral { .. }
+            | E::BoolLiteral { .. }
+            | E::NullLiteral { .. } => self.resolve_simple_literal(expr),
 
-            ast::Expr::DefaultLiteral { .. } => {
-                Err(Error::unsupported("resolving the DEFAULT literal"))
-            }
-
-            ast::Expr::TypedLiteral { kind, value, span } => {
+            E::TypedLiteral { kind, value, span } => {
                 self.resolve_typed_literal(*kind, value, *span)
             }
-            ast::Expr::RangeLiteral { ty, value, span } => {
-                self.resolve_range_literal(ty, value, *span)
-            }
+            E::RangeLiteral { ty, value, span } => self.resolve_range_literal(ty, value, *span),
 
-            ast::Expr::Path(path) => self.resolve_path(path, scope, None),
+            E::Path(path) => self.resolve_path(path, scope, None),
 
-            ast::Expr::Unary { op, operand, span } => {
-                self.resolve_unary_expr(*op, operand, *span, scope)
-            }
-            ast::Expr::Parenthesized { inner, .. } => self.resolve_expr(inner, scope),
-            ast::Expr::GraphIsLabeled { .. } => Err(Error::unsupported(
+            E::Unary { op, operand, span } => self.resolve_unary_expr(*op, operand, *span, scope),
+            E::Parenthesized { inner, .. } => self.resolve_expr(inner, scope),
+            E::GraphIsLabeled { .. } => Err(Error::unsupported(
                 "`IS [NOT] LABELED` resolution (property-graph catalog not ported)",
             )),
-            ast::Expr::Binary {
+            E::Binary {
                 op,
                 left,
                 right,
                 span,
             } => self.resolve_binary_expr((*op, [left, right], *span), scope),
-            ast::Expr::And { conjuncts: ops, .. } => {
+            E::And { conjuncts: ops, .. } => {
                 self.resolve_logical_expr(ast::BinaryOp::And, ops, scope)
             }
-            ast::Expr::Or { disjuncts: ops, .. } => {
+            E::Or { disjuncts: ops, .. } => {
                 self.resolve_logical_expr(ast::BinaryOp::Or, ops, scope)
             }
-            ast::Expr::BitwiseShift {
+            E::BitwiseShift {
                 op,
                 left,
                 right,
                 shift_loc,
                 span: _,
             } => self.resolve_shift_expr(*op, left, right, shift_loc.span, scope),
-            ast::Expr::Concat { operands, span } => {
-                self.resolve_concat_expr(operands, *span, scope)
-            }
-            ast::Expr::Between {
+            E::Concat { operands, span } => self.resolve_concat_expr(operands, *span, scope),
+            E::Between {
                 operand,
                 low,
                 high,
@@ -191,7 +182,7 @@ impl Analyzer<'_> {
                 between_loc,
                 ..
             } => self.resolve_between_expr(operand, low, high, *negated, between_loc.span, scope),
-            ast::Expr::In {
+            E::In {
                 operand,
                 rhs,
                 negated,
@@ -199,7 +190,7 @@ impl Analyzer<'_> {
                 hint,
                 ..
             } => self.resolve_in_expr(operand, rhs, *negated, in_loc.span, scope, hint.as_deref()),
-            ast::Expr::Case {
+            E::Case {
                 operand,
                 when_thens,
                 else_result,
@@ -211,14 +202,14 @@ impl Analyzer<'_> {
                 *span,
                 scope,
             ),
-            ast::Expr::Cast {
+            E::Cast {
                 operand,
                 type_name,
                 format,
                 is_safe,
                 ..
             } => self.resolve_cast(operand, type_name, format.as_deref(), *is_safe, scope),
-            ast::Expr::Quantified {
+            E::Quantified {
                 left,
                 op,
                 op_loc,
@@ -233,97 +224,87 @@ impl Analyzer<'_> {
                 );
                 self.resolve_quantified(left, *op, op_loc.span, quantifier.op, rhs, scope)
             }
-            ast::Expr::ArrayElement {
+            E::ArrayElement {
                 array,
                 position,
                 bracket_loc,
                 span,
             } => self.resolve_array_element_expr(array, position, bracket_loc.span, *span, scope),
-            ast::Expr::DotIdentifier { expr, name, .. } => {
+            E::DotIdentifier { expr, name, .. } => {
                 self.resolve_field_access_expr(expr, name, scope)
             }
-            ast::Expr::DotGeneralizedField { expr, path, .. } => {
+            E::DotGeneralizedField { expr, path, .. } => {
                 self.reject_generalized_field_access(expr, path, scope)
             }
-            ast::Expr::Extract {
+            E::Extract {
                 part,
                 source,
                 time_zone,
                 span,
             } => self.resolve_extract(part, source, time_zone.as_deref(), *span, scope),
-            ast::Expr::ArrayConstructor { ty, elements, span } => {
+            E::ArrayConstructor { ty, elements, span } => {
                 self.resolve_array_constructor(ty.as_deref(), elements, *span, scope)
             }
-            ast::Expr::IntervalExpr {
+            E::IntervalExpr {
                 value,
                 part,
                 part_to,
                 span,
             } => self.resolve_interval_expr(value, part, part_to.as_ref(), *span, scope),
-            ast::Expr::StructConstructorWithParens { fields, span } => {
+            E::StructConstructorWithParens { fields, span } => {
                 self.resolve_struct_constructor_with_parens(fields, *span, scope)
             }
-            ast::Expr::StructConstructorWithKeyword { ty, args, span } => {
+            E::StructConstructorWithKeyword { ty, args, span } => {
                 self.resolve_struct_constructor_with_keyword(ty.as_deref(), args, *span, scope)
             }
-            ast::Expr::Star { span } => {
-                Err(invalid!(*span, "Argument * can only be used in COUNT(*)"))
-            }
-            ast::Expr::AnalyticFunctionCall {
+            E::Star { span } => Err(invalid!(*span, "Argument * can only be used in COUNT(*)")),
+            E::AnalyticFunctionCall {
                 function,
                 window,
                 span,
             } => self.resolve_analytic_call(function, window, *span, scope),
-            ast::Expr::EstimatorFunctionCall { span, .. } => Err(invalid!(
+            E::EstimatorFunctionCall { span, .. } => Err(invalid!(
                 *span,
                 "Estimator functions are not allowed in {}",
                 self.expr_context.error_clause()
             )),
-            ast::Expr::SequenceArg { span, .. } => {
-                Err(invalid!(*span, "Sequence args are not supported"))
-            }
-            ast::Expr::ModelArg { span, .. } => {
-                Err(invalid!(*span, "Model args are not supported"))
-            }
-            ast::Expr::FunctionRefArg { span, .. } => {
+            E::SequenceArg { span, .. } => Err(invalid!(*span, "Sequence args are not supported")),
+            E::ModelArg { span, .. } => Err(invalid!(*span, "Model args are not supported")),
+            E::FunctionRefArg { span, .. } => {
                 Err(invalid!(*span, "Function references are not supported"))
             }
-            ast::Expr::CastOperator { span, .. } => Err(cast_operators_are_not_supported(*span)),
-            ast::Expr::InputTableArgument { .. } => Err(Error::unsupported(
-                "`INPUT TABLE` argument (pipe `CALL` resolution not ported)",
-            )),
-            ast::Expr::Lambda { span, .. } => Err(invalid!(*span, "Lambda is not supported")),
-            ast::Expr::ExpressionWithAlias { .. } => Err(Error::unsupported(
-                "aliased function argument (`AS` argument binding not ported)",
-            )),
-            ast::Expr::NamedArgument { .. } => Err(Error::unsupported(
-                "named function argument (signature binding not ported)",
-            )),
-            ast::Expr::Unpack { span, .. } => Err(unpack_is_not_supported(*span)),
-            ast::Expr::ColumnListSpec { .. } => {
-                Err(Error::unsupported("`COLUMNS(...)` resolution"))
+            E::CastOperator { span, .. } => Err(cast_operators_are_not_supported(*span)),
+            E::Lambda { span, .. } => Err(invalid!(*span, "Lambda is not supported")),
+            E::Unpack { span, .. } => Err(unpack_is_not_supported(*span)),
+            // What takes one of these as an argument or a value resolves it.
+            E::DefaultLiteral { .. }
+            | E::InputTableArgument { .. }
+            | E::ExpressionWithAlias { .. }
+            | E::NamedArgument { .. }
+            | E::ColumnListSpec { .. } => {
+                Err(Error::unsupported("DEFAULT or an argument in this place"))
             }
-            ast::Expr::NamedParameter { name, span } => {
+            E::NamedParameter { name, span } => {
                 self.resolve_parameter(r::ParameterBinding::Name(name.name.to_string()), *span)
             }
-            ast::Expr::PositionalParameter { position, span } => {
+            E::PositionalParameter { position, span } => {
                 self.resolve_parameter(r::ParameterBinding::Position(*position), *span)
             }
-            ast::Expr::SystemVariable { path, span } => self.resolve_system_variable(path, *span),
-            ast::Expr::BracedConstructor { span, .. } => {
+            E::SystemVariable { path, span } => self.resolve_system_variable(path, *span),
+            E::BracedConstructor { span, .. } => {
                 Err(invalid!(*span, "Braced constructors are not supported"))
             }
-            ast::Expr::TypedBracedConstructor { ty, .. } => {
+            E::TypedBracedConstructor { ty, .. } => {
                 self.reject_typed_braced_constructor(ty, expr.span())
             }
-            ast::Expr::BracedConstructorExtendedExpr { expr, ctor, .. } => {
+            E::BracedConstructorExtendedExpr { expr, ctor, .. } => {
                 Err(self.braced_extension_error(expr, ctor.span()))
             }
-            ast::Expr::ReplaceFields { .. } => {
+            E::ReplaceFields { .. } => {
                 Err(invalid!(expr.span(), "REPLACE_FIELDS() is not supported"))
             }
-            ast::Expr::NewConstructor { ty, .. } => self.reject_new_constructor(ty),
-            ast::Expr::WithExpression {
+            E::NewConstructor { ty, .. } => self.reject_new_constructor(ty),
+            E::WithExpression {
                 select_list,
                 expr,
                 span,
@@ -339,13 +320,13 @@ impl Analyzer<'_> {
                 }
                 self.resolve_with_expression(select_list, expr, scope)
             }
-            ast::Expr::ExpressionSubquery {
+            E::ExpressionSubquery {
                 modifier,
                 hint,
                 query,
                 span,
             } => self.resolve_expression_subquery(*modifier, hint.as_deref(), query, *span, scope),
-            call @ ast::Expr::FunctionCall { .. } => self.resolve_function_call(call, scope),
+            call @ E::FunctionCall { .. } => self.resolve_function_call(call, scope),
         }
     }
 }

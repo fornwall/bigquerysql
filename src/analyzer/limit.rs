@@ -1,6 +1,6 @@
-use super::{Analyzer, Scope, no_columns, value};
+use super::{Analyzer, Scope, no_columns};
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -31,15 +31,6 @@ impl Analyzer<'_> {
         clause: &str,
     ) -> Result<r::Expr> {
         let resolved = self.resolve_expr_in("LIMIT OFFSET", expr, scope)?;
-        if let r::Expr::Cast { ty, .. } = &resolved
-            && *ty == Type::Int64
-            && value::unfoldable_cast_over_literal(&resolved, self.fold_env())?.is_some()
-        {
-            return Err(Error::unsupported(format!(
-                "`CAST(<literal> AS INT64)` as a {clause} operand that bigquerysql cannot \
-                 constant-fold (GoogleSQL folds the cast into the literal the clause requires)"
-            )));
-        }
         if !is_int64_literal_or_parameter(&resolved) {
             reject!(
                 expr.span(),

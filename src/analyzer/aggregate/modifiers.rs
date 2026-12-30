@@ -126,9 +126,6 @@ impl Analyzer<'_> {
         }
         for (item, expr) in &resolved_order {
             reject_order_by_collate(item)?;
-            if item.options.is_some() {
-                return Err(Error::unsupported("`OPTIONS` in aggregate ORDER BY"));
-            }
             types::reject_unorderable_order_by(expr.ty(), item.span)?;
         }
 

@@ -2,7 +2,6 @@ use super::aggregate::null_handling_modifier;
 use super::expr::call::UnresolvedCall;
 use super::expr::name::implicit_field_name;
 use super::types;
-use super::value;
 use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scope, order_by_item};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -738,14 +737,6 @@ impl<'a> Analyzer<'a> {
             resolved,
             r::Expr::Literal { .. } | r::Expr::Parameter { .. }
         ) {
-            if value::unfoldable_cast_over_literal(&resolved, self.fold_env())?.is_some()
-                && types::implicitly_coerces_to(&resolved, target)
-            {
-                return Err(Error::unsupported(
-                    "a window framing expression that is a CAST bigquerysql cannot constant-fold, \
-                     so the value GoogleSQL checks for NULL and for a negative offset is unknown",
-                ));
-            }
             reject!(
                 at,
                 "Window framing expression must be a literal or parameter"

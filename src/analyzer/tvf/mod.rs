@@ -103,7 +103,6 @@ impl Analyzer<'_> {
         };
         let call = match builtin {
             Some(builtin) => self.resolve_builtin_tvf(builtin, tvf, scope, input)?,
-            None if tvf.is_lateral => return Err(Error::unsupported("LATERAL TVF resolution")),
             None if matches!(path[..], [name] if name.eq_ignore_case(graph_expand::SQL_NAME)) => {
                 self.resolve_graph_expand(tvf, scope, input)?
             }
