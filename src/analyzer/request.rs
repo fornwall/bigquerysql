@@ -24,8 +24,8 @@ use crate::resolved as r;
 
 /// A statement to analyze for a request.
 ///
-/// Each step resolves names with an analyzer of its own, so that none leaves column ids,
-/// parameter types or warnings behind for the analysis itself.
+/// Each step resolves names with an analyzer of its own, so that none leaves column ids
+/// or parameter types behind for the analysis itself.
 #[derive(Clone, Copy)]
 pub(crate) struct Request<'a> {
     pub(crate) statement: &'a ast::Statement,
