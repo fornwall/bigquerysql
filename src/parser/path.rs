@@ -119,6 +119,10 @@ impl Parser<'_> {
                 self.fail_unexpected();
             }
             self.bump();
+            if is_quoted {
+                // A name that cannot be read is the error, not the dash before it.
+                self.identifier_from(word);
+            }
             let next_name = is_float.then(|| self.parse_identifier());
             if is_quoted || span.end != dash.start || dash.end != word.start {
                 self.fail(dash, "Unexpected \"-\"");
@@ -146,13 +150,13 @@ impl Parser<'_> {
 
     /// Fails at a table name such as `/a/b-c.d`, which GoogleSQL has outside BigQuery.
     pub(super) fn fail_slashed_table_name(&mut self) {
-        let start = self.span();
-        let mut slashed = Span::new(start.start, start.start);
+        let slash = self.span();
+        let mut slashed = Span::new(slash.start, slash.start);
         let mut ends_in_float = false;
         while !ends_in_float && self.at([TokenKind::Slash, TokenKind::Minus, TokenKind::Colon]) {
             let separator = self.bump();
             let is_quoted = self.at_quoted_identifier();
-            ends_in_float = self.at(TokenKind::FloatLiteral);
+            ends_in_float = separator != slash && self.at(TokenKind::FloatLiteral);
             let word = if ends_in_float || self.at(TokenKind::IntLiteral) {
                 self.bump()
             } else {
@@ -172,7 +176,7 @@ impl Parser<'_> {
         }
         let slashed = self.text(slashed).trim_end_matches('.');
         self.fail(
-            start,
+            slash,
             format_args!(
                 "Table name contains '/' character. {subject} needs to be quoted: `{slashed}`"
             ),

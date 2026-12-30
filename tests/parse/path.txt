@@ -7,6 +7,10 @@ select * from a -b
   Syntax error: Unexpected "-" at [1:17]
 select * from a-'x'
   Syntax error: Unexpected string literal 'x' at [1:17]
+select * from a-`x`
+  Syntax error: Unexpected "-" at [1:16]
+select * from a-``
+  Syntax error: Invalid empty identifier at [1:17]
 
 # A dot no name follows is reported at the successor
 SELECT a.+
@@ -37,6 +41,8 @@ SELECT * FROM t.
 # A slashed table name needs backquotes, and is read as far as they would reach
 SELECT * FROM /a/b-c:1 x
   Syntax error: Table name contains '/' character. It needs to be quoted: `/a/b-c:1` at [1:15]
+SELECT * FROM /1.b
+  Syntax error: Unexpected floating point literal "1." at [1:16]
 MERGE t USING /a/1.b.c ON TRUE WHEN MATCHED THEN DELETE
   Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be quoted: `/a/1` at [1:15]
 SELECT * FROM /a/b .
