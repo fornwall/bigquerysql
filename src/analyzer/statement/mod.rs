@@ -106,7 +106,6 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
             Ok(r::Statement::Query(query_stmt(query, &scope.columns)))
         }
 
-        S::Subpipeline(_) => Err(Error::unsupported("a standalone subpipeline")),
         S::CreateTable(c) => analyzer.resolve_create_table(c),
         S::CreateExternalTable(c) => analyzer.resolve_create_external_table(c),
         S::CreateSnapshotTable(c) => analyzer.resolve_create_snapshot_table(c),

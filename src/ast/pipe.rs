@@ -129,8 +129,6 @@ impl PipeOperatorKind {
 node! {
     /// A parenthesized sequence of pipe operators, `(|> op |> op ...)`.
     Subpipeline { operators: Vec<PipeOperator> },
-    /// A statement written as pipe operators alone, `|> op |> op ...`.
-    SubpipelineStatement { subpipeline: Subpipeline },
     /// One `condition THEN (subpipeline)` case of `|> IF`.
     PipeIfCase { condition: Expr, subpipeline: Subpipeline },
     /// One `column = value` of `|> SET`.

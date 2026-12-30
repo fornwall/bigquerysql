@@ -67,10 +67,6 @@ WHILE TRUE⏎END WHILE;
   tree: Script [0-13] [|> WHERE true]
     StatementList [0-13] [|> WHERE true]
       SubpipelineStatement [0-13] [|> WHERE true]
-        Subpipeline [0-13] [|> WHERE true]
-          PipeWhere [0-13] [|> WHERE true]
-            WhereClause [3-13] [WHERE true]
-              BooleanLiteral(true) [9-13] [true]
 
 # A label becomes the labelled statements first child
 l1: LOOP BREAK l1; END LOOP l1;

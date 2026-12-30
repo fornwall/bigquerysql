@@ -1,6 +1,6 @@
-# A standalone subpipeline is unsupported
+# A standalone subpipeline is no statement of BigQuery
 |> WHERE true
-  unsupported: a standalone subpipeline
+  Statement not supported: SubpipelineStatement at [1:1]
 
 # Pipe call passes the input as a relation argument
 FROM t |> CALL pipe_relation() AS result |> SELECT result.found

@@ -142,7 +142,7 @@ nodes! {
     SelectColumn, SelectList, SetOperation, SetOperationAllOrDistinct, SetOperationMetadata,
     SetOperationMetadataList, SetOperationType, SingleAssignment, SqlFunctionBody, Star,
     StarExceptList, StarModifiers, StarReplaceItem, Statement, StatementList, StructColumnField,
-    StructField, Subpipeline, SubpipelineStatement, SystemVariableAssignment, TableClause,
+    StructField, Subpipeline, SystemVariableAssignment, TableClause,
     TableClauseSource, TableConstraint, TableDataSource, TableElement, TableElementList, TableExpr,
     TablePathBase, TablePathExpression, TableSubquery, TemplatedParameterType, TransactionMode,
     TransactionModeList, TransformClause, TruncateStatement, Tvf, TvfArgument, TvfArgumentValue,

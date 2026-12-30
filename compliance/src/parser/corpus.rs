@@ -191,6 +191,7 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "ShowStatement",
     "StartBatchStatement",
     "StructBracedConstructor",
+    "SubpipelineStatement",
     "TypedBracedConstructor",
     "UpdateConstructor",
     "WithTimestamp",

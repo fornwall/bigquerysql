@@ -51,6 +51,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `CreateEntityStmt::body` is a JSON or string value, as is that of the new `AlterAction::SetAs`.
 - `ast::DmlTarget` is what a `DeleteStatement` or an `UpdateStatement` changes, with its alias.
 - `InsertStmt::query()` replaces the methods of `InsertSource`, whose `Rows` holds a `VALUES` list.
+- `ast::SubpipelineStatement` is gone: pipe operators without a query are a statement that BigQuery
+  lacks, as `EXPLAIN` is.
 - `Statement::Drop` is also `DROP FUNCTION`, whose types are `DropStmt::argument_types`.
 - `Privilege::column_list` holds the names of columns, in place of `unit_list`, and
   `AlterIndexStmt::table_scan` is not optional.

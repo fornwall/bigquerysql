@@ -156,7 +156,6 @@ impl Statement {
 statement_kinds! {
     Hinted: HintedStatement,
     Query: QueryStatement,
-    Subpipeline: SubpipelineStatement,
     CreateTable: CreateTableStatement,
     CreateExternalTable: CreateExternalTableStatement,
     CreateSnapshotTable: CreateSnapshotTableStatement,

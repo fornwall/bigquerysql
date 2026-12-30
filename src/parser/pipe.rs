@@ -292,17 +292,6 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn parse_subpipeline_statement(&mut self) -> Statement {
-        let start = self.span();
-        let operators = self.parse_pipe_operators();
-        let span = start.to(self.prev_span());
-        SubpipelineStatement {
-            subpipeline: Subpipeline { operators, span },
-            span,
-        }
-        .into()
-    }
-
     fn parse_subpipeline(&mut self) -> Subpipeline {
         self.recurse(|p| {
             let (operators, span) = p.parenthesized(|p| {
