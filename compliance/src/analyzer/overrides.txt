@@ -216,6 +216,11 @@ sql: create procedure *
 + Parameters are not supported [at *]
 
 [configuration]
+BigQuery has its own options of a project, and needs no path (dry runs of `ALTER PROJECT SET OPTIONS
+(foo='bar')`, 2026-12-30).
++ * is not a valid option for ALTER PROJECT
+
+[configuration]
 BigQuery has its own model options, and looks for a name it lacks before the rest of the statement
 (dry runs of 2,800 names and of each later error, 2026-12-22).
 file: create_model.test

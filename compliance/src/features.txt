@@ -986,6 +986,8 @@ Accepts `CREATE TABLE ds.t (x INT64, PRIMARY KEY (x) NOT ENFORCED)` (resolver_st
 
 UNNEST_AND_FLATTEN_ARRAYS off maximum
 `SELECT FLATTEN([1,2,3])` answers `Function not found: FLATTEN at [1:8]`, but only after its arguments resolve and their number is checked: `SELECT FLATTEN()` answers `Number of arguments does not match for function FLATTEN.` and `SELECT FLATTEN(nosuch)` `Unrecognized name: nosuch at [1:16]`. A field of an array, `t.arr.f`, answers `Cannot access field f on a value with type ARRAY<STRUCT<f INT64>>` (2026-11-07; builtin_function_array.cc:135).
+off: Function not found: FLATTEN
+off: Cannot access field * on a value with type ARRAY<*
 
 UNPIVOT on maximum
 Accepts `SELECT * FROM (SELECT 1 AS a) UNPIVOT(v FOR k IN (a))` (2026-07-30; resolver_query.cc:13028-13037).
