@@ -2,7 +2,10 @@ use super::aggregate::null_handling_modifier;
 use super::expr::call::UnresolvedCall;
 use super::expr::name::implicit_field_name;
 use super::types;
-use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scope, order_by_item};
+use super::{
+    AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scope, numbered_name,
+    order_by_item,
+};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
@@ -336,7 +339,7 @@ impl<'a> Analyzer<'a> {
         let expr = r::Expr::AnalyticFunctionCall(Box::new(resolved));
         let alias = self
             .expr_context
-            .column_alias_for_top_level(span, || format!("$analytic{ordinal}"));
+            .column_alias_for_top_level(span, || numbered_name("$analytic", ordinal));
         let call = self.compute_column(ANALYTIC_PRODUCER, alias, expr);
         let column = call.column.clone();
         let mut keys = [partition_by, order_by]
@@ -838,11 +841,12 @@ impl<'a> Analyzer<'a> {
                             is_correlated,
                         },
                         expr => {
-                            let default = || match producer {
-                                PARTITION_BY_PRODUCER => format!("$partitionbycol{num_keys}"),
-                                _ => format!("$orderbycol{num_keys}"),
+                            let prefix = match producer {
+                                PARTITION_BY_PRODUCER => "$partitionbycol",
+                                _ => "$orderbycol",
                             };
-                            let name = key.alias.unwrap_or_else(|| default().into());
+                            let name =
+                                (key.alias).unwrap_or_else(|| numbered_name(prefix, *num_keys));
                             computed.push(self.compute_column(producer, name, expr));
                             r::KeyColumnRef::local(computed[computed.len() - 1].column.clone())
                         }

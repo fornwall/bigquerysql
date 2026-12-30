@@ -5,7 +5,7 @@ use super::types;
 use super::{
     AnalyticContext, Analyzer, CallKinds, EnclosingQuery, ExprContext,
     HorizontalAggregationContext, Scope, SelectItem, SelectItemKind, Stage, functions,
-    is_internal_alias,
+    is_internal_alias, numbered_name,
 };
 use crate::ascii::AsciiCase as _;
 use crate::ascii::starts_with_names;

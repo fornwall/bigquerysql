@@ -12,7 +12,9 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
 
-use super::super::super::{Analyzer, HorizontalAggregationContext, NamedColumn, Scope};
+use super::super::super::{
+    Analyzer, HorizontalAggregationContext, NamedColumn, Scope, numbered_name,
+};
 use super::PatternContext;
 use super::expression::property_access;
 
@@ -144,7 +146,7 @@ impl Analyzer<'_> {
             Arc::clone(&name.name)
         } else {
             self.graph.anonymous_element_count += 1;
-            format!("$element{}", self.graph.anonymous_element_count).into()
+            numbered_name("$element", self.graph.anonymous_element_count)
         };
         let column = self.new_column("$element_table", name, ty);
         self.recorded_column_access.insert(column.id);

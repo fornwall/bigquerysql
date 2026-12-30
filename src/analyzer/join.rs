@@ -116,7 +116,7 @@ impl Analyzer<'_> {
         let alias = ts.alias.as_ref().map(|a| a.name.name.clone());
         let query_alias = alias
             .clone()
-            .unwrap_or_else(|| self.new_subquery_producer().into());
+            .unwrap_or_else(|| self.new_subquery_producer());
         let (scan, scope) = self.resolve_query(&ts.query, &query_alias)?;
         let scope = self.operand_scope(alias, scope.columns.into());
         self.resolve_postfix_table_operators(ts.pivot.as_deref(), &ts.postfix, scan, scope)

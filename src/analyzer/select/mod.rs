@@ -11,8 +11,8 @@ use super::pipe::pipe_aggregate_ordering;
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
     AnalyticContext, Analyzer, DotStarSource, ExprContext, NamedColumn, QueryBlock, Scope,
-    SharedNames, Stage, columns_of, is_internal_alias, no_columns, project_scan, shared_names,
-    types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
+    SharedNames, Stage, columns_of, is_internal_alias, no_columns, numbered_name, project_scan,
+    shared_names, types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
 };
 use crate::ascii::NameSet;
 use crate::ast;
@@ -368,7 +368,7 @@ pub(super) fn output_name(
     index: usize,
 ) -> Arc<str> {
     alias.or_else(|| implicit_field_name(expr)).map_or_else(
-        || format!("$col{}", index + 1).into(),
+        || numbered_name("$col", index + 1),
         |name| Arc::clone(&name.name),
     )
 }

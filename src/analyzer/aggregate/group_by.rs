@@ -326,7 +326,7 @@ impl Analyzer<'_> {
             let name = output_alias
                 .or_else(|| implicit_field_name(expr))
                 .map_or_else(
-                    || format!("$groupbycol{}", aggregation.group_by_list.len() + 1).into(),
+                    || numbered_name("$groupbycol", aggregation.group_by_list.len() + 1),
                     |name| Arc::clone(&name.name),
                 );
             let column = aggregation.precomputed_column_of(&value).cloned();

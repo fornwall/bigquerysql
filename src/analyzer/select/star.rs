@@ -1,7 +1,7 @@
 use crate::analyzer::index::Names;
 use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
-    is_internal_alias,
+    is_internal_alias, numbered_name,
 };
 use crate::ascii::{AsciiCase as _, CaseInsensitiveName};
 use crate::ast;
@@ -57,7 +57,7 @@ impl<'a> StarReplacements<'a> {
         for (field_idx, field) in fields.iter().enumerate() {
             let name: Arc<str> = match &field.name {
                 Some(name) => name.as_str().into(),
-                None => format!("$field{}", field_idx + 1).into(),
+                None => numbered_name("$field", field_idx + 1),
             };
             if excluded_fields
                 .iter()

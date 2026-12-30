@@ -341,7 +341,7 @@ impl Analyzer<'_> {
         let ordinal = agg.aggregate_list.len() + 1;
         let alias = self
             .expr_context
-            .column_alias_for_top_level(span, || format!("$agg{ordinal}"));
+            .column_alias_for_top_level(span, || numbered_name("$agg", ordinal));
         let producer = self.aggregation_column_producer(AGGREGATE_PRODUCER);
         let computed = self.compute_column(producer, alias, call);
         let column = computed.column.clone();
@@ -398,7 +398,7 @@ impl Analyzer<'_> {
         let Some(group_by_column) = key.cloned() else {
             reject!(span, "{GROUPING_NEEDS_A_GROUP_BY_KEY}");
         };
-        let name = format!("$grouping_call{}", agg.grouping_call_list.len() + 1);
+        let name = numbered_name("$grouping_call", agg.grouping_call_list.len() + 1);
         let output_column = self.new_column("$grouping_call", name, Type::Int64);
         let agg = self.aggregation_mut();
         agg.grouping_call_list.push(r::GroupingCall {

@@ -6,6 +6,7 @@ use crate::ascii::AsciiCase as _;
 use crate::resolved as r;
 use crate::types::Type;
 use std::borrow::Cow;
+use std::fmt::NumBuffer;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -372,6 +373,13 @@ pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[&str]) -> Name
 
 pub(super) fn is_internal_alias(name: &str) -> bool {
     name.starts_with('$')
+}
+
+/// The name GoogleSQL makes from `prefix` and `number` for what a query does not name.
+pub(super) fn numbered_name(prefix: &str, number: usize) -> Arc<str> {
+    [prefix, number.format_into(&mut NumBuffer::new())]
+        .concat()
+        .into()
 }
 
 pub(super) fn no_columns() -> SharedNames {

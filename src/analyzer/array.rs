@@ -184,7 +184,7 @@ impl Analyzer<'_> {
                     .clone(),
                 tp.span,
             ),
-            (None, ArraySource::Unnest(_)) => (self.new_unnest_alias().into(), tp.span),
+            (None, ArraySource::Unnest(_)) => (self.new_unnest_alias(), tp.span),
         };
         let element = self.new_column_with_collation(
             "$array",

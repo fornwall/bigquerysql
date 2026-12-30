@@ -8,7 +8,7 @@ use crate::analyzer::types::{
 };
 use crate::analyzer::{
     Analyzer, NameList, NamedColumn, Scope, SharedNames, columns_of, functions, is_internal_alias,
-    project_scan, shared_names,
+    numbered_name, project_scan, shared_names,
 };
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -167,7 +167,7 @@ impl Analyzer<'_> {
         syntax: &SetOperationSyntax<'_>,
         index: usize,
     ) -> Result<Branch> {
-        let alias = format!("{}{}", syntax.op_type.producer(), index + 1);
+        let alias = numbered_name(syntax.op_type.producer(), index + 1);
         let (scan, scope) = match syntax.inputs {
             Inputs::Standard(inputs) => match &inputs[index] {
                 ast::QueryPrimary::Select(select) => {

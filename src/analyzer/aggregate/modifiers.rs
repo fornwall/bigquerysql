@@ -147,7 +147,7 @@ impl Analyzer<'_> {
                     match self.aggregation().precomputed_column_of(&expr).cloned() {
                         Some(column) => column,
                         None => {
-                            let name = format!("$orderbycol{}", index + 1).into();
+                            let name = numbered_name("$orderbycol", index + 1);
                             let computed = self.compute_column(ORDER_BY_PRODUCER, name, expr);
                             let column = computed.column.clone();
                             self.aggregation_mut().pre_aggregate_list.push(computed);

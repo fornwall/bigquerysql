@@ -1,4 +1,4 @@
-use super::{Analyzer, Scope, SharedNames, aggregate, types, wrap_in_project};
+use super::{Analyzer, Scope, SharedNames, aggregate, numbered_name, types, wrap_in_project};
 use crate::ast;
 use crate::error::Result;
 use crate::hash::HashIndex;
@@ -158,7 +158,7 @@ impl Analyzer<'_> {
                     if let Some(at) = hash.and_then(|hash| index.positions(hash).find(equal)) {
                         plan.computed[at].column.clone()
                     } else {
-                        let name = format!("$orderbycol{}", idx + 1).into();
+                        let name = numbered_name("$orderbycol", idx + 1);
                         let (column, computed) =
                             self.passthrough_or_compute(expr, ORDER_BY_PRODUCER, name);
                         if let (Some(hash), Some(_)) = (hash, &computed) {

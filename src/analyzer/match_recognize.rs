@@ -6,7 +6,9 @@ use super::index::Names;
 use super::limit::is_int64_literal_or_parameter;
 use super::prune::ColumnIdSet;
 use super::scope::{Lookup, RangeVariable, no_columns};
-use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, Stage, shared_names};
+use super::{
+    AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, Stage, numbered_name, shared_names,
+};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -122,7 +124,7 @@ impl Analyzer<'_> {
         call.function = Function::Builtin(analytic);
         let call = r::Expr::AnalyticFunctionCall(Box::new(call));
         let ordinal = self.block.analytic.navigation_calls.len() + 1;
-        let name = format!("$analytic{ordinal}").into();
+        let name = numbered_name("$analytic", ordinal);
         let computed = self.compute_column(ANALYTIC_PRODUCER, name, call);
         let column = computed.column.clone();
         self.block.analytic.navigation_calls.push(computed);
@@ -649,7 +651,7 @@ fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
             .enumerate()
             .map(|(index, expr)| {
                 implicit_field_name(expr).map_or_else(
-                    || format!("$partition_by_col{}", index + 1).into(),
+                    || numbered_name("$partition_by_col", index + 1),
                     |name| Arc::clone(&name.name),
                 )
             })

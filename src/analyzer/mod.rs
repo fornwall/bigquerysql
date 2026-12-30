@@ -73,7 +73,7 @@ use order_by::{
 pub(crate) use request::Request;
 use scope::{
     CorrelationScope, Lookup, NameList, NamedColumn, RangeVariable, Scope, SharedNames, TableNames,
-    columns_of, is_internal_alias, no_columns, shared_names,
+    columns_of, is_internal_alias, no_columns, numbered_name, shared_names,
 };
 use select::dot_star::DotStarSource;
 use select::star::StarNames;
@@ -326,11 +326,11 @@ impl ExprContext {
     fn column_alias_for_top_level(
         &self,
         span: Span,
-        fallback: impl FnOnce() -> String,
+        fallback: impl FnOnce() -> Arc<str>,
     ) -> Arc<str> {
         match &self.select_item {
             Some((at, alias)) if *at == span && !is_internal_alias(alias) => Arc::clone(alias),
-            _ => fallback().into(),
+            _ => fallback(),
         }
     }
 
@@ -564,14 +564,14 @@ impl Analyzer<'_> {
         out
     }
 
-    fn new_subquery_producer(&mut self) -> String {
+    fn new_subquery_producer(&mut self) -> Arc<str> {
         self.num_subquery_producers += 1;
-        format!("$subquery{}", self.num_subquery_producers)
+        numbered_name("$subquery", self.num_subquery_producers)
     }
 
-    fn new_unnest_alias(&mut self) -> String {
+    fn new_unnest_alias(&mut self) -> Arc<str> {
         self.num_unnest_aliases += 1;
-        format!("$unnest{}", self.num_unnest_aliases)
+        numbered_name("$unnest", self.num_unnest_aliases)
     }
 }
 
