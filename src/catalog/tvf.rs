@@ -1,7 +1,9 @@
 use std::fmt;
 
-use super::Column;
-use crate::resolved::TvfArgument;
+use std::sync::Arc;
+
+use super::{Column, TemplatedFunctionBody};
+use crate::resolved::{OutputColumn, TvfArgument};
 use crate::types::Type;
 
 /// What a table-valued function argument accepts.
@@ -132,6 +134,27 @@ pub struct TableValuedFunctionSignature {
 pub trait TableValuedFunction: std::any::Any + Send + Sync {
     /// What analysis reads of the function.
     fn definition(&self) -> &SimpleTableValuedFunction;
+
+    /// The parsed body of a SQL function with an `ANY TYPE` or `ANY TABLE` argument, which
+    /// analysis analyzes again for each call; `None`, the default, for any other function.
+    fn templated_body(&self) -> Option<TemplatedFunctionBody<'_, crate::ast::Query>> {
+        None
+    }
+
+    /// The function that a call to one with a [`templated_body`](Self::templated_body) resolves
+    /// to, once analysis has analyzed the body for the arguments of the call. The returned
+    /// function has `specialized` for its [`definition`](Self::definition), and `output` holds
+    /// the columns of its body that supply those of the call. The default fails as unsupported.
+    fn specialize_sql_body(
+        &self,
+        _specialized: SimpleTableValuedFunction,
+        _output: Vec<OutputColumn>,
+    ) -> crate::Result<Arc<dyn TableValuedFunction>> {
+        Err(crate::Error::unsupported(
+            "a call to a SQL table function with a templated argument whose catalog does not \
+             implement specialize_sql_body",
+        ))
+    }
 }
 
 impl std::ops::Deref for dyn TableValuedFunction {

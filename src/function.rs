@@ -66,14 +66,14 @@ pub struct ResolvedFunctionBody<'a> {
     pub aggregate_expression_list: &'a [crate::resolved::ComputedColumn],
 }
 
-/// The parsed body of a SQL function with an `ANY TYPE` argument, which each call analyzes
-/// for the types of the arguments it passes.
+/// The parsed body of a SQL function with an `ANY TYPE` argument, or of a table function with one
+/// or with an `ANY TABLE` argument, which each call analyzes for the arguments it passes.
 #[derive(Debug, Clone, Copy)]
-pub struct TemplatedFunctionBody<'a> {
-    /// The SQL text `expression`'s spans refer to.
+pub struct TemplatedFunctionBody<'a, Body = crate::ast::Expr> {
+    /// The SQL text that the spans in `body` refer to.
     pub source: &'a str,
-    /// The body's expression.
-    pub expression: &'a crate::ast::Expr,
+    /// The expression of a function, or the query of a table function.
+    pub body: &'a Body,
     /// The project that owns a persistent function, which qualifies the `dataset.table` paths
     /// in its body through
     /// [`Catalog::table_path_in_project`](crate::Catalog::table_path_in_project); `None` for a

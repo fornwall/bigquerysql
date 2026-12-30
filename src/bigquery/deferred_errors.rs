@@ -7,6 +7,8 @@ pub(crate) enum Before {
     Rules,
     /// What the statement declares.
     Declaration,
+    /// The rules on its query.
+    Query,
     /// The names and labels of the statement.
     Names,
 }
@@ -14,7 +16,7 @@ pub(crate) enum Before {
 /// The errors that BigQuery reports only after those that stop the resolver, the first of each
 /// place.
 #[derive(Default)]
-pub(crate) struct DeferredErrors([Option<Error>; 3]);
+pub(crate) struct DeferredErrors([Option<Error>; 4]);
 
 impl DeferredErrors {
     pub(crate) fn defer(&mut self, before: Before, error: impl Into<Option<Error>>) {

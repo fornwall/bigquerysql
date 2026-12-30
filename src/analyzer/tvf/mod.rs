@@ -163,6 +163,10 @@ impl Analyzer<'_> {
         if let Some(reason) = &function.unsupported_call_reason {
             return Err(Error::unsupported(reason));
         }
+        let function = match function.templated_body() {
+            Some(body) => self.specialize_table_function(&*function, &body, tvf, &arguments)?,
+            None => function,
+        };
         let result_schema = function.resolve(&arguments).ok_or_else(|| {
             Error::analysis_of(
                 AnalysisKind::CatalogFailure,

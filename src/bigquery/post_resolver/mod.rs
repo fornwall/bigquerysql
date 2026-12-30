@@ -174,6 +174,7 @@ fn rules(
         match_recognize::nested(stmt)?;
     }
     let created = Created::of(stmt);
+    deferred.report(Before::Query)?;
     let later = if checks_body {
         query_rules::first_query_violation(stmt, context)?
     } else {

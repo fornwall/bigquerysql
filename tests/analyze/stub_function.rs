@@ -86,7 +86,7 @@ impl UserDefinedFunction for StubFunction {
         let (source, expression) = self.template.as_ref()?;
         Some(TemplatedFunctionBody {
             source,
-            expression,
+            body: expression,
             default_project: Some("p"),
         })
     }

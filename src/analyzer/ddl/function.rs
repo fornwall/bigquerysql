@@ -30,6 +30,15 @@ pub(crate) struct FunctionArgument {
     pub(crate) argument_kind: r::ArgumentKind,
 }
 
+/// The resolved body of a SQL table function.
+pub(crate) struct TableFunctionBody {
+    pub(crate) query: r::Scan,
+    /// The columns of `query` that supply those of `schema`.
+    pub(crate) output: Vec<r::OutputColumn>,
+    /// `None` if a column has no name.
+    pub(crate) schema: Option<Vec<Column>>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DeclarationKind {
     ScalarFunction,
@@ -363,13 +372,20 @@ impl Analyzer<'_> {
         }
         let (resolved_query, output_column_list, return_schema) = match query {
             Some(query) if !is_templated(&arguments) => {
-                let (query, outputs, schema) = self.resolve_table_function_body(
+                let body = self.resolve_table_function_body(
                     stmt.span,
                     query,
                     &arguments,
                     declared_schema,
                 )?;
-                (Some(query), outputs, Some(schema))
+                if body.schema.is_none() {
+                    reject!(
+                        query.span,
+                        "Table-valued function SQL body without a RETURNS TABLE clause is missing \
+                         one or more explicit output column names"
+                    );
+                }
+                (Some(body.query), body.output, body.schema)
             }
             _ => (None, Vec::new(), declared_schema),
         };
@@ -421,15 +437,14 @@ impl Analyzer<'_> {
         code.to_owned()
     }
 
-    /// Resolves the query, output columns and schema of a SQL table function's body, coerced to
-    /// the declared schema when there is one.
-    fn resolve_table_function_body(
+    /// Resolves the body of a SQL table function, coerced to the declared schema when there is one.
+    pub(crate) fn resolve_table_function_body(
         &mut self,
         at: Span,
         query: &ast::Query,
         arguments: &[FunctionArgument],
         declared_schema: Option<Vec<Column>>,
-    ) -> Result<(r::Scan, Vec<r::OutputColumn>, Vec<Column>)> {
+    ) -> Result<TableFunctionBody> {
         let (scan, scope) = self.with_function_arguments(arguments, |analyzer| {
             analyzer.resolve_query(query, QUERY_PRODUCER)
         })?;
@@ -451,26 +466,27 @@ impl Analyzer<'_> {
             })
             .collect();
         if let Some(schema) = declared_schema {
-            let (query, output_column_list) =
+            let (query, output) =
                 self.coerce_tvf_body_to_return_schema(at, &schema, scan, output_column_list)?;
-            return Ok((query, output_column_list, schema));
+            return Ok(TableFunctionBody {
+                query,
+                output,
+                schema: Some(schema),
+            });
         }
-        let mut schema = Vec::with_capacity(output_column_list.len());
-        if body_is_value_table {
-            schema.push(Column::new("", output_column_list[0].column.ty.clone()));
-        } else {
-            for output in &output_column_list {
-                if is_internal_alias(&output.name) {
-                    reject!(
-                        query.span,
-                        "Table-valued function SQL body without a RETURNS TABLE clause is missing \
-                         one or more explicit output column names"
-                    );
-                }
-                schema.push(Column::new(output.name.clone(), output.column.ty.clone()));
-            }
-        }
-        Ok((scan, output_column_list, schema))
+        let named = |output: &r::OutputColumn| {
+            let name = if body_is_value_table {
+                "".into()
+            } else {
+                output.name.clone()
+            };
+            (!is_internal_alias(&name)).then(|| Column::new(name, output.column.ty.clone()))
+        };
+        Ok(TableFunctionBody {
+            schema: output_column_list.iter().map(named).collect(),
+            query: scan,
+            output: output_column_list,
+        })
     }
 
     pub(crate) fn resolve_create_procedure(

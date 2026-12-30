@@ -1,0 +1,213 @@
+# A call resolves the body for the table that it passes
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 'b' AS b))
+  tree: QueryStmt
+    output_columns: name=a column=sq_scratch.recursion_probe.a#5 INT64
+    output_columns: name=b column=sq_scratch.recursion_probe.b#6 STRING
+    query: ProjectScan column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
+      input: TvfScan tvf=Catalog sq_scratch.recursion_probe column_index_list=[0, 1] column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
+        argument_list: Relation argument_column_list=[$subquery1.a#1, $subquery1.b#2]
+          scan: ProjectScan column_list=[$subquery1.a#1, $subquery1.b#2]
+            exprs: column=$subquery1.a#1 INT64 expr=Literal(Int64(1), INT64)
+            exprs: column=$subquery1.b#2 STRING expr=Literal(String("b"), STRING)
+            input: SingleRowScan
+SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE 1))
+  tree: QueryStmt
+    output_columns: name=x column=sq_scratch.recursion_probe.x#3 INT64
+    query: ProjectScan column_list=[sq_scratch.recursion_probe.x#3]
+      input: TvfScan tvf=Catalog sq_scratch.recursion_probe column_index_list=[0] column_list=[sq_scratch.recursion_probe.x#3]
+        argument_list: Relation argument_column_list=[$subquery1.$col1#1]
+          scan: ProjectScan column_list=[$subquery1.$col1#1]
+            exprs: column=$subquery1.$col1#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE STRUCT(1 AS a, 2 AS b)))
+  tree: QueryStmt
+    output_columns: name=a column=sq_scratch.recursion_probe.a#5 INT64
+    output_columns: name=b column=sq_scratch.recursion_probe.b#6 INT64
+    query: ProjectScan column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
+      input: TvfScan tvf=Catalog sq_scratch.recursion_probe column_index_list=[0, 1] column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
+        argument_list: Relation argument_column_list=[$subquery1.$col1#1]
+          scan: ProjectScan column_list=[$subquery1.$col1#1]
+            exprs: column=$subquery1.$col1#1 STRUCT<a INT64, b INT64> expr=Literal(Struct([Int64(1), Int64(2)]), STRUCT<a INT64, b INT64>)
+            input: SingleRowScan
+SELECT x.x FROM sq_scratch.recursion_probe((SELECT AS VALUE 1)) AS x
+SELECT * FROM sq_scratch.recursion_probe(x => (SELECT 1 AS a))
+SELECT * FROM sq_scratch.recursion_probe((SELECT NULL AS a))
+SELECT * FROM sq_scratch.recursion_probe((SELECT [] AS a))
+SELECT * FROM sq_scratch.recursion_probe(TABLE sq_scratch.recursion_probe((SELECT 1 AS a)))
+SELECT * FROM sq_scratch.recursion_probe((SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a))))
+FROM (SELECT 1 AS a) |> CALL sq_scratch.recursion_probe()
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS _PARTITIONTIME))
+SELECT * FROM sq_scratch.recursion_probe((SELECT STRUCT(1 AS a, 2 AS a) AS s))
+SELECT x FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a)) x
+SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE [1]))
+SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE NULL))
+SELECT * FROM sq_scratch.recursion_probe((SELECT PARSE_JSON('1') AS a, ST_GEOGPOINT(1, 2) AS b, INTERVAL 1 DAY AS c, RANGE(DATE '2020-01-01', NULL) AS d))
+SELECT x.a, b FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a, 2 AS b)) AS x WHERE x.a = 1
+WITH w AS (SELECT 1 AS a) SELECT * FROM sq_scratch.recursion_probe(TABLE w)
+SELECT * FROM sq_scratch.recursion_probe((SELECT '1' AS a)) UNION ALL SELECT 'x'
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS x))
+SELECT x.x FROM sq_scratch.recursion_probe((SELECT 1 AS x)) x
+
+# Each column of the result needs a name
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
+SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE STRUCT(1, 2)))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS `$x`))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
+SELECT * FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a, 2))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a, 3))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
+SELECT * FROM `sq_scratch.recursion_probe`((SELECT 1))
+  Invalid table-valued function `sq_scratch.recursion_probe`…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
+
+# A column that the result repeats is refused after the names and the declaration of the statement
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS A))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': A
+SELECT * FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a, 3 AS b, 4 AS b))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a, b
+SELECT nope FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Unrecognized name: nope at [1:8]
+SELECT a FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Column name a is ambiguous at [1:8]
+SELECT * FROM (SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM `sq_scratch.recursion_probe`((SELECT 1 AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT 1 AS k, * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) LIMIT CAST(1.5 AS INT64)
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT CAST('a' AS STRING(3)) FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM sq_scratch.recursion_probe((SELECT CAST('a' AS STRING(3)) AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) GROUP BY ALL HAVING CAST('a' AS STRING(3)) = 'a'
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT 1 FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) AS x JOIN sq_scratch.recursion_probe((SELECT 1 AS b, 2 AS b)) AS y ON TRUE
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM sq_scratch.recursion_probe(TABLE sq_scratch.recursion_probe((SELECT 1 AS b, 2 AS b)))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': b
+SELECT * FROM (SELECT 1 AS a, 2 AS a), sq_scratch.recursion_probe((SELECT 1 AS b, 2 AS b))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': b
+SELECT 1 FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE from table-valued function calls is not supported at [1:67]
+SELECT 1 FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) WHERE SAFE.SUM(1) = 1
+  Aggregate function SUM not allowed in WHERE clause at [1:73]
+SELECT 1 FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) GROUP BY STRUCT(1)
+  Cannot GROUP BY literal values at [1:76]
+SELECT APPROX_QUANTILES(1, 2) OVER () FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a, 3 AS c, 4 AS A, 5 AS C))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a, C
+
+# What a statement stores is not refused for a repeated column
+CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a))
+CREATE TABLE FUNCTION sq_scratch.zz_nested(y ANY TABLE) AS SELECT * FROM sq_scratch.recursion_probe(TABLE y)
+CREATE VIEW sq_scratch.zz_v AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a))
+CREATE OR REPLACE TABLE FUNCTION sq_scratch.recursion_probe(x ANY TABLE) AS SELECT * FROM sq_scratch.recursion_probe(TABLE x)
+CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT 1 AS a, 2 AS a
+  Table valued function has a duplicate column: a
+CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT 1 AS a, 2 AS A
+  Table valued function has a duplicate column: A
+CREATE VIEW sq_scratch.zz_v AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  CREATE VIEW has columns with duplicate name a at [1:32]
+CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Table valued function has a duplicate column: a
+CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:63]
+CREATE FUNCTION sq_scratch.zz_nested() AS ((SELECT a FROM sq_scratch.recursion_probe((SELECT 1))))
+  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:59]
+CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT 1 AS x FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+CREATE VIEW sq_scratch.zz_v AS SELECT 1 AS x FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+CREATE FUNCTION sq_scratch.zz_f() AS ((SELECT 1 FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))))
+CREATE TABLE sq_scratch.zz_t AS SELECT 1 AS x FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
+CREATE TABLE sq_scratch.zz_t AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  CREATE TABLE has columns with duplicate name a at [1:33]
+CREATE TABLE sq_scratch.zz_t PARTITION BY x AS SELECT 'a' AS x FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
+  PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
+
+# The arguments fit the signature before the body is resolved
+SELECT a + b'x' FROM sq_scratch.recursion_probe((SELECT 1 AS a, 'b' AS b))
+  No matching signature for operator +…  Argument types: INT64, BYTES… at [1:8]
+SELECT nope FROM sq_scratch.recursion_probe((SELECT 1 AS a))
+  Unrecognized name: nope at [1:8]
+SELECT * FROM sq_scratch.recursion_probe(1)
+  Table-valued function sq_scratch.recursion_probe argument 1 ('x') must be a relation (i.e. table subquery) at [1:42]
+SELECT * FROM sq_scratch.recursion_probe()
+  No matching signature for sq_scratch.recursion_probe with no arguments…  Signature: sq_scratch.recursion_probe(x => TABLE)…    Signature requires at least 1 argument, found 0 arguments at [1:15]
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a), 2)
+  No matching signature for sq_scratch.recursion_probe…  Argument types: TABLE<a INT64>, INT64…  Signature: sq_scratch.recursion_probe(x => TABLE)…    Signature accepts at most 1 argument, found 2 arguments at [1:15]
+SELECT * FROM sq_scratch.recursion_probe(y => (SELECT 1 AS a))
+  Named argument y not found in signature for call to function sq_scratch.recursion_probe at [1:42]
+SELECT a + b'x' FROM sq_scratch.recursion_probe((SELECT NULL AS a))
+  No matching signature for operator +…  Argument types: INT64, BYTES… at [1:8]
+SELECT * FROM sq_scratch.recursion_probe((SELECT COLLATE('a', 'und:ci') AS a))
+  Collation "und:ci" on column a of argument of TVF call is not allowed at [1:42]
+SELECT recursion_probe.a FROM sq_scratch.recursion_probe((SELECT 1 AS a))
+  Unrecognized name: recursion_probe at [1:8]
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a)) FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+  Syntax error: Expected end of input but got keyword FOR at [1:59]
+SELECT * FROM UNNEST([1, 2]) AS k, sq_scratch.recursion_probe((SELECT k AS a))
+  Unrecognized name: k at [1:71]
+SELECT * FROM sq_scratch.recursion_probe(DESCRIPTOR(a))
+  No matching signature for sq_scratch.recursion_probe…  Argument types: INT64…  Signature: sq_scratch.recursion_probe(x => TABLE)…    Argument 1: expected TABLE, found INT64 at [1:15]
+SELECT * FROM sq_scratch.recursion_probe(NULL)
+  Table-valued function sq_scratch.recursion_probe argument 1 ('x') must be a relation (i.e. table subquery) at [1:42]
+SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a ORDER BY a LIMIT 1)) TABLESAMPLE SYSTEM (10 PERCENT)
+  Query without FROM clause cannot have an ORDER BY clause at [1:57]
+SELECT * FROM `sq_scratch.recursion_probe`(1)
+  Table-valued function sq_scratch.recursion_probe argument 1 ('x') must be a relation (i.e. table subquery) at [1:44]
+SELECT * FROM `sq_scratch.recursion_probe`()
+  No matching signature for `sq_scratch.recursion_probe` with no arguments…  Signature: sq_scratch.recursion_probe(x => TABLE)…    Signature requires at least 1 argument, found 0 arguments at [1:15]
+SELECT SESSION_USER() FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) WHERE (SELECT ERROR('a'))
+  WHERE clause should return type BOOL, but returns INT64 at [1:86]
+
+# The rules of GoogleSQL for what BigQuery has no function to measure with
+SELECT * FROM d.repeat('a', 2)
+  tree: QueryStmt
+    output_columns: name=a column=d.repeat.a#3 STRING
+    query: ProjectScan column_list=[d.repeat.a#3]
+      input: TvfScan tvf=Catalog d.repeat column_index_list=[0] column_list=[d.repeat.a#3]
+        argument_list: Expr Literal(String("a"), STRING)
+        argument_list: Expr Literal(Int64(2), INT64)
+SELECT a + 1 FROM d.repeat(1.5, 2)
+SELECT a + b'x' FROM d.repeat(NULL, 2)
+  No matching signature for operator +…  Argument types: INT64, BYTES… at [1:8]
+SELECT * FROM d.repeat('a', 'b')
+  No matching signature for d.repeat…  Argument types: STRING, STRING…  Signature: d.repeat(v => ANY, n => INT64)…    Argument 2: Unable to coerce type STRING to expected type INT64 at [1:15]
+SELECT * FROM d.first_letter((SELECT 'abc' AS a))
+SELECT * FROM d.first_letter((SELECT 1 AS b))
+  Invalid table-valued function d.first_letter…Unrecognized name: a…Analysis of table-valued function d.first_letter failed at [1:15]
+SELECT * FROM d.as_text((SELECT 'a' AS a, 1 AS b))
+  tree: QueryStmt
+    output_columns: name=a column=d.as_text.a#5 STRING
+    query: ProjectScan column_list=[d.as_text.a#5]
+      input: TvfScan tvf=Catalog d.as_text column_index_list=[0] column_list=[d.as_text.a#5]
+        argument_list: Relation argument_column_list=[$subquery1.a#1, $subquery1.b#2]
+          scan: ProjectScan column_list=[$subquery1.a#1, $subquery1.b#2]
+            exprs: column=$subquery1.a#1 STRING expr=Literal(String("a"), STRING)
+            exprs: column=$subquery1.b#2 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+SELECT * FROM d.as_text((SELECT 1 AS a))
+  Invalid table-valued function d.as_text…Column a for the output table of a CREATE TABLE FUNCTION statement has type STRING, but the SQL body provides incompatible type INT64 for this column…Analysis of table-valued function d.as_text failed at [1:15]
+SELECT * FROM d.nested((SELECT 'abc' AS a))
+SELECT * FROM d.nested((SELECT 1 AS b))
+  Invalid table-valued function d.nested…Unrecognized name: a…Analysis of table-valued function d.first_letter failed…Invalid table-valued function d.first_letter…Analysis of table-valued function d.nested failed at [1:15]
+SELECT * FROM d.reads_a_missing_table(1)
+  Table not found: d.gone at [1:20]
+SELECT * FROM d.endless((SELECT 1 AS a))
+  Invalid table-valued function d.endless…The table function d.endless is recursive…Invalid table-valued function d.endless…Analysis of table-valued function d.endless failed at [1:15]
+SELECT * FROM d.kept_text(1)
+  Parameterized types are not allowed in CAST expressions.
+CREATE VIEW d.v AS SELECT * FROM d.kept_text(1)
+SELECT 1 FROM d.kept_text(1), d.gone
+  Table not found: d.gone at [1:31]
