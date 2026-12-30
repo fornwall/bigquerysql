@@ -1,136 +1,78 @@
 #!/usr/bin/env python3
-"""Run interleaved A/B rounds and checkpoint benchmark medians as JSON.
+"""Time benchmark binaries in turn for a number of rounds, and report the change of each against the
+first with a 95% confidence interval, which resamples the rounds.
 
-Arms rotate and flip to balance order. CPU migration aborts the run. Include an
-A/A arm, and pass stable binary copies rather than mutable `target/` paths.
+    linux-benchmark-ab.py 18 base=/tmp/base change=/tmp/change base_aa=/tmp/base
+
+The baseline a second time, as here, is the A/A arm: its change is the noise, and a change that is
+not well outside it is no result. Pass copies of the binaries, which a build does not replace. A run
+that moved to another CPU ends the comparison.
 """
 
 import argparse
-import json
+import random
 import re
 import shlex
 import subprocess
 import sys
 from pathlib import Path
+from statistics import median
 
-RUN = Path(__file__).resolve().parent / "linux-benchmark-run.sh"
-
-ROW = re.compile(r"^(\w+)\s+(\d+)\s+(\d+)\s+(\d+)\s+")
-
+RUN = Path(__file__).resolve().with_name("linux-benchmark-run.sh")
+# A line of the table that `benches/time.rs` prints: the workload, its bytes, its statements and its median.
+ROW = re.compile(r"^(\w+)\s+\d+\s+\d+\s+(\d+)\s", re.M)
 MIGRATIONS = re.compile(r"^\s*([\d,]+)\s+cpu-migrations", re.M)
+RESAMPLES = 20000
 
 
 def measure(binary, extra):
-    """One run of one binary through run.sh, as {workload: median ns}."""
-    proc = subprocess.run(
-        [str(RUN), binary, *extra], capture_output=True, text=True, check=True
-    )
-    found = MIGRATIONS.search(proc.stderr)
-    if found is None:
-        sys.exit(
-            f"error: no cpu-migrations counter in perf's output for {binary}.\n"
-            f"Whatever ran, it did not run under run.sh's perf stat, so the\n"
-            f"result cannot be trusted:\n{proc.stderr}"
-        )
-    if int(found.group(1).replace(",", "")) != 0:
-        sys.exit(
-            f"error: VOID RUN — cpu-migrations={found.group(1)} for {binary}.\n"
-            f"The process moved between CPUs, so its cache and clock changed\n"
-            f"underneath it. Re-establish the environment:\n"
-            f"    scripts/linux-benchmark-teardown.sh && "
-            f"scripts/linux-benchmark-setup.sh"
-        )
-
-    results = {}
-    for line in proc.stdout.splitlines():
-        row = ROW.match(line)
-        if row:
-            results[row.group(1)] = float(row.group(4))
-    if not results:
-        sys.exit(
-            f"error: parsed no workload rows from {binary}. Is it a benchmark\n"
-            f"binary printing the table of `benches/time.rs`? Its output was:\n{proc.stdout}"
-        )
-    return results
+    """The median ns of each workload in one run of `binary`."""
+    run = subprocess.run([RUN, binary, *extra], capture_output=True, text=True, check=True)
+    migrations = MIGRATIONS.search(run.stderr)
+    if not migrations or migrations[1] != "0":
+        sys.exit(f"error: a void run of {binary}, which moved between CPUs:\n{run.stderr}")
+    return {workload: float(ns) for workload, ns in ROW.findall(run.stdout)}
 
 
-def order_for(arms, round_index):
-    """The arms in the order this round runs them.
+def order(arms, round_index):
+    """The arms in the order of this round. They rotate and flip: with rotation alone one arm always
+    follows the same other one, and with flipping alone the middle arm stays where it is."""
+    turns, at = divmod(round_index, len(arms))
+    rotated = arms[at:] + arms[:at]
+    return rotated[::-1] if turns % 2 else rotated
 
-    Rotate *and* flip: rotation alone always runs the same pair adjacently,
-    flipping alone leaves a middle arm fixed.
-    """
-    n = len(arms)
-    rotated = arms[round_index % n :] + arms[: round_index % n]
-    return rotated if (round_index // n) % 2 == 0 else list(reversed(rotated))
+
+def change(arm, base):
+    """The change of the median from `base` to `arm`, with its interval."""
+    rng = random.Random(0)
+    percent = lambda rounds: (median(arm[i] for i in rounds) / median(base[i] for i in rounds) - 1) * 100
+    resampled = sorted(percent(rng.choices(range(len(base)), k=len(base))) for _ in range(RESAMPLES))
+    low, high = resampled[RESAMPLES // 40], resampled[-RESAMPLES // 40]
+    return f"{percent(range(len(base))):+.2f}% [{low:+.2f}, {high:+.2f}]"
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Interleaved A/B benchmark through linux-benchmark-run.sh.",
-        epilog="Include an A/A arm: pass the baseline binary twice, under two "
-        "names. Its spread is the noise floor, and a difference not "
-        "comfortably outside it is not a result.",
-    )
-    parser.add_argument("rounds", type=int, help="rounds; a multiple of the arm count")
-    parser.add_argument("output", help="JSON file to write (rewritten each round)")
-    parser.add_argument(
-        "arms",
-        nargs="+",
-        metavar="NAME=PATH",
-        help="an arm per binary, e.g. base=/tmp/base pr=/tmp/pr base_aa=/tmp/base",
-    )
-    parser.add_argument(
-        "--args",
-        default="",
-        help="extra arguments passed to every benchmark binary, e.g. '--secs 3'",
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("rounds", type=int, help="a multiple of the number of arms")
+    parser.add_argument("arms", nargs="+", metavar="NAME=PATH")
+    parser.add_argument("--args", default="", type=shlex.split, help="arguments of every binary, such as '--secs 3'")
     args = parser.parse_args(argv)
-    if args.rounds < 1:
-        parser.error("rounds must be positive")
+    arms = [arm.partition("=")[::2] for arm in args.arms]
+    runs = {name: [] for name, _ in arms}
+    if not 2 <= len(runs) == len(arms) or args.rounds < 1 or args.rounds % len(arms):
+        parser.error("needs two arms or more, each with its own name, and a multiple of their number of rounds")
 
-    arms = []
-    names = set()
-    for arm in args.arms:
-        if "=" not in arm:
-            parser.error(f"expected NAME=PATH, got {arm!r}")
-        name, path = arm.split("=", 1)
-        if not name or name in names:
-            parser.error(f"arm names must be nonempty and unique: {name!r}")
-        if not Path(path).is_file():
-            parser.error(f"no such binary for arm {name!r}: {path}")
-        names.add(name)
-        arms.append((name, str(Path(path).resolve())))
-    if len(arms) < 2:
-        parser.error("an A/B needs at least two arms")
-    if args.rounds % len(arms):
-        print(
-            f"warning: {args.rounds} rounds over {len(arms)} arms does not divide "
-            f"evenly, so the arms will not take every position equally often. "
-            f"Prefer a multiple of {len(arms)}.",
-            file=sys.stderr,
-        )
+    for index in range(args.rounds):
+        for name, path in order(arms, index):
+            runs[name].append(measure(path, args.args))
+            print(f"round {index + 1}/{args.rounds} {name}", file=sys.stderr)
 
-    try:
-        extra = shlex.split(args.args)
-    except ValueError as error:
-        parser.error(f"invalid --args: {error}")
-    data = {name: [] for name, _ in arms}
-    workloads = None
-    for round_index in range(args.rounds):
-        for name, path in order_for(arms, round_index):
-            result = measure(path, extra)
-            if workloads is None:
-                workloads = set(result)
-            elif set(result) != workloads:
-                sys.exit(
-                    f"error: workloads changed for arm {name!r}, round {round_index + 1}: "
-                    f"expected {sorted(workloads)}, got {sorted(result)}"
-                )
-            data[name].append(result)
-            print(f"round {round_index + 1}/{args.rounds} {name}", flush=True)
-        Path(args.output).write_text(json.dumps(data))
-    print(f"wrote {args.output} — report with linux-benchmark-report.py")
+    base, *others = runs
+    print(f"{'workload':<17}{base + ' (ns)':>14}" + "".join(f"{name:>30}" for name in others))
+    for workload in runs[base][0]:
+        ns = {name: [run[workload] for run in runs[name]] for name in runs}
+        changes = "".join(f"{change(ns[name], ns[base]):>30}" for name in others)
+        print(f"{workload:<17}{median(ns[base]):>14.1f}{changes}")
 
 
 if __name__ == "__main__":

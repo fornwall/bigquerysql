@@ -149,10 +149,9 @@ scripts/fuzz.sh [seconds]
 - Never run `cargo check`; clippy compiles the code. Do not add `RUSTDOCFLAGS`.
 - Regenerate `compliance/data` with `cargo run -p bigquerysql-compliance -- --update`
   in the dev profile, never `--release`.
-- `benches/allocs.rs` runs under `cargo test` and pins allocation counts.
-  Benchmark only through `scripts/linux-benchmark-{setup,run,teardown}.sh`. Use
-  `linux-benchmark-ab.py` with an A/A arm, reject migrated runs, and read results
-  through `linux-benchmark-report.py`. Profile with `cargo bench-prof`.
+- `benches/allocs.rs` runs under `cargo test` and pins allocation counts. Compare the time of
+  binaries with `scripts/linux-benchmark-ab.py` and an A/A arm, between
+  `scripts/linux-benchmark-{setup,teardown}.sh`. Profile with `cargo bench-prof`.
 - Wait for a background command to complete, not with sleep loops or another agent's output.
 - Remove agent worktrees when finished. Remove `target/` when no build is active;
   otherwise use `cargo sweep` for stale artifacts.
