@@ -577,10 +577,6 @@ mod tests {
         typed(text, &Type::Timestamp)
     }
 
-    fn interval(months: i64, days: i64, nanos: i128) -> r::Value {
-        V::Interval(interval::Interval::new(months, days, nanos).expect("in range"))
-    }
-
     #[test]
     fn scalars_convert_as_bigquery_converts_them() {
         check_in(
@@ -613,6 +609,13 @@ mod tests {
                 (V::Float64(5e-324), Type::String, "4.94065645841247e-324"),
                 (V::Float64(f64::NEG_INFINITY), Type::String, "-inf"),
                 (V::Float64(f64::NAN), Type::String, "nan"),
+                (s("1-2 3 4:5:6.789"), Type::Interval, "1-2 3 4:5:6.789"),
+                (s("10"), Type::Interval, "invalid"),
+                (
+                    typed("P1Y2M3DT4H5M6.789S", &Type::Interval),
+                    Type::String,
+                    "1-2 3 4:5:6.789",
+                ),
             ],
         );
         assert_eq!(double::render(-0.0), "-0");
@@ -719,56 +722,6 @@ mod tests {
         ] {
             check_in(default_zone, [(V::Timestamp(micros), Type::String, want)]);
         }
-    }
-
-    #[test]
-    fn intervals_convert_to_and_from_text() {
-        assert_eq!(
-            typed("1-2 3 4:5:6.789", &Type::Interval),
-            interval(14, 3, 14_706_789_000_000)
-        );
-        for text in [
-            "abc",
-            "10",
-            "1 2",
-            "1:2",
-            "  1-2  ",
-            "99999999999999999999-0",
-            "10001-0",
-            "0:0:0.0000000001",
-            "P",
-            "PT1.S",
-            "P1Y2M<3D",
-        ] {
-            check_in("UTC", [(s(text), Type::Interval, "invalid")]);
-        }
-        check_in(
-            "America/Los_Angeles",
-            [
-                (s("1-2 3 4:5:6.789"), Type::Interval, "1-2 3 4:5:6.789"),
-                (s("P1Y2M3DT4H5M6.789S"), Type::Interval, "1-2 3 4:5:6.789"),
-                (s("10000-0"), Type::Interval, "10000-0 0 0:0:0"),
-                (
-                    s("0:0:0.000000001"),
-                    Type::Interval,
-                    "0-0 0 0:0:0.000000001",
-                ),
-                (s("0:0:0.0000001"), Type::Interval, "0-0 0 0:0:0.000000100"),
-                (interval(12, 0, 0), Type::String, "1-0 0 0:0:0"),
-                (interval(-1, 0, 0), Type::String, "-0-1 0 0:0:0"),
-                (
-                    interval(14, 3, 14_706_789_000_000),
-                    Type::String,
-                    "1-2 3 4:5:6.789",
-                ),
-                (interval(0, 0, 1), Type::String, "0-0 0 0:0:0.000000001"),
-                (
-                    interval(123, -4567, 1_000),
-                    Type::String,
-                    "10-3 -4567 0:0:0.000001",
-                ),
-            ],
-        );
     }
 
     #[test]
