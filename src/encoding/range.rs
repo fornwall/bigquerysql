@@ -120,10 +120,13 @@ pub fn parse<E: From<String>>(
             return Ok(None);
         }
         let value = match element {
-            RangeElement::Date => temporal::parse_date(text)
-                .and_then(temporal::epoch_day)
-                .map(i64::from)
-                .ok_or_else(|| format!("Invalid date: '{text}'"))?,
+            RangeElement::Date => {
+                let date =
+                    temporal::parse_date(text).ok_or_else(|| format!("Invalid date: '{text}'"))?;
+                temporal::epoch_day(date)
+                    .ok_or_else(|| format!("Date value out of range: '{text}'"))?
+                    .into()
+            }
             RangeElement::Datetime => temporal::datetime_micros(text)
                 .ok_or_else(|| format!("Invalid datetime string \"{text}\""))?,
             RangeElement::Timestamp => decode_timestamp(text)?,

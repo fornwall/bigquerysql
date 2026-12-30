@@ -61,6 +61,8 @@ SELECT RANGE<DATE> '[bogus, 2020-01-01)'
   Invalid RANGE literal value: Invalid date: 'bogus' at [1:8]
 SELECT RANGE<DATE> '[2020-13-01, 2020-02-01)'
   Invalid RANGE literal value: Invalid date: '2020-13-01' at [1:8]
+SELECT RANGE<DATE> '[0000-07-30, UNBOUNDED)'
+  Invalid RANGE literal value: Date value out of range: '0000-07-30' at [1:8]
 SELECT RANGE<DATE> '[10000-01-01, UNBOUNDED)'
   Invalid RANGE literal value: Invalid date: '10000-01-01' at [1:8]
 SELECT RANGE<DATE> '[2020-01-01 00:00:00, 2020-02-01)'
