@@ -1,5 +1,6 @@
 use crate::analyzer::join::UsingRight;
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, RangeVariable, Scope};
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -207,6 +208,12 @@ impl Analyzer<'_> {
         } else {
             &mut scope
         };
+        // The two aliases of the array are compared before those of what it is joined to.
+        if let Some((column, at)) = &offset
+            && column.name.eq_ignore_case(&element.name)
+        {
+            return Err(duplicate_alias(*at, &column.name));
+        }
         add_value_table_column(produced_into, &element, element_at)?;
         if let Some((column, at)) = &offset {
             add_value_table_column(produced_into, column, *at)?;
@@ -270,6 +277,10 @@ fn validate_unnest_arguments(unnest: &ast::UnnestExpression) -> Result<()> {
 
 pub(super) const FROM_CLAUSE: &str = "FROM clause";
 
+fn duplicate_alias(at: Span, name: &str) -> Error {
+    invalid!(at, "Duplicate alias {name} found")
+}
+
 pub(super) fn add_value_table_column(
     scope: &mut Scope,
     column: &r::ResolvedColumn,
@@ -277,7 +288,7 @@ pub(super) fn add_value_table_column(
 ) -> Result<()> {
     let name = &column.name;
     if scope.range_vars.first(name).is_some() {
-        reject!(at, "Duplicate alias {name} found");
+        return Err(duplicate_alias(at, name));
     }
     let named = NamedColumn::value_table_of(column.clone());
     Rc::make_mut(&mut scope.columns).push(named.clone());

@@ -142,6 +142,11 @@ SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS tt
   Duplicate alias tt found at [1:51]
 SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS e
   Duplicate alias e found at [1:71]
+# The two aliases of an array are compared before those of what comes ahead of it.
+SELECT 1 FROM (SELECT 1 a) p JOIN UNNEST([1]) p WITH OFFSET p ON TRUE
+  Duplicate alias p found at [1:61]
+SELECT 1 FROM (SELECT 1 a) offset, UNNEST([1]) offset WITH OFFSET
+  Duplicate alias offset found at [1:55]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt RIGHT JOIN tt.arr AS e ON true
   Array scan is not allowed with RIGHT JOIN: tt.arr at [1:54]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt FULL JOIN tt.arr AS e ON true
