@@ -8,8 +8,12 @@ use std::hash::{Hash, Hasher};
 #[derive(Debug, Clone)]
 pub(crate) struct HashMap<K, V> {
     entries: Vec<(K, V)>,
+    /// Of more than [`SCANNED`] entries.
     index: HashIndex,
 }
+
+/// The entries of a map up to which looking at each key is faster than hashing.
+const SCANNED: usize = 8;
 
 impl<K, V> Default for HashMap<K, V> {
     fn default() -> Self {
@@ -25,19 +29,22 @@ impl<K: Hash + Eq, V> HashMap<K, V> {
     where
         K: Borrow<Q>,
     {
-        // Many maps stay empty.
-        if self.entries.is_empty() {
-            return None;
+        if self.entries.len() <= SCANNED {
+            return self.entries.iter().position(|(k, _)| k.borrow() == key);
         }
-        self.position_with_hash(hash_of(key), key)
+        self.index
+            .find(hash_of(key), &mut |at| self.entries[at].0.borrow() == key)
     }
 
-    fn position_with_hash<Q: Eq + ?Sized>(&self, hash: u64, key: &Q) -> Option<usize>
-    where
-        K: Borrow<Q>,
-    {
-        self.index
-            .find(hash, &mut |at| self.entries[at].0.borrow() == key)
+    /// Adds `key`, which the map has not.
+    fn push(&mut self, key: K, value: V) {
+        self.entries.push((key, value));
+        let last = self.entries.len() - 1;
+        if last >= SCANNED {
+            for at in if last == SCANNED { 0 } else { last }..=last {
+                self.index.insert(hash_of(&self.entries[at].0), at);
+            }
+        }
     }
 
     pub(crate) fn get<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Option<&V>
@@ -65,21 +72,17 @@ impl<K: Hash + Eq, V> HashMap<K, V> {
 
     /// Sets the value of `key` and returns the one it replaces.
     pub(crate) fn insert(&mut self, key: K, value: V) -> Option<V> {
-        let hash = hash_of(&key);
-        if let Some(at) = self.position_with_hash(hash, &key) {
+        if let Some(at) = self.position(&key) {
             return Some(std::mem::replace(&mut self.entries[at].1, value));
         }
-        self.index.insert(hash, self.entries.len());
-        self.entries.push((key, value));
+        self.push(key, value);
         None
     }
 
     /// The value of `key`, which `value` gives if the map has none.
     pub(crate) fn get_or_insert_with(&mut self, key: K, value: impl FnOnce() -> V) -> &mut V {
-        let hash = hash_of(&key);
-        let at = self.position_with_hash(hash, &key).unwrap_or_else(|| {
-            self.index.insert(hash, self.entries.len());
-            self.entries.push((key, value()));
+        let at = self.position(&key).unwrap_or_else(|| {
+            self.push(key, value());
             self.entries.len() - 1
         });
         &mut self.entries[at].1
@@ -171,9 +174,9 @@ impl<K: Hash + Eq> Extend<K> for HashSet<K> {
 /// order, and callers compare the entries, since different ones can share a hash.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HashIndex {
-    /// Each hash and position, in the first slot that was free from the hash on. At least half
-    /// of the slots are free.
-    slots: Vec<Option<(u64, usize)>>,
+    /// The low half of each hash and the number after its position, in the first slot that was free
+    /// from the hash on. A free slot holds zeros, and at least half of the slots are free.
+    slots: Vec<(u32, u32)>,
     len: usize,
 }
 
@@ -183,37 +186,42 @@ impl HashIndex {
         if self.slots.len() < 2 * self.len {
             self.grow();
         }
-        self.place(hash, position);
+        self.place(hash as u32, position as u32 + 1);
     }
 
     fn grow(&mut self) {
-        let slots = vec![None; (2 * self.slots.len()).max(8)];
+        let slots = vec![(0, 0); (2 * self.slots.len()).max(8)];
         let old = std::mem::replace(&mut self.slots, slots);
         // From a free slot on, those of one hash are in insertion order.
-        let free = old.iter().position(Option::is_none).unwrap_or(0);
-        for (hash, position) in old[free..].iter().chain(&old[..free]).copied().flatten() {
-            self.place(hash, position);
+        let free = old.iter().position(|slot| slot.1 == 0).unwrap_or(0);
+        for &(hash, next) in old[free..].iter().chain(&old[..free]) {
+            if next != 0 {
+                self.place(hash, next);
+            }
         }
     }
 
-    fn place(&mut self, hash: u64, position: usize) {
+    fn place(&mut self, hash: u32, next: u32) {
         let last = self.slots.len() - 1;
         let mut at = hash as usize & last;
-        while self.slots[at].is_some() {
+        while self.slots[at].1 != 0 {
             at = (at + 1) & last;
         }
-        self.slots[at] = Some((hash, position));
+        self.slots[at] = (hash, next);
     }
 
     pub(crate) fn positions(&self, hash: u64) -> impl Iterator<Item = usize> {
+        let hash = hash as u32;
         let mut at = hash as usize;
         std::iter::from_fn(move || {
             loop {
-                let (found, position) =
-                    (*self.slots.get(at & self.slots.len().wrapping_sub(1))?)?;
-                at = at.wrapping_add(1);
+                let (found, next) = *self.slots.get(at & self.slots.len().wrapping_sub(1))?;
+                at += 1;
+                if next == 0 {
+                    return None;
+                }
                 if found == hash {
-                    return Some(position);
+                    return Some(next as usize - 1);
                 }
             }
         })
@@ -270,7 +278,7 @@ pub(crate) fn words(bytes: &[u8]) -> impl Iterator<Item = u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HashIndex, HashMap};
+    use super::{HashIndex, HashMap, SCANNED};
 
     #[test]
     fn positions_sharing_a_hash_are_found_in_insertion_order() {
@@ -290,11 +298,17 @@ mod tests {
     #[test]
     fn a_map_keeps_the_last_value_of_a_key_in_its_first_place() {
         let mut map = HashMap::default();
-        assert_eq!(map.insert("b", 1), None);
-        assert_eq!(*map.get_or_insert_with("a", || 2), 2);
-        assert_eq!(*map.get_or_insert_with("b", || 3), 1);
-        assert_eq!(map.insert("b", 4), Some(1));
-        assert!(map.values().eq(&[4, 2]));
-        assert_eq!((map.get("a"), map.get("c")), (Some(&2), None));
+        for key in 0..2 * SCANNED {
+            assert_eq!(map.get(&key), None);
+            assert_eq!(*map.get_or_insert_with(key, || key), key);
+            assert_eq!(map.insert(0, key), Some(key.saturating_sub(1)));
+            assert_eq!(*map.get_or_insert_with(0, || 0), key);
+        }
+        let last = 2 * SCANNED - 1;
+        assert!(
+            map.into_iter().eq([(0, last)]
+                .into_iter()
+                .chain((1..=last).map(|key| (key, key))))
+        );
     }
 }
