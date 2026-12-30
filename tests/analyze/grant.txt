@@ -62,3 +62,15 @@ REVOKE SELECT ON EXTERNAL TABLE ds.t FROM 'g'
   Invalid object type for REVOKE statement: EXTERNAL TABLE at [1:1]
 GRANT SELECT ON ds.t TO 'g'
   object_type is required, but missing at [1:1]
+
+# A connection is granted a role on a project, and is named with its location
+GRANT `roles/a` ON SCHEMA ds TO 'user:a@b.c', 'connection:p.us.c'
+  GRANT/REVOKE on connections is only supported for PROJECT object type.
+REVOKE `roles/a` ON TABLE KeyValue FROM 'connection:c'
+  GRANT/REVOKE on connections is only supported for PROJECT object type.
+GRANT `roles/a` ON project p TO 'connection:c'
+  Invalid connection path c. Expected format: [PROJECT_ID.]LOCATION_ID.CONNECTION_ID
+GRANT `roles/a` ON PROJECT p TO 'connection:p.us.c.d'
+  Invalid connection path p.us.c.d. Expected format: [PROJECT_ID.]LOCATION_ID.CONNECTION_ID
+GRANT `roles/a` ON PROJECT p TO 'connection:us.c', 'connection:p.us.c'
+GRANT `roles/a` ON SCHEMA ds TO 'Connection:c'

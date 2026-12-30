@@ -1,4 +1,5 @@
-//! The rules of the statements about connections, external schemas and `UNDROP SCHEMA`.
+//! The rules of the statements about connections and what is granted to them, external schemas and
+//! `UNDROP SCHEMA`.
 
 use super::*;
 use crate::bigquery::time_travel::check_snapshot_expression;
@@ -25,6 +26,29 @@ pub(super) fn connection_name(name_path: &[String]) -> Result<()> {
             "connection name \"{name}\" cannot be resolved: cannot determine project name or \
              location."
         );
+    }
+    Ok(())
+}
+
+/// A `connection:` among the principals names a connection, which can only have a role on a project.
+pub(super) fn granted_to_connection(grant: &r::GrantOrRevokeStmt) -> Result<()> {
+    let is_project = grant.object_type_list[0].eq_ignore_case("PROJECT");
+    for grantee in &grant.grantee_expr_list {
+        let Some(r::Value::String(principal)) = grantee.as_literal() else {
+            continue;
+        };
+        let Some(path) = principal.strip_prefix("connection:") else {
+            continue;
+        };
+        if !is_project {
+            reject!("GRANT/REVOKE on connections is only supported for PROJECT object type.");
+        }
+        if !matches!(path.split('.').count(), 2 | 3) {
+            reject!(
+                "Invalid connection path {path}. Expected format: \
+                 [PROJECT_ID.]LOCATION_ID.CONNECTION_ID"
+            );
+        }
     }
     Ok(())
 }
