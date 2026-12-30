@@ -17,6 +17,10 @@ INSERT INTO t (x) SELECT 1 FROM UNNEST(nosuch), ds.missing
 # The names of a statement come after its location and before its tables
 CREATE SCHEMA `zz*ds` OPTIONS(location='xx')
   Invalid location 'xx' at [1:1]
+CREATE SCHEMA ds OPTIONS(location='aws-US-east-1')
+CREATE SCHEMA ds OPTIONS(location='azure-eastus2')
+CREATE SCHEMA ds OPTIONS(location='aws-us-east-2')
+  Invalid location 'aws-us-east-2' at [1:1]
 CREATE TEMP TABLE `sq$x` AS SELECT * FROM ds.missing
   InvalidValue: Invalid table ID "sq$x". Table IDs must be alphanumeric (plus underscores) and must be at most 1024 characters long. Also, Table decorators cannot be used.
 SELECT * FROM `.`

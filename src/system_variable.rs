@@ -200,10 +200,12 @@ fn assignment_error(at: &ast::Expr, sql: &str, message: impl std::fmt::Display) 
     invalid!(at.span(), "{message}").with_source(sql)
 }
 
-/// The multi-regions and regions, separated by spaces.
+/// The multi-regions and regions, those of BigQuery Omni among them, separated by spaces.
 const LOCATIONS: &str = "EU US africa-south1 asia-east1 asia-east2 asia-northeast1 asia-northeast2 \
      asia-northeast3 asia-south1 asia-south2 asia-southeast1 asia-southeast2 \
-     asia-southeast3 australia-southeast1 australia-southeast2 europe-central2 \
+     asia-southeast3 australia-southeast1 australia-southeast2 aws-ap-northeast-2 \
+     aws-ap-southeast-2 aws-eu-central-1 aws-eu-west-1 aws-us-east-1 aws-us-west-2 \
+     azure-eastus2 europe-central2 \
      europe-north1 europe-north2 europe-southwest1 europe-west1 europe-west10 \
      europe-west12 europe-west2 europe-west3 europe-west4 europe-west6 europe-west8 \
      europe-west9 me-central1 me-central2 me-west1 northamerica-northeast1 \
