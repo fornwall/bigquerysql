@@ -1,44 +1,43 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-// Rustdoc targets for the README's links. They precede the README, so they take
-// precedence over its own definitions, which point GitHub readers at the sources.
-//! [`ast`]: ast
-//! [`parse`]: parse
-//! [`parse_statements`]: parse_statements
-//! [`parse_expression`]: parse_expression
-//! [`parse_type`]: parse_type
-//! [`parse_script`]: parse_script
-//! [`analyze`]: analyze
-//! [`analyze_with`]: analyze_with
-//! [`analyze_parsed`]: analyze_parsed
-//! [`analyze_statements`]: analyze_statements
-//! [`AnalyzeOptions`]: AnalyzeOptions
-//! [`QueryParameters`]: QueryParameters
-//! [`Catalog`]: Catalog
-//! [`SimpleCatalog`]: SimpleCatalog
-//! [`catalog`]: catalog
-//! [`Analysis`]: Analysis
-//! [`resolved`]: resolved
-//! [`resolved::Statement`]: resolved::Statement
-//! [`resolved::visit`]: resolved::visit
-//! [`debug_string`]: crate::resolved::Statement::debug_string
-//! [`resolved::validate`]: resolved::validate
-//! [`Error`]: Error
-//! [`ErrorKind`]: ErrorKind
-//! [`ErrorKind::Lex`]: ErrorKind::Lex
-//! [`ErrorKind::Parse`]: ErrorKind::Parse
-//! [`ErrorKind::Analysis`]: ErrorKind::Analysis
-//! [`ErrorKind::Unsupported`]: ErrorKind::Unsupported
-//! [`AnalysisKind`]: AnalysisKind
-//! [`caret_string`]: Error::caret_string
-//! [`types`]: types
-//! [`column_schema`]: column_schema
-//! [`encoding`]: encoding
-//! [`service`]: service
-//! [`dialect`]: dialect
-//! [`REQUIRED_STACK_SIZE`]: REQUIRED_STACK_SIZE
-//! [`with_stack_size`]: with_stack_size
 #![doc = include_str!("../README.md")]
+//!
+//! # A tour of the API
+//!
+//! **Parsing** turns SQL text into a syntax tree of the module [`ast`]. [`parse`] reads one
+//! statement, [`parse_statements`] a sequence of them, and [`parse_expression`], [`parse_type`] and
+//! [`parse_script`] an expression, a type and a script. Every node has the byte span of its text.
+//!
+//! **Analysis** resolves a statement against a catalog: it finds tables, columns and functions,
+//! infers and checks types, applies implicit coercions and enforces BigQuery's rules. [`analyze`]
+//! parses and analyzes one statement, [`analyze_with`] does so with [`AnalyzeOptions`],
+//! [`analyze_parsed`] takes a statement already parsed, and [`analyze_statements`] a sequence.
+//!
+//! **The catalog** looks up the tables, functions and other objects that a statement names, by the
+//! path written in the SQL. [`SimpleCatalog`] holds them in memory. To analyze against metadata of
+//! your own, implement [`Catalog`].
+//!
+//! **The result** is an [`Analysis`], whose statement is the root of a tree of the module
+//! [`resolved`]: queries are trees of relational scans, which compute typed expressions over
+//! numbered columns. [`resolved::visit`] walks a tree and [`resolved::validate`] checks its
+//! invariants.
+//!
+//! **Errors** are one type, [`Error`], whose [`ErrorKind`] says what went wrong. An error in the SQL
+//! has BigQuery's message and mostly a position; [`Error::caret_string`] shows it in the source.
+//! [`ErrorKind::Unsupported`] is no verdict on the SQL.
+//!
+//! **Beyond analysis**, three modules serve programs that also run SQL: [`service`] has the rules
+//! that BigQuery applies around analysis when it runs a request, [`encoding`] the text and binary
+//! encodings of values, and [`column_schema`] a table's stored schema. [`dialect`] states which parts
+//! of GoogleSQL BigQuery enables, for tools that compare this crate with GoogleSQL's own test corpora.
+//!
+//! # Stack size
+//!
+//! SQL that nests too deeply is refused before it overflows the stack, provided that the calling
+//! thread has [`REQUIRED_STACK_SIZE`] left. The main thread on Linux and macOS has; elsewhere, as on
+//! Windows, in a thread pool or in an async runtime, make a thread with room for the parser, the
+//! analyzer and your own code. On that stack SQL may nest 128 levels deep. BigQuery accepts about
+//! 1,000, which tools that generate SQL do reach; [`with_stack_size`] shows how to accept as many.
 
 // First, so that every module sees its macros.
 #[macro_use]
@@ -199,38 +198,4 @@ pub fn analyze_expression(
 /// [`REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn analyze_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType> {
     analyzer::types::resolve_standalone_type(ty, sql).map_err(|error| error.with_source(sql))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    /// Every label written as ``[`label`]`` in `text`, as a link or a link definition.
-    fn code_link_labels(text: &str) -> BTreeSet<&str> {
-        text.split("[`")
-            .skip(1)
-            .filter_map(|rest| rest.split_once("`]").map(|(label, _)| label))
-            .collect()
-    }
-
-    #[test]
-    fn every_readme_api_link_has_a_rustdoc_target_and_no_target_is_stale() {
-        let readme = code_link_labels(include_str!("../README.md"));
-        let header: String = include_str!("lib.rs")
-            .lines()
-            .take_while(|line| !line.starts_with("#![doc"))
-            .filter(|line| line.starts_with("//! [`"))
-            .collect();
-        let targets = code_link_labels(&header);
-        let untargeted: Vec<_> = readme.difference(&targets).collect();
-        let stale: Vec<_> = targets.difference(&readme).collect();
-        assert!(
-            untargeted.is_empty(),
-            "README links without a rustdoc target in lib.rs's header: {untargeted:?}"
-        );
-        assert!(
-            stale.is_empty(),
-            "lib.rs header targets the README no longer links: {stale:?}"
-        );
-    }
 }
