@@ -54,9 +54,8 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         Ok(r::Statement::DropRowAccessPolicy(
             r::DropRowAccessPolicyStmt {
-                is_drop_all: false,
                 is_if_exists: stmt.is_if_exists,
-                name: policy_name(&stmt.name),
+                name: Some(policy_name(&stmt.name)),
                 target_name_path: identifier_vector(&stmt.target),
             },
         ))
@@ -71,9 +70,8 @@ impl Analyzer<'_> {
         }
         Ok(r::Statement::DropRowAccessPolicy(
             r::DropRowAccessPolicyStmt {
-                is_drop_all: true,
                 is_if_exists: false,
-                name: String::new(),
+                name: None,
                 target_name_path: identifier_vector(&stmt.target),
             },
         ))

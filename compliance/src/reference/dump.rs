@@ -570,7 +570,13 @@ impl Tree for r::Statement {
                 fields!(node, s; privilege_list, object_type_list, name_path, grantee_expr_list)
             }
             r::Statement::DropRowAccessPolicy(s) => {
-                fields!(node, s; is_drop_all?, is_if_exists?, name?, target_name_path)
+                fields!(
+                    node, s;
+                    is_drop_all? = &s.name.is_none(),
+                    is_if_exists?,
+                    name?,
+                    target_name_path,
+                )
             }
             r::Statement::Drop(s) if name != "DropStmt" => {
                 fields!(node, s; is_if_exists, name_path)

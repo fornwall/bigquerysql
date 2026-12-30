@@ -65,7 +65,7 @@ DROP ROW ACCESS POLICY foo ON bar
 DROP ROW ACCESS POLICY IF EXISTS foo ON bar
   tree: DropRowAccessPolicyStmt is_if_exists name=foo target_name_path=[bar]
 DROP ALL ROW ACCESS POLICIES ON bar
-  tree: DropRowAccessPolicyStmt is_drop_all target_name_path=[bar]
+  tree: DropRowAccessPolicyStmt target_name_path=[bar]
 
 # The predicate prints at most one pair of redundant parentheses, and none around a leaf
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = (1))

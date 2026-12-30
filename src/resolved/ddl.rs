@@ -285,9 +285,9 @@ tree_types! {
 
     /// A `DROP ROW ACCESS POLICY` or `DROP ALL ROW ACCESS POLICIES` statement.
     pub struct DropRowAccessPolicyStmt {
-        pub is_drop_all: bool,
         pub is_if_exists: bool,
-        pub name: String,
+        /// `None` drops all policies.
+        pub name: Option<String>,
         pub target_name_path: Vec<String>,
     }
 
