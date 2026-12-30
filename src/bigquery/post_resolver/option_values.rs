@@ -406,7 +406,7 @@ impl OptionsClause<'_> {
         })
     }
 
-    fn constant_value(&self, option: &r::ResolvedOption) -> Result<()> {
+    pub(super) fn constant_value(&self, option: &r::ResolvedOption) -> Result<()> {
         if let Some(problem) = not_constant(&option.value, ConstantEvaluator::Statement)
             && let Some(suffix) = self.error_suffix(&option.name)
         {

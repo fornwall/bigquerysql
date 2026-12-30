@@ -247,7 +247,10 @@ ALTER BI_CAPACITY `p.region-us.notdefault` SET OPTIONS(size_gb=250)
   BI_CAPACITY path must be in the format: <project_id>.<location_id>.default
 
 # An organization is the one entity a path may not name
+# Dry runs in bigquerytest-503519 on 2026-12-30.
 ALTER ORGANIZATION `p.region-us.o` SET OPTIONS(a=1)
+  a is not a valid option for ALTER ORGANIZATION
+ALTER ORGANIZATION `p.region-us.o` SET OPTIONS(`region-us.default_time_zone`='UTC')
   It is illegal to specify an organization in the path expression of an ALTER ORGANIZATION statement. ALTER ORGANIZATION statements can only be executed against the organization the current project resides in. This is accomplished by omitting the path expression from the ALTER ORGANIZATION statement.
 
 # The name of a data policy is checked before the values of its options and the number of its actions

@@ -31,6 +31,7 @@ mod option_values;
 mod partition_by;
 mod pivot;
 mod query_rules;
+mod region_defaults;
 mod rounding_mode;
 mod routine;
 mod schema_options;
@@ -273,7 +274,7 @@ fn declaration(
 ) -> Result<()> {
     match stmt {
         S::CreateEntity(_) | S::AlterEntity(_) | S::DropEntity(_) => {
-            entity::generic_statement(stmt)
+            entity::generic_statement(stmt, context, values)
         }
         S::Drop(drop) if drop.object_kind == SchemaObjectKind::Connection => {
             connection_and_schema::connection_name(&drop.name_path)

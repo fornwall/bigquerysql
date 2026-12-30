@@ -4,8 +4,8 @@ use crate::bigquery::ddl_option::{DdlOption, OptionTarget, OptionType};
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
-const TIME_TRAVEL_HOURS: std::ops::RangeInclusive<i64> = 48..=168;
-const TIME_TRAVEL_HOURS_STEP: i64 = 24;
+pub(super) const TIME_TRAVEL_HOURS: std::ops::RangeInclusive<i64> = 48..=168;
+pub(super) const TIME_TRAVEL_HOURS_STEP: i64 = 24;
 const UNSUPPORTED_CREATE_OPTIONS: [&str; 3] =
     ["primary_replica", "replica_kms_key", "failover_reservation"];
 const EXPIRATIONS: [&str; 2] = [

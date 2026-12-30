@@ -64,9 +64,8 @@ pub(crate) enum OptionTarget {
     CreateDataPolicy,
     AlterDataPolicy,
     BiCapacity,
-    /// Defaults of a region, such as `region-us.default_time_zone`. SHORTCUT: any name is accepted;
-    /// BigQuery answers `<name> is not a valid option for ALTER PROJECT`, which needs the names of
-    /// the defaults.
+    /// Defaults such as `region-us.default_time_zone`, which
+    /// `post_resolver::region_defaults` checks after the statement is resolved.
     Project,
     /// As for [`Project`](Self::Project).
     Organization,
@@ -318,7 +317,7 @@ impl DdlOption {
     }
 }
 
-fn is_one_of(names: Names, name: &str) -> bool {
+pub(crate) fn is_one_of(names: Names, name: &str) -> bool {
     let mut names = names.split_ascii_whitespace();
     names.any(|known| known.eq_ignore_case(name))
 }

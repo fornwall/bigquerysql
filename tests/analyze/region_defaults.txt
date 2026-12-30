@@ -1,0 +1,143 @@
+# A default is named without its region only if it is one of all regions
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+ALTER PROJECT SET OPTIONS (NOPE = 1)
+  nope is not a valid option for ALTER PROJECT
+ALTER ORGANIZATION `a` SET OPTIONS (nope = 1)
+  nope is not a valid option for ALTER ORGANIZATION
+ALTER PROJECT SET OPTIONS (`us.nope` = 1)
+  nope is not a valid option for ALTER PROJECT
+ALTER PROJECT SET OPTIONS (`region-us.` = NULL)
+   is not a valid option for ALTER PROJECT
+ALTER PROJECT SET OPTIONS (use_longest_match = TRUE)
+  use_longest_match is not a valid option for ALTER PROJECT
+ALTER PROJECT SET OPTIONS (`a.b.nope` = 1)
+  a.b.nope contains too many periods. Valid project option names contain zero or one periods.
+ALTER ORGANIZATION SET OPTIONS (`region-us.a.b` = 'nope')
+  region-us.a.b contains too many periods. Valid organization option names contain zero or one periods.
+ALTER PROJECT SET OPTIONS (DEFAULT_TIME_ZONE = 'UTC')
+  default_time_zone is a regional project option and must be backtick-enclosed and preceded by a region qualifier (i.e. `region-<region_name>.default_time_zone`)
+ALTER ORGANIZATION SET OPTIONS (default_time_zone = 'UTC')
+  default_time_zone is a regional organization option and must be backtick-enclosed and preceded by a region qualifier (i.e. `region-<region_name>.default_time_zone`)
+ALTER PROJECT SET OPTIONS (`us.default_time_zone` = 1, nope = 1)
+  Location must be in the format: region-<region_name>.
+ALTER PROJECT SET OPTIONS (nope = 1, `us.default_time_zone` = 1)
+  nope is not a valid option for ALTER PROJECT
+ALTER PROJECT SET OPTIONS (`.default_time_zone` = NULL)
+  Location must be in the format: region-<region_name>.
+ALTER PROJECT SET OPTIONS (`us.default_location` = 'US')
+  default_location is a global project option and cannot be qualified
+ALTER ORGANIZATION SET OPTIONS (`region-us.default_location` = 'US')
+  default_location is a global organization option and cannot be set on an individual region
+ALTER PROJECT SET OPTIONS (`REGION-US.default_time_zone` = NULL)
+ALTER PROJECT SET OPTIONS (default_location = 'us-east1')
+ALTER PROJECT SET OPTIONS ()
+
+# Each default is evaluated then looked up and then compared with its type
+ALTER PROJECT SET OPTIONS (nope = 1, `region-us.default_time_zone` = NOSUCHF(1))
+  Function not found: NOSUCHF at [1:70]
+ALTER PROJECT SET OPTIONS (nope = (SELECT 1))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'nope' in project OPTIONS
+ALTER PROJECT SET OPTIONS (nope = 1, `region-us.default_time_zone` = (SELECT 'UTC'))
+  nope is not a valid option for ALTER PROJECT
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = (SELECT 'UTC'), nope = 1)
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'region-us.default_time_zone' in project OPTIONS
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 1, nope = 1)
+  Option default_time_zone value has type INT64 which cannot be coerced to expected type STRING
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = '', nope = 1)
+  Error parsing value of default_time_zone. Project options may not be set to the empty string. To clear default_time_zone (restore default behavior) set it to NULL.
+ALTER PROJECT SET OPTIONS (default_location = 'US', `region-us.nope` = 1)
+  nope is not a valid option for ALTER PROJECT
+
+# A default has a type
+ALTER PROJECT SET OPTIONS (`region-us.DEFAULT_TIME_ZONE` = 1)
+  Option default_time_zone value has type INT64 which cannot be coerced to expected type STRING
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = CAST(NULL AS INT64))
+  Option default_time_zone value has type INT64 which cannot be coerced to expected type STRING
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = CAST(NULL AS STRING))
+ALTER PROJECT SET OPTIONS (`region-us.default_query_job_timeout_ms` = 300000.0)
+  Option default_query_job_timeout_ms value has type FLOAT64 which cannot be coerced to expected type INT64
+ALTER PROJECT SET OPTIONS (`region-us.default_max_time_travel_hours` = '48')
+  Option default_max_time_travel_hours value has type STRING which cannot be coerced to expected type INT32
+ALTER PROJECT SET OPTIONS (`region-us.default_max_time_travel_hours` = 99999999999)
+  Option default_max_time_travel_hours value of type INT32 is out of range.
+ALTER PROJECT SET OPTIONS (`region-us.enable_info_schema_storage` = 1)
+  Option enable_info_schema_storage value has type INT64 which cannot be coerced to expected type BOOL
+ALTER PROJECT SET OPTIONS (`region-us.enable_info_schema_storage` = FALSE)
+ALTER PROJECT SET OPTIONS (`region-us.default_storage_billing_model` = physical)
+ALTER PROJECT SET OPTIONS (`region-us.query_runtime` = 'advanced')
+ALTER PROJECT SET OPTIONS (`region-us.default_column_name_character_map` = STRUCT(1))
+  Option default_column_name_character_map value has type STRUCT<INT64> which cannot be coerced to expected type google.cloud.bigquery.projectconfig.v1alpha1.ColumnNameCharacterMap
+ALTER PROJECT SET OPTIONS (`region-us.default_sql_dialect_option` = STRUCT(1))
+  Option default_sql_dialect_option value has type STRUCT<INT64> which cannot be coerced to expected type google.cloud.bigquery.projectconfig.v1alpha1.SQLDialectOption
+
+# Values that no default is set to precede the types of later ones
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = '', `region-us.default_query_job_timeout_ms` = 'a')
+  Error parsing value of default_time_zone. Project options may not be set to the empty string. To clear default_time_zone (restore default behavior) set it to NULL.
+ALTER PROJECT SET OPTIONS (`region-us.default_query_job_timeout_ms` = 'a', `region-us.default_time_zone` = '')
+  Option default_query_job_timeout_ms value has type STRING which cannot be coerced to expected type INT64
+ALTER ORGANIZATION SET OPTIONS (`region-us.default_time_zone` = '')
+  Error parsing value of default_time_zone. Organization options may not be set to the empty string. To clear default_time_zone (restore default behavior) set it to NULL.
+ALTER PROJECT SET OPTIONS (`region-us.default_interactive_query_queue_timeout_ms` = 0)
+  Error parsing value of default_interactive_query_queue_timeout_ms. Project options may not be set to 0. To clear default_interactive_query_queue_timeout_ms (restore default behavior) set it to NULL.
+ALTER PROJECT SET OPTIONS (`region-us.default_storage_billing_model` = 'nope', `region-us.default_query_job_timeout_ms` = 'a')
+  Error parsing value of default_storage_billing_model. Project options may not be set to nope. To clear default_storage_billing_model (restore default behavior) set it to NULL.
+ALTER PROJECT SET OPTIONS (`region-us.query_runtime` = 'nope', `region-us.default_query_job_timeout_ms` = 'a')
+  Option default_query_job_timeout_ms value has type STRING which cannot be coerced to expected type INT64
+ALTER PROJECT SET OPTIONS (`region-us.default_cloud_resource_connection_id` = 'a.b.c')
+  Error parsing value of default_cloud_resource_connection_id. default_cloud_resource_connection_id option can only be set to a string containing alphanumeric characters, underscores, or dashes.
+ALTER PROJECT SET OPTIONS (`region-us.default_cloud_resource_connection_id` = 'nope')
+
+# Each default is set once and in one region
+ALTER PROJECT SET OPTIONS (`region-us.DEFAULT_TIME_ZONE` = 'UTC', `region-us.default_time_zone` = 'UTC')
+  Duplicate option 'default_time_zone'
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = NULL, `region-eu.default_time_zone` = NULL)
+  Duplicate option 'default_time_zone'
+ALTER PROJECT SET OPTIONS (`region-us.query_runtime` = 'nope', `region-us.query_runtime` = 'nope')
+  Duplicate option 'query_runtime'
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'UTC', `region-eu.default_kms_key_name` = NULL)
+  Only one region is supported per ALTER PROJECT statement
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 'UTC', `region-US.default_kms_key_name` = NULL)
+ALTER PROJECT SET OPTIONS (`region-us.default_time_zone` = 1, `region-eu.default_kms_key_name` = NULL)
+  Option default_time_zone value has type INT64 which cannot be coerced to expected type STRING
+ALTER PROJECT SET OPTIONS (default_location = 'nope', `region-us.default_time_zone` = 'Nope')
+  Global and regional options may not both be present in a single ALTER PROJECT statement
+
+# The values are validated in an order of their own
+ALTER PROJECT SET OPTIONS (`region-us.query_runtime` = 'nope', `region-us.default_kms_key_name` = 'nope')
+  'nope' is not a valid value; failed to set 'query_runtime' in project OPTIONS
+ALTER PROJECT SET OPTIONS (`region-us.default_query_optimizer_options` = 'nope', `region-us.default_kms_key_name` = 'nope')
+  Expression specified for 'default_kms_key_name' failed validation: KMS Key should be in the following format: projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}…Provided: nope
+ALTER PROJECT SET OPTIONS (`region-us.default_interactive_query_queue_timeout_ms` = 172800001, `region-us.default_query_job_timeout_ms` = 1)
+  Expression specified for 'default_query_job_timeout_ms' failed validation: timeout should be between 5 minutes and 48 hours. Invalid timeout: 1 ms
+ALTER PROJECT SET OPTIONS (`region-us.default_max_time_travel_hours` = 1, `region-us.default_query_job_timeout_ms` = 1)
+  Expression specified for 'default_query_job_timeout_ms' failed validation: timeout should be between 5 minutes and 48 hours. Invalid timeout: 1 ms
+ALTER PROJECT SET OPTIONS (`region-us.default_max_time_travel_hours` = 1, `region-us.default_interactive_query_queue_timeout_ms` = 172800001)
+  Expression specified for 'default_max_time_travel_hours' failed validation: time travel window should be between 48 and 168 hours. Invalid time travel window: 1 hours
+ALTER PROJECT SET OPTIONS (`region-us.default_batch_query_queue_timeout_ms` = 172800001, `region-us.default_interactive_query_queue_timeout_ms` = 172800001)
+  Expression specified for 'default_interactive_query_queue_timeout_ms' failed validation: timeout should be less than 48hr. Invalid timeout: 172800001 ms
+ALTER PROJECT SET OPTIONS (`region-us.default_query_optimizer_options` = 'nope', `region-us.default_batch_query_queue_timeout_ms` = 172800001)
+  Expression specified for 'default_batch_query_queue_timeout_ms' failed validation: timeout should be less than 48hr. Invalid timeout: 172800001 ms
+ALTER PROJECT SET OPTIONS (`region-us.default_query_job_timeout_ms` = 299999)
+  Expression specified for 'default_query_job_timeout_ms' failed validation: timeout should be between 5 minutes and 48 hours. Invalid timeout: 299999 ms
+ALTER PROJECT SET OPTIONS (`region-us.default_query_job_timeout_ms` = 300000)
+ALTER PROJECT SET OPTIONS (`region-us.default_query_job_timeout_ms` = 172800000)
+ALTER PROJECT SET OPTIONS (`region-us.default_interactive_query_queue_timeout_ms` = -1)
+ALTER PROJECT SET OPTIONS (`region-us.default_max_time_travel_hours` = 50)
+  Expression specified for 'default_max_time_travel_hours' failed validation: time travel window should be a multiple of 24. Invalid time travel window: 50 hours
+ALTER PROJECT SET OPTIONS (`region-us.default_max_time_travel_hours` = 168)
+ALTER PROJECT SET OPTIONS (`region-us.default_kms_key_name` = 'projects/p/locations/us/keyRings/k/cryptoKeys/c')
+ALTER PROJECT SET OPTIONS (`region-US.default_kms_key_name` = 'projects/p/locations/US/keyRings/k/cryptoKeys/c')
+  Expression specified for 'default_kms_key_name' failed validation: Incompatible CryptoKey location. Resource location: us, Key location: US
+ALTER PROJECT SET OPTIONS (`region-us.default_query_optimizer_options` = 'adaptive=on,adaptive=off')
+ALTER PROJECT SET OPTIONS (`region-us.default_query_optimizer_options` = 'adaptive=on,a=b')
+  Expression specified for 'default_query_optimizer_options' failed validation: Unknown query optimizer option 'a': must be one or more of {adaptive}
+ALTER PROJECT SET OPTIONS (`region-us.default_query_optimizer_options` = 'adaptive=nope')
+  Expression specified for 'default_query_optimizer_options' failed validation: Invalid value for query optimizer option 'adaptive': expected one of {on, off}, actual value is 'nope'
+ALTER PROJECT SET OPTIONS (`region-us.default_query_optimizer_options` = 'a=b=c')
+  Expression specified for 'default_query_optimizer_options' failed validation: Invalid query optimizer option 'a=b=c': must be of the form name=value
+
+# Any region and any location is taken for one that exists
+ALTER PROJECT SET OPTIONS (`region-nowhere.default_time_zone` = 'UTC')
+  BigQuery: Unknown location: "region-nowhere".
+ALTER PROJECT SET OPTIONS (default_location = 'nope')
+  BigQuery: Unknown default_location: nope

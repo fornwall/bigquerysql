@@ -4,7 +4,11 @@ use crate::bigquery::entity::{AlterActions, Entity};
 
 /// The rules of the generic `CREATE`, `ALTER` and `DROP` statements, such as `CREATE
 /// RESERVATION`.
-pub(super) fn generic_statement(stmt: &r::Statement) -> Result<()> {
+pub(super) fn generic_statement(
+    stmt: &r::Statement,
+    context: Context<'_>,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
     let (entity_type, name_path) = match stmt {
         r::Statement::CreateEntity(create) => (&create.entity_type, &create.name_path),
         r::Statement::AlterEntity(alter) => (&alter.entity_type, &alter.name_path),
@@ -26,7 +30,14 @@ pub(super) fn generic_statement(stmt: &r::Statement) -> Result<()> {
             if alter.is_if_exists {
                 reject_if(entity.alter_if_exists_error())?;
             }
-            altered_entity(entity, alter)?;
+            if entity.alter_actions == AlterActions::ExactlyOneSetOptions {
+                let time_zones = context.options.time_zone_offsets.as_deref();
+                for options in alter.alter_action_list.iter().filter_map(set_options_list) {
+                    region_defaults::altered_defaults(entity, options, values, time_zones)?;
+                }
+            } else {
+                altered_entity(entity, alter)?;
+            }
         }
         _ => {}
     }

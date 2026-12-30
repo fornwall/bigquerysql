@@ -40,12 +40,24 @@ pub(crate) fn is_label_character(c: char) -> bool {
 const KMS_CRYPTO_KEY_FORMAT: &str =
     "projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]";
 
-fn names_a_crypto_key(name: &str) -> bool {
+/// The location of the key that `name` names, or `None` if it does not name a key.
+pub(crate) fn crypto_key_location(name: &str) -> Option<&str> {
     let mut parts = name.split('/');
-    let mut keywords = ["projects", "locations", "keyRings", "cryptoKeys"].into_iter();
-    keywords.all(|keyword| {
-        parts.next() == Some(keyword) && parts.next().is_some_and(|id| !id.is_empty())
-    }) && parts.next().is_none()
+    let mut location = None;
+    for keyword in ["projects", "locations", "keyRings", "cryptoKeys"] {
+        let id = (parts.next() == Some(keyword)).then(|| parts.next())??;
+        if id.is_empty() {
+            return None;
+        }
+        if keyword == "locations" {
+            location = Some(id);
+        }
+    }
+    location.filter(|_| parts.next().is_none())
+}
+
+fn names_a_crypto_key(name: &str) -> bool {
+    crypto_key_location(name).is_some()
 }
 
 /// Checks that the `default_kms_key_name` of a dataset is empty or has the form

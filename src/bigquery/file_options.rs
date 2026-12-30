@@ -270,7 +270,7 @@ fn single_character(text: &str) -> Option<char> {
     first.filter(|_| characters.next().is_none())
 }
 
-fn is_time_zone_name(written: &str, zones: &dyn TimeZoneOffsets) -> bool {
+pub(crate) fn is_time_zone_name(written: &str, zones: &dyn TimeZoneOffsets) -> bool {
     parse_zone_offset(written) == ZoneOffsetForm::NotAnOffset
         && zones.offset_at_instant(written, 0).is_some()
 }
