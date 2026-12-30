@@ -74,6 +74,11 @@ pub(super) fn resolve(
         }
         None => input.clone(),
     };
+    // CHANGES has this column only over a `TABLE` argument, and not over the table that a pipe
+    // operator passes to it.
+    if function == B::Changes && is_table_clause {
+        columns.push(Column::new("_CHANGE_IS_FOR_UPDATE", Type::Bool));
+    }
     columns.push(Column::new("_CHANGE_TYPE", Type::String));
     columns.push(Column::new("_CHANGE_TIMESTAMP", Type::Timestamp));
     Ok(columns)

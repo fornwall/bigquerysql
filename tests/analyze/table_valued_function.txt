@@ -141,6 +141,11 @@ SELECT 1 FROM APPENDS(TABLE KeyValue, (SELECT CURRENT_TIMESTAMP()), NULL)
 FROM KeyValue |> CALL APPENDS(NULL, IF(EXISTS (SELECT 1), CURRENT_TIMESTAMP(), NULL))
   EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression of the end timestamp contains node EXISTS subquery which is neither.
 
+# CHANGES says which rows it lists as deleted for an update only over a TABLE argument (2026-12-30)
+FROM KeyValue |> CALL CHANGES(NULL, NULL) |> SELECT Key, _CHANGE_TYPE, _CHANGE_TIMESTAMP
+FROM KeyValue |> CALL CHANGES(NULL, NULL) |> SELECT _CHANGE_IS_FOR_UPDATE
+  Unrecognized name: _CHANGE_IS_FOR_UPDATE at [1:53]
+
 # It leaves them in a stored body to the statement that reads it, but not what it refuses while
 # resolving the call.
 CREATE VIEW v AS SELECT 1 AS a FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14')
