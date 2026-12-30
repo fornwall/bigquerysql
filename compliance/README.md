@@ -33,42 +33,30 @@ committed status files, and prints the differing rows.
 
 ## Reading the report
 
-The first two lines summarize each tier as the status files count it. The
-per-tier sections that follow break the result down:
+The first two lines have the counts of the status files. The sections that follow group each
+tier's cases:
 
-- `PASS`: cases whose output matches the recording, or BigQuery's behavior where the
-  recording does not apply.
-- `FAIL for bigquerysql to fix`: the parser or analyzer produced a different tree or
-  error, or reported `Unsupported`.
-- `FAIL blocked on the harness`: the case needs something this crate does not provide
-  yet, such as a catalog object in `src/reference/sample_catalog.txt`, an analyzer setting, or
-  BigQuery evidence for its expected output.
-- `IGNORED`: the recording cannot be compared, for example because it was made with a
-  catalog object or setting BigQuery does not have.
+- `PASS`: the output matches the recording, or BigQuery's behavior where the recording does not
+  apply.
+- `FAIL for bigquerysql to fix`: another tree or error, or `Unsupported`.
+- `FAIL blocked on the harness`: the case needs something this crate does not provide yet, such as
+  an object in `src/reference/sample_catalog.txt`, an analyzer setting, or BigQuery's answer.
+- `IGNORED`: the recording cannot be compared, for example because it was made with a catalog
+  object or a setting that BigQuery does not have.
 
-The report ends with work lists for the analyzer: missing fixture objects, names
-bigquerysql failed to resolve, corpus features this crate does not list, and
-`Unsupported` cases by corpus file.
+The report ends with work lists for the analyzer.
 
 ## Status files
 
-`data/<tier>/cases.txt` pins the outcome of every case, one tab-separated row
-per case: its key, its status and, unless it passes, the reason.
+`data/<tier>/cases.txt` pins the outcome of every case: its key, its status and, unless it passes,
+the reason. Its header explains both.
 
-- `passing`: the output matches the expectation, including a correct rejection.
-- `passing(override)`: it matches BigQuery's behavior, which replaced the
-  corpus's recorded output.
-- `failing`: it does not match; the reason is the actual difference.
-- `ignored`: the case is not scored, for the stated reason.
+A run fails on any change of status or reason, improvements included, so every change in behavior
+shows up in review. After a deliberate change, run `--update` and commit the regenerated file with
+it.
 
-A run fails on any change of status or reason, improvements included, so every
-change in behavior shows up in review. After a deliberate change, run
-`--update` and commit the regenerated file with it. The header of each
-`cases.txt` explains the reason prefixes people write by hand.
-
-`data/parser/bigquery_verified.txt` has what BigQuery's parser answers for
-cases that fail against their recording: that it accepts the input, or its
-syntax error. `scripts/verify_with_bigquery.py` writes it. The rules in
+`data/parser/bigquery_verified.txt` has what BigQuery's parser answers for cases that fail against
+their recording. `scripts/verify_with_bigquery.py` writes it. The rules in
 `src/analyzer/overrides.txt` do the same for the analyzer.
 
 ## Investigating failures
@@ -89,9 +77,6 @@ command-line wrapper around GoogleSQL's parser and analyzer, on `PATH`:
 ```sh
 cargo test -p bigquerysql-compliance -- --ignored
 ```
-
-`scripts/gate.sh --commit` runs these tests when the `googlesql-frontend` on
-`PATH` is built from the commit in `googlesql.pin`, and says so when it is not.
 
 ## Examples
 
@@ -120,21 +105,5 @@ BigQuery's.
 
 ## Library
 
-The crate is also a library, so that an execution engine built on bigquerysql
-can score its own tier against the same corpora with the same status-file
-mechanics. A tier names its status file with a `harness::status::Tier`, so each
-crate keeps its `cases.txt` beside the code that measures it:
-
-```rust
-use bigquerysql_compliance::harness::status::{self, Tier};
-
-const ENGINE: Tier = Tier {
-    name: "engine",
-    data_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/data/engine"),
-    update_command: "cargo run -p my-engine-compliance -- --update",
-};
-
-fn pinned() -> Result<status::Rows, String> {
-    status::read(ENGINE)
-}
-```
+An execution engine built on bigquerysql can score its own tier against the same corpora with the
+same status files: `harness::status::Tier` names a tier and its directory.
