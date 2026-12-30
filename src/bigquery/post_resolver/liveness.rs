@@ -3,7 +3,9 @@
 use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
+use crate::function::UserDefinedFunction;
 use crate::resolved::visit::Node;
+use std::sync::Arc;
 
 /// Where an expression is computed.
 pub(super) struct Location<'a> {
@@ -86,7 +88,14 @@ pub(super) struct Liveness<'a> {
     live_entries: Vec<&'a str>,
     /// The columns read if the query they are in is.
     read: ColumnIdSet,
+    /// Whether an expression outside of every subquery fails if a subquery in it returns several
+    /// rows.
+    may_fail: bool,
 }
+
+/// The functions that a statement calls, each with whether its body
+/// [may fail](Liveness::may_fail).
+type Bodies = Vec<(*const dyn UserDefinedFunction, bool)>;
 
 impl<'a> Liveness<'a> {
     /// Calls `on_exit` for each node of `stmt` after its children, with its ancestors.
@@ -94,15 +103,34 @@ impl<'a> Liveness<'a> {
         stmt: &'a r::Statement,
         on_exit: &mut dyn FnMut(Node<'a>, &[Node<'a>]),
     ) -> Self {
+        Self::of_roots(&[Node::Statement(stmt)], on_exit)
+    }
+
+    /// As [`of`](Self::of) for the nodes of a statement or of a function's body.
+    pub(super) fn of_roots(
+        roots: &[Node<'a>],
+        on_exit: &mut dyn FnMut(Node<'a>, &[Node<'a>]),
+    ) -> Self {
+        Self::walk(roots, on_exit, &mut Vec::new())
+    }
+
+    fn walk(
+        roots: &[Node<'a>],
+        on_exit: &mut dyn FnMut(Node<'a>, &[Node<'a>]),
+        bodies: &mut Bodies,
+    ) -> Self {
         let mut read = ColumnIdSet::default();
-        referenced_column_ids(Node::Statement(stmt), &mut read);
+        for root in roots {
+            referenced_column_ids(*root, &mut read);
+        }
+        let mut may_fail = false;
         let mut entries = Vec::new();
         let mut row_counts = RowCounts::default();
         // Each `WITH` entry read, with the entry that reads it.
         let mut references = Vec::new();
         // Each column that copies another, with that one.
         let mut copies = Vec::new();
-        let mut stack = vec![(Node::Statement(stmt), false)];
+        let mut stack: Vec<_> = roots.iter().rev().map(|root| (*root, false)).collect();
         let mut children = Vec::new();
         let mut ancestors = Vec::new();
         while let Some((node, leaving)) = stack.pop() {
@@ -115,6 +143,24 @@ impl<'a> Liveness<'a> {
             }
             ancestors.pop();
             on_exit(node, &ancestors);
+            // BigQuery computes a column that nothing reads if that may fail because a subquery
+            // returns several rows, in the body of a function too (dry runs of 2026-12-29).
+            let takes_one_row = match node {
+                Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
+                    subquery.subquery_type == r::SubqueryType::Scalar
+                        && !row_counts.may_be_one(&subquery.subquery)
+                }
+                Node::Expr(expr) => (expr.user_defined_function())
+                    .is_some_and(|function| body_may_fail(function, bodies)),
+                _ => false,
+            };
+            if takes_one_row {
+                let is_a_subquery =
+                    |node: &Node<'_>| matches!(node, Node::Expr(r::Expr::SubqueryExpr(_)));
+                let block = ancestors.iter().rposition(is_a_subquery);
+                may_fail |= block.is_none();
+                read.extend(computed_columns(&ancestors[block.unwrap_or(0)..]));
+            }
             match node {
                 Node::WithEntry(entry) => {
                     row_counts.read(entry);
@@ -124,16 +170,6 @@ impl<'a> Liveness<'a> {
                     let query = &subquery.subquery;
                     if subquery.subquery_type != r::SubqueryType::Exists {
                         read.extend(ids(query.column_list()));
-                    }
-                    // BigQuery computes a column that nothing reads if that may fail because a
-                    // subquery returns several rows (dry runs of 2026-12-29).
-                    if subquery.subquery_type == r::SubqueryType::Scalar
-                        && !row_counts.may_be_one(query)
-                    {
-                        let is_a_subquery =
-                            |node: &Node<'_>| matches!(node, Node::Expr(r::Expr::SubqueryExpr(_)));
-                        let block = ancestors.iter().rposition(is_a_subquery).unwrap_or(0);
-                        read.extend(computed_columns(&ancestors[block..]));
                     }
                 }
                 Node::Scan(r::Scan::WithRef(reference)) => {
@@ -177,13 +213,34 @@ impl<'a> Liveness<'a> {
                 read.insert(column);
             }
         }
-        Liveness { live_entries, read }
+        Liveness {
+            live_entries,
+            read,
+            may_fail,
+        }
     }
 
     pub(super) fn reads(&self, location: &Location<'_>) -> bool {
         (location.with_entry).is_none_or(|entry| self.live_entries.contains(&entry))
             && location.columns.iter().all(|id| self.read.contains(*id))
     }
+}
+
+fn body_may_fail(function: &Arc<dyn UserDefinedFunction>, bodies: &mut Bodies) -> bool {
+    let address = Arc::as_ptr(function);
+    let known = bodies
+        .iter()
+        .find(|(body, _)| std::ptr::addr_eq(*body, address));
+    if let Some((_, may_fail)) = known {
+        return *may_fail;
+    }
+    let Some(body) = function.resolved_body() else {
+        return false;
+    };
+    let roots: Vec<_> = body.nodes().collect();
+    let may_fail = Liveness::walk(&roots, &mut |_, _| {}, bodies).may_fail;
+    bodies.push((address, may_fail));
+    may_fail
 }
 
 fn ids(columns: &[r::ResolvedColumn]) -> impl Iterator<Item = usize> {

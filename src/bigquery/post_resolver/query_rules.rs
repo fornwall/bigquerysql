@@ -286,11 +286,8 @@ impl<'a> Walk<'a, '_> {
                     analytic::tf_idf_window(call, group)?;
                 }
                 analytic::range_null_order(call, group)?;
-                // SHORTCUT: the count's liveness walk reads only the statement, so a called
-                // body's IS_FIRST count, which BigQuery rejects at the call, goes unchecked;
-                // replace with a liveness walk that follows called bodies.
-                self.is_first_count |= in_the_statement
-                    && analytic::is_first_count_is_valid(call, self.options) != Some(true);
+                self.is_first_count |=
+                    analytic::is_first_count_is_valid(call, self.options) != Some(true);
             }
             _ => {}
         }

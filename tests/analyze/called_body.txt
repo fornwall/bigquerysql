@@ -78,3 +78,29 @@ CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM UNNEST([1]) z GROUP BY STRUCT(z AS
 CREATE FUNCTION f() AS ((WITH a AS (SELECT DATE '2020-01-01' AS d) SELECT d FROM a)); CREATE MATERIALIZED VIEW mv OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 HOUR) AS WITH a AS (SELECT x FROM t) SELECT x, f() AS y FROM a
 CREATE FUNCTION f() AS ((WITH a AS (SELECT DATE '2020-01-01' AS d) SELECT d FROM a)); CREATE MATERIALIZED VIEW mv AS WITH a AS (SELECT x FROM t) SELECT x, f() AS y FROM a
   The query contains an feature that is not supported in incremental materialized views (possibly a subquery or UDF).
+
+# The count of an IS_FIRST call in a called function is checked where its result is read
+# dry runs against bigquerytest-503519, 2026-12-30
+CREATE FUNCTION f(a INT64) AS ((SELECT AS VALUE x FROM (SELECT IS_FIRST(-1) OVER (ORDER BY z) x FROM UNNEST([1]) z))); SELECT f(1)
+  The argument to the function is_first() cannot be null or negative
+CREATE FUNCTION f(a INT64) AS ((SELECT AS VALUE x FROM (SELECT IS_FIRST(NULL) OVER (ORDER BY z) x FROM UNNEST([1]) z))); SELECT 1 FROM UNNEST([1]) WHERE FALSE AND f(1) IS NULL
+  The argument to the function is_first() cannot be null or negative
+CREATE FUNCTION f(a INT64) AS ((SELECT AS VALUE v FROM (SELECT IS_FIRST(-1) OVER (ORDER BY z) x, 1 v FROM UNNEST([1]) z))); SELECT f(1)
+CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); CREATE FUNCTION g(a INT64) AS (f(a)); SELECT g(1)
+  The argument to the function is_first() cannot be null or negative
+CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); CREATE FUNCTION g(a INT64) AS (f(a)); SELECT 1
+CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); SELECT f(1), (SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1]) x)
+  The argument to the function is_first() cannot be null or negative
+# A call that nothing reads counts if its body may fail because a subquery returns several rows
+CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); SELECT v FROM (SELECT f(1) u, 2 v)
+  The argument to the function is_first() cannot be null or negative
+CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); CREATE FUNCTION g(a INT64) AS (f(a)); SELECT v FROM (SELECT g(1) u, 2 v)
+  The argument to the function is_first() cannot be null or negative
+CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); WITH t AS (SELECT f(1) u) SELECT 1
+CREATE FUNCTION f(a INT64) AS (ARRAY(SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); SELECT f(1)
+  The argument to the function is_first() cannot be null or negative
+CREATE FUNCTION f(a INT64) AS (ARRAY(SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); SELECT v FROM (SELECT f(1) u, 2 v)
+CREATE FUNCTION f(a INT64) AS (EXISTS(SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); SELECT f(1)
+CREATE FUNCTION f(a INT64) AS ((SELECT ANY_VALUE(k) FROM (SELECT IS_FIRST(-1) OVER () k FROM UNNEST([1])))); SELECT v FROM (SELECT f(1) u, 2 v)
+CREATE FUNCTION f(a INT64) AS ((SELECT ANY_VALUE(k) FROM (SELECT IS_FIRST(-1) OVER () k FROM UNNEST([1])))); SELECT f(1)
+  The argument to the function is_first() cannot be null or negative

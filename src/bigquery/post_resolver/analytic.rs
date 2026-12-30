@@ -1,6 +1,8 @@
 use super::liveness::{Liveness, Location};
+use super::walk::{CalledFunctions, called_body};
 use super::*;
 use crate::function::{BuiltinFunction, Function};
+use crate::resolved::visit::Node;
 
 /// DISTINCT on an analytic function that does not support it.
 pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
@@ -80,24 +82,40 @@ pub(super) fn is_first_count_is_valid(
     }
 }
 
+/// Checks the counts of the IS_FIRST calls whose result `stmt` reads, also those in the bodies of
+/// the functions that it calls.
 pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
-    let mut calls = Vec::new();
-    let liveness = Liveness::of(stmt, &mut |node, ancestors| {
-        if let Some(call) = node.as_expr().and_then(r::Expr::as_analytic_call) {
-            let is_valid = is_first_count_is_valid(call, options);
-            if is_valid != Some(true) {
-                calls.push((Location::of(ancestors), is_valid));
+    let mut functions = CalledFunctions::new();
+    let mut unread = vec![vec![Node::Statement(stmt)]];
+    let mut is_unknown = false;
+    while let Some(roots) = unread.pop() {
+        let mut counts = Vec::new();
+        let mut calls = Vec::new();
+        let liveness = Liveness::of_roots(&roots, &mut |node, ancestors| {
+            let Some(expr) = node.as_expr() else { return };
+            if let Some(call) = expr.as_analytic_call() {
+                let is_valid = is_first_count_is_valid(call, options);
+                if is_valid != Some(true) {
+                    counts.push((Location::of(ancestors), is_valid));
+                }
+            } else if expr.user_defined_function().is_some() {
+                calls.push((Location::of(ancestors), expr));
             }
+        });
+        counts.retain(|(location, _)| liveness.reads(location));
+        if counts.iter().any(|(_, is_valid)| *is_valid == Some(false)) {
+            reject!("The argument to the function is_first() cannot be null or negative");
         }
-    });
-    calls.retain(|(location, _)| liveness.reads(location));
-    if calls.iter().any(|(_, is_valid)| *is_valid == Some(false)) {
-        reject!("The argument to the function is_first() cannot be null or negative");
+        is_unknown |= !counts.is_empty();
+        calls.retain(|(location, _)| liveness.reads(location));
+        for (_, call) in calls {
+            unread.extend(called_body(call, &mut functions).map(Iterator::collect));
+        }
     }
-    if calls.is_empty() {
-        return Ok(());
+    if is_unknown {
+        return Err(Error::unsupported(
+            "the NULL or negative IS_FIRST count check of an unevaluated argument",
+        ));
     }
-    Err(Error::unsupported(
-        "the NULL or negative IS_FIRST count check of an unevaluated argument",
-    ))
+    Ok(())
 }
