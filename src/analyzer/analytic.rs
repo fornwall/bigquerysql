@@ -404,7 +404,7 @@ impl<'a> Analyzer<'a> {
         }
         let support = builtin.window();
         if support.is_none() && builtin == BuiltinFunction::PropertyExists {
-            self.resolve_property_exists(call.args, call.span, scope)?;
+            self.resolve_property_exists(&call, scope)?;
         }
         // BigQuery resolves the arguments, though not the window, before the errors.
         let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;

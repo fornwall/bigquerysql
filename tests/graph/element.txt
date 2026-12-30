@@ -285,6 +285,14 @@ GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a, (ID)) AS p
 GRAPH g MATCH (a:Person) RETURN (a).PROPERTY_EXISTS(`id`) AS p
   tree: Literal(String("id"), STRING)
 
+# The alias of an argument of PROPERTY_EXISTS is refused once the call resolves (dry runs of 2026-12-30)
+GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a AS z, id) AS p
+  Unexpected function call argument alias found at PROPERTY_EXISTS at [1:51]
+GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a, id AS z) AS p
+  Second argument of PROPERTY_EXISTS must be identifier of the property at [1:52]
+SELECT PROPERTY_EXISTS(1 AS z, b)
+  First argument of PROPERTY_EXISTS must be GRAPH_ELEMENT at [1:24]
+
 # Label kind and property errors precede operator resolution
 GRAPH g MATCH (n:UnknownLabel) RETURN 1 AS x
   Label UnknownLabel not found in property graph g at [1:18]

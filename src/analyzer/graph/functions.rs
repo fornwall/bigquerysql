@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use super::super::{Analyzer, Scope};
 use super::pattern::element::label_expr;
+use crate::analyzer::expr::CallArguments;
+use crate::analyzer::expr::call::UnresolvedCall;
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
@@ -59,13 +61,17 @@ impl Analyzer<'_> {
     /// as written, as a STRING literal.
     pub(crate) fn resolve_property_exists(
         &mut self,
-        args: crate::analyzer::expr::CallArguments<'_>,
-        span: Span,
+        call: &UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        property_exists_arity(args, span)?;
+        let args = call.args;
+        property_exists_arity(args, call.span)?;
         let (Some(element), Some(property)) = (args.get(0), args.get(1)) else {
             unreachable!("PROPERTY_EXISTS was checked to have two arguments");
+        };
+        let element = match element {
+            ast::Expr::ExpressionWithAlias { expr, .. } => expr,
+            element => element,
         };
         let resolved_element = self.resolve_expr(element, scope)?;
         let Type::GraphElement(element_type) = resolved_element.ty() else {
@@ -90,6 +96,7 @@ impl Analyzer<'_> {
                 graph.full_name()
             );
         }
+        args.reject_alias(call.path)?;
         let name = r::Expr::literal(r::Value::String(name.to_owned()), Type::String);
         Ok(r::Expr::call(
             Function::Builtin(BuiltinFunction::PropertyExists),
@@ -129,10 +136,7 @@ impl Analyzer<'_> {
 
 /// Rejects a PROPERTY_EXISTS call without exactly two arguments, which BigQuery checks
 /// before reading any of them or the call's modifiers.
-pub(crate) fn property_exists_arity(
-    args: crate::analyzer::expr::CallArguments<'_>,
-    span: Span,
-) -> Result<()> {
+pub(crate) fn property_exists_arity(args: CallArguments<'_>, span: Span) -> Result<()> {
     if args.len() == 2 {
         return Ok(());
     }

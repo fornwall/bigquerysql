@@ -250,7 +250,7 @@ impl Analyzer<'_> {
         let (function, call) = self.resolve_called_function(call, scope, hint_list)?;
         match function {
             Function::Builtin(BuiltinFunction::PropertyExists) => {
-                self.resolve_property_exists(call.args, call.span, scope)
+                self.resolve_property_exists(&call, scope)
             }
             function if self.calls_as_aggregate(&function) => {
                 self.resolve_aggregate_call(function, call, scope)
