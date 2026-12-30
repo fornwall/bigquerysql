@@ -170,6 +170,21 @@ impl Analyzer<'_> {
                     value.ty()
                 );
             }
+            let refused = match value.as_literal() {
+                Some(r::Value::Array(candidates)) if candidates.is_empty() => {
+                    Some("empty input ARRAY")
+                }
+                Some(r::Value::Array(candidates)) if candidates.contains(&r::Value::Null) => {
+                    Some("NULL element in the input ARRAY")
+                }
+                _ => None,
+            };
+            if let Some(refused) = refused {
+                reject!(
+                    arg.span(),
+                    "Function {function} is not supported for {refused}"
+                );
+            }
             values.push(value);
         }
         Ok(Some(if is_range {

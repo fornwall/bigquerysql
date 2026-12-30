@@ -95,6 +95,10 @@ CREATE MODEL m OPTIONS(hidden_units=HPARAM_CANDIDATES([1])) AS SELECT nope
   No matching signature for function HPARAM_CANDIDATES for type: ARRAY<INT64>. Supported input ARRAY type: ARRAY<STRUCT<ARRAY>> at [1:55]
 CREATE MODEL m OPTIONS(tree_method=HPARAM_CANDIDATES([1])) AS SELECT nope
   No matching signature for function HPARAM_CANDIDATES for type: ARRAY<INT64>. Supported input ARRAY type: ARRAY<STRING> at [1:54]
+CREATE MODEL sq_scratch.m OPTIONS(l2_reg=HPARAM_CANDIDATES([]), model_type='x') AS SELECT 1 a, 2 label
+  Function HPARAM_CANDIDATES is not supported for empty input ARRAY at [1:60]
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', l2_reg=HPARAM_CANDIDATES([0.1, NULL]), num_trials=2) AS SELECT 1 a, 2 label
+  Function HPARAM_CANDIDATES is not supported for NULL element in the input ARRAY at [1:85]
 SELECT HPARAM_RANGE(1, 2)
   Function not found: HPARAM_RANGE at [1:8]
 
@@ -672,6 +676,10 @@ CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', input_label_cols=['a'
   Option `max_iterations` should be greater than 0, but was 0.
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', input_label_cols=[]) AS SELECT 1 a, 2 label
   Empty arrays are not allowed; failed to set 'input_label_cols' in OPTIONS() at [1:60]
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', labels=[]) AS SELECT 1 a, 2 label
+  Empty arrays are not allowed; failed to set 'labels' in OPTIONS() at [1:56]
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', labels=['a', NULL]) AS SELECT 1 a, 2 label
+  NULL elements are not allowed; failed to set 'labels' in OPTIONS() at [1:60]
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LOGISTIC_REG', class_weights=[]) AS SELECT 1 a, 2 label
   Empty arrays are not allowed; failed to set 'class_weights' in OPTIONS() at [1:62]
 

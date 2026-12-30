@@ -292,8 +292,11 @@ impl DdlOption {
             });
         }
         let holds_null = matches!(value, Value::Array(_)) && elements.contains(&Value::Null);
-        let takes_null = self.name == "labels" || self.ty == OptionType::StringOrStringArray;
-        let takes_none = !matches!(self.name, "class_weights" | "input_label_cols");
+        // The labels of a model are the columns that it learns to predict.
+        let are_labels_of_object = self.name == "labels" && self.ty == OptionType::StringPairArray;
+        let takes_null = are_labels_of_object || self.ty == OptionType::StringOrStringArray;
+        let takes_none = are_labels_of_object
+            || !matches!(self.name, "class_weights" | "input_label_cols" | "labels");
         let refused = match elements {
             [] if !takes_none => "Empty arrays",
             _ if holds_null && !takes_null => "NULL elements",
