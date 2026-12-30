@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use super::super::{Analyzer, Scope};
+use super::pattern::element::label_expr;
 use crate::ast;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::lexer::keyword::to_identifier_literal;
@@ -78,12 +80,7 @@ impl Analyzer<'_> {
         let [property_name] = path.names.as_slice() else {
             return Err(not_a_property_identifier(property.span()));
         };
-        let reference: Vec<&str> = element_type
-            .graph_reference
-            .iter()
-            .map(String::as_str)
-            .collect();
-        let graph = self.property_graph_named(&reference, None)?;
+        let graph = self.property_graph_of(element_type, None)?;
         let name = property_name.as_str();
         if graph.property_declaration(name).is_none() {
             reject!(
@@ -99,6 +96,34 @@ impl Analyzer<'_> {
             vec![resolved_element, name],
             Type::Bool,
         ))
+    }
+
+    /// Finds the errors in `operand IS LABELED label`, before the one that says that BigQuery does
+    /// not support it.
+    pub(crate) fn check_is_labeled(
+        &mut self,
+        operand: &ast::Expr,
+        label: &ast::GraphLabelExpr,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
+        let resolved = self.resolve_expr(operand, scope)?;
+        let Type::GraphElement(element) = resolved.ty() else {
+            reject!(
+                operand.span(),
+                "Operand to IS LABELED must be a graph element"
+            );
+        };
+        if !matches!(resolved, r::Expr::ColumnRef { .. }) {
+            reject!(
+                operand.span(),
+                "Operand to IS LABELED must be a column reference"
+            );
+        }
+        let graph = self.property_graph_of(element, None)?;
+        label_expr(&graph, label, element.kind)?;
+        let error = invalid!("IS [NOT] LABELED predicate is not supported yet");
+        self.deferred_errors.defer(Before::Rules, error);
+        Ok(r::Expr::literal(r::Value::Bool(true), Type::Bool))
     }
 }
 

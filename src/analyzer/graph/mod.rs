@@ -4,6 +4,7 @@ use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
+use crate::types::GraphElementType;
 use operator::WorkingTable;
 use std::sync::Arc;
 
@@ -128,6 +129,16 @@ impl Analyzer<'_> {
             input_scan: Box::new(input),
             shape_expr_list: Vec::new(),
         })
+    }
+
+    /// The graph that `element` belongs to.
+    fn property_graph_of(
+        &self,
+        element: &GraphElementType,
+        span: Option<Span>,
+    ) -> Result<Arc<PropertyGraph>> {
+        let names: Vec<&str> = element.graph_reference.iter().map(String::as_str).collect();
+        self.property_graph_named(&names, span)
     }
 
     pub(super) fn property_graph_named(

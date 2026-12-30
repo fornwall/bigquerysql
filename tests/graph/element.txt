@@ -441,3 +441,23 @@ SELECT 1 IS SOURCE OF 2
     Argument types: INT64, INT64
     Signature: GRAPH_NODE IS SOURCE OF GRAPH_EDGE
       Argument 1: expected GRAPH_NODE, found INT64 at [1:8]
+
+# IS LABELED is refused only after the statement resolves (dry runs of 2026-12-30)
+GRAPH g MATCH (n) WHERE n IS LABELED Person RETURN n.id
+  IS [NOT] LABELED predicate is not supported yet
+GRAPH g MATCH (n) WHERE n IS NOT LABELED Person RETURN n.id
+  IS [NOT] LABELED predicate is not supported yet
+GRAPH g MATCH (n) WHERE n IS LABELED Person AND nosuch RETURN n.id
+  Unrecognized name: nosuch at [1:49]
+GRAPH g MATCH (n) WHERE n IS LABELED Person RETURN nosuch
+  Unrecognized name: nosuch at [1:52]
+GRAPH g MATCH (n) WHERE n IS LABELED Nosuch RETURN n.id
+  Label Nosuch not found in property graph g at [1:38]
+GRAPH g MATCH (n) WHERE n.id IS NOT LABELED Person RETURN n.id
+  Operand to IS LABELED must be a graph element at [1:25]
+GRAPH g MATCH ((a)-[e]->(b)){1, 3} RETURN ARRAY_FIRST(a) IS LABELED Nosuch AS x
+  Operand to IS LABELED must be a column reference at [1:43]
+SELECT NULL IS LABELED Person
+  Operand to IS LABELED must be a graph element at [1:8]
+SELECT x AS a, x AS a FROM GRAPH_TABLE(g MATCH (n) WHERE n IS LABELED Person COLUMNS (n.id AS x))
+  IS [NOT] LABELED predicate is not supported yet

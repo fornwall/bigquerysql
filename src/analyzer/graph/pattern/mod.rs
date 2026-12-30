@@ -12,7 +12,7 @@ use super::super::{
 use crate::analyzer::expr::literal::int_literal;
 
 mod cost;
-mod element;
+pub(super) mod element;
 mod expression;
 mod filter;
 mod label;

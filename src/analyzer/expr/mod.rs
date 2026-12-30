@@ -151,9 +151,7 @@ impl Analyzer<'_> {
 
             E::Unary { op, operand, span } => self.resolve_unary_expr(*op, operand, *span, scope),
             E::Parenthesized { inner, .. } => self.resolve_expr(inner, scope),
-            E::GraphIsLabeled { .. } => Err(Error::unsupported(
-                "`IS [NOT] LABELED` resolution (property-graph catalog not ported)",
-            )),
+            E::GraphIsLabeled { expr, label, .. } => self.check_is_labeled(expr, label, scope),
             E::Binary {
                 op,
                 left,

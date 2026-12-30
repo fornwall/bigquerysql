@@ -319,6 +319,10 @@ BigQuery reports an EXPORT DATA without `uri` before its other options and its q
 2026-11-08).
 + Option 'uri' is missing or empty.
 
+[configuration]
+BigQuery refuses IS [NOT] LABELED once the rest of the statement resolves (dry runs of 2026-12-30).
++ IS [NOT] LABELED predicate is not supported yet
+
 [failing]
 BigQuery reports a lone temporary model or a property graph first.
 sql: create temp *

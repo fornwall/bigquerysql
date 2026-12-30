@@ -228,7 +228,7 @@ pub(super) fn resolve_label_expr(
     label_expr(graph, &filter.expr, kind)
 }
 
-fn label_expr(
+pub(in crate::analyzer::graph) fn label_expr(
     graph: &PropertyGraph,
     expr: &ast::GraphLabelExpr,
     kind: GraphElementKind,

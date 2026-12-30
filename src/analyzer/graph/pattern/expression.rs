@@ -12,19 +12,7 @@ impl Analyzer<'_> {
         name: &str,
         span: Span,
     ) -> Result<r::Expr> {
-        let graph_name = &element_type(&element).graph_reference;
-        let names: Vec<&str> = graph_name.iter().map(String::as_str).collect();
-        let found = self.catalog.find_property_graph(&names);
-        let Some(graph) = crate::analyzer::catalog_hit(found, Some(span))? else {
-            return Err(Error::analysis_of(
-                AnalysisKind::CatalogFailure,
-                span,
-                format!(
-                    "Property graph type references missing graph: {}",
-                    names.join(".")
-                ),
-            ));
-        };
+        let graph = self.property_graph_of(element_type(&element), Some(span))?;
         property_access(&graph, element, name, span)
     }
 }
