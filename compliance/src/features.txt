@@ -872,8 +872,8 @@ TABLESAMPLE_FROM_TABLE_VALUED_FUNCTIONS off maximum
 `SELECT * FROM APPENDS(TABLE ds.t, NULL, NULL) TABLESAMPLE SYSTEM (10 PERCENT)` answers `TABLESAMPLE from table-valued function calls is not supported at [1:59]` (2026-07-31; resolver_query.cc:16394-16397).
 off: TABLESAMPLE from table-valued function calls is not supported
 
-TAG_DATA_POLICY_DDL off
-`CREATE DATA_POLICY ds.p WITH CONDITION (TRUE)` answers `Syntax error: Expected end of input but got keyword WITH at [1:40]` and `ALTER DATA_POLICY ds.p SET CONDITION (TRUE)` `Syntax error: Expected keyword AS or keyword DEFAULT or keyword ON or keyword OPTIONS but got identifier "CONDITION" at [1:43]`: BigQuery's grammar lacks the clause.
+TAG_DATA_POLICY_DDL on
+`CREATE DATA_POLICY` with `WITH CONDITION (TRUE)` and `ALTER DATA_POLICY` with `SET CONDITION (TRUE)` are accepted for a quoted name such as region-us.p (2026-12-30).
 
 TEMPLATE_FUNCTIONS on maximum
 Accepts `CREATE TEMP FUNCTION anyf(x ANY TYPE) AS (x + 1); SELECT anyf(1)` and an ANY TABLE parameter of a persistent table function; ANY PROTO, ENUM, STRUCT and ARRAY are errors (2026-08-01; resolver_stmt.cc:6153, :6182).
