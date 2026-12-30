@@ -8,7 +8,7 @@ use crate::types::Type;
 
 use super::super::GRAPH_TABLE_PRODUCER;
 use super::{WorkingTable, check_unambiguous};
-use crate::analyzer::set_op::{Branch, column_supertypes, operation_type};
+use crate::analyzer::set_op::{Branch, column_names_to_string, column_supertypes, operation_type};
 use crate::analyzer::{Analyzer, NamedColumn, shared_names};
 
 impl Analyzer<'_> {
@@ -114,17 +114,19 @@ impl Analyzer<'_> {
             branches.push(Branch::new((resolved.scan, resolved.names)));
         }
 
-        let names = align_graph_set_branches(&mut branches, first.op.span)?;
+        align_graph_set_branches(&mut branches, first.op.span)?;
+        let names = Rc::clone(&branches[0].namelist);
         let supertypes = column_supertypes(
             &branches,
             names.len(),
-            &|index| names[index].to_string(),
+            &|index| names[index].name.to_string(),
             op_type,
             first.op.span,
         )?;
-        let columns = names.into_iter().zip(&supertypes);
-        let column_list: Vec<_> = columns
-            .map(|(name, ty)| self.new_column("$graph_set_op", name, ty.clone()))
+        let column_list: Vec<_> = (names.iter().zip(&supertypes))
+            .map(|(named, ty)| {
+                self.new_column("$graph_set_op", Arc::clone(&named.name), ty.clone())
+            })
             .collect();
         self.recorded_column_access.extend(&column_list);
         let targets: Vec<&Type> = supertypes.iter().collect();
@@ -158,33 +160,26 @@ impl Analyzer<'_> {
 }
 
 /// Puts the columns of each branch in the order the first branch names them.
-fn align_graph_set_branches(
-    branches: &mut [Branch],
-    error_location: crate::Span,
-) -> Result<Vec<Arc<str>>> {
-    let names = |branch: &Branch| -> Vec<Arc<str>> {
-        let names = branch.namelist.iter();
-        names.map(|named| Arc::clone(&named.name)).collect()
-    };
-    let first_names = names(&branches[0]);
+fn align_graph_set_branches(branches: &mut [Branch], error_location: crate::Span) -> Result<()> {
+    let first = Rc::clone(&branches[0].namelist);
     for (index, branch) in branches.iter_mut().enumerate().skip(1) {
-        let find = |name: &Arc<str>| branch.namelist.first(name).cloned();
-        let aligned: Option<Vec<NamedColumn>> = first_names.iter().map(find).collect();
-        match aligned.filter(|_| branch.namelist.len() == first_names.len()) {
+        let find = |named: &NamedColumn| branch.namelist.first(&named.name).cloned();
+        let aligned: Option<Vec<NamedColumn>> = first.iter().map(find).collect();
+        match aligned.filter(|_| branch.namelist.len() == first.len()) {
             Some(aligned) => branch.namelist = shared_names(aligned),
             None => {
                 reject!(
                     error_location,
                     "GQL set operation requires all input queries to have identical column names, \
-                     but the first query has [{}] and query {} has [{}]",
-                    first_names.join(", "),
+                     but the first query has {} and query {} has {}",
+                    column_names_to_string(&first),
                     index + 1,
-                    names(branch).join(", ")
+                    column_names_to_string(&branch.namelist)
                 );
             }
         }
     }
-    Ok(first_names)
+    Ok(())
 }
 
 /// Replaces the columns of a branch, computing `exprs` over its last operator.

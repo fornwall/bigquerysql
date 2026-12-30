@@ -87,9 +87,9 @@ fn matching_sql(metadata: &ast::SetOperationMetadata) -> String {
     }
 }
 
-fn column_names_to_string(branch: &BranchNames<'_>) -> String {
-    let names: Vec<String> = branch
-        .columns
+/// The names in brackets, as errors list them.
+pub(in crate::analyzer) fn column_names_to_string(columns: &NameList) -> String {
+    let names: Vec<String> = columns
         .iter()
         .map(|column| crate::lexer::keyword::to_identifier_literal(&column.name))
         .collect();
@@ -185,9 +185,9 @@ pub(super) fn names_from_branches(
                      and {} has {}",
                     matching_sql(operator),
                     syntax.branch_label(0),
-                    column_names_to_string(first),
+                    column_names_to_string(first.columns),
                     syntax.branch_label(branch.branch),
-                    column_names_to_string(branch),
+                    column_names_to_string(branch.columns),
                 )
             }),
     };

@@ -1,4 +1,5 @@
 mod by_name;
+pub(super) use by_name::column_names_to_string;
 mod recursive;
 
 use crate::analyzer::select::star::listed_identifier;

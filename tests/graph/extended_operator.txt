@@ -64,8 +64,8 @@ GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT TABLESAMPLE BERN
   Duplicate alias weight found at [1:99]
 
 # Graph set strict errors match the reference analyzer
-GRAPH g RETURN 1 AS x UNION ALL RETURN 2 AS y
-  GQL set operation requires all input queries to have identical column names, but the first query has [x] and query 2 has [y] at [1:23]
+GRAPH g RETURN 1 AS x, 2 AS `a b` UNION ALL RETURN 2 AS y
+  GQL set operation requires all input queries to have identical column names, but the first query has [x, `a b`] and query 2 has [y] at [1:35]
 GRAPH g RETURN 1 AS x UNION ALL RETURN 's' AS x
   Column x in UNION ALL has incompatible types: INT64, STRING at [1:23]
 GRAPH g RETURN 1 AS x UNION ALL RETURN 2 AS x UNION ALL RETURN 's' AS x
