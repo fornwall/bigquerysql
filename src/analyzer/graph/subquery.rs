@@ -134,12 +134,10 @@ impl Analyzer<'_> {
             columns: shared_names(captures.iter().cloned()),
             ..Scope::default()
         };
-        let outer_correlation = self
-            .correlation
-            .replace(Rc::new(CorrelationScope::new(capture_scope)));
         let outer_captures = std::mem::replace(&mut self.graph.call_captures, captures);
-        let resolved = self.resolve_graph_operator_list(ops, WorkingTable::single_row(query.span));
-        self.correlation = outer_correlation;
+        let resolved = self.correlated_to(capture_scope, |analyzer| {
+            analyzer.resolve_graph_operator_list(ops, WorkingTable::single_row(query.span))
+        });
         self.graph.call_captures = outer_captures;
         let resolved = resolved?;
 
@@ -153,6 +151,20 @@ impl Analyzer<'_> {
             names,
             names_span: input.names_span,
         })
+    }
+}
+
+impl Analyzer<'_> {
+    /// What `resolve` gives where the queries that it resolves read the columns of `scope`.
+    pub(super) fn correlated_to<T>(
+        &mut self,
+        scope: Scope,
+        resolve: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let outer = (self.correlation).replace(Rc::new(CorrelationScope::new(scope)));
+        let resolved = resolve(self);
+        self.correlation = outer;
+        resolved
     }
 }
 

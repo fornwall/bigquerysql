@@ -99,6 +99,13 @@ GRAPH ds.g MATCH (n) CALL emit((SELECT n.id)) YIELD value AS y RETURN y AS resul
 GRAPH ds.g LET x = 1 CALL emit(VALUE { MATCH (m) WHERE m.id = x RETURN m.id }) YIELD value AS y RETURN y AS result
   tree: GraphCallScan parameter_list=[($graph_table.x#1 INT64)]
   tree: SubqueryExpr(Scalar, parameter_list=[($graph_table.x#1 INT64, is_correlated)]
+# So does the query of a table argument, while a call in FROM does not see the tables before it
+# BigQuery dry runs of 2026-12-30; the tree is that of GoogleSQL
+GRAPH ds.g LET z = [1, 2] CALL GAP_FILL((SELECT TIMESTAMP_SECONDS(q) AS t FROM UNNEST(z) AS q), 't', INTERVAL 1 DAY) YIELD t RETURN t
+  tree: GraphCallScan parameter_list=[($graph_table.z#1 ARRAY<INT64>)]
+  tree: ColumnRef($graph_table.z#1 ARRAY<INT64>, is_correlated)
+SELECT 1 AS x FROM (SELECT 1 AS z) AS a, GAP_FILL((SELECT TIMESTAMP_SECONDS(a.z) AS t), 't', INTERVAL 1 DAY)
+  Unrecognized name: a at [1:77]
 # The column SUM(a) aggregates is no parameter of the call
 GRAPH ds.g LET x = 1 CALL emit(x + (SELECT z FROM GRAPH_TABLE(ds.g LET a = [1, 2] LET z = SUM(a) RETURN z))) YIELD value AS y RETURN y AS result
   tree: GraphCallScan parameter_list=[($graph_table.x#1 INT64)]

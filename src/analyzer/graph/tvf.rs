@@ -29,7 +29,10 @@ impl Analyzer<'_> {
         }
 
         let scope = self.graph_scope(&input.names);
-        let (mut subquery, tvf_names) = self.resolve_tvf(&call.tvf, &scope, None)?;
+        let resolved = self.correlated_to(scope.clone(), |analyzer| {
+            analyzer.resolve_tvf(&call.tvf, &scope, None)
+        });
+        let (mut subquery, tvf_names) = resolved?;
         self.recorded_column_access.extend(subquery.column_list());
         let names = yield_names(call, tvf_names)?;
         self.reject_graph_output_capture_collisions(&names, call.span)?;
