@@ -293,6 +293,8 @@ EXPORT DATA OPTIONS(uri = NULL, format = 'CSV') AS SELECT nope
 # Export data checks its values in order, then what the uri and the format allow
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', compression = 'LZ4', format = 'ORC') AS SELECT 1 AS a
   'LZ4' is not a valid value; failed to set 'compression' in EXPORT DATA OPTIONS
+EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'ORC') AS SELECT 1 AS a
+  'ORC' is not a valid value; failed to set 'format' in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = NULL) AS SELECT 1 AS a
   Option 'format' is missing or empty.
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'JSON', header = TRUE) AS SELECT 1 AS a

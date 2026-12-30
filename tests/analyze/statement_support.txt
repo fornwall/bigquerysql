@@ -21,8 +21,12 @@ CALL p(1)
   Procedure is not found: p at [1:6]
 
 # A statement kind BigQuery lacks
+CREATE SEQUENCE s
+  Statement not supported: CreateSequenceStatement at [1:1]
 CREATE DATABASE db
   Statement not supported: CreateDatabaseStatement at [1:1]
+RENAME TABLE a TO b
+  Statement not supported: RenameStatement at [1:1]
 DEFINE TABLE t1 (a=1)
   Statement not supported: DefineTableStatement at [1:1]
 SHOW TABLES like 'KitchenSync%'
@@ -31,6 +35,12 @@ DESCRIBE INDEX myindex
   Statement not supported: DescribeStatement at [1:1]
 EXPLAIN SELECT * FROM 'a.b'
   Statement not supported: ExplainStatement at [1:1]
+START BATCH
+  Statement not supported: StartBatchStatement at [1:1]
+RUN BATCH
+  Statement not supported: RunBatchStatement at [1:1]
+ABORT BATCH
+  Statement not supported: AbortBatchStatement at [1:1]
 ANALYZE OPTIONS(p1=a1,p2=a2) KeyValue(key)
   Statement not supported: AnalyzeStatement at [1:1]
 SET TRANSACTION ISOLATION LEVEL serializable
