@@ -63,7 +63,7 @@ impl Parser<'_> {
     }
 
     fn parse_tvf_argument_value(&mut self) -> TvfArgumentValue {
-        if self.at([kw::SELECT, kw::WITH]) {
+        if self.at([kw::SELECT, kw::WITH]) && !self.peek_with_expression(0) {
             let keyword = self.text(self.span()).to_ascii_uppercase();
             self.fail(
                 self.span(),
