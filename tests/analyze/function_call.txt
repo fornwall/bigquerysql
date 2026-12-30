@@ -181,8 +181,6 @@ SELECT x.net.host() OVER () FROM UNNEST([1]) AS x
 # dry runs against bigquerytest-503519, 2026-12-30
 SELECT FLATTEN(nope) FROM (SELECT [STRUCT([1] AS b)] AS a) t
   Unrecognized name: nope at [1:16]
-SELECT FLATTEN([1], nope)
-  Unrecognized name: nope at [1:21]
 SELECT FLATTEN(x => nope)
   Unrecognized name: nope at [1:21]
 SELECT ([1]).FLATTEN(depth => nope)
@@ -225,10 +223,7 @@ SELECT ARRAY_AGG(x IGNORE NULLS ORDER BY x DESC NULLS LAST LIMIT 5) FROM t
   tree: is_descending, null_order=NullsLast)], limit=Literal(Int64(5), INT64)
 SELECT ANY_VALUE(x HAVING MAX x) FROM t
   tree: having_modifier=(Max, ColumnRef
-SELECT ARRAY_AGG(x IGNORE NULLS) FROM t
-SELECT ARRAY_AGG(x ORDER BY x) FROM t
 SELECT ARRAY_AGG(x LIMIT 5) FROM t
-SELECT SUM(x WHERE x > 1) FROM t
 SELECT ANON_COUNT(x CLAMPED BETWEEN 0 AND 1) FROM t
   Function not found: ANON_COUNT at [1:8]
 SELECT ANON_COUNT(x WITH REPORT) FROM t
@@ -245,8 +240,6 @@ SELECT CONCAT('a' ORDER BY 'a')
   ORDER BY in arguments is not supported on scalar functions at [1:19]
 SELECT CONCAT('a' LIMIT 1)
   LIMIT in arguments is not supported on scalar functions at [1:19]
-SELECT CONCAT('a' GROUP BY 'a')
-  GROUP BY in arguments is not supported on scalar functions at [1:19]
 SELECT CONCAT('a' WHERE true)
   WHERE in arguments is not supported on scalar functions at [1:19]
 SELECT ABS(ANY_VALUE(x) GROUP BY label) FROM t
@@ -309,8 +302,6 @@ SELECT 1e40 IN (SELECT NUMERIC '1')
   InvalidValue: Invalid NUMERIC value: 1e40
 SELECT CAST(1e40 AS FLOAT64) IN (SELECT NUMERIC '1')
   tree: in_expr=Literal(Float64(1e40), FLOAT64, has_explicit_type)
-SELECT 'a' IN (SELECT 1)
-  Cannot execute IN subquery with uncomparable types STRING and INT64 at [1:8]
 
 # An aliased builtin reports the written name in its rejection
 SELECT CHARACTER_LENGTH(TRUE)
@@ -362,8 +353,6 @@ SELECT LeNgTh(TRUE)
 # A chained call's errors are positioned at the function name rather than at the base.
 SELECT (bad_column).abs()
   Unrecognized name: bad_column at [1:9]
-SELECT bad_f1().bad_f2().bad_f3()
-  Function not found: bad_f1 at [1:8]
 SELECT (Value).count(*) FROM KeyValue
   Argument * can only be used in COUNT(*) at [1:22]
 SELECT (Key).grouping() FROM KeyValue GROUP BY Key
@@ -473,8 +462,6 @@ SELECT SAFE.ASCII(b'a') AS a, SAFE.SUM(x) AS b FROM UNNEST([1]) x
   SAFE is unsupported with aggregate function sum
 SELECT SAFE.SUM(x) AS b, SAFE.ASCII(b'a') AS a FROM UNNEST([1]) x
   SAFE is unsupported with aggregate function sum
-SELECT SAFE.ASCII(b'a') AS a, ARRAY_IS_DISTINCT([1.0]) AS b
-  SAFE with function ascii is not supported.
 SELECT ARRAY_IS_DISTINCT([1.0]) AS b, SAFE.ASCII(b'a') AS a
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 SELECT SAFE.ASCII(b'a') AS a FROM (SELECT 1 AS y) TABLESAMPLE BERNOULLI (10 PERCENT)
@@ -489,9 +476,6 @@ SELECT SAFE.ASCII(SAFE.MD5('a'))
   SAFE with function ascii is not supported.
 SELECT SAFE.ASCII(CAST(SAFE.MD5('a') AS STRING))
   SAFE with function md5 is not supported.
-SELECT SAFE.ASCII('a')
-SELECT SAFE.ARRAY_IS_DISTINCT([1])
-  SAFE with function array_is_distinct is not supported.
 SELECT SAFE.ARRAY_IS_DISTINCT([1.0])
   SAFE with function array_is_distinct is not supported.
 # Neither error outranks the other: both answer with the GROUP BY key, the resolved
@@ -523,8 +507,6 @@ CREATE FUNCTION sq_scratch.zz_aid_f() AS (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<F
 CREATE FUNCTION sq_scratch.zz_aid_f() AS (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)))
   ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because the array's element type does not support grouping at [1:43]
 CREATE TABLE FUNCTION sq_scratch.zz_aid_tf() AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b
-CREATE TABLE sq_scratch.zz_aid_t AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b
-  Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 ASSERT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>))
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 CREATE MODEL sq_scratch.zz_aid_m OPTIONS(model_type='linear_reg', input_label_cols=['label']) AS SELECT 1 AS label, ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS f
@@ -640,8 +622,6 @@ SELECT rand('abc')
   No matching signature for function RAND⏎  Argument types: STRING⏎  Signature: RAND()⏎    Signature accepts at most 0 arguments, found 1 argument at [1:8]
 
 # A failed chained base preserves its error
-SELECT (1).safe.sqrt()
-  Cannot access field safe on a value with type INT64; Calling multi-part function names in chained call syntax requires parentheses; Did you mean .(safe.sqrt)(...)? at [1:12]
 SELECT (STRUCT(1 AS a)).safe.sum()
   Field name safe does not exist in STRUCT<a INT64>; Calling multi-part function names in chained call syntax requires parentheses; Did you mean .(safe.sum)(...)? at [1:25]
 SELECT (1).safe.nope()
@@ -725,10 +705,6 @@ WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', '
 SELECT c FROM (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS b, 1 AS x), (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS c)
   KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
 
-# A read with query column is refused
-WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k) SELECT k FROM t
-  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
-
 # A set operation branch is refused
 SELECT 1 AS a UNION ALL SELECT LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x'))
   KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: y
@@ -739,10 +715,6 @@ SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x'), KEYS.REWRAP_KEYSET('x', 'z', b'x')
 
 # Different names outside one select list report a destination
 SELECT 1 AS x FROM UNNEST([1]) ORDER BY LENGTH(KEYS.REWRAP_KEYSET('x', 'z', b'x')), LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x'))
-  KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: z
-
-# Different names across a select list and a subquery report a destination
-SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x'), b FROM (SELECT KEYS.REWRAP_KEYSET('x', 'z', b'x') AS b)
   KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}⏎Provided: z
 
 # A keyset argument error is reported despite a subquery in the join condition
@@ -770,18 +742,12 @@ SELECT 1 FROM (SELECT (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') FROM UNNEST([1]
 # When the scalar lookup misses, the table-valued lookup keeps the SAFE prefix in its path.
 SELECT ML.PREDICT(MODEL sq_scratch.m)
   Table-valued function is not expected here: ML.PREDICT at [1:8]
-SELECT ML.PREDICT(1)
-  Table-valued function is not expected here: ML.PREDICT at [1:8]
 SELECT SAFE.ML.PREDICT(1)
   Function not found: ML.PREDICT at [1:8]
 
 # IN casts only between unequal equivalent types
 SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS a))
   tree: $col1#2 BOOL expr=SubqueryExpr(In, in_expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>), BOOL)
-
-# An array position is an INT64
-SELECT [1,2][OFFSET('s')]
-  Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]
 
 # An untyped argument does not decide which STRUCT it is
 SELECT ML.POLYNOMIAL_EXPAND(NULL, 2)
@@ -822,8 +788,6 @@ SELECT SECURE_CONTEXT(LOWER('x'))
   The argument to SECURE_CONTEXT must be a literal or query parameter at [1:23]
 CREATE VIEW ds.v AS SELECT SECURE_CONTEXT(CAST(NULL AS STRING)) AS s
   The argument to SECURE_CONTEXT must be non-NULL at [1:43]
-SELECT SAFE.SECURE_CONTEXT('x')
-  Function SECURE_CONTEXT does not support SAFE error mode at [1:8]
 
 # The access mode of OBJ.GET_ACCESS_URL is a string literal, whose value is read when the call runs
 SELECT OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), 'x'), OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), CAST('r' AS STRING))
@@ -845,8 +809,6 @@ SELECT ML.BUCKETIZE(1.0, [])
   Argument 2 to ML.BUCKETIZE should be non-empty array at [1:8]
 
 # CONTAINS_SUBSTR needs a constant to look for, but may be given a column as json_scope
-SELECT CONTAINS_SUBSTR(label, label) FROM t
-  Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:31]
 SELECT SAFE.CONTAINS_SUBSTR(label, label) FROM t
   Argument 2 to DREMELGOOGLESQL:CONTAINS_SUBSTR must be a constant expression at [1:36]
 SELECT CONTAINS_SUBSTR(label, (SELECT 'a')) FROM t

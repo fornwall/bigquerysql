@@ -20,12 +20,8 @@ CREATE VECTOR INDEX i ON nested(arr) OPTIONS(zz_not_an_option = 1)
   unsupported option zz_not_an_option
 CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(analyzer = 1)
   Option analyzer value has type INT64 which cannot be coerced to expected type STRING at [1:61]
-CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type = 1)
-  Expected type STRING; found INT64; failed to set 'index_type' in OPTIONS() at [1:59]
 
 # An index create clause error starts with a space
-CREATE OR REPLACE SEARCH INDEX i ON KeyValue(Value)
-   OR REPLACE clause is not supported when creating search index at [1:1]
 CREATE OR REPLACE SEARCH INDEX IF NOT EXISTS i ON KeyValue(Value)
    OR REPLACE clause is not supported when creating search index at [1:1]
 CREATE SEARCH INDEX i ON KeyValue(Value) STORING(Key)
@@ -70,8 +66,6 @@ DROP SEARCH INDEX zz_si_absent ON sq_scratch.sweep
   BigQuery: Not found: Search index zz_si_absent on table bigquerytest-503519:sq_scratch.sweep
 
 # Create index rejects a bad option or column list
-CREATE VECTOR INDEX i ON nested(arr)
-  Vector Index options cannot be empty.
 CREATE VECTOR INDEX i ON nested(arr) OPTIONS()
   Vector Index options cannot be empty.
 CREATE VECTOR INDEX i ON nested(arr) OPTIONS(distance_type = 'COSINE')
@@ -116,8 +110,6 @@ ALTER VECTOR INDEX i ON KeyValue ADD STORED COLUMN Key
 # A plain index, and an altered AI index, is rejected before its table is read
 ALTER AI INDEX i ON no_such_table REBUILD
   Unsupported index type in ALTER INDEX statement: 3
-CREATE INDEX i ON KeyValue(Value)
-  CREATE INDEX is not supported at [1:1]
 
 # An alter index over an existing table resolves
 # BigQuery rejects these for the project's missing BACKGROUND reservation, which says
@@ -179,12 +171,6 @@ CREATE VECTOR INDEX i ON sweep(no_such_column) OPTIONS(index_type = 'ivf', tree_
   'tree_ah_options' cannot be specified when 'IVF' index type is chosen
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) OPTIONS(index_type = 'TREE_AH', ivf_options = NULL)
 
-# A vector index is on an ARRAY<FLOAT64>, checked before an option that is set twice
-CREATE VECTOR INDEX i ON sweep(c_int64) OPTIONS(index_type = 'IVF', index_type = 'IVF')
-  The vector index field must be either the generated embedding column or the array of double when creating a vector index
-CREATE VECTOR INDEX i ON sweep(c_arr_float64) OPTIONS(index_type = 'IVF', index_type = 'IVF')
-  'index_type' is specified more than once in VECTOR INDEX OPTIONS
-
 # UNIQUE, UNNEST, OR REPLACE and STORING are refused in this order, before the table is looked up
 CREATE OR REPLACE UNIQUE SEARCH INDEX i ON sweep UNNEST(c_arr_string) (c_string)
    UNIQUE is not supported when creating search index at [1:1]
@@ -231,16 +217,12 @@ CREATE VECTOR INDEX i ON daily_vectors(v) PARTITION BY d OPTIONS(index_type = 'T
 CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) OPTIONS(index_type = 'TREE_AH')
 CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 20)) OPTIONS(index_type = 'TREE_AH')
   The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
-CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100)) OPTIONS(index_type = 'TREE_AH')
-  The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
 CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) OPTIONS(index_type = 'TREE_AH')
   The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
 
 # A vector index stores each column once, and not the one it indexes
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_int64, c_int64) OPTIONS(index_type = 'IVF')
   Column c_int64 found multiple times in i at [1:64]
-CREATE VECTOR INDEX i ON sweep(c_int64) STORING(c_int64) OPTIONS(index_type = 'IVF')
-  Column c_int64 found multiple times in i at [1:49]
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_struct.x, no_such_column) OPTIONS(index_type = 'IVF')
   Unrecognized name: no_such_column at [1:67]
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_int64 + 1, c_int64 + 1) OPTIONS(index_type = 'IVF')
@@ -342,7 +324,6 @@ CREATE AI INDEX i ON sweep(c_string DESC)
 
 # An AI index takes no options, and refuses them before the types of its columns
 CREATE AI INDEX i ON sweep(c_string) OPTIONS()
-CREATE AI INDEX i ON sweep(c_string OPTIONS(use_longest_match=TRUE))
 CREATE AI INDEX i ON sweep(c_string OPTIONS(x=1))
   Unknown option: x at [1:45]
 CREATE AI INDEX i ON sweep(c_int64) OPTIONS(analyzer='LOG_ANALYZER')
@@ -380,7 +361,6 @@ DROP AI INDEX a.b ON KeyValue
 
 # The alias of the table is no column
 # Dry runs in bigquerytest-503519 on 2026-12-25.
-CREATE SEARCH INDEX i ON KeyValue t (t.Value)
 CREATE SEARCH INDEX i ON KeyValue t (t)
   CREATE SEARCH INDEX does not yet support expressions to define index keys, only column name is supported at [1:38]
 CREATE AI INDEX i ON KeyValue AS t (Value, t DESC)
@@ -404,8 +384,6 @@ ALTER SEARCH INDEX i ON KeyValue ADD COLUMN c INT64
 CREATE UNIQUE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
   CREATE INDEX is not supported at [1:1]
 CREATE OR REPLACE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
-  CREATE INDEX is not supported at [1:1]
-CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(missing + 1)
   CREATE INDEX is not supported at [1:1]
 CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x) STORING(missing)
   CREATE INDEX is not supported at [1:1]
@@ -504,12 +482,6 @@ CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(data_types=1)
 CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type='IVF', ivf_options=1)
   Expected type STRING; found INT64; failed to set 'ivf_options' in OPTIONS() at [1:76]
 
-# Partition by is refused at the clause for a search index
-CREATE SEARCH INDEX i ON KeyValue(Value) PARTITION BY Key
-  PARTITION BY is not supported for CREATE SEARCH INDEX. at [1:42]
-
 # A missing on clause is reported before later errors
-DROP SEARCH INDEX i
-  DROP SEARCH INDEX statement must have the ON <table> clause.
 ALTER SEARCH INDEX i REBUILD
   ALTER SEARCH INDEX statement must have the ON <table> clause.

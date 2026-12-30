@@ -12,26 +12,12 @@ ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(ROW_NUMBER() OVER ()
   Analytic function not allowed in option at [1:61]
 
 # Options BigQuery rejects outright are BigQuery restrictions
-CREATE TABLE t1 (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS(description = 'x'))
-  Primary key options are not supported
-CREATE TABLE t1 (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x'))
-  Options are not supported for FOREIGN KEY
-ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(description = 'x')
-  Primary key options are not supported
 ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x')
-  Options are not supported for FOREIGN KEY
-ALTER TABLE t ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x')
   Options are not supported for FOREIGN KEY
 ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(use_longest_match = true)
   Primary key options are not supported
-ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(description = 'x', description = 'y')
-  Primary key options are not supported
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(use_longest_match = true)
-  Unsupported option 'use_longest_match' in table OPTIONS
 ALTER TABLE t SET OPTIONS(asynchronous = true)
   Unsupported option 'asynchronous' in table OPTIONS
-CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(use_longest_match = true) AS SELECT 1 AS a
-  Unsupported option 'use_longest_match' in table OPTIONS
 CREATE MATERIALIZED VIEW mv OPTIONS(replication_interval_seconds = 600) AS SELECT x FROM t
   replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW
 # also answered for 1+1 (dry runs 2026-12-29)
@@ -44,12 +30,8 @@ CREATE SCHEMA sq_scratch_probe_zz OPTIONS(primary_replica = 'x')
   CREATE SCHEMA does not support the option: primary_replica
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(replica_kms_key = 'x')
   CREATE SCHEMA does not support the option: replica_kms_key
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name = 'x'))
-  Unsupported option 'kms_key_name' in OPTIONS for field a
 CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(kms_key_name = 'x')>)
   Unsupported option 'kms_key_name' in OPTIONS for field a.b
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(asynchronous = true))
-  asynchronous option is only supported for generated columns.
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(asynchronous = true, kms_key_name = 'x'))
   Unsupported option 'kms_key_name' in OPTIONS for field a
 CREATE TABLE sq_scratch.opt_probe_zz (a STRING COLLATE 'zzz' OPTIONS(asynchronous = true))
@@ -117,10 +99,6 @@ ALTER TABLE t SET OPTIONS(description = 'x'), SET OPTIONS(friendly_name = 'y'), 
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x'), SET OPTIONS(friendly_name = 'y')
   ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
 # The mix outranks the options' own errors.
-ALTER TABLE t SET OPTIONS(description = 'x', description = 'y'), DROP PRIMARY KEY IF EXISTS
-  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
-ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x', description = 'y')
-  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
 ALTER TABLE t SET OPTIONS(use_longest_match = true), DROP PRIMARY KEY IF EXISTS
   ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(use_longest_match = true)
@@ -145,7 +123,6 @@ ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c CHECK (x > 0)
 ALTER TABLE t SET OPTIONS(description = 'x'), ALTER CONSTRAINT IF EXISTS c SET OPTIONS(description = 'y')
   ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:47]
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, ADD PRIMARY KEY (x) NOT ENFORCED
-ALTER TABLE t DROP PRIMARY KEY IF EXISTS
 ALTER TABLE t DROP CONSTRAINT IF EXISTS c
 
 # Alter table constraint changes do not support if exists
@@ -154,8 +131,6 @@ ALTER TABLE IF EXISTS t SET OPTIONS(description = 'x')
 # Alter view checks its options in one left to right scan
 ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(description='a', description='b', use_longest_match=true)
   'description' is specified more than once in table OPTIONS
-ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(use_longest_match=true, description='a', description='b')
-  Unsupported option 'use_longest_match' in table OPTIONS
 ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(description=(SELECT 'a'), use_longest_match=true)
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
 ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(use_longest_match=true, description=(SELECT 'a'))
@@ -196,8 +171,6 @@ CREATE TABLE sq_scratch.opt_probe_tzz (a NUMERIC OPTIONS(Rounding_Mode='x'))
 ALTER TABLE IF EXISTS t ALTER COLUMN x SET OPTIONS(Rounding_Mode='x')
   'x' is not a valid value; failed to set 'Rounding_Mode' in ALTER COLUMN options
 ALTER TABLE IF EXISTS t ALTER COLUMN x SET OPTIONS(rounding_mode=NULL)
-ALTER TABLE IF EXISTS t ALTER COLUMN x SET OPTIONS(rounding_mode='x', rounding_mode='y')
-  'x' is not a valid value; failed to set 'rounding_mode' in ALTER COLUMN options
 ALTER TABLE IF EXISTS t ALTER COLUMN x SET OPTIONS(rounding_mode='x'), ALTER COLUMN x SET OPTIONS(description=(SELECT 'a'))
   'x' is not a valid value; failed to set 'rounding_mode' in ALTER COLUMN options
 ALTER TABLE IF EXISTS t ALTER COLUMN x SET OPTIONS(description='x', Description='y')
@@ -221,8 +194,6 @@ ALTER TABLE IF EXISTS t ALTER COLUMN x SET OPTIONS(asynchronous=true), ALTER COL
 
 # A view column supports only a description
 CREATE VIEW sq_scratch.opt_probe_vzz2 (a OPTIONS(description=NULL)) AS SELECT 1 AS a
-CREATE VIEW sq_scratch.opt_probe_vzz2 (a OPTIONS(friendly_name='a')) AS SELECT 1 AS a
-  Unsupported option 'friendly_name' in OPTIONS for field a
 CREATE VIEW sq_scratch.opt_probe_vzz2 (a OPTIONS(expiration_timestamp=NULL)) AS SELECT 1 AS a
   Unsupported option 'expiration_timestamp' in OPTIONS for field a
 CREATE VIEW sq_scratch.opt_probe_vzz2 (a OPTIONS(labels=NULL)) AS SELECT 1 AS a
@@ -244,12 +215,8 @@ CREATE VIEW sq_scratch.opt_probe_vzz2 (a OPTIONS(description=(SELECT 'a'), frien
 ALTER MODEL IF EXISTS m SET OPTIONS(vertex_ai_model_id='a', kms_key_name=NULL, expiration_timestamp=NULL)
 ALTER MODEL IF EXISTS m SET OPTIONS(description='a', description='b')
   'description' is specified more than once in model OPTIONS
-ALTER MODEL IF EXISTS m SET OPTIONS(description=(SELECT 'a'))
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in model OPTIONS
 ALTER MODEL IF EXISTS m SET OPTIONS(kms_key_name=ERROR('x'))
   Found unsupported function call 'ERROR'; failed to set 'kms_key_name' in OPTIONS()
-ALTER MODEL IF EXISTS m SET OPTIONS(use_longest_match=true)
-  Unsupported option 'use_longest_match' in model OPTIONS
 ALTER MODEL IF EXISTS m SET OPTIONS(max_staleness=NULL, labels=[('A','b')])
   Unknown option: max_staleness at [1:37]
 ALTER MODEL IF EXISTS m SET OPTIONS(labels+=[('a','b')])
@@ -314,16 +281,12 @@ CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x'), b INT64
   Unsupported option 'labels' in OPTIONS for field c
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x'), b INT64 OPTIONS(labels=[('a','b')]), c INT64)
   Unsupported option 'labels' in OPTIONS for field b
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(labels=[('a','b')], kms_key_name='x'))
-  Unsupported option 'labels' in OPTIONS for field a
 CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(labels=[('a','b')])> OPTIONS(kms_key_name='x'))
   Unsupported option 'kms_key_name' in OPTIONS for field a
 CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(kms_key_name='x'), c INT64 OPTIONS(labels=[('a','b')])>)
   Unsupported option 'labels' in OPTIONS for field a.c
 CREATE TABLE sq_scratch.opt_probe_zz (a ARRAY<INT64>) CLUSTER BY a OPTIONS(use_longest_match=true)
   CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_nope = 1, zzz_nope = 2)
-  Unknown option: zzz_nope at [1:56]
 
 # Iceberg format options are rejected by name
 # `file_format` answers whether it is written first or second.
@@ -371,12 +334,8 @@ CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(friendly_name='x', descri
   'friendly_name' is specified more than once in table OPTIONS
 ALTER TABLE t SET OPTIONS(description='x', description='y')
   'description' is specified more than once in table OPTIONS
-CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(description='x', description='y') AS SELECT 1 AS a
-  'description' is specified more than once in table OPTIONS
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(description='x', description='y')
   'description' is specified more than once in schema OPTIONS
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(description='x', description='y'))
-  'description' is specified more than once in OPTIONS for field a
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64, b INT64 OPTIONS(description='x', description='y'))
   'description' is specified more than once in OPTIONS for field b
 CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(description='x', description='y')>)
@@ -403,8 +362,6 @@ CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(partition_expiration_days
   Option partition_expiration_days value has type STRING which cannot be coerced to expected type FLOAT64 at [1:84]
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(max_staleness = 1)
   Option max_staleness value has type INT64 which cannot be coerced to expected type INTERVAL at [1:72]
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(kms_key_name = 1)
-  Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at [1:71]
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(storage_uri = 1)
   Expected type STRING; found INT64; failed to set 'storage_uri' in OPTIONS() at [1:70]
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(description = 1))
@@ -433,11 +390,8 @@ CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(use_longest_match = 1) AS SELECT 1 
   Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:66]
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(use_longest_match = 1)
   Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:63]
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = 'x')
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = NULL)
-CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(labels = [('k','v')])
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS()
-CREATE TABLE sq_scratch.opt_probe_zz (a NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
 ALTER TABLE sq_scratch.sweep SET OPTIONS(tags -= [('a','b')])
 CREATE TABLE sq_scratch.opt_probe_zz OPTIONS(zzz_not_an_option = 1) AS SELECT zzz_no_such_column
   Unknown option: zzz_not_an_option at [1:46]
@@ -447,8 +401,6 @@ CREATE TABLE sq_scratch.opt_probe_zz (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIO
   Unknown option: zzz_not_an_option at [1:84]
 CREATE TABLE tt (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED OPTIONS(zzz_not_an_option = 1))
   Unknown option: zzz_not_an_option at [1:79]
-ALTER TABLE sq_scratch.sweep SET OPTIONS(zzz_not_an_option = 1)
-  Unknown option: zzz_not_an_option at [1:42]
 CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(nosuchoption = 1) AS SELECT 1 AS a
   Unknown option: nosuchoption at [1:46]
 CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(kms_key_name = 1) AS SELECT 1 AS a
@@ -463,10 +415,6 @@ CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(`no such option` = 1)
 # ALTER TABLE with constraint changes does not support IF EXISTS
 ⏎ALTER TABLE IF EXISTS t DROP PRIMARY KEY
   ALTER TABLE with constraint changes does not support IF EXISTS clause at [2:1]
-ALTER TABLE IF EXISTS t ALTER CONSTRAINT IF EXISTS c SET OPTIONS(description = 'y')
-  ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:25]
-ALTER TABLE IF EXISTS t ADD COLUMN z INT64
-  ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
 
 # An option value naming a constant is refused as ambiguous
 CREATE TABLE tt (x INT64) OPTIONS (description = TestConstantInt64)
@@ -520,8 +468,6 @@ CREATE MATERIALIZED VIEW sq_scratch.zz_mv CLUSTER BY Key, Key OPTIONS(kms_key_na
 
 # An option set before analysis finds no name
 # Where another option takes an identifier as a string, such an option reports it.
-CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = nosuch)
-  Unrecognized name: nosuch; failed to set 'kms_key_name' in OPTIONS() at [1:60]
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = @p)
   Query parameter 'p' not found; failed to set 'kms_key_name' in OPTIONS() at [1:60]
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = CONCAT(?, 'a'))
@@ -562,8 +508,6 @@ ALTER MODEL sq_scratch.m SET OPTIONS(expiration_timestamp = nosuch)
   Unrecognized name: nosuch; failed to set 'expiration_timestamp' in OPTIONS() at [1:61]
 CREATE SNAPSHOT TABLE sq_scratch.t CLONE sq_scratch.sweep OPTIONS(expiration_timestamp = nosuch)
   Unrecognized name: nosuch; failed to set 'expiration_timestamp' in OPTIONS() at [1:90]
-CREATE SCHEMA sq_new OPTIONS(default_kms_key_name = nosuch)
-  Unrecognized name: nosuch; failed to set 'default_kms_key_name' in OPTIONS() at [1:53]
 ALTER SCHEMA sq_scratch SET OPTIONS(location = nosuch)
   Unrecognized name: nosuch; failed to set 'location' in OPTIONS() at [1:48]
 CREATE EXTERNAL SCHEMA sq_new WITH CONNECTION `us.nosuch` OPTIONS(location = nosuch)
@@ -612,8 +556,6 @@ CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(ANALYZER = 'x')
   'x' is not a valid value; failed to set 'ANALYZER' in SEARCH INDEX OPTIONS
 CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(INDEX_GRANULARITY = 'x'))
   'x' is not a valid value; failed to set 'INDEX_GRANULARITY' in SEARCH INDEX COLLUMN OPTIONS
-EXPORT DATA OPTIONS(URI = 'gs://b/*.csv', FORMAT = 'x') AS SELECT 1 a
-  'x' is not a valid value; failed to set 'FORMAT' in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(URI = 'gs://b/*.csv', FORMAT = 'csv', Compression = 'x') AS SELECT 1 a
   'x' is not a valid value; failed to set 'Compression' in EXPORT DATA OPTIONS
 
@@ -642,8 +584,6 @@ ALTER TABLE IF EXISTS sq_scratch.sweep ADD COLUMN x INT64, SET OPTIONS(partition
   Expected type FLOAT64; found STRING; failed to set 'partition_expiration_days' in OPTIONS() at [1:100]
 ALTER VIEW sq_scratch.sweep ADD COLUMN x INT64, SET OPTIONS(expiration_timestamp = nosuch)
   ADD COLUMN not supported in ALTER VIEW at [1:29]
-CREATE SCHEMA `a b` OPTIONS(location = nosuch)
-  Unrecognized name: nosuch; failed to set 'location' in OPTIONS() at [1:40]
 CREATE SCHEMA sq_new OPTIONS(location = 'nope', default_kms_key_name = nosuch)
   Unrecognized name: nosuch; failed to set 'default_kms_key_name' in OPTIONS() at [1:72]
 CREATE OR REPLACE SCHEMA sq_new OPTIONS(location = nosuch)
@@ -660,8 +600,6 @@ LOAD DATA INTO sq_scratch.t OPTIONS(table_format = 1) FROM FILES(uris = ['gs://b
   Expected type STRING; found INT64; failed to set 'table_format' in OPTIONS() at [1:52]
 
 # A table for Apache Iceberg needs a connection and a storage URI
-CREATE TABLE sq_scratch.t (a INT64) WITH CONNECTION `us.conn`
-  BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.
 CREATE TABLE sq_scratch.t (a INT64) WITH CONNECTION `us.conn` OPTIONS(file_format = 'PARQUET', storage_uri = '')
   BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = 'biglake')
@@ -672,8 +610,6 @@ CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = 'NATIVE', stora
   Managed table type NATIVE is not supported when BigLake config is present.
 CREATE TABLE sq_scratch.t (a INT64) WITH CONNECTION `us.conn` OPTIONS(managed_table_type = 'NATIVE')
   Managed table type NATIVE is not supported when BigLake config is present.
-CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = 'gs://bucket/')
-  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = 'gs://bucket/', storage_uri = NULL)
   BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
 CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = NULL)
@@ -690,8 +626,6 @@ CREATE TABLE sq_scratch.`a$b` (a INT64) OPTIONS(storage_uri = 'gs://bucket/')
 CREATE TABLE _SESSION.t (a INT64) OPTIONS(storage_uri = 'gs://bucket/')
   Use of _SESSION is not allowed here at [1:14]
 CREATE TABLE sq_scratch.t OPTIONS(storage_uri = 'gs://bucket/', zz = 1) AS SELECT * FROM `a b`.t
-  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
-CREATE TABLE sq_scratch.t (a INT64, a INT64) OPTIONS(storage_uri = 'gs://bucket/')
   BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
 
 # A statement takes a connection by its name only

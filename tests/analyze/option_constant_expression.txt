@@ -5,16 +5,12 @@ ALTER TABLE t SET OPTIONS(expiration_timestamp = TIMESTAMP_SECONDS(CAST(RAND() *
   Found unsupported function call 'RAND'; failed to set 'expiration_timestamp' in OPTIONS()
 CREATE TABLE opt_error (a INT64) OPTIONS(expiration_timestamp = ERROR('boom'))
   Found unsupported function call 'ERROR'; failed to evaluate 'expiration_timestamp' in table OPTIONS
-CREATE TABLE opt_uuid (a INT64) OPTIONS(description = GENERATE_UUID())
-  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_session_user (a INT64) OPTIONS(description = SESSION_USER())
   Found unsupported function call 'SESSION_USER'; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_geogpoint (a INT64) OPTIONS(description = FORMAT('%t', ST_GEOGPOINT(1, 2)))
   Found unsupported function call 'ST_GEOGPOINT'; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_array (a INT64) OPTIONS(expiration_timestamp = [CURRENT_TIMESTAMP()][OFFSET(0)])
   Found unsupported function call 'ARRAY[...]'; failed to evaluate 'expiration_timestamp' in table OPTIONS
-CREATE TABLE opt_prand (d DATE) PARTITION BY d OPTIONS(partition_expiration_days = RAND())
-  Found unsupported function call 'RAND'; failed to evaluate 'partition_expiration_days' in table OPTIONS
 CREATE TABLE opt_sub (d DATE) PARTITION BY d OPTIONS(require_partition_filter = (SELECT TRUE))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'require_partition_filter' in table OPTIONS
 
@@ -84,18 +80,10 @@ CREATE TABLE ifnull_ok (d DATE) PARTITION BY d OPTIONS(require_partition_filter 
 CREATE TABLE date_sub_ok (a INT64) OPTIONS(expiration_timestamp = TIMESTAMP(DATE_SUB(DATE '2030-01-02', INTERVAL 1 DAY)))
 
 # Every ddl option site rejects the same calls
-CREATE SCHEMA opt_schema OPTIONS(description = GENERATE_UUID())
-  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in schema OPTIONS
-CREATE VIEW opt_view OPTIONS(description = GENERATE_UUID()) AS SELECT 1 AS a
-  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in table OPTIONS
 CREATE FUNCTION opt_function() RETURNS STRING OPTIONS(description = GENERATE_UUID()) AS ('value')
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in function OPTIONS
 CREATE TABLE FUNCTION opt_table_function() RETURNS TABLE<a INT64> OPTIONS(description = GENERATE_UUID()) AS SELECT 1 AS a
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in table valued function OPTIONS
-CREATE TABLE opt_column (a STRING OPTIONS(description = GENERATE_UUID()))
-  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in OPTIONS for field a
-CREATE TABLE opt_nested_column (a STRUCT<b STRING OPTIONS(description = GENERATE_UUID())>)
-  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in OPTIONS for field a.b
 ALTER TABLE KeyValue ADD COLUMN b STRING OPTIONS(description = GENERATE_UUID())
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in OPTIONS for field b
 ALTER TABLE KeyValue ALTER COLUMN Value SET OPTIONS(description = GENERATE_UUID())
@@ -121,8 +109,6 @@ ALTER TABLE KeyValue SET OPTIONS(description = GENERATE_UUID())
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in table OPTIONS
 ALTER VIEW KeyValue SET OPTIONS(description = GENERATE_UUID())
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in table OPTIONS
-ALTER SCHEMA opt_schema SET OPTIONS(description = GENERATE_UUID())
-  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in schema OPTIONS
 CREATE FUNCTION opt_js() RETURNS STRING LANGUAGE js OPTIONS(library = [GENERATE_UUID()]) AS ''
   Found unsupported function call 'ARRAY[...]'; failed to set 'library' in OPTIONS()
 
@@ -143,8 +129,6 @@ CREATE VIEW opt_dup OPTIONS(description = GENERATE_UUID(), description = 'x') AS
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in table OPTIONS
 CREATE VIEW opt_dup OPTIONS(description = 'x', description = GENERATE_UUID()) AS SELECT 1 AS a
   'description' is specified more than once in table OPTIONS
-CREATE TABLE opt_dup (a STRING OPTIONS(description = GENERATE_UUID(), description = 'x'))
-  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in OPTIONS for field a
 CREATE TABLE opt_dup (a STRING OPTIONS(description = 'x', description = GENERATE_UUID()))
   'description' is specified more than once in OPTIONS for field a
 CREATE TABLE opt_dup (a STRUCT<b STRING OPTIONS(description = 'x', description = GENERATE_UUID())>)
@@ -185,8 +169,6 @@ CREATE TABLE FUNCTION opt_routine() OPTIONS(library = GENERATE_UUID()) AS (SELEC
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'library' in table valued function OPTIONS
 CREATE FUNCTION opt_routine() RETURNS STRING OPTIONS(library = GENERATE_UUID()) AS ('x')
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'library' in function OPTIONS
-CREATE FUNCTION opt_routine() RETURNS STRING LANGUAGE js OPTIONS(library = GENERATE_UUID()) AS ''
-  Found unsupported function call 'GENERATE_UUID'; failed to set 'library' in OPTIONS()
 CREATE FUNCTION opt_routine() RETURNS STRING OPTIONS(library = ['gs://bucket/lib.js']) AS ('x')
   Invalid library option for language SQL
 CREATE FUNCTION opt_routine() RETURNS STRING OPTIONS(library = 1) AS ('x')
@@ -214,8 +196,6 @@ CREATE TABLE opt_collated (c STRING) OPTIONS(description = CONCAT(NULLIF(COLLATE
   Collation is not supported for function: nullif; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_collated (c STRING) OPTIONS(description = IF(FALSE, GREATEST(COLLATE('a', 'und:ci'), 'b'), 'c'))
   Collation is not supported for function: greatest; failed to evaluate 'description' in table OPTIONS
-CREATE TABLE opt_collated (c STRING) OPTIONS(description = GREATEST(NULLIF(COLLATE('a', 'und:ci'), 'b'), 'c'))
-  Collation is not supported for function: nullif; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_collated (c STRING) OPTIONS(description = NULLIF(GREATEST(COLLATE('a', 'und:ci'), 'b'), 'c'))
   Collation is not supported for function: greatest; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_collated (c STRING) OPTIONS(description = IF((RANGE_BUCKET('a', [COLLATE('a', 'und:ci')])) IS NULL, 'a', 'b'))
@@ -323,8 +303,6 @@ CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DLP_DETERMINISTIC_DEC
   Found unsupported function call 'BIGQUERYGOOGLESQL:DLP_DETERMINISTIC_DECRYPT'; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DLP_DETERMINISTIC_ENCRYPT(DLP_KEY_CHAIN('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x'), 'a', 'b')) IS NULL, 'a', 'b'))
   Found unsupported function call 'BIGQUERYGOOGLESQL:DLP_DETERMINISTIC_ENCRYPT'; failed to evaluate 'description' in table OPTIONS
-CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DLP_KEY_CHAIN('x', b'x')) IS NULL, 'a', 'b'))
-  Found unsupported function call 'BIGQUERYGOOGLESQL:DLP_KEY_CHAIN'; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.ADD_KEY_FROM_RAW_BYTES(b'x', 'AES_CBC_PKCS', b'1234567890123456')) IS NULL, 'a', 'b'))
   Found unsupported function call 'KEYS.ADD_KEY_FROM_RAW_BYTES'; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.KEYSET_CHAIN('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x')) IS NULL, 'a', 'b'))

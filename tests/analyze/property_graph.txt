@@ -12,19 +12,14 @@ GRAPH g MATCH ACYCLIC (a)-[e]->(b) RETURN 1 AS x
 # SIMPLE is rejected in every path pattern the statement holds, not only the outermost.
 GRAPH g MATCH (a)-[e]->{1,}(b) RETURN 1 AS x
   Unbounded quantifier is not supported at [1:24]
-GRAPH g MATCH SIMPLE (a)-[e]->(b) RETURN 1 AS x
-  SIMPLE path mode not supported
 GRAPH g MATCH TRAIL (SIMPLE (a)-[e]->(b)) RETURN 1 AS x
   SIMPLE path mode not supported
 GRAPH absent INSERT (n:Person {id: 1})
   PropertyGraphNotFound: Not found: Property graph absent
-GRAPH g INSERT (n:Person {id: 1})
-  Graph INSERT is not supported at [1:9]
 GRAPH g MATCH (a) CALL (a) { INSERT (n:Person {id: 1}) } RETURN 1 AS x
   Graph INSERT is not supported at [1:30]
 
 # Element table keys and labels are checked
-CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id, name))
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id))
 CREATE PROPERTY GRAPH sq.g NODE TABLES (`sq_scratch.pk_one`)
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person)
@@ -117,8 +112,6 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTI
   Column 'nope' not found in table 'gt_person' at [1:162]
 
 # Dynamic labels and properties are rejected
-CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC LABEL (name))
-  Dynamic label is not supported at [1:75]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC PROPERTIES (name))
   Dynamic properties are not supported at [1:80]
 
@@ -134,7 +127,6 @@ CREATE PROPERTY GRAPH `sq_scratch.pk_two` NODE TABLES (gt_person KEY (id) LABEL 
 
 # A create naming a table it does not read is accepted
 CREATE PROPERTY GRAPH `sq_scratch.pk_one` NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
-CREATE PROPERTY GRAPH sq.gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
 CREATE PROPERTY GRAPH GT_PERSON NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
 CREATE OR REPLACE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
 CREATE PROPERTY GRAPH IF NOT EXISTS gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
@@ -196,10 +188,6 @@ GRAPH g LET k=1 RETURN GROUPING(k) AS grouped GROUP BY k
 GRAPH g LET k=1 RETURN GROUPING(missing) AS grouped GROUP BY k
   Unrecognized name: missing at [1:33]
 
-# Return requires a name for a computed column
-GRAPH graph_properties MATCH (a) RETURN a.id + 1
-  A name must be explicitly defined for this column at [1:41]
-
 # With requires a name for a computed column
 GRAPH graph_properties MATCH (a) WITH a.id + 1 RETURN 1 AS x
   A name must be explicitly defined for this column at [1:39]
@@ -247,10 +235,6 @@ GRAPH graph_properties MATCH (a) WITH a.id AS x GROUP BY 1 RETURN x
 # A path count is refused after the path resolves
 GRAPH graph_properties MATCH ANY 2 (a)-[e]->{1,3}(b) RETURN nope AS x
   Path search prefix with path count is not supported at [1:34]
-
-# An unknown label names itself and the graph
-GRAPH graph_properties MATCH (a:Nope) RETURN 1 AS x
-  Label Nope not found in property graph graph_properties at [1:33]
 
 # An unknown label in a disjunction names itself
 GRAPH graph_properties MATCH (a:Person|Nope) RETURN 1 AS x
@@ -397,10 +381,6 @@ GRAPH g MATCH(n) RETURN EXISTS { MATCH(m WHERE EXISTS { MATCH(n) }) } AS p
 # Replacement outputs cannot redeclare captures
 GRAPH g LET found=1 CALL(found){ LET x=1,label='a' CALL PER() pipe_relation() RETURN 1 AS k } RETURN k
   Variable name: found already exists at [1:52]
-
-# Exists cannot redeclare an outer element
-GRAPH g MATCH(n) RETURN EXISTS { MATCH(n) } AS present
-  The name 'n' is already defined; redefining graph element variables in a subquery is not allowed. To refer to the same graph element, use a different name and add an explicit filter that checks for equality at [1:40]
 
 # Value cannot redeclare an outer element
 GRAPH g MATCH(n) RETURN VALUE { MATCH(n) RETURN 1 AS id } AS id

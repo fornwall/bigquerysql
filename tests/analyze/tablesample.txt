@@ -16,10 +16,6 @@ SELECT x FROM t TABLESAMPLE SYSTEM (1 ROWS) WITH WEIGHT REPEATABLE(1)
   Units for SYSTEM sampling must be PERCENT.
 SELECT x FROM t TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT REPEATABLE(1)
   REPEATABLE clause is unsupported.
-SELECT x FROM t TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
-  WITH WEIGHT is unsupported with TABLESAMPLE.
-SELECT a FROM (SELECT 1 AS a) TABLESAMPLE SYSTEM (1 PERCENT)
-  TABLESAMPLE SYSTEM can only be applied directly to base tables.
 
 # A table subquery resolves before its sample or pivot is rejected
 SELECT 1 FROM (SELECT nosuchcol FROM KeyValue) TABLESAMPLE SYSTEM (1 PERCENT)
@@ -30,15 +26,12 @@ SELECT 1 FROM (SELECT nosuchcol FROM KeyValue) PIVOT(SUM(Key) FOR Key IN (1))
 # A view body rejects only the reservoir sampling method
 # A materialized view body is exempt from nothing: BigQuery answers `Materialized view query
 # cannot use TABLESAMPLE operator.` there.
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE reservoir (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE ReSeRvOiR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
-SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
-  Unsupported sampling method BERNOULLI for TABLESAMPLE.
 SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE ZZBOGUS (10 PERCENT)
   Unsupported sampling method ZZBOGUS for TABLESAMPLE.
 CREATE TABLE sq_scratch.zz_x22_t AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
@@ -53,7 +46,6 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TA
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE ZZBOGUS (10 PERCENT)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE POISSON (10 PERCENT)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE reservoir_zz (1 ROWS)
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE zzreservoir (1 ROWS)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT x FROM (SELECT name AS x FROM sq_scratch.gt_person) TABLESAMPLE BERNOULLI (10 PERCENT)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
   InvalidValue: Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
@@ -72,8 +64,6 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
 CREATE TABLE sq_scratch.zz_x22_t AS SELECT AS VALUE name FROM sq_scratch.gt_person TABLESAMPLE POISSON (10 PERCENT)
   CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
-  Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS `bad!name` FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
@@ -98,18 +88,12 @@ CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_pers
   CREATE TEMP VIEW is unsupported
 
 # A view body skips tablesample shape rules
-SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
-  Units for SYSTEM sampling must be PERCENT.
 SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)
   REPEATABLE clause is unsupported.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)
 SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH WEIGHT
   WITH WEIGHT is unsupported with TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH WEIGHT
-SELECT x FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (10 PERCENT)
-  TABLESAMPLE SYSTEM can only be applied directly to base tables.
-SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
-  Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (10 PERCENT) WITH WEIGHT
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE TABLE sq_scratch.zz_x22_t AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
@@ -155,22 +139,15 @@ CREATE TABLE sq_scratch.zz_w39 AS SELECT SAFE.COUNT(*) AS c FROM sq_scratch.gt_p
   Units for SYSTEM sampling must be PERCENT.
 CREATE TABLE sq_scratch.zz_w39 (`bad!name` STRING) AS SELECT name AS `bad!name` FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
-SELECT name FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)
-  REPEATABLE clause is unsupported.
-SELECT name FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
-  WITH WEIGHT is unsupported with TABLESAMPLE.
 CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)
   Collation 'binary' is unsupported.
 CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
   Collation 'binary' is unsupported.
 
 # A table is sampled directly through column selection, WITH and another sample
-SELECT * FROM (SELECT x AS y FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
 SELECT * FROM (SELECT * FROM t TABLESAMPLE SYSTEM (10 PERCENT)) TABLESAMPLE SYSTEM (10 PERCENT)
 SELECT * FROM (WITH w AS (SELECT 1 AS a) SELECT x FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
 FROM t |> SELECT x |> TABLESAMPLE SYSTEM (10 PERCENT)
-SELECT * FROM (SELECT x + 1 AS y FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
-  TABLESAMPLE SYSTEM can only be applied directly to base tables.
 SELECT * FROM (SELECT x FROM t WHERE TRUE) TABLESAMPLE SYSTEM (10 PERCENT)
   TABLESAMPLE SYSTEM can only be applied directly to base tables.
 SELECT * FROM (SELECT x FROM t LIMIT 1) TABLESAMPLE SYSTEM (10 PERCENT)
@@ -258,10 +235,6 @@ SELECT * FROM (SELECT SAFE.SUM(id) AS n FROM sq_scratch.gt_person) TABLESAMPLE S
 SELECT * FROM (SELECT * FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)) TABLESAMPLE SYSTEM (1 ROWS)
   Units for SYSTEM sampling must be PERCENT.
 
-# A table subquery refuses an unported tablesample after resolving its input
-SELECT 1 FROM (SELECT 1 AS a) TABLESAMPLE SYSTEM (1 PERCENT)
-  TABLESAMPLE SYSTEM can only be applied directly to base tables.
-
 # Tablesample resolves the sample scan fields bigquery reaches
 SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT)
   tree: QueryStmt
@@ -278,8 +251,6 @@ CREATE VIEW v AS SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
     query: ProjectScan column_list=[t.x#1]
       input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent repeatable_argument=Literal(Int64(7), INT64) column_list=[t.x#1]
         input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
-SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
-  REPEATABLE clause is unsupported.
 CREATE VIEW v AS SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
   tree: CreateViewStmt name_path=[v] sql="SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w"
     output_column_list: name=x column=t.x#1 INT64

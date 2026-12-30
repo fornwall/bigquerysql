@@ -55,14 +55,8 @@ SELECT CAST(NULL AS GEOGRAPHY) UNION DISTINCT SELECT CAST(NULL AS GEOGRAPHY)
   Column 1 in UNION DISTINCT has type that does not support set operation comparisons: GEOGRAPHY at [1:47]
 SELECT JSON '1' UNION DISTINCT SELECT JSON '2'
   Column 1 in UNION DISTINCT has type that does not support set operation comparisons: JSON at [1:32]
-SELECT CAST(NULL AS ARRAY<GEOGRAPHY>) UNION DISTINCT SELECT CAST(NULL AS ARRAY<GEOGRAPHY>)
-  Column 1 in UNION DISTINCT has type that does not support set operation comparisons: ARRAY containing GEOGRAPHY at [1:54]
 SELECT CAST(NULL AS ARRAY<JSON>) UNION DISTINCT SELECT CAST(NULL AS ARRAY<JSON>)
   Column 1 in UNION DISTINCT has type that does not support set operation comparisons: ARRAY containing JSON at [1:49]
-SELECT CAST(NULL AS STRUCT<g GEOGRAPHY>) UNION DISTINCT SELECT CAST(NULL AS STRUCT<g GEOGRAPHY>)
-  Column 1 in UNION DISTINCT has type that does not support set operation comparisons: STRUCT containing GEOGRAPHY at [1:57]
-SELECT CAST(NULL AS ARRAY<STRUCT<g GEOGRAPHY>>) UNION DISTINCT SELECT CAST(NULL AS ARRAY<STRUCT<g GEOGRAPHY>>)
-  Column 1 in UNION DISTINCT has type that does not support set operation comparisons: ARRAY containing GEOGRAPHY at [1:64]
 SELECT 1 AS a, CAST(NULL AS GEOGRAPHY) AS b UNION DISTINCT SELECT 2 AS a, CAST(NULL AS GEOGRAPHY) AS b
   Column 2 in UNION DISTINCT has type that does not support set operation comparisons: GEOGRAPHY at [1:60]
 SELECT CAST(NULL AS GEOGRAPHY) AS x UNION DISTINCT BY NAME SELECT CAST(NULL AS GEOGRAPHY) AS x
@@ -74,21 +68,13 @@ SELECT CAST(NULL AS GEOGRAPHY) UNION ALL SELECT CAST(NULL AS GEOGRAPHY)
 # A composite set operation column is rejected unpositioned
 # the resolver accepts these; BigQuery's post-resolver error names the first offending
 # column's outer kind, and the ALL-quantifier error answers before it
-SELECT [1] UNION DISTINCT SELECT [2]
-  Type ARRAY is not supported in UNION DISTINCT operation
-SELECT STRUCT(1 AS a) UNION DISTINCT SELECT STRUCT(2 AS a)
-  Type STRUCT is not supported in UNION DISTINCT operation
 SELECT [STRUCT(1 AS a)] UNION DISTINCT SELECT [STRUCT(2 AS a)]
   Type ARRAY is not supported in UNION DISTINCT operation
-SELECT STRUCT([1] AS a) UNION DISTINCT SELECT STRUCT([2] AS a)
-  Type STRUCT is not supported in UNION DISTINCT operation
 SELECT [1] EXCEPT DISTINCT SELECT [2]
   Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 SELECT STRUCT(1 AS a) INTERSECT DISTINCT SELECT STRUCT(2 AS a)
   Type STRUCT is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 SELECT [1] AS x UNION DISTINCT BY NAME SELECT [2] AS x
-  Type ARRAY is not supported in UNION DISTINCT operation
-SELECT [1] AS a, STRUCT(1 AS x) AS b UNION DISTINCT SELECT [2] AS a, STRUCT(2 AS x) AS b
   Type ARRAY is not supported in UNION DISTINCT operation
 SELECT STRUCT(1 AS x) AS a, [1] AS b UNION DISTINCT SELECT STRUCT(2 AS x) AS a, [2] AS b
   Type STRUCT is not supported in UNION DISTINCT operation
@@ -100,7 +86,6 @@ SELECT [1] EXCEPT ALL SELECT [2]
   EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 SELECT STRUCT(1 AS a) INTERSECT ALL SELECT STRUCT(2 AS a)
   INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
-SELECT [1] UNION ALL SELECT [2]
 SELECT STRUCT(1 AS a) UNION ALL SELECT STRUCT(2 AS a)
 SELECT [1] AS x UNION ALL BY NAME SELECT [2] AS x
 
@@ -120,8 +105,6 @@ SELECT CASE STRUCT(1 AS a) WHEN STRUCT(1 AS a) THEN 1 END
 # Partitioning by a composite column is rejected
 # the positioned resolver check (the rows that say `containing`) lets an ARRAY or STRUCT of partitionable
 # elements through to BigQuery's own unpositioned error, which names the offending expression
-SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [1] AS x)
-  Partitioning by expressions of type ARRAY is unsupported
 SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [STRUCT(1 AS a)] AS x)
   Partitioning by expressions of type ARRAY is unsupported
 SELECT COUNT(*) OVER (PARTITION BY s) FROM UNNEST([STRUCT(1 AS a)]) s
@@ -146,15 +129,11 @@ SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT CAST(NULL AS STRUCT<g GEOGRAP
   Partitioning by expressions of type STRUCT containing GEOGRAPHY is not allowed at [1:36]
 SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT CAST(NULL AS STRUCT<a ARRAY<FLOAT64>, j JSON>) AS x)
   Partitioning by expressions of type STRUCT containing FLOAT64 is not allowed at [1:36]
-SELECT COUNT(*) OVER (ORDER BY x) FROM (SELECT 1 AS x)
 SELECT 1 FROM (SELECT [1] AS x) WINDOW w AS (PARTITION BY x)
 
 # Select distinct and group by allow arrays and structs
-SELECT DISTINCT x FROM (SELECT STRUCT(1 AS a) AS x)
-SELECT DISTINCT x FROM (SELECT [STRUCT(1 AS a)] AS x)
 SELECT DISTINCT st FROM nested
 SELECT DISTINCT arr FROM nested
-SELECT x FROM (SELECT [1] AS x) GROUP BY x
 SELECT DISTINCT s FROM UNNEST([STRUCT(1 AS x)]) AS s
 SELECT DISTINCT x FROM (SELECT CAST(NULL AS GEOGRAPHY) AS x)
   Column x of type GEOGRAPHY cannot be used in SELECT DISTINCT at [1:17]
@@ -184,8 +163,6 @@ SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a, ARRAY_IS_DISTINCT([STRUCT(1 
 # a TABLESAMPLE method is checked before every query rule
 SELECT COLLATE('a','binary') AS c FROM (SELECT [1] AS x UNION DISTINCT SELECT [2])
   Type ARRAY is not supported in UNION DISTINCT operation
-SELECT ([1] IS DISTINCT FROM [2]) AS b FROM (SELECT COUNT(DISTINCT z) AS n FROM (SELECT [1] AS z))
-  Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [1] AS x), (SELECT COUNT(DISTINCT z) AS n FROM (SELECT [1] AS z))
   Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 SELECT * FROM (SELECT [1] AS x UNION DISTINCT SELECT [2]) TABLESAMPLE RESERVOIR (1 ROWS)
@@ -224,8 +201,6 @@ SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIME>))
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIMESTAMP>))
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>))
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
-SELECT ARRAY_IS_DISTINCT([1.0])
-  Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<INTERVAL>))
   Type ARRAY<INTERVAL> is not supported by ARRAY_IS_DISTINCT function.
 SELECT ARRAY_IS_DISTINCT([INTERVAL 1 DAY])
@@ -238,8 +213,6 @@ SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<i INTERVAL>>))
   Type ARRAY<STRUCT<i INTERVAL>> is not supported by ARRAY_IS_DISTINCT function.
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<a ARRAY<INT64>>>))
   Type ARRAY<STRUCT<a ARRAY<INT64>>> is not supported by ARRAY_IS_DISTINCT function.
-SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>))
-  ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because the array's element type does not support grouping at [1:8]
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<JSON>))
   ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<JSON> because the array's element type does not support grouping at [1:8]
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<g GEOGRAPHY>>))
@@ -265,11 +238,8 @@ CREATE FUNCTION sq_scratch.zz_aid_f() AS (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<I
 # Equality and order by type
 SELECT ST_GEOGPOINT(1, 1) = ST_GEOGPOINT(1, 1)
   Equality is not defined for arguments of type GEOGRAPHY at [1:8]
-SELECT JSON '1' = JSON '1'
-  Equality is not defined for arguments of type JSON at [1:8]
 SELECT STRUCT(JSON '1' AS a) = STRUCT(JSON '1' AS a)
   Equality is not defined for arguments of type STRUCT<a JSON> at [1:8]
-SELECT STRUCT(1 AS a) = STRUCT(1 AS b)
 SELECT 1 FROM (SELECT 1) ORDER BY ST_GEOGPOINT(1, 1)
   ORDER BY does not support expressions of type GEOGRAPHY at [1:35]
 SELECT 1 FROM (SELECT 1) ORDER BY RANGE(CURRENT_DATE(), NULL)

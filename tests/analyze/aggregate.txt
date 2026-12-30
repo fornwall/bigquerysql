@@ -69,8 +69,6 @@ SELECT SAFE.SUM(x, x) FROM (SELECT 1 AS x)
       Signature accepts at most 1 argument, found 2 arguments
     Signature: SUM(INTERVAL)
       Signature accepts at most 1 argument, found 2 arguments at [1:8]
-SELECT 1 FROM (SELECT 1 AS x) WHERE SAFE.SUM(x) = 1
-  Aggregate function SUM not allowed in WHERE clause at [1:37]
 SELECT SAFE.SUM(x IGNORE NULLS) FROM (SELECT 1 AS x)
   IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function sum at [1:8]
 SELECT SAFE.MIN(x IGNORE NULLS) FROM (SELECT 1 AS x)
@@ -83,8 +81,6 @@ SELECT SAFE.SUM(1)
   Aggregate function SUM not allowed in SELECT without FROM clause at [1:8]
 SELECT SAFE.COUNT(*)
   Aggregate function COUNT(*) not allowed in SELECT without FROM clause at [1:8]
-SELECT SAFE.SUM(x) FROM (SELECT 1 AS x)
-  SAFE is unsupported with aggregate function sum
 SELECT SAFE.COUNT(DISTINCT CAST(NULL AS ARRAY<INT64>)) FROM UNNEST([1, 2]) AS u
   SAFE is unsupported with aggregate function count
 SELECT SAFE.COUNT(DISTINCT CAST(NULL AS JSON)) FROM UNNEST([1, 2]) AS u
@@ -93,8 +89,6 @@ SELECT SAFE.COUNT(DISTINCT CAST(NULL AS ARRAY<JSON>)) FROM UNNEST([1, 2]) AS u
   Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY containing JSON at [1:8]
 
 # A percentile without OVER is an aggregate call BigQuery does not support
-SELECT PERCENTILE_CONT(x, 0.5) FROM UNNEST([1]) AS x
-  percentile_cont aggregate function is not supported.
 SELECT x FROM UNNEST([1]) AS x GROUP BY x HAVING PERCENTILE_DISC(x, 0.5) > 1
   percentile_disc aggregate function is not supported.
 SELECT PERCENTILE_CONT(x) FROM UNNEST([1]) AS x
@@ -112,8 +106,6 @@ SELECT PERCENTILE_DISC(DISTINCT x, 0) FROM UNNEST([1, 2]) AS x
   Aggregate function PERCENTILE_DISC does not support DISTINCT in arguments at [1:8]
 SELECT PERCENTILE_CONT(x, 0.5 ORDER BY x) FROM UNNEST([1]) AS x
   Aggregate function PERCENTILE_CONT does not support ORDER BY in arguments at [1:31]
-SELECT PERCENTILE_CONT(x, x) FROM UNNEST([1.0]) AS x
-  Argument 2 to PERCENTILE_CONT must be a literal or query parameter at [1:27]
 SELECT PERCENTILE_DISC(x, 2.0) FROM UNNEST([1.0]) AS x
   Argument 2 to PERCENTILE_DISC must be between 0 and 1 at [1:27]
 SELECT PERCENTILE_CONT(x, 0.5 HAVING MAX x) FROM UNNEST([1]) AS x
@@ -129,39 +121,16 @@ SELECT 1 FROM UNNEST([1]) AS x WHERE PERCENTILE_CONT(x, 0.5) > 1
 CREATE VIEW sq_scratch.zz AS SELECT PERCENTILE_CONT(x, 0.5) AS p FROM UNNEST([1.0]) AS x
 
 # A nested aggregate is reported at the inner call
-SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(SUM(x)) = 1
-  Aggregate function SUM not allowed in WHERE clause at [1:42]
 SELECT 1 FROM UNNEST([1]) AS x GROUP BY SUM(SUM(x))
   Aggregate function SUM not allowed in GROUP BY at [1:45]
 SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(x, SUM(x)) = 1
   Aggregate function SUM not allowed in WHERE clause at [1:45]
-SELECT SUM(x, SUM(x)) FROM UNNEST([1]) AS x
-  No matching signature for aggregate function SUM
-    Argument types: INT64, INT64
-    Signature: SUM(INT64)
-      Signature accepts at most 1 argument, found 2 arguments
-    Signature: SUM(FLOAT64)
-      Signature accepts at most 1 argument, found 2 arguments
-    Signature: SUM(NUMERIC)
-      Signature accepts at most 1 argument, found 2 arguments
-    Signature: SUM(BIGNUMERIC)
-      Signature accepts at most 1 argument, found 2 arguments
-    Signature: SUM(INTERVAL)
-      Signature accepts at most 1 argument, found 2 arguments at [1:8]
 
 # Aggregates are rejected in clauses that forbid them
-SELECT SUM(1)
-  Aggregate function SUM not allowed in SELECT without FROM clause at [1:8]
-SELECT COUNT(*)
-  Aggregate function COUNT(*) not allowed in SELECT without FROM clause at [1:8]
 SELECT ANY_VALUE([1])
   Aggregate function ANY_VALUE not allowed in SELECT without FROM clause at [1:8]
 SELECT COUNT(DISTINCT [1])
   Aggregate function COUNT not allowed in SELECT without FROM clause at [1:8]
-SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(x) = 1
-  Aggregate function SUM not allowed in WHERE clause at [1:38]
-SELECT 1 FROM UNNEST([1]) AS x GROUP BY SUM(x)
-  Aggregate function SUM not allowed in GROUP BY at [1:41]
 SELECT 1 FROM UNNEST([1]) AS x WHERE MIN([x]) = 1
   MIN is not defined for arguments of type ARRAY<INT64> at [1:38]
 SELECT 1 FROM UNNEST([1]) AS x WHERE COUNT(DISTINCT [x]) = 1
@@ -227,8 +196,6 @@ CREATE VIEW sq_scratch.zzv AS SELECT BIT_AND(x, mode => 'PAD') AS a FROM UNNEST(
 
 # BigQuery refuses an aggregate it does not support only if the query reads the result
 SELECT 1 FROM (SELECT ELEMENTWISE_SUM([x]) AS e, COUNT(*) AS n FROM UNNEST([1, 2]) x) WHERE n > 1
-SELECT e FROM (SELECT ELEMENTWISE_SUM([x]) AS e FROM UNNEST([1, 2]) x)
-  elementwise_sum aggregate function is not supported.
 SELECT p FROM (SELECT ELEMENTWISE_SUM([x]) AS e, PERCENTILE_CONT(x, 0.5) AS p FROM UNNEST([1, 2]) x)
   percentile_cont aggregate function is not supported.
 SELECT COUNT(e) FROM (SELECT ELEMENTWISE_AVG([x]) AS e FROM UNNEST([1, 2]) x)

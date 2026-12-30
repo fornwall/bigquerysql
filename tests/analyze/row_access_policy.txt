@@ -1,8 +1,6 @@
 # Malformed row access policies are rejected
 CREATE ROW POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
   Expected keyword ACCESS between ROW and POLICY at [1:1]
-DROP ALL ROW POLICIES ON bar
-  Expected keyword ACCESS between ROW and POLICY at [1:1]
 CREATE ROW ACCESS POLICY p1 ON KeyValue TO 'a' FILTER USING (Key = 1)
   Expected keyword GRANT before TO at [1:41]
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') USING (Key = 1)

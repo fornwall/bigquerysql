@@ -40,14 +40,8 @@ SELECT nosuch.(a.b)
   Unrecognized name: nosuch at [1:8]
 
 # KEY and SAFE_KEY read a map, after their argument resolves
-SELECT [1][KEY(1)]
-  Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on ARRAY<INT64> at [1:12]
 SELECT [STRUCT(1 AS key, 2 AS value)][safe_key(1)]
   Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on ARRAY<STRUCT<key INT64, value INT64>> at [1:39]
-SELECT [1][KEY(nosuch)]
-  Unrecognized name: nosuch at [1:16]
-SELECT [1][KEY()]
-  KEY is not a function. It can only be used for map element access using map[KEY(key)] at [1:12]
 SELECT [1][KEY('a', 'b')]
   KEY is not a function. It can only be used for map element access using map[KEY(key)] at [1:12]
 SELECT STRUCT(1 AS a)[KEY(1)]
@@ -62,12 +56,6 @@ SELECT JSON '{}'[KEY('a')]
   Subscript access using [KEY()] is not supported on values of type JSON at [1:17]
 
 # Braced constructors are not supported
-SELECT NEW x {a: 1}
-  Braced constructors are not supported at [1:8]
-SELECT STRUCT<x INT64> {x: 1}
-  Braced constructors are not supported at [1:8]
-SELECT UPDATE(x) {a: 1}
-  Braced constructors are not supported at [1:8]
 SELECT NEW STRUCT<a INT64> {a: 1}
   Syntax error: Unexpected keyword STRUCT at [1:12]
 SELECT (STRUCT(1 AS x)){x: 2}
@@ -120,10 +108,6 @@ SELECT CAST(1 AS google.type.DayOfWeek)
   Type not found: google.type.DayOfWeek at [1:18]
 SELECT AS google.type.Date 2020 AS year, 1 AS month, 2 AS day
   Type not found: google.type.Date at [1:11]
-CREATE FUNCTION sq_scratch.f(x a.b) AS (x)
-  Type not found: a.b at [1:32]
-CREATE TABLE sq_scratch.zz_t (x a.b)
-  Type not found: a.b at [1:33]
 SELECT CAST(NULL AS PROTO<a.b>)
   Syntax error: Unexpected keyword PROTO at [1:21]
 

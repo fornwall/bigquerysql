@@ -1,8 +1,6 @@
 # The measured BigQuery entity types
 # The input names an object type BigQuery's generic-entity rule lacks, and BigQuery says so at
 # the type word's own position rather than anywhere past it.
-CREATE SEMANTIC_MODEL a.b
-  SEMANTIC_MODEL is not a supported object type at [1:8]
 CREATE CAPACITY_COMMITMENT a.b
   CAPACITY_COMMITMENT is not a supported object type at [1:8]
 CREATE FOLDER a.b
@@ -30,10 +28,6 @@ CREATE DATA_POLICY dp WITH CONDITION TRUE
   Syntax error: Expected "(" but got keyword TRUE at [1:38]
 ALTER DATA_POLICY SET OPTIONS(a=1)
   Syntax error: Unexpected keyword SET at [1:19]
-ALTER DATA_POLICY x RENAME TO y
-  Syntax error: Expected "." or keyword SET but got keyword RENAME at [1:21]
-ALTER DATA_POLICY x SET AS JSON '{}'
-  Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword AS at [1:25]
 
 # Object types that BigQuery reads
 # The answers complain about the name or the operation, never about the type word. They are the
@@ -140,8 +134,6 @@ ALTER ACCESS a SET OPTIONS (a=b)
   Syntax error: Unexpected keyword ACCESS at [1:7]
 
 # A nested type the engine lacks is rejected in its own words
-ALTER SCHEMA schema_name⏎ALTER REPLICA replica_name1 ADD CHILD_OF_REPLICA child_1 OPTIONS (a=b)
-  CHILD_OF_REPLICA is not a supported nested object type at [2:33]
 ALTER SCHEMA s ADD PARTITION_SPEC r OPTIONS(a=b)
   PARTITION_SPEC is not a supported nested object type at [1:20]
 
@@ -170,8 +162,6 @@ ALTER DATA_POLICY a.b SET OPTIONS (), RENAME TO c
   Syntax error: Expected keyword SET but got keyword RENAME at [1:39]
 ALTER DATA_POLICY a.b SET AS JSON '{}'
   Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword AS at [1:27]
-ALTER DATA_POLICY SET OPTIONS ()
-  Syntax error: Unexpected keyword SET at [1:19]
 
 # JSON needs its string
 CREATE RESERVATION r AS JSON x

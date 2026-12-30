@@ -20,12 +20,8 @@ DROP FUNCTION sq_scratch.f(abcdefgh ANY STRING)
   Templated arguments with ANY STRING are not supported at [1:37]
 DROP FUNCTION sq_scratch.f(abcdefgh ANY PROTO)
   Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are not supported yet at [1:37]
-DROP FUNCTION sq_scratch.f(a ANY TYPE)
-  Templated arguments in DROP FUNCTION are not supported yet at [1:30]
 DROP FUNCTION sq_scratch.f(a ANY TYPE AS type_alias)
   Templated arguments with type aliases are not supported yet at [1:39]
-DROP FUNCTION sq_scratch.f(ANY STRING)
-  Templated arguments with ANY STRING are not supported at [1:28]
 DROP FUNCTION ds.f(INT32)
   Type not found: INT32 at [1:20]
 

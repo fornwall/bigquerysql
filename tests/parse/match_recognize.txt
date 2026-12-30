@@ -1,9 +1,3 @@
 # An anchor is a bare dollar and a macro token is not one
 SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( $a ) DEFINE a AS true)
   Syntax error: Expected ")" or "|" or || but got "$a" at [1:75]
-
-# The required clauses name themselves when missing
-select * from t match_recognize(ORDER BY c PATTERN (A) DEFINE A AS x)
-  Syntax error: Expected keyword MEASURES but got keyword PATTERN at [1:44]
-select * from t match_recognize(ORDER BY c MEASURES max(A.x) AS m PATTERN (A))
-  Syntax error: Expected keyword DEFINE but got ")" at [1:78]

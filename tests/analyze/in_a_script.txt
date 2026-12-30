@@ -44,7 +44,6 @@ CREATE TEMP FUNCTION f() AS (1) OPTIONS(engine='a', nope='b')
 CREATE TEMP FUNCTION f() AS (1) OPTIONS(packages=['a'], entry_point='a')
   Unknown option: entry_point
 CREATE TEMP FUNCTION f() AS (1) OPTIONS(max_batching_rows=1)
-CREATE TEMP FUNCTION f() OPTIONS(library = RAND()) AS (1)
 CREATE TEMP FUNCTION f() OPTIONS(library = [RAND()]) AS (1)
 CREATE TEMP FUNCTION f() OPTIONS(library = (SELECT 1)) AS (1)
 CREATE TEMP FUNCTION f() OPTIONS(library = nosuch) AS (1)

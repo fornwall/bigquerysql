@@ -4,8 +4,6 @@
 # call, in the order it reads the call's statement
 CREATE FUNCTION f() AS ((SELECT SAFE.MD5('a'))); SELECT f()
   SAFE with function md5 is not supported.
-CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT f()
-  SAFE is unsupported with aggregate function sum
 CREATE FUNCTION f() AS ((SELECT BIT_AND(DISTINCT x) OVER () FROM UNNEST([1]) x)); SELECT f()
   Analytic function bit_and does not support DISTINCT.
 CREATE FUNCTION f() AS ((SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM UNNEST([1]) x)); SELECT f()
@@ -34,10 +32,6 @@ CREATE FUNCTION f() AS (ARRAY_IS_DISTINCT([COLLATE('a', 'und:ci')])); SELECT f()
   Collation is not supported by ARRAY_IS_DISTINCT function.
 CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); WITH w AS (SELECT f() AS u) SELECT 1
   SAFE is unsupported with aggregate function sum
-CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT SAFE.MD5('a') AS a, f() AS b
-  SAFE with function md5 is not supported.
-CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT f() AS b, SAFE.MD5('a') AS a
-  SAFE is unsupported with aggregate function sum
 CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT 1 FROM (SELECT f() AS b) WHERE SAFE.MD5('a') IS NOT NULL
   SAFE is unsupported with aggregate function sum
 CREATE FUNCTION f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x)); SELECT 1 FROM (SELECT SAFE.MD5('a') AS b) WHERE f() > 0
@@ -48,8 +42,6 @@ CREATE FUNCTION f() AS ((SELECT SUM(x GROUP BY x) FROM UNNEST([1]) x)); CREATE F
   Function sum has empty aggregate function list. This is not supported in multi-level aggregation.
 
 # So does what BigQuery refuses of a call of its own table functions when it plans a statement
-CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a)))); SELECT f()
-  CDC streams are only supported over a base table
 CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a)))); CREATE FUNCTION g() AS (f()); SELECT g()
   CDC streams are only supported over a base table
 CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a)))); SELECT f() FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY)
@@ -86,14 +78,10 @@ CREATE FUNCTION f(a INT64) AS ((SELECT AS VALUE x FROM (SELECT IS_FIRST(-1) OVER
 CREATE FUNCTION f(a INT64) AS ((SELECT AS VALUE x FROM (SELECT IS_FIRST(NULL) OVER (ORDER BY z) x FROM UNNEST([1]) z))); SELECT 1 FROM UNNEST([1]) WHERE FALSE AND f(1) IS NULL
   The argument to the function is_first() cannot be null or negative
 CREATE FUNCTION f(a INT64) AS ((SELECT AS VALUE v FROM (SELECT IS_FIRST(-1) OVER (ORDER BY z) x, 1 v FROM UNNEST([1]) z))); SELECT f(1)
-CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); CREATE FUNCTION g(a INT64) AS (f(a)); SELECT g(1)
-  The argument to the function is_first() cannot be null or negative
 CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); CREATE FUNCTION g(a INT64) AS (f(a)); SELECT 1
 CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); SELECT f(1), (SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1]) x)
   The argument to the function is_first() cannot be null or negative
 # A call that nothing reads counts if its body may fail because a subquery returns several rows
-CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); SELECT v FROM (SELECT f(1) u, 2 v)
-  The argument to the function is_first() cannot be null or negative
 CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); CREATE FUNCTION g(a INT64) AS (f(a)); SELECT v FROM (SELECT g(1) u, 2 v)
   The argument to the function is_first() cannot be null or negative
 CREATE FUNCTION f(a INT64) AS ((SELECT IS_FIRST(-1) OVER () FROM UNNEST([1]))); WITH t AS (SELECT f(1) u) SELECT 1

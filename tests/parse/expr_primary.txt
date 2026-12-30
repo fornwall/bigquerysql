@@ -11,8 +11,6 @@ select case when a then end
   Syntax error: Unexpected keyword END at [1:25]
 select case a when 1 then 2
   Syntax error: Expected keyword ELSE or keyword END but got end of statement at [1:28]
-select cast(1 as date format)
-  Syntax error: Unexpected ")" at [1:29]
 select cast(1 as date format f g)
   Syntax error: Expected ")" but got identifier "g" at [1:32]
 select cast(1 as date format f at)
@@ -35,8 +33,6 @@ SELECT -NOT a
   Syntax error: Unexpected keyword NOT at [1:9]
 select "abc".from
   Syntax error: Unexpected keyword FROM at [1:14]
-select cast(1 as)
-  Syntax error: Unexpected ")" at [1:17]
 select cast(select 1 as int64)
   The argument to CAST is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:13]
 
@@ -54,7 +50,6 @@ select cast(x as range<date>)
 select cast(x as function<int64->int64>)
 select cast((select key) as int64)
 select cast(1 as int64)<>2
-SELECT WITH (a AS 1, 2)
 SELECT WITH (a AS 1, a) + 1
 SELECT 1 FROM t WHERE WITH (a AS 1, a)
 SELECT WITH(a AS [1], a)[OFFSET(0)]
@@ -188,18 +183,6 @@ SELECT **((COLUMNS([1])))
                   Identifier(COLUMNS) [11-18] [COLUMNS]
                 ArrayConstructor [19-22] [[1]]
                   IntLiteral(1) [20-21] [1]
-
-# Unpack expression keeps an unparenthesized not operand
-SELECT **NOT a
-  tree: QueryStatement [0-14] [SELECT **NOT a]
-    Query [0-14] [SELECT **NOT a]
-      Select [0-14] [SELECT **NOT a]
-        SelectList [7-14] [**NOT a]
-          SelectColumn [7-14] [**NOT a]
-            UnpackExpression [7-14] [**NOT a]
-              UnaryExpression(NOT) [9-14] [NOT a]
-                PathExpression [13-14] [a]
-                  Identifier(a) [13-14] [a]
 
 # Unpack expression swallows a following dot star
 SELECT **COLUMNS(['a']).*

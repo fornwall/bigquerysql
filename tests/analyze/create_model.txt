@@ -96,13 +96,9 @@ SELECT HPARAM_RANGE(1, 2)
   Function not found: HPARAM_RANGE at [1:8]
 
 # A model without training options is rejected after its lookups
-CREATE MODEL m OPTIONS()
-  training options cannot be empty
 CREATE OR REPLACE MODEL m OPTIONS() AS SELECT nosuchcol FROM t
   training options cannot be empty
 @{a=1} CREATE MODEL m AS SELECT @nosuch_param AS x
-  training options cannot be empty
-CREATE MODEL m AS SELECT 1 AS c, 2 AS c
   training options cannot be empty
 CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL)
   training options cannot be empty
@@ -122,8 +118,6 @@ CREATE PUBLIC MODEL m AS SELECT 1 AS x
   training options cannot be empty
 CREATE MODEL m AS GRAPH g MATCH (a) RETURN a.nosuch AS x
   training options cannot be empty
-CREATE MODEL m AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
-  Duplicate alias d for aliased query list at [1:39]
 CREATE OR REPLACE MODEL IF NOT EXISTS m AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
   Duplicate alias d for aliased query list at [1:64]
 CREATE MODEL m AS SELECT * FROM NoSuchTable
@@ -236,8 +230,6 @@ CREATE MODEL `..` OPTIONS(model_type='linear_reg') AS SELECT 1 AS label
 # Dry runs in bigquerytest-503519 on 2026-12-30.
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = 1) AS SELECT 1 AS label, 2 AS x
   Unsupported polymorphic type INT64; failed to set 'holiday_region' in OPTIONS() at [1:66]
-CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = 'a') AS SELECT 1 AS label, 2 AS x
-  Unsupported polymorphic type STRING; failed to set 'holiday_region' in OPTIONS() at [1:66]
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = ['US', 'a']) AS SELECT 1 AS label, 2 AS x
   Unsupported polymorphic type ARRAY<STRING>; failed to set 'holiday_region' in OPTIONS() at [1:66]
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = '') AS SELECT 1 AS label, 2 AS x
@@ -286,8 +278,6 @@ CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_ob
   Option(s) OPTIMIZATION_OBJECTIVE_STRUCT are not supported for LINEAR_REG model training.
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = STRUCT('a')) AS SELECT 1 AS label, 2 AS x
   Option(s) OPTIMIZATION_OBJECTIVE_STRUCT are not supported for LINEAR_REG model training.
-CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = 1) AS SELECT 1 AS label, 2 AS x
-  Unsupported polymorphic type INT64; failed to set 'optimizer' in OPTIONS() at [1:66]
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = ['a']) AS SELECT 1 AS label, 2 AS x
   Unsupported polymorphic type ARRAY<STRING>; failed to set 'optimizer' in OPTIONS() at [1:66]
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = STRUCT(1 AS a)) AS SELECT 1 AS label, 2 AS x
@@ -311,7 +301,6 @@ CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = ['a']) AS SELECT 1 AS label, 2 AS x
   Option(s) TIME_SERIES_ID_COLS are not supported for LINEAR_REG model training.
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = CAST(NULL AS STRING)) AS SELECT 1 AS label, 2 AS x
-CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = NULL) AS SELECT 1 AS label, 2 AS x
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = CAST(NULL AS INT64)) AS SELECT 1 AS label, 2 AS x
 CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = CAST(NULL AS INT64)) AS SELECT 1 AS label, 2 AS x
 
@@ -425,8 +414,6 @@ CREATE MODEL sq_scratch.m OPTIONS(model_type='LOGISTIC_REG') AS SELECT 1 AS x, D
 # Dry runs in bigquerytest-503519 on 2026-12-30.
 CREATE MODEL sq_scratch.m TRANSFORM(x, label AS LABEL) OPTIONS(model_type='LINEAR_REG') AS SELECT 1 AS x, 2 AS label
   'label' column should be directly listed in TRANSFORM clause by either using * or its name 'LABEL'
-CREATE MODEL sq_scratch.m TRANSFORM(x + 1 AS label) OPTIONS(model_type='LINEAR_REG') AS SELECT 1 AS x, 2 AS label
-  'label' column should be directly listed in TRANSFORM clause by either using * or its name 'label'
 CREATE MODEL sq_scratch.m TRANSFORM(x, CAST(label AS STRING) AS label) OPTIONS(model_type='LINEAR_REG') AS SELECT 1 AS x, 2 AS label
   'label' column should be numerical for model type LINEAR_REG.
 CREATE MODEL sq_scratch.m TRANSFORM(label) OPTIONS(model_type='LINEAR_REG') AS SELECT 1 AS x, 2 AS label

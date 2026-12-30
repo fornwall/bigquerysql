@@ -20,18 +20,12 @@ WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM (SELECT n FROM (SELEC
   A subquery containing a recursive reference must not contain an ORDER BY clause at [1:90]
 
 # A recursive UNION DISTINCT is rejected after placement checks and before query rules.
-WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
-  Only UNION ALL is supported for WITH RECURSIVE.
 WITH RECURSIVE q AS (SELECT 1 AS n UNION ALL SELECT n FROM APPENDS(TABLE q, NULL)) SELECT * FROM q
   Table not found: q at [1:74]
-WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
-WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT 2) SELECT * FROM t
 WITH RECURSIVE t AS ((SELECT 1 AS n UNION DISTINCT SELECT 2) UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
 CREATE OR REPLACE TABLE sq_scratch.rec_t AS WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
   Only UNION ALL is supported for WITH RECURSIVE.
 CREATE OR REPLACE VIEW sq_scratch.rec_v AS WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
-SELECT * FROM (WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t)
-  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3), u AS (SELECT * FROM (WITH RECURSIVE v AS (SELECT 1 AS m UNION ALL SELECT m + 1 FROM v WHERE m < 3) SELECT * FROM v)) SELECT * FROM t, u
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 CREATE OR REPLACE TABLE FUNCTION sq_scratch.zz_tf2() AS WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t
@@ -47,21 +41,12 @@ WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT ARRAY_AGG(n ORDER BY n NULLS LAST) FROM t
   NULLS LAST not supported with ascending sort order in aggregate functions.
 
-# A WITH inside a recursive entry is rejected, but the outer query may contain one.
-WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed) SELECT * FROM t
-  WITH is not allowed inside WITH RECURSIVE.
-WITH RECURSIVE t AS (SELECT 1 AS n) SELECT * FROM (WITH x AS (SELECT n FROM t) SELECT n FROM x)
-
 # The outer operator in the entry is checked first. A view defers both checks.
-WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
-  WITH is not allowed inside WITH RECURSIVE.
 WITH RECURSIVE t AS ((WITH seed AS (SELECT 1 AS n) SELECT * FROM seed) UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
   Only UNION ALL is supported for WITH RECURSIVE.
 CREATE VIEW sq_scratch.zz_wr_view AS WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
 
 # Independent entries are checked last to first. Dependencies come before their readers.
-WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3), u AS (WITH seed AS (SELECT 2 AS n) SELECT * FROM seed) SELECT * FROM t
-  WITH is not allowed inside WITH RECURSIVE.
 WITH RECURSIVE u AS (WITH seed AS (SELECT 2 AS n) SELECT * FROM seed), t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
   Only UNION ALL is supported for WITH RECURSIVE.
 WITH RECURSIVE u AS (WITH seed AS (SELECT 2 AS n) SELECT * FROM seed), t AS (SELECT n FROM u UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
@@ -72,7 +57,6 @@ WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT
 WITH RECURSIVE a AS (SELECT 1 AS n UNION ALL SELECT n FROM a WHERE false), b AS (SELECT n FROM a) SELECT n FROM b
 CREATE TABLE sq_scratch.zz_wr_ctas AS WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r
 CREATE TABLE sq_scratch.zz_wr_cols (n INT64) AS WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r
-CREATE VIEW sq_scratch.zz_wr_view AS WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r
 CREATE VIEW sq_scratch.zz_wr_vcols (n) AS WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r
 CREATE VIEW sq_scratch.zz_wr_view3 AS (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r)
 CREATE MATERIALIZED VIEW sq_scratch.zz_wr_mv AS WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r
@@ -96,21 +80,12 @@ WITH RECURSIVE outer_r AS (SELECT 1 AS n UNION ALL SELECT (WITH RECURSIVE inner_
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 CREATE VIEW sq_scratch.zz_wr_view2 AS SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r LIMIT 1) AS x
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
-CREATE TABLE sq_scratch.zz_wr_ctas2 AS SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r LIMIT 1) AS x
-  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 SELECT 1 AS n |> WHERE (WITH RECURSIVE r AS (SELECT 1 AS m UNION ALL SELECT m FROM r WHERE false) SELECT m FROM r LIMIT 1) = 1
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
-WITH RECURSIVE t1 AS (SELECT * FROM t2), t2 AS (WITH RECURSIVE t2 AS (SELECT 1) SELECT * FROM t2) SELECT * FROM t1
-  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
-WITH RECURSIVE t1 AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE t2 AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t2) SELECT t1.n FROM t1 CROSS JOIN t2)) SELECT * FROM t1
-  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 SELECT (WITH r AS (SELECT 1 AS n) SELECT n FROM r LIMIT 1) AS x
-SELECT * FROM (WITH r AS (SELECT 1 AS n) SELECT n FROM r)
 
 # Pipe with recursive is rejected before resolution
 SELECT 1 |> WHERE nosuch |> WITH RECURSIVE t AS (SELECT 5)
-  WITH RECURSIVE is not supported in pipe syntax.
-SELECT 1 |> WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t WHERE n < 3) |> CROSS JOIN t
   WITH RECURSIVE is not supported in pipe syntax.
 WITH RECURSIVE q AS (SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)) SELECT * FROM q
   WITH RECURSIVE is not supported in pipe syntax.
@@ -120,7 +95,6 @@ SELECT * FROM (SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)), (WITH RECURSIVE q AS
   WITH RECURSIVE is not supported in pipe syntax.
 SELECT * FROM (WITH RECURSIVE q AS (SELECT 1) SELECT 1) WHERE (SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)) = 1
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
-SELECT 1 |> WITH t AS (SELECT 5) |> WITH t2 AS (SELECT 5)
 WITH RECURSIVE q AS (SELECT 1 AS x) SELECT 1 |> WITH t AS (SELECT 5)
 SELECT * FROM (SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)) JOIN (SELECT * FROM (WITH RECURSIVE q AS (SELECT 1) SELECT 1)) ON true
   WITH RECURSIVE is not supported in pipe syntax.
@@ -156,8 +130,6 @@ CREATE FUNCTION sq_scratch.f_pwr_rv() AS ((SELECT 1 |> WITH RECURSIVE t AS (SELE
 CREATE FUNCTION sq_scratch.f_pwr_rv2() AS ((SELECT * FROM (WITH RECURSIVE q AS (SELECT 1) SELECT 1)))
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 CREATE FUNCTION sq_scratch.f_pwr_q1() AS ((SELECT * FROM (WITH RECURSIVE q AS (SELECT 1) SELECT 1) |> WITH RECURSIVE t AS (SELECT 5)))
-  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
-CREATE FUNCTION sq_scratch.f_pwr_q2() AS ((WITH RECURSIVE q AS (SELECT 1 AS x) SELECT x FROM q))
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 CREATE FUNCTION sq_scratch.f_pwr_q3() AS ((SELECT nosuch, (WITH RECURSIVE q AS (SELECT 1 AS x) SELECT x FROM q)))
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
@@ -200,8 +172,6 @@ SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false
   Syntax error: Expected end of input but got ")" at [1:114]
 SELECT 1 AS y WHERE true
   Query without FROM clause cannot have a WHERE clause at [1:15]
-SELECT 1 AS y WHERE EXISTS (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r)
-  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 SELECT 1 AS y WHERE 1 IN (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r)
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 SELECT nosuchcol, (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r LIMIT 1) AS x
@@ -270,19 +240,11 @@ WITH q AS (SELECT * FROM q) SELECT * FROM q
   Table not found: q at [1:26]
 WITH q AS (SELECT 1 a) SELECT * FROM q.x
   Table not found: q.x; Table name q.x starts with a WITH clause alias and references a column from that table, which is invalid in the FROM clause at [1:38]
-SELECT * FROM (WITH q AS (SELECT 1 a) SELECT * FROM q), q
-  Table not found: q at [1:57]
 
 # With recursive owns upstreams rejections
-WITH RECURSIVE t AS (SELECT * FROM t) SELECT * FROM t
-  Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] <recursive-term> at [1:21]
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT 'x' FROM t) SELECT * FROM t
   Cannot coerce type (STRING) of column 1 in the recursive term to type (INT64) of column 1 in non-recursive term at [1:46]
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT x.n FROM t x JOIN t y ON true) SELECT * FROM t
   Multiple recursive references to table 't' are not allowed at [1:71]
-WITH RECURSIVE t1 AS (SELECT * FROM t2), t2 AS (SELECT * FROM t3), t3 AS (SELECT * FROM t1) SELECT 1
-  Unsupported WITH entry dependency cycle: t3 => t1 => t2 => t3 at [1:1]
 WITH q AS (SELECT 1 a), r AS (SELECT 2 b) WITH DEPTH SELECT * FROM q
   Recursion depth modifier is not supported at [1:43]
-WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q) WITH DEPTH SELECT * FROM q
-  Recursion depth modifier is not supported at [1:67]

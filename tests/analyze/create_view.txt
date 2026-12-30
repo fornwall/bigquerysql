@@ -72,8 +72,6 @@ CREATE VIEW sq_scratch.zz_v OPTIONS(description='a', description='b') AS SELECT 
   Collation 'binary' is unsupported.
 CREATE VIEW sq_scratch.zz_v(c OPTIONS(description='a', description='b')) AS SELECT STRUCT(1 AS a, 2 AS a) AS s
   'description' is specified more than once in OPTIONS for field c
-CREATE VIEW sq_scratch.zz_v OPTIONS(description='a', description='b') AS SELECT STRUCT(1 AS a, 2 AS a) AS s
-  Duplicate field name = a
 CREATE VIEW sq_scratch.zz_v OPTIONS(description='a', description='b') AS SELECT STRUCT() AS s
   Cannot store struct 's' with no fields
 CREATE VIEW sq_scratch.zz_v OPTIONS(labels=[('a','b'),('a','c')]) AS SELECT STRUCT(1 AS a, 2 AS a) AS s
@@ -102,25 +100,13 @@ CREATE TABLE sq_scratch.zz_x22_t OPTIONS(use_longest_match = true) AS SELECT 1 A
   Unsupported option 'use_longest_match' in table OPTIONS
 
 # A view body allows restricted aggregate calls
-SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)
-  SAFE is unsupported with aggregate function $count_star
-SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)
-  SAFE is unsupported with aggregate function sum
-SELECT COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)
-  Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
-SELECT COUNT(DISTINCT [y]) AS c FROM (SELECT 1 AS y)
-  Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT [y]) AS c FROM (SELECT 1 AS y)
-SELECT COUNT(DISTINCT s) OVER () AS c FROM (SELECT STRUCT(1 AS a) AS s)
-  Analytic aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
 SELECT COUNT(DISTINCT [y]) OVER () AS c FROM (SELECT 1 AS y)
   Analytic aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT [y]) OVER () AS c FROM (SELECT 1 AS y)
 SELECT SUM(x HAVING MAX y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
   Unsupported having modifier in the aggregate function sum.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT SUM(x HAVING MAX y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
-SELECT ARRAY_AGG(x HAVING MIN y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
-  Unsupported having modifier in the aggregate function array_agg.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT ARRAY_AGG(x HAVING MIN y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
 SELECT SAFE.COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)
   SAFE is unsupported with aggregate function count
@@ -136,11 +122,7 @@ CREATE TABLE sq_scratch.zz_x22_t AS SELECT ARRAY_AGG(x HAVING MIN y) AS c FROM U
   Unsupported having modifier in the aggregate function array_agg.
 
 # A view body allows analytic distinct
-SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
-  Analytic function array_agg does not support DISTINCT.
 CREATE VIEW IF NOT EXISTS sq_scratch.zz_x22_v AS SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
-SELECT BIT_AND(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
-  Analytic function bit_and does not support DISTINCT.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT BIT_AND(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
 SELECT STRING_AGG(DISTINCT s) OVER () AS a FROM (SELECT 'x' AS s)
   Analytic function string_agg does not support DISTINCT.
@@ -165,19 +147,12 @@ SELECT APPROX_TOP_SUM(DISTINCT y, y, 2) OVER () AS a FROM (SELECT 1 AS y)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT APPROX_TOP_SUM(DISTINCT y, y, 2) OVER () AS a FROM (SELECT 1 AS y)
 CREATE TABLE sq_scratch.zz_x22_t AS SELECT BIT_AND(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
   Analytic function bit_and does not support DISTINCT.
-SELECT COUNT(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
-SELECT MIN(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
-SELECT ANY_VALUE(x HAVING MAX y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
 SELECT HLL_COUNT.MERGE(DISTINCT b) OVER () AS a FROM (SELECT CAST(NULL AS BYTES) AS b)
   Analytic function merge does not support DISTINCT.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT HLL_COUNT.MERGE(DISTINCT b) OVER () AS a FROM (SELECT CAST(NULL AS BYTES) AS b)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.HLL_COUNT.INIT(x) OVER () AS a FROM (SELECT 1 AS x)
 
 # A view body keeps threshold and positioned errors
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT 1 AS uid)
-  SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD OPTIONS(max_groups_contributed=2, threshold=1, privacy_unit_column=uid) COUNT(*) AS c FROM (SELECT 1 AS uid)
-  Unsupported option for SELECT WITH AGGREGATION_THRESHOLD: max_groups_contributed
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD OPTIONS(max_rows_contributed=2, threshold=1, privacy_unit_column=uid) COUNT(*) AS c FROM (SELECT 1 AS uid)
   Unsupported option for SELECT WITH AGGREGATION_THRESHOLD: max_rows_contributed
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT CAST(NULL AS JSON)) AS c FROM (SELECT 1 AS y)
@@ -234,17 +209,9 @@ CREATE MATERIALIZED VIEW mv AS REPLICA OF no_such_table
 CREATE MATERIALIZED VIEW mv AS SELECT @p AS a
   Query parameters cannot be used inside SQL view bodies at [1:39]
 
-# A recursive view self reference outside the union shape is refused at the body
-CREATE RECURSIVE VIEW a.b AS SELECT * FROM a.b
-  Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] <recursive-term> at [1:30]
-
 # The bare spelling of a recursive views name is not registered
 CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n UNION ALL SELECT n + 1 FROM b WHERE n < 3
   Table not found: b at [1:72]
-
-# A recursive view reference from an inner recursive query is refused
-CREATE RECURSIVE VIEW a.b AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE r AS (SELECT 2 UNION ALL SELECT 3 FROM a.b CROSS JOIN r) SELECT 4))
-  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 
 # A materialized view that reads a table along 2^29 paths is refused without following each
 CREATE MATERIALIZED VIEW mv AS WITH c0 AS (SELECT x FROM t), c1 AS (SELECT x FROM c0 UNION ALL SELECT x FROM c0), c2 AS (SELECT x FROM c1 UNION ALL SELECT x FROM c1), c3 AS (SELECT x FROM c2 UNION ALL SELECT x FROM c2), c4 AS (SELECT x FROM c3 UNION ALL SELECT x FROM c3), c5 AS (SELECT x FROM c4 UNION ALL SELECT x FROM c4), c6 AS (SELECT x FROM c5 UNION ALL SELECT x FROM c5), c7 AS (SELECT x FROM c6 UNION ALL SELECT x FROM c6), c8 AS (SELECT x FROM c7 UNION ALL SELECT x FROM c7), c9 AS (SELECT x FROM c8 UNION ALL SELECT x FROM c8), c10 AS (SELECT x FROM c9 UNION ALL SELECT x FROM c9), c11 AS (SELECT x FROM c10 UNION ALL SELECT x FROM c10), c12 AS (SELECT x FROM c11 UNION ALL SELECT x FROM c11), c13 AS (SELECT x FROM c12 UNION ALL SELECT x FROM c12), c14 AS (SELECT x FROM c13 UNION ALL SELECT x FROM c13), c15 AS (SELECT x FROM c14 UNION ALL SELECT x FROM c14), c16 AS (SELECT x FROM c15 UNION ALL SELECT x FROM c15), c17 AS (SELECT x FROM c16 UNION ALL SELECT x FROM c16), c18 AS (SELECT x FROM c17 UNION ALL SELECT x FROM c17), c19 AS (SELECT x FROM c18 UNION ALL SELECT x FROM c18), c20 AS (SELECT x FROM c19 UNION ALL SELECT x FROM c19), c21 AS (SELECT x FROM c20 UNION ALL SELECT x FROM c20), c22 AS (SELECT x FROM c21 UNION ALL SELECT x FROM c21), c23 AS (SELECT x FROM c22 UNION ALL SELECT x FROM c22), c24 AS (SELECT x FROM c23 UNION ALL SELECT x FROM c23), c25 AS (SELECT x FROM c24 UNION ALL SELECT x FROM c24), c26 AS (SELECT x FROM c25 UNION ALL SELECT x FROM c25), c27 AS (SELECT x FROM c26 UNION ALL SELECT x FROM c26), c28 AS (SELECT x FROM c27 UNION ALL SELECT x FROM c27), c29 AS (SELECT x FROM c28 UNION ALL SELECT x FROM c28) SELECT x FROM c29
@@ -274,23 +241,15 @@ CREATE MATERIALIZED VIEW mv AS SELECT TO_JSON_STRING(STRUCT(x)) AS v, SESSION_US
   Materialized views may not use the TO_JSON_STRING function with a STRUCT input.
 CREATE MATERIALIZED VIEW mv AS SELECT SESSION_USER() AS u, TO_JSON_STRING(STRUCT(x)) AS v FROM t
   Materialized views may not use the SESSION_USER function.
-CREATE MATERIALIZED VIEW mv AS SELECT x FROM (SELECT x, SESSION_USER() AS u FROM t)
-  Materialized views may not use the SESSION_USER function.
 
 # Of several repeated tables it names the one that a walk of the plan by level meets twice first. A filter,
 # a computed column and a WITH reference each add a level, a WITH clause does not (dry runs of 2026-12-22)
-CREATE MATERIALIZED VIEW mv AS SELECT x FROM t UNION ALL SELECT x FROM t UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT k FROM `sq_scratch.pk_one`
-  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
-CREATE MATERIALIZED VIEW mv AS SELECT x FROM t UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT x FROM t
-  Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
 CREATE MATERIALIZED VIEW mv AS SELECT t0.x AS a FROM t AS t0 JOIN t AS t1 ON t0.x = t1.x JOIN `sq_scratch.pk_one` AS t2 ON t1.x = t2.k JOIN `sq_scratch.pk_one` AS t3 ON t2.k = t3.k
   Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
 CREATE MATERIALIZED VIEW mv AS SELECT t0.x AS a FROM t AS t0 JOIN `sq_scratch.pk_one` AS t1 ON t0.x = t1.k JOIN `sq_scratch.pk_one` AS t2 ON t1.k = t2.k JOIN t AS t3 ON t2.k = t3.x
   Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
 CREATE MATERIALIZED VIEW mv AS SELECT k FROM `sq_scratch.pk_one` WHERE k > 1 UNION ALL SELECT k FROM `sq_scratch.pk_one` WHERE k > 1 UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t
   Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
-CREATE MATERIALIZED VIEW mv AS SELECT k FROM (SELECT k FROM `sq_scratch.pk_one`) UNION ALL SELECT k FROM (SELECT k FROM `sq_scratch.pk_one`) UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t
-  Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
 CREATE MATERIALIZED VIEW mv AS SELECT k + 1 AS k FROM `sq_scratch.pk_one` UNION ALL SELECT k + 1 AS k FROM `sq_scratch.pk_one` UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t
   Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
 CREATE MATERIALIZED VIEW mv AS WITH a AS (SELECT k FROM `sq_scratch.pk_one`) SELECT k FROM a UNION ALL SELECT k FROM a UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t

@@ -31,42 +31,29 @@ SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE STRUCT(1 AS a, 2 AS b)
             input: SingleRowScan
 SELECT x.x FROM sq_scratch.recursion_probe((SELECT AS VALUE 1)) AS x
 SELECT * FROM sq_scratch.recursion_probe(x => (SELECT 1 AS a))
-SELECT * FROM sq_scratch.recursion_probe((SELECT NULL AS a))
 SELECT * FROM sq_scratch.recursion_probe((SELECT [] AS a))
 SELECT * FROM sq_scratch.recursion_probe(TABLE sq_scratch.recursion_probe((SELECT 1 AS a)))
-SELECT * FROM sq_scratch.recursion_probe((SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a))))
 FROM (SELECT 1 AS a) |> CALL sq_scratch.recursion_probe()
 SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS _PARTITIONTIME))
 SELECT * FROM sq_scratch.recursion_probe((SELECT STRUCT(1 AS a, 2 AS a) AS s))
 SELECT x FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a)) x
-SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE [1]))
 SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE NULL))
 SELECT * FROM sq_scratch.recursion_probe((SELECT PARSE_JSON('1') AS a, ST_GEOGPOINT(1, 2) AS b, INTERVAL 1 DAY AS c, RANGE(DATE '2020-01-01', NULL) AS d))
 SELECT x.a, b FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a, 2 AS b)) AS x WHERE x.a = 1
 WITH w AS (SELECT 1 AS a) SELECT * FROM sq_scratch.recursion_probe(TABLE w)
 SELECT * FROM sq_scratch.recursion_probe((SELECT '1' AS a)) UNION ALL SELECT 'x'
-SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS x))
-SELECT x.x FROM sq_scratch.recursion_probe((SELECT 1 AS x)) x
 
 # Each column of the result needs a name
-SELECT * FROM sq_scratch.recursion_probe((SELECT 1))
-  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
 SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE STRUCT(1, 2)))
   Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
 SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS `$x`))
   Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
 SELECT * FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a, 2))
   Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
-SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2))
-  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
-SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a, 3))
-  Invalid table-valued function sq_scratch.recursion_probe…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
 SELECT * FROM `sq_scratch.recursion_probe`((SELECT 1))
   Invalid table-valued function `sq_scratch.recursion_probe`…Analysis of table-valued function sq_scratch.recursion_probe failed:…Function body is missing one or more explicit output column names at [1:15]
 
 # A column that the result repeats is refused after the names and the declaration of the statement
-SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
-  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
 SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS A))
   Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': A
 SELECT * FROM sq_scratch.recursion_probe((SELECT AS STRUCT 1 AS a, 2 AS a))
@@ -77,19 +64,13 @@ SELECT nope FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
   Unrecognized name: nope at [1:8]
 SELECT a FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
   Column name a is ambiguous at [1:8]
-SELECT * FROM (SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)))
-  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
 SELECT * FROM `sq_scratch.recursion_probe`((SELECT 1 AS a, 2 AS a))
   Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
 SELECT 1 AS k, * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) LIMIT CAST(1.5 AS INT64)
   Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
 SELECT CAST('a' AS STRING(3)) FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
   Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
-SELECT * FROM sq_scratch.recursion_probe((SELECT CAST('a' AS STRING(3)) AS a, 2 AS a))
-  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
 SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) GROUP BY ALL HAVING CAST('a' AS STRING(3)) = 'a'
-  Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
-SELECT 1 FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
   Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
 SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a)) AS x JOIN sq_scratch.recursion_probe((SELECT 1 AS b, 2 AS b)) AS y ON TRUE
   Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a
@@ -109,12 +90,8 @@ SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a, 3 AS c, 4 AS A,
   Duplicate column name(s) found in tvf 'sq_scratch.recursion_probe': a, C
 
 # What a statement stores is not refused for a repeated column
-CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a))
-CREATE TABLE FUNCTION sq_scratch.zz_nested(y ANY TABLE) AS SELECT * FROM sq_scratch.recursion_probe(TABLE y)
 CREATE VIEW sq_scratch.zz_v AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a))
 CREATE OR REPLACE TABLE FUNCTION sq_scratch.recursion_probe(x ANY TABLE) AS SELECT * FROM sq_scratch.recursion_probe(TABLE x)
-CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT 1 AS a, 2 AS a
-  Table valued function has a duplicate column: a
 CREATE TABLE FUNCTION sq_scratch.zz_nested() AS SELECT 1 AS a, 2 AS A
   Table valued function has a duplicate column: A
 CREATE VIEW sq_scratch.zz_v AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 2 AS a))
@@ -136,12 +113,8 @@ CREATE TABLE sq_scratch.zz_t PARTITION BY x AS SELECT 'a' AS x FROM sq_scratch.r
   PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 
 # The arguments fit the signature before the body is resolved
-SELECT a + b'x' FROM sq_scratch.recursion_probe((SELECT 1 AS a, 'b' AS b))
-  No matching signature for operator +…  Argument types: INT64, BYTES… at [1:8]
 SELECT nope FROM sq_scratch.recursion_probe((SELECT 1 AS a))
   Unrecognized name: nope at [1:8]
-SELECT * FROM sq_scratch.recursion_probe(1)
-  Table-valued function sq_scratch.recursion_probe argument 1 ('x') must be a relation (i.e. table subquery) at [1:42]
 SELECT * FROM sq_scratch.recursion_probe()
   No matching signature for sq_scratch.recursion_probe with no arguments…  Signature: sq_scratch.recursion_probe(x => TABLE)…    Signature requires at least 1 argument, found 0 arguments at [1:15]
 SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a), 2)

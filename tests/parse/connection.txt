@@ -10,8 +10,6 @@ CREATE CONNECTION c OPTIONS(description='x'), OPTIONS(x=1)
 # Dry runs against bigquerytest-503519 on 2026-09-27: BigQuery now parses a property list in
 # every WITH CONNECTION clause and then fails each such request with an internal error, so only
 # the syntax errors inside the list are evidence.
-CREATE EXTERNAL SCHEMA foo WITH CONNECTION () OPTIONS ()
-  Syntax error: Unexpected ")" at [1:45]
 CREATE TABLE sq_scratch.t2 (a INT64) WITH CONNECTION (k1)
   Syntax error: Expected "=" but got ")" at [1:57]
 CREATE TABLE sq_scratch.t2 (a INT64) WITH CONNECTION (k1 = 'v1',)

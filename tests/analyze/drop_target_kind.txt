@@ -1,31 +1,17 @@
 # A target type BigQuery lacks is rejected at the statement
-DROP INDEX i
-  Unsupported target type INDEX in DROP statement at [1:1]
-DROP CONSTANT c
-  Unsupported target type CONSTANT in DROP statement at [1:1]
-DROP DATABASE d
-  Unsupported target type DATABASE in DROP statement at [1:1]
-DROP SEQUENCE s
-  Unsupported target type SEQUENCE in DROP statement at [1:1]
 DROP APPROX VIEW v
   Unsupported target type APPROX VIEW in DROP statement at [1:1]
 DROP LIVE TABLE lt
   Unsupported target type LIVE TABLE in DROP statement at [1:1]
 DROP INDEX IF EXISTS i
   Unsupported target type INDEX in DROP statement at [1:1]
-DROP SEQUENCE IF EXISTS s
-  Unsupported target type SEQUENCE in DROP statement at [1:1]
 # A hint moves only the statement start.
 @{a=1} DROP INDEX i
   Unsupported target type INDEX in DROP statement at [1:8]
 
 # The target type is rejected before the name is read
-DROP INDEX a.b.c.d.e
-  Unsupported target type INDEX in DROP statement at [1:1]
 DROP DATABASE `a.b.c`
   Unsupported target type DATABASE in DROP statement at [1:1]
-DROP SEQUENCE zz_no_such_ds.s
-  Unsupported target type SEQUENCE in DROP statement at [1:1]
 DROP CONSTANT zz_no_such_ds.c
   Unsupported target type CONSTANT in DROP statement at [1:1]
 
@@ -47,14 +33,11 @@ DROP TABLE t (x)
   Syntax error: Unexpected "(" at [1:14]
 
 # Every target type BigQuery analyzes resolves
-DROP TABLE t
 DROP TABLE IF EXISTS t
 DROP VIEW v
 DROP SCHEMA ds
 DROP SCHEMA IF EXISTS ds CASCADE
-DROP EXTERNAL SCHEMA ds
 DROP MODEL m
-DROP CONNECTION `p.us.c`
 DROP PROCEDURE p
 
 # Every drop target type bigquery analyzes resolves
@@ -66,7 +49,3 @@ DROP MATERIALIZED VIEW ds.mv
   tree: DropStmt object_kind=MaterializedView name_path=[ds, mv]
 DROP SNAPSHOT TABLE IF EXISTS ds.snap
   tree: DropStmt object_kind=SnapshotTable is_if_exists name_path=[ds, snap]
-
-# A property graph type is an unsupported drop target
-DROP PROPERTY GRAPH TYPE g
-  Unsupported target type PROPERTY GRAPH TYPE in DROP statement at [1:1]

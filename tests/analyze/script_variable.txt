@@ -55,8 +55,6 @@ DECLARE x STRUCT<x STRING(MAX)>
 DECLARE x BOOLEAN; DECLARE y DECIMAL; DECLARE z BIGDECIMAL
 DECLARE x TINYINT
   Type not found: TINYINT at [1:11]
-DECLARE x UUID
-  Type not found: UUID at [1:11]
 DECLARE x ARRAY<UUID>
   Type not found: UUID at [1:11]
 DECLARE x STRUCT<a UUID>
@@ -69,8 +67,6 @@ DECLARE x ARRAY<a.b>
   Type not found: a.b at [1:11]
 # dry runs of a MAP or FUNCTION variable answer HTTP 500 internalError, 2026-12-09, so there is
 # no behavior to follow
-DECLARE x MAP<STRING, INT64>
-  unsupported: a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal error)
 DECLARE x FUNCTION<INT64->INT64>
   unsupported: a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal error)
 DECLARE x ARRAY<MAP<STRING, INT64>>

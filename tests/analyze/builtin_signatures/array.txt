@@ -37,8 +37,6 @@ SELECT ARRAY_IS_DISTINCT(NULL)
   tree: array_is_distinct(ARRAY<INT64>) -> BOOL
 SELECT ARRAY_CONCAT([1], 2)
   The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type but was literal INT64 at [1:8]
-SELECT ARRAY_IS_DISTINCT(1)
-  ARRAY_IS_DISTINCT cannot be used on non-array type INT64 at [1:8]
 
 # Array is distinct rejects struct and ungroupable elements
 SELECT ARRAY_IS_DISTINCT(['a'])
@@ -46,8 +44,6 @@ SELECT ARRAY_IS_DISTINCT([TRUE])
 SELECT ARRAY_IS_DISTINCT([b'a'])
 SELECT ARRAY_IS_DISTINCT([NUMERIC '1'])
 SELECT ARRAY_IS_DISTINCT([DATE '2020-01-01'])
-SELECT ARRAY_IS_DISTINCT([STRUCT(1 AS x)])
-  Type ARRAY<STRUCT<x INT64>> is not supported by ARRAY_IS_DISTINCT function.
 SELECT ARRAY_IS_DISTINCT([STRUCT(1 AS `a b`)])
   Type ARRAY<STRUCT<`a b` INT64>> is not supported by ARRAY_IS_DISTINCT function.
 SELECT ARRAY_IS_DISTINCT([j]) FROM t

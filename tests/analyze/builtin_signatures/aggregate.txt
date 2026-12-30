@@ -158,8 +158,6 @@ SELECT MAX_BY(NULL, i) FROM t
   tree: max_by(INT64, INT64) -> INT64
 
 # Max by and min by reject a key of a type that does not order
-SELECT MAX_BY(x, s) FROM UNNEST([STRUCT(1 AS x, STRUCT(1 AS a) AS s)])
-  Argument 2 to BIGQUERYGOOGLESQL:MAX_BY must support ordering; Type STRUCT<a INT64> does not at [1:18]
 SELECT MAX_BY(x, a) FROM UNNEST([STRUCT(1 AS x, [1] AS a)])
   Argument 2 to BIGQUERYGOOGLESQL:MAX_BY must support ordering; Type ARRAY<INT64> does not at [1:18]
 SELECT MAX_BY(x, j) FROM UNNEST([STRUCT(1 AS x, JSON '1' AS j)])

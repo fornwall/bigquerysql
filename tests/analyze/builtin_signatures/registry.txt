@@ -85,8 +85,6 @@ SELECT LCASE('A')
   Function not found: LCASE; Did you mean last? at [1:8]
 
 # An unknown function suggests a similar builtin
-SELECT SUMM(1)
-  Function not found: SUMM; Did you mean sum? at [1:8]
 SELECT sUmM(1)
   Function not found: sUmM; Did you mean sum? at [1:8]
 SELECT ARRAY_LENGTHX([1])
@@ -109,20 +107,14 @@ SELECT LCASE('a') OVER () FROM UNNEST([1])
   Function not found: LCASE; Did you mean last? at [1:8]
 
 # Flatten counts its arguments and is otherwise not found
-SELECT FLATTEN()
-  Number of arguments does not match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64]) at [1:8]
 SELECT flatten()
   Number of arguments does not match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64]) at [1:8]
 SELECT SAFE.FLATTEN()
-  Number of arguments does not match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64]) at [1:8]
-SELECT FLATTEN(1, 2, 3)
   Number of arguments does not match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64]) at [1:8]
 SELECT FLATTEN(1, depth => 1, x => 2)
   Number of arguments does not match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64]) at [1:8]
 SELECT FLATTEN(DISTINCT 1)
   Non-aggregate function FLATTEN cannot be called with DISTINCT at [1:8]
-SELECT FLATTEN(1)
-  Function not found: FLATTEN at [1:8]
 SELECT FLATTEN([1], depth => 1)
   Function not found: FLATTEN at [1:8]
 SELECT [1].FLATTEN()

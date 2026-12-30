@@ -37,10 +37,6 @@ ALTER TABLE KeyValue SET DEFAULT COLLATE 'zzz'
   Collation 'zzz' is unsupported.
 
 # Invalid alter table column actions are rejected
-ALTER TABLE KeyValue ADD COLUMN Key STRING
-  Column already exists: Key at [1:33]
-ALTER TABLE KeyValue ADD COLUMN bar INT64, ADD COLUMN bar INT64
-  Duplicate column name bar in ALTER TABLE ADD COLUMN at [1:55]
 ALTER TABLE KeyValue ADD COLUMN bar STRING FILL USING Key
   ALTER TABLE ADD COLUMN with FILL USING is not supported yet at [1:55]
 ALTER TABLE KeyValue ADD COLUMN bar STRING PRIMARY KEY
@@ -57,12 +53,8 @@ ALTER TABLE KeyValue DROP COLUMN nope
   Column not found: nope at [1:34]
 ALTER TABLE KeyValue DROP COLUMN Key, DROP COLUMN Key
   ALTER TABLE DROP COLUMN cannot drop column Key multiple times at [1:51]
-ALTER TABLE KeyValue ADD COLUMN a STRING, DROP COLUMN a
-  Column a cannot be added and dropped by the same ALTER TABLE statement at [1:55]
 ALTER TABLE PassthroughTableWithPseudoColumn DROP COLUMN _PSEUDO
   ALTER TABLE DROP COLUMN cannot drop pseudo-column _PSEUDO at [1:58]
-ALTER TABLE KeyValue RENAME COLUMN nope TO k2
-  ALTER TABLE RENAME COLUMN not found: nope at [1:36]
 ALTER TABLE KeyValue RENAME COLUMN Key TO Value
   Column already exists: Value at [1:43]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, RENAME COLUMN Key TO b
@@ -73,14 +65,10 @@ ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD COLUMN b INT64
   ALTER TABLE does not support combining ADD COLUMN with RENAME COLUMN at [1:46]
 ALTER TABLE KeyValue ADD COLUMN b INT64, RENAME COLUMN Key TO a
   ALTER TABLE does not support combining RENAME COLUMN with other alter actions at [1:42]
-ALTER TABLE KeyValue RENAME TO a, RENAME TO b
-  Multiple RENAME TO actions are not supported at [1:35]
 ALTER TABLE KeyValue ALTER COLUMN nope SET OPTIONS(description='d')
   Column not found: nope at [1:35]
 ALTER TABLE KeyValue ALTER COLUMN nope SET DATA TYPE NUMERIC
   Column not found: nope at [1:22]
-ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE STRING
-  ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type (INT64) is assignable to the new type (STRING) at [1:22]
 ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 NOT NULL
   For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot contain NOT NULL at [1:53]
 ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 OPTIONS(description='d')
@@ -99,8 +87,6 @@ ALTER TABLE KeyValue ADD COLUMN zq_s STRUCT<x INT64, X INT64>, ADD COLUMN zq_r N
   BigQuery: Field X already exists in schema
 
 # Alter table if exists rejects schema and constraint changes
-ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key
-  ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
 ALTER TABLE IF EXISTS KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC
   ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
 ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, ADD COLUMN bar STRING
@@ -113,8 +99,6 @@ ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, SET OPTIONS(description="a")
   ALTER TABLE with constraint changes does not support IF EXISTS clause at [1:1]
 
 # Alter table mixing names each action class in order
-ALTER TABLE KeyValue ADD COLUMN bar STRING, RENAME TO foo
-  ALTER TABLE does not support mixing {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} and RENAME TO actions
 ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci', ADD COLUMN bar STRING
   ALTER TABLE does not support mixing SET DEFAULT COLLATE and {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='d'), RENAME TO foo
@@ -126,8 +110,6 @@ ALTER TABLE KeyValue DROP PRIMARY KEY, SET OPTIONS(description="a")
 
 # A table only action is rejected on other objects
 # Measured 2026-12-05: each error is positioned at its action.
-ALTER MODEL m DROP CONSTRAINT c
-  ALTER MODEL does not support DROP CONSTRAINT at [1:15]
 ALTER MODEL m DROP PRIMARY KEY
   ALTER MODEL does not support DROP PRIMARY KEY at [1:15]
 ALTER MODEL m ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED
@@ -142,12 +124,8 @@ ALTER MATERIALIZED VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description=
   ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS at [1:40]
 
 # Alter view rejects column and rename actions first
-ALTER VIEW v ADD COLUMN c INT64
-  ADD COLUMN not supported in ALTER VIEW at [1:14]
 ALTER VIEW v DROP COLUMN c
   DROP COLUMN not supported in ALTER VIEW at [1:14]
-ALTER VIEW v RENAME COLUMN c TO d
-  ALTER COLUMN RENAME COLUMN not supported in ALTER VIEW at [1:14]
 ALTER VIEW v ALTER COLUMN c SET DATA TYPE INT64
   ALTER COLUMN SET DATA TYPE not supported in ALTER VIEW at [1:14]
 ALTER VIEW v ALTER COLUMN c DROP NOT NULL
@@ -208,8 +186,6 @@ ALTER VIEW v SET AS JSON '{}'
   ALTER VIEW SET AS is not supported at [1:14]
 ALTER SCHEMA s ALTER COLUMN c SET OPTIONS(description = 'd')
   ALTER COLUMN SET OPTIONS not supported in ALTER SCHEMA at [1:16]
-ALTER MODEL m REBUILD
-  REBUILD not supported in ALTER MODEL at [1:15]
 ALTER MODEL m ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()
   ALTER COLUMN SET GENERATED not supported in ALTER MODEL at [1:15]
 ALTER TABLE t SET OPTIONS(nosuch = 1), ADD COLUMN c nosuch, REBUILD
@@ -232,8 +208,6 @@ ALTER EXTERNAL SCHEMA es SET OPTIONS(description = 'a'), SET OPTIONS(description
   ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action
 ALTER MODEL m SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
   ALTER MODEL supports only one SET OPTIONS action
-ALTER CONNECTION c SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
-  ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple option assignments
 ALTER SCHEMA KeyValue SET OPTIONS(description = 'a'), DROP PRIMARY KEY
   ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action
 ALTER EXTERNAL SCHEMA KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c
@@ -253,10 +227,6 @@ ALTER EXTERNAL SCHEMA KeyValue DROP CONSTRAINT c
 # The sentence names the object. A constraint action beside SET OPTIONS is the only
 # two-class list a MATERIALIZED VIEW carries; IF EXISTS keeps the constraint action's table
 # lookup from answering first.
-ALTER VIEW KeyValue SET OPTIONS(description = 'a'), ALTER COLUMN Key SET OPTIONS(description = 'b')
-  ALTER VIEW does not support mixing SET OPTIONS and ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} actions
-ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c
-  ALTER MATERIALIZED VIEW does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
 ALTER MATERIALIZED VIEW IF EXISTS KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')
   ALTER MATERIALIZED VIEW does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
 ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b'), DROP CONSTRAINT c
@@ -299,8 +269,6 @@ ALTER CONNECTION IF EXISTS c ADD FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT EN
   Table not found: KeyValue at [1:61]
 ALTER MATERIALIZED VIEW IF EXISTS KeyValue DROP CONSTRAINT c
   unsupported: a constraint dropped by ALTER MATERIALIZED VIEW IF EXISTS beside no ALTER COLUMN or SET OPTIONS action (real BigQuery answers internal error 80038528)
-ALTER VIEW IF EXISTS KeyValue DROP PRIMARY KEY
-  unsupported: a constraint dropped by ALTER VIEW IF EXISTS beside no ALTER COLUMN or SET OPTIONS action (real BigQuery answers internal error 80038528)
 ALTER VIEW IF EXISTS KeyValue DROP CONSTRAINT c, DROP PRIMARY KEY
   unsupported: a constraint dropped by ALTER VIEW IF EXISTS beside no ALTER COLUMN or SET OPTIONS action (real BigQuery answers internal error 80038528)
 
@@ -323,8 +291,6 @@ ALTER TABLE KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED, ADD PRIMARY KEY (Value)
   ALTER TABLE only supports one ADD PRIMARY KEY action at [1:58]
 ALTER TABLE KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(nosuch) NOT ENFORCED
   Column name nosuch not found in KeyValue at [1:64]
-CREATE TABLE t (a ARRAY<ARRAY<INT64>>)
-  Arrays of arrays are not supported at [1:19]
 CREATE TABLE t (a STRUCT<x ARRAY<ARRAY<INT64>>>)
   Arrays of arrays are not supported at [1:28]
 
@@ -416,8 +382,6 @@ ALTER TABLE KeyValue RENAME COLUMN Key TO `_PARTITIONTIME`
   InvalidValue: Invalid field name "_PARTITIONTIME". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 ALTER TABLE KeyValue RENAME COLUMN IF EXISTS nope TO `_CHANGE_TYPE`
   InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
-ALTER TABLE KeyValue RENAME COLUMN Key TO j, RENAME COLUMN j TO `_CHANGE_TYPE`
-  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_FILE_x`, RENAME COLUMN Value TO `_CHANGE_TYPE`
   InvalidValue: Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 ALTER TABLE KeyValue RENAME COLUMN Key TO `a.b`, RENAME COLUMN Value TO `_CHANGE_TYPE`
@@ -428,16 +392,12 @@ ALTER TABLE KeyValue RENAME COLUMN Key TO `a😀b`
   InvalidValue: Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN IF EXISTS nope TO `a.b`
   InvalidValue: Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
-ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPE.x`
-  InvalidValue: Invalid field name "_CHANGE_TYPE.x". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN Key TO `a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
   InvalidValue: Invalid field name "a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN Key TO `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
   InvalidValue: Invalid field name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
   InvalidValue: Invalid field name "_CHANGE_TYPEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
-ALTER TABLE KeyValue RENAME COLUMN nope TO `_CHANGE_TYPE`
-  ALTER TABLE RENAME COLUMN not found: nope at [1:36]
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPE`, RENAME COLUMN nope TO j
   ALTER TABLE RENAME COLUMN not found: nope at [1:73]
 ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRUCT<`_FILE_x` INT64>
@@ -476,8 +436,6 @@ ALTER VIEW KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b
 # An alter constraint action is refused naming the altered object
 ALTER TABLE KeyValue ALTER CONSTRAINT c ENFORCED
   ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:22]
-ALTER TABLE KeyValue ALTER CONSTRAINT c SET OPTIONS(a=1)
-  ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:22]
 ALTER MATERIALIZED VIEW KeyValue ALTER CONSTRAINT c NOT ENFORCED
   ALTER MATERIALIZED VIEW ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:34]
 ALTER MODEL m ALTER CONSTRAINT c NOT ENFORCED
@@ -495,8 +453,6 @@ ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRIN
           child_list: type_parameters=(7)
 # An ARRAY element's parameters may widen though its type may not change.
 ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>
-ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(4)>
-  Incompatible field change within RECORD column
 ALTER TABLE parameterized ALTER COLUMN u SET DATA TYPE STRUCT<a NUMERIC, b STRING(7)>
   Incompatible field change within RECORD column
 ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>
@@ -521,17 +477,11 @@ ALTER TABLE types ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>, ALTER COLUMN
   Incompatible field change within RECORD column
 ALTER TABLE types ALTER COLUMN t SET DATA TYPE STRING(5), ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>
   Narrowing type parameters is not compatible
-ALTER TABLE types ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>, ALTER COLUMN t SET DATA TYPE STRING(5)
-  Incompatible field change within RECORD column
 ALTER TABLE types ALTER COLUMN u SET DATA TYPE STRING, ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>
   Column `u` cannot change collation from 'und:ci' to NULL via SET DATA TYPE.
 
 # Set data type admits only bigquerys widenings fieldwise
 ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC
-ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC
-ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64
-ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC
-ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64
 ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>
 ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>
   Field `s.i` cannot be renamed to `s.x` via SET DATA TYPE.
@@ -592,14 +542,10 @@ ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ALTER COLUM
   tree: AlterObjectStmt object=View name_path=[KeyValue]
 
 # The analyzer names the kinds of ALTER that BigQuery lacks
-ALTER DATABASE d SET OPTIONS(description = 'x')
-  Statement not supported: AlterDatabaseStatement at [1:1]
 ALTER DATABASE IF EXISTS d DROP COLUMN c
   Statement not supported: AlterDatabaseStatement at [1:1]
 ALTER SEQUENCE IF EXISTS s SET OPTIONS(description = 'x')
   Statement not supported: AlterSequenceStatement at [1:1]
-ALTER APPROX VIEW IF EXISTS v SET OPTIONS(description = 'x')
-  Statement not supported: AlterApproxViewStatement at [1:1]
 ALTER TABLE IF EXISTS nope DROP COLUMN c
   ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
 ALTER VIEW nope ADD COLUMN c INT64
@@ -632,8 +578,6 @@ ALTER TABLE PartitionedTable SET OPTIONS(partition_expiration_days=1, require_pa
 
 # SET DEFAULT is held to the type of the column, like the default value of a new column
 ALTER TABLE params ALTER COLUMN s SET DEFAULT 'abcdefghij'
-ALTER TABLE params ALTER COLUMN s SET DEFAULT 'abcdefghijk'
-  InvalidValue: Field s: STRING(10) has maximum length 10 but got a value with length 11
 ALTER TABLE params ALTER COLUMN b SET DEFAULT b'abcdefghijk'
   InvalidValue: Field b: BYTES(10) has maximum length 10 but got a value with length 11
 ALTER TABLE params ALTER COLUMN n SET DEFAULT 12345

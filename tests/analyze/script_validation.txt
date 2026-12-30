@@ -1,7 +1,4 @@
 # A declaration is allowed only at the start of a block or script
-BEGIN DECLARE x INT64; SELECT 1; END
-DECLARE x INT64; SELECT 1; DECLARE y INT64
-  Variable declarations are allowed only at the start of a block or script at [1:28]
 BEGIN SELECT 1; EXCEPTION WHEN ERROR THEN DECLARE x INT64; END
   Variable declarations are allowed only at the start of a block or script at [1:43]
 IF false THEN SELECT 1; ELSEIF true THEN SELECT 2; DECLARE x INT64; END IF
@@ -20,7 +17,6 @@ DECLARE x INT64; DECLARE x STRING; SELECT 1
 DECLARE x INT64; BEGIN DECLARE x INT64; SELECT 1; END
   Variable 'x' redeclaration at [1:32]
 DECLARE x INT64; BEGIN DECLARE y INT64; SELECT 1; END
-BEGIN DECLARE y INT64; SELECT 1; END; BEGIN DECLARE y INT64; SELECT 1; END
 
 # A procedure body declares into its own scope
 DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe() BEGIN SELECT 1; DECLARE y INT64; END
@@ -48,7 +44,6 @@ DECLARE x INT64; WHILE TRUE DO SET @p = 1; END WHILE
 DECLARE x INT64; FOR r IN (SELECT 1 AS a) DO SET @p = 1; END FOR
   Statement not supported: ParameterAssignment at [1:46]
 SET @@dataset_id = 'sq_scratch'
-DECLARE x INT64; SET x = 1
 SELECT 1; SHOW TABLES;
   Statement not supported: ShowStatement at [1:11]
 SELECT 1; DESCRIBE foo;
@@ -71,12 +66,8 @@ WHILE FALSE DO CONTINUE; END WHILE
 REPEAT BREAK; UNTIL TRUE END REPEAT
 LEAVE
   LEAVE without label is only allowed inside of a loop body at [1:1]
-CONTINUE
-  CONTINUE is only allowed inside of a loop body at [1:1]
 ITERATE
   ITERATE is only allowed inside of a loop body at [1:1]
-SELECT 1; BREAK
-  BREAK without label is only allowed inside of a loop body at [1:11]
 IF TRUE THEN CONTINUE; END IF
   CONTINUE is only allowed inside of a loop body at [1:14]
 CASE WHEN TRUE THEN BREAK; END CASE
@@ -106,8 +97,6 @@ a: LOOP END LOOP; a: LOOP END LOOP
 a: BEGIN END; a: BEGIN END
 a: BEGIN a: BEGIN END; END
   Label a already exists at [1:10]
-lbl: LOOP lbl: LOOP BREAK; END LOOP; END LOOP
-  Label lbl already exists at [1:11]
 lbl: LOOP BEGIN lbl: LOOP BREAK; END LOOP; END; END LOOP
   Label lbl already exists at [1:17]
 

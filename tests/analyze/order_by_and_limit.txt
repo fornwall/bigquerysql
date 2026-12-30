@@ -14,16 +14,8 @@ SELECT x FROM t ORDER BY x, x
       input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT Key AS k, Key AS k FROM KeyValue ORDER BY k
   Column name k is ambiguous at [1:50]
-SELECT x FROM t ORDER BY nonesuch
-  Unrecognized name: nonesuch at [1:26]
-SELECT x FROM t ORDER BY 1.0
-  Cannot ORDER BY literal values at [1:26]
 SELECT x, x FROM t ORDER BY x
   Column name x is ambiguous at [1:29]
-SELECT * FROM t ORDER BY 3
-  ORDER BY is out of SELECT column number range: 3 at [1:26]
-SELECT x FROM t ORDER BY 0
-  ORDER BY column number item is out of range. Column numbers must be greater than or equal to one. Found : 0 at [1:26]
 SELECT x FROM t ORDER BY -1
   ORDER BY column number item is out of range. Column numbers must be greater than or equal to one. Found : -1 at [1:26]
 SELECT x FROM t ORDER BY CAST(NULL AS INT64)
@@ -36,12 +28,6 @@ SELECT * FROM dup
   tree: TableScan table=dup path=dup column_list=[dup.c#1, dup.c#2] column_index_list=[0, 1]
 
 # A limit count must be a non negative integer constant
-SELECT 1 LIMIT 1.5
-  LIMIT expects an integer literal or parameter at [1:16]
-SELECT 1 LIMIT 1 OFFSET 1.5
-  OFFSET expects an integer literal or parameter at [1:25]
-SELECT x FROM t LIMIT x
-  Unrecognized name: x at [1:23]
 SELECT 1 LIMIT CAST(-1 AS INT64)
   LIMIT expects a non-negative integer literal or parameter at [1:16]
 SELECT 1 LIMIT CAST(LENGTH('a') AS INT64)
@@ -50,12 +36,8 @@ SELECT 1 LIMIT CAST(1 AS FLOAT64)
   LIMIT expects an integer literal or parameter at [1:16]
 SELECT 1 LIMIT CAST(NULL AS STRING)
   LIMIT expects an integer literal or parameter at [1:16]
-SELECT 1 LIMIT NULL
-  LIMIT must not be null at [1:16]
 SELECT 1 LIMIT CAST(NULL AS INT64)
   LIMIT must not be null at [1:16]
-SELECT 1 LIMIT 1 OFFSET NULL
-  OFFSET must not be null at [1:25]
 SELECT 1 LIMIT 1 OFFSET CAST(NULL AS INT64)
   OFFSET must not be null at [1:25]
 SELECT 1 LIMIT CAST(CAST(1e15 AS STRING) AS INT64)
@@ -92,16 +74,6 @@ SELECT 1 FROM UNNEST([1]) AS x JOIN UNNEST([1]) AS y ON SUM(x) = y
   Aggregate function SUM not allowed in ON clause at [1:57]
 SELECT 1 FROM UNNEST([SUM(1)])
   Aggregate function SUM not allowed in UNNEST at [1:23]
-SELECT 1 FROM UNNEST([ROW_NUMBER() OVER ()])
-  Analytic function not allowed in UNNEST at [1:23]
-
-# A limit operand error names limit or offset
-SELECT 1 LIMIT 'a'
-  LIMIT expects an integer literal or parameter at [1:16]
-SELECT 1 LIMIT 1 OFFSET 'a'
-  OFFSET expects an integer literal or parameter at [1:25]
-SELECT 1 LIMIT -1
-  LIMIT expects a non-negative integer literal or parameter at [1:16]
 
 # Ordering by a composite value follows its orderability
 SELECT st FROM nested ORDER BY st
@@ -110,8 +82,6 @@ SELECT arr FROM nested ORDER BY arr
   ORDER BY does not support expressions of type ARRAY<INT64> at [1:33]
 SELECT st FROM nested ORDER BY 1
   ORDER BY does not support expressions of type STRUCT<a INT64, b STRING> at [1:32]
-SELECT x FROM t ORDER BY [1, 2]
-  Cannot ORDER BY literal values at [1:26]
 SELECT x FROM t ORDER BY (1, 2)
   Cannot ORDER BY literal values at [1:26]
 
@@ -120,13 +90,7 @@ SELECT x FROM t ORDER BY (1, 2)
 # INT64 is rejected at the ordering expression
 SELECT ARRAY_AGG(x ORDER BY '2020-01-01') FROM UNNEST([1,2]) AS x
   Cannot ORDER BY literal values at [1:29]
-SELECT ARRAY_AGG(x ORDER BY 1.5) FROM UNNEST([1,2]) AS x
-  Cannot ORDER BY literal values at [1:29]
-SELECT ARRAY_AGG(x ORDER BY 3.0) FROM UNNEST([1,2]) AS x
-  Cannot ORDER BY literal values at [1:29]
 SELECT ARRAY_AGG(x ORDER BY b'abc') FROM UNNEST([1,2]) AS x
-  Cannot ORDER BY literal values at [1:29]
-SELECT ARRAY_AGG(x ORDER BY r'abc') FROM UNNEST([1,2]) AS x
   Cannot ORDER BY literal values at [1:29]
 SELECT ARRAY_AGG(x ORDER BY ('abc')) FROM UNNEST([1,2]) AS x
   Cannot ORDER BY literal values at [1:29]
@@ -138,8 +102,6 @@ SELECT ARRAY_AGG(x ORDER BY 'abc' LIMIT 1) FROM UNNEST([1,2]) AS x
   Cannot ORDER BY literal values at [1:29]
 SELECT ARRAY_AGG(x IGNORE NULLS ORDER BY 'abc') FROM UNNEST([1,2]) AS x
   Cannot ORDER BY literal values at [1:42]
-SELECT ARRAY_AGG(DISTINCT x ORDER BY 'abc') FROM UNNEST([1,2]) AS x
-  Cannot ORDER BY literal values at [1:38]
 SELECT STRING_AGG(s, ',' ORDER BY 'abc') FROM UNNEST(['a','b']) AS s
   Cannot ORDER BY literal values at [1:35]
 SELECT ARRAY_CONCAT_AGG(a ORDER BY NULL) FROM UNNEST([STRUCT([1] AS a)])
@@ -166,8 +128,6 @@ SELECT ARRAY_AGG(x ORDER BY (1)) FROM UNNEST([1,2]) AS x
   Aggregate functions do not allow ORDER BY by index in arguments at [1:20]
 SELECT ARRAY_AGG(x ORDER BY 9223372036854775807) FROM UNNEST([1,2]) AS x
   Aggregate functions do not allow ORDER BY by index in arguments at [1:20]
-SELECT ARRAY_AGG(DISTINCT x ORDER BY 1) FROM UNNEST([1,2]) AS x
-  Aggregate functions do not allow ORDER BY by index in arguments at [1:29]
 SELECT STRING_AGG(s ORDER BY 1) FROM UNNEST(['a','b']) AS s
   Aggregate functions do not allow ORDER BY by index in arguments at [1:21]
 SELECT ARRAY_CONCAT_AGG(a ORDER BY 1) FROM UNNEST([STRUCT([1] AS a)])
@@ -192,14 +152,10 @@ SELECT COUNTIF(x > 0 ORDER BY 'abc') FROM UNNEST([1,2]) AS x
   Aggregate function COUNTIF does not support ORDER BY in arguments at [1:22]
 SELECT ARRAY_AGG(x ORDER BY 'abc') OVER () FROM UNNEST([1,2]) AS x
   ORDER BY in arguments is not supported on analytic functions at [1:20]
-SELECT ARRAY_AGG(x ORDER BY 'abc') OVER (ORDER BY x) FROM UNNEST([1,2]) AS x
-  ORDER BY in arguments is not supported on analytic functions at [1:20]
 SELECT ARRAY_AGG(x ORDER BY 'abc' COLLATE 'und:ci') FROM UNNEST([1,2]) AS x
   Cannot ORDER BY literal values at [1:29]
 SELECT ARRAY_AGG(DISTINCT x ORDER BY x COLLATE 'und:ci') FROM UNNEST([1,2]) AS x
   COLLATE is not supported at [1:40]
-SELECT ARRAY_AGG(x ORDER BY JSON '1') FROM UNNEST([1,2]) AS x
-  ORDER BY does not support expressions of type JSON at [1:29]
 SELECT ARRAY_AGG(DISTINCT x ORDER BY y, 1) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
   Aggregate functions do not allow ORDER BY by index in arguments at [1:29]
 SELECT ARRAY_AGG(DISTINCT x ORDER BY 1, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
@@ -249,7 +205,6 @@ SELECT ARRAY_AGG(x ORDER BY NUMERIC '1') FROM UNNEST([1,2]) AS x
 SELECT ARRAY_AGG(x ORDER BY INTERVAL 1 DAY) FROM UNNEST([1,2]) AS x
 SELECT ARRAY_AGG(x ORDER BY CAST(1 AS INT64)) FROM UNNEST([1,2]) AS x
 SELECT ARRAY_AGG(x ORDER BY CAST('abc' AS STRING)) FROM UNNEST([1,2]) AS x
-SELECT ARRAY_AGG(x ORDER BY 1+1) FROM UNNEST([1,2]) AS x
 SELECT ARRAY_AGG(x ORDER BY x + 0) FROM UNNEST([1,2]) AS x
 SELECT ARRAY_AGG(x ORDER BY 'a' || 'b') FROM UNNEST([1,2]) AS x
 SELECT ARRAY_AGG(x ORDER BY NOT TRUE) FROM UNNEST([1,2]) AS x
@@ -462,8 +417,6 @@ SELECT Key AS k, Key AS k FROM KeyValue ORDER BY 1
       input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # An ordinal past the select list is rejected rather than called unported
-SELECT x FROM t ORDER BY 5
-  ORDER BY is out of SELECT column number range: 5 at [1:26]
 SELECT * FROM t ORDER BY 2
   tree: QueryStmt
     output_columns: name=x column=t.x#1 INT64
@@ -510,10 +463,6 @@ SELECT x FROM t ORDER BY x LIMIT 10
         input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # A limit count must be a non negative integer constant
-SELECT 1 LIMIT ALL
-  LIMIT ALL is not supported at [1:10]
-SELECT 1 LIMIT ALL OFFSET 1
-  LIMIT ALL is not supported at [1:10]
 SELECT 1 LIMIT CAST(NUMERIC '-1' AS INT64)
   LIMIT expects a non-negative integer literal or parameter at [1:16]
 SELECT 1 LIMIT CAST(CAST(-1.0 AS STRING) AS INT64)

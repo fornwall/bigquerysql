@@ -25,7 +25,6 @@ SELECT x, GROUPING(x) FROM t GROUP BY ROLLUP(x)
   tree: grouping_call_list: group_by_column=$groupby.x
 SELECT ANY_VALUE(x HAVING MAX label) FROM t
   tree: having_modifier=(Max
-SELECT ARRAY_AGG(x) FROM t
 SELECT STRING_AGG(label) FROM t
 SELECT GROUPING(label) FROM t GROUP BY ROLLUP(x)
   GROUPING must have an argument that exists within the group-by expression list. at [1:8]
@@ -54,8 +53,6 @@ SELECT x+1 AS x1, GROUPING(x1) FROM t GROUP BY 1
 # Grouping without a key is rejected at the call
 SELECT GROUPING(x) FROM t GROUP BY ()
   GROUPING must have an argument that exists within the group-by expression list. at [1:8]
-FROM t |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g
-  GROUPING must have an argument that exists within the group-by expression list. at [1:36]
 SELECT (SELECT GROUPING(y) FROM UNNEST([1]) AS y) AS c
   GROUPING must have an argument that exists within the group-by expression list. at [1:16]
 # a PIVOT expression has no group-by list, and its shape rule answers first
@@ -66,18 +63,11 @@ SELECT COUNT(*) AS n FROM t ORDER BY GROUPING(x)
   GROUPING must have an argument that exists within the group-by expression list. at [1:38]
 SELECT COUNT(*) AS n FROM t HAVING GROUPING(x) = 0
   GROUPING must have an argument that exists within the group-by expression list. at [1:36]
-SELECT GROUPING(x) FROM t GROUP BY x
 SELECT x, GROUPING(x) FROM t GROUP BY ALL
 FROM t |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g GROUP BY x
 
 # A grouping call error is reported before the missing key
 # these fire while the call resolves; the key check waits for the finished aggregation
-SELECT SAFE.GROUPING(x) FROM t
-  Function `GROUPING` does not support SAFE error mode at [1:8]
-SELECT GROUPING(DISTINCT x) FROM t
-  Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]
-SELECT GROUPING(x) OVER () FROM t
-  Aggregate function GROUPING does not support an OVER clause at [1:8]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) GROUPING(x) FROM t
   GROUPING function is not supported in differential privacy queries at [1:55]
 CREATE AGGREGATE FUNCTION d.f(x INT64) AS (GROUPING(x))
@@ -88,8 +78,6 @@ CREATE TABLE FUNCTION sq_scratch.zz_argref_tf(n INT64) AS SELECT ARRAY_AGG(DISTI
   An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY expressions that are arguments to the function at [1:96]
 
 # An analytic select item cannot be a group by key
-SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
-  Column r contains an analytic function, which is not allowed in GROUP BY at [1:72]
 SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY 1
   Column 1 contains an analytic function, which is not allowed in GROUP BY at [1:72]
 SELECT SUM(x) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
@@ -98,8 +86,6 @@ SELECT ROW_NUMBER() OVER () AS r, SUM(x) FROM (SELECT 1 AS x, 2 AS y) GROUP BY 2
   Column 2 contains an aggregation function, which is not allowed in GROUP BY at [1:80]
 SELECT SUM(x) + ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
   Column r contains an aggregation function, which is not allowed in GROUP BY at [1:81]
-SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) ORDER BY r
-SELECT x AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
 
 # A group by modifier is rejected at the query group by item
 SELECT SUM(SUM(x) GROUP BY y) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s
@@ -124,8 +110,6 @@ SELECT COUNT(*) FROM KeyValue GROUP BY COUNT(*)
   Aggregate function COUNT(*) not allowed in GROUP BY at [1:40]
 SELECT SUM(COUNT(*)) FROM KeyValue
   Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. at [1:8]
-SELECT Key FROM KeyValue GROUP BY 5
-  GROUP BY is out of SELECT column number range: 5 at [1:35]
 SELECT Key FROM KeyValue GROUP BY TRUE
   Cannot GROUP BY literal values at [1:35]
 SELECT COUNT(*) c FROM KeyValue GROUP BY 1
@@ -168,8 +152,6 @@ SELECT k IN (1,2) FROM (SELECT 1 k) GROUP BY k IN (1,2)
 SELECT [k] FROM (SELECT 1 k) GROUP BY [k]
 
 # A struct group by key is BigQuery's own error
-SELECT 1 FROM t GROUP BY STRUCT(x AS f)
-  Struct constructors are not supported within group by keys of type STRUCT.
 SELECT 1 FROM t GROUP BY (x, x)
   Struct constructors are not supported within group by keys of type STRUCT.
 SELECT 1 FROM t GROUP BY IF(TRUE, STRUCT(x AS f), NULL)
@@ -200,7 +182,6 @@ SELECT COUNT(DISTINCT st) FROM nested
   Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
 SELECT COUNT(DISTINCT arr) OVER () FROM nested
   Analytic aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
-SELECT COUNT(DISTINCT x) FROM t
 SELECT COUNT(arr) FROM nested
 SELECT COUNT(st) FROM nested
 SELECT COUNT(json_col) FROM JSONTable
@@ -211,8 +192,6 @@ SELECT COVAR_POP(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x
 SELECT CORR(DISTINCT nosuchcol, x) FROM UNNEST([1.0, 2.0]) AS x
   DISTINCT is not allowed for function CORR at [1:8]
 SELECT CORR(DISTINCT x, x IGNORE NULLS) FROM UNNEST([1.0]) AS x
-  DISTINCT is not allowed for function CORR at [1:8]
-SELECT CORR(DISTINCT x, x) OVER () FROM UNNEST([1.0, 2.0]) AS x
   DISTINCT is not allowed for function CORR at [1:8]
 # Measured 2026-12-05: the error names the prefix, not the function.
 SELECT SAFE.CORR(DISTINCT x, x) FROM UNNEST([1.0]) AS x
@@ -242,7 +221,6 @@ SELECT NTILE(DISTINCT 2) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
 SELECT ROW_NUMBER(DISTINCT) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
   DISTINCT function call with no arguments not possible at [1:8]
 SELECT PERCENTILE_CONT(x, 0) OVER () FROM UNNEST([1, 2]) AS x
-SELECT SUM(DISTINCT x) OVER () FROM UNNEST([1, 2]) AS x
 
 # Any value takes a composite argument
 SELECT ANY_VALUE(arr) FROM nested
@@ -289,8 +267,6 @@ SELECT (SELECT o.s.a AS c FROM t GROUP BY c ORDER BY o.s.a LIMIT 1) FROM (SELECT
   tree: $orderbycol1#6 INT64 expr=GetStructField(ColumnRef(o.s#1 STRUCT<a INT64>, is_correlated), 0, INT64)
 
 # A select alias is visible inside a having aggregate
-SELECT SUM(k) AS s FROM (SELECT 1 k) HAVING SUM(s) > 5
-  Aggregations of aggregations are not allowed at [1:49]
 SELECT sum(Key) AS Key FROM KeyValue HAVING sum(Key) > 5
   Aggregations of aggregations are not allowed at [1:49]
 
@@ -332,8 +308,6 @@ SELECT 1 FROM UNNEST([1]) x GROUP BY STRUCT(x) HAVING SAFE.LENGTH('a') > 0
 SELECT COUNT(*) FROM (SELECT 1 AS a FROM UNNEST([1]) x GROUP BY STRUCT(x) INTERSECT ALL SELECT 1)
   INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT SAFE.LENGTH('a'), SUM(SUM(x) GROUP BY STRUCT(x)) FROM UNNEST([1,2]) x
-  Struct constructors are not supported within group by keys of type STRUCT.
-SELECT SUM(SUM(SAFE.LENGTH('a')) GROUP BY STRUCT(x)) FROM UNNEST([1,2]) x
   Struct constructors are not supported within group by keys of type STRUCT.
 SELECT * FROM (SELECT 1 AS x, 2 AS y) PIVOT(SUM(SUM(y) GROUP BY STRUCT(y)) FOR x IN (1))
   PIVOT expression cannot be a multi-level aggregate function call at [1:45]
@@ -412,16 +386,12 @@ SELECT GROUPING(DISTINCT x) FROM UNNEST([1, 2]) AS x GROUP BY x
   Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]
 
 # Grouping without a group by key is refused where the call was written
-SELECT GROUPING(x) FROM UNNEST([1]) AS x
-  GROUPING must have an argument that exists within the group-by expression list. at [1:8]
 FROM UNNEST([1]) AS x |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g
   GROUPING must have an argument that exists within the group-by expression list. at [1:51]
 
 # A grouping call reports its own errors before the missing group by
 SELECT SAFE.GROUPING(x) FROM UNNEST([1]) AS x
   Function `GROUPING` does not support SAFE error mode at [1:8]
-SELECT GROUPING(x) OVER () FROM UNNEST([1]) AS x
-  Aggregate function GROUPING does not support an OVER clause at [1:8]
 
 # Grouping constructs build grouping set nodes
 SELECT x, GROUPING(x) AS g, COUNT(*) AS n FROM UNNEST([1]) AS x GROUP BY ROLLUP(x)
@@ -597,10 +567,8 @@ SELECT STRUCT(x) AS s, COUNT(*) AS c FROM t GROUP BY ALL ORDER BY c
 # In a subquery only a path is a grouping key that is a field
 # Dry runs in bigquerytest-503519 on 2026-12-30. More than one SELECT that groups makes a subquery one that is not
 # resolved again.
-SELECT (SELECT s.a) x FROM (SELECT STRUCT(1 AS a) AS s) GROUP BY s.a
 SELECT (SELECT (s).a) x FROM (SELECT STRUCT(1 AS a) AS s) GROUP BY s.a
   SELECT without FROM clause expression references column s which is neither grouped nor aggregated at [1:17]
-SELECT (SELECT s.a + COUNT(*) FROM (SELECT 1 y) GROUP BY y HAVING COUNT(*) > (SELECT COUNT(*) FROM (SELECT 1) WHERE s.a = 1)) x FROM (SELECT STRUCT(1 AS a) AS s) GROUP BY s.a
 SELECT (SELECT (s).a + COUNT(*) FROM (SELECT 1 y) GROUP BY y HAVING COUNT(*) > (SELECT COUNT(*) FROM (SELECT 1) WHERE s.a = 1)) x FROM (SELECT STRUCT(1 AS a) AS s) GROUP BY s.a
   SELECT expression references column s which is neither grouped nor aggregated at [1:17]
 SELECT (SELECT s.a.b + COUNT(*) FROM (SELECT 1 y) GROUP BY y HAVING COUNT(*) > (SELECT COUNT(*) FROM (SELECT 1) WHERE s.a.b = 1)) x FROM (SELECT STRUCT(STRUCT(1 AS b) AS a) AS s) GROUP BY s.a

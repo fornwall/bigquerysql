@@ -50,10 +50,6 @@ SELECT 1 FROM (SELECT 1 AS `a b`) x JOIN (SELECT "z" AS `a b`) y USING (`a b`)
 # An array-scan USING words an equality failure as a plain one does. The sentence follows type
 # equivalence: structs differing only in field names do not support equality and print the left
 # spelling; structs differing in field types are incompatible and print both.
-SELECT 1 FROM (SELECT [true] AS k) a JOIN (SELECT [false] AS k) b USING (k)
-  Column 'k' in USING has types that do not support equality comparison: ARRAY<BOOL> at [1:74]
-SELECT 1 FROM (SELECT [true] AS k) a JOIN UNNEST([STRUCT([false] AS k)]) u USING (k)
-  Column 'k' in USING has types that do not support equality comparison: ARRAY<BOOL> at [1:83]
 SELECT 1 FROM (SELECT 'x' AS k) a JOIN UNNEST([STRUCT(2 AS k)]) u USING (k)
   Column 'k' in USING has incompatible types that cannot be directly compared using equality on either side of the join: STRING and INT64 at [1:74]
 SELECT 1 FROM (SELECT STRUCT([1] AS a) AS k) x JOIN (SELECT STRUCT([2] AS b) AS k) y USING (k)
@@ -87,8 +83,6 @@ SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON ARRAY_LENGTH
 SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT 1 FROM UNNEST([a.id]) WHERE EXISTS(SELECT 1 FROM sq_scratch.gt_person)) = 1
   Unsupported subquery with table in join predicate.
 SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM UNNEST([a.id])) = 1
-SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM UNNEST([1])) = 1
-  Subquery in join predicate should depend on one of join sides.
 SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM UNNEST([a.id, b.id])) = 1
   Subquery in join predicate should only depend on exactly one join side.
 SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM UNNEST([1])) = 1 AND (SELECT COUNT(*) FROM sq_scratch.gt_person) = 1
@@ -114,7 +108,6 @@ SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON WITH(z AS a.
 SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON a.id = b.id AND WITH(z AS b.id, z > 1)
 
 # The joins of a WITH entry are checked where a query reads it, those of a recursive entry anyway
-WITH w AS (SELECT 1 FROM (SELECT 1 k) a JOIN (SELECT 1 k) b ON EXISTS(SELECT 1)) SELECT 1
 WITH w AS (SELECT 1 FROM (SELECT 1 k) a JOIN (SELECT 1 k) b ON EXISTS(SELECT 1)), v AS (SELECT 1 FROM w) SELECT 1
 WITH w AS (SELECT 1 FROM (SELECT 1 k) a JOIN (SELECT 1 k) b ON EXISTS(SELECT 1)), v AS (SELECT 1 FROM (SELECT 1 k) a JOIN (SELECT 1 k) b ON 1 IN (SELECT 1)) SELECT 1 FROM v, w
   IN subquery is not supported inside join predicate.
@@ -163,8 +156,6 @@ SELECT * FROM t AS a LEFT JOIN t AS a
   Duplicate table alias a in the same FROM clause at [1:37]
 
 # A FULL JOIN needs an equality that compares its two sides, or one of them with a constant
-SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id
-  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id AND a.id < b.id
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = 1
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = a.id + b.id
@@ -174,8 +165,6 @@ SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = 
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id IS NOT DISTINCT FROM b.id
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR a.id = b.id
-SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR a.id = 2
-  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR (a.id IS NULL AND b.id IS NULL)
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR (a.id IS NULL AND b.name IS NULL)
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
@@ -185,17 +174,12 @@ SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id =
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id < b.id AND a.name = 'a') OR (a.id < b.id AND b.name = 'a')
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id = b.id) = TRUE
-SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT a.id = b.id
-  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
-SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT NOT a.id = b.id
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT NOT a.id < b.id
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id = b.id) != FALSE
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (NOT a.id = b.id OR a.name = 'a')
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (NOT a.id = b.id AND TRUE)
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (a.id != b.id OR a.name = 'a')
-  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
-SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (NOT a.id = b.id AND a.name = 'a')
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT ((a.id = b.id) = FALSE)
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.

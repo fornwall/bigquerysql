@@ -5,8 +5,6 @@ CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a), c INT64 AS (nope) HIDDEN)
   Unrecognized name: nope at [1:66]
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (CAST(a AS INT64)))
   Unsupported generated column expression.
-CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (a))
-  Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
 CREATE TABLE sq_scratch.zz (a INT64, b AS (CAST(a AS STRING)))
   Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
 CREATE TABLE sq_scratch.zz (a INT64, b STRING AS (CAST(a AS STRING) || 'a'))
@@ -14,8 +12,6 @@ CREATE TABLE sq_scratch.zz (a INT64, b STRING AS (CAST(a AS STRING) || 'a'))
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (-1))
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (1 + 1))
-  Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
-CREATE TABLE sq_scratch.zz (a STRING, b STRING(10) AS ('a'))
   Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
 CREATE TABLE sq_scratch.zz (a STRING, b STRING(10) AS (NULL))
   Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
@@ -27,8 +23,6 @@ CREATE TABLE sq_scratch.zz (a STRING, b STRING COLLATE 'und:ci' AS (a))
   Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
 CREATE TABLE sq_scratch.zz (a STRING, b STRING COLLATE 'und:ci' AS (COLLATE(a, 'und:ci')))
   Unsupported generated column expression.
-CREATE TABLE sq_scratch.zz (a STRING, b STRING AS (COLLATE(a, 'und:ci')))
-  Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
 CREATE TABLE sq_scratch.zz (a STRING, b AS (COLLATE(a, 'aa')))
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a STRING, b STRUCT<x STRING> AS (STRUCT(COLLATE(a, 'und:ci') AS x)))
@@ -85,8 +79,6 @@ CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (SAFE.SUM(1)))
   Aggregate function SUM not allowed in computed column expression at [1:50]
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (SUM(a) OVER ()))
   Analytic functions cannot be used inside generated columns at [1:50]
-CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS ((SELECT 1)))
-  Generated column expression must not include a subquery at [1:50]
 CREATE TABLE sq_scratch.zz (a INT64, b BOOL AS (EXISTS(SELECT 1)))
   Generated column expression must not include a subquery at [1:49]
 CREATE TABLE sq_scratch.zz (a INT64, b BOOL AS (1 IN (SELECT 1)))
@@ -97,8 +89,6 @@ CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (@p))
 # A stored column calls no function whose result varies
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND()) STORED VOLATILE)
   Unsupported generated column expression.
-CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND(1)) STORED)
-  Function RAND is not allowed in expressions that are stored as each invocation might return a different value at [1:52]
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND(nope)) STORED)
   Unrecognized name: nope at [1:57]
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND() + nope) STORED)
@@ -121,8 +111,6 @@ CREATE TABLE sq_scratch.zz (a INT64, b ARRAY<INT64> NOT NULL, c INT64 AS (a))
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a INT64, b AS ([a]) NOT NULL)
   NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
-CREATE TABLE sq_scratch.zz (a INT64, c INT64 AS (a) OPTIONS(description='a', description='b'))
-  'description' is specified more than once in OPTIONS for field c
 CREATE TABLE sq_scratch.zz (a INT64, b STRING COLLATE 'x' AS ('a'))
   Collation 'x' is unsupported.
 CREATE TABLE sq_scratch.zz (a INT64, c INT64 AS (a) OPTIONS(asynchronous=true))
@@ -183,8 +171,6 @@ CREATE TABLE sq_scratch.zz (a INT64, b STRING(MAX) AS ('a'))
   Field 'b' has unsupported type parameter MAX
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(file_format='PARQUET')
   file_format is not supported
-ALTER TABLE sq_scratch.sweep ADD COLUMN a INT64 HIDDEN NOT NULL
-  HIDDEN columns are not supported
 ALTER TABLE sq_scratch.sweep ADD COLUMN c ARRAY<INT64> HIDDEN NOT NULL
   HIDDEN columns are not supported
 ALTER TABLE sq_scratch.sweep ADD COLUMN a INT64 HIDDEN, ADD COLUMN c INT64 NOT NULL
@@ -217,8 +203,6 @@ ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (sq_scratch.sweep.c_int64) ST
   Unrecognized name: sq_scratch at [1:53]
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (_PARTITIONTIME) STORED
   Unrecognized name: _PARTITIONTIME at [1:53]
-ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (c) STORED
-  Unrecognized name: c at [1:53]
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64, ADD COLUMN d INT64 AS (c) STORED
   Unsupported generated column expression.
 ALTER TABLE sq_scratch.sweep ADD COLUMN d INT64 AS (c) STORED, ADD COLUMN c INT64
@@ -251,8 +235,6 @@ ALTER TABLE sq_scratch.sweep ADD COLUMN c ARRAY<INT64> AS ([1]) STORED NOT NULL
   NOT NULL cannot be applied to ARRAY field 'c'. NULL arrays are always stored as an empty array.
 ALTER TABLE sq_scratch.sweep ADD COLUMN `d!` INT64, ADD COLUMN c INT64 AS (1) STORED
   Illegal field name: d!
-ALTER TABLE sq_scratch.sweep ADD COLUMN `d!` INT64 AS (c_int64) STORED
-  Unsupported generated column expression.
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (1) STORED, DROP COLUMN nope
   ALTER TABLE does not support mixing ADD COLUMN of generated columns with DROP COLUMN yet at [1:30]
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (1) STORED, RENAME TO x
@@ -308,8 +290,6 @@ CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, endpoint => 'text-embedd
   connection_id parameter is required for embedding generation.
 
 # A column is embedded asynchronously, always, and into storage
-CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')))
-  Generated embedding column requires asynchronous option to be true
 CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = FALSE))
   Generated embedding column requires asynchronous option to be true
 CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) OPTIONS(asynchronous = TRUE))

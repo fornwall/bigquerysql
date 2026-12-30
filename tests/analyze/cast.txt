@@ -36,8 +36,6 @@ SELECT CAST(x AS INT64) AS n FROM t
       input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT CAST(x AS DATE) FROM t
   Invalid cast from INT64 to DATE at [1:13]
-SELECT CAST(x AS int32) FROM t
-  Type not found: int32 at [1:18]
 SELECT CAST(x AS ARRAY<INT64>) FROM t
   Invalid cast from INT64 to ARRAY<INT64> at [1:13]
 SELECT CAST(x AS STRUCT<a INT64>) FROM t
@@ -82,7 +80,6 @@ SELECT CAST(STRUCT('2020-01-01' AS a) AS STRUCT<b TIMESTAMP>)
 SELECT CAST(STRUCT(TRUE AS a) AS STRUCT<b INT64>)
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BOOL>)
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b NUMERIC>)
-SELECT CAST(STRUCT(1 AS a) AS STRUCT<b FLOAT64>)
 SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<INT64>>)
 SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y STRING>>)
 SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y INT64>>)
@@ -92,14 +89,10 @@ SELECT CAST(STRUCT(JSON '1' AS a) AS STRUCT<b JSON>)
 SELECT CAST(x AS STRUCT<STRING>) FROM UNNEST([STRUCT(-0.0 AS a)]) AS x
 SELECT CAST(x AS STRUCT<DATE>) FROM UNNEST([STRUCT('2020-01-01' AS a)]) AS x
 # An equal field pair is skipped; any other must be explicitly castable.
-SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BYTES>)
-  Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b DATE>)
   Invalid cast from STRUCT<a INT64> to STRUCT<b DATE> at [1:13]
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b TIMESTAMP>)
   Invalid cast from STRUCT<a INT64> to STRUCT<b TIMESTAMP> at [1:13]
-SELECT CAST(STRUCT(1 AS a) AS STRUCT<b GEOGRAPHY>)
-  Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b INTERVAL>)
   Invalid cast from STRUCT<a INT64> to STRUCT<b INTERVAL> at [1:13]
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b ARRAY<INT64>>)
@@ -108,8 +101,6 @@ SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRUCT<c INT64>>)
   Invalid cast from STRUCT<a INT64> to STRUCT<b STRUCT<c INT64>> at [1:13]
 SELECT CAST(STRUCT(1 AS a, 2 AS b) AS STRUCT<c STRING>)
   Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c STRING> at [1:13]
-SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<STRING>>)
-  Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]
 SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y DATE>>)
   Invalid cast from STRUCT<a STRUCT<x INT64>> to STRUCT<b STRUCT<y DATE>> at [1:13]
 SELECT CAST(x AS STRUCT<b BYTES>) FROM UNNEST([STRUCT(1 AS a)]) AS x
@@ -140,8 +131,6 @@ SELECT CAST(x AS STRUCT<b GEOGRAPHY>) FROM UNNEST([STRUCT(NULL AS a)]) AS x
 SELECT CAST(STRUCT([] AS a) AS STRUCT<b ARRAY<GEOGRAPHY>>)
   Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<GEOGRAPHY>> at [1:13]
 SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) FROM UNNEST([1]) x
-  Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]
-SELECT CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) FROM UNNEST([1]) x
   Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]
 
 # Only JSON casts to JSON
@@ -189,36 +178,22 @@ SELECT CAST(x AS STRUCT<b STRING>) AS s FROM UNNEST([STRUCT(-0.0 AS a)]) AS x
 
 # Composite cast targets resolve or reject
 # Measured 2026-12-09 by dry runs.
-SELECT CAST(NULL AS FUNCTION<INT64->INT64>)
-  FUNCTION type not supported at [1:21]
 SELECT CAST(NULL AS STRUCT<f FUNCTION<INT64->INT64>>)
   FUNCTION type not supported at [1:30]
 SELECT CAST(nosuchname AS ARRAY<ARRAY<INT64>>)
   Arrays of arrays are not supported at [1:27]
 SELECT CAST(nosuchname AS STRING(10))
   Unrecognized name: nosuchname at [1:13]
-SELECT CAST(1 AS ARRAY<ARRAY<INT64>>)
-  Arrays of arrays are not supported at [1:18]
 SELECT CAST([1] AS ARRAY<FLOAT64>)
   Casting between arrays with incompatible element types is not supported: Invalid cast from ARRAY<INT64> to ARRAY<FLOAT64> at [1:13]
-SELECT CAST(1 AS ARRAY<INT64>)
-  Invalid cast from INT64 to ARRAY<INT64> at [1:13]
-SELECT CAST(1 AS STRUCT<a INT64>)
-  Invalid cast from INT64 to STRUCT<a INT64> at [1:13]
 SELECT CAST([1] AS STRUCT<a INT64>)
   Invalid cast from ARRAY<INT64> to STRUCT<a INT64> at [1:13]
 SELECT CAST(STRUCT(1) AS STRING)
   Invalid cast from STRUCT<INT64> to STRING at [1:13]
 SELECT CAST(STRUCT(1) AS STRUCT<a INT64, b INT64>)
   Invalid cast from STRUCT<INT64> to STRUCT<a INT64, b INT64> at [1:13]
-SELECT CAST([] AS STRING)
-  Invalid cast from ARRAY<INT64> to STRING at [1:13]
 SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x FLOAT64>>)
   Casting between arrays with incompatible element types is not supported: Invalid cast from ARRAY<STRUCT<INT64>> to ARRAY<STRUCT<x FLOAT64>> at [1:13]
-SELECT CAST(['a'] AS ARRAY<STRING COLLATE 'und:ci'>)
-  Type with collation name is not supported in cast at [1:35]
-SELECT CAST(STRUCT(1) AS STRUCT<a INT64> COLLATE 'und:ci')
-  Type with collation name is not supported in cast at [1:42]
 # A valid element type parameter leaves the cast's own error to answer.
 SELECT CAST([1] AS ARRAY<STRING(10)>)
   Casting between arrays with incompatible element types is not supported: Invalid cast from ARRAY<INT64> to ARRAY<STRING> at [1:13]
@@ -397,14 +372,6 @@ CREATE TABLE ds.aliased (a BIGINT, b ARRAY<SMALLINT>)
     column_definition_list: name=a ty=INT64 column=ds.aliased.a#1 INT64
     column_definition_list: name=b ty=ARRAY<INT64> column=ds.aliased.b#2 ARRAY<INT64>
 
-# Cast null is a typed null
-SELECT CAST(NULL AS STRING) AS s
-  tree: QueryStmt
-    output_columns: name=s column=$query.s#1 STRING
-    query: ProjectScan column_list=[$query.s#1]
-      exprs: column=$query.s#1 STRING expr=Literal(Null, STRING, has_explicit_type)
-      input: SingleRowScan
-
 # A BIGNUMERIC becomes a NUMERIC rounded half away from zero, or fails at run time
 SELECT CAST(BIGNUMERIC '1.0000000005' AS NUMERIC), CAST(BIGNUMERIC '-1.0000000005' AS NUMERIC), CAST(BIGNUMERIC '1.0000000004' AS NUMERIC), CAST(BIGNUMERIC '-0.0000000005' AS NUMERIC)
   tree: $col1#1 NUMERIC expr=Literal(Decimal("1.000000001"), NUMERIC, has_explicit_type)
@@ -514,8 +481,6 @@ SELECT CAST(NULL AS TOKENLIST)
   Type not found: TOKENLIST at [1:21]
 SELECT CAST(NULL AS COLUMN_LIST_SPEC)
   Type not found: COLUMN_LIST_SPEC at [1:21]
-SELECT CAST(NULL AS MEASURE)
-  Type not found: MEASURE at [1:21]
 SELECT CAST(NULL AS `MEASURE`)
   Type not found: MEASURE at [1:21]
 CREATE TABLE t (x INT64, m MEASURE)

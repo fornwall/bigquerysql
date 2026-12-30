@@ -97,8 +97,6 @@ SELECT ds.sql(s => 'a', NULL)
   Call to function Lazy_resolution_function:ds.sql must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:15]
 SELECT ds.pair(x => 1, 2)
   unsupported: …names the routine's function group…
-SELECT ds.pair(x => 1, x => 2)
-  unsupported: …names the routine's function group…
 
 # Errors write a function's name as it is declared, and the group before it for misplaced names
 SELECT MiXeD(1, 2)

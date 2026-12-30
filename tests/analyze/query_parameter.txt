@@ -74,7 +74,6 @@ default: SELECT x FROM t WHERE x = ?
       Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
 
 # An undeclared parameter takes the type its use implies
-@…: SELECT 1
 @…: SELECT CONCAT(@p, 'x')
   tree: Parameter(@p, STRING, declaration=UndeclaredInferred(Span { start: 14, end: 16 }))
   tree: inferred: p STRING

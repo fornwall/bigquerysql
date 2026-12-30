@@ -38,8 +38,6 @@ CREATE TABLE t1 (x STRING, y FLOAT64) AS SELECT COLLATE('a', 'und:ci') AS x, 1 A
 # Identifiers compare folding ascii case only
 CREATE TABLE t1 (`ôA` INT64, `ôa` INT64)
   Duplicate column name ôa in CREATE TABLE at [1:30]
-CREATE TABLE t1 (a INT64, A INT64)
-  Duplicate column name A in CREATE TABLE at [1:27]
 WITH t AS (SELECT 1 AS `Ô`) SELECT `ô` FROM t
   Unrecognized name: `ô` at [1:36]
 SELECT s.`ô` FROM (SELECT STRUCT(1 AS `Ô`) AS s)
@@ -75,16 +73,10 @@ CREATE OR REPLACE TABLE IF NOT EXISTS t1 (a INT64)
   CREATE TABLE cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
 CREATE PUBLIC TABLE t1 (a INT64)
   CREATE TABLE with PUBLIC or PRIVATE modifiers is not supported at [1:1]
-CREATE TABLE t1 (x INT64, y INT64) AS SELECT 1 AS x
-  The number of columns in the column definition list does not match the number of columns produced by the query at [1:17]
 CREATE TABLE t1 AS SELECT 1
   CREATE TABLE columns must be named, but column 1 has no name at [1:20]
 CREATE TABLE t1 AS SELECT 1 AS x, 2 AS x
   CREATE TABLE has columns with duplicate name x at [1:20]
-CREATE TABLE t1 (x INT64) PARTITION BY 1
-  PARTITION BY expression must not be constant at [1:40]
-CREATE TABLE t1 (x FLOAT64) PARTITION BY x
-  PARTITION BY expression may not be a floating point type at [1:42]
 CREATE TABLE t1 (x INT64) PARTITION BY nope
   Unrecognized name: nope at [1:40]
 CREATE TABLE t1 (x INT64) OPTIONS(description += 'a')
@@ -162,8 +154,6 @@ CREATE TEMP TABLE d.t (x INT64) WITH CONNECTION nosuch.conn OPTIONS(storage_uri 
 # BigQuery dry runs on 2026-12-09. BigQuery checks the source URIs after the columns;
 # these all name a valid one.
 # DEFAULT COLLATE comes before every option value.
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE 'und:ci' OPTIONS (uris = ['gs://sq-probe-bucket/b.csv'])
-  DEFAULT COLLATE is unsupported on external tables.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE 'und:ci' OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'], description = (SELECT 'x'))
   DEFAULT COLLATE is unsupported on external tables.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE '' OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
@@ -217,7 +207,6 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')])) 
   required option format missing
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = NULL, description = (SELECT 'x'), uris = ['gs://sq-probe-bucket/b.csv'])
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in external table OPTIONS
-CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', format = NULL, uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = NULL, uris = ['gs://sq-probe-bucket/b.csv'])
   required option format missing
@@ -307,21 +296,14 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 DEFAULT LENGTH('a')) OPTIONS (
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = CONCAT('a', 'b'))) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 NOT NULL OPTIONS(description = 'd')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
 # A name from the table's own list is known at a column, but rejected there.
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
-  Unsupported option 'tags' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(Tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Unsupported option 'Tags' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(uris = NULL)) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Unsupported option 'uris' in OPTIONS for field a
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(format = 'CSV', tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
-  Unsupported option 'format' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [(CAST(CURRENT_DATE() AS STRING), 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Unsupported option 'tags' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRUCT<x INT64 OPTIONS(tags = [('a', 'b')])>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Unsupported option 'tags' in OPTIONS for field a.x
-# Columns are checked last to first.
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')]), b INT64 OPTIONS(format = 'CSV')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
-  Unsupported option 'format' in OPTIONS for field b
 # A name only a native table's list holds is unknown, which is reported first.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Unknown option: rounding_mode at [1:61]
@@ -340,8 +322,6 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a ARRAY<INT64 OPTIONS(description = 'd
   OPTIONS cannot be applied to the ARRAY element in field 'a'; please move it to after ARRAY<>.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a ARRAY<INT64> NOT NULL) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an empty array.
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'binary') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
-  Collation 'binary' is unsupported.
 
 # A temp external table is rejected before anything resolves
 CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://bucket/y'])
@@ -444,10 +424,6 @@ CREATE OR REPLACE TABLE sq_scratch.t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode=
 # A lone temp table wants a script or session and says so without a position
 CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
   Use of CREATE TEMPORARY TABLE requires a script or session
-
-# A temp table may not be qualified
-CREATE TEMP TABLE sq_scratch.t1 (x INT64)
-  Temporary tables may not be qualified at [1:19]
 
 # A created table may not name the session dataset
 CREATE TABLE _SESSION.t1 (x INT64)

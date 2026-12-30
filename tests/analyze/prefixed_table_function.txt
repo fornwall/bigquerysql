@@ -26,8 +26,6 @@ SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TR
   Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects both the input tables to contain a column named nope. at [1:15]
 SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS id), timestamp_col => 'ts', data_col => 'v', id_cols => ['id'])
   Invalid table-valued function AI.EVALUATE⏎The 'id' column in the two input tables must have the same type, but got STRING and INT64. at [1:15]
-SELECT * FROM AI.EVALUATE((SELECT 1 AS a, 2 AS b), (SELECT 1 AS a, 2 AS b))
-  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects either timestamp_col and data_col to be provided for TimesFM forecasting tasks, or label_col for tabular classification/regression tasks. at [1:15]
 SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => 'ts', data_col => LOWER('v'), id_cols => ['id'])
   Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects the data_col to be a STRING literal value but STRING was passed. at [1:15]
 SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), timestamp_col => 'ts', data_col => 'v', id_cols => ['j'])

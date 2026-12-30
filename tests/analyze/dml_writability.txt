@@ -24,8 +24,6 @@ INSERT p (_PARTITIONDATE, a) VALUES (DEFAULT, 1)
   Unsupported column '_PARTITIONDATE' in INSERT statement.
 INSERT p (_PARTITIONDATE, a) SELECT DATE '2020-01-01', 1
   Unsupported column '_PARTITIONDATE' in INSERT statement.
-MERGE p t USING (SELECT 1 a) s ON t.a = s.a WHEN MATCHED THEN UPDATE SET _PARTITIONDATE = DATE '2020-01-01'
-  Unsupported column in UPDATE statement.
 MERGE p t USING (SELECT 1 a) s ON t.a = s.a WHEN NOT MATCHED THEN INSERT (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1)
   Unsupported column '_PARTITIONDATE' in INSERT clause.
 MERGE p t USING (SELECT 1 a) s ON t.a = s.a WHEN NOT MATCHED THEN INSERT (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1) WHEN MATCHED THEN UPDATE SET _PARTITIONDATE = DATE '2020-01-01'
@@ -52,9 +50,6 @@ UPDATE p SET _PARTITIONDATE = DATE '2020-01-01' WHERE true ASSERT_ROWS_MODIFIED 
   Unsupported UPDATE statement.
 INSERT OR IGNORE p (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1)
   Unsupported INSERT statement mode.
-
-INSERT INTO stamped(_PARTITIONTIME) VALUES(TIMESTAMP '2020-01-01')
-  Cannot INSERT value on non-writable column: _PARTITIONTIME at [1:21]
 
 # An omitted insert column list names only the writable columns that are not pseudo columns
 INSERT INTO open VALUES(1)

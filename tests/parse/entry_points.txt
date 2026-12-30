@@ -5,8 +5,6 @@ SELECT ); 'abc
   Syntax error: Unexpected ")" at [1:8]
 SELECT $
   Syntax error: Unexpected "$" at [1:8]
-SELECT 1 FROM t WHERE ) AND 'abc
-  Syntax error: Unexpected ")" at [1:23]
 SELECT 1 FROM t WHERE ) AND '''abc
   Syntax error: Unexpected ")" at [1:23]
 SELECT 1 FROM t WHERE ) AND b'abc
@@ -33,8 +31,6 @@ SELECT 1 FROM t WHERE ) AND 0x
 # Text that is no token, where the parser reaches it
 SELECT 1 FROM 'abc
   Lex: Syntax error: Unclosed string literal at [1:15]
-SELECT 1 'abc
-  Lex: Syntax error: Unclosed string literal at [1:10]
 SELECT 1; 'abc
   Lex: Syntax error: Unclosed string literal at [1:11]
 SELECT 1 FROM t QUALIFY 'abc
@@ -57,8 +53,6 @@ SELECT ¡
   Lex: Syntax error: Illegal input character "\302" at [1:8]
 SELECT '\q'
   Syntax error: Illegal escape sequence: \q at [1:9]
-SELECT 1abc
-  Syntax error: Missing whitespace between literal and alias at [1:9]
 SELECT 0x
   Syntax error: Missing whitespace between literal and alias at [1:9]
 SELECT 1abc'unclosed

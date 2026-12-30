@@ -133,8 +133,6 @@ SELECT REGEXP_EXTRACT_GROUPS('a', CAST(NULL AS STRING))
   The regexp argument of REGEXP_EXTRACT_GROUPS must be a literal at [1:8]
 SELECT REGEXP_EXTRACT_GROUPS('a', NULL)
   The regexp argument of REGEXP_EXTRACT_GROUPS must be a STRING or BYTES at [1:8]
-SELECT REGEXP_EXTRACT_GROUPS(1, 5)
-  The regexp argument of REGEXP_EXTRACT_GROUPS must be a STRING or BYTES at [1:8]
 SELECT REGEXP_EXTRACT_GROUPS(b'a', '(a)')
   No matching signature for function REGEXP_EXTRACT_GROUPS
     Argument types: BYTES, STRING

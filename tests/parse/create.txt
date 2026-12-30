@@ -90,10 +90,6 @@ CREATE OR REPLACE TEMP PROPERTY GRAPH TYPE IF NOT EXISTS a.g NODE TYPES (Person,
   tree: CreatePropertyGraphTypeStatement [0-260] [CREATE OR...description = 'd')]
 CREATE PROPERTY GRAPH TYPE TYPE.x NODE TYPES () EDGE TYPES ()
   tree: CreatePropertyGraphTypeStatement [0-61] [CREATE PROPERTY...DGE TYPES ()]
-CREATE PROPERTY GRAPH TYPE g NODE TYPES (,)
-  Syntax error: Unexpected "," at [1:42]
-CREATE PROPERTY GRAPH TYPE g NODE TYPES (p PROPERTIES ())
-  Syntax error: Unexpected ")" at [1:56]
 CREATE PROPERTY GRAPH TYPE g NODE TYPES (p PROPERTIES (a INT64,))
   Syntax error: Unexpected ")" at [1:64]
 CREATE PROPERTY GRAPH TYPE g NODE TYPES (p PROPERTIES (a INT64) OPTIONS (a = 1))

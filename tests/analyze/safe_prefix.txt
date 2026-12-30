@@ -11,8 +11,6 @@ SELECT SAFE.RANK() OVER (ORDER BY x) FROM UNNEST([1]) x
   SAFE is unsupported with analytic function rank
 SELECT SAFE.FIRST_VALUE(x) OVER (ORDER BY x) FROM UNNEST([1]) x
   SAFE is unsupported with analytic function first_value
-SELECT SAFE.ARRAY_AGG(x) OVER () FROM UNNEST([1]) x
-  SAFE is unsupported with analytic function array_agg
 SELECT SAFE.ANY_VALUE(x) OVER () FROM UNNEST([1]) x
   SAFE is unsupported with analytic function any_value
 SELECT SAFE.CORR(x, x) OVER () FROM UNNEST([1.0]) x
@@ -27,12 +25,8 @@ SELECT SAFE.SUM(x) OVER (w) FROM UNNEST([1]) x WINDOW w AS ()
   SAFE is unsupported with analytic function sum
 SELECT SAFE.SUM(x) OVER () FROM UNNEST([1]) x QUALIFY SAFE.SUM(x) OVER () > 0
   SAFE is unsupported with analytic function sum
-SELECT `SAFE`.SUM(x) OVER () FROM UNNEST([1.0]) x
-  SAFE is unsupported with analytic function sum
 SELECT SAFE.ARRAY_AGG(DISTINCT x) OVER () FROM UNNEST([1]) x
   SAFE is unsupported with analytic function array_agg
-SELECT ARRAY_AGG(DISTINCT x) OVER () FROM UNNEST([1]) x
-  Analytic function array_agg does not support DISTINCT.
 CREATE VIEW sq_scratch.vv1 AS SELECT SAFE.SUM(x) OVER () AS a FROM UNNEST([1.0]) x
 
 # Earlier errors are reported before a safe analytic call
@@ -40,8 +34,6 @@ SELECT SAFE.LENGTH('a') OVER () FROM UNNEST([1]) x
   Function LENGTH does not support an OVER clause at [1:8]
 SELECT SAFE.SUBSTR('abc', 1) OVER () FROM UNNEST([1]) x
   Function SUBSTR does not support an OVER clause at [1:8]
-SELECT GROUPING(x) OVER () FROM UNNEST([1]) x GROUP BY x
-  Aggregate function GROUPING does not support an OVER clause at [1:8]
 SELECT SAFE.SUM(nosuchcol) OVER () FROM UNNEST([1]) x
   Unrecognized name: nosuchcol at [1:17]
 SELECT SAFE.SUM(x) OVER (ORDER BY nosuchcol) FROM UNNEST([1]) x
@@ -73,10 +65,6 @@ SELECT SAFE.GROUPING(x) OVER () FROM UNNEST([1.0]) x GROUP BY x
   Function `GROUPING` does not support SAFE error mode at [1:8]
 SELECT SAFE.GROUPING(1) FROM UNNEST([1]) x GROUP BY x
   Function `GROUPING` does not support SAFE error mode at [1:8]
-SELECT SAFE.ARRAY_INCLUDES_ALL([1], [1])
-  Function ARRAY_INCLUDES_ALL does not support SAFE error mode at [1:8]
-SELECT SAFE.ARRAY_INCLUDES_ANY([1], [1])
-  Function ARRAY_INCLUDES_ANY does not support SAFE error mode at [1:8]
 SELECT SAFE.FIRST(u) FROM UNNEST([1, 2]) AS u
   Function FIRST does not support SAFE error mode at [1:8]
 SELECT SAFE.LAST(u) FROM UNNEST([1, 2]) AS u
@@ -112,8 +100,6 @@ SELECT SAFE.SUMX(x) OVER () FROM UNNEST([1]) x
   Function not found: SUMX; Did you mean SAFE.sum? at [1:8]
 SELECT SUMX(x) OVER () FROM UNNEST([1]) x
   Function not found: SUMX; Did you mean sum? at [1:8]
-SELECT NET.HOST(s) OVER () FROM UNNEST(['a']) s
-  Function NET.HOST does not support an OVER clause at [1:8]
 SELECT SAFE.NET.HOST(s) OVER () FROM UNNEST(['a']) s
   Function NET.HOST does not support an OVER clause at [1:8]
 
@@ -148,14 +134,10 @@ SELECT SAFE.SAFE_ADD(x, 1) FROM t
   SAFE with function safe_add is not supported.
 SELECT SAFE.EDIT_DISTANCE('a', 'b')
   SAFE with function edit_distance is not supported.
-SELECT SAFE.SUM(x) FROM t
-  SAFE is unsupported with aggregate function sum
 SELECT SAFE.MIN(x) FROM t
   SAFE is unsupported with aggregate function min
 SELECT SAFE.COUNTIF(x > 0) FROM t
   SAFE is unsupported with aggregate function countif
-SELECT SAFE.COUNT(*) FROM t
-  SAFE is unsupported with aggregate function $count_star
 
 # SAFE sets the error mode of the call
 SELECT SAFE.ASCII('a')

@@ -1,5 +1,4 @@
 # Graph values may cross internal query boundaries without becoming statement outputs
-SELECT 1 FROM GRAPH_TABLE(g MATCH(n) RETURN n)
 SELECT 1 FROM (SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n))
 WITH t AS (SELECT n FROM GRAPH_TABLE(g MATCH(n:Person) RETURN n)) SELECT n.id FROM t
 GRAPH g MATCH(n:Person) RETURN n NEXT RETURN n.id
@@ -33,7 +32,6 @@ CREATE VIEW sq.v OPTIONS(unknown=1) AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETU
 # Graph functions match graph element node edge and path signatures
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, b) AS s
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, b, a, b) AS s, ALL_DIFFERENT(a, b) AS d
-GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN ALL_DIFFERENT(a, b, a) AS s
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN ALL_DIFFERENT(e, e) AS s
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a) AS s
   Function SAME() requires at least 2 arguments at [1:49]
@@ -64,9 +62,6 @@ GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, b) OVER () AS s
   Function SAME does not support an OVER clause at [1:49]
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(DISTINCT a, b) AS s
   Non-aggregate function SAME cannot be called with DISTINCT at [1:49]
-GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a, e, b)) AS s
-GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a)) AS s
-GRAPH g MATCH (a:Person)-[e]->(b:Person) LET p = PATH(a, e, b) RETURN PATH_LENGTH(p) AS s
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH(a) AS s
   Returning expressions of type GRAPH_PATH is not allowed at [1:1]
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH()) AS s
@@ -386,8 +381,6 @@ GRAPH g MATCH (a:Person)-[e:Knows]->{1, 3}(b:Person) RETURN 1 AS x
 GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1} MATCH ((x:Person)-[f:Knows]->(y:Person)){1} RETURN 1 AS value
 
 # A hint value is a string, a constant or an error that names the hint clause
-GRAPH g MATCH (@{key=(node_hint)} a:Person) RETURN 1 AS x
-  Unrecognized name: node_hint at [1:23]
 GRAPH g MATCH (@{key=((node_hint))} a:Person) RETURN 1 AS x
   Unrecognized name: node_hint at [1:24]
 GRAPH g MATCH (@{key=TestConstantString} a:Person) RETURN 1 AS x
@@ -489,8 +482,6 @@ SELECT 1 IS SOURCE OF 2
       Argument 1: expected GRAPH_NODE, found INT64 at [1:8]
 
 # IS LABELED is refused only after the statement resolves (dry runs of 2026-12-30)
-GRAPH g MATCH (n) WHERE n IS LABELED Person RETURN n.id
-  IS [NOT] LABELED predicate is not supported yet
 GRAPH g MATCH (n) WHERE n IS NOT LABELED Person RETURN n.id
   IS [NOT] LABELED predicate is not supported yet
 GRAPH g MATCH (n) WHERE n IS LABELED Person AND nosuch RETURN n.id

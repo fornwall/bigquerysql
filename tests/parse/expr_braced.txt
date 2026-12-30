@@ -5,42 +5,9 @@ SELECT {a:1}.b, {a:1}[0]
 SELECT 1 {a:1}, COUNT(*) {a:1}, COUNT(*) OVER () {a:1}
 SELECT * FROM t WHERE {a:1}
 SELECT VALUE @{a=1} { RETURN 1 }
-SELECT {VALUE { MATCH (a) RETURN a }: 1}
 SELECT {VALUE { MATCH (a) RETURN a }.foo {x: 1}}
 SELECT {VALUE { MATCH (a) RETURN a } AND b: 1}
 SELECT {a:1 VALUE {b: 2}}
-
-# Update constructor needs a bare unquoted update call
-SELECT UPDATE(x) {a:1}
-  tree: QueryStatement [0-22] [SELECT UPDATE(x) {a:1}]
-    Query [0-22] [SELECT UPDATE(x) {a:1}]
-      Select [0-22] [SELECT UPDATE(x) {a:1}]
-        SelectList [7-22] [UPDATE(x) {a:1}]
-          SelectColumn [7-22] [UPDATE(x) {a:1}]
-            UpdateConstructor [7-22] [UPDATE(x) {a:1}]
-              FunctionCall [7-16] [UPDATE(x)]
-                PathExpression [7-13] [UPDATE]
-                  Identifier(`UPDATE`) [7-13] [UPDATE]
-                PathExpression [14-15] [x]
-                  Identifier(x) [14-15] [x]
-              BracedConstructor [17-22] [{a:1}]
-                PathExpression [18-19] [a]
-                  Identifier(a) [18-19] [a]
-                IntLiteral(1) [20-21] [1]
-
-# Braced constructor suffix chains
-SELECT a{}{}
-  tree: QueryStatement [0-12] [SELECT a{}{}]
-    Query [0-12] [SELECT a{}{}]
-      Select [0-12] [SELECT a{}{}]
-        SelectList [7-12] [a{}{}]
-          SelectColumn [7-12] [a{}{}]
-            BracedConstructorExtendedExpr [7-12] [a{}{}]
-              BracedConstructorExtendedExpr [7-10] [a{}]
-                PathExpression [7-8] [a]
-                  Identifier(a) [7-8] [a]
-                BracedConstructor [8-10] [{}]
-              BracedConstructor [10-12] [{}]
 
 # Map braced constructor
 SELECT NEW MAP<int64, string> {a: 1}

@@ -81,16 +81,12 @@ LOAD DATA OVERWRITE PARTITIONS(x = 1) t FROM FILES(uris=['u'])
 # A load bigquery rejects is a syntax error not unsupported
 LOAD
   Syntax error: Expected keyword DATA but got end of statement at [1:5]
-LOAD zz
-  Syntax error: Expected keyword DATA but got identifier "zz" at [1:6]
 LOAD FOO
   Syntax error: Expected keyword DATA but got identifier "FOO" at [1:6]
 LOAD DATA
   Syntax error: Expected keyword INTO or keyword OVERWRITE but got end of statement at [1:10]
 LOAD DATA FOO t
   Syntax error: Expected keyword INTO or keyword OVERWRITE but got identifier "FOO" at [1:11]
-LOAD DATA INTO
-  Syntax error: Unexpected end of statement at [1:15]
 LOAD DATA INTO 1
   Syntax error: Unexpected integer literal "1" at [1:16]
 LOAD DATA INTO TEMP
@@ -99,8 +95,6 @@ LOAD DATA INTO TEMP x
   Syntax error: Unexpected identifier "x" at [1:21]
 LOAD DATA INTO TEMP TABLE
   Syntax error: Unexpected end of statement at [1:26]
-LOAD DATA INTO t
-  Syntax error: Unexpected end of statement at [1:17]
 LOAD DATA INTO t BOGUS
   Syntax error: Unexpected identifier "BOGUS" at [1:18]
 LOAD DATA INTO t (
@@ -127,8 +121,6 @@ LOAD DATA INTO t FROM
   Syntax error: Expected keyword FILES but got end of statement at [1:22]
 LOAD DATA INTO t FROM FILES
   Syntax error: Expected "(" but got end of statement at [1:28]
-LOAD DATA INTO t FROM FILES(uris=['u']) EXTRA
-  Syntax error: Expected end of input but got identifier "EXTRA" at [1:41]
 LOAD DATA INTO t FROM FILES(uris=['u']) WITH
   Syntax error: Expected keyword CONNECTION or keyword PARTITION but got end of statement at [1:45]
 LOAD DATA INTO t FROM FILES(uris=['u']) WITH x

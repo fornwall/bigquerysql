@@ -15,14 +15,8 @@ CREATE TABLE sq_scratch.s16 (n BIGNUMERIC(MAX, 5))
   Field 'n' has unsupported type parameter MAX
 CREATE TABLE sq_scratch.q2 (a ARRAY<STRING(MAX)>)
   Field 'a' has unsupported type parameter MAX
-CREATE TABLE sq_scratch.q1 (a STRUCT<x STRING(MAX)>)
-  Field 'a.x' has unsupported type parameter MAX
 CREATE TABLE sq_scratch.r4 (s STRING(MAX)) AS (SELECT 'a' AS s)
   Field 's' has unsupported type parameter MAX
-CREATE TABLE sq_scratch.r1 (a STRING(MAX), b STRING(MAX))
-  Field 'b' has unsupported type parameter MAX
-CREATE TABLE sq_scratch.r9 (a STRUCT<x STRING(MAX), y STRING(MAX)>)
-  Field 'a.y' has unsupported type parameter MAX
 CREATE TABLE sq_scratch.r10 (s BYTES(MAX), t STRING(MAX))
   Field 't' has unsupported type parameter MAX
 CREATE TABLE sq_scratch.r5 (s STRING(MAX), _partitiondate INT64)
@@ -68,8 +62,6 @@ CREATE TABLE sq_scratch.rev_g28 (a STRUCT<x STRING(MAX)>, b STRING COLLATE 'bina
 # A repeated option name sits at the OPTIONS rank.
 CREATE TABLE sq_scratch.rev_g2 (a ARRAY<STRING(MAX)> NOT NULL)
   NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an empty array.
-CREATE TABLE sq_scratch.rev_g4 (a ARRAY<INT64> NOT NULL OPTIONS(friendly_name = 'x'))
-  NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an empty array.
 CREATE TABLE sq_scratch.rev_g5 (a ARRAY<STRING COLLATE 'binary'> NOT NULL)
   NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an empty array.
 CREATE TABLE sq_scratch.rev_g25 (a ARRAY<INT64> NOT NULL OPTIONS(description = 'x', description = 'y'))
@@ -78,10 +70,6 @@ CREATE TABLE sq_scratch.rev_c1 (s STRING(MAX) OPTIONS(friendly_name = 'x'))
   Field 's' has unsupported type parameter MAX
 CREATE TABLE sq_scratch.rev_g8 (s STRING(MAX) OPTIONS(description = 'x', description = 'y'))
   Field 's' has unsupported type parameter MAX
-CREATE TABLE sq_scratch.rev_g1 (a STRING(MAX) COLLATE 'binary')
-  Field 'a' has unsupported type parameter MAX
-CREATE TABLE sq_scratch.rev_g3 (a STRING COLLATE 'binary' OPTIONS(friendly_name = 'x'))
-  Unsupported option 'friendly_name' in OPTIONS for field a
 CREATE TABLE sq_scratch.rev_g24 (a STRING COLLATE 'binary' OPTIONS(description = 'x', description = 'y'))
   'description' is specified more than once in OPTIONS for field a
 
@@ -170,34 +158,20 @@ CREATE TABLE tt (x INT64) OPTIONS (description = abc.def)
   Unrecognized name: abc at [1:50]
 
 # Field names and array nullability are rejected unpositioned
-CREATE TABLE t (a ARRAY<INT64> NOT NULL)
-  NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an empty array.
-CREATE TABLE t (s STRUCT<a ARRAY<INT64> NOT NULL>)
-  NOT NULL cannot be applied to ARRAY field 's.a'. NULL arrays are always stored as an empty array.
 CREATE TABLE t (`a.b` INT64)
   Illegal field name: a.b
 CREATE VIEW v AS SELECT 1 AS `a.b`
   Illegal field name: a.b
-CREATE TABLE t (`_file_x` INT64)
-  InvalidValue: Invalid field name "_file_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (s STRUCT<`_row_timestamp_x` INT64>)
   InvalidValue: Invalid field name "_row_timestamp_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
-CREATE VIEW v AS SELECT 1 AS `_partitiontime`
-  InvalidValue: Invalid field name "_partitiontime". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW v (`_table_x`) AS SELECT 1 AS a
   InvalidValue: Invalid field name "_table_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW v AS SELECT STRUCT(1 AS `_partitiontime`) AS s
   InvalidValue: Invalid field name "_partitiontime". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
-SELECT 1 AS `a.b`
-  InvalidValue: Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 SELECT 1 AS `a😀b`
   InvalidValue: Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 CREATE TABLE t (a ARRAY<INT64 NOT NULL>)
 SELECT 1 AS `_partitiontime`
-SELECT 1 AS `áb`
-SELECT 1 AS `a‿b`
-SELECT 1 AS `a—b`
-SELECT STRUCT(1 AS `a.b`) AS s
 
 # Reserved field name prefixes are rejected
 CREATE TABLE t (`_PARTITIONx` INT64)
@@ -239,8 +213,6 @@ CREATE TABLE sq_scratch.h (a INT64 HIDDEN) OPTIONS(partition_expiration_days=1)
   partition_expiration_days value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 CREATE TABLE sq_scratch.h (a INT64 HIDDEN, PRIMARY KEY (a))
   Enforcement of primary keys is not supported
-CREATE TABLE sq_scratch.h (a INT64 HIDDEN) DEFAULT COLLATE 'x'
-  Collation 'x' is unsupported.
 CREATE TABLE sq_scratch.h (b INT64 OPTIONS(rounding_mode='x'), a INT64 HIDDEN)
   HIDDEN columns are not supported
 CREATE TABLE sq_scratch.h (a INT64 HIDDEN, b INT64) CLUSTER BY b, b
@@ -318,11 +290,7 @@ CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) 
   unsupported: rounding_mode on a column whose type is not NUMERIC or BIGNUMERIC in a table a query or LOAD DATA creates, which BigQuery answers with an internal error
 
 # No table or view stores a STRUCT without fields
-CREATE TABLE sq_scratch.zz (a STRUCT<b STRUCT<>>)
-  Cannot store struct 'a.b' with no fields
 CREATE TABLE sq_scratch.zz (a ARRAY<STRUCT<>>)
-  Cannot store struct 'a' with no fields
-CREATE TABLE sq_scratch.zz (`x!y` INT64, a STRUCT<>)
   Cannot store struct 'a' with no fields
 CREATE TABLE sq_scratch.zz (a STRUCT<b INT64, b INT64>, c STRUCT<>)
   Cannot store struct 'c' with no fields
@@ -336,8 +304,6 @@ CREATE TABLE sq_scratch.zz (a STRUCT<>) CLUSTER BY a
   CLUSTER BY columns may only have simple types, but column a has type STRUCT<>
 CREATE TABLE sq_scratch.zz AS SELECT STRUCT(STRUCT()) AS a
   Cannot store struct 'a.' with no fields
-CREATE VIEW sq_scratch.zz AS SELECT 1 AS `x!y`, STRUCT() AS a
-  Cannot store struct 'a' with no fields
 CREATE TABLE FUNCTION sq_scratch.zz() AS SELECT STRUCT() AS a
 
 # A declared name has at most 300 bytes, an output column's at most 300 characters

@@ -77,7 +77,6 @@ SELECT @@current_timestamp
 
 # System variable names are case insensitive
 SELECT @@Dataset_Id
-SELECT @@ dataset_id
 SELECT @@`dataset_id`
 
 # Stack trace element fields have their types

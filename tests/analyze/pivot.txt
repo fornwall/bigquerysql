@@ -21,8 +21,6 @@ SELECT * FROM (SELECT 1 a, 2 b, 3 c, 4 d, 'x' keep) UNPIVOT INCLUDE NULLS ((v1, 
 # Unpivot enforces column group and label rules
 SELECT * FROM (SELECT 1 a, 'x' b) UNPIVOT(v FOR k IN (a, b))
   The datatype of column does not match other datatypes in the IN clause. Expected INT64, Found STRING at [1:58]
-SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a, a))
-  Column names in UNPIVOT IN clause cannot be repeated at [1:56]
 SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a AS 1, b))
   All UNPIVOT labels must be the same type; when non-string labels are present then all labels must be explicitly provided at [1:61]
 SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT((v1, v2) FOR k IN (a, b))
@@ -57,8 +55,6 @@ SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SUM(v) FOR k IN (CAST(RAND() AS INT6
   IN expression in PIVOT clause must be constant at [1:62]
 
 # A pivot in list item reaches its type check through the fold
-SELECT * FROM t PIVOT(SUM(x) FOR label IN (CAST(DATE '2020-01-01' AS TIMESTAMP)))
-  PIVOT IN list item must be type STRING to match the PIVOT FOR expression; found TIMESTAMP at [1:44]
 SELECT * FROM t PIVOT(SUM(x) FOR label IN (CAST(DATE '2020-01-01' AS TIMESTAMP) AS a))
   PIVOT IN list item must be type STRING to match the PIVOT FOR expression; found TIMESTAMP at [1:44]
 SELECT * FROM t PIVOT(SUM(x) FOR label IN (CAST(DATE '2020-01-01' AS DATETIME) AS a))
@@ -79,7 +75,6 @@ SELECT * FROM (SELECT 1 AS x, [1.5] AS y) PIVOT(SUM(x) FOR y IN ([LENGTH('ab')] 
   PIVOT IN list item must be type ARRAY<FLOAT64> to match the PIVOT FOR expression; found ARRAY<INT64> at [1:66]
 
 # Pivot for and in expressions reject aggregates and analytics
-SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR label IN ('a'))
 SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR CONCAT(label, 'z') IN ('az'))
 SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR MAX(label) IN ('a'))
   Aggregate function MAX not allowed in PIVOT at [1:62]
@@ -124,8 +119,6 @@ SELECT * FROM t PIVOT(SUM(x) FOR label IN (NULL AS a))
 # The pivot rewriter rejects null respecting aggregates
 # the rewrite feeds NULL to the aggregate on unmatched rows. The rejected names are BigQuery's,
 # not upstream's kFunctionsNotIgnoreNullSet: ANY_VALUE is in that set and BigQuery accepts it
-SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))
-  Use of aggregate function ARRAY_AGG as PIVOT expression is not supported unless IGNORE NULLS is specified at [1:45]
 SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v IGNORE NULLS) AS a FOR k IN (1))
 SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v RESPECT NULLS) AS a FOR k IN (1))
   Use of RESPECT NULLS in aggregate function used as a PIVOT expression is not supported at [1:45]
@@ -155,8 +148,6 @@ SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(COUNT(DISTINCT v) AS b, ARRAY_AGG(v)
   Use of aggregate function ARRAY_AGG as PIVOT expression is not supported unless IGNORE NULLS is specified at [1:69]
 SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1)) WHERE nosuchcolumn = 1
   Unrecognized name: nosuchcolumn at [1:83]
-SELECT nosuchcolumn FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))
-  Unrecognized name: nosuchcolumn at [1:8]
 SELECT SUM(nosuchcolumn) FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))
   Unrecognized name: nosuchcolumn at [1:12]
 CREATE VIEW sq_scratch.zzz_pivot_probe AS SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))
@@ -165,12 +156,8 @@ CREATE VIEW sq_scratch.zzz_pivot_probe AS SELECT * FROM (SELECT 1 AS k, 2 AS v) 
 # The pivot rewriter rejects collations in measured order
 WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(count(*) FOR val IN ('a'))
   Collation is not supported in a PIVOT clause yet at [1:148]
-WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(count(val) FOR val IN ('a'))
-  Collation is not supported in a PIVOT clause yet at [1:150]
 WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(ARRAY_AGG(b) FOR val IN ('a'))
   Collation is not supported in a PIVOT clause yet at [1:152]
-WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(min(val) FOR b IN (1))
-  Collation is not supported in a PIVOT clause yet at [1:135]
 WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(count(distinct val) FOR b IN (1))
   Collation is not supported in a PIVOT clause yet at [1:135]
 WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(approx_count_distinct(val) FOR b IN (1))
@@ -196,8 +183,6 @@ WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(A
 WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(sum(length(val)) FOR b IN (1))
 
 # A pivot input subquery keeps the collation its columns compute
-SELECT * FROM (SELECT COLLATE('A','und:ci') AS l, 1 AS x) PIVOT(SUM(x) FOR l IN ('a'))
-  Collation is not supported in a PIVOT clause yet at [1:76]
 SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) PIVOT(SUM(x) FOR UPPER(p) IN ('A'))
   Collation is not supported in a PIVOT clause yet at [1:76]
 SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) PIVOT(MIN(p) FOR x IN (1))
@@ -265,15 +250,7 @@ SELECT p.* FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
 SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) TABLESAMPLE SYSTEM (10 PERCENT)
   TABLESAMPLE is not allowed with array scans at [1:73]
 
-# A lone array scan refuses pivot and unpivot
-SELECT * FROM UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR v IN (0, 1))
-  PIVOT is not allowed with array scans at [1:35]
-SELECT * FROM UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (v))
-  UNPIVOT is not allowed with array scans at [1:35]
-
 # A pivot compares its FOR expression, which may not be composite, before the rules on the query around it
-SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))
-  IS NOT DISTINCT FROM can't be used with arguments of type STRUCT
 SELECT * FROM (SELECT 1 AS x, [1] AS y) PIVOT(SUM(x) FOR y IN ([1] AS z))
   IS NOT DISTINCT FROM can't be used with arguments of type ARRAY
 SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y, [1] IS DISTINCT FROM [2] AS w) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))

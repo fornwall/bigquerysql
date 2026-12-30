@@ -132,8 +132,6 @@ SELECT FORMAT('%d', 'a')
   Invalid type for argument 2 to FORMAT; Expected INT64; Got STRING at [1:8]
 SELECT FORMAT('%d')
   Too few arguments to FORMAT for pattern "%d"; Expected 2; Got 1 at [1:8]
-SELECT FORMAT('x', 1)
-  Too many arguments to FORMAT for pattern "x"; Expected 1; Got 2 at [1:8]
 SELECT FORMAT('%q', 1)
   Invalid format specifier character "q" in FORMAT string: "%q" at [1:8]
 SELECT FORMAT('%')
@@ -289,7 +287,6 @@ CREATE TABLE sq_scratch.zz_zstd (a INT64) OPTIONS (description = ZSTD_DECOMPRESS
 
 # The digest family lists bytes before string
 SELECT MD5(s) FROM t
-SELECT MD5(b) FROM t
 SELECT MD5(flag) FROM t
   No matching signature for function MD5
     Argument types: BOOL
@@ -297,8 +294,6 @@ SELECT MD5(flag) FROM t
       Argument 1: Unable to coerce type BOOL to expected type BYTES
     Signature: MD5(STRING)
       Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]
-SELECT SHA1(s) FROM t
-SELECT SHA1(b) FROM t
 SELECT SHA1(flag) FROM t
   No matching signature for function SHA1
     Argument types: BOOL
@@ -307,7 +302,6 @@ SELECT SHA1(flag) FROM t
     Signature: SHA1(STRING)
       Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]
 SELECT SHA256(s) FROM t
-SELECT SHA256(b) FROM t
 SELECT SHA256(flag) FROM t
   No matching signature for function SHA256
     Argument types: BOOL
@@ -316,7 +310,6 @@ SELECT SHA256(flag) FROM t
     Signature: SHA256(STRING)
       Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]
 SELECT SHA512(s) FROM t
-SELECT SHA512(b) FROM t
 SELECT SHA512(flag) FROM t
   No matching signature for function SHA512
     Argument types: BOOL

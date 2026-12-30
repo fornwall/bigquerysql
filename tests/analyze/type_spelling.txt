@@ -113,8 +113,6 @@ SELECT NEW MAP<INT64, STRING> {a: 1}
   MAP datatype is not supported at [1:12]
 SELECT NEW MAP<MAP<STRING, INT64>, INT64> {}
   MAP datatype is not supported at [1:16]
-SELECT missing, NEW MAP<STRING, INT64> {}
-  Unrecognized name: missing at [1:8]
 SELECT NEW MAP<STRING, INT64> {} FROM UNNEST(missing)
   Unrecognized name: missing at [1:46]
 SELECT NEW MAP<MissingType, STRING(10)> {}

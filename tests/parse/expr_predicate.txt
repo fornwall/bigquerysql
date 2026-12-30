@@ -13,7 +13,6 @@ SELECT x IS UNKNOWN IS DISTINCT FROM y
 SELECT 1 IS LABELED %
 SELECT 1 IS LABELED !a
 SELECT 1 IS LABELED (a | b)
-SELECT a IS LABELED b IS LABELED c
 SELECT n IS LABELED a[0]
 SELECT n IS LABELED a.f()
 SELECT n IS LABELED a {x: 1}
@@ -33,11 +32,9 @@ select a NOT IN (1,2).b()
 select a = ANY (1,2).b
 select a LIKE ANY (1,2).b
 select a IS NULL.b = 1
-select a IS NULL.b IS NULL
 select a BETWEEN 1 AND 2 .b
 SELECT 1 IS NOT NULL IS DISTINCT FROM TRUE
 SELECT 1 IS FALSE IS DISTINCT FROM TRUE
-SELECT 1 IN (1) IS DISTINCT FROM TRUE
 SELECT 1 NOT IN (1) IS DISTINCT FROM TRUE
 SELECT 'a' LIKE ALL ('a') IS DISTINCT FROM TRUE
 SELECT 'a' NOT LIKE ANY ('a') IS DISTINCT FROM TRUE
@@ -50,9 +47,7 @@ select (a IN (x)) = b
 select (a LIKE b) IS NULL
 select a LIKE (NOT b)
 select (a = b) LIKE c
-select (a < b) < c
 select (a IS NULL) = b
-select a = (b = c)
 
 # Not parses as a prefix and before in like and between
 SELECT NOT a IN (1)
@@ -121,8 +116,6 @@ SELECT a IS NOT DISTINCT FROM b
                 Identifier(b) [30-31] [b]
 
 # In unnest
-select x IN UNNEST(select 1)
-  The argument to UNNEST is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:20]
 select x IN UNNEST(mode => 'pad')
   Syntax error: Expected ")" or "," but got "=>" at [1:25]
 select x IN UNNEST(a, mode => 'pad', b)

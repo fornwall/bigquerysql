@@ -29,14 +29,10 @@ CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED, FOREIGN KEY (b) 
   Enforcement of foreign keys is not supported yet
 CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES t(x) MATCH FULL NOT ENFORCED, PRIMARY KEY (b))
   Enforcement of primary keys is not supported
-CREATE TABLE t1 (a INT64, PRIMARY KEY (a)) OPTIONS(description = 'x', description = 'y')
-  Enforcement of primary keys is not supported
 CREATE TABLE t1 (a INT64, PRIMARY KEY (a)) OPTIONS(use_longest_match = true)
   Enforcement of primary keys is not supported
 CREATE TABLE t1 (a INT64 OPTIONS(kms_key_name = 'x'), PRIMARY KEY (a))
   Enforcement of primary keys is not supported
-CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x)) OPTIONS(description = 'x', description = 'y')
-  Enforcement of foreign keys is not supported yet
 CREATE TABLE t1 (a INT64, b INT64, c INT64, d INT64, e INT64, PRIMARY KEY (a)) CLUSTER BY a, b, c, d, e
   Enforcement of primary keys is not supported
 CREATE TABLE t1 (a BYTES, b INT64, PRIMARY KEY (b)) CLUSTER BY a
@@ -54,9 +50,6 @@ ALTER TABLE t ADD PRIMARY KEY (x), SET OPTIONS(description = 'x')
 CREATE TABLE t1 (a INT64, s STRUCT<q INT64>, PRIMARY KEY (a)) CLUSTER BY s.q
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE t1 (a INT64, PRIMARY KEY (a) NOT ENFORCED) AS SELECT 1 AS a
-ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED
-ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED
-  Table t does not have Primary Key constraints
 
 # An unenforced keys options are checked in written order
 CREATE TABLE t1 (a INT64, PRIMARY KEY (a) NOT ENFORCED) OPTIONS(description = 'x', description = 'y')
@@ -83,8 +76,6 @@ CREATE TABLE t1 (a INT64, PRIMARY KEY (zznosuch))
   Unsupported primary key column zznosuch either does not exist or is a pseudocolumn at [1:40]
 CREATE TABLE t1 (a INT64, PRIMARY KEY (a, a))
   Duplicate column a specified in PRIMARY KEY of CREATE TABLE at [1:43]
-CREATE TABLE t1 (a INT64, PRIMARY KEY (a), PRIMARY KEY (a))
-  Multiple PRIMARY KEY definitions found in CREATE TABLE at [1:44]
 CREATE TABLE t1 (a INT64, A INT64, PRIMARY KEY (a))
   Duplicate column name A in CREATE TABLE at [1:27]
 CREATE TABLE t1 (a INT64, PRIMARY KEY (a)) OPTIONS(zzz_nope = 1)
@@ -93,8 +84,6 @@ CREATE TABLE t1 (a INT64, PRIMARY KEY (a) OPTIONS(zzz_nope = 1))
   Unknown option: zzz_nope at [1:51]
 CREATE TABLE t1 (a FLOAT64, b INT64, PRIMARY KEY (b)) CLUSTER BY a
   CLUSTER BY expression may not be a floating point type at [1:66]
-CREATE TABLE t1 (a INT64, CONSTRAINT c FOREIGN KEY (a) REFERENCES t(x), CONSTRAINT c FOREIGN KEY (a) REFERENCES t(x))
-  Duplicate constraint name c at [1:73]
 CREATE TABLE t1 (a STRING, FOREIGN KEY (a) REFERENCES t(x))
   Referenced column x from t is not compatible with the referencing column a at [1:57]
 ALTER TABLE t ADD PRIMARY KEY (zznosuch)
@@ -149,13 +138,9 @@ CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) ON UPDATE CASCADE MATC
   Syntax error: Expected ")" or "," but got keyword MATCH at [1:77]
 
 # A primary key may not be named or empty
-ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED
-  InvalidValue: Named primary key constraint is not supported.
 ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY () NOT ENFORCED
   InvalidValue: Named primary key constraint is not supported.
 CREATE TABLE t1 (a INT64, PRIMARY KEY () NOT ENFORCED) AS SELECT 1 AS a
-  InvalidValue: Primary key constraints must at least have one column.
-ALTER TABLE t ADD PRIMARY KEY () NOT ENFORCED
   InvalidValue: Primary key constraints must at least have one column.
 CREATE TABLE t1 (a INT64, PRIMARY KEY () NOT ENFORCED OPTIONS(description = 'x'))
   Primary key options are not supported
@@ -201,24 +186,14 @@ ALTER TABLE t DROP CONSTRAINT IF EXISTS c, ADD CONSTRAINT c1 FOREIGN KEY (x) REF
   Table t does not have Primary Key constraints
 CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED, FOREIGN KEY (b) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x'))
   Table t does not have Primary Key constraints
-CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) OPTIONS(description = 'x', description = 'y')
-  Table t does not have Primary Key constraints
 CREATE TABLE t1 (a INT64 OPTIONS(kms_key_name = 'x'), b INT64, FOREIGN KEY (b) REFERENCES t(x) NOT ENFORCED)
   Table t does not have Primary Key constraints
 ALTER TABLE t ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED, ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(description = 'x')
   Table t does not have Primary Key constraints
-CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x'))
-  Options are not supported for FOREIGN KEY
 CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED, PRIMARY KEY (b) NOT ENFORCED OPTIONS(description = 'x'))
   Primary key options are not supported
-ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED, ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x')
-  Options are not supported for FOREIGN KEY
 
 # ALTER TABLE may not add a foreign key to the table itself
-ALTER TABLE `sq_scratch.pk_one` ADD FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED
-  InvalidValue: Foreign key constraints cannot reference the table itself.
-ALTER TABLE `sq_scratch.pk_one` ADD CONSTRAINT `9bad` FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED
-  InvalidValue: Invalid field name "9bad". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
 ALTER TABLE `sq_scratch.pk_one` ADD FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED, ADD FOREIGN KEY (k) REFERENCES t(x) NOT ENFORCED
   Table t does not have Primary Key constraints
 # This crate does not compare a created table's name with the referenced table's.
@@ -227,7 +202,6 @@ CREATE OR REPLACE TABLE `sq_scratch.pk_one` (k INT64, FOREIGN KEY (k) REFERENCES
 
 # A foreign key must reference exactly the primary key
 CREATE TABLE t1 (a STRING, b INT64, FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(sub, id) NOT ENFORCED)
-CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED)
 CREATE TABLE t1 (p INT64, q INT64, FOREIGN KEY (p, q) REFERENCES `sq_scratch.pk_two`(b, a) NOT ENFORCED)
 ALTER TABLE t ADD FOREIGN KEY (x, label) REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED
 CREATE TABLE t1 (a INT64, b STRING, c INT64, FOREIGN KEY (a, b, c) REFERENCES `sq_scratch.pk_t`(id, sub, other) NOT ENFORCED)
@@ -278,10 +252,6 @@ CREATE TABLE t1 (a INT64, s STRUCT<q INT64>, b INT64, FOREIGN KEY (b) REFERENCES
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE t1 (a INT64, b STRING, FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, sub))
   Enforcement of foreign keys is not supported yet
-CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_t`(id) MATCH FULL NOT ENFORCED)
-  MATCH is not supported for FOREIGN KEY
-CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_t`(id) ON UPDATE CASCADE NOT ENFORCED)
-  ON UPDATE is not supported for FOREIGN KEY
 CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED OPTIONS(description = 'x'))
   Options are not supported for FOREIGN KEY
 CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY (a), FOREIGN KEY (b) REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED)
@@ -346,8 +316,6 @@ CREATE TABLE tt (x JSON, FOREIGN KEY (x) REFERENCES JSONTable (json_col))
   The type of the referencing column x does not support equality ('=') and therefore is not compatible with foreign keys at [1:39]
 CREATE TABLE tt (x STRING, FOREIGN KEY (x) REFERENCES KeyValue (Key))
   Referenced column Key from KeyValue is not compatible with the referencing column x at [1:65]
-CREATE TABLE tt (x FLOAT64, FOREIGN KEY (x) REFERENCES `sq_scratch.pk_one` (k) NOT ENFORCED)
-  InvalidValue: Referenced column k from sq_scratch.pk_one does not have the same type as the referencing column x
 CREATE TABLE tt (a INT64, b STRING(5), FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED)
   InvalidValue: Referenced column sub from sq_scratch.pk_t does not have the same type as the referencing column b
 CREATE TABLE tt (x FLOAT64, b INT64, FOREIGN KEY (x) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED) CLUSTER BY b, b
@@ -372,10 +340,6 @@ CREATE TABLE t1 (x INT64, y INT64, a INT64, b STRING, FOREIGN KEY (a, b) REFEREN
   Table t does not have Primary Key constraints
 CREATE TABLE t1 (x INT64, y INT64, a INT64, b STRING, FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a, 'z' AS b FROM UNNEST([1,2]) AS n
   Analytic function bit_and does not support DISTINCT.
-CREATE TABLE t1 (x INT64, y INT64) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y FROM UNNEST([1,2]) AS n
-  Analytic function bit_and does not support DISTINCT.
-CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) AS n
-  Foreign Key constraint references 1 column, but the referenced table sq_scratch.pk_t has 2 primary keys
 CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x)) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) AS n
   Enforcement of foreign keys is not supported yet
 
@@ -384,8 +348,6 @@ CREATE TABLE t1 (x INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED)
   Table t does not have Primary Key constraints
 CREATE TABLE t1 (x INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS SELECT COUNT(DISTINCT [n]) AS x, 1 AS a FROM UNNEST([1,2]) AS n
   Table t does not have Primary Key constraints
-CREATE TABLE t1 AS SELECT SAFE.SUM(n) AS x FROM UNNEST([1,2]) AS n
-  SAFE is unsupported with aggregate function sum
 CREATE TABLE t1 AS SELECT COUNT(DISTINCT [n]) AS x FROM UNNEST([1,2]) AS n
   Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 

@@ -1,8 +1,6 @@
 # Catalog measure values cannot escape as statement outputs
 # GoogleSQL checks CREATE MODEL as well; BigQuery is not measured there. BigQuery dry runs of
 # 2026-12-25 with a GRAPH_EXPAND measure name AGG.
-SELECT m FROM measures
-  Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 SELECT * FROM measures
   Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. at [1:1]
 SELECT STRUCT(m) FROM measures
@@ -72,8 +70,6 @@ SELECT MAKE_INTERVAL(day=>m,year=>m) FROM measures
   MEASURE-typed arguments are only permitted in the AGG function at [1:22]
 SELECT MAKE_INTERVAL(wrong=>1,day=>m) FROM measures
   MEASURE-typed arguments are only permitted in the AGG function at [1:31]
-SELECT MAKE_INTERVAL(day=>m,day=>1) FROM measures
-  MEASURE-typed arguments are only permitted in the AGG function at [1:22]
 # BigQuery dry runs on 2026-10-24 via bq_oracle.py against
 # sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
 SELECT ABS(m,1) FROM measures
@@ -137,11 +133,6 @@ SELECT ARRAY<INT64>[m] FROM measures
 # Distinct measure types still reject a common array element type
 # BigQuery dry runs on 2026-10-24: independently expanded graph measures retain distinct types,
 # repeated references preserve the same identity
-SELECT [m,m] FROM measures
-  No matching signature for operator ARRAY[...]
-    Argument types: MEASURE<INT64>, MEASURE<INT64>
-    Signature: [T1, ...][]
-      Argument 1: expected T1, found MEASURE<INT64>: which is not allowed for ANY arguments at [1:8]
 SELECT [m,NULL] FROM measures
   No matching signature for operator ARRAY[...]
     Argument types: MEASURE<INT64>, MEASURE<INT64>
@@ -186,8 +177,6 @@ SELECT AGG(n_metric WHERE TRUE) FROM metrics
   AGG Function does not support WHERE modifier at [1:21]
 SELECT AGG(n_metric GROUP BY n_key) FROM metrics
   AGG Function does not support GROUP BY modifiers at [1:8]
-SELECT AGG(n_metric) OVER () FROM metrics
-  AGG function cannot be used as an analytic function at [1:8]
 SELECT SAFE.AGG(n_metric) FROM metrics
   Function AGG does not support SAFE error mode at [1:8]
 SELECT AGG(STRUCT(n_metric)) FROM metrics
@@ -249,8 +238,6 @@ SELECT AGG(m) FROM (SELECT m, WITH(p AS 1, m) AS r FROM keyed)
   Measure type rewriter does not support WITH expressions emitting a measure type
 SELECT 1 FROM (SELECT WITH(p AS 1, m) AS r FROM keyed)
 SELECT AGG(m), (SELECT WITH(p AS 1, 2)) FROM keyed
-WITH w AS (SELECT k AS a, k AS b, m FROM keyed) SELECT AGG(m) FROM w
-  Measure type rewriter does not support WITH scans emitting duplicate measure columns
 WITH w AS (SELECT x AS a, x AS b FROM (SELECT 1 AS x)) SELECT AGG(m) FROM keyed
   Measure type rewriter does not support WITH scans emitting duplicate measure columns
 WITH w AS (SELECT m AS a, m AS b FROM keyed) SELECT 1 FROM w

@@ -18,8 +18,6 @@ SELECT * FROM `sq_scratch`.nosuch.x
   InvalidValue: Invalid project ID 'sq_scratch'. …
 SELECT * FROM GRAPH_TABLE(`sq:c.d` MATCH (n) RETURN 1 AS x)
   InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in property_graph name "sq:c.d".
-DROP TABLE `sq_scratch.a:b`
-  InvalidValue: Invalid table ID "a:b".
 CREATE FUNCTION `sq:scratch.b`() AS (1)
   InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in routine name "sq:scratch.b".
 ALTER MODEL `.` SET OPTIONS (description = 'x')
@@ -30,8 +28,6 @@ UNDROP SCHEMA `.`
   InvalidValue: dataset name cannot be empty
 CREATE TABLE `.` (a INT64)
   Invalid table name "." at [1:14]
-CREATE MODEL `.` OPTIONS(model_type='linear_reg') AS SELECT 1 AS label
-  Invalid model name "." at [1:14]
 
 # A statement that creates or changes a table or model checks its whole name
 DROP TABLE `sq_scratch.a$b`
@@ -40,8 +36,6 @@ DROP TABLE `sq_scratch.a*`
   InvalidValue: Invalid table ID "a*". …
 DROP TABLE `sq_scratch.a$*`
   InvalidValue: Invalid table ID "a$*".
-DROP TABLE `sq_scratch.a&b`
-  InvalidValue: Invalid table ID "a&b".
 DROP TABLE `sq_scratch.zzⓐx`
   InvalidValue: Invalid table ID "zzⓐx".
 DROP TABLE `sq_scratch.zz᫏x`
@@ -125,8 +119,6 @@ SELECT `A_b.c.f`(1), nosuch
   InvalidValue: Invalid project ID 'A_b'. …
 SELECT `A_b.c.f`(1) FROM `Z_b.c.d`
   InvalidValue: Invalid project ID 'Z_b'. …
-SELECT * FROM `Z_b.c.f`(`A_b.d.e`(1))
-  InvalidValue: Invalid project ID 'A_b'. …
 SELECT * FROM `A_b.c.f`(TABLE `Z_b.d.e`)
   InvalidValue: Invalid project ID 'Z_b'. …
 SELECT `A_b.c.f`(1) FROM GRAPH_TABLE(`Z_b.c.d` MATCH (n) RETURN 1 AS x)

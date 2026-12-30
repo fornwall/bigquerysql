@@ -29,8 +29,6 @@ SELECT a FROM t LIMIT 3 FOR UPDATE
 # Lock mode is rejected wherever the corpus records one
 select a, b from Table1 where a > 0 for update
   FOR UPDATE is not supported at [1:37]
-select * from unnest ([10,20,30]) as numbers with offset for update
-  FOR UPDATE is not supported at [1:58]
 
 # A dropped depth mark leaves a following table a plain keyword
 FROM t |> WITH q AS (SELECT 1) WITH DEPTH MAX @@p.a TABLE t

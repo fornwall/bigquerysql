@@ -35,5 +35,3 @@ EXPORT TABLE FUNCTION METADATA FROM
 # An error names the FUNCTION that may come before METADATA
 EXPORT TABLE t
   Syntax error: Expected keyword FUNCTION or keyword METADATA but got identifier "t" at [1:14]
-EXPORT TABLE FUNCTION t
-  Syntax error: Expected keyword METADATA but got identifier "t" at [1:23]

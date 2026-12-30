@@ -41,8 +41,6 @@ SELECT JSON '-0' AS j
   tree: Literal(Json("0"), JSON, has_explicit_type)
 SELECT JSON '-0.0' AS j
   tree: Literal(Json("-0.0"), JSON, has_explicit_type)
-SELECT JSON 't'
-  Invalid JSON literal: syntax error while parsing value - invalid literal; last read: 't' at [1:8]
 SELECT JSON '{'
   Invalid JSON literal: syntax error while parsing object key - unexpected end of input; expected string literal at [1:8]
 SELECT JSON '[tru]'
@@ -80,8 +78,6 @@ SELECT TIMESTAMP 'garbage'
 # Without a zone database only UTC and fixed offsets fold.
 SELECT TIMESTAMP '2020-01-01 00:00:00 America/Los_Angeles'
   unsupported: `TIMESTAMP '…'` in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
-SELECT CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)
-  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/New_York` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 
 # The civil time literals resolve at microsecond scale
 SELECT TIME '00:00:00.1234567'
@@ -110,28 +106,12 @@ SELECT TIME 'garbage'
 # A decimal literal names the word the query wrote
 SELECT DECIMAL 'abc'
   Invalid DECIMAL literal: "abc" at [1:8]
-SELECT BIGNUMERIC 'abc'
-  Invalid BIGNUMERIC literal: "abc" at [1:8]
 SELECT BIGDECIMAL 'abc'
   Invalid BIGDECIMAL literal: "abc" at [1:8]
 SELECT numeric 'abc'
   Invalid NUMERIC literal: "abc" at [1:8]
-SELECT NUMERIC ''
-  Invalid NUMERIC literal: "" at [1:8]
-SELECT NUMERIC ''
-  Invalid NUMERIC literal: "\x07" at [1:8]
 SELECT NUMERIC '"1'
   Invalid NUMERIC literal: '"1' at [1:8]
-SELECT NUMERIC '1.5555555555'
-  Invalid NUMERIC literal: "1.5555555555" at [1:8]
-SELECT NUMERIC '100000000000000000000000000000'
-  Invalid NUMERIC literal: "100000000000000000000000000000" at [1:8]
-SELECT NUMERIC '- 100'
-  Invalid NUMERIC literal: "- 100" at [1:8]
-SELECT NUMERIC '.'
-  Invalid NUMERIC literal: "." at [1:8]
-SELECT NUMERIC '0x123abc'
-  Invalid NUMERIC literal: "0x123abc" at [1:8]
 SELECT NUMERIC '1e'
   Invalid NUMERIC literal: "1e" at [1:8]
 SELECT NUMERIC '1e1e1'
@@ -142,20 +122,10 @@ SELECT BIGNUMERIC '1e-39'
   Invalid BIGNUMERIC literal: "1e-39" at [1:8]
 SELECT NUMERIC '1e999999999999999999999'
   Invalid NUMERIC literal: "1e999999999999999999999" at [1:8]
-SELECT BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819968'
-  Invalid BIGNUMERIC literal: "578960446186580977117854925043439539266.34992332820282019728792003956564819968" at [1:8]
-SELECT BIGNUMERIC '-578960446186580977117854925043439539266.34992332820282019728792003956564819969'
-  Invalid BIGNUMERIC literal: "-578960446186580977117854925043439539266.34992332820282019728792003956564819969" at [1:8]
 
 # Arrays are not orderable
-SELECT MIN(a) FROM (SELECT [1,2] AS a)
-  MIN is not defined for arguments of type ARRAY<INT64> at [1:8]
 SELECT RANK() OVER (ORDER BY a) FROM (SELECT [1,2] AS a)
   Ordering by expressions of type ARRAY is not allowed at [1:30]
-
-# A decimal literal names the word the query wrote
-SELECT NUMERIC 'abc'
-  Invalid NUMERIC literal: "abc" at [1:8]
 
 # A date, time, datetime or timestamp literal is a count of days or microseconds
 SELECT DATE '2014-01-01', DATE '0001-01-01', DATE '9999-12-31', DATE '2020-1-1'

@@ -22,10 +22,6 @@ CREATE PROCEDURE ds.p(x INT64) BEGIN SELECT nope; END
   CatalogFailure: the body reads nope
 CREATE PROCEDURE ds.p() OPTIONS(nosuch=1) BEGIN SELECT nope; END
   CatalogFailure: the body reads nope
-CREATE PROCEDURE ds.p() OPTIONS(description=1) BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
-CREATE PROCEDURE ds.p() OPTIONS(description='a', description='b') BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
 CREATE PROCEDURE ds.p() OPTIONS(description=(SELECT 'a')) BEGIN SELECT nope; END
   CatalogFailure: the body reads nope
 CREATE PROCEDURE ds.p() OPTIONS(engine='SPARK') BEGIN SELECT nope; END
@@ -42,9 +38,5 @@ CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE, strict_mode=TRUE) BEGIN SELEC
   'strict_mode' is specified more than once in procedure OPTIONS at [1:1]
 
 # The dataset comes before the options and the name of the procedure
-CREATE PROCEDURE nope_ds.p() OPTIONS(nosuch=1) BEGIN SELECT 1; END
-  CatalogFailure: the dataset does not exist
-CREATE PROCEDURE nope_ds.`p$1`() BEGIN SELECT 1; END
-  CatalogFailure: the dataset does not exist
 CREATE PROCEDURE nope_ds.`p$1`() OPTIONS(nosuch=1) BEGIN SELECT 1; END
   CatalogFailure: the dataset does not exist

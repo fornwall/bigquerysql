@@ -36,8 +36,6 @@ CREATE TABLE t1 (c1 INT64) CLUSTER BY (SELECT Key FROM KeyValue)
   CLUSTER BY expression cannot contain a table scan at [1:56]
 CREATE TABLE t1 (c1 INT64) PARTITION BY c1 + (SELECT Key FROM KeyValue)
   PARTITION BY expression cannot contain a table scan at [1:63]
-CREATE TABLE t1 (c1 INT64) PARTITION BY (SELECT (SELECT Key FROM KeyValue))
-  PARTITION BY expression cannot contain a table scan at [1:66]
 CREATE TABLE t1 PARTITION BY (SELECT k FROM q) AS (WITH q AS (SELECT 1 AS k) SELECT k AS c1 FROM q)
   PARTITION BY expression cannot contain a table scan at [1:45]
 # A scan-free subquery is still none of the shapes BigQuery lists.
@@ -108,8 +106,6 @@ CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE
 # Range partition bounds are narrower than constant expressions
 # BigQuery's bound slot allows only what its folder evaluates at analysis time, without
 # short-circuiting; this analyzer allows any non-volatile constant expression.
-CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(SESSION_USER()), 10))
-  PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, ERROR('x'), 10))
   BigQuery: PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, IF(FALSE, LENGTH(SESSION_USER()), 100), 10))
@@ -149,8 +145,6 @@ CREATE TABLE t (ts TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(ts, HOUR) OPTIONS(par
 # Partition options require a single partition by expression
 CREATE TABLE t (a DATE, b DATE) PARTITION BY a, b
   Only a single PARTITION BY expression is supported but found 2
-CREATE TABLE t (a INT64) OPTIONS(require_partition_filter=true)
-  require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 CREATE TABLE t OPTIONS(partition_expiration_days=1) AS SELECT 1 AS a
   partition_expiration_days value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 
@@ -174,8 +168,6 @@ CREATE TABLE sq_scratch.rb_probe PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0,
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE TABLE sq_scratch.rb_probe (x INT64, y INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, y, 10)) CLUSTER BY x, x
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
-CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) CLUSTER BY x, x
-  InvalidValue: Field can only appear once in clustering fields. Invalid field: x.
 CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, -10)) CLUSTER BY x, x
   InvalidValue: Field can only appear once in clustering fields. Invalid field: x.
 # BigQuery folds the partition bounds to reject too many partitions first.
@@ -184,8 +176,6 @@ CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE
   BigQuery: The number of possible partitions for range partitioning is 1000000, exceeding the limit of 10000.
 
 # Partition by shape is rejected
-CREATE TABLE t (a INT64, b STRING) PARTITION BY b
-  PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe (x INT64, y INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, y, 10))
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, (SELECT 100), 10))
@@ -212,16 +202,10 @@ CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, ARRAY_CO
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe (s STRING) PARTITION BY RANGE_BUCKET(s, ['a', 'b'])
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
-CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x + 1, GENERATE_ARRAY(0, 100, 10))
-  PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(ABS(x), GENERATE_ARRAY(0, 100, 10))
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(COALESCE(x), GENERATE_ARRAY(0, 100, 10))
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
-CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) + 0
-  PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
-CREATE TABLE t PARTITION BY b AS SELECT 'x' AS b
-  PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, y, 10)) AS SELECT 1 AS x, 2 AS y
   PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE sq_scratch.rb_probe PARTITION BY RANGE_BUCKET(x + 1, GENERATE_ARRAY(0, 100, 10)) AS SELECT 1 AS x

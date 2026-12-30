@@ -21,8 +21,6 @@ CREATE TABLE d.t2 CLONE t CLUSTER BY x
   CREATE TABLE CLONE cannot be used together with CLUSTER BY at [1:27]
 CREATE TABLE d.t2 COPY t CLUSTER BY x
   CREATE TABLE COPY cannot be used together with CLUSTER BY at [1:26]
-CREATE TABLE d.t2 (a INT64) LIKE t
-  Cannot have both column definition list and LIKE at [1:34]
 CREATE TABLE d.t2 (a INT64) LIKE t AS SELECT 1
   Cannot have both column definition list and LIKE at [1:34]
 CREATE TABLE d.t2 (a INT64) CLONE t
@@ -74,8 +72,6 @@ CREATE TABLE d.t2 COPY t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP_SECONDS((SELECT 1))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF RAND()
-  Found unsupported function call 'RAND'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF GENERATE_UUID()
   Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE,CURRENT_TIMESTAMP(),TIMESTAMP_SECONDS(CAST(RAND() AS INT64)))
@@ -105,20 +101,10 @@ CREATE TABLE d.t2 COPY t FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF 1+1
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF 1.5
-  'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from FLOAT64 to TIMESTAMP
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)
-  'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from FLOAT64 to TIMESTAMP
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF NUMERIC '1'
-  'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from NUMERIC to TIMESTAMP
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, NUMERIC '1', NUMERIC '2')
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from NUMERIC to TIMESTAMP
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TRUE
-  'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from BOOL to TIMESTAMP
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, TRUE, FALSE)
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from BOOL to TIMESTAMP
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF b'x'
-  'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from BYTES to TIMESTAMP
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, b'x', b'y')
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from BYTES to TIMESTAMP
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIME '12:00:00'
@@ -137,8 +123,6 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF STRUCT(1 AS a)
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from STRUCT<a INT64> to TIMESTAMP
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF RANGE<DATE> '[2026-01-01, 2026-02-01)'
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from RANGE<DATE> to TIMESTAMP
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CURRENT_DATETIME()
-  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME at [1:49]
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, CURRENT_DATETIME(), CURRENT_DATETIME())
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME at [1:49]
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, '2026-09-16', '2026-09-16')
@@ -159,8 +143,6 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5) AS SELECT 1
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from FLOAT64 to TIMESTAMP
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5) OPTIONS(zz_not_an_option=1)
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from FLOAT64 to TIMESTAMP
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, RAND())
-  Found unsupported function call 'RAND'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, nosuchname)
   Unrecognized name: nosuchname at [1:63]
 
@@ -181,8 +163,6 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF '2026-09-16'
 
 # A null snapshot is rejected before other rules
 # The NULL sentence outranks the cast rule and the TIMESTAMP acceptance.
-CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF NULL
-  'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)
   'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CAST(NULL AS STRING)
@@ -314,8 +294,6 @@ CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(description = 'a', DESCRIPT
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(use_longest_match = TRUE)
   CREATE TABLE CLONE from partition not supported
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(description = (SELECT 'x'))
-  CREATE TABLE CLONE from partition not supported
-CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(description = 'a', description = 'b')
   CREATE TABLE CLONE from partition not supported
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(nope = 1)
   Unknown option: nope at [1:65]

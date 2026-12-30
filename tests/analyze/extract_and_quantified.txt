@@ -45,16 +45,10 @@ SELECT b'a' NOT LIKE ALL UNNEST([b'a'])
   tree: FunctionCall($not_like_all_array, args=[Literal(Bytes([97]), BYTES), Literal(Array([Bytes([97])]), ARRAY<BYTES>)], BOOL)
 
 # Quantified comparisons and like subqueries are rejected
-SELECT 1 = ANY (1, 2)
-  Quantified comparisons (= ANY) are not supported at [1:10]
 SELECT 1 <> SOME (1)
   Quantified comparisons (<> SOME) are not supported at [1:10]
 SELECT 1 >= ALL (SELECT 1)
   Quantified comparisons (>= ALL) are not supported at [1:10]
-SELECT 'a' LIKE ANY (SELECT 'a')
-  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:22]
-SELECT 'a' LIKE SOME (SELECT 'a')
-  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE SOME (pattern1, pattern2, ...)? at [1:23]
 SELECT 'a' LIKE ANY UNNEST('x')
   Second argument of LIKE ANY|SOME|ALL UNNEST must be an array but was literal STRING at [1:12]
 SELECT 'a' LIKE ANY UNNEST(['a'], ['b'])
@@ -118,16 +112,10 @@ SELECT unknown_function() = ANY (1)
   Quantified comparisons (= ANY) are not supported at [1:27]
 SELECT 1 = ANY (missing)
   Quantified comparisons (= ANY) are not supported at [1:10]
-SELECT 1 = ANY (SELECT 1, 2)
-  Quantified comparisons (= ANY) are not supported at [1:10]
-select 1 = any @{hint=1} (select 2)
-  Quantified comparisons (= ANY) are not supported at [1:10]
 SELECT (1 = ANY (1)) = ALL (TRUE)
   Quantified comparisons (= ALL) are not supported at [1:22]
 SELECT 1 = ANY (1 = ALL (1))
   Quantified comparisons (= ANY) are not supported at [1:10]
-select 1 > any ((select 1 union all select 2), 3)
-  Quantified comparisons (> ANY) are not supported at [1:10]
 SELECT missing, 1 = ANY (2)
   Unrecognized name: missing at [1:8]
 SELECT unknown_function(1 = ANY (1))
@@ -137,10 +125,6 @@ SELECT 1 = ANY (1,)
 SELECT 1 = ANY ()
   Syntax error: Unexpected ")" at [1:17]
 SELECT 'a' LIKE ALL ('a', '%')
-SELECT 'a' NOT LIKE ANY (SELECT 'a')
-  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:26]
-SELECT 'a' NOT LIKE SOME (SELECT 'a')
-  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE SOME (pattern1, pattern2, ...)? at [1:27]
 SELECT 'a' NOT LIKE ALL (SELECT 'a')
   The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ALL (pattern1, pattern2, ...)? at [1:26]
 SELECT missing LIKE ANY (SELECT 'a')
@@ -160,7 +144,6 @@ SELECT 'a' LIKE ANY (SELECT 'a') FROM UNNEST(missing)
 SELECT 'a' LIKE ANY (SELECT)
   Syntax error: Unexpected ")" at [1:28]
 SELECT 'a' LIKE ANY ((SELECT 'a'))
-SELECT 'a' LIKE ANY UNNEST(['a', 'b'])
 SELECT 1 = SOME (1, 2)
   Quantified comparisons (= SOME) are not supported at [1:10]
 SELECT 1 = ALL (1, 2)

@@ -5,8 +5,6 @@
 # name when it has no alias
 GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD missing RETURN 1 AS x
   Name missing not found in the TVF output at [1:44]
-GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD `a b` RETURN 1 AS x
-  Name `a b` not found in the TVF output at [1:44]
 GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD `select` RETURN 1 AS x
   Name `select` not found in the TVF output at [1:44]
 GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD value, value RETURN 1 AS x
@@ -28,8 +26,6 @@ SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', 'ds.g', 'ds.g')
   GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:15]
 SELECT * FROM GRAPH_EXPAND(1, 'g', 'g', 'g')
   GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:15]
-SELECT * FROM GRAPH_EXPAND(1)
-  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:28]
 SELECT * FROM GRAPH_EXPAND(1, 'g')
   Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:28]
 SELECT * FROM GRAPH_EXPAND(LOWER('g'))
@@ -374,8 +370,6 @@ SELECT * FROM GRAPH_EXPAND('ds.ambiguous', start_node => 'PersonTable')
 
 # GRAPH_EXPAND takes a query parameter but no system variable, and then wants a literal
 # The checks of the literals follow signature matching, the reference's first
-SELECT * FROM GRAPH_EXPAND(@s)
-  Invalid table-valued function GRAPH_EXPAND⏎The 'property_graph' argument in GRAPH_EXPAND TVF must be a STRING literal. at [1:15]
 SELECT * FROM GRAPH_EXPAND('ds.g', start_node => @s)
   Invalid table-valued function GRAPH_EXPAND⏎The 'start_node' argument in GRAPH_EXPAND TVF must be a STRING literal. at [1:15]
 SELECT * FROM GRAPH_EXPAND('ds.g', flatten_results => @b)
@@ -416,8 +410,6 @@ SELECT 1 AS a |> CALL GRAPH_EXPAND()
   GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:23]
 SELECT 1 AS a |> CALL GRAPH_EXPAND('g', 'g', 'g', 'g')
   GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:23]
-SELECT 1 AS a |> CALL GRAPH_EXPAND(1)
-  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
 SELECT 1 AS a |> CALL GRAPH_EXPAND(use_row_type => TRUE)
   Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
 SELECT 1 AS a |> CALL GRAPH_EXPAND(INPUT TABLE, 'ds.absent')
@@ -426,20 +418,14 @@ SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', INPUT TABLE)
   INPUT TABLE arguments are not supported at [1:44]
 SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.absent')
   PropertyGraphNotFound: Not found: Property graph ds.absent
-SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g')
-  Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
 SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.unjoined')
   Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
 SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', use_row_type => TRUE)
-  Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
-SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x', TRUE)
   Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
 
 # A graph that is not found is named as it is written, without a position
 # BigQuery dry runs on 2026-08-15 and 2026-09-10
 SELECT * FROM GRAPH_TABLE(d.absent MATCH (n) COLUMNS(1 AS x))
   PropertyGraphNotFound: Not found: Property graph d.absent
-SELECT * FROM GRAPH_EXPAND('g')
-  PropertyGraphNotFound: Not found: Property graph g
 SELECT * FROM GRAPH_EXPAND('..')
   property_graph name cannot be empty

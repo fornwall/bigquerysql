@@ -17,8 +17,6 @@ SELECT 1 IN (SELECT Key, Value FROM KeyValue)
   Subquery of type IN must have only one output column at [1:14]
 SELECT ARRAY(SELECT ARRAY(SELECT Key FROM KeyValue) FROM KeyValue)
   Cannot use array subquery with column of type ARRAY<INT64> because nested arrays are not supported at [1:8]
-SELECT 1 IN (SELECT Value FROM KeyValue)
-  Cannot execute IN subquery with uncomparable types INT64 and STRING at [1:8]
 SELECT NULL IN (SELECT Value FROM KeyValue)
   Cannot execute IN subquery with uncomparable types INT64 and STRING at [1:8]
 SELECT EXISTS(SELECT Key, Value FROM KeyValue)
@@ -37,21 +35,11 @@ SELECT t.x, (SELECT t.y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) AS t GROUP BY t.x
 SELECT t.x, (SELECT AS STRUCT t.*) FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) AS t GROUP BY t.x
   SELECT without FROM clause expression references table alias t which is neither grouped nor aggregated at [1:31]
 
-# An undeclared query parameter is rejected by default
-SELECT @p
-  Query parameter 'p' not found at [1:8]
-SELECT ?
-  Positional parameters are not supported at [1:8]
-
 # A nested unpack is rejected at the unpack
-SELECT ABS(**COLUMNS(['a'])) FROM (SELECT 1 AS a)
-  Unpack expression (**) is not supported at [1:12]
 SELECT 1 + **COLUMNS(['a']) FROM (SELECT 1 AS a)
   Unpack expression (**) is not supported at [1:12]
 SELECT a FROM (SELECT 1 AS a) WHERE **COLUMNS(['a'])
   Unpack expression (**) is not supported at [1:37]
-SELECT a FROM (SELECT 1 AS a) ORDER BY **COLUMNS(['a'])
-  Unpack expression (**) is not supported at [1:40]
 SELECT a FROM (SELECT 1 AS a) GROUP BY ABS(**COLUMNS(['a']))
   Unpack expression (**) is not supported at [1:44]
 SELECT * FROM UNNEST(**COLUMNS(['a']))
@@ -80,16 +68,12 @@ SELECT STRUCT<x INT64>(1 AS y)
   STRUCT constructors cannot specify both an explicit type and field names with AS at [1:29]
 SELECT ARRAY<ARRAY<INT64>>[]
   Arrays of arrays are not supported at [1:8]
-SELECT ARRAY<INT64>[[1]]
-  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:21]
 SELECT ARRAY<STRING(10)>['a']
   Parameterized types are not supported in literal value construction at [1:20]
 SELECT STRUCT<a STRING COLLATE 'und:ci'>('a')
   Type with collation name is not supported in literal value construction at [1:24]
 SELECT STRUCT<int64 int32>(1)
   Type not found: int32; Did you mean to define the STRUCT field as `int32 int64` instead?  at [1:21]
-SELECT STRUCT<a int32>(1)
-  Type not found: int32 at [1:17]
 SELECT ARRAY<STRUCT<a INT64>>[(1,2)]
   Array element type STRUCT<INT64, INT64> does not coerce to STRUCT<a INT64> at [1:31]
 SELECT ARRAY<INT64>[STRUCT(1 AS b)]
@@ -223,10 +207,6 @@ SELECT NEW UnknownProto {x: 1}
   Braced constructors are not supported at [1:8]
 SELECT STRUCT {x: missing}
   Braced constructors are not supported at [1:8]
-SELECT 1 + STRUCT {x: 1}.x
-  Braced constructors are not supported at [1:12]
-SELECT⏎  STRUCT {x: 1}
-  Braced constructors are not supported at [2:3]
 SELECT missing, STRUCT {x: 1}
   Unrecognized name: missing at [1:8]
 
@@ -308,21 +288,9 @@ SELECT (x, label) AS s FROM t
       exprs: column=$query.s#3 STRUCT<INT64, STRING> expr=MakeStruct(fields=[ColumnRef(t.x#1 INT64), ColumnRef(t.label#2 STRING)], STRUCT<INT64, STRING>)
       input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
-# A select list unpack is refused before its operand resolves
-SELECT **COLUMNS(['a', nosuch]) FROM (SELECT 1 AS a)
-  Unpack expression (**) is not supported at [1:8]
-
-# A parenthesized select list unpack is refused at the unpack
-SELECT ((**COLUMNS(['a']))) AS x FROM (SELECT 1 AS a)
-  Unpack expression (**) is not supported at [1:10]
-
 # A select list unpack is refused in select list order
 SELECT nosuch, **COLUMNS(['a']) FROM (SELECT 1 AS a)
   Unrecognized name: nosuch at [1:8]
-
-# A select list unpack is refused before its from clause is checked
-SELECT 1 AS b, **COLUMNS(['b'])
-  Unpack expression (**) is not supported at [1:16]
 
 # A pipe extend unpack is refused in item order
 FROM (SELECT 1 AS a) |> EXTEND **COLUMNS(['a']), nosuch

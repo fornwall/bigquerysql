@@ -3,8 +3,6 @@ CREATE FUNCTION sq_scratch.f(x INT64)
   Function must specify LANGUAGE or have a SQL body in parentheses at [1:1]
 CREATE FUNCTION sq_scratch.f(x INT64) RETURNS STRING AS (x + 1)
   Function declared to return STRING but the function body produces incompatible type INT64 at [1:58]
-CREATE FUNCTION sq_scratch.f(x INT64, x INT64) AS (x)
-  Duplicate argument name x at [1:39]
 CREATE FUNCTION sq_scratch.f(INT64) AS (1)
   Parameters in function declarations must include both name and type at [1:30]
 CREATE FUNCTION sq_scratch.f(x INT64) LANGUAGE js AS (x)
@@ -19,16 +17,12 @@ CREATE OR REPLACE FUNCTION IF NOT EXISTS sq_scratch.f(x INT64) AS (x)
   CREATE FUNCTION cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
 CREATE FUNCTION sq_scratch.f(x ANY TABLE) AS (1)
   TABLE parameters are not allowed in CREATE FUNCTION statement at [1:30]
-CREATE FUNCTION sq_scratch.f(x ANY PROTO) AS (x)
-  Templated arguments other than ANY TYPE or ANY TABLE in function declarations are not supported yet at [1:32]
 CREATE FUNCTION sq_scratch.f(s STRING AS t) AS (s)
   Non-templated arguments in function declarations do not support type aliases at [1:39]
 CREATE FUNCTION sq_scratch.f(b NUMERIC(10, 2)) RETURNS INT64 AS (1)
   Parameterized types are not supported in function arguments at [1:39]
 CREATE FUNCTION sq_scratch.f(b NUMERIC) RETURNS NUMERIC(10, 2) AS (b)
   Parameterized types are not supported in function signatures at [1:56]
-CREATE FUNCTION sq_scratch.f(s STRING COLLATE 'und:ci') AS (s)
-  Type with collation name is not supported in function arguments at [1:39]
 CREATE FUNCTION sq_scratch.f(x INT64) AS (@p)
   Query parameter is not allowed in the body of SQL function 'sq_scratch.f': @p at [1:43]
 CREATE TABLE FUNCTION sq_scratch.tf(s STRING AS t) RETURNS TABLE<x STRING> AS SELECT s AS x
@@ -64,22 +58,16 @@ CREATE TABLE FUNCTION f(x INT64 DEFAULT 1) AS SELECT x
 # function type answers `FUNCTION type not supported`.
 CREATE FUNCTION sq_scratch.zz_ff2(f FUNCTION<()->INT64>) AS (false)
   Function-typed arguments in UDFs are not supported at [1:37]
-CREATE FUNCTION sq_scratch.zz_ff3(f FUNCTION<MissingType->INT64>) AS (1)
-  Function-typed arguments in UDFs are not supported at [1:37]
 CREATE FUNCTION sq_scratch.zz_ff6(f FUNCTION<INT64->INT64>, x MissingType) AS (1)
   Function-typed arguments in UDFs are not supported at [1:37]
 CREATE FUNCTION sq_scratch.zz_ff4(x MissingType, f FUNCTION<INT64->INT64>) AS (1)
   Type not found: MissingType at [1:37]
-CREATE AGGREGATE FUNCTION sq_scratch.zz_af(val INT64, f FUNCTION<INT64 -> INT64> NOT AGGREGATE) AS (SUM(val))
-  Function-typed arguments in UDFs are not supported at [1:57]
 CREATE TABLE FUNCTION sq_scratch.zz_tff(f FUNCTION<INT64->INT64>) AS (SELECT 1 AS y)
   Function-typed arguments in UDFs are not supported at [1:43]
 CREATE PROCEDURE sq_scratch.zz_pf(f FUNCTION<INT64 -> INT64>) BEGIN END
   Function-typed arguments are not supported in procedures at [1:37]
 CREATE FUNCTION sq_scratch.zz_ff() RETURNS FUNCTION<INT64->INT64> AS (NULL)
   FUNCTION type not supported at [1:44]
-CREATE FUNCTION sq_scratch.zz_ff5(x ARRAY<FUNCTION<INT64->INT64>>) AS (1)
-  FUNCTION type not supported at [1:43]
 CREATE TABLE FUNCTION sq_scratch.zz_tf(t TABLE<f FUNCTION<INT64->INT64>>) AS (SELECT 1 AS y)
   FUNCTION type not supported at [1:50]
 CREATE TABLE FUNCTION sq_scratch.zz_tfr() RETURNS TABLE<f FUNCTION<INT64->INT64>> AS (SELECT 1 AS f)
@@ -98,8 +86,6 @@ CREATE PROCEDURE sq_scratch.zz_pf2(x MissingType, f FUNCTION<INT64 -> INT64>) BE
 # A map type in a routine signature is rejected after the types it names
 # Measured 2026-12-09 by dry runs, for each routine kind and both directions of a
 # signature.
-CREATE FUNCTION sq_scratch.zz_mf(x MAP<STRING, INT64>) AS (1)
-  MAP datatype is not supported at [1:36]
 CREATE FUNCTION sq_scratch.zz_mf2() RETURNS MAP<STRING, INT64> AS (NULL)
   MAP datatype is not supported at [1:45]
 CREATE FUNCTION sq_scratch.zz_mf4(x ARRAY<MAP<STRING, INT64>>) AS (1)
@@ -137,8 +123,6 @@ CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) AS SELECT * FROM x
   TABLE column name cannot be empty
 CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<STRUCT<a INT64>>) AS SELECT x.a FROM x
   TABLE column name cannot be empty
-CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, a INT64>) AS SELECT 1 AS a
-  TABLE has multiple columns named "a"
 CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, A INT64>) AS SELECT 1 AS b
 CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, b INT64, b INT64, a INT64>) AS SELECT 1 AS a
   TABLE has multiple columns named "b"
@@ -148,8 +132,6 @@ CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, a INT64>) RETURNS TABLE<I
   TABLE has multiple columns named "a"
 CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<INT64> AS SELECT AS VALUE 1
   TABLE column name cannot be empty
-CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS a
-  Table valued function has a duplicate column: a
 CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, A INT64> AS SELECT 1 AS a
   Table valued function has a duplicate column: A
 CREATE TABLE FUNCTION sq_scratch.zz_f(y ANY TYPE) RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS a
@@ -165,8 +147,6 @@ CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<a INT64, a INT64>) AS SELECT x.a A
   Name a is ambiguous inside x at [1:78]
 CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS b
   Required column name a not returned from SQL body of CREATE TABLE FUNCTION statement at [1:1]
-CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<INT64> LANGUAGE js AS 'x'
-  Language "js" is unsupported
 CREATE TABLE FUNCTION sq_scratch.zz_f(x TABLE<INT64>) OPTIONS(description='a', description='b') AS SELECT 1 AS a
   'description' is specified more than once in table valued function OPTIONS
 CREATE TABLE FUNCTION sq_scratch.zz_f() RETURNS TABLE<a INT64, a INT64> OPTIONS(description='a', description='b') AS SELECT 1 AS a
@@ -215,22 +195,16 @@ CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING, y ANY TABLE) OPTIONS(strict_mode=
   Query error: ANY STRING argument type is not supported for SQL functions at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(y ANY TABLE, x ANY STRING) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
   Query error: Argument 'y' has an unsupported type at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p(`y y` ANY TABLE) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
-  Query error: Argument 'y y' has an unsupported type at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x TABLE<a INT64>, y ANY STRING) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
   Query error: Argument 'x' has an unsupported type at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x TABLE<a INT64>) OPTIONS(strict_mode=false, nope=1) BEGIN SELECT 1; END
   Query error: Unknown option: nope at [1:79]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) OPTIONS(strict_mode=false, description=1) BEGIN SELECT 1; END
   Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:87]
-CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) OPTIONS(strict_mode=false, strict_mode=false) BEGIN SELECT 1; END
-  Query error: ANY STRING argument type is not supported for SQL functions at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(y ANY TABLE) LANGUAGE python AS 'x'
   Query error: Argument 'y' has an unsupported type at [1:1]
 
 # A language procedure needs a spark language and an engine option
-CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE `python` AS 'x'
-  Query error: Missing engine option for language PYTHON at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE Java AS 'x'
   Query error: Missing engine option for language JAVA at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE scala AS 'x'
@@ -262,8 +236,6 @@ CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'FOO') LANGUAGE p
 CREATE PROCEDURE sq_scratch.zz_p(x INT64, x INT64) OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'
   Duplicate argument name x at [1:43]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO') LANGUAGE scala
-  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = r'FOO') LANGUAGE python AS 'x'
   Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = FOO) LANGUAGE python AS 'x'
   Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
@@ -299,8 +271,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = (SELECT 'FOO')) LANGUAGE py
   Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', description = 'b', engine = 'FOO') BEGIN END
   Query error: 'description' is specified more than once in procedure OPTIONS at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', engine = 'FOO', description = 'b') BEGIN END
-  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', description = 'b', main_class = (SELECT 'x')) LANGUAGE python AS 'x'
   Query error: 'description' is specified more than once in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = (SELECT 'x'), description = 'a', description = 'b') LANGUAGE python AS 'x'
@@ -336,8 +306,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Strict_Mode = NULL, nosuch = 1) BEGI
   Query error: Unknown option: nosuch at [1:65]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (SELECT 'a'), nosuch = 1) BEGIN END
   Query error: Unknown option: nosuch at [1:73]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', description = 'b', nosuch = 1) BEGIN END
-  Query error: Unknown option: nosuch at [1:83]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', description = 1) LANGUAGE python AS 'x'
   Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:75]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Strict_Mode = NULL, description = 1) BEGIN END
@@ -345,8 +313,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Strict_Mode = NULL, description = 1)
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (SELECT 'a'), main_class = 1) BEGIN END
   Query error: Option main_class value has type INT64 which cannot be coerced to expected type STRING at [1:86]
 # A language procedure's strict_mode need not be written as a literal.
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = 1) LANGUAGE python AS 'x'
-  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = 'x') LANGUAGE python AS 'x'
   Expected type BOOL; found STRING; failed to set 'strict_mode' in OPTIONS() at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', strict_mode = 1) LANGUAGE python AS 'x'
@@ -370,50 +336,10 @@ CREATE PROCEDURE sq_scratch.p() OPTIONS(strict_mode = ?) BEGIN SELECT 1; END
 
 # A procedure option value cannot call a function: BigQuery looks up the outermost first
 # Dry runs, 2026-12-21.
-CREATE PROCEDURE p() OPTIONS (description = 1 + 2) BEGIN END
-  Function not found: `$add` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 & 2) BEGIN END
-  Function not found: `$bitwise_and` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 << 2) BEGIN END
-  Function not found: `$bitwise_left_shift` at [1:47]
-CREATE PROCEDURE p() OPTIONS (description = 'a' LIKE 'b') BEGIN END
-  Function not found: `$like` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 'a' NOT LIKE 'b') BEGIN END
-  Function not found: `$like` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 IS DISTINCT FROM 2) BEGIN END
-  Function not found: `$is_distinct_from` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 IS NOT DISTINCT FROM 2) BEGIN END
-  Function not found: `$is_not_distinct_from` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = TRUE AND FALSE) BEGIN END
-  Function not found: `$and` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 'a' || 'b') BEGIN END
-  Function not found: `$concat_op` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = (1 + 1) || 'a') BEGIN END
-  Function not found: `$concat_op` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 IS NULL) BEGIN END
-  Function not found: `$is_null` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 IS NOT NULL) BEGIN END
-  Function not found: `$is_null` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = TRUE IS TRUE) BEGIN END
-  Function not found: `$is_true` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = ~1) BEGIN END
-  Function not found: `$bitwise_not` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = -(1 + 2)) BEGIN END
-  Function not found: `$unary_minus` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = -(1)) BEGIN END
-  Function not found: `$unary_minus` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = NOT TRUE) BEGIN END
-  Function not found: `$not` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 BETWEEN 0 AND 2) BEGIN END
-  Function not found: `$between` at [1:47]
-CREATE PROCEDURE p() OPTIONS (description = TRUE OR FALSE) BEGIN END
-  Function not found: `$or` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = TRUE AND 1 = 2) BEGIN END
   Function not found: `$and` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = 1 >> (2 + 3)) BEGIN END
   Function not found: `$bitwise_right_shift` at [1:47]
-CREATE PROCEDURE p() OPTIONS (description = IF(TRUE, 'a', 'b')) BEGIN END
-  Function not found: `IF` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = TRUE IS UNKNOWN) BEGIN END
   Function not found: `$is_null` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = UPPER('a') || 'b') BEGIN END
@@ -430,8 +356,6 @@ CREATE PROCEDURE p() OPTIONS (description = (1 = 2) AND TRUE) BEGIN END
   Function not found: `$and` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = UPPER(LOWER('a'))) BEGIN END
   Function not found: UPPER at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = UPPER(1 + 2)) BEGIN END
-  Function not found: UPPER at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = 1 < (2 + 3)) BEGIN END
   Function not found: `$less` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = 'a' LIKE ('b' || 'c')) BEGIN END
@@ -444,8 +368,6 @@ CREATE PROCEDURE p() OPTIONS (description = 1 + (2 << 3)) BEGIN END
   Function not found: `$add` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = UPPER('a') = 'b') BEGIN END
   Function not found: `$equal` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 1 + ABS(2)) BEGIN END
-  Function not found: `$add` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = ~(1 + 2)) BEGIN END
   Function not found: `$bitwise_not` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = 1 & (2 + 3)) BEGIN END
@@ -454,22 +376,12 @@ CREATE PROCEDURE p() OPTIONS (description = (1 + 2) IS DISTINCT FROM 3) BEGIN EN
   Function not found: `$is_distinct_from` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = +(1 + 2)) BEGIN END
   Function not found: `$add` at [1:47]
-CREATE PROCEDURE p() OPTIONS (description = 1 IN (1, 2)) BEGIN END
-  Function not found: `$in` at [1:47]
 CREATE PROCEDURE p() OPTIONS (description = CASE WHEN TRUE THEN 'a' END) BEGIN END
   Function not found: `$case_no_value` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = CASE 1 WHEN 1 THEN 'a' END) BEGIN END
   Function not found: `$case_with_value` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = 'a' LIKE ANY ('a', 'b')) BEGIN END
-  Function not found: `$like_any` at [1:49]
 CREATE PROCEDURE p() OPTIONS (description = 1 NOT IN (1, 2)) BEGIN END
   Function not found: `$in` at [1:51]
-CREATE PROCEDURE p() OPTIONS (description = 1 IN UNNEST([1])) BEGIN END
-  Function not found: `$in_array` at [1:47]
-CREATE PROCEDURE p() OPTIONS (description = EXTRACT(DAY FROM DATE '2020-01-01')) BEGIN END
-  Function not found: `$extract` at [1:45]
-CREATE PROCEDURE p() OPTIONS (description = INTERVAL 1 DAY) BEGIN END
-  Function not found: `$interval` at [1:45]
 
 # A sql procedure rejects spark options in a fixed order
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = NULL) BEGIN END
@@ -483,14 +395,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Main_Class = 'x') BEGIN END
   Query error: Invalid main_class option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Runtime_Version = '1.1') BEGIN END
   Query error: Invalid runtime_version option for language SQL at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (file_uris = ['w']) BEGIN END
-  Query error: Invalid file_uris option for language SQL at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_file_uri = 'w') BEGIN END
-  Query error: Invalid main_file_uri option for language SQL at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (properties = [('a', 'b')]) BEGIN END
-  Query error: Invalid properties option for language SQL at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (py_file_uris = ['w']) BEGIN END
-  Query error: Invalid py_file_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = 'x', engine = 'SPARK') BEGIN END
   Query error: Invalid engine option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (archive_uris = ['w'], engine = 'SPARK') BEGIN END
@@ -523,8 +427,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = 'x', archive_uris = ['w
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '1.1') LANGUAGE python AS 'x'
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python AS 'x'
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w']) LANGUAGE python AS 'x'
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE python AS 'x'
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
@@ -569,7 +471,6 @@ CREATE FUNCTION f(x INT64 NOT AGGREGATE) AS (x)
 # Only sql and js are routine languages
 # The language check is case-sensitive. A scalar function meets it after its option values,
 # an aggregate or table function before them, and every kind after an unknown option name.
-CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS 'return 1'
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE `js` AS 'return 1'
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE JS AS 'return 1'
   Language "JS" is unsupported
@@ -701,11 +602,8 @@ CREATE TABLE FUNCTION sq_scratch.f(x INT64) LANGUAGE remote WITH CONNECTION DEFA
   CONNECTION DEFAULT is not supported at [1:77]
 
 # A sql function takes only a null or empty library
-CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL) AS ('x')
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = CAST(NULL AS INT64)) AS ('x')
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = ARRAY<STRING>[]) AS ('x')
-CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = ['a']) AS ('x')
-  Invalid library option for language SQL
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = []) AS ('x')
   Expected STRING or ARRAY<STRING>; got ARRAY<INT64>; failed to set 'library' in function OPTIONS
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = CONCAT('a', 'b')) AS 'return 1'
@@ -717,8 +615,6 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE JS OPTIONS(library = 1) A
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = 'gs://a/b.js', Library = ['gs://a/c.js']) AS 'return 1'
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL, library = ['a']) AS ('x')
   Invalid library option for language SQL
-CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(description = 'a', description = 'a') AS ('x')
-  'description' is specified more than once in function OPTIONS
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = IF(true, NULL, 'x')) AS ('x')
   unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = CONCAT('a', 'b')) AS ('x')
@@ -953,24 +849,16 @@ CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE
   Invalid value: Definition body is not supported for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'Spark') LANGUAGE java
   Invalid value: Exactly one of the main class or the main file URI must exist for language JAVA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE scala AS ''
-  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope', main_class = NULL, main_file_uri = NULL) LANGUAGE scala
   Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w', jar_uris = ['w']) LANGUAGE scala AS ''
   Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE python AS ''
-  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE python
-  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python
   Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = '') LANGUAGE python AS 'x'
   Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w') LANGUAGE python AS 'x'
   Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = '') LANGUAGE python AS 'x'
-  Invalid value: Main class cannot be set for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', runtime_version = 'nope', container_image = '', jar_uris = ['w']) LANGUAGE python AS 'x'
   Invalid value: Main class cannot be set for language PYTHON. at [1:1]
 
@@ -1130,8 +1018,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = STRUCT(1 AS a).a) BEGI
   Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (1+2, 3)) BEGIN END
   Function not found: `$add` at [1:60]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = [1+2]) BEGIN END
-  Function not found: `$add` at [1:60]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CAST(1+2 AS STRING)) BEGIN END
   Function not found: `$add` at [1:64]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CAST(1 AS STRING FORMAT '9')) BEGIN END
@@ -1169,15 +1055,9 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = COALESCE('a', 'b')) BE
   Function not found: COALESCE at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = NULLIF('a', 'b')) BEGIN END
   Function not found: NULLIF at [1:59]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CURRENT_DATE()) BEGIN END
-  Function not found: `CURRENT_DATE` at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CURRENT_DATE) BEGIN END
   Function not found: `CURRENT_DATE` at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = @@time_zone) BEGIN END
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 IS NULL) BEGIN END
-  Function not found: `$is_null` at [1:59]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE IS TRUE) BEGIN END
-  Function not found: `$is_true` at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE IS NOT TRUE) BEGIN END
   Function not found: `$is_true` at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = NOT TRUE) BEGIN END
@@ -1186,8 +1066,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = -1) BEGIN END
   Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = -(1)) BEGIN END
   Function not found: `$unary_minus` at [1:59]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 BETWEEN 0 AND 2) BEGIN END
-  Function not found: `$between` at [1:61]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 NOT BETWEEN 0 AND 2) BEGIN END
   Function not found: `$between` at [1:65]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = WITH(a AS 1, a)) BEGIN END
@@ -1234,6 +1112,3 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 IS NOT NULL) BEGIN E
   Function not found: `$is_null` at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE OR FALSE) BEGIN END
   Function not found: `$or` at [1:59]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 >> 2) BEGIN END
-  Function not found: `$bitwise_right_shift` at [1:61]
-

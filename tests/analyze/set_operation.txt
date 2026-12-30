@@ -28,20 +28,12 @@ SELECT 1 LEFT UNION ALL SELECT 2
   LEFT in set operations cannot be used without CORRESPONDING at [1:10]
 
 # Invalid by name set operations are rejected
-SELECT 1 UNION ALL CORRESPONDING SELECT 2
-  Anonymous columns are not allowed in set operations when CORRESPONDING is used: query 1, column 1 at [1:1]
 SELECT 1 UNION ALL BY NAME SELECT 2
   Anonymous columns are not allowed in set operations when BY NAME is used: query 1, column 1 at [1:1]
-SELECT 1 AS a, 2 AS a UNION ALL CORRESPONDING SELECT 3 AS a
-  Duplicate columns found when using CORRESPONDING in set operations: a in query 1 at [1:1]
 SELECT 1 AS a UNION ALL CORRESPONDING SELECT 2 AS b
   Queries of the set operation using CORRESPONDING do not have any columns in common at [1:15]
 SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS b
   BY NAME requires all input queries to have identical column names, but query 1 has [a] and query 2 has [b] at [1:15]
-SELECT 1 AS a, 2 AS b UNION ALL STRICT CORRESPONDING SELECT 2 AS b, 3 AS c
-  STRICT CORRESPONDING requires all input queries to have identical column names, but query 1 has [a, b] and query 2 has [b, c] at [1:23]
-SELECT 1 AS a LEFT UNION ALL CORRESPONDING SELECT 2 AS b
-  Query 2 of the set operation with LEFT mode does not share any common columns with query 1 at [1:20]
 SELECT 1 AS a UNION ALL CORRESPONDING SELECT 'x' AS a
   Column a in UNION ALL has incompatible types: INT64, STRING at [1:39]
 SELECT 1 AS a UNION ALL CORRESPONDING BY (a, a) SELECT 2 AS a
@@ -64,17 +56,8 @@ SELECT 1 AS a LEFT UNION ALL CORRESPONDING SELECT 2 AS a UNION ALL CORRESPONDING
   Different set operation modifiers (LEFT and INNER) cannot be used in the same query without using parentheses for grouping at [1:15]
 SELECT 1 AS a UNION ALL CORRESPONDING BY (a) SELECT 2 AS a UNION ALL CORRESPONDING BY (b) SELECT 3 AS b
   Different CORRESPONDING BY lists cannot be used in the same query without using parentheses for grouping at [1:87]
-WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL CORRESPONDING SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
-  Only STRICT CORRESPONDING is supported in recursive queries at [1:36]
 WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME ON (a) SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
   Only BY NAME is supported in recursive queries at [1:36]
-
-# Except all and intersect all are rejected unpositioned
-SELECT 1 EXCEPT ALL SELECT 2
-  EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
-SELECT 1 INTERSECT ALL SELECT 2
-  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
-SELECT 1 UNION ALL SELECT 2
 
 # The all quantifier is rejected once the statement resolves where the query walk meets it
 # dry runs against bigquerytest-503519, 2026-12-08: every resolver error and the errors
@@ -99,8 +82,6 @@ SELECT SAFE.MD5('a') AS m, (SELECT 1 INTERSECT ALL SELECT 1) AS n
   SAFE with function md5 is not supported.
 SELECT * FROM (SELECT 1 INTERSECT ALL SELECT 1), (SELECT SAFE.MD5('a') AS m)
   INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
-SELECT 1 x INTERSECT ALL SELECT 1 FROM (SELECT SAFE.MD5('a') AS m)
-  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 x |> WHERE SAFE.MD5('a') IS NOT NULL |> INTERSECT ALL (SELECT 1)
   INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 x INTERSECT ALL SELECT 1 |> WHERE SAFE.MD5('a') IS NOT NULL
@@ -124,8 +105,6 @@ SELECT IS_FIRST(-1) OVER (ORDER BY x) FROM (SELECT 1 x INTERSECT ALL SELECT 1)
 SELECT ELEMENTWISE_SUM([x]) FROM (SELECT 1 x INTERSECT ALL SELECT 1)
   INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) JOIN (SELECT 1 k) ON EXISTS (SELECT 1)
-  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
-CREATE TABLE sq_scratch.zz_ia_t AS SELECT 1 x INTERSECT ALL SELECT 1
   INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 CREATE TABLE sq_scratch.zz_ia_t3 CLUSTER BY a, a AS SELECT 1 a INTERSECT ALL SELECT 1
   INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.

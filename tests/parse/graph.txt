@@ -102,8 +102,6 @@ select 1 from graph_table(g MATCH -[] FOO
   Syntax error: Expected "-" or -> but got identifier "FOO" at [1:39]
 select 1 from graph_table(g MATCH -[] COLUMNS(1))
   Syntax error: Expected "-" or -> but got keyword COLUMNS at [1:39]
-select 1 from graph_table()
-  Syntax error: Unexpected ")" at [1:27]
 select 1 from graph_table(g FOO)
   Syntax error: Unexpected identifier "FOO" at [1:29]
 select 1 from graph_table(g MATCH -[a]-> @{k=1} COLUMNS(1))

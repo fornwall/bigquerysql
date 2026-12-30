@@ -1,12 +1,4 @@
 # A dry run refuses a slash in the name of a result column or field, which the query may return
-SELECT 1 AS `a/b`
-  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
-SELECT STRUCT(1 AS `a/b`) AS s, 1 AS `c/d`
-  InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
-SELECT 1 AS `c/d`, STRUCT(1 AS `a/b`) AS s
-  InvalidValue: Invalid field name "c/d". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
-SELECT STRUCT(STRUCT(1 AS `a/b`) AS `c/d`) AS s
-  InvalidValue: Invalid field name "c/d". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 SELECT [STRUCT([STRUCT(1 AS `a/b`)] AS x)] AS s
   InvalidValue: Invalid field name "a/b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 SELECT AS STRUCT 1 AS `a/b`

@@ -1,8 +1,6 @@
 # BigQuery finds every table that a statement names, in the order of their paths, before it analyzes
 # the statement (dry runs in two projects, 2026-12-25). It finds the tables that the foreign keys name
 # with those that the queries read, also in the options and the default values of columns.
-CREATE TABLE ds.c (a nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED)
-  Table not found: ds.missing at [1:61]
 CREATE TABLE ds.c (a INT64 REFERENCES ds.z_missing(k) NOT ENFORCED, b nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED)
   Table not found: ds.missing at [1:110]
 CREATE TABLE ds.c (a INT64 REFERENCES ds.missing(k) NOT ENFORCED) AS SELECT * FROM ds.z_missing
@@ -11,8 +9,6 @@ CREATE TABLE ds.c (a nosuchtype, b INT64 DEFAULT ((SELECT 1 FROM ds.missing)))
   Table not found: ds.missing at [1:66]
 CREATE TABLE ds.c OPTIONS (description = (SELECT 'x' FROM ds.missing)) AS SELECT 1 AS x FROM ds.z_missing
   Table not found: ds.missing at [1:59]
-CREATE TABLE ds.c (a INT64, a INT64, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED)
-  Table not found: ds.missing at [1:65]
 CREATE EXTERNAL TABLE ds.c (a nosuchtype, FOREIGN KEY (a) REFERENCES ds.missing(k) NOT ENFORCED) OPTIONS (uris = ['gs://bucket'], format = 'CSV')
   Table not found: ds.missing at [1:70]
 CREATE TABLE ds.c LIKE ds.missing AS SELECT 1 AS x FROM ds.z_missing

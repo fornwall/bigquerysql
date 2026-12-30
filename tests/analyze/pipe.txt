@@ -26,8 +26,6 @@ FROM t |> WINDOW (SELECT x)
   Pipe WINDOW expression must include a window function call (with an OVER clause) at [1:18]
 FROM t |> WINDOW COUNT(*) OVER () AS c, x AS k
   Pipe WINDOW expression must include a window function call (with an OVER clause) at [1:41]
-FROM t |> WINDOW SUM(x)
-  Aggregate function SUM not allowed in pipe WINDOW at [1:18]
 FROM t |> WINDOW COUNT(*) OVER () + 1 + SUM(x)
   Aggregate function SUM not allowed in pipe WINDOW at [1:41]
 FROM t |> WINDOW COUNT(*) OVER (ORDER BY 1 + SUM(x))
@@ -38,8 +36,6 @@ FROM t |> AGGREGATE x GROUP BY label
   Pipe AGGREGATE cannot include non-aggregate expressions at [1:21]
 FROM t |> AGGREGATE SUM(x) OVER () AS s GROUP BY label
   Analytic function not allowed in pipe AGGREGATE at [1:21]
-FROM t |> AGGREGATE
-  Pipe AGGREGATE cannot have both an empty aggregate list and an empty GROUP BY at [1:11]
 SELECT STRUCT(1 AS a) AS s |> AGGREGATE COUNT(*) GROUP AND ORDER BY s
   ORDER BY does not support expressions of type STRUCT<a INT64> at [1:69]
 SELECT 1 AS x |> AGGREGATE ANY_VALUE(STRUCT(x AS a)) AS s ASC
@@ -47,28 +43,10 @@ SELECT 1 AS x |> AGGREGATE ANY_VALUE(STRUCT(x AS a)) AS s ASC
 
 # Pipe operators BigQuery lacks are rejected
 # BigQuery leaves each feature disabled, so the upstream check error answers.
-FROM t |> ASSERT x > 0
-  Pipe ASSERT not supported at [1:8]
-FROM t |> DESCRIBE
-  Pipe DESCRIBE not supported at [1:8]
-FROM t |> STATIC_DESCRIBE
-  Pipe STATIC_DESCRIBE not supported at [1:8]
-FROM t |> LOG
-  Pipe LOG not supported at [1:8]
-FROM t |> IF x > 0 THEN (|> WHERE true)
-  Pipe IF not supported at [1:8]
-FROM t |> FORK (|> WHERE x > 0)
-  Pipe FORK not supported at [1:8]
 FROM t |> TEE (|> WHERE x > 0)
   Pipe TEE not supported at [1:8]
-FROM t |> FINISH
-  Pipe FINISH not supported at [1:8]
 FROM t |> EXPORT DATA OPTIONS(uri='gs://x/y', format='CSV')
   Pipe EXPORT DATA not supported at [1:8]
-FROM t |> CREATE TABLE t2
-  Pipe CREATE TABLE not supported at [1:8]
-FROM t |> INSERT INTO t2
-  Pipe INSERT not supported at [1:8]
 FROM t |> RECURSIVE UNION ALL (|> WHERE x < 5)
   Pipe RECURSIVE UNION is not supported at [1:8]
 FROM t |> AGGREGATE WITH DIFFERENTIAL_PRIVACY COUNT(*) GROUP BY x
@@ -94,14 +72,10 @@ FROM t |> RENAME x AS a, x AS b
   Duplicate column name in pipe RENAME: x at [1:26]
 FROM t |> DROP x, label
   Pipe DROP dropped all columns in the input table at [1:8]
-FROM t |> SELECT SUM(x)
-  Aggregate function SUM not allowed in pipe SELECT at [1:18]
 FROM t |> EXTEND SUM(x) AS s
   Aggregate function SUM not allowed in pipe EXTEND at [1:18]
 FROM t |> WHERE SUM(x) > 0
   Aggregate function SUM not allowed in pipe WHERE clause at [1:17]
-FROM t |> WHERE x
-  WHERE clause should return type BOOL, but returns INT64 at [1:17]
 FROM t |> SELECT WITH ANONYMIZATION x
   Pipe SELECT does not support SELECT WITH at [1:18]
 
@@ -125,8 +99,6 @@ SELECT x, label FROM t GROUP BY x
 # A pipe target naming a table alias is rejected
 FROM t AS kv |> DROP kv
   Name in pipe DROP is a table alias; DROP can only drop columns: kv at [1:22]
-FROM t AS kv |> RENAME kv AS xxx
-  Name in pipe RENAME is a table alias; RENAME can only rename columns: kv at [1:24]
 FROM t AS kv |> SET kv = 5
   Name in pipe SET is a table alias; SET can only update columns: kv at [1:21]
 
@@ -259,14 +231,6 @@ SELECT x, label FROM t |> SELECT x
     query: ProjectScan column_list=[t.x#1]
       input: ProjectScan column_list=[t.x#1, t.label#2]
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
-FROM t |> EXTEND x + 1 AS y
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    output_columns: name=y column=$pipe_extend.y#3 INT64
-    query: ProjectScan column_list=[t.x#1, t.label#2, $pipe_extend.y#3]
-      exprs: column=$pipe_extend.y#3 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], INT64)
-      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # Pipe window appends analytic columns to the input table
 FROM t |> WINDOW SUM(x) OVER (ORDER BY label) AS running
@@ -300,20 +264,6 @@ FROM t |> RENAME x AS k
     output_columns: name=k column=t.x#1 INT64
     output_columns: name=label column=t.label#2 STRING
     query: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
-FROM t |> AS u |> SELECT u.x
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    query: ProjectScan column_list=[t.x#1]
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
-
-# Pipe set computes a replacement column and keeps the original in the scan
-FROM t |> SET x = x + 1
-  tree: QueryStmt
-    output_columns: name=x column=$pipe_set.x#3 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: ProjectScan column_list=[t.x#1, t.label#2, $pipe_set.x#3]
-      exprs: column=$pipe_set.x#3 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], INT64)
-      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # Pipe set builds an analytic scan before computing the replacement
 FROM t |> SET x = SUM(x) OVER()

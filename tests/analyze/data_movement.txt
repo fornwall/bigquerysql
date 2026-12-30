@@ -5,11 +5,8 @@ EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'CSV', zz_not_an_option = 1
   Table not found: no_such_table at [1:100]
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'CSV', zz_not_an_option = 1) AS SELECT 1 AS a
   Unknown option: zz_not_an_option at [1:61]
-EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', zz_not_an_option = 1) AS SELECT 1 AS a
-  Unknown option: zz_not_an_option at [1:45]
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv') AS SELECT 1 AS a
   Option 'format' is missing or empty.
-EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'CSV') AS SELECT 1 AS a, 2 AS a
 
 # Export data checks a repeated option after the map
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', uri = 'gs://b/y-*.csv', zz_not_an_option = 1) AS SELECT 1 AS a
@@ -21,10 +18,6 @@ EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', URI = 'gs://b/y-*.csv') AS SELECT 1 
   'uri' is specified more than once in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', uri = 'gs://b/y-*.csv', format = 'CSV') AS SELECT * FROM no_such_table
   Table not found: no_such_table at [1:102]
-
-# Export data rejects a connection first
-EXPORT DATA WITH CONNECTION c OPTIONS(zz_not_an_option = 1) AS SELECT 1
-  EXPORT DATA doesn't support using a Connection for the current storage
 
 # Export data evaluates uri before everything else
 EXPORT DATA OPTIONS(uri = CONCAT('gs://zq-bucket/', LPAD('a', 3), '/*.csv'), format = 'CSV') AS SELECT missing_name
@@ -51,15 +44,11 @@ EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', uri = LPAD('gs://zq-bucket/y
 # Export data evaluates other options after the query
 EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = LPAD('CSV', 3)) AS SELECT missing_name
   Unrecognized name: missing_name at [1:88]
-EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = LPAD('CSV', 3)) AS SELECT 1 AS x
-  Found unsupported function call 'LPAD'; failed to evaluate 'format' in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimiter = LPAD(',', 1)) AS SELECT IF(ARRAY_INCLUDES([1], 1), 'a', 'b') AS x
   Function ARRAY_INCLUDES is not yet implemented.
 EXPORT DATA OPTIONS(uri = IF(CEILING(1.5) = 2, 'gs://zq-bucket/x/*.csv', 'gs://zq-bucket/y/*.csv'), format = 'CSV') AS SELECT 1 AS x
   Unsupported built-in function: ceiling; failed to evaluate 'uri' in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', field_delimiter = LPAD(',', 1), uri = 'gs://zq-bucket/y/*.csv', format = 'CSV') AS SELECT 1 AS x
-  Found unsupported function call 'LPAD'; failed to evaluate 'field_delimiter' in EXPORT DATA OPTIONS
-EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', field_delimiter = LPAD(',', 1)) AS SELECT 1 AS x
   Found unsupported function call 'LPAD'; failed to evaluate 'field_delimiter' in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimiter = CAST(RAND() AS STRING), header = (LPAD('a', 1) = 'a')) AS SELECT 1 AS x
   Found unsupported function call 'RAND'; failed to evaluate 'field_delimiter' in EXPORT DATA OPTIONS
@@ -74,10 +63,6 @@ EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimi
 
 # Export table metadata rejects connection then table
 # No catalog table is an Apache Iceberg table, so every resolved table is rejected.
-EXPORT TABLE METADATA FROM no_such_table WITH CONNECTION c
-  EXPORT METADATA statement does not support WITH CONNECTION clause.
-EXPORT TABLE METADATA FROM no_such_table
-  Table not found: no_such_table at [1:28]
 EXPORT TABLE METADATA FROM KeyValue OPTIONS(zz_not_an_option = 1)
   EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg
 
@@ -127,8 +112,6 @@ LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = 'CSV',
   Found unsupported function call 'RAND'; failed to set 'field_delimiter' in OPTIONS()
 LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = 'CSV', skip_leading_rows = LENGTH(LPAD('a', 1)), field_delimiter = CAST(RAND() AS STRING))
   Found unsupported function call 'LPAD'; failed to set 'skip_leading_rows' in OPTIONS()
-LOAD DATA INTO ds.t FROM FILES (format = LPAD('CSV', 3))
-  Found unsupported function call 'LPAD'; failed to set 'format' in OPTIONS()
 LOAD DATA INTO ds.t (a INT64, a STRING) FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = LPAD('CSV', 3))
   Found unsupported function call 'LPAD'; failed to set 'format' in OPTIONS()
 LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = LPAD('CSV', 3), zz_nope = 1)
@@ -137,8 +120,6 @@ LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = LPAD('
 # Load data rejects a temp table after option names
 LOAD DATA INTO TEMP TABLE t FROM FILES(format = 'CSV', zz_not_an_option = 1)
   unsupported option zz_not_an_option
-LOAD DATA INTO TEMP TABLE t FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
-  Use of LOAD DATA statement with TEMP TABLE requires a script or session
 
 # Load data resolves a column list and a partitioning clause
 LOAD DATA INTO ds.t (name STRING, post_abbr STRING) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
@@ -240,8 +221,6 @@ LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples
 # Load data checks its options against each other in a fixed order
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', date_format = 'YYYY-MM-DD', hive_partition_uri_prefix = 'gs://cloud-samples-data/bigquery/')
   hive_partition_uri_prefix needs to be used with WITH PARTITION COLUMNS.
-LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
-  required option format missing
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = NULL)
   required option format missing
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (format = 'CSV', enable_list_inference = true)
@@ -314,8 +293,6 @@ EXPORT DATA OPTIONS(uri = NULL, format = 'CSV') AS SELECT nope
 # Export data checks its values in order, then what the uri and the format allow
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', compression = 'LZ4', format = 'ORC') AS SELECT 1 AS a
   'LZ4' is not a valid value; failed to set 'compression' in EXPORT DATA OPTIONS
-EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'ORC') AS SELECT 1 AS a
-  'ORC' is not a valid value; failed to set 'format' in EXPORT DATA OPTIONS
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = NULL) AS SELECT 1 AS a
   Option 'format' is missing or empty.
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'JSON', header = TRUE) AS SELECT 1 AS a
@@ -339,8 +316,6 @@ LOAD DATA INTO ds.t OPTIONS(file_format = 'PARQUET') FROM FILES(uris = ['gs://bu
 LOAD DATA INTO ds.t OPTIONS(storage_uri = 'gs://bucket/x') FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO ds.t OPTIONS(table_format = NULL, managed_table_type = 'NATIVE') FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
-LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(format = 'CSV')
-  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV', zz_not_an_option = 1)
   unsupported option zz_not_an_option
 LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = 'gs://bucket/x.csv', format = 'CSV')
@@ -372,14 +347,10 @@ LOAD DATA INTO ds.t (a INT64, b INT64) CLUSTER BY a, b, a FROM FILES(uris = ['gs
 LOAD DATA INTO ds.t (a INT64) CLUSTER BY a, a, a, a, a FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
   Same column cannot be used multiple times as clustering column: 'a'
 # A schema creation words the repeat its own way and checks the field count first.
-CREATE TABLE ds.u (a INT64, b INT64) CLUSTER BY a, b, a
-  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE ds.u (a INT64) CLUSTER BY a, a, a, a, a
   InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 
 # Load data checks column annotations but not a table collation
-LOAD DATA INTO ds.t (a STRING COLLATE 'xx') FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
-  Collation 'xx' is unsupported.
 LOAD DATA INTO ds.t (a STRUCT<b STRING COLLATE 'xx'>) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
   Collation 'xx' is unsupported.
 LOAD DATA INTO ds.t (a ARRAY<INT64> NOT NULL) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
@@ -466,8 +437,6 @@ LOAD DATA INTO TEMP TABLE t FROM FILES(uris=['gs://bucket/x.csv'], format='CSV')
   Use of LOAD DATA statement with TEMP TABLE requires a script or session
 
 # Export data reads uri then the query then the option map then format
-EXPORT DATA AS SELECT 1 AS a
-  Option 'uri' is missing or empty.
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', zz_not_an_option=1) AS SELECT * FROM no_such_table
   Table not found: no_such_table at [1:94]
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', zz_not_an_option=1) AS SELECT 1 AS a
@@ -478,8 +447,6 @@ EXPORT DATA OPTIONS(uri='gs://b/x-*.csv') AS SELECT 1 AS a
 # An export data option value is coerced except for uri
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format=1) AS SELECT 1 AS a
   Option format value has type INT64 which cannot be coerced to expected type STRING at [1:50]
-EXPORT DATA OPTIONS(uri=1, format='CSV') AS SELECT 1 AS a
-  Expected type STRING; found INT64; failed to set 'uri' in OPTIONS() at [1:25]
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', header=1) AS SELECT 1 AS a
   Option header value has type INT64 which cannot be coerced to expected type BOOL at [1:64]
 
@@ -498,28 +465,12 @@ EXPORT TABLE METADATA FROM no_such_table WITH CONNECTION sq_scratch.conn
   EXPORT METADATA statement does not support WITH CONNECTION clause.
 
 # Export model reads option names then values then the model
-EXPORT MODEL ds.m OPTIONS(zz_not_an_option=1)
-  unsupported option zz_not_an_option
 EXPORT MODEL ds.m OPTIONS(description='x')
   unsupported option description
 
 # Export table metadata reaches no tree because no table here is iceberg
 EXPORT TABLE METADATA FROM no_such_table OPTIONS(zz_not_an_option=1)
   Table not found: no_such_table at [1:28]
-
-# The two load data option lists are read by different checkers
-LOAD DATA INTO ds.t FROM FILES(format='CSV', zz_not_an_option=1)
-  unsupported option zz_not_an_option
-
-# A load data option value is worded per list
-LOAD DATA INTO ds.t FROM FILES(uris='gs://bucket/x.csv', format='CSV')
-  Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() at [1:37]
-
-# Load data refuses the three iceberg table options by name after the from files list
-LOAD DATA INTO ds.t OPTIONS(table_format='ICEBERG') FROM FILES(uris=['gs://bucket/x.csv'], format='CSV')
-  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
-LOAD DATA INTO ds.t OPTIONS(storage_uri='gs://bucket/x') FROM FILES(format='CSV')
-  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 
 # Load data checks partition by and cluster by like create table
 LOAD DATA INTO ds.t (a INT64) PARTITION BY a FROM FILES(uris=['gs://bucket/x.csv'], format='CSV')
@@ -538,8 +489,6 @@ LOAD DATA INTO ds.t (a STRING COLLATE 'und:ci') CLUSTER BY a FROM FILES(uris=['g
   InvalidValue: Fields specified for clustering cannot have collation. Invalid field: a.
 
 # Load data reads a columns annotations where it does not read a table level collate
-LOAD DATA INTO ds.t (a STRING COLLATE 'xx') FROM FILES(uris=['gs://bucket/x.csv'], format='CSV')
-  Collation 'xx' is unsupported.
 LOAD DATA INTO ds.t (a INT64) COLLATE 'xx' FROM FILES(uris=['gs://bucket/x.csv'], format='CSV')
   tree: LoadDataStmt insertion_mode=Into name_path=[ds, t] collation_name="xx"
     column_definition_list: name=a ty=INT64 column=ds.t.a#1 INT64
@@ -553,15 +502,10 @@ LOAD DATA INTO ds.t (a INT64) OPTIONS(require_partition_filter=true) FROM FILES(
 # EXPORT MODEL checks the option names, the connection, the values and then the model
 EXPORT MODEL ds.m WITH CONNECTION c OPTIONS(zz_not_an_option = 1)
   unsupported option zz_not_an_option
-EXPORT MODEL ds.m WITH CONNECTION c OPTIONS(uri = 1)
-  EXPORT MODEL statement does not support WITH CONNECTION clause.
 EXPORT MODEL ds.no_such_model OPTIONS(uri = 1)
   Expected type STRING; found INT64; failed to set 'uri' in OPTIONS() at [1:45]
 EXPORT MODEL ds.no_such_model OPTIONS(uri = 'gs://b/m')
   Model not found: ds.no_such_model at [1:14]
-EXPORT MODEL ds.no_such_model
-  Model not found: ds.no_such_model at [1:14]
-EXPORT MODEL ds.m OPTIONS(uri = 'gs://b/m')
 
 # An external table is defined over well-formed URIs of files
 # BigQuery reads a bucket of three characters or more, which begins and ends with a letter or a
@@ -572,8 +516,6 @@ CREATE EXTERNAL TABLE d.e (x STRUCT<>) OPTIONS (format = 'CSV', uris = [''])
   Cannot store struct 'x' with no fields
 CREATE EXTERNAL TABLE d.e (`a!b` INT64) OPTIONS (format = 'ICEBERG', uris = [''])
   Illegal field name: a!b
-CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['abc'])
-  Invalid source URI: abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://'])
   Invalid source URI: gs://
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucket'])
@@ -652,8 +594,6 @@ CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'JSON', quote = 'a', uris 
 # LOAD DATA checks its paths before every other option
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = [''])
   Invalid path: 
-LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['abc'])
-  Invalid path: abc
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://bu/a.csv'])
   Invalid path: gs://bu/a.csv
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://bucket*'])

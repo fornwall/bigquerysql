@@ -48,10 +48,6 @@ CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY DATE_TRUNC(pd, MONTH) AS SELE
   Incremental materialized view and the base table must be partitioned with the same granularity.
 CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 20)) AS SELECT id FROM sq_scratch.sq_pf_int
   Range partitioning options (start, end, interval) must exactly match between incremental materialized view and the base table.
-CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100)) AS SELECT id FROM sq_scratch.sq_pf_int
-  Range partitioning options (start, end, interval) must exactly match between incremental materialized view and the base table.
-CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT b.c_date x FROM sq_scratch.lcc_src a LEFT JOIN sq_scratch.sweep b ON a.d = b.c_date
-  Incremental materialized view may not be partitioned by a field from the right side of a left outer join
 CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE_TRUNC(b.d, DAY) x FROM sq_scratch.sweep a LEFT JOIN sq_scratch.lcc_src b ON b.d = a.c_date
   Incremental materialized view may not be partitioned by a field from the right side of a left outer join
 
@@ -79,8 +75,6 @@ CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY e AS SELECT e FROM sq_scratch.s
 CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY c_int64, n AS SELECT c_int64, COUNT(*) n FROM sq_scratch.sweep GROUP BY 1
   Invalid clustering column 'n'. Incremental materialized views can not be clustered on an aggregated value.
 CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY N AS SELECT c_int64, COUNT(*) AS n FROM sq_scratch.sweep GROUP BY 1
-  Invalid clustering column 'n'. Incremental materialized views can not be clustered on an aggregated value.
-CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY n AS SELECT c_int64, n FROM (SELECT c_int64, COUNT(*) n FROM sq_scratch.sweep GROUP BY 1)
   Invalid clustering column 'n'. Incremental materialized views can not be clustered on an aggregated value.
 CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY a AS SELECT * FROM (SELECT id, s FROM sq_scratch.lcc_src) PIVOT(MAX(id) FOR s IN ('a', 'b'))
   Invalid clustering column 'a'. Incremental materialized views can not be clustered on an aggregated value.

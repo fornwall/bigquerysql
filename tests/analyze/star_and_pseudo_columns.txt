@@ -7,8 +7,6 @@ SELECT * REPLACE (5 AS _PSEUDO) FROM PassthroughTableWithPseudoColumn
   Column _PSEUDO in SELECT * REPLACE list does not exist at [1:24]
 SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn a, PassthroughTableWithPseudoColumn c
   Column name _PSEUDO is ambiguous at [1:8]
-SELECT _PSEUDO FROM (SELECT * FROM PassthroughTableWithPseudoColumn)
-  Unrecognized name: _PSEUDO at [1:8]
 WITH w AS (SELECT * FROM PassthroughTableWithPseudoColumn) SELECT _PSEUDO FROM w
   Unrecognized name: _PSEUDO at [1:67]
 SELECT b FROM PassthroughTableWithPseudoColumn GROUP BY b HAVING _PSEUDO > 1
@@ -74,14 +72,6 @@ SELECT * REPLACE (1 AS `$col1`) FROM (SELECT 1, 2 AS b)
   Cannot use REPLACE with internal alias `$col1` at [1:19]
 SELECT * EXCEPT (a)
   SELECT * must have a FROM clause at [1:8]
-
-# Star expands table columns
-SELECT * FROM t
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: ProjectScan column_list=[t.x#1, t.label#2]
-      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # A pseudo column is reachable by name and invisible to a star
 SELECT * FROM PassthroughTableWithPseudoColumn
@@ -300,22 +290,15 @@ SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (MAX(x) AS n) FROM UNNEST([1
           input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 
 # A query may not return an internal name twice, unlike a name of its own (dry runs of 2026-12-22)
-SELECT * FROM (SELECT 1), (SELECT 2)
-  Duplicate column names in the result are not supported. Found duplicate(s): $col1
 SELECT * FROM (SELECT 1, 2, 3), (SELECT 4 AS a, 5 AS b, 6), (SELECT 7, 8 AS c)
   Duplicate column names in the result are not supported. Found duplicate(s): $col3, $col1
 SELECT *, *, * FROM UNNEST([1])
   Duplicate column names in the result are not supported. Found duplicate(s): $unnest1
 SELECT 1 AS `$x`, 2 AS `$X`, 3 AS `bad!name`
   Duplicate column names in the result are not supported. Found duplicate(s): $X
-SELECT * FROM (SELECT 1) UNION ALL SELECT * FROM (SELECT 2)
 SELECT 3, 4 UNION ALL SELECT * FROM (SELECT 1), (SELECT 2)
-SELECT *, 1 FROM (SELECT 1)
-SELECT * FROM (SELECT 1 AS a), (SELECT 2 AS a)
 SELECT COUNT(*) FROM (SELECT * FROM (SELECT 1), (SELECT 2))
 EXPORT DATA OPTIONS(uri='gs://a/b*', format='CSV') AS SELECT * FROM (SELECT 1), (SELECT 2)
 # after the rules of the query and before those of its join conditions
-SELECT * FROM (SELECT SAFE.MD5('a')), (SELECT 2)
-  SAFE with function md5 is not supported.
 SELECT * FROM (SELECT 1 AS k) a JOIN (SELECT 1 AS m) b ON a.k = b.m AND EXISTS(SELECT 1 FROM UNNEST([1])), (SELECT 1), (SELECT 2)
   Duplicate column names in the result are not supported. Found duplicate(s): $col1

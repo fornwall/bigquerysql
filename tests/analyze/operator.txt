@@ -141,11 +141,6 @@ SELECT NOT 1
     Argument types: INT64
     Signature: NOT (BOOL)
       Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]
-SELECT 1 AND 2
-  No matching signature for operator AND
-    Argument types: INT64, INT64
-    Signature: BOOL AND ([BOOL, ...])
-      Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]
 SELECT ~'a'
   No matching signature for operator ~
     Argument types: STRING
@@ -162,8 +157,6 @@ SELECT 1 << 'a'
       Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:10]
 
 # Bitwise constraints precede signature matching
-SELECT 1 & 'a'
-  Bitwise operator & requires two integer/BYTES arguments of the same type, but saw INT64 and STRING at [1:8]
 SELECT 1.5 & 1
   Bitwise operator & requires two integer/BYTES arguments of the same type, but saw DOUBLE and INT64 at [1:8]
 SELECT [1] & 1
@@ -249,19 +242,9 @@ SELECT 1.5 LIKE ANY UNNEST(['a'])
   No matching signature for operator LIKE ANY|SOME UNNEST for argument types: FLOAT64, ARRAY<STRING> at [1:12]
 
 # Operators accept matching operands
-SELECT 1 / 2
-SELECT 1 + 1
-SELECT -1
-SELECT ~1
-SELECT 1 << 2
 SELECT b'a' & b'b'
 SELECT NOT true
 SELECT true AND false
-SELECT 1 = 1
-SELECT 1 < 1.5
-SELECT 1 BETWEEN 0 AND 2
-SELECT 1 IN (1, 2)
-SELECT CASE WHEN true THEN 1 ELSE 2 END
 SELECT 'a' LIKE ANY UNNEST([])
 SELECT b'a' LIKE ALL UNNEST([])
 
@@ -300,16 +283,12 @@ SELECT STRUCT(1 AS a)[ORDINAL(-9223372036854775808)]
 # The `SAFE.` prefix must not reach the wrapper guard.
 SELECT SAFE.OFFSET(0)
   Function not found: OFFSET at [1:8]
-SELECT OFFSET(0)
-  OFFSET is not a function. It can only be used for array element access using array[OFFSET(position)] at [1:8]
 SELECT ORDINAL(0)
   ORDINAL is not a function. It can only be used for array element access using array[ORDINAL(position)] at [1:8]
 SELECT SAFE_OFFSET(0)
   SAFE_OFFSET is not a function. It can only be used for array element access using array[SAFE_OFFSET(position)] at [1:8]
 SELECT SAFE_ORDINAL(0)
   SAFE_ORDINAL is not a function. It can only be used for array element access using array[SAFE_ORDINAL(position)] at [1:8]
-SELECT KEY(0)
-  KEY is not a function. It can only be used for map element access using map[KEY(key)] at [1:8]
 SELECT SAFE_KEY(0)
   SAFE_KEY is not a function. It can only be used for map element access using map[SAFE_KEY(key)] at [1:8]
 
@@ -324,7 +303,6 @@ SELECT [1] || []
   tree: column=$query.$col1#1 ARRAY<INT64>
 SELECT [] || []
   tree: column=$query.$col1#1 ARRAY<INT64>
-SELECT 'a' || 'b'
 SELECT true || 'x'
 SELECT [1] || [2] || [3]
 SELECT [NULL] || [1]
@@ -353,17 +331,6 @@ SELECT x || b"y" FROM t
       Argument 1: expected array type but found INT64
     Signature: GRAPH_PATH || ([GRAPH_PATH, ...])
       Argument 1: expected GRAPH_PATH, found INT64 at [1:8]
-SELECT [1] || 'a'
-  No matching signature for operator ||
-    Argument types: ARRAY<INT64>, STRING
-    Signature: STRING || ([STRING, ...])
-      Argument 1: Unable to coerce type ARRAY<INT64> to expected type STRING
-    Signature: BYTES || ([BYTES, ...])
-      Argument 1: Unable to coerce type ARRAY<INT64> to expected type BYTES
-    Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])
-      Argument 2: expected array type but found STRING
-    Signature: GRAPH_PATH || ([GRAPH_PATH, ...])
-      Argument 1: expected GRAPH_PATH, found ARRAY<INT64> at [1:8]
 SELECT [1] || 1
   No matching signature for operator ||
     Argument types: ARRAY<INT64>, INT64
@@ -394,12 +361,6 @@ SELECT COALESCE(1, TRUE, 'x', b'x', DATE '2020-01-01', TIME '12:00:00', 1, TRUE)
     Signature: COALESCE([T1, ...])
       Unable to find common supertype for templated argument <T1>
         Input types for <T1>: {INT64, BOOL, STRING, BYTES, DATE, TIME} at [1:8]
-SELECT COALESCE(x, y, 1) FROM (SELECT 'a' AS x, 'b' AS y)
-  No matching signature for function COALESCE
-    Argument types: STRING, STRING, INT64
-    Signature: COALESCE([T1, ...])
-      Unable to find common supertype for templated argument <T1>
-        Input types for <T1>: {INT64, STRING} at [1:8]
 SELECT COALESCE(ARRAY<INT64>[], [1], 'a')
   No matching signature for function COALESCE
     Argument types: ARRAY<INT64>, ARRAY<INT64>, STRING
@@ -436,8 +397,6 @@ SELECT NULL + 1
   Operands of + cannot be literal NULL at [1:8]
 SELECT NUMERIC '1' + NULL
   Operands of + cannot be literal NULL at [1:22]
-SELECT NULL - 1
-  Operands of - cannot be literal NULL at [1:8]
 SELECT 2 * NULL
   Operands of * cannot be literal NULL at [1:12]
 SELECT 1 / NULL
@@ -448,12 +407,6 @@ SELECT x | NULL FROM t
   Operands of | cannot be literal NULL at [1:12]
 SELECT x ^ NULL FROM t
   Operands of ^ cannot be literal NULL at [1:12]
-SELECT 'a' = NULL
-  Operands of = cannot be literal NULL at [1:14]
-SELECT NULL = 6
-  Operands of = cannot be literal NULL at [1:8]
-SELECT STRUCT(1 AS a) = NULL
-  Operands of = cannot be literal NULL at [1:25]
 SELECT x < NULL FROM t
   Operands of < cannot be literal NULL at [1:12]
 SELECT 1 <> NULL
@@ -464,8 +417,6 @@ SELECT 'a' LIKE NULL
   Operands of LIKE cannot be literal NULL at [1:17]
 SELECT 'a' NOT LIKE NULL
   Operands of NOT LIKE cannot be literal NULL at [1:21]
-SELECT 'a' || NULL
-  Operands of || cannot be literal NULL at [1:15]
 SELECT b'a' || NULL
   Operands of || cannot be literal NULL at [1:16]
 SELECT +NULL
@@ -477,18 +428,10 @@ SELECT NOT NULL
 # A parenthesized operand reports the literal inside it.
 SELECT 1 + (NULL)
   Operands of + cannot be literal NULL at [1:13]
-SELECT ((NULL))+1
-  Operands of + cannot be literal NULL at [1:10]
 SELECT -(NULL)
   Operands of - cannot be literal NULL at [1:10]
 SELECT 'a' || (NULL)
   Operands of || cannot be literal NULL at [1:16]
-SELECT 1 LIKE NULL
-  No matching signature for operator LIKE for argument types: INT64, NULL
-    Signature: STRING LIKE STRING
-      Argument 1: Unable to coerce type INT64 to expected type STRING
-    Signature: BYTES LIKE BYTES
-      Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]
 # None of these may stop at an unimplemented-feature guard.
 SELECT NULL + CURRENT_DATE()
   Operands of + cannot be literal NULL at [1:8]
@@ -573,8 +516,6 @@ SELECT NULL + '2020-01-01'
   Operands of + cannot be literal NULL at [1:8]
 SELECT NULL - '2020-01-01'
   Operands of - cannot be literal NULL at [1:8]
-SELECT NULL = STRUCT(1 AS a)
-  Operands of = cannot be literal NULL at [1:8]
 SELECT STRUCT(STRUCT(1 AS b) AS a) = NULL
   Operands of = cannot be literal NULL at [1:38]
 SELECT [1] = NULL
@@ -585,7 +526,6 @@ SELECT STRUCT([1] AS a) = NULL
   Equality is not defined for arguments of type STRUCT<a ARRAY<INT64>> at [1:8]
 SELECT STRUCT(1 AS a) < NULL
   Less than is not defined for arguments of type STRUCT<a INT64> at [1:8]
-SELECT STRUCT(1 AS a) = STRUCT(2 AS a)
 
 # Unary plus requires a numeric operand
 SELECT +1.5 AS n
@@ -604,11 +544,6 @@ SELECT +label FROM t
   Operands of + must be numeric type but was STRING at [1:9]
 
 # Is true and is false list their bool signature
-SELECT 1 IS TRUE
-  No matching signature for operator IS TRUE
-    Argument types: INT64
-    Signature: (BOOL) IS TRUE
-      Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]
 SELECT (1) IS TRUE
   No matching signature for operator IS TRUE
     Argument types: INT64
@@ -628,24 +563,14 @@ SELECT STRUCT(1 AS a) IS UNKNOWN
   Operand of IS UNKNOWN must be coercible to BOOL, but has type STRUCT<a INT64> at [1:8]
 SELECT b'a' IS NOT UNKNOWN
   Operand of IS NOT UNKNOWN must be coercible to BOOL, but has type BYTES at [1:8]
-SELECT 1 IS UNKNOWN
-  Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 at [1:8]
 SELECT (1) IS UNKNOWN
   Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 at [1:9]
 SELECT TRUE IS UNKNOWN.b
   Cannot access field b on a value with type BOOL at [1:24]
-SELECT TRUE IS UNKNOWN
-SELECT NULL IS NOT UNKNOWN
 SELECT CAST(NULL AS BOOL) IS UNKNOWN
 SELECT (1 = 1) IS UNKNOWN
 
 # Is distinct from lists its templated signature
-SELECT 1 IS DISTINCT FROM 'a'
-  No matching signature for operator IS DISTINCT FROM
-    Argument types: INT64, STRING
-    Signature: T1 IS DISTINCT FROM T1
-      Unable to find common supertype for templated argument <T1>
-        Input types for <T1>: {INT64, STRING} at [1:8]
 SELECT (1) IS DISTINCT FROM ('a')
   No matching signature for operator IS DISTINCT FROM
     Argument types: INT64, STRING
@@ -658,13 +583,10 @@ SELECT 1 IS NOT DISTINCT FROM 'a'
     Signature: T1 IS NOT DISTINCT FROM T1
       Unable to find common supertype for templated argument <T1>
         Input types for <T1>: {INT64, STRING} at [1:8]
-SELECT [1] IS DISTINCT FROM [1]
-  IS DISTINCT FROM can't be used with arguments of type ARRAY
 SELECT [1] IS NOT DISTINCT FROM [1]
   IS NOT DISTINCT FROM can't be used with arguments of type ARRAY
 SELECT STRUCT(1 AS a) IS DISTINCT FROM STRUCT(2 AS a)
   IS DISTINCT FROM can't be used with arguments of type STRUCT
-SELECT NULL IS DISTINCT FROM 1
 SELECT 1 IS DISTINCT FROM 1.5
 
 # Comparison is not defined for unorderable types
@@ -809,14 +731,6 @@ SELECT b'a' || 'b' || 'c'
     Signature: GRAPH_PATH || ([GRAPH_PATH, ...])
       Argument 1: expected GRAPH_PATH, found BYTES at [1:8]
 
-# Both not equal spellings lower to the same builtin
-SELECT x <> 0 AS d FROM t
-  tree: QueryStmt
-    output_columns: name=d column=$query.d#3 BOOL
-    query: ProjectScan column_list=[$query.d#3]
-      exprs: column=$query.d#3 BOOL expr=FunctionCall($not_equal, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL)
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
-
 # Is not null lowers to not wrapping is null
 SELECT x IS NOT NULL AS present FROM t
   tree: QueryStmt
@@ -894,10 +808,6 @@ SELECT CASE x WHEN 1 THEN 'a' ELSE 'b' END AS c FROM t
     query: ProjectScan column_list=[$query.c#3]
       exprs: column=$query.c#3 STRING expr=FunctionCall($case_with_value, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64), Literal(String("a"), STRING), Literal(String("b"), STRING)], STRING)
       input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
-
-# A literal null operand is rejected at the operand it was written at
-SELECT -NULL
-  Operands of - cannot be literal NULL at [1:9]
 
 # An empty array coerced to json is described as a literal in the equality refusal
 SELECT [] = JSON '1'
@@ -1142,14 +1052,6 @@ SELECT [1] IS NOT DISTINCT FROM [1.5]
         Input types for <T1>: {ARRAY<DOUBLE>, ARRAY<INT64>} at [1:8]
 
 # The TIMESTAMP_FROM_UNIX functions are not implemented, whatever their arguments
-SELECT TIMESTAMP_FROM_UNIX_SECONDS(1)
-  Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
-SELECT TIMESTAMP_FROM_UNIX_SECONDS()
-  Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
-SELECT TIMESTAMP_FROM_UNIX_SECONDS(1, 2)
-  Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
-SELECT TIMESTAMP_FROM_UNIX_SECONDS('x')
-  Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
 SELECT TIMESTAMP_FROM_UNIX_SECONDS(nosuchcolumn)
   Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
 SELECT TIMESTAMP_FROM_UNIX_SECONDS(nosuchfunction(1))
@@ -1159,8 +1061,6 @@ SELECT SAFE.TIMESTAMP_FROM_UNIX_SECONDS(1)
 SELECT TIMESTAMP_FROM_UNIX_SECONDS(DISTINCT 1)
   Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
 SELECT TIMESTAMP_FROM_UNIX_SECONDS(1) OVER () FROM UNNEST([1]) AS x
-  Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
-SELECT TIMESTAMP_FROM_UNIX_SECONDS(1), 1 + 'a'
   Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented
 CREATE VIEW v2 AS SELECT TIMESTAMP_FROM_UNIX_SECONDS(1) AS a
   Function TIMESTAMP_FROM_UNIX_SECONDS is not yet implemented

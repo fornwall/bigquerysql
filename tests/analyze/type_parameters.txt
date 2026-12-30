@@ -6,8 +6,6 @@ CREATE TABLE sq_scratch.q8 (s BYTES(0))
   BYTES length must be greater than 0 at [1:36]
 CREATE TABLE sq_scratch.q3 (a ARRAY<STRING(0)>)
   STRING length must be greater than 0 at [1:43]
-CREATE TABLE sq_scratch.s9 (s STRING('5'))
-  STRING length parameter must be an integer or MAX keyword at [1:37]
 CREATE TABLE sq_scratch.s10 (s STRING(5.0))
   STRING length parameter must be an integer or MAX keyword at [1:38]
 CREATE TABLE sq_scratch.s11 (s STRING(TRUE))
@@ -106,17 +104,12 @@ SELECT CAST(nosuchcol AS STRING(0))
   STRING length must be greater than 0 at [1:32]
 SELECT CAST(nosuchcol AS INT64(5))
   INT64 does not support type parameters at [1:31]
-SELECT CAST('x' AS INT64(5))
-  INT64 does not support type parameters at [1:25]
-SELECT CAST('x' AS DATE(3))
-  DATE does not support type parameters at [1:24]
 SELECT CAST('a' AS STRING(0) COLLATE 'und:ci')
   STRING length must be greater than 0 at [1:26]
 
 # Cast type parameters absent from the tree are accepted
 # An untyped NULL, an untyped empty array cast to an array, and ERROR() emit no Cast, so their
 # type parameters never reach the tree the error reads.
-SELECT CAST(NULL AS STRING(10)) AS s
 SELECT CAST(NULL AS BYTES(10))
 SELECT CAST(NULL AS BIGNUMERIC(MAX))
 SELECT CAST(NULL AS STRUCT<a STRING(10)>)

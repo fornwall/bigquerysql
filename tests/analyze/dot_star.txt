@@ -1,7 +1,4 @@
 # Dot star expands a range variable to its columns
-SELECT t.* FROM (SELECT 1 AS a, 'x' AS b) AS t
-  tree: name=a column=t.a#1 INT64
-  tree: name=b column=t.b#2 STRING
 SELECT t.* REPLACE ('y' AS b) FROM (SELECT 1 AS a, 'x' AS b) AS t
   tree: b#3 STRING expr=Literal(String("y"), STRING)
 

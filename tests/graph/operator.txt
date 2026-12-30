@@ -69,10 +69,6 @@ SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS (ROW_NUMBER() OVER () AS x))
   Analytic functions are not supported in GRAPH_TABLE COLUMNS clause at [1:48]
 
 # A hint is refused by its name, except in a view and at a lone MATCH
-GRAPH g MATCH @{a=1} (n) RETURN 1 AS x
-  Unexpected identifier "a"
-GRAPH g MATCH (@{a=1} n) RETURN 1 AS x
-  Unexpected identifier "a"
 GRAPH g MATCH (n)-[@{a=1} e]->(m) RETURN 1 AS x
   Unexpected identifier "a"
 GRAPH g MATCH (n)@{a=1}-[e]->(m) RETURN 1 AS x

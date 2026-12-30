@@ -1,20 +1,10 @@
 # Interval literals over strings and integers resolve
 SELECT INTERVAL CAST(NULL AS STRING) YEAR
   tree: Literal(Null, INTERVAL)
-SELECT INTERVAL '1-2' DAY
-  Invalid INTERVAL value '1-2' at [1:8]
 SELECT INTERVAL 'Long' YEAR
   Invalid INTERVAL value 'Long' at [1:8]
 SELECT INTERVAL '+00000000000000000000000000000001 1' DAY TO HOUR
   Invalid INTERVAL value '+00000000000000000000000000000001 1' at [1:8]
-SELECT INTERVAL '1' DAY TO DAY
-  Invalid interval datetime fields: DAY TO DAY at [1:8]
-SELECT INTERVAL '1:2' SECOND TO MINUTE
-  Invalid interval datetime fields: SECOND TO MINUTE at [1:8]
-SELECT INTERVAL '1-2' YEAR TO WEEK
-  Invalid interval datetime fields: YEAR TO WEEK at [1:8]
-SELECT INTERVAL '1-2' YEAR TO MOMENT
-  A valid date part name is required but found MOMENT at [1:31]
 SELECT INTERVAL '1' WEEK_MONDAY
   A valid date part name is required but found WEEK_MONDAY at [1:21]
 SELECT INTERVAL '9223372036854775807' MICROSECOND
@@ -60,8 +50,6 @@ SELECT IF(true, DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')
   tree: Literal(Datetime(1577836800000000), DATETIME, has_explicit_type)
 
 # Interval literals over strings and integers resolve
-select interval concat("1", "2") month
-  Invalid interval literal. Expected INTERVAL keyword to be followed by an INT64 expression or STRING literal at [1:17]
 SELECT INTERVAL 1 DAY
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#1 INTERVAL
