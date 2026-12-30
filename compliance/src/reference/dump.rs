@@ -812,7 +812,9 @@ trees! {
         partition_by, order_by, analytic_function_list
     }
     WindowPartitioning("WindowPartitioning") |partitioning| {
-        partition_by_list, hint_list, collation_list = collation_list(partitioning.key_collations())
+        partition_by_list, hint_list, collation_list = key_collation_list(
+            partitioning.partition_by_list.iter().map(|key| &key.column)
+        )
     }
     WindowOrdering("WindowOrdering") |ordering| { order_by_item_list, hint_list }
     OrderByItem("OrderByItem") |item| { column_ref, is_descending?, null_order?, collation? }
@@ -1184,7 +1186,7 @@ fn aggregate_base(node: Node, input: &r::Scan, base: &r::AggregateBase) -> Node 
         node, base;
         input_scan = input,
         group_by_list,
-        collation_list = collation_list(base.key_collations()),
+        collation_list = key_collation_list(base.group_by_list.iter().map(|key| &key.column)),
         aggregate_list,
         grouping_set_list,
         grouping_call_list,
@@ -1247,7 +1249,12 @@ impl Tree for r::WindowFrame {
 impl Tree for r::WindowFrameExpr {
     fn node(&self) -> Node {
         let boundary = self.boundary_type().label();
-        Node::new(format!("WindowFrameExpr(boundary_type={boundary})")).field("", self.offset())
+        let offset = match self {
+            r::WindowFrameExpr::OffsetPreceding(offset)
+            | r::WindowFrameExpr::OffsetFollowing(offset) => Some(offset),
+            _ => None,
+        };
+        Node::new(format!("WindowFrameExpr(boundary_type={boundary})")).field("", offset)
     }
 }
 
@@ -1594,6 +1601,14 @@ fn collation_list<'a>(collations: impl ExactSizeIterator<Item = &'a Collation>) 
             joined(",", collations, collation_debug_string)
         ))
     })
+}
+
+/// The collations of grouping or partitioning keys, or nothing when no key has one.
+fn key_collation_list<'a>(
+    keys: impl ExactSizeIterator<Item = &'a r::ResolvedColumn> + Clone,
+) -> Option<Text> {
+    let is_collated = (keys.clone()).any(|key| key.collation.is_specified());
+    is_collated.then(|| collation_list(keys.map(|key| &key.collation)))?
 }
 
 fn signature_string(signature: &[r::SignatureArgument]) -> String {

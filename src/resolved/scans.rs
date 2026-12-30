@@ -454,25 +454,6 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-impl AggregateBase {
-    /// The collation of each grouping key, or nothing when no key has one.
-    pub fn key_collations(&self) -> impl ExactSizeIterator<Item = &Collation> {
-        collations_unless_all_unspecified(&self.group_by_list, |key| &key.column.collation)
-    }
-}
-
-fn collations_unless_all_unspecified<T>(
-    keys: &[T],
-    collation: fn(&T) -> &Collation,
-) -> impl ExactSizeIterator<Item = &Collation> {
-    let keys = if keys.iter().any(|key| collation(key).is_specified()) {
-        keys
-    } else {
-        &[]
-    };
-    keys.iter().map(collation)
-}
-
 /// `AFTER MATCH SKIP`: where matching resumes after a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AfterMatchSkipMode {
@@ -491,13 +472,6 @@ impl KeyColumnRef {
     }
 }
 
-impl WindowPartitioning {
-    /// The collation of each partitioning key, or nothing when no key has one.
-    pub fn key_collations(&self) -> impl ExactSizeIterator<Item = &Collation> {
-        collations_unless_all_unspecified(&self.partition_by_list, |key| &key.column.collation)
-    }
-}
-
 impl WindowFrameExpr {
     /// The boundary's kind, without its offset.
     pub fn boundary_type(&self) -> BoundaryType {
@@ -507,18 +481,6 @@ impl WindowFrameExpr {
             WindowFrameExpr::CurrentRow => BoundaryType::CurrentRow,
             WindowFrameExpr::OffsetFollowing(_) => BoundaryType::OffsetFollowing,
             WindowFrameExpr::UnboundedFollowing => BoundaryType::UnboundedFollowing,
-        }
-    }
-
-    /// The offset expression of an `n PRECEDING` or `n FOLLOWING` boundary.
-    pub fn offset(&self) -> Option<&Expr> {
-        match self {
-            WindowFrameExpr::OffsetPreceding(offset) | WindowFrameExpr::OffsetFollowing(offset) => {
-                Some(offset)
-            }
-            WindowFrameExpr::UnboundedPreceding
-            | WindowFrameExpr::CurrentRow
-            | WindowFrameExpr::UnboundedFollowing => None,
         }
     }
 }

@@ -15,6 +15,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   with a `SchemaObjectKind`, `DropEntity` drops a generic object, `AlterObject` is every
   `ALTER TABLE`, and `Transaction` is `BEGIN`, `COMMIT` and `ROLLBACK`.
 - A resolved statement does not hold the hints ahead of it.
+- `key_collations()` of the grouping and partitioning nodes and `WindowFrameExpr::offset()` are gone.
 - `CatalogTablePath::is_argument` tells the argument `TABLE t` of a table function.
 - A system variable has one dotted name, `SystemVariable::name()`, in place of `name_path()`.
 - `AnalyzeOptions` has public fields in place of methods, and `in_script_or_session` and
