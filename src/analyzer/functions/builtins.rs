@@ -1825,6 +1825,11 @@ builtin_functions! {
             named_opt(String, "model").required(),
         ] -> Float64
     ) { coerced_argument_check: Some(ai::similarity) },
+    AiParseDocument => "ai.parse_document" = REMOTE_SCALAR([
+        pos_or_named(Any1, "document").required(),
+        named_literal(String, "connection_id"),
+        named_opt(Json, "options").constrained(&ANALYSIS_TIME_CONSTANT),
+    ] -> Json) { coerced_argument_check: Some(ai::parse_document) },
     AiTranslate => "ai.translate" = REMOTE_SCALAR([
         pos_or_named(String, "content").required(),
         pos_or_named(String, "target_language").required(),

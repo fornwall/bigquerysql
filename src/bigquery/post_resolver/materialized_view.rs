@@ -297,9 +297,11 @@ fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
             args,
             ..
         } => match function {
-            B::Rand | B::GenerateUuid | B::AiTranslate | B::ObjFetchMetadata => {
-                (if aggregates { 1 } else { 13 }, NON_DETERMINISTIC_FUNCTION)
-            }
+            B::Rand
+            | B::GenerateUuid
+            | B::AiParseDocument
+            | B::AiTranslate
+            | B::ObjFetchMetadata => (if aggregates { 1 } else { 13 }, NON_DETERMINISTIC_FUNCTION),
             B::ToJsonString if args.first().is_some_and(|arg| arg.ty().nests_fields()) => (
                 if aggregates { 0 } else { 12 },
                 "Materialized views may not use the TO_JSON_STRING function with a STRUCT input.",

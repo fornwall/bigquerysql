@@ -1,5 +1,5 @@
 use crate::ascii::AsciiCase as _;
-mod ai;
+pub(crate) mod ai;
 mod argument_check;
 mod argument_type;
 pub(crate) mod builtins;

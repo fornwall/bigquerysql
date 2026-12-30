@@ -829,6 +829,43 @@ SELECT IF(FALSE, AI.IF('a', connection_id => 'c'), TRUE)
 CREATE VIEW v AS SELECT AI.SCORE('a', connection_id => 'projects/p/connections/c') AS x
   InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
 
+# The connection of an AI function is a string literal, whatever its other arguments are
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.IF('a', connection_id => ('us.c'))
+SELECT ai.if(nope, connection_id => c) FROM (SELECT 'us.c' AS c)
+  The connection_id argument of ai.if() must be a string literal. at [1:37]
+SELECT AI.GENERATE('a', connection_id => CAST('us.c' AS STRING))
+  The connection_id argument of AI.GENERATE() must be a string literal. at [1:42]
+SELECT AI.AGG('a', 'b', connection_id => 1) OVER () FROM UNNEST([1])
+  The connection_id argument of AI.AGG() must be a string literal. at [1:42]
+SELECT AI.TRANSLATE('a', 'fr', connection_id => @p)
+  The connection_id argument of AI.TRANSLATE() must be a string literal. at [1:49]
+SELECT AI.IF('a', connection_id => NULL)
+  The connection_id argument of ai.if must be a string literal. at [1:8]
+SELECT SAFE.AI.PARSE_DOCUMENT('a', connection_id => 1)
+  No matching signature for function BIGQUERYGOOGLESQL:AI.PARSE_DOCUMENT
+    Argument types: STRING, connection_id => INT64
+    Signature: AI.PARSE_DOCUMENT([document=>]T1, [connection_id => STRING], [options => JSON])
+      Named argument `connection_id`: Unable to coerce type INT64 to expected type STRING at [1:8]
+
+# AI.PARSE_DOCUMENT takes the address of a document or a STRUCT of any fields
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT AI.PARSE_DOCUMENT('gs://b/x'), AI.PARSE_DOCUMENT(document => OBJ.MAKE_REF('gs://b/x', 'us.c')), AI.PARSE_DOCUMENT((1, 2), options => JSON '1')
+  tree: FunctionCall(ai.parse_document, args=[Literal(String("gs://b/x"), STRING)], JSON)
+SELECT AI.PARSE_DOCUMENT(NULL)
+  The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but got INT64. at [1:8]
+SELECT AI.PARSE_DOCUMENT(['a'])
+  The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but got ARRAY<STRING>. at [1:8]
+SELECT AI.PARSE_DOCUMENT('a', options => PARSE_JSON('{}'))
+  Argument 'options' to BIGQUERYGOOGLESQL:AI.PARSE_DOCUMENT must be an analysis time constant at [1:31]
+SELECT AI.PARSE_DOCUMENT('a', options => 1)
+  No matching signature for function BIGQUERYGOOGLESQL:AI.PARSE_DOCUMENT
+    Argument types: STRING, options => INT64
+    Signature: AI.PARSE_DOCUMENT([document=>]T1, [connection_id => STRING], [options => JSON])
+      Named argument `options`: Unable to coerce type INT64 to expected type JSON at [1:8]
+SELECT SAFE.AI.PARSE_DOCUMENT('gs://b/x')
+  SAFE with function ai.parse_document is not supported.
+
 # The options of an AI function
 SELECT AI.IF('a', optimization_mode => 'minimize_cost', max_error_ratio => NULL), AI.IF('a', optimization_mode => NULL, max_error_ratio => 1.0)
 SELECT AI.IF('a', optimization_mode => 'x', max_error_ratio => 1.5)

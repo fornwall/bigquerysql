@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use super::argument_check::{Arguments, literal, string};
 use super::argument_type::BuiltinArgumentType as A;
+use super::named::{argument_name, argument_value};
 use crate::analyzer::types::is_literal;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::hash::HashSet;
 use crate::resolved as r;
 use crate::stable_sort;
@@ -104,6 +106,19 @@ pub(super) fn similarity(call: &Arguments<'_>) -> Result<()> {
     service(call)
 }
 
+pub(super) fn parse_document(call: &Arguments<'_>) -> Result<()> {
+    let ty = call.args[0].ty();
+    if !matches!(ty, Type::String | Type::Struct(_)) {
+        reject!(
+            call.span,
+            "The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but \
+             got {}.",
+            ty.short_type_name()
+        );
+    }
+    service(call)
+}
+
 pub(super) fn translate(call: &Arguments<'_>) -> Result<()> {
     if !call.named("return_details").is_none_or(is_literal) {
         reject!(
@@ -132,6 +147,34 @@ fn struct_is_object_ref(call: &Arguments<'_>, ty: &Type, name: &str) -> Result<(
             "Unsupported type {} for field `{name}`. Supported types are STRING or ObjectRef.",
             ty.short_type_name()
         );
+    }
+    Ok(())
+}
+
+/// Checks that a call of `function`, written as `path`, names its connection in a literal, which
+/// BigQuery reads before it resolves the arguments.
+pub(crate) fn connection_literal(
+    function: BuiltinFunction,
+    path: &ast::PathExpression,
+    args: &[ast::Expr],
+) -> Result<()> {
+    if !function.name().starts_with("ai.") || function == BuiltinFunction::AiCountTokens {
+        return Ok(());
+    }
+    for arg in args {
+        let value = argument_value(arg).unparenthesized();
+        if argument_name(arg).is_some_and(|name| name.name.eq_ignore_case("connection_id"))
+            && !matches!(
+                value,
+                ast::Expr::StringLiteral { .. } | ast::Expr::NullLiteral { .. }
+            )
+        {
+            reject!(
+                value.span(),
+                "The connection_id argument of {}() must be a string literal.",
+                path.name_strs().join(".")
+            );
+        }
     }
     Ok(())
 }

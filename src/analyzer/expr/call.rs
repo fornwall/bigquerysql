@@ -361,6 +361,11 @@ impl Analyzer<'_> {
             let name = path.names[0].name.to_upper();
             reject!(span, "DISTINCT is not allowed for function {name}");
         }
+        if let Function::Builtin(function) = function
+            && !is_safe
+        {
+            functions::ai::connection_literal(function, path, args)?;
+        }
         let name = match &function {
             Function::Builtin(function) => single.unwrap_or_else(|| function.name()).into(),
             Function::UserDefined(function) => {
