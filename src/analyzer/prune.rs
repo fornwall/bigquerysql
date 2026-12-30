@@ -18,6 +18,10 @@ impl ColumnIdSet {
         added
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(crate) fn contains(&self, id: usize) -> bool {
         (self.0.get(id / 64)).is_some_and(|word| word & (1 << (id % 64)) != 0)
     }

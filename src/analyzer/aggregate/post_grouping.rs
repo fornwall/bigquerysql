@@ -19,6 +19,9 @@ impl Analyzer<'_> {
             return self.column_calls(column);
         }
         let mut calls = CallKinds::default();
+        if self.block.aggregate_columns.is_empty() && self.block.analytic_columns.is_empty() {
+            return calls;
+        }
         any_operand(expr, &mut |operand| {
             let operand = self.expr_calls(operand);
             calls.aggregate |= operand.aggregate;
