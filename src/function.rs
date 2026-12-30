@@ -3,7 +3,8 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use crate::resolved::{FunctionSignature, visit::Node};
+use crate::resolved::visit::Node;
+use crate::resolved::{ComputedColumn, Expr, FunctionSignature};
 
 pub use crate::analyzer::functions::builtins::BuiltinFunction;
 
@@ -60,13 +61,13 @@ pub struct WindowSupport {
 }
 
 /// The analyzed body of a SQL function.
-#[derive(Debug, Clone, Copy)]
-pub struct ResolvedFunctionBody<'a> {
+#[derive(Debug, Clone)]
+pub struct ResolvedFunctionBody {
     /// The body's expression.
-    pub expr: &'a crate::resolved::Expr,
+    pub expr: Expr,
     /// The aggregates an aggregate function's body computes, which `expr` refers to by
     /// column; empty for a scalar function.
-    pub aggregate_expression_list: &'a [crate::resolved::ComputedColumn],
+    pub aggregate_expression_list: Vec<ComputedColumn>,
 }
 
 /// The parsed body of a SQL function with an `ANY TYPE` argument, or of a table function with one
@@ -84,32 +85,20 @@ pub struct TemplatedFunctionBody<'a, Body = crate::ast::Expr> {
     pub default_project: Option<&'a str>,
 }
 
-impl<'a> ResolvedFunctionBody<'a> {
+impl ResolvedFunctionBody {
     /// The aggregate expressions that the body computes, then its expression, which reads them.
-    pub fn nodes(self) -> impl DoubleEndedIterator<Item = Node<'a>> {
+    pub fn nodes(&self) -> impl DoubleEndedIterator<Item = Node<'_>> {
         let aggregates = self.aggregate_expression_list.iter();
-        (aggregates.map(Node::ComputedColumn)).chain(std::iter::once(Node::Expr(self.expr)))
+        (aggregates.map(Node::ComputedColumn)).chain(std::iter::once(Node::Expr(&self.expr)))
     }
 }
 
-/// A function the catalog provides, such as a SQL or JavaScript UDF: its name, its kind, the
-/// signature that calls are matched against, and for a SQL function, optionally its body.
-///
-/// Only the last three methods are required. Analysis checks a call to the function as
-/// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
-/// [`window`](Self::window) says otherwise.
+/// A function of a [`Catalog`](crate::Catalog), such as a SQL or JavaScript UDF. Analysis reads its
+/// [`definition`](Self::definition), whose fields a `dyn UserDefinedFunction` dereferences to;
+/// anything else that the implementing type holds is the catalog's own.
 pub trait UserDefinedFunction: std::any::Any + Send + Sync {
-    /// `None`, the default, for a function written in SQL. For any other, the group that BigQuery
-    /// writes before its name in some errors, as in `js:dataset.f`.
-    fn group(&self) -> Option<&str> {
-        None
-    }
-
-    /// The `OVER` clause that a call may have. `None`, the default, makes the function a routine,
-    /// for which BigQuery rejects `OVER`.
-    fn window(&self) -> Option<WindowSupport> {
-        None
-    }
+    /// What analysis reads of the function.
+    fn definition(&self) -> &SimpleFunction;
 
     /// The parsed body of a SQL function with an `ANY TYPE` argument, which analysis analyzes
     /// again for each call; `None`, the default, for any other function.
@@ -117,49 +106,82 @@ pub trait UserDefinedFunction: std::any::Any + Send + Sync {
         None
     }
 
-    /// The function a call to a function with a [`templated_body`](Self::templated_body)
-    /// resolves to, once analysis has analyzed the body for the call's argument types:
-    /// `signature` holds those types and the result type, and `body` the analyzed body. The
-    /// returned function keeps this function's name and returns `signature` from
-    /// [`signature`](Self::signature) and `body` from [`resolved_body`](Self::resolved_body).
-    /// The default fails as unsupported.
+    /// The function that a call to one with a [`templated_body`](Self::templated_body) resolves
+    /// to, once analysis has analyzed the body for the arguments of the call. The returned
+    /// function has `specialized` for its [`definition`](Self::definition). The default fails as
+    /// unsupported.
     fn specialize_sql_body(
         &self,
-        _signature: FunctionSignature,
-        _body: crate::resolved::Expr,
+        _specialized: SimpleFunction,
     ) -> crate::Result<Arc<dyn UserDefinedFunction>> {
         Err(crate::Error::unsupported(
             "a call to a SQL function with an ANY TYPE argument whose catalog does not implement \
              specialize_sql_body",
         ))
     }
+}
 
-    /// The analyzed body of a SQL function, so that the rules checked on a query, such as a
-    /// materialized view's, also reach the functions it calls; `None`, the default, when the
-    /// catalog does not have it.
-    fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {
-        None
+impl std::ops::Deref for dyn UserDefinedFunction {
+    type Target = SimpleFunction;
+
+    fn deref(&self) -> &SimpleFunction {
+        self.definition()
     }
-
-    /// Whether the function was made by `CREATE TEMP FUNCTION`; `false` is the default. No view and
-    /// no function that stays may call one.
-    fn is_temporary(&self) -> bool {
-        false
-    }
-
-    /// The function's name, one element per dotted part.
-    fn name_path(&self) -> &[String];
-    /// Whether the function is scalar, aggregate or analytic.
-    fn kind(&self) -> FunctionKind;
-    /// The signature that calls are matched against, whose arguments have the names the body of a
-    /// SQL function uses. Only a function with a [`templated_body`](Self::templated_body) has
-    /// `ANY TYPE` in it.
-    fn signature(&self) -> &FunctionSignature;
 }
 
 impl fmt::Debug for dyn UserDefinedFunction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.name_path().fmt(f)
+        self.name_path.fmt(f)
+    }
+}
+
+/// The name, the signature and the body of a user-defined function.
+#[derive(Debug, Clone)]
+pub struct SimpleFunction {
+    /// The function's name, one element per dotted part.
+    pub name_path: Vec<String>,
+    /// Whether the function is scalar, aggregate or analytic.
+    pub kind: FunctionKind,
+    /// The signature that calls are matched against, whose arguments have the names the body of a
+    /// SQL function uses. Only a function with a
+    /// [`templated_body`](UserDefinedFunction::templated_body) has `ANY TYPE` in it.
+    pub signature: FunctionSignature,
+    /// `None` for a function written in SQL. For any other, the group that BigQuery writes before
+    /// its name in some errors, as in `js:dataset.f`.
+    pub group: Option<&'static str>,
+    /// The `OVER` clause that a call may have. `None` for a routine, a function made by
+    /// `CREATE FUNCTION`, for which BigQuery rejects `OVER`.
+    pub window: Option<WindowSupport>,
+    /// Whether the function was made by `CREATE TEMP FUNCTION`. No view and no function that stays
+    /// may call one.
+    pub is_temporary: bool,
+    /// The analyzed body of a SQL function, which the rules on a query, such as those of a
+    /// materialized view, look through; `None` when there is none to inspect.
+    pub resolved_body: Option<ResolvedFunctionBody>,
+}
+
+impl SimpleFunction {
+    /// A stored SQL function without its body.
+    pub fn new(
+        name_path: impl IntoIterator<Item = impl Into<String>>,
+        kind: FunctionKind,
+        signature: FunctionSignature,
+    ) -> Self {
+        Self {
+            name_path: name_path.into_iter().map(Into::into).collect(),
+            kind,
+            signature,
+            group: None,
+            window: None,
+            is_temporary: false,
+            resolved_body: None,
+        }
+    }
+}
+
+impl UserDefinedFunction for SimpleFunction {
+    fn definition(&self) -> &SimpleFunction {
+        self
     }
 }
 
@@ -177,7 +199,7 @@ impl Function {
     pub fn name(&self) -> Cow<'_, str> {
         match self {
             Function::Builtin(function) => Cow::Borrowed(function.registered_name()),
-            Function::UserDefined(function) => Cow::Owned(function.name_path().join(".")),
+            Function::UserDefined(function) => Cow::Owned(function.name_path.join(".")),
         }
     }
 
@@ -196,7 +218,7 @@ impl Function {
     pub fn kind(&self) -> FunctionKind {
         match self {
             Function::Builtin(function) => function.kind(),
-            Function::UserDefined(function) => function.kind(),
+            Function::UserDefined(function) => function.kind,
         }
     }
 
@@ -225,7 +247,7 @@ impl Hash for Function {
     fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
             Function::Builtin(function) => function.hash(state),
-            Function::UserDefined(function) => function.name_path().hash(state),
+            Function::UserDefined(function) => function.name_path.hash(state),
         }
     }
 }

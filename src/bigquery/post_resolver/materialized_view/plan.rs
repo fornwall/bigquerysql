@@ -184,9 +184,9 @@ impl<'a> Plan<'a> {
                         place.in_subquery = true;
                     }
                     if let Some(function) = expr.user_defined_function()
-                        && let Some(body) = function.resolved_body()
+                        && let Some(body) = &function.resolved_body
                         && let Some(at) = sources.function(function)
-                        && enters(std::ptr::from_ref(body.expr) as usize)
+                        && enters(std::ptr::from_ref(&body.expr) as usize)
                     {
                         let inside = Place {
                             body: at + 1,

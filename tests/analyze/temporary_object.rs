@@ -1,8 +1,8 @@
 //! The bodies of views and functions that name what only a session has.
 
 use crate::schema::table;
-use crate::stub_function::{StubFunction, function};
-use bigquerysql::catalog::SimpleTable;
+use crate::stub_function::function;
+use bigquerysql::catalog::{SimpleFunction, SimpleTable};
 use bigquerysql::resolved::FunctionKind;
 use bigquerysql::{AnalyzeOptions, SimpleCatalog, analyze_with};
 
@@ -25,7 +25,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         is_temporary: true,
         ..table(name, "x INT64")
     };
-    let function = |declaration: &str| StubFunction {
+    let function = |declaration: &str| SimpleFunction {
         is_temporary: true,
         ..function(declaration)
     };
@@ -35,7 +35,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table(temporary("temp2"))
         .with_function(function("f() INT64"))
         .with_function(function("G() INT64"))
-        .with_function(StubFunction {
+        .with_function(SimpleFunction {
             kind: FunctionKind::Aggregate,
             ..function("total(x INT64) INT64")
         })

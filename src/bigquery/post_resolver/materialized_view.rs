@@ -329,7 +329,7 @@ fn copied_column(mut expr: &r::Expr) -> Option<&r::ResolvedColumn> {
             r::Expr::ArgumentRef { name, .. } => {
                 let (function, args, parent): (&dyn UserDefinedFunction, &[r::Expr], _) =
                     *bindings.get(scope?)?;
-                let signature = function.signature();
+                let signature = &function.signature;
                 let mut parameters = signature.arguments.iter();
                 let index = parameters.position(|parameter| parameter.name.eq_ignore_case(name))?;
                 expr = args.get(index)?;
@@ -340,10 +340,10 @@ fn copied_column(mut expr: &r::Expr) -> Option<&r::ResolvedColumn> {
                 args,
                 ..
             } => {
-                let body = function.resolved_body()?;
+                let body = function.resolved_body.as_ref()?;
                 bindings.push((&**function, args.as_slice(), scope));
                 scope = Some(bindings.len() - 1);
-                expr = body.expr;
+                expr = &body.expr;
             }
             r::Expr::Cast {
                 expr: input,
@@ -374,7 +374,7 @@ fn unsupported_aggregation(call: &r::AggregateCall) -> Option<Refusal> {
     let function = match &call.function {
         Function::Builtin(function) => *function,
         Function::UserDefined(function) => {
-            let is_transformed = copied_column(function.resolved_body()?.expr).is_none();
+            let is_transformed = copied_column(&function.resolved_body.as_ref()?.expr).is_none();
             return is_transformed.then(|| (7, TRANSFORMED_AGGREGATE_OUTPUT.into()));
         }
     };

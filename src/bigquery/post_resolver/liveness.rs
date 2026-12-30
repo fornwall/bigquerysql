@@ -233,7 +233,7 @@ fn body_may_fail(function: &Arc<dyn UserDefinedFunction>, bodies: &mut Bodies) -
     if let Some((_, may_fail)) = known {
         return *may_fail;
     }
-    let Some(body) = function.resolved_body() else {
+    let Some(body) = &function.resolved_body else {
         return false;
     };
     let roots: Vec<_> = body.nodes().collect();

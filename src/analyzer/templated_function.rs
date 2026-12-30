@@ -13,7 +13,7 @@ use crate::catalog::{
     TableValuedFunctionArgumentKind, TableValuedFunctionSignature, TemplatedFunctionBody,
 };
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::UserDefinedFunction;
+use crate::function::{ResolvedFunctionBody, SimpleFunction, UserDefinedFunction};
 use crate::resolved as r;
 use crate::{ascii, ast};
 
@@ -80,10 +80,10 @@ impl<'a> Analyzer<'a> {
     ) -> Result<functions::ResolvedCall> {
         let args = self.bind_user_defined_arguments(&**function, call, args)?;
         let named = Named::function(&call.name);
-        self.reject_recursive_template(function.name_path(), "function", &named, call.span)?;
+        self.reject_recursive_template(&function.name_path, "function", &named, call.span)?;
         let specializations = &self.templated_functions.specializations;
         let known = specializations.iter().find(|[template, specialized]| {
-            let mut arguments = specialized.signature().arguments.iter().zip(&args);
+            let mut arguments = specialized.signature.arguments.iter().zip(&args);
             Arc::ptr_eq(template, function)
                 && arguments.all(|(argument, arg)| argument.ty.as_ref() == Some(arg.ty()))
         });
@@ -150,12 +150,12 @@ impl<'a> Analyzer<'a> {
         let template = function
             .templated_body()
             .expect("the caller selected a SQL template");
-        let mut arguments = function.signature().arguments.clone();
+        let mut arguments = function.signature.arguments.clone();
         for (argument, arg) in arguments.iter_mut().zip(args) {
             argument.ty = Some(arg.ty().clone());
         }
         let root = Node::Expr(template.body);
-        let mut analyzer = self.analyzer_of_template(function.name_path(), &template, root);
+        let mut analyzer = self.analyzer_of_template(&function.name_path, &template, root);
         // Without what is known already, a chain of templates that each call the two before it would
         // resolve the first of them as often as there are ways to reach it.
         let known = &mut self.templated_functions.specializations;
@@ -178,7 +178,7 @@ impl<'a> Analyzer<'a> {
                 functions::collation_debug(&body.value_collation())
             );
         }
-        let body = match &function.signature().result {
+        let body = match &function.signature.result {
             None => body,
             Some(ty) => analyzer
                 .coerce_to_declared_return_type(body, ty, None)
@@ -191,7 +191,14 @@ impl<'a> Analyzer<'a> {
         self.next_column_id = analyzer.next_column_id;
         self.templated_functions.specializations = analyzer.templated_functions.specializations;
         let result = Some(body.ty().clone());
-        function.specialize_sql_body(r::FunctionSignature { arguments, result }, body)
+        function.specialize_sql_body(SimpleFunction {
+            signature: r::FunctionSignature { arguments, result },
+            resolved_body: Some(ResolvedFunctionBody {
+                expr: body,
+                aggregate_expression_list: Vec::new(),
+            }),
+            ..function.definition().clone()
+        })
     }
 
     /// The function that a call of the SQL template `function` with `arguments` resolves to.

@@ -1,7 +1,7 @@
 use crate::schema::table;
-use crate::stub_function::{StubFunction, function};
+use crate::stub_function::function;
 use bigquerysql::SimpleCatalog;
-use bigquerysql::catalog::{PropertyGraph, WindowOrdering, WindowSupport};
+use bigquerysql::catalog::{PropertyGraph, SimpleFunction, WindowOrdering, WindowSupport};
 use bigquerysql::resolved::FunctionKind;
 
 const WINDOW: Option<WindowSupport> = Some(WindowSupport {
@@ -11,8 +11,8 @@ const WINDOW: Option<WindowSupport> = Some(WindowSupport {
     null_handling: false,
 });
 
-fn aggregate(declaration: &str) -> StubFunction {
-    StubFunction {
+fn aggregate(declaration: &str) -> SimpleFunction {
+    SimpleFunction {
         kind: FunctionKind::Aggregate,
         ..function(declaration)
     }
@@ -21,7 +21,7 @@ fn aggregate(declaration: &str) -> StubFunction {
 pub(crate) fn catalog() -> SimpleCatalog {
     let mut with_a_constant = aggregate("h(x INT64, y INT64) INT64");
     with_a_constant.signature.arguments[1].is_not_aggregate = true;
-    let js = |function| StubFunction {
+    let js = |function| SimpleFunction {
         group: Some("js"),
         ..function
     };
@@ -32,11 +32,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
         aggregate("f(x INT64) INT64"),
         function("scalar(x INT64) INT64"),
         with_a_constant,
-        StubFunction {
+        SimpleFunction {
             window: WINDOW,
             ..aggregate("g(x INT64, y INT64) INT64")
         },
-        StubFunction {
+        SimpleFunction {
             kind: FunctionKind::Analytic,
             window: WINDOW,
             ..function("nullary_analytic() INT64")

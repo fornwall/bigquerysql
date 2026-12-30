@@ -456,7 +456,7 @@ impl Analyzer<'_> {
         });
         for name in calls {
             let function = self.catalog.find_function(&name);
-            if function.is_ok_and(|function| function.is_temporary()) {
+            if function.is_ok_and(|function| function.is_temporary) {
                 named.functions.insert(name.join("."));
             }
         }

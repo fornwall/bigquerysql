@@ -12,8 +12,6 @@ use bigquerysql::resolved::{self as r, ArgumentCardinality, Function};
 use bigquerysql::types::{Collation, CollationName, StructField, TypeParameters};
 use bigquerysql::{Column, Error, ErrorKind, Span, Type, catalog as c};
 
-use crate::reference::catalog::SampleFunction;
-
 pub fn upstream_debug_string(stmt: &r::Statement) -> String {
     printed(&stmt.node())
 }
@@ -1739,12 +1737,10 @@ fn concrete_signature_string(tvf: &r::TvfScan) -> String {
 fn qualified_function_name(function: &Function) -> String {
     match function {
         Function::Builtin(_) => format!("GoogleSQL:{function}"),
+        // GoogleSQL's name for the group of a SQL function.
         Function::UserDefined(definition) => {
-            let sample = definition.downcast_ref::<SampleFunction>();
-            let sample = sample.unwrap_or_else(|| {
-                panic!("no upstream function group is recorded for `{function}`")
-            });
-            format!("{}:{function}", sample.group())
+            let group = definition.group.unwrap_or("Lazy_resolution_function");
+            format!("{group}:{function}")
         }
     }
 }

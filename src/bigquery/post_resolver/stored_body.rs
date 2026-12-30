@@ -103,9 +103,9 @@ pub(super) fn temporary_objects(stmt: &r::Statement) -> Result<()> {
         {
             named.tables.insert(scan.path.to_string());
         } else if let Some(function) = node.as_expr().and_then(r::Expr::user_defined_function)
-            && function.is_temporary()
+            && function.is_temporary
         {
-            named.functions.insert(function.name_path().join("."));
+            named.functions.insert(function.name_path.join("."));
         }
     }
     named.error(object).map_or(Ok(()), Err)

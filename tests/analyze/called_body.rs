@@ -1,11 +1,8 @@
-use super::{analyzed_against, assert_well_formed};
+use super::assert_well_formed;
 use crate::schema::table;
-use crate::stub_function::{StubFunction, function};
-use bigquerysql::resolved::visit::Visitable as _;
+use bigquerysql::catalog::{ResolvedFunctionBody, SimpleFunction};
 use bigquerysql::resolved::{FunctionKind, Statement};
-use bigquerysql::{
-    AnalyzeOptions, Catalog as _, Error, SimpleCatalog, analyze_parsed, parse_statements,
-};
+use bigquerysql::{AnalyzeOptions, Error, SimpleCatalog, analyze_parsed, parse_statements};
 
 /// Analyzes the last statement of `script`, which can call the functions that the others
 /// create.
@@ -21,16 +18,19 @@ pub(crate) fn tree(script: &str) -> Result<String, Error> {
         let Statement::CreateFunction(create) = analysis.into_statement() else {
             panic!("only the last statement calls")
         };
-        let mut created = function("f() INT64");
-        created.name_path = create.name_path;
-        if create.is_aggregate {
-            created.kind = FunctionKind::Aggregate;
-        }
-        created.signature = create.signature;
-        if let Some(body) = create.function_expression {
+        let kind = if create.is_aggregate {
+            FunctionKind::Aggregate
+        } else {
+            FunctionKind::Scalar
+        };
+        let mut created = SimpleFunction::new(create.name_path, kind, create.signature);
+        if let Some(expr) = create.function_expression {
             let result = &mut created.signature.result;
-            *result = result.take().or_else(|| Some(body.ty().clone()));
-            created.body = (body, create.aggregate_expression_list).into();
+            *result = result.take().or_else(|| Some(expr.ty().clone()));
+            created.resolved_body = Some(ResolvedFunctionBody {
+                expr,
+                aggregate_expression_list: create.aggregate_expression_list,
+            });
         }
         catalog = catalog.with_function(created);
     }
@@ -47,17 +47,4 @@ fn a_body_is_walked_once_however_often_it_is_called() {
         script += &format!("CREATE FUNCTION f{level}() AS (f{called}() + f{called}()); ");
     }
     tree(&(script + "SELECT f63()")).unwrap();
-}
-
-#[test]
-fn a_function_that_calls_itself_is_walked_once() {
-    let catalog = SimpleCatalog::new().with_function(function("f() INT64"));
-    let statement = analyzed_against(&catalog, "SELECT f()");
-    let call = statement
-        .descendants()
-        .find_map(|node| node.as_expr().cloned());
-    let cycle = catalog.find_function(&["f"]).unwrap();
-    let body = &cycle.downcast_ref::<StubFunction>().unwrap().body;
-    body.set((call.expect("a call"), Vec::new())).unwrap();
-    analyzed_against(&catalog, "SELECT f()");
 }

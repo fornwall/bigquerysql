@@ -141,5 +141,5 @@ pub(super) fn called_body<'a>(
         return None;
     }
     functions.push(address);
-    Some(function.resolved_body()?.nodes())
+    Some(function.resolved_body.as_ref()?.nodes())
 }

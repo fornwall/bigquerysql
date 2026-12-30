@@ -6,9 +6,8 @@ use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
     GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
     GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, Model, PropertyGraph,
-    SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionSignature, UserDefinedFunction,
-    WindowOrdering, WindowSupport,
+    SimpleFunction, SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
+    TableValuedFunctionArgumentKind, TableValuedFunctionSignature, WindowOrdering, WindowSupport,
 };
 use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
@@ -120,7 +119,7 @@ fn catalog(entries: &[Entry]) -> SimpleCatalog {
             }
             "parameter" => catalog,
             kind if kind.starts_with("missing ") => catalog,
-            _ => catalog.with_function(SampleFunction::new(&entries[0])),
+            _ => catalog.with_function(function(&entries[0])),
         };
     }
     catalog
@@ -405,78 +404,40 @@ fn table_valued_function_argument(text: &str) -> TableValuedFunctionArgument {
     }
 }
 
-#[derive(Debug)]
-pub struct SampleFunction {
-    name_path: Vec<String>,
-    /// The words before the name, such as `sql aggregate function`.
-    description: &'static str,
-    signature: FunctionSignature,
-}
-
-impl SampleFunction {
-    fn new(entry: &Entry) -> SampleFunction {
-        let argument = |text: &str| {
-            let column = &columns(text)[0];
-            FunctionSignatureArgument {
-                name: column.name.to_string(),
-                ty: Some(column.ty.clone()),
-                is_not_aggregate: false,
-            }
-        };
-        let (arguments, result) = entry.rest.split_once(") -> ").expect(entry.line);
-        SampleFunction {
-            name_path: vec![entry.name.to_owned()],
-            description: entry.kind,
-            signature: FunctionSignature {
-                arguments: split_list(arguments).map(argument).collect(),
-                result: Some(analyze_type(result).expect(result).ty),
-            },
+fn function(entry: &Entry) -> SimpleFunction {
+    let argument = |text: &str| {
+        let column = &columns(text)[0];
+        FunctionSignatureArgument {
+            name: column.name.to_string(),
+            ty: Some(column.ty.clone()),
+            is_not_aggregate: false,
         }
-    }
-
-    pub fn group(&self) -> &'static str {
-        if self.description.starts_with("sql ") {
-            "Lazy_resolution_function"
-        } else {
-            "sample_functions"
-        }
-    }
-}
-
-impl UserDefinedFunction for SampleFunction {
-    fn group(&self) -> Option<&str> {
-        (!self.description.starts_with("sql ")).then_some("sample_functions")
-    }
-
-    fn window(&self) -> Option<WindowSupport> {
-        let (ordering, framing) = match self.name_path[0].as_str() {
-            "afn_order" => (WindowOrdering::Required, false),
-            "afn_no_order_no_frame" => (WindowOrdering::Unsupported, false),
-            "afn_agg" => (WindowOrdering::Optional, true),
-            _ => return None,
-        };
-        Some(WindowSupport {
-            partitioning: true,
-            ordering,
-            framing,
-            null_handling: false,
-        })
-    }
-
-    fn name_path(&self) -> &[String] {
-        &self.name_path
-    }
-
-    fn kind(&self) -> FunctionKind {
-        match self.description {
-            "analytic function" => FunctionKind::Analytic,
-            "aggregate function" | "sql aggregate function" => FunctionKind::Aggregate,
-            _ => FunctionKind::Scalar,
-        }
-    }
-
-    fn signature(&self) -> &FunctionSignature {
-        &self.signature
+    };
+    let (arguments, result) = entry.rest.split_once(") -> ").expect(entry.line);
+    let signature = FunctionSignature {
+        arguments: split_list(arguments).map(argument).collect(),
+        result: Some(analyze_type(result).expect(result).ty),
+    };
+    let kind = match entry.kind {
+        "analytic function" => FunctionKind::Analytic,
+        "aggregate function" | "sql aggregate function" => FunctionKind::Aggregate,
+        _ => FunctionKind::Scalar,
+    };
+    let window = |ordering, framing| WindowSupport {
+        partitioning: true,
+        ordering,
+        framing,
+        null_handling: false,
+    };
+    SimpleFunction {
+        group: (!entry.kind.starts_with("sql ")).then_some("sample_functions"),
+        window: match entry.name {
+            "afn_order" => Some(window(WindowOrdering::Required, false)),
+            "afn_no_order_no_frame" => Some(window(WindowOrdering::Unsupported, false)),
+            "afn_agg" => Some(window(WindowOrdering::Optional, true)),
+            _ => None,
+        },
+        ..SimpleFunction::new([entry.name], kind, signature)
     }
 }
 

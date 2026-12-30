@@ -87,7 +87,7 @@ impl Catalog for SnapshotReadingCatalog {
 
     fn find_function(&self, _path: &[&str]) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
         let body = "(SELECT MAX(b) FROM ds.t FOR SYSTEM_TIME AS OF '2026-01-01')";
-        Ok(Arc::new(templated_function(body)))
+        Ok(Arc::new(templated_function("f", body)))
     }
 }
 

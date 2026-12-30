@@ -1,4 +1,4 @@
-use super::stub_function::{StubFunction, templated_function};
+use super::stub_function::{TemplatedFunction, templated_function};
 use super::{catalog, resolved};
 use bigquerysql::catalog::{CatalogError, Table, UserDefinedFunction};
 use bigquerysql::{Catalog, ErrorKind, analyze};
@@ -148,7 +148,7 @@ fn table_lookups(sql: &str) -> (bool, usize) {
 #[test]
 fn templates_that_each_call_the_two_before_resolve_once() {
     /// The functions `d.f0`, `d.f1` and so on, and how often one is looked up.
-    struct Chain(Vec<Arc<StubFunction>>, Cell<usize>);
+    struct Chain(Vec<Arc<TemplatedFunction>>, Cell<usize>);
 
     impl Catalog for Chain {
         fn find_function(
@@ -166,10 +166,7 @@ fn templates_that_each_call_the_two_before_resolve_once() {
             0 | 1 => "x".to_owned(),
             _ => format!("d.f{}(x) + d.f{}(x)", at - 1, at - 2),
         };
-        Arc::new(StubFunction {
-            name_path: vec!["d".to_owned(), format!("f{at}")],
-            ..templated_function(&body)
-        })
+        Arc::new(templated_function(&format!("d.f{at}"), &body))
     });
     let chain = Chain(functions.collect(), Cell::new(0));
     analyze("SELECT d.f23(1)", &chain).unwrap();

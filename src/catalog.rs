@@ -50,7 +50,8 @@ pub use tvf::{
 
 pub use crate::bigquery::path::path_segments;
 pub use crate::function::{
-    ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction, WindowOrdering, WindowSupport,
+    ResolvedFunctionBody, SimpleFunction, TemplatedFunctionBody, UserDefinedFunction,
+    WindowOrdering, WindowSupport,
 };
 
 /// The objects a statement may name, as analysis looks them up.
@@ -707,7 +708,7 @@ impl Catalog for SimpleCatalog {
     }
 
     fn find_function(&self, path: &[&str]) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
-        find_by_name_path(&self.functions, path, |f| f.name_path())
+        find_by_name_path(&self.functions, path, |f| &f.name_path)
     }
 
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {

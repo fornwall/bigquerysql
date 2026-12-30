@@ -1,5 +1,6 @@
 use crate::schema::columns;
-use crate::stub_function::{StubFunction, function};
+use crate::stub_function::function;
+use bigquerysql::catalog::SimpleFunction;
 use bigquerysql::types::Collation;
 use bigquerysql::{SimpleCatalog, SimpleTable};
 
@@ -15,7 +16,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
     super::catalog()
         .with_table(SimpleTable::new("mixed", mixed))
         .with_table(SimpleTable::new("binary_u", vec![named("u", "binary")]))
-        .with_function(StubFunction {
+        .with_function(SimpleFunction {
             group: Some("js"),
             ..function("jsf(x STRING) STRING")
         })

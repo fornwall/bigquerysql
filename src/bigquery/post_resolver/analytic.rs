@@ -41,7 +41,7 @@ pub(super) fn partitioned_window(
 ) -> Result<()> {
     let window = match &call.function {
         Function::Builtin(builtin) => builtin.window(),
-        Function::UserDefined(function) => function.window(),
+        Function::UserDefined(function) => function.window,
     };
     if group.partition_by.is_some() && window.is_some_and(|window| !window.partitioning) {
         let name = call.function.name();

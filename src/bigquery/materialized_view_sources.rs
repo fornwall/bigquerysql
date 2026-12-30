@@ -129,7 +129,7 @@ impl<'c> Sources<'c> {
         function: &Arc<dyn UserDefinedFunction>,
         depth: usize,
     ) -> Result<()> {
-        let Some(body) = function.resolved_body() else {
+        let Some(body) = &function.resolved_body else {
             return Ok(());
         };
         self.catalog

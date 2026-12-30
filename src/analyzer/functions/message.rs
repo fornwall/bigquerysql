@@ -255,11 +255,11 @@ pub(crate) fn no_matching_user_defined_signature(
     reason: &str,
     span: Span,
 ) -> Error {
-    let qualifier = CALL.qualifier(function.kind());
+    let qualifier = CALL.qualifier(function.kind);
     let types = argument_types_text(args, input);
     let mut message = no_matching_call(qualifier, name, ON_THE_NEXT_LINE, &types);
     let by_name = input.names.iter().any(Option::is_some);
-    let arguments = function.signature().arguments.iter().map(|argument| {
+    let arguments = function.signature.arguments.iter().map(|argument| {
         let ty = (argument.ty.as_ref()).map_or_else(|| "ANY".to_owned(), Type::short_type_name);
         if by_name && !argument.name.is_empty() {
             format!("[{}=>]{ty}", argument.name)

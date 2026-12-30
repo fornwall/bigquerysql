@@ -1,20 +1,24 @@
 use super::analyzed_against;
 use crate::schema::table;
-use crate::stub_function::{StubFunction, function};
+use crate::stub_function::function;
+use bigquerysql::catalog::{ResolvedFunctionBody, SimpleFunction};
 use bigquerysql::resolved::visit::{Node, Visitable as _};
 use bigquerysql::resolved::{BuiltinFunction, Expr, Function};
 use bigquerysql::{Catalog as _, SimpleCatalog};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 pub(crate) fn catalog() -> SimpleCatalog {
     let body = super::analyzed("CREATE FUNCTION f() AS ('constant')")
         .descendants()
         .find_map(|node| node.as_expr().cloned());
-    let body = OnceLock::from((body.expect("a body"), Vec::new()));
+    let body = ResolvedFunctionBody {
+        expr: body.expect("a body"),
+        aggregate_expression_list: Vec::new(),
+    };
     let mut catalog = SimpleCatalog::new()
         .with_table(table("t", "a INT64, b INT64, c INT64, s STRING"))
-        .with_function(StubFunction {
-            body,
+        .with_function(SimpleFunction {
+            resolved_body: Some(body),
             ..function("ds.sql(s STRING, d DATE) STRING")
         });
     for declaration in [
@@ -35,7 +39,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         "ds.other_language(x STRING) STRING",
         "sq_scratch.js_group(a STRING, b STRING) STRING",
     ] {
-        catalog = catalog.with_function(StubFunction {
+        catalog = catalog.with_function(SimpleFunction {
             group: Some("js"),
             ..function(declaration)
         });

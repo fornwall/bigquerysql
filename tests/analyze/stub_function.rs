@@ -1,30 +1,13 @@
-use bigquerysql::catalog::{
-    ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedFunction, WindowSupport,
-};
-use bigquerysql::resolved::{
-    ComputedColumn, Expr, FunctionKind, FunctionSignature, FunctionSignatureArgument,
-};
+use bigquerysql::catalog::{SimpleFunction, TemplatedFunctionBody, UserDefinedFunction};
+use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument};
 use bigquerysql::{ast, parse_expression};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use crate::schema::columns;
 
-pub(crate) struct StubFunction {
-    pub(crate) name_path: Vec<String>,
-    pub(crate) kind: FunctionKind,
-    pub(crate) signature: FunctionSignature,
-    pub(crate) window: Option<WindowSupport>,
-    pub(crate) group: Option<&'static str>,
-    pub(crate) is_temporary: bool,
-    /// The body with the aggregate calls it reads.
-    pub(crate) body: OnceLock<(Expr, Vec<ComputedColumn>)>,
-    /// The body of a templated function in the project `p`, as SQL and parsed.
-    pub(crate) template: Option<(String, ast::Expr)>,
-}
-
 /// The scalar function that `declaration` describes, as in `ds.f(x INT64) STRING`.
 #[track_caller]
-pub(crate) fn function(declaration: &str) -> StubFunction {
+pub(crate) fn function(declaration: &str) -> SimpleFunction {
     let (name, rest) = declaration.split_once('(').expect("arguments");
     let (arguments, result_type) = rest.rsplit_once(") ").expect("a result type");
     let arguments = columns(arguments);
@@ -33,81 +16,49 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
         ty: Some(c.ty.clone()),
         is_not_aggregate: false,
     };
-    StubFunction {
-        name_path: name.split('.').map(str::to_string).collect(),
-        kind: FunctionKind::Scalar,
-        signature: FunctionSignature {
-            arguments: arguments.iter().map(argument).collect(),
-            result: Some(columns(&format!("r {result_type}"))[0].ty.clone()),
-        },
-        window: None,
-        group: None,
-        is_temporary: false,
-        body: OnceLock::new(),
-        template: None,
+    let signature = FunctionSignature {
+        arguments: arguments.iter().map(argument).collect(),
+        result: Some(columns(&format!("r {result_type}"))[0].ty.clone()),
+    };
+    SimpleFunction::new(name.split('.'), FunctionKind::Scalar, signature)
+}
+
+/// A function in the project `p` with an `ANY TYPE` argument.
+pub(crate) struct TemplatedFunction {
+    definition: SimpleFunction,
+    sql: String,
+    body: ast::Expr,
+}
+
+/// The function `name(x ANY TYPE)` in the project `p` with the body `sql`.
+pub(crate) fn templated_function(name: &str, sql: &str) -> TemplatedFunction {
+    let mut definition = function(&format!("{name}(x INT64) INT64"));
+    definition.signature.arguments[0].ty = None;
+    definition.signature.result = None;
+    TemplatedFunction {
+        definition,
+        sql: sql.to_owned(),
+        body: parse_expression(sql).unwrap(),
     }
 }
 
-/// The function `f(x ANY TYPE)` in the project `p` with the body `sql`.
-pub(crate) fn templated_function(sql: &str) -> StubFunction {
-    let mut templated = function("f(x INT64) INT64");
-    templated.signature.arguments[0].ty = None;
-    templated.signature.result = None;
-    templated.template = Some((sql.to_owned(), parse_expression(sql).unwrap()));
-    templated
-}
-
-impl UserDefinedFunction for StubFunction {
-    fn name_path(&self) -> &[String] {
-        &self.name_path
-    }
-
-    fn kind(&self) -> FunctionKind {
-        self.kind
-    }
-
-    fn signature(&self) -> &FunctionSignature {
-        &self.signature
-    }
-
-    fn window(&self) -> Option<WindowSupport> {
-        self.window
-    }
-
-    fn group(&self) -> Option<&str> {
-        self.group
-    }
-
-    fn is_temporary(&self) -> bool {
-        self.is_temporary
+impl UserDefinedFunction for TemplatedFunction {
+    fn definition(&self) -> &SimpleFunction {
+        &self.definition
     }
 
     fn templated_body(&self) -> Option<TemplatedFunctionBody<'_>> {
-        let (source, expression) = self.template.as_ref()?;
         Some(TemplatedFunctionBody {
-            source,
-            body: expression,
+            source: &self.sql,
+            body: &self.body,
             default_project: Some("p"),
         })
     }
 
     fn specialize_sql_body(
         &self,
-        signature: FunctionSignature,
-        body: Expr,
+        specialized: SimpleFunction,
     ) -> bigquerysql::Result<Arc<dyn UserDefinedFunction>> {
-        Ok(Arc::new(StubFunction {
-            signature,
-            body: (body, Vec::new()).into(),
-            ..function("f(x INT64) INT64")
-        }))
-    }
-
-    fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {
-        let (expr, aggregate_expression_list) = self.body.get()?;
-        Some(ResolvedFunctionBody {
-            expr,
-            aggregate_expression_list,
-        })
+        Ok(Arc::new(specialized))
     }
 }

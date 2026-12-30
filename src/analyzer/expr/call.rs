@@ -136,7 +136,7 @@ fn misplaced_user_defined_argument(
     name: &str,
     misplaced: &functions::Misplaced<'_>,
 ) -> Error {
-    let group = match function.group() {
+    let group = match function.group {
         Some(group) => group,
         None if function.templated_body().is_some() => "Templated_SQL_Function",
         None => "Lazy_resolution_function",
@@ -350,7 +350,7 @@ impl Analyzer<'_> {
             Function::Builtin(function) => single.unwrap_or_else(|| function.name()).into(),
             Function::UserDefined(function) => {
                 let segments = crate::catalog::path_segments(names);
-                let mut name: Vec<_> = function.name_path().iter().map(String::as_str).collect();
+                let mut name: Vec<_> = function.name_path.iter().map(String::as_str).collect();
                 if name.len() == 2 && segments.len() == 3 {
                     name.insert(0, segments[0]);
                 }
@@ -560,7 +560,7 @@ impl Analyzer<'_> {
         call: &UnresolvedCall<'_>,
         args: Vec<r::Expr>,
     ) -> Result<Vec<r::Expr>> {
-        let parameters = &function.signature().arguments;
+        let parameters = &function.signature.arguments;
         let spans = functions::ArgumentSpans::Source(call.args);
         functions::reject_measure_arguments(&args, &spans, call.span)?;
         if args.iter().any(|arg| arg.ty().contains_measure()) {
@@ -646,7 +646,7 @@ impl Analyzer<'_> {
                     call.name
                 );
             }
-            if function.group().is_none() {
+            if function.group.is_none() {
                 functions::reject_sql_argument_annotations(arg, &parameter.name, at)?;
             }
         }
@@ -828,7 +828,7 @@ pub(crate) fn user_defined_call(
     function: Arc<dyn UserDefinedFunction>,
     args: Vec<r::Expr>,
 ) -> Result<functions::ResolvedCall> {
-    let signature = function.signature();
+    let signature = &function.signature;
     let Some(ty) = signature.result.clone() else {
         return Err(Error::unsupported(
             "a call to a function whose signature has no result type and which has no \
