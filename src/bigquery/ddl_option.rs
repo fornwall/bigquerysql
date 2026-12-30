@@ -742,13 +742,19 @@ const VECTOR_INDEX: Options = &[
 ];
 
 const EXPORT_DATA: Options = &[
-    (T::Bool, "header overwrite use_avro_logical_types"),
+    (
+        T::Bool,
+        "auto_create_column_families header overwrite truncate use_avro_logical_types",
+    ),
     (T::Name("DEFLATE GZIP NONE SNAPPY ZSTD"), "compression"),
     (
         T::Name("ALLOYDB AVRO CLOUD_BIGTABLE CLOUD_PUBSUB CLOUD_SPANNER CSV JSON PARQUET"),
         "format",
     ),
-    (T::String, "field_delimiter uri"),
+    (
+        T::String,
+        "alloydb_options bigtable_options field_delimiter pubsub_options spanner_options uri",
+    ),
 ];
 
 const EXPORT_MODEL: Options = &[

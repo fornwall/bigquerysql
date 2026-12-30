@@ -703,3 +703,55 @@ LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['azure://account.blob.cor
   Cannot load Azure files without connection. Please load Azure files using WITH CONNECTION clause.
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://bucket/a*b*.csv'])
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://Bucket_x-y.z/a b/é?.csv'])
+
+# An export to a service has the format, the options and maybe a connection of the service
+# Dry runs in bigquerytest-503519 on 2026-12-30. Ahead of these BigQuery asks for a reservation or
+# looks for the Bigtable table, which no statement shows.
+EXPORT DATA OPTIONS(uri='https://spanner.googleapis.com/projects/p/instances/i/databases/d', format='CLOUD_SPANNER', spanner_options='{"table": "t"}') AS SELECT 1 AS x
+  BigQuery: Exporting to Cloud Spanner requires a reservation with ENTERPRISE edition or higher. See https://cloud.google.com/bigquery/docs/editions-intro for more information.
+EXPORT DATA WITH CONNECTION DEFAULT OPTIONS(uri='https://alloydb.googleapis.com/projects/p/locations/us/clusters/c/instances/i', format='ALLOYDB', alloydb_options='{}') AS SELECT 1 AS x
+  tree: ExportDataStmt
+    connection: connection=$connection_default
+    option_list: name=uri value=Literal(String("https://alloydb.googleapis.com/projects/p/locations/us/clusters/c/instances/i"), STRING)
+    option_list: name=format value=Literal(String("ALLOYDB"), STRING)
+    option_list: name=alloydb_options value=Literal(String("{}"), STRING)
+    output_column_list: name=x column=$export_data.x#1 INT64
+    query: ProjectScan column_list=[$export_data.x#1]
+      exprs: column=$export_data.x#1 INT64 expr=Literal(Int64(1), INT64)
+      input: SingleRowScan
+  BigQuery: Exporting to AlloyDB requires a reservation with ENTERPRISE edition or higher. See https://cloud.google.com/bigquery/docs/editions-intro for more information.
+EXPORT DATA OPTIONS(uri='https://bigtable.googleapis.com/projects/project1/instances/instance1/tables/table1', format='CLOUD_BIGTABLE', bigtable_options='{}', truncate=TRUE, auto_create_column_families=TRUE) AS SELECT 'a' AS rowkey, STRUCT(1 AS x) AS family
+  BigQuery: Not found: uri: https://bigtable.googleapis.com/projects/project1/instances/instance1/tables/table1
+EXPORT DATA OPTIONS(uri='https://pubsub.googleapis.com/projects/p/topics/t', format='CLOUD_PUBSUB', pubsub_options='{}') AS SELECT 'a' AS message
+  BigQuery: Cloud Pub/Sub export format only support continuous query.
+EXPORT DATA WITH CONNECTION `us.nosuch` OPTIONS(uri='https://spanner.googleapis.com/projects/p/instances/i/databases/d', nope=1) AS SELECT missing_name
+  ConnectionNotFound: Not found: Connection nosuch
+EXPORT DATA WITH CONNECTION `us.nosuch` OPTIONS(uri='https://spanner.us.rep.googleapis.com/projects/p') AS SELECT 1 AS x
+  EXPORT DATA doesn't support using a Connection for the current storage
+EXPORT DATA OPTIONS(uri='https://spanner.us.rep.googleapis.com/projects/p', format='CLOUD_SPANNER') AS SELECT 1 AS x
+  uri must start with a valid prefix.
+EXPORT DATA OPTIONS(uri='https://pubsub.googleapis.com/projects/p/topics/t', format='CLOUD_SPANNER', truncate=TRUE) AS SELECT 1 AS x
+  Invalid value for option 'uri'. uri must start with a valid prefix.
+EXPORT DATA OPTIONS(uri='https://pubsub.googleapis.com/projects/p/topics/t', truncate=TRUE) AS SELECT 1 AS x
+  Option 'format' is missing or empty.
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='CLOUD_PUBSUB', spanner_options='{}') AS SELECT 1 AS x
+  Cloud Pub/Sub export format only support continuous query.
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='CLOUD_SPANNER', alloydb_options='{}') AS SELECT 1 AS x
+  URI: `gs://bucket/a*.x` is invalid for Cloud Spanner. Correct format must be: 'https://spanner.googleapis.com/projects/project_id/instance/instance_id/databases/database_id'
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='CLOUD_BIGTABLE', truncate=TRUE) AS SELECT 1 AS x
+  URI: gs://bucket/a*.x is invalid for Cloud Bigtable. Correct format must be: 'https://bigtable.googleapis.com/projects/project_id/instances/instance_id[/appProfiles/app_profile]/tables/table_name
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='ALLOYDB', alloydb_options='{}') AS SELECT 1 AS x
+  URI: `gs://bucket/a*.x` is invalid for AlloyDB. Correct format must be: 'https://alloydb.googleapis.com/projects/project_id/locations/location_id/clusters/cluster_id/instances/instance_id'
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='ALLOYDB', overwrite=TRUE, spanner_options='') AS SELECT 1 AS x
+  Option 'spanner_options' is only supported for 'cloud_spanner' format'
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='ALLOYDB', overwrite=FALSE) AS SELECT 1 AS x
+  Option 'overwrite' is not supported for 'alloydb' format
+EXPORT DATA OPTIONS(uri='gs://bucket/a.x', format='PARQUET', alloydb_options='{}', header=TRUE) AS SELECT 1 AS x
+  Option 'alloydb_options' is only supported for 'alloydb' format'
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='CSV', truncate=FALSE, bigtable_options='{}') AS SELECT 1 AS x
+  Option 'bigtable_options' is only supported for 'cloud_bigtable' format'
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='CSV', auto_create_column_families=TRUE, truncate=FALSE) AS SELECT 1 AS x
+  Option 'truncate' is only supported for 'cloud_bigtable' format'
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='CLOUD_SPANNER', auto_create_column_families=TRUE) AS SELECT 1 AS x
+  Option 'auto_create_column_families' is only supported for 'cloud_bigtable' format'
+EXPORT DATA OPTIONS(uri='gs://bucket/a*.x', format='CSV', truncate=NULL, spanner_options=NULL) AS SELECT 1 AS x

@@ -11,7 +11,7 @@ use crate::error::ErrorKind;
 
 pub(super) struct OptionValueChecker<'c> {
     request_catalog: Option<&'c dyn crate::Catalog>,
-    skipped_a_value: bool,
+    pub(super) skipped_a_value: bool,
 }
 
 impl<'c> OptionValueChecker<'c> {
@@ -246,85 +246,6 @@ pub(super) fn routine_options<'o>(
         Ok(())
     })?;
     Ok(routine::GivenOptions(given))
-}
-
-/// Validate individual values in SQL order before checking the URI and format restrictions, which
-/// are those of files: a service that receives the rows itself has none.
-pub(super) fn export_data_option_values(
-    stmt: &r::Statement,
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
-    let S::ExportData(export) = stmt else {
-        return Ok(());
-    };
-    let mut format = None;
-    let mut compression = None;
-    let mut uri = None;
-    let (mut delimiter, mut header, mut logical_types) = (false, false, false);
-    let target = OptionTarget::ExportData;
-    values.check_options(&export.option_list, &target.into(), &mut |name, value| {
-        let Some(value) = value else { return Ok(()) };
-        match (name, value.as_ref()) {
-            (_, r::Value::Null) => {}
-            ("format", r::Value::String(text)) => format = Some(text.to_ascii_lowercase()),
-            ("compression", r::Value::String(text)) if !text.eq_ignore_case("none") => {
-                compression = Some(text.to_ascii_lowercase());
-            }
-            ("uri", _) => uri = Some(value),
-            ("field_delimiter", _) => delimiter = true,
-            ("header", _) => header = true,
-            ("use_avro_logical_types", _) => logical_types = true,
-            _ => {}
-        }
-        Ok(())
-    })?;
-    if values.skipped_a_value {
-        return Ok(());
-    }
-    let Some(format) = format else {
-        reject!("Option 'format' is missing or empty.");
-    };
-    let codecs: &[&str] = match &*format {
-        "avro" => &["deflate", "snappy"],
-        "csv" | "json" => &["gzip"],
-        "parquet" => &["gzip", "snappy", "zstd"],
-        _ => return Ok(()),
-    };
-    let Some(r::Value::String(uri)) = uri.as_deref() else {
-        return Ok(());
-    };
-    let Some((scheme, path)) = uri.split_once("://") else {
-        return Ok(());
-    };
-    if !scheme.eq_ignore_case("gs") {
-        return Ok(());
-    }
-    match path.split_once('*') {
-        None => {
-            reject!("Invalid uri specification. Option 'uri' value must be a wild card URI.");
-        }
-        Some((_, rest)) if rest.contains(['*', '/']) => {
-            reject!("Invalid syntax. A valid absolute path name must be provided.");
-        }
-        Some(_) => {}
-    }
-    if let Some(codec) = compression
-        && !codecs.contains(&&*codec)
-    {
-        reject!(
-            "option 'compression' has unsupported value: '{codec}' for 'format' option: '{format}'"
-        );
-    }
-    for (given, only_format, noun) in [
-        (delimiter, "csv", "Delimiter"),
-        (header, "csv", "Header flag"),
-        (logical_types, "avro", "use_avro_logical_types flag"),
-    ] {
-        if given && format != only_format {
-            reject!("{noun} cannot be specified for format '{format}'.");
-        }
-    }
-    Ok(())
 }
 
 /// Checks the options of a materialized view, among them one that BigQuery declares only to refuse.

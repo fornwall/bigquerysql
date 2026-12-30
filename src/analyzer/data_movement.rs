@@ -5,6 +5,7 @@ use super::output_columns;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
+use crate::bigquery::export_service::format_of_service;
 use crate::bigquery::file_options::FileOptions;
 use crate::bigquery::file_uri::{load_data_error, load_data_path_error};
 use crate::bigquery::tables_before_analysis::TableLookup;
@@ -13,22 +14,26 @@ use crate::resolved as r;
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
 
-/// Checks the last `uri` that `EXPORT DATA` sets.
-fn check_export_uri(uri: &r::Value) -> Result<()> {
+/// Checks the last `uri` that `EXPORT DATA` sets, and that its storage `has_connection`.
+fn check_export_uri(uri: &r::Value, has_connection: bool) -> Result<()> {
     let uri = match uri {
         r::Value::String(uri) => uri,
         _ => "",
     };
-    let is_storage = |prefix: &str| uri.starts_with(prefix);
-    let is_service = || uri.starts_with("https://") && uri.contains(".googleapis.com/");
-    let message = if uri.is_empty() {
-        "Option 'uri' is missing or empty."
-    } else if ["gs://", "s3://", "azure://"].into_iter().any(is_storage) || is_service() {
+    let of_another_cloud = uri.starts_with("s3://") || uri.starts_with("azure://");
+    if of_another_cloud || format_of_service(uri).is_some() {
         return Ok(());
-    } else {
-        "uri must start with a valid prefix."
-    };
-    Err(invalid!("{message}"))
+    }
+    if has_connection {
+        reject!("EXPORT DATA doesn't support using a Connection for the current storage");
+    }
+    if uri.is_empty() {
+        reject!("Option 'uri' is missing or empty.");
+    }
+    if !uri.starts_with("gs://") {
+        reject!("uri must start with a valid prefix.");
+    }
+    Ok(())
 }
 
 impl Analyzer<'_> {
@@ -43,13 +48,11 @@ impl Analyzer<'_> {
                 (_, uri) = self.set_option(entry, &option)?;
             }
         }
-        reject_connection(
-            stmt.with_connection.as_ref(),
-            "EXPORT DATA doesn't support using a Connection for the current storage",
-        )?;
+        let with_connection = stmt.with_connection.as_ref();
         if let Some(uri) = &uri {
-            check_export_uri(uri)?;
+            check_export_uri(uri, with_connection.is_some())?;
         }
+        self.look_up_connection(with_connection)?;
 
         let query = stmt
             .query
@@ -64,6 +67,7 @@ impl Analyzer<'_> {
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportData)?;
 
         Ok(r::Statement::ExportData(r::ExportDataStmt {
+            connection: self.resolve_with_connection_clause(with_connection)?,
             option_list,
             output_column_list,
             is_value_table,

@@ -160,6 +160,7 @@ tree_types! {
 
     /// An `EXPORT DATA` statement.
     pub struct ExportDataStmt {
+        pub connection: Option<Connection>,
         pub option_list: Vec<ResolvedOption>,
         pub output_column_list: Vec<OutputColumn>,
         pub is_value_table: bool,

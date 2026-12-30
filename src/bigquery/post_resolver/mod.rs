@@ -14,6 +14,7 @@ mod differential_privacy;
 mod embedding_column;
 mod encryption;
 mod entity;
+mod export_data;
 mod external_table;
 mod fields;
 mod graph_measure;
@@ -214,7 +215,7 @@ fn rules(
         _ if contents.sample && checks_body => tablesample::sampled_table_read_again(stmt)?,
         _ => {}
     }
-    option_values::export_data_option_values(stmt, values)?;
+    export_data::formats_and_uris(stmt, values)?;
     let after_filters = |outcome: Result<()>| {
         outcome.or_else(|error| {
             context.catalog.check_partition_filters(stmt)?;

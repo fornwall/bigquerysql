@@ -2,6 +2,7 @@ pub(crate) mod clauses;
 pub(crate) mod ddl_option;
 pub(crate) mod deferred_errors;
 pub(crate) mod entity;
+pub(crate) mod export_service;
 pub(crate) mod field_name;
 pub(crate) mod file_options;
 pub(crate) mod file_uri;
