@@ -140,7 +140,7 @@ impl Analyzer<'_> {
             }
             None => ("*", &*scope.columns),
         };
-        let modifiers = star.modifiers.as_ref();
+        let modifiers = star.modifiers.as_deref();
         let names = || StarNames::of_columns(columns);
         let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         let before = items.len();

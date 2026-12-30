@@ -76,7 +76,7 @@ impl Analyzer<'_> {
         );
         let (column, mut computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct".into());
-        let modifiers = star.modifiers.as_ref();
+        let modifiers = star.modifiers.as_deref();
         let names = || StarNames::of_fields(&fields);
         let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         self.note_column_calls(&column, calls);

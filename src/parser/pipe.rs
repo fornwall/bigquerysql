@@ -207,10 +207,10 @@ impl Parser<'_> {
         let start = self.bump();
         let with_modifier = self
             .at_with_outside_expression()
-            .then(|| self.parse_with_modifier());
+            .then(|| Box::new(self.parse_with_modifier()));
         let mut select = self.parse_pipe_selection(start, SelectionList::PipeWithOrder);
         if self.at(kw::GROUP) {
-            select.group_by = Some(self.parse_group_by_clause_in_pipe());
+            select.group_by = Some(Box::new(self.parse_group_by_clause_in_pipe()));
             select.span = start.to(self.prev_span());
         }
         PipeOperatorKind::Aggregate {

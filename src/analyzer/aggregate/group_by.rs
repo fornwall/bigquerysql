@@ -72,7 +72,7 @@ impl Analyzer<'_> {
                         item.alias.as_ref().map(|alias| &alias.name),
                     )?;
                     if pipe_aggregate {
-                        reject_null_order_without_direction(item.order.as_ref(), and_order_by)?;
+                        reject_null_order_without_direction(item.order.as_deref(), and_order_by)?;
                         let name = item.alias.as_ref().map_or_else(
                             || column.name.clone(),
                             |alias| Arc::clone(&alias.name.name),

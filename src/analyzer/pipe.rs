@@ -340,7 +340,7 @@ fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
 }
 
 fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {
-    let groups_by_nothing = match &select.group_by {
+    let groups_by_nothing = match select.group_by.as_deref() {
         None => true,
         Some(ast::GroupBy {
             kind: ast::GroupByKind::Items(items),
@@ -371,7 +371,7 @@ pub(super) fn pipe_aggregate_ordering(
         && let ast::GroupByKind::Items(groups) = &group_by.kind
     {
         let keys = groups.iter().filter_map(|group| match &group.kind {
-            ast::GroupingItemKind::Expr(expr) => Some((expr.span(), group.order.as_ref())),
+            ast::GroupingItemKind::Expr(expr) => Some((expr.span(), group.order.as_deref())),
             _ => None,
         });
         for ((at, order), named) in keys.zip(grouped) {

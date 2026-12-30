@@ -32,6 +32,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   fields take the place of the other methods, and whose `group` is `None` for a function in SQL
   only. `ResolvedFunctionBody` owns the body.
 - `StatementType` has `GrantOnDataPolicy` and `RevokeOnDataPolicy`.
+- `ast::Select` and `ast::CallModifiers` hold rare clauses such as `group_by` and `having` in a `Box`,
+  as do `Star` its `modifiers` and the items of a list their `order`.
 
 ## 0.5.0 - 2026-12-30
 

@@ -25,7 +25,7 @@ pub(super) fn reject_privacy_query_without_grouping(
         && let Some(ast::GroupBy {
             kind: ast::GroupByKind::Items(items),
             ..
-        }) = &select.group_by
+        }) = select.group_by.as_deref()
         && let Some((kind, span)) = items.iter().find_map(|item| match &item.kind {
             ast::GroupingItemKind::RollupOrCube(group) => Some((group.kind.keyword(), group.span)),
             ast::GroupingItemKind::GroupingSets(sets) => Some(("GROUPING SETS", sets.span)),

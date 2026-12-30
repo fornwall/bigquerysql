@@ -426,7 +426,7 @@ impl Analyzer<'_> {
         let privacy = match privacy_mode {
             Some(mode) => {
                 let mut options =
-                    self.resolve_privacy_options(select.with_modifier.as_ref(), mode, &scope)?;
+                    self.resolve_privacy_options(select.with_modifier.as_deref(), mode, &scope)?;
                 self.defer_privacy_clause_error(mode, &scan, &mut options);
                 privacy_list_error = options.list_error;
                 Some((mode, options.resolved))
@@ -664,19 +664,17 @@ impl Analyzer<'_> {
                 } else {
                     self.resolve_traced(kind.item_context(&name, expr), expr, scope)?
                 };
-                let item = SelectItem {
+                items.push(SelectItem {
                     name,
                     resolved,
                     kind: SelectItemKind::Expr {
                         ast: expr,
-                        order: order.as_ref(),
+                        order: order.as_deref(),
                         group_by_modifier_calls,
                         trace,
                     },
-                };
-                self.reject_missing_call(kind, &item)?;
-                items.push(item);
-                Ok(())
+                });
+                self.reject_missing_call(kind, &items[items.len() - 1])
             }
         }
     }

@@ -101,7 +101,7 @@ impl Analyzer<'_> {
         loop {
             let (op, operands, span) = operator;
             let right = self.resolve_operand_below(enclosing.len(), operands[1], scope)?;
-            result = self.resolve_binary(op, [result, right], operands, span)?;
+            result = self.resolve_binary(op, vec![result, right], operands, span)?;
             match enclosing.pop() {
                 Some(next) => operator = next,
                 None => return Ok(result),
@@ -124,7 +124,7 @@ impl Analyzer<'_> {
     fn resolve_binary(
         &mut self,
         op: BinaryOp,
-        args: [r::Expr; 2],
+        mut args: Vec<r::Expr>,
         operands: [&ast::Expr; 2],
         span: Span,
     ) -> Result<r::Expr> {
@@ -135,7 +135,6 @@ impl Analyzer<'_> {
             Is | IsNot | IsDistinctFrom | IsNotDistinctFrom => Ok(()),
             _ => check_no_null_operand(op.symbol(), &args, operands),
         };
-        let mut args = Vec::from(args);
         if matches!(op, Is | IsNot) {
             args.pop();
         }

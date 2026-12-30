@@ -16,7 +16,7 @@ node! {
     GroupByAll {},
     /// One `GROUP BY` item; the pipe operators allow an alias and an ordering suffix.
     GroupingItem {
-        kind: GroupingItemKind, alias: Option<Alias>, order: Option<GroupingItemOrder>,
+        kind: GroupingItemKind, alias: Option<Alias>, order: Option<Box<GroupingItemOrder>>,
     },
     /// The grouping a [`GroupingItem`] contributes.
     kind GroupingItemKind {

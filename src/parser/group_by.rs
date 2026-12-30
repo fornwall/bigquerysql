@@ -75,7 +75,7 @@ impl Parser<'_> {
         GroupingItem {
             kind: GroupingItemKind::Expr(expr),
             alias,
-            order,
+            order: order.map(Box::new),
             span,
         }
     }

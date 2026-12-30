@@ -3,10 +3,11 @@ use super::*;
 node! {
     /// One `SELECT` block: `SELECT [DISTINCT] ... [FROM ...] [WHERE ...] [GROUP BY ...] ...`.
     Select {
-        hint: Option<Hint>, -distinct: bool, with_modifier: Option<WithModifier>,
-        select_as: Option<SelectAs>, select_list: SelectList, from: Option<FromClause>,
-        where_clause: Option<WhereClause>, group_by: Option<GroupBy>, having: Option<Having>,
-        qualify: Option<Qualify>, window_clause: Option<WindowClause>,
+        hint: Option<Hint>, -distinct: bool, with_modifier: Option<Box<WithModifier>>,
+        select_as: Option<Box<SelectAs>>, select_list: SelectList, from: Option<FromClause>,
+        where_clause: Option<WhereClause>, group_by: Option<Box<GroupBy>>,
+        having: Option<Box<Having>>, qualify: Option<Box<Qualify>>,
+        window_clause: Option<WindowClause>,
     } as if *distinct {
         "Select(distinct=true)"
     } else {
@@ -65,13 +66,13 @@ node! {
         Expr {
             expr: Expr,
             alias: Option<Alias>,
-            order: Option<GroupingItemOrder>,
+            order: Option<Box<GroupingItemOrder>>,
         } as "SelectColumn",
         /// `*` or `expression.*`.
         Star(Star),
     } as "SelectColumn",
     /// `*`, or `expression.*`, as a select list item.
-    Star { expr: Option<Expr>, modifiers: Option<StarModifiers> } as match (expr, modifiers) {
+    Star { expr: Option<Expr>, modifiers: Option<Box<StarModifiers>> } as match (expr, modifiers) {
         (None, None) => "Star(*)",
         (None, Some(_)) => "StarWithModifiers",
         (Some(_), None) => "DotStar",

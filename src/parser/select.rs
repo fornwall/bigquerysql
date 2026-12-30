@@ -44,11 +44,13 @@ impl Parser<'_> {
         let mut select = self.parse_select_clause();
         select.from = self.at(kw::FROM).then(|| self.parse_from_clause());
         select.where_clause = self.at(kw::WHERE).then(|| self.parse_where_clause());
-        select.group_by = self.at(kw::GROUP).then(|| self.parse_group_by_clause(true));
-        select.having = self.at(kw::HAVING).then(|| self.parse_having_clause());
+        let group_by = self.at(kw::GROUP).then(|| self.parse_group_by_clause(true));
+        select.group_by = group_by.map(Box::new);
+        let having = self.at(kw::HAVING).then(|| self.parse_having_clause());
+        select.having = having.map(Box::new);
         select.qualify = self.at(kw::QUALIFY).then(|| {
             let (expr, span) = self.parse_condition_after(kw::QUALIFY);
-            Qualify { expr, span }
+            Box::new(Qualify { expr, span })
         });
         select.window_clause = self.at(kw::WINDOW).then(|| self.parse_window_clause(false));
         select.span = select.span.to(self.prev_span());
@@ -67,9 +69,10 @@ impl Parser<'_> {
         select.hint = self.parse_optional_hint();
         select.with_modifier = self
             .at_with_outside_expression()
-            .then(|| self.parse_with_modifier());
+            .then(|| Box::new(self.parse_with_modifier()));
         select.distinct = self.eat_choice(&[(kw::DISTINCT, true), (kw::ALL, false)]) == Some(true);
-        select.select_as = self.at(kw::AS).then(|| self.parse_select_as());
+        let select_as = self.at(kw::AS).then(|| self.parse_select_as());
+        select.select_as = select_as.map(Box::new);
         if self.at(kw::FROM) {
             self.fail(self.span(), "SELECT list must not be empty");
         }
@@ -151,7 +154,7 @@ impl Parser<'_> {
                 .to_end_of(&order),
             expr,
             alias,
-            order,
+            order: order.map(Box::new),
         }
     }
 
@@ -160,7 +163,7 @@ impl Parser<'_> {
         let modified = self.at_pair(kw::EXCEPT, TokenKind::LParen) || self.at(kw::REPLACE);
         SelectColumn::Star(Star {
             expr,
-            modifiers: modified.then(|| self.parse_star_modifiers()),
+            modifiers: modified.then(|| Box::new(self.parse_star_modifiers())),
             span: start.to(self.prev_span()),
         })
     }

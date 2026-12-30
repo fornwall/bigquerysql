@@ -144,7 +144,7 @@ impl Parser<'_> {
         Select {
             hint,
             distinct,
-            group_by,
+            group_by: group_by.map(Box::new),
             ..Select::over_list(items.into(), start.to(self.prev_span()))
         }
     }

@@ -17,7 +17,7 @@ node! {
         /// `|> AGGREGATE ... [GROUP BY ...]`, held as a `Select` with its select list and
         /// grouping.
         Aggregate {
-            with_modifier: Option<WithModifier>,
+            with_modifier: Option<Box<WithModifier>>,
             select: Box<Select>,
         },
         /// `|> LIMIT count [OFFSET skip]`.
