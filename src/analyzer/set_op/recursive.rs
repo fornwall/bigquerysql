@@ -1,7 +1,7 @@
 use super::by_name::{BranchNames, names_from_branches, reject_value_tables};
 use super::{
-    Branch, Inputs, SetOperationSyntax, computed_exprs, mismatched_column_count, pipe_input_span,
-    set_operation_scan, validate_operators, value_of,
+    Branch, Inputs, SetOperationSyntax, check_column_count, computed_exprs, merge_collation,
+    pipe_input_span, set_operation_scan, validate_operators, value_of,
 };
 use crate::analyzer::types::implicitly_coerces_to;
 use crate::analyzer::with::{NamedSubquery, SubqueryName, SubqueryState, WithClauses};
@@ -80,9 +80,8 @@ impl Analyzer<'_> {
                 .iter()
                 .map(|column| names[1].position(&column.name));
             branch.positions = Some(positions.collect());
-        } else if branch.namelist.len() != column_list.len() {
-            let branch = (seed_count, &*branch.namelist);
-            return Err(mismatched_column_count(&syntax, &namelist, branch));
+        } else {
+            check_column_count(&syntax, &namelist, seed_count, &branch.namelist)?;
         }
         reject_uncoercible_recursive_columns(&branch, &namelist, at)?;
         self.recorded_column_access
@@ -117,17 +116,10 @@ impl Analyzer<'_> {
         seeds: Vec<r::SetOperationItem>,
         column_list: &[r::ResolvedColumn],
     ) -> r::SetOperationItem {
-        let columns: Vec<r::ResolvedColumn> = column_list
-            .iter()
-            .map(|column| {
-                self.new_column_with_collation(
-                    syntax.op_type.producer(),
-                    column.name.clone(),
-                    column.ty.clone(),
-                    column.collation.clone(),
-                )
-            })
-            .collect();
+        let mut columns = column_list.to_vec();
+        for column in &mut columns {
+            column.id = self.new_column_id();
+        }
         self.recorded_column_access.extend(&columns);
         let scan = set_operation_scan(syntax, Vec::new(), seeds, columns.clone());
         r::SetOperationItem {
@@ -217,20 +209,13 @@ fn check_recursive_scan_collations(
 ) -> Result<()> {
     let pairs = || non_recursive.iter().zip(recursive).enumerate();
     for (index, (seed, term)) in pairs() {
-        let mut merged = seed.collation.clone();
-        if let Err((incoming, accumulated)) =
-            functions::merge_collation(&mut merged, &term.collation)
-        {
-            return Err(Error::type_mismatch(
-                scan_at,
-                format!(
-                    "Collation conflict: \"{}\" vs. \"{}\"; in column {}, item 2 of recursive scan",
-                    functions::scalar_collation_name(&incoming),
-                    functions::scalar_collation_name(&accumulated),
-                    index + 1,
-                ),
-            ));
-        }
+        let place = || format!("column {}, item 2 of recursive scan", index + 1);
+        merge_collation(
+            &mut seed.collation.clone(),
+            &term.collation,
+            scan_at,
+            &place,
+        )?;
     }
     for (index, (seed, term)) in pairs() {
         if seed.collation != term.collation {

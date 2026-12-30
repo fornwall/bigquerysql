@@ -13,7 +13,7 @@ use super::super::{
     no_columns, project_scan,
     scope::{RangeVariable, is_internal_alias},
     select::hinted_scan,
-    shared_names, wrap_in_filter,
+    wrap_in_filter,
 };
 
 mod extended;
@@ -294,15 +294,9 @@ impl Analyzer<'_> {
     pub(super) fn graph_scope(&self, names: &SharedNames) -> Scope {
         let mut scope = self.scope_of(Rc::clone(names));
         let weights = names.value_tables();
-        let weights: Vec<_> = weights
-            .filter(|weight| !is_internal_alias(&weight.name))
-            .map(|weight| RangeVariable {
-                name: Arc::clone(&weight.name),
-                columns: shared_names([weight.clone()]),
-                pseudo_columns: no_columns(),
-                pattern_variable: false,
-            })
-            .collect();
+        let weights = weights.filter(|weight| !is_internal_alias(&weight.name));
+        let weights = weights.cloned().map(RangeVariable::of_value_table);
+        let weights: Vec<_> = weights.collect();
         if !weights.is_empty() {
             scope.range_vars = Rc::new(Names::new(weights));
         }

@@ -1,12 +1,10 @@
 use crate::analyzer::join::UsingRight;
-use crate::analyzer::scope::{no_columns, shared_names};
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, RangeVariable, Scope};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// What an array is scanned after.
 #[derive(Default)]
@@ -284,13 +282,7 @@ pub(super) fn add_value_table_column(
     let named = NamedColumn::value_table_of(column.clone());
     Rc::make_mut(&mut scope.columns).push(named.clone());
     if !super::is_internal_alias(name) {
-        let columns = shared_names([named]);
-        Rc::make_mut(&mut scope.range_vars).push(RangeVariable {
-            name: Arc::clone(name),
-            columns,
-            pseudo_columns: no_columns(),
-            pattern_variable: false,
-        });
+        Rc::make_mut(&mut scope.range_vars).push(RangeVariable::of_value_table(named));
     }
     Ok(())
 }

@@ -89,6 +89,16 @@ pub(super) struct RangeVariable {
 }
 
 impl RangeVariable {
+    /// Stands for the rows of the value table that has only `column`.
+    pub(super) fn of_value_table(column: NamedColumn) -> Self {
+        RangeVariable {
+            name: Arc::clone(&column.name),
+            columns: shared_names([column]),
+            pseudo_columns: no_columns(),
+            pattern_variable: false,
+        }
+    }
+
     /// The one column of a range variable that stands for the rows of a value table.
     pub(super) fn value_table(&self) -> Option<&NamedColumn> {
         let is_value_table = !self.pattern_variable && self.columns.is_value_table();

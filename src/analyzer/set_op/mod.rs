@@ -207,12 +207,11 @@ impl Analyzer<'_> {
         let names = if by_name {
             by_name::match_branches(syntax, &mut branches)?
         } else {
-            check_same_column_number(syntax, &branches)?;
-            branches[0]
-                .namelist
-                .iter()
-                .map(|nc| nc.name.clone())
-                .collect()
+            let first = &branches[0].namelist;
+            for (index, branch) in branches.iter().enumerate() {
+                check_column_count(syntax, first, index, &branch.namelist)?;
+            }
+            first.iter().map(|named| named.name.clone()).collect()
         };
         let label = |index: usize| {
             if by_name {
@@ -490,24 +489,35 @@ fn merge_collations(
             let Some(named) = branch.column(index) else {
                 continue;
             };
-            functions::merge_collation(accumulated, &named.column.collation).map_err(
-                |(incoming, accumulated)| {
-                    Error::type_mismatch(
-                        syntax.span,
-                        format!(
-                            "Collation conflict: \"{}\" vs. \"{}\"; in column {}, item {} of set \
-                             operation scan",
-                            functions::scalar_collation_name(&incoming),
-                            functions::scalar_collation_name(&accumulated),
-                            index + 1,
-                            item + 1,
-                        ),
-                    )
-                },
-            )?;
+            let place = || {
+                format!(
+                    "column {}, item {} of set operation scan",
+                    index + 1,
+                    item + 1
+                )
+            };
+            merge_collation(accumulated, &named.column.collation, syntax.span, &place)?;
         }
     }
     Ok(merged)
+}
+
+/// Merges the collation that a scan reads at `place` into that of the places before it.
+fn merge_collation(
+    accumulated: &mut Collation,
+    collation: &Collation,
+    scan: Span,
+    place: &dyn Fn() -> String,
+) -> Result<()> {
+    functions::merge_collation(accumulated, collation).map_err(|(incoming, accumulated)| {
+        let message = format!(
+            "Collation conflict: \"{}\" vs. \"{}\"; in {}",
+            functions::scalar_collation_name(&incoming),
+            functions::scalar_collation_name(&accumulated),
+            place()
+        );
+        Error::type_mismatch(scan, message)
+    })
 }
 
 fn is_by_name(metadata: &ast::SetOperationMetadata) -> bool {
@@ -654,28 +664,22 @@ pub(super) fn operation_type(metadata: &ast::SetOperationMetadata) -> r::SetOper
     }
 }
 
-fn mismatched_column_count(
+fn check_column_count(
     syntax: &SetOperationSyntax<'_>,
     first: &NameList,
-    (index, branch): (usize, &NameList),
-) -> Error {
-    invalid!(
-        syntax.branch_span(index),
-        "Queries in {} have mismatched column count; {}{}, {}{}",
-        syntax.op_type.sql(),
-        syntax.branch_label(0),
-        format_column_count(first),
-        syntax.branch_label(index),
-        format_column_count(branch)
-    )
-}
-
-fn check_same_column_number(syntax: &SetOperationSyntax<'_>, branches: &[Branch]) -> Result<()> {
-    let first = &branches[0].namelist;
-    for (index, Branch { namelist, .. }) in branches.iter().enumerate() {
-        if namelist.len() != first.len() {
-            return Err(mismatched_column_count(syntax, first, (index, namelist)));
-        }
+    index: usize,
+    branch: &NameList,
+) -> Result<()> {
+    if branch.len() != first.len() {
+        reject!(
+            syntax.branch_span(index),
+            "Queries in {} have mismatched column count; {}{}, {}{}",
+            syntax.op_type.sql(),
+            syntax.branch_label(0),
+            format_column_count(first),
+            syntax.branch_label(index),
+            format_column_count(branch)
+        );
     }
     Ok(())
 }
@@ -703,25 +707,23 @@ fn pipe_input_span(input: &ast::PipeSetInput) -> Span {
 }
 
 impl r::SetOperationType {
-    fn producer(self) -> &'static str {
+    /// The operator in SQL, and the producer of its columns.
+    fn names(self) -> (&'static str, &'static str) {
         match self {
-            r::SetOperationType::UnionAll => "$union_all",
-            r::SetOperationType::UnionDistinct => "$union_distinct",
-            r::SetOperationType::IntersectAll => "$intersect_all",
-            r::SetOperationType::IntersectDistinct => "$intersect_distinct",
-            r::SetOperationType::ExceptAll => "$except_all",
-            r::SetOperationType::ExceptDistinct => "$except_distinct",
+            Self::UnionAll => ("UNION ALL", "$union_all"),
+            Self::UnionDistinct => ("UNION DISTINCT", "$union_distinct"),
+            Self::IntersectAll => ("INTERSECT ALL", "$intersect_all"),
+            Self::IntersectDistinct => ("INTERSECT DISTINCT", "$intersect_distinct"),
+            Self::ExceptAll => ("EXCEPT ALL", "$except_all"),
+            Self::ExceptDistinct => ("EXCEPT DISTINCT", "$except_distinct"),
         }
     }
 
     pub(super) fn sql(self) -> &'static str {
-        match self {
-            r::SetOperationType::UnionAll => "UNION ALL",
-            r::SetOperationType::UnionDistinct => "UNION DISTINCT",
-            r::SetOperationType::IntersectAll => "INTERSECT ALL",
-            r::SetOperationType::IntersectDistinct => "INTERSECT DISTINCT",
-            r::SetOperationType::ExceptAll => "EXCEPT ALL",
-            r::SetOperationType::ExceptDistinct => "EXCEPT DISTINCT",
-        }
+        self.names().0
+    }
+
+    fn producer(self) -> &'static str {
+        self.names().1
     }
 }
