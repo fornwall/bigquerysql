@@ -5,73 +5,103 @@ use crate::resolved::Value;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OptionTarget {
-    Table,
-    SnapshotTable,
-    ExternalTable,
+/// Declares the lists of options, each with what errors about its values call it, the options that
+/// it takes, and the names of those that BigQuery sets before it analyzes the statement.
+macro_rules! option_lists {
+    ($($(#[$doc:meta])* $list:ident: $name:literal, $options:expr $(, $early:expr)?;)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum OptionTarget {
+            $($(#[$doc])* $list,)+
+        }
+
+        impl OptionTarget {
+            const fn definition(self) -> (&'static str, &'static [Options], &'static [Names]) {
+                match self {
+                    $(Self::$list => ($name, &$options, &[$($early)?]),)+
+                }
+            }
+        }
+    };
+}
+
+/// Where a new table is stored, which BigQuery sets before it analyzes the statement.
+const STORED: &str = "file_format kms_key_name managed_table_type storage_uri table_format";
+
+/// In place of names: BigQuery sets every option before it analyzes the statement, and so reports
+/// an unknown name without its position.
+const EVERY: &str = "*";
+
+option_lists! {
+    Table: "table OPTIONS", [RESOURCE, TABLE, CREATE_TABLE], STORED;
+    SnapshotTable: "snapshot table OPTIONS", [RESOURCE, SNAPSHOT_TABLE], "expiration_timestamp";
+    ExternalTable: "external table OPTIONS", [FILES, EXTERNAL_TABLE];
     /// A column of `CREATE EXTERNAL TABLE`, whose `OPTIONS` names are the table's.
-    ExternalTableColumn,
-    Column,
-    TableConstraint,
-    AlterTableSetOptions,
-    View,
-    AlterView,
-    ViewColumn,
-    MaterializedView,
-    AlterMaterializedView,
-    AlterModel,
-    CreateModel,
-    Schema,
+    ExternalTableColumn: "table OPTIONS", [FILES, EXTERNAL_TABLE];
+    Column: "ALTER COLUMN options", [RESOURCE, TABLE];
+    TableConstraint: "table OPTIONS", [RESOURCE, TABLE];
+    AlterTableSetOptions: "table OPTIONS", [RESOURCE, TABLE],
+        "expiration_timestamp file_format kms_key_name partition_expiration_days storage_uri \
+         table_format";
+    View: "table OPTIONS", [RESOURCE, VIEW];
+    AlterView: "table OPTIONS", [RESOURCE, VIEW], "expiration_timestamp";
+    ViewColumn: "ALTER COLUMN options", [RESOURCE, VIEW];
+    MaterializedView: "materialized view OPTIONS",
+        [RESOURCE, MATERIALIZED_VIEW, CREATE_MATERIALIZED_VIEW], "kms_key_name";
+    AlterMaterializedView: "materialized view OPTIONS", [RESOURCE, MATERIALIZED_VIEW],
+        "expiration_timestamp kms_key_name";
+    AlterModel: "model OPTIONS", [MODEL], "expiration_timestamp kms_key_name";
+    CreateModel: "OPTIONS()", [CREATE_MODEL], EVERY;
+    Schema: "schema OPTIONS", [RESOURCE, SCHEMA], "default_kms_key_name location";
     /// A replica of a schema.
-    Replica,
+    Replica: "replica OPTIONS", [RESOURCE, SCHEMA];
     /// A replica of any other object, which BigQuery refuses after its options.
-    UnsupportedReplica,
-    Function,
+    UnsupportedReplica: "replica OPTIONS", [];
+    Function: "function OPTIONS", [ROUTINE, STORED_ROUTINE, FUNCTION, STORED_FUNCTION];
     /// A stored function in JavaScript or Python, or a remote one.
-    CodeFunction,
-    TemporaryFunction,
-    TableFunction,
-    Procedure,
-    MatchRecognize,
-    SearchIndex,
-    SearchIndexColumn,
+    CodeFunction: "function OPTIONS", [ROUTINE, STORED_ROUTINE, FUNCTION, STORED_FUNCTION],
+        "endpoint library";
+    TemporaryFunction: "function OPTIONS", [ROUTINE, FUNCTION];
+    TableFunction: "table valued function OPTIONS", [ROUTINE, STORED_ROUTINE];
+    Procedure: "procedure OPTIONS", [PROCEDURE], "strict_mode";
+    MatchRecognize: "table OPTIONS", [MATCH_RECOGNIZE];
+    SearchIndex: "SEARCH INDEX OPTIONS", [SEARCH_INDEX];
+    SearchIndexColumn: "SEARCH INDEX COLLUMN OPTIONS", [SEARCH_INDEX];
     /// SHORTCUT: any name is accepted, as BigQuery refuses the statement for its lack of a
     /// BACKGROUND reservation; its answers with one are not known.
-    AlterSearchIndex,
-    VectorIndex,
-    VectorIndexColumn,
-    AiIndex,
-    AiIndexColumn,
-    ExportData,
-    ExportModel,
-    LoadDataFromFiles,
-    LoadDataTable,
-    LoadDataColumn,
-    Connection,
-    AlterConnection,
-    ExternalSchema,
-    AlterExternalSchema,
-    UndropSchema,
-    PropertyGraph,
-    GraphLabel,
-    GraphProperty,
-    CreateReservation,
-    AlterReservation,
-    CreateReservationGroup,
-    AlterReservationGroup,
-    CreateCapacity,
-    AlterCapacity,
-    CreateAssignment,
-    AlterAssignment,
-    CreateDataPolicy,
-    AlterDataPolicy,
-    BiCapacity,
+    AlterSearchIndex: "SEARCH INDEX OPTIONS", [];
+    VectorIndex: "VECTOR INDEX OPTIONS", [VECTOR_INDEX], EVERY;
+    VectorIndexColumn: "VECTOR INDEX COLUMN OPTIONS", [INDEX_COLUMN];
+    AiIndex: "AI INDEX OPTIONS", [INDEX_COLUMN];
+    AiIndexColumn: "AI INDEX OPTIONS", [INDEX_COLUMN];
+    ExportData: "EXPORT DATA OPTIONS", [EXPORT_DATA], "uri";
+    ExportModel: "table OPTIONS", [EXPORT_MODEL], EVERY;
+    LoadDataFromFiles: "OPTIONS()", [FILES], EVERY;
+    LoadDataTable: "table OPTIONS", [RESOURCE, TABLE, CREATE_TABLE, FILES], STORED;
+    LoadDataColumn: "table OPTIONS", [RESOURCE, TABLE, FILES];
+    Connection: "Create Connection OPTIONS", [CONNECTION, CREATE_CONNECTION];
+    AlterConnection: "Alter Connection OPTIONS", [CONNECTION];
+    ExternalSchema: "schema OPTIONS", [RESOURCE, EXTERNAL_SCHEMA], "location";
+    AlterExternalSchema: "external schema OPTIONS", [RESOURCE];
+    UndropSchema: "UNDROP OPTIONS", [UNDROP_SCHEMA], "location";
+    PropertyGraph: "property graph OPTIONS", [PROPERTY_GRAPH];
+    GraphLabel: "label OPTIONS", [PROPERTY_GRAPH];
+    GraphProperty: "property OPTIONS", [PROPERTY_GRAPH];
+    CreateReservation: "Create Reservation OPTIONS", [RESERVATION, CREATE_RESERVATION];
+    AlterReservation: "Alter Reservation OPTIONS", [RESERVATION];
+    CreateReservationGroup: "CREATE RESERVATION_GROUP OPTIONS", [RESERVATION_GROUP];
+    AlterReservationGroup: "ALTER RESERVATION_GROUP OPTIONS", [RESERVATION_GROUP];
+    CreateCapacity: "Create Capacity OPTIONS", [CAPACITY, CREATE_CAPACITY];
+    AlterCapacity: "Alter Capacity OPTIONS", [CAPACITY];
+    CreateAssignment: "Create Assignment OPTIONS", [ASSIGNMENT, CREATE_ASSIGNMENT];
+    AlterAssignment: "Alter Assignment OPTIONS", [ASSIGNMENT];
+    CreateDataPolicy: "CREATE DATA_POLICY OPTIONS", [DATA_POLICY];
+    AlterDataPolicy: "ALTER DATA_POLICY OPTIONS", [DATA_POLICY];
+    BiCapacity: "BI_CAPACITY OPTIONS", [BI_CAPACITY];
     /// Defaults such as `region-us.default_time_zone`, which
     /// `post_resolver::region_defaults` checks after the statement is resolved.
-    Project,
+    Project: "project OPTIONS", [];
     /// As for [`Project`](Self::Project).
-    Organization,
+    Organization: "organization OPTIONS", [];
 }
 
 impl OptionTarget {
@@ -97,119 +127,6 @@ impl OptionTarget {
         }
     }
 
-    /// What errors about its values call the list, the options it declares, and those of them that
-    /// BigQuery sets before it analyzes the statement.
-    const fn definition(self) -> (&'static str, &'static [Options], &'static str) {
-        use OptionTarget as O;
-        const STORED: &str = "file_format kms_key_name managed_table_type storage_uri table_format";
-        match self {
-            O::Table => ("table OPTIONS", &[RESOURCE, TABLE, CREATE_TABLE], STORED),
-            O::AlterTableSetOptions => (
-                "table OPTIONS",
-                &[RESOURCE, TABLE],
-                "expiration_timestamp file_format kms_key_name partition_expiration_days \
-                 storage_uri table_format",
-            ),
-            O::LoadDataTable => (
-                "table OPTIONS",
-                &[RESOURCE, TABLE, CREATE_TABLE, FILES],
-                STORED,
-            ),
-            O::LoadDataColumn => ("table OPTIONS", &[RESOURCE, TABLE, FILES], ""),
-            O::TableConstraint => ("table OPTIONS", &[RESOURCE, TABLE], ""),
-            O::Column => ("ALTER COLUMN options", &[RESOURCE, TABLE], ""),
-            O::SnapshotTable => (
-                "snapshot table OPTIONS",
-                &[RESOURCE, SNAPSHOT_TABLE],
-                "expiration_timestamp",
-            ),
-            O::ExternalTable => ("external table OPTIONS", &[FILES, EXTERNAL_TABLE], ""),
-            O::ExternalTableColumn => ("table OPTIONS", &[FILES, EXTERNAL_TABLE], ""),
-            O::View => ("table OPTIONS", &[RESOURCE, VIEW], ""),
-            O::AlterView => ("table OPTIONS", &[RESOURCE, VIEW], "expiration_timestamp"),
-            O::ViewColumn => ("ALTER COLUMN options", &[RESOURCE, VIEW], ""),
-            O::MaterializedView => (
-                "materialized view OPTIONS",
-                &[RESOURCE, MATERIALIZED_VIEW, CREATE_MATERIALIZED_VIEW],
-                "kms_key_name",
-            ),
-            O::AlterMaterializedView => (
-                "materialized view OPTIONS",
-                &[RESOURCE, MATERIALIZED_VIEW],
-                "expiration_timestamp kms_key_name",
-            ),
-            O::AlterModel => (
-                "model OPTIONS",
-                &[MODEL],
-                "expiration_timestamp kms_key_name",
-            ),
-            O::CreateModel => ("OPTIONS()", &[CREATE_MODEL], ""),
-            O::Schema => (
-                "schema OPTIONS",
-                &[RESOURCE, SCHEMA],
-                "default_kms_key_name location",
-            ),
-            O::Replica => ("replica OPTIONS", &[RESOURCE, SCHEMA], ""),
-            O::UnsupportedReplica => ("replica OPTIONS", &[], ""),
-            O::ExternalSchema => ("schema OPTIONS", &[RESOURCE, EXTERNAL_SCHEMA], "location"),
-            O::AlterExternalSchema => ("external schema OPTIONS", &[RESOURCE], ""),
-            O::UndropSchema => ("UNDROP OPTIONS", &[UNDROP_SCHEMA], "location"),
-            O::Function => ("function OPTIONS", STORED_FUNCTION, ""),
-            O::CodeFunction => ("function OPTIONS", STORED_FUNCTION, "endpoint library"),
-            O::TemporaryFunction => ("function OPTIONS", &[ROUTINE, FUNCTION], ""),
-            O::TableFunction => (
-                "table valued function OPTIONS",
-                &[ROUTINE, STORED_ROUTINE],
-                "",
-            ),
-            O::Procedure => ("procedure OPTIONS", &[PROCEDURE], "strict_mode"),
-            O::MatchRecognize => ("table OPTIONS", &[MATCH_RECOGNIZE], ""),
-            O::SearchIndex => ("SEARCH INDEX OPTIONS", &[SEARCH_INDEX], ""),
-            O::SearchIndexColumn => ("SEARCH INDEX COLLUMN OPTIONS", &[SEARCH_INDEX], ""),
-            O::AlterSearchIndex => ("SEARCH INDEX OPTIONS", &[], ""),
-            O::VectorIndex => ("VECTOR INDEX OPTIONS", &[VECTOR_INDEX], ""),
-            O::VectorIndexColumn => ("VECTOR INDEX COLUMN OPTIONS", &[INDEX_COLUMN], ""),
-            O::AiIndex | O::AiIndexColumn => ("AI INDEX OPTIONS", &[INDEX_COLUMN], ""),
-            O::ExportData => ("EXPORT DATA OPTIONS", &[EXPORT_DATA], "uri"),
-            O::ExportModel => ("table OPTIONS", &[EXPORT_MODEL], ""),
-            O::LoadDataFromFiles => ("OPTIONS()", &[FILES], ""),
-            O::Connection => (
-                "Create Connection OPTIONS",
-                &[CONNECTION, CREATE_CONNECTION],
-                "",
-            ),
-            O::AlterConnection => ("Alter Connection OPTIONS", &[CONNECTION], ""),
-            O::PropertyGraph => ("property graph OPTIONS", &[PROPERTY_GRAPH], ""),
-            O::GraphLabel => ("label OPTIONS", &[PROPERTY_GRAPH], ""),
-            O::GraphProperty => ("property OPTIONS", &[PROPERTY_GRAPH], ""),
-            O::CreateReservation => (
-                "Create Reservation OPTIONS",
-                &[RESERVATION, CREATE_RESERVATION],
-                "",
-            ),
-            O::AlterReservation => ("Alter Reservation OPTIONS", &[RESERVATION], ""),
-            O::CreateReservationGroup => {
-                ("CREATE RESERVATION_GROUP OPTIONS", &[RESERVATION_GROUP], "")
-            }
-            O::AlterReservationGroup => {
-                ("ALTER RESERVATION_GROUP OPTIONS", &[RESERVATION_GROUP], "")
-            }
-            O::CreateCapacity => ("Create Capacity OPTIONS", &[CAPACITY, CREATE_CAPACITY], ""),
-            O::AlterCapacity => ("Alter Capacity OPTIONS", &[CAPACITY], ""),
-            O::CreateAssignment => (
-                "Create Assignment OPTIONS",
-                &[ASSIGNMENT, CREATE_ASSIGNMENT],
-                "",
-            ),
-            O::AlterAssignment => ("Alter Assignment OPTIONS", &[ASSIGNMENT], ""),
-            O::CreateDataPolicy => ("CREATE DATA_POLICY OPTIONS", &[DATA_POLICY], ""),
-            O::AlterDataPolicy => ("ALTER DATA_POLICY OPTIONS", &[DATA_POLICY], ""),
-            O::BiCapacity => ("BI_CAPACITY OPTIONS", &[BI_CAPACITY], ""),
-            O::Project => ("project OPTIONS", &[], ""),
-            O::Organization => ("organization OPTIONS", &[], ""),
-        }
-    }
-
     /// What errors about the values in the list call it.
     pub(crate) const fn list_name(self) -> &'static str {
         self.definition().0
@@ -222,16 +139,8 @@ impl OptionTarget {
         )
     }
 
-    /// Whether BigQuery sets every option of the list before it analyzes the statement, and so
-    /// reports an unknown name without its position.
-    pub(crate) const fn is_set_before_analysis(self) -> bool {
-        matches!(
-            self,
-            OptionTarget::CreateModel
-                | OptionTarget::VectorIndex
-                | OptionTarget::ExportModel
-                | OptionTarget::LoadDataFromFiles
-        )
+    pub(crate) fn is_set_before_analysis(self) -> bool {
+        matches!(self.definition().2, [EVERY])
     }
 }
 
@@ -414,14 +323,14 @@ pub(crate) fn is_one_of(names: Names, name: &str) -> bool {
 }
 
 pub(crate) fn lookup(target: OptionTarget, name: &str) -> Option<DdlOption> {
-    let (_, options, set_before_analysis) = target.definition();
+    let (_, options, early) = target.definition();
+    let mut early = early.iter().flat_map(|names| names.split(' '));
     let (ty, name) = declared(options).find(|(_, declared)| declared.eq_ignore_case(name))?;
     Some(DdlOption {
         target,
         name,
         ty,
-        is_set_before_analysis: target.is_set_before_analysis()
-            || set_before_analysis.split(' ').any(|early| early == name),
+        is_set_before_analysis: early.any(|early| [name, EVERY].contains(&early)),
     })
 }
 
@@ -684,17 +593,12 @@ const STORED_ROUTINE: Options = &[(T::String, "description")];
 
 const FUNCTION: Options = &[(T::Int64, "container_request_concurrency max_batching_rows")];
 
-const STORED_FUNCTION: &[Options] = &[
-    ROUTINE,
-    STORED_ROUTINE,
-    FUNCTION,
-    &[
-        (T::String, "container_image endpoint"),
-        (T::Name("DATA_MASKING"), "data_governance_type"),
-        // A function takes no engine.
-        (T::Name(""), "engine"),
-        (T::StringPairArray, "user_defined_context"),
-    ],
+const STORED_FUNCTION: Options = &[
+    (T::String, "container_image endpoint"),
+    (T::Name("DATA_MASKING"), "data_governance_type"),
+    // A function takes no engine.
+    (T::Name(""), "engine"),
+    (T::StringPairArray, "user_defined_context"),
 ];
 
 const PROCEDURE: Options = &[
