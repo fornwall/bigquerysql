@@ -1,7 +1,7 @@
 use crate::schema::{columns, table};
 use bigquerysql::catalog::{
     Constant, GraphElementLabel, GraphElementTable, GraphPropertyDeclaration,
-    GraphPropertyDefinition, GraphPropertyValue, PropertyGraph, SimpleTableValuedFunction,
+    GraphPropertyDefinition, GraphPropertyValue, Model, PropertyGraph, SimpleTableValuedFunction,
     TableKind, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionSignature,
 };
@@ -22,7 +22,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let mut catalog = SimpleCatalog::new()
         .with_property_graph(PropertyGraph::new(["g"]))
         .with_property_graph(graph_properties())
-        .with_model("ds.m")
+        .with_model(Model {
+            full_name: "ds.m".to_owned(),
+            ..Model::default()
+        })
         .with_connection("sq_scratch.conn")
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["pipe_relation"],

@@ -1012,6 +1012,7 @@ impl Tree for r::Scan {
             r::Scan::Tvf(s) => {
                 let tvf = match &s.tvf {
                     r::TableValuedFunctionIdentity::Builtin(call) => call.name().to_owned(),
+                    r::TableValuedFunctionIdentity::Prefixed(name) => (*name).to_owned(),
                     r::TableValuedFunctionIdentity::GraphExpand(_) => "GRAPH_EXPAND".to_owned(),
                     r::TableValuedFunctionIdentity::Catalog(function) => {
                         function.name_path.join(".")
@@ -1523,7 +1524,7 @@ impl Tree for r::TvfArgument {
     fn node(&self) -> Node {
         let node = Node::new("FunctionArgument");
         match self {
-            r::TvfArgument::Omitted => node,
+            r::TvfArgument::Omitted | r::TvfArgument::Model(_) => node,
             r::TvfArgument::Expr(expr) => fields!(node; expr),
             r::TvfArgument::Relation(relation) => {
                 fields!(node, relation; scan, argument_column_list)
@@ -1681,6 +1682,8 @@ pub fn tvf_signature_string(signature: &c::TableValuedFunctionSignature) -> Stri
         let ty = match &argument.kind {
             Kind::Scalar(ty) => ty.debug_string(),
             Kind::AnyScalar => "ANY TYPE".to_owned(),
+            Kind::AnyStruct => "ANY STRUCT".to_owned(),
+            Kind::Model => "ANY MODEL".to_owned(),
             Kind::AnyRelation => "ANY TABLE".to_owned(),
             Kind::RelationWithSchema(columns) => relation_schema_string(columns),
         };
@@ -1711,6 +1714,7 @@ fn call_signature_string(tvf: &r::TvfScan) -> String {
 fn concrete_signature_string(tvf: &r::TvfScan) -> String {
     let arguments = joined(", ", &tvf.argument_list, |argument| match argument {
         r::TvfArgument::Omitted => "OMITTED".to_owned(),
+        r::TvfArgument::Model(_) => "ANY MODEL".to_owned(),
         r::TvfArgument::Expr(expr) => {
             let ty = expr.ty();
             let literal = match expr.as_literal() {

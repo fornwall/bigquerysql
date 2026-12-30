@@ -1,6 +1,6 @@
 use crate::schema::table;
 use bigquerysql::catalog::{
-    SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument as Argument,
+    Model, SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument as Argument,
     TableValuedFunctionArgumentKind as Kind, TableValuedFunctionSignature as Signature,
 };
 use bigquerysql::resolved as r;
@@ -24,7 +24,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let mut catalog = SimpleCatalog::new()
         .with_connection("$connection_default")
         .with_table(SimpleTable::new("KeyValue", schema(&key_value)))
-        .with_model("nested_catalog.OneDoubleModel")
+        .with_model(Model {
+            full_name: "nested_catalog.OneDoubleModel".to_owned(),
+            ..Model::default()
+        })
         .with_connection("nested_catalog.NestedConnection")
         .with_table(SimpleTable {
             embedded_columns: vec!["text".to_owned()],

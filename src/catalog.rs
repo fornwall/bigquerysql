@@ -35,12 +35,14 @@ macro_rules! downcast_catalog_objects {
 downcast_catalog_objects!(Table, TableValuedFunction, UserDefinedFunction);
 
 mod graph;
+mod model;
 mod tvf;
 
 pub use graph::{
     GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
     GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
 };
+pub use model::Model;
 pub use tvf::{
     SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
     TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
@@ -152,9 +154,9 @@ pub trait Catalog {
         Err(CatalogError::NotFound)
     }
 
-    /// The full name of the BigQuery ML model at an identifier path, which a `MODEL` argument
-    /// or an `EXPORT MODEL` statement names.
-    fn find_model(&self, _path: &[&str]) -> Result<String, CatalogError> {
+    /// Looks up the BigQuery ML model at an identifier path, which a `MODEL` argument or an
+    /// `EXPORT MODEL` statement names.
+    fn find_model(&self, _path: &[&str]) -> Result<Arc<Model>, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
@@ -640,7 +642,7 @@ pub struct SimpleCatalog {
     constants: Vec<Arc<Constant>>,
     functions: Vec<Arc<dyn UserDefinedFunction>>,
     table_valued_functions: Vec<Arc<dyn TableValuedFunction>>,
-    models: Vec<String>,
+    models: Vec<Arc<Model>>,
     connections: Vec<String>,
 }
 
@@ -696,10 +698,10 @@ impl SimpleCatalog {
         self
     }
 
-    /// Adds a model by its full name, such as `dataset.model`.
+    /// Adds a model.
     #[must_use]
-    pub fn with_model(mut self, full_name: impl Into<String>) -> Self {
-        self.models.push(full_name.into());
+    pub fn with_model(mut self, model: Model) -> Self {
+        self.models.push(Arc::new(model));
         self
     }
 
@@ -744,8 +746,10 @@ impl Catalog for SimpleCatalog {
         find_by_name_path(&self.table_valued_functions, path, |f| &f.name_path)
     }
 
-    fn find_model(&self, path: &[&str]) -> Result<String, CatalogError> {
-        find_by_name_path(&self.models, path, std::slice::from_ref)
+    fn find_model(&self, path: &[&str]) -> Result<Arc<Model>, CatalogError> {
+        find_by_name_path(&self.models, path, |model| {
+            std::slice::from_ref(&model.full_name)
+        })
     }
 
     fn find_connection(&self, path: &[&str]) -> Result<String, CatalogError> {

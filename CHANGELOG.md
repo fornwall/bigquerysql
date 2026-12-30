@@ -32,6 +32,9 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `dialect::RESERVED_KEYWORDS` replaces `reservable_keyword_names()` and `reserves_keyword()`.
 - `UserDefinedFunction::window` replaces `catalog_function_options`.
 - `ResolvedFunctionBody::nodes()` yields the aggregates of a body before its expression.
+- `Catalog::find_model` returns a `Model`, from which the columns of the table functions over it
+  follow. `TvfArgument::Model` is such an argument, and `TableValuedFunctionIdentity::Prefixed` a
+  table function such as `ML.PREDICT` or `AI.FORECAST`.
 - `encoding::decimal::numeric_coefficient_from_double` returns `None` in place of an error, and
   `encoding::double::format_g` takes no flags.
 - `parse_statements` reads the statements of a script, as `parse_script_statements` did.

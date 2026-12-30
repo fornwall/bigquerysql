@@ -214,7 +214,7 @@ impl<'a> Analyzer<'a> {
                     r::TvfArgument::Relation(table) => {
                         TableValuedFunctionArgumentKind::RelationWithSchema(table.schema.clone())
                     }
-                    r::TvfArgument::Omitted => declared.kind.clone(),
+                    r::TvfArgument::Omitted | r::TvfArgument::Model(_) => declared.kind.clone(),
                 };
                 TableValuedFunctionArgument {
                     kind,

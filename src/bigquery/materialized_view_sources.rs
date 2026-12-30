@@ -174,6 +174,10 @@ impl<'c> Sources<'c> {
                         let name = call.name().to_owned();
                         self.table_function.get_or_insert(name);
                     }
+                    r::TableValuedFunctionIdentity::Prefixed(name) => {
+                        self.table_function
+                            .get_or_insert_with(|| (*name).to_owned());
+                    }
                     r::TableValuedFunctionIdentity::Catalog(function) => {
                         let canonical = self.catalog.canonical_table_function_name(&**function);
                         let name = canonical

@@ -5,7 +5,7 @@ use crate::harness::outcome::Reason;
 use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
     GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
-    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
+    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, Model, PropertyGraph,
     SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
     TableValuedFunctionArgumentKind, TableValuedFunctionSignature, UserDefinedFunction,
     WindowOrdering, WindowSupport,
@@ -105,7 +105,10 @@ fn catalog(entries: &[Entry]) -> SimpleCatalog {
     for entries in entries.chunk_by(belongs_together) {
         let Entry { kind, name, .. } = entries[0];
         catalog = match kind {
-            "model" => catalog.with_model(name),
+            "model" => catalog.with_model(Model {
+                full_name: name.to_owned(),
+                ..Model::default()
+            }),
             "connection" => catalog.with_connection(name),
             "table" | "value table" | "view" => catalog.with_table(table(&entries[0])),
             "table-valued function" => {

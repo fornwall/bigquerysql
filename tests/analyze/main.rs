@@ -38,6 +38,7 @@ mod option_constant_expression;
 mod options;
 mod partition_by;
 mod pipe;
+mod prefixed_table_function;
 mod privacy;
 mod procedure_call;
 mod query_parameter;
@@ -111,6 +112,7 @@ fn case_files_have_their_recorded_outcomes() {
             "function_call" => function_call::catalog(),
             "generated_column" => generated_column::catalog(),
             "materialized_view_layout" => materialized_view_layout::catalog(),
+            "prefixed_table_function" => prefixed_table_function::catalog(),
             "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
             "table_valued_function" => table_valued_function::catalog(),
             "templated_table_function" => templated_table_function::catalog(),
@@ -140,6 +142,7 @@ fn case_files_have_their_recorded_outcomes() {
             "nesting_depth" | "type_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
             "column_default_call" => tree(&catalog, &column_default::calling(sql)),
+            "prefixed_table_function" => prefixed_table_function::result(sql, &catalog),
             "query_parameter" => query_parameter::tree(sql),
             "request_option" => request_options::unevaluated_key(sql),
             "script_nesting" => script::validated(&nested(sql)),

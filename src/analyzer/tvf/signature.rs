@@ -52,7 +52,20 @@ pub(super) fn check_arguments(
         let columns = match (&argument.value, &expected.kind) {
             (PassedValue::Omitted, _)
             | (PassedValue::Expr(_), Kind::AnyScalar)
+            | (PassedValue::Model(_), Kind::Model)
             | (PassedValue::Relation(..), Kind::AnyRelation) => Ok(None),
+            (PassedValue::Expr(expr), Kind::AnyStruct) => {
+                let found = argument_user_facing_name(expr);
+                match expr.ty() {
+                    Type::Struct(_) => Ok(None),
+                    _ if found == "NULL" => {
+                        let reason = "Unable to determine type for untyped null for argument kind \
+                                      <struct>";
+                        return Err(tvf_signature_error(call, reason, arguments));
+                    }
+                    _ => Err(format!("expected STRUCT but found {found}")),
+                }
+            }
             (PassedValue::Expr(expr), Kind::Scalar(ty)) => {
                 if types::implicitly_coerces_to(expr, ty) {
                     Ok(None)
@@ -84,6 +97,8 @@ fn kind_name(kind: &Kind) -> String {
     match kind {
         Kind::Scalar(ty) => ty.short_type_name(),
         Kind::AnyScalar => "ANY".to_owned(),
+        Kind::AnyStruct => "STRUCT".to_owned(),
+        Kind::Model => "MODEL".to_owned(),
         Kind::AnyRelation | Kind::RelationWithSchema(_) => "TABLE".to_owned(),
     }
 }
@@ -92,6 +107,7 @@ fn value_name(value: &PassedValue) -> String {
     match value {
         PassedValue::Omitted => "NULL".to_owned(),
         PassedValue::Expr(expr) => argument_user_facing_name(expr),
+        PassedValue::Model(_) => "MODEL".to_owned(),
         PassedValue::Relation(_, names) => relation_argument_types(names),
         PassedValue::Unfit(name) => (*name).to_owned(),
     }
@@ -102,6 +118,9 @@ pub(crate) fn signature_text(
     declared: &[TableValuedFunctionArgument],
     with_argument_names: bool,
 ) -> String {
+    if let Some(signature) = table_function::signature(&[sql_name]) {
+        return signature.to_owned();
+    }
     let arguments: Vec<String> = declared
         .iter()
         .map(|argument| {
@@ -156,7 +175,9 @@ pub(super) fn tvf_signature_error(
     reason: &str,
     arguments: &[PassedArgument],
 ) -> Error {
-    let types: Vec<String> = arguments
+    let is_omitted = |argument: &PassedArgument| matches!(argument.value, PassedValue::Omitted);
+    let last = arguments.iter().rposition(|argument| !is_omitted(argument));
+    let types: Vec<String> = arguments[..last.map_or(0, |last| last + 1)]
         .iter()
         .enumerate()
         .map(|(index, argument)| {

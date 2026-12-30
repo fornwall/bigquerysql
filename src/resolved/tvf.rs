@@ -2,7 +2,7 @@ use super::tree_types::tree_types;
 use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, Scan, Spine};
 use crate::ascii::AsciiCase as _;
 use crate::catalog::{
-    Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, TableValuedFunction,
+    Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, Model, TableValuedFunction,
 };
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ tree_types! {
         /// An optional argument the call left out.
         Omitted,
         Expr(Expr),
+        Model(Arc<Model>),
         Relation(Box<RelationArgument>),
     }
 
@@ -43,6 +44,9 @@ tree_types! {
         Builtin(BuiltinTableValuedFunctionCall),
         /// `GRAPH_EXPAND`, with the expansion it resolved to.
         GraphExpand(GraphExpandCall),
+        /// One of BigQuery's own functions whose name has a prefix, such as `AI.FORECAST` or
+        /// `ML.PREDICT`, by its full name.
+        Prefixed(&'static str),
         Catalog(Arc<dyn TableValuedFunction>),
     }
 
@@ -183,6 +187,10 @@ impl GapFillCall {
 }
 
 impl TvfArgument {
+    pub(crate) fn is_omitted(&self) -> bool {
+        matches!(self, Self::Omitted)
+    }
+
     /// The scalar argument's expression, if it is one.
     pub fn as_expr(&self) -> Option<&Expr> {
         match self {

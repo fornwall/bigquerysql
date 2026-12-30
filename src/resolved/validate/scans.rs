@@ -1,7 +1,9 @@
 use super::{ColumnName, IdSet, Scope, Validator};
 use crate::analyzer::tvf::declared_arguments;
 use crate::ascii::{CaseInsensitiveName, same_names};
-use crate::catalog::{Column, GraphElementTable, GraphPropertyValue};
+use crate::catalog::{
+    Column, GraphElementTable, GraphPropertyValue, TableValuedFunctionArgumentKind as Kind,
+};
 use crate::resolved::GraphExpandValue;
 use crate::resolved::*;
 use crate::stable_sort;
@@ -305,10 +307,12 @@ impl Validator<'_> {
         for (argument, declared) in tvf.argument_list.iter().zip(&*declared) {
             let is_declared = match argument {
                 TvfArgument::Omitted => declared.optional,
-                TvfArgument::Expr(expr) => {
-                    !declared.kind.is_relation()
-                        && declared.kind.scalar_type().is_none_or(|ty| ty == expr.ty())
-                }
+                TvfArgument::Expr(expr) => match &declared.kind {
+                    Kind::Scalar(ty) => ty == expr.ty(),
+                    Kind::AnyStruct => matches!(expr.ty(), Type::Struct(_)),
+                    kind => *kind == Kind::AnyScalar,
+                },
+                TvfArgument::Model(_) => declared.kind == Kind::Model,
                 TvfArgument::Relation(relation) => {
                     let columns = &relation.argument_column_list;
                     let produced = IdSet::of(relation.scan.column_list());

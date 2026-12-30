@@ -13,6 +13,10 @@ pub enum TableValuedFunctionArgumentKind {
     Scalar(Type),
     /// A scalar expression of any type.
     AnyScalar,
+    /// A scalar expression of any `STRUCT` type.
+    AnyStruct,
+    /// A `MODEL` argument.
+    Model,
     /// A `TABLE` argument or subquery with any schema.
     AnyRelation,
     /// A `TABLE` argument or subquery providing these columns, matched by name, among others.

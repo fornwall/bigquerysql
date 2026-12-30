@@ -94,14 +94,18 @@ impl Analyzer<'_> {
     }
 }
 
-/// Refuses what BigQuery refuses in a call of one of its own functions once it plans the
+/// Refuses what BigQuery refuses in a call of one of its own functions only once it plans the
 /// statement, which is after resolving it, and for a stored body when a statement reads it.
 pub(crate) fn check_planned_builtin_tvf(
     tvf: &r::TvfScan,
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
-    let r::TableValuedFunctionIdentity::Builtin(call) = &tvf.tvf else {
-        return Ok(());
+    let call = match &tvf.tvf {
+        r::TableValuedFunctionIdentity::Builtin(call) => call,
+        r::TableValuedFunctionIdentity::Prefixed(name) => {
+            return super::prefixed::check_planned(name, &tvf.argument_list);
+        }
+        _ => return Ok(()),
     };
     let arguments = Arguments(&tvf.argument_list);
     match call {

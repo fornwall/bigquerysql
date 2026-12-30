@@ -7,7 +7,7 @@ use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to}
 use crate::analyzer::{Analyzer, Navigation, Scope, functions};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
-use crate::bigquery::table_function::is_unsupported_table_function;
+use crate::bigquery::table_function;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
@@ -477,7 +477,7 @@ impl Analyzer<'_> {
             && match written[..] {
                 [single] if !single.contains('.') => functions::is_builtin_table_function(single),
                 _ => {
-                    is_unsupported_table_function(&written)
+                    table_function::signature(&written).is_some()
                         || self.catalog.find_table_valued_function(&written).is_ok()
                 }
             };

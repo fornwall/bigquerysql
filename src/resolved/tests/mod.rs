@@ -1,7 +1,7 @@
 use super::visit::{Node, NodeMut, Visitable, VisitableMut};
 use super::*;
 use crate::catalog::{
-    self, Column, Constant, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
+    self, Column, Constant, Model, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
     TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 use crate::types::StructField;
@@ -115,7 +115,10 @@ fn catalog() -> crate::SimpleCatalog {
         ))
         .with_property_graph(property_graph("g", true))
         .with_property_graph(property_graph("people", false))
-        .with_model("m")
+        .with_model(Model {
+            full_name: "m".to_owned(),
+            ..Model::default()
+        })
         .with_connection("us.conn")
 }
 

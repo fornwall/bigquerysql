@@ -187,9 +187,6 @@ SELECT * FROM ML.NOSUCH(1)
   Table-valued function not found: ML.NOSUCH at [1:15]
 SELECT * FROM ML.BUCKETIZE(1, [2])
   Table-valued function not found: ML.BUCKETIZE at [1:15]
-SELECT * FROM ML.DESCRIBE_DATA((SELECT 1 AS x), STRUCT(3 AS num_quantiles))
-  unsupported: table function ML.DESCRIBE_DATA
-  BigQuery: accepted
 
 # Optional arguments keep their slots and take their defaults
 SELECT * FROM optional_scalars(finish => 4, lo => 1)

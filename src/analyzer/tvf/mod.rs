@@ -1,5 +1,5 @@
 use crate::ascii::AsciiCase as _;
-use crate::bigquery::table_function::is_unsupported_table_function;
+use crate::bigquery::table_function;
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -7,8 +7,8 @@ use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::catalog::{
-    Column, GraphEdgeTable, GraphPropertyDefinition, GraphPropertyValue,
-    TableValuedFunctionArgument,
+    Column, GraphEdgeTable, GraphPropertyDefinition, GraphPropertyValue, Model,
+    TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
 };
 use crate::error::plural;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -32,6 +32,7 @@ use super::{
 mod arguments;
 mod builtins;
 mod graph_expand;
+mod prefixed;
 mod signature;
 
 pub(crate) use builtins::check_planned_builtin_tvf;
@@ -48,6 +49,7 @@ struct PassedArgument {
 enum PassedValue {
     Omitted,
     Expr(r::Expr),
+    Model(Arc<Model>),
     Relation(r::Scan, SharedNames),
     /// What no function takes, by the name that errors give it.
     Unfit(&'static str),
@@ -67,6 +69,12 @@ pub(crate) fn declared_arguments(
     match function {
         r::TableValuedFunctionIdentity::Builtin(builtin) => builtins::declared(builtin).into(),
         r::TableValuedFunctionIdentity::GraphExpand(_) => graph_expand::declared().into(),
+        r::TableValuedFunctionIdentity::Prefixed(name) => {
+            let signature = table_function::signature(&[name]);
+            signature
+                .map_or_else(Vec::new, table_function::declared)
+                .into()
+        }
         r::TableValuedFunctionIdentity::Catalog(function) => {
             function.signature.arguments[..].into()
         }
@@ -144,13 +152,10 @@ impl Analyzer<'_> {
             Some(tvf.name.span),
         )?;
         let Some(function) = found else {
-            if is_unsupported_table_function(path) {
-                return Err(Error::unsupported(format!(
-                    "table function {}",
-                    path.join(".")
-                )));
-            }
-            return Err(table_function_not_found(&tvf.name));
+            return match table_function::signature(&segments) {
+                Some(signature) => self.resolve_prefixed_tvf(signature, tvf, scope, input),
+                None => Err(table_function_not_found(&tvf.name)),
+            };
         };
         let name = path.join(".");
         let declared = &function.signature.arguments;
@@ -236,6 +241,7 @@ impl Analyzer<'_> {
                     Some(span),
                 )?)
             }
+            PassedValue::Model(model) => r::TvfArgument::Model(model),
             PassedValue::Relation(scan, names) => {
                 for named in names.iter() {
                     let of_column = format_args!("column {} of ", named.name);
@@ -275,8 +281,7 @@ impl Analyzer<'_> {
                 PassedValue::Relation(scan, names)
             }
             ast::TvfArgumentValue::Model(clause) => {
-                self.find_model(&clause.path)?;
-                PassedValue::Unfit("MODEL")
+                PassedValue::Model(self.find_model(&clause.path)?)
             }
             ast::TvfArgumentValue::Connection(clause) => {
                 self.check_connection_argument(clause)?;
@@ -298,21 +303,29 @@ impl Analyzer<'_> {
                 ) {
                     reject!(value.span(), "Lambda arguments are not implemented for TVF");
                 }
-                match expected.filter(|expected| expected.kind.is_relation()) {
-                    Some(expected) => {
+                match expected {
+                    Some(expected) if expected.kind == TableValuedFunctionArgumentKind::Model => {
+                        reject!(
+                            value.span(),
+                            "Table-valued function {sql_name} argument {} must be a model \
+                             specified with the MODEL keyword",
+                            index + 1
+                        )
+                    }
+                    Some(expected) if expected.kind.is_relation() => {
                         let query = relation_subquery(value, expected, sql_name, index)?;
                         let alias = self.new_subquery_producer();
                         let (scan, scope) = self.resolve_query(query, &alias)?;
                         PassedValue::Relation(scan, scope.columns)
                     }
-                    None => PassedValue::Expr(self.resolve_expr_in(FROM_CLAUSE, value, scope)?),
+                    _ => PassedValue::Expr(self.resolve_expr_in(FROM_CLAUSE, value, scope)?),
                 }
             }
         };
         Ok(PassedArgument { value, span })
     }
 
-    pub(super) fn find_model(&self, path: &ast::PathExpression) -> Result<String> {
+    pub(super) fn find_model(&self, path: &ast::PathExpression) -> Result<Arc<Model>> {
         let names = path.name_strs();
         super::catalog_hit(self.catalog.find_model(&names), Some(path.span))?.ok_or_else(|| {
             Error::analysis_of(
