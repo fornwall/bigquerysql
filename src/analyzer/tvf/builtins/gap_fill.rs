@@ -1,7 +1,6 @@
 use super::Arguments;
 use super::range::column_index;
 use crate::analyzer::types;
-use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
@@ -39,7 +38,7 @@ pub(super) fn declared() -> Vec<Argument> {
     ]
 }
 
-pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
+pub(super) fn resolve(call: Arguments<'_>) -> Result<(r::GapFillCall, Vec<Column>)> {
     for index in 1..call.0.len() {
         let number = index + 1;
         match call.literal(index) {
@@ -74,28 +73,52 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
         );
     }
 
-    let partitions = array(call, PARTITIONING_COLUMNS)
+    let mut used = vec![time_index];
+    let partitions = partitions(call, input, &mut used)?;
+    let values = values(call, input, &mut used)?;
+    let resolved = r::GapFillCall {
+        time: time_index,
+        partitions,
+        values,
+        ignore_null_values: call.literal(IGNORE_NULL_VALUES) == Some(&r::Value::Bool(true)),
+    };
+    let result = resolved.positions().map(|index| input[index].clone());
+    let result = result.collect();
+    Ok((resolved, result))
+}
+
+fn partitions(call: Arguments<'_>, input: &[Column], used: &mut Vec<usize>) -> Result<Vec<usize>> {
+    let names = array(call, PARTITIONING_COLUMNS)
         .iter()
         .map(|value| match value {
             r::Value::String(name) => Ok(name.as_str()),
             _ => reject!("Unexpected NULL element"),
         })
         .collect::<Result<Vec<_>>>()?;
-    check_duplicates(&partitions, "partitioning")?;
-    let mut output = vec![input[time_index].clone()];
-    let mut used = vec![time_index];
-    for name in partitions {
-        let index = column_index(input, name)?;
-        let ty = &input[index].ty;
-        if let Some(description) = types::unpartitionable_description(ty) {
-            reject!("Column {name} ({description}) is not allowed for partitioning");
-        }
-        add_column(input, index, name, &mut used, &mut output)?;
-    }
+    check_duplicates(&names, "partitioning")?;
+    names
+        .into_iter()
+        .map(|name| {
+            let index = column_index(input, name)?;
+            if let Some(description) = types::unpartitionable_description(&input[index].ty) {
+                reject!("Column {name} ({description}) is not allowed for partitioning");
+            }
+            use_once(index, name, used)
+        })
+        .collect()
+}
+
+fn values(
+    call: Arguments<'_>,
+    input: &[Column],
+    used: &mut Vec<usize>,
+) -> Result<Vec<r::GapFillValue>> {
     if call.literal(VALUE_COLUMNS) == Some(&r::Value::Null) {
         let others = (0..input.len()).filter(|index| !used.contains(index));
-        output.extend(others.map(|index| input[index].clone()));
-        return Ok(output);
+        let method = r::GapFillMethod::Null;
+        return Ok(others
+            .map(|column| r::GapFillValue { column, method })
+            .collect());
     }
     let values = array(call, VALUE_COLUMNS)
         .iter()
@@ -103,36 +126,40 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
         .collect::<Result<Vec<_>>>()?;
     let names: Vec<_> = values.iter().map(|(name, _)| *name).collect();
     check_duplicates(&names, "value")?;
-    for (name, method) in values {
-        let index = column_index(input, name)?;
-        let ty = &input[index].ty;
-        if method.eq_ignore_case("linear") && !ty.is_numeric() {
-            reject!(
-                "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
-                 numeric types are allowed",
-                ty.external_name()
-            );
-        }
-        add_column(input, index, name, &mut used, &mut output)?;
-    }
-    Ok(output)
+    values
+        .into_iter()
+        .map(|(name, method)| {
+            let index = column_index(input, name)?;
+            let ty = &input[index].ty;
+            if method == r::GapFillMethod::Linear && !ty.is_numeric() {
+                reject!(
+                    "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
+                     numeric types are allowed",
+                    ty.external_name()
+                );
+            }
+            let column = use_once(index, name, used)?;
+            Ok(r::GapFillValue { column, method })
+        })
+        .collect()
 }
 
-pub(super) fn check(call: Arguments<'_>) -> Result<()> {
-    let input = &call.input().schema;
-    let time_name = call
-        .string(TIME_COLUMN)
-        .expect("the signature requires a string");
-    let time_type = &input[column_index(input, time_name)?].ty;
-    let Some(width) = call.expr(BUCKET_WIDTH).and_then(interval_literal) else {
+pub(super) fn check(call: &r::GapFillCall, arguments: Arguments<'_>) -> Result<()> {
+    let input = &arguments.input().schema;
+    let time_type = &input[call.time].ty;
+    let Some(width) = arguments.expr(BUCKET_WIDTH).and_then(interval_literal) else {
         reject!("Argument 3 must be a valid INTERVAL literal");
     };
     if let Some(reason) = invalid_width(time_type, width) {
         reject!("{reason}");
     }
-    for name in array(call, PARTITIONING_COLUMNS) {
+    for (index, name) in call
+        .partitions
+        .iter()
+        .zip(array(arguments, PARTITIONING_COLUMNS))
+    {
         if let r::Value::String(name) = name
-            && let ty @ (Type::Array(_) | Type::Struct(_)) = &input[column_index(input, name)?].ty
+            && let ty @ (Type::Array(_) | Type::Struct(_)) = &input[*index].ty
         {
             reject!(
                 "Column {name} ({}) is not allowed for partitioning",
@@ -151,7 +178,7 @@ fn array(call: Arguments<'_>, index: usize) -> &[r::Value] {
     }
 }
 
-fn value_method(value: &r::Value) -> Result<(&str, &str)> {
+fn value_method(value: &r::Value) -> Result<(&str, r::GapFillMethod)> {
     let r::Value::Struct(fields) = value else {
         reject!("Unexpected NULL element");
     };
@@ -161,12 +188,12 @@ fn value_method(value: &r::Value) -> Result<(&str, &str)> {
     let r::Value::String(method) = &fields[1] else {
         reject!("Unexpected NULL gap filling method");
     };
-    if !["null", "locf", "linear"]
-        .iter()
-        .any(|allowed| method.eq_ignore_case(allowed))
-    {
-        reject!("Unsupported gap filling method '{method}'");
-    }
+    let method = match method.to_ascii_lowercase().as_str() {
+        "null" => r::GapFillMethod::Null,
+        "locf" => r::GapFillMethod::LastObserved,
+        "linear" => r::GapFillMethod::Linear,
+        _ => reject!("Unsupported gap filling method '{method}'"),
+    };
     Ok((name, method))
 }
 
@@ -178,21 +205,14 @@ fn check_duplicates(names: &[&str], kind: &str) -> Result<()> {
     }
 }
 
-fn add_column(
-    input: &[Column],
-    index: usize,
-    name: &str,
-    used: &mut Vec<usize>,
-    output: &mut Vec<Column>,
-) -> Result<()> {
+fn use_once(index: usize, name: &str, used: &mut Vec<usize>) -> Result<usize> {
     if used.contains(&index) {
         reject!(
             "Column {name} can only be used once, either as a time, partitioning, or value column"
         );
     }
     used.push(index);
-    output.push(input[index].clone());
-    Ok(())
+    Ok(index)
 }
 
 pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {

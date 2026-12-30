@@ -65,7 +65,9 @@ pub(crate) fn declared_arguments(
     function: &r::TableValuedFunctionIdentity,
 ) -> Cow<'_, [TableValuedFunctionArgument]> {
     match function {
-        r::TableValuedFunctionIdentity::Builtin(builtin) => builtins::declared(*builtin).into(),
+        r::TableValuedFunctionIdentity::Builtin(builtin) => {
+            builtins::declared(builtin.function()).into()
+        }
         r::TableValuedFunctionIdentity::GraphExpand(_) => graph_expand::declared().into(),
         r::TableValuedFunctionIdentity::Catalog(function) => {
             function.signature.arguments[..].into()

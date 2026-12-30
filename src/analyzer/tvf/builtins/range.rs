@@ -8,10 +8,12 @@ use crate::error::Result;
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
 
+const OVERLAPS: i32 = 1;
+
 pub(super) fn declared() -> Vec<Argument> {
     static MODE: EnumType = EnumType {
         name: "RANGE_SESSIONIZE_MODE",
-        values: &[("OVERLAPS", 1), ("MEETS", 2)],
+        values: &[("OVERLAPS", OVERLAPS), ("MEETS", 2)],
     };
     vec![
         Argument::new(Kind::AnyRelation),
@@ -21,7 +23,7 @@ pub(super) fn declared() -> Vec<Argument> {
     ]
 }
 
-pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
+pub(super) fn resolve(call: Arguments<'_>) -> Result<(r::RangeSessionizeCall, Vec<Column>)> {
     for index in 1..call.0.len() {
         match call.literal(index) {
             None => reject!("Argument {} must be a literal", index + 1),
@@ -60,13 +62,18 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
             "Column {range_name} cannot be used as both a range column and a partitioning column"
         );
     }
-    let mut output: Vec<Column> = input
-        .iter()
-        .filter(|column| &*column.name != "session_range")
-        .cloned()
+    let kept: Vec<usize> = (0..input.len())
+        .filter(|index| &*input[*index].name != "session_range")
         .collect();
-    output.push(Column::new("session_range", range_type.clone()));
-    Ok(output)
+    let mut result: Vec<Column> = kept.iter().map(|index| input[*index].clone()).collect();
+    result.push(Column::new("session_range", range_type.clone()));
+    let call = r::RangeSessionizeCall {
+        range: index,
+        partitions: partition_indices,
+        needs_overlap: call.literal(3) == Some(&r::Value::Enum(OVERLAPS)),
+        kept,
+    };
+    Ok((call, result))
 }
 
 pub(super) fn column_index(columns: &[Column], name: &str) -> Result<usize> {

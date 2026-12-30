@@ -290,9 +290,33 @@ impl Validator<'_> {
         }
     }
 
+    /// Checks the columns that a call names of its table, and the width of its result.
+    fn check_named_columns(
+        &mut self,
+        tvf: &TvfScan,
+        mut positions: impl Iterator<Item = usize>,
+        result_width: usize,
+    ) {
+        let table = tvf.argument_list.first().and_then(TvfArgument::as_relation);
+        let width = table.map_or(0, |table| table.schema.len());
+        report! { self,
+            if positions.any(|position| position >= width) || tvf.result_schema.len() != result_width =>
+                "a table function names columns that its argument or its result does not have";
+        }
+    }
+
     fn check_tvf_scan(&mut self, tvf: &TvfScan) {
-        if let TableValuedFunctionIdentity::GraphExpand(call) = &tvf.tvf {
-            self.check_graph_expansion(call, tvf.result_schema.len());
+        match &tvf.tvf {
+            TableValuedFunctionIdentity::GraphExpand(call) => {
+                self.check_graph_expansion(call, tvf.result_schema.len());
+            }
+            TableValuedFunctionIdentity::Builtin(BuiltinTableValuedFunctionCall::GapFill(call)) => {
+                self.check_named_columns(tvf, call.positions(), call.positions().count());
+            }
+            TableValuedFunctionIdentity::Builtin(
+                BuiltinTableValuedFunctionCall::RangeSessionize(call),
+            ) => self.check_named_columns(tvf, call.positions(), call.kept.len() + 1),
+            TableValuedFunctionIdentity::Builtin(_) | TableValuedFunctionIdentity::Catalog(_) => {}
         }
         let declared = declared_arguments(&tvf.tvf);
         check_len! { self, "argument_list": tvf.argument_list, "declared arguments": declared }

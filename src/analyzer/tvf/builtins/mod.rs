@@ -1,10 +1,10 @@
 use super::ResolvedTvfCall;
 use crate::analyzer::{Analyzer, Scope, SharedNames};
 use crate::ast;
-use crate::catalog::TableValuedFunctionArgument;
+use crate::catalog::{Column, TableValuedFunctionArgument};
 use crate::error::{AnalysisKind, Result};
 use crate::resolved as r;
-use crate::resolved::BuiltinTableValuedFunction as B;
+use crate::resolved::{BuiltinTableValuedFunction as B, BuiltinTableValuedFunctionCall as Call};
 
 mod external_object_transform;
 mod external_query;
@@ -65,20 +65,49 @@ impl Analyzer<'_> {
         }
         let declared = declared(builtin);
         let arguments = self.resolve_tvf_arguments(tvf, scope, &declared, builtin.name(), input)?;
-        let call = Arguments(&arguments);
-        let result_schema = match builtin {
-            B::RangeSessionize => range::resolve(call),
-            B::GapFill => gap_fill::resolve(call),
-            B::VectorSearch => vector_search::resolve(call, tvf.args.len()),
-            B::ExternalObjectTransform => external_object_transform::resolve(call),
-            B::Appends | B::Changes => history::resolve(self, builtin, call),
-            B::ExternalQuery => external_query::resolve(self, call),
-        }
-        .map_err(|error| super::invalid_tvf(tvf, builtin.name(), AnalysisKind::Invalid, error))?;
+        let (call, result_schema) = self
+            .resolve_call_of(builtin, Arguments(&arguments), tvf.args.len())
+            .map_err(|error| {
+                super::invalid_tvf(tvf, builtin.name(), AnalysisKind::Invalid, error)
+            })?;
         Ok(ResolvedTvfCall {
-            identity: r::TableValuedFunctionIdentity::Builtin(builtin),
+            identity: r::TableValuedFunctionIdentity::Builtin(call),
             arguments,
             result_schema,
+        })
+    }
+
+    /// The call that `arguments` make, `written` of which the statement has, and the columns of
+    /// its result.
+    fn resolve_call_of(
+        &mut self,
+        builtin: B,
+        arguments: Arguments<'_>,
+        written: usize,
+    ) -> Result<(Call, Vec<Column>)> {
+        Ok(match builtin {
+            B::RangeSessionize => {
+                let (call, result) = range::resolve(arguments)?;
+                (Call::RangeSessionize(call), result)
+            }
+            B::GapFill => {
+                let (call, result) = gap_fill::resolve(arguments)?;
+                (Call::GapFill(call), result)
+            }
+            B::VectorSearch => {
+                let result = vector_search::resolve(arguments, written)?;
+                (Call::VectorSearch, result)
+            }
+            B::ExternalObjectTransform => {
+                let result = external_object_transform::resolve(arguments)?;
+                (Call::ExternalObjectTransform, result)
+            }
+            B::Appends => (Call::Appends, history::resolve(self, builtin, arguments)?),
+            B::Changes => (Call::Changes, history::resolve(self, builtin, arguments)?),
+            B::ExternalQuery => (
+                Call::ExternalQuery,
+                external_query::resolve(self, arguments)?,
+            ),
         })
     }
 }
@@ -89,15 +118,15 @@ pub(crate) fn check_planned_builtin_tvf(
     tvf: &r::TvfScan,
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
-    let r::TableValuedFunctionIdentity::Builtin(builtin) = tvf.tvf else {
+    let r::TableValuedFunctionIdentity::Builtin(call) = &tvf.tvf else {
         return Ok(());
     };
-    let call = Arguments(&tvf.argument_list);
-    match builtin {
-        B::GapFill => gap_fill::check(call),
-        B::Appends | B::Changes => history::check(builtin, call, options),
-        B::VectorSearch => vector_search::check(call),
-        B::ExternalObjectTransform => external_object_transform::check(call),
-        B::RangeSessionize | B::ExternalQuery => Ok(()),
+    let arguments = Arguments(&tvf.argument_list);
+    match call {
+        Call::GapFill(call) => gap_fill::check(call, arguments),
+        Call::Appends | Call::Changes => history::check(call.function(), arguments, options),
+        Call::VectorSearch => vector_search::check(arguments),
+        Call::ExternalObjectTransform => external_object_transform::check(arguments),
+        Call::RangeSessionize(_) | Call::ExternalQuery => Ok(()),
     }
 }

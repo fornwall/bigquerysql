@@ -267,7 +267,6 @@ leaves! {
     Arc<catalog::GraphEdgeTable> => |table| ("{}", table.element.full_name());
     Arc<catalog::GraphElementLabel> => |label| ("{}", label.name);
     Arc<catalog::GraphPropertyDeclaration> => |property| ("{}", property.name);
-    BuiltinTableValuedFunction => |function| ("{}", function.name());
     Arc<dyn catalog::TableValuedFunction> => |function| ("{}", function.name_path.join("."));
     TableValuedFunctionSignature => |signature| (
         "{} -> {}",
@@ -283,7 +282,7 @@ enums! {
     AfterMatchSkipMode, AlterObject, ArgumentKind unless Scalar, AssignmentOp unless Assign,
     CreateMode unless CreateDefault,
     DeterminismLevel unless Unspecified, DropMode unless Unspecified, EdgeOrientation,
-    ErrorMode unless DefaultErrorMode, FrameUnit, GeneratedMode unless Always, GraphLabelOp, GraphPathModeKind,
+    ErrorMode unless DefaultErrorMode, FrameUnit, GapFillMethod, GeneratedMode unless Always, GraphLabelOp, GraphPathModeKind,
     GraphPathSearchPrefix, HavingModifierKind, IndexType, JoinType, LoadInsertionMode,
     MergeActionType, MergeMatchType, NodeSource, NullHandlingModifier unless DefaultNullHandling,
     NullOrderMode unless Unspecified, PrivacyMode, ProcedureParameterMode unless NotSet,

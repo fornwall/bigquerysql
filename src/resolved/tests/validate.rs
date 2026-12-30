@@ -148,6 +148,16 @@ violations! {
                 call.values[0] = GraphExpandValue::Property(GraphPropertyValue::InputColumn(9));
             },
             ["TvfScan: GRAPH_EXPAND reads InputColumn(9) of person, which has 1"];
+        "SELECT * FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 1 DAY)",
+            NodeMut::Scan(Scan::Tvf(scan)) => {
+                let TableValuedFunctionIdentity::Builtin(BuiltinTableValuedFunctionCall::GapFill(call)) =
+                    &mut scan.tvf
+                else {
+                    unreachable!()
+                };
+                call.time = 1;
+            },
+            ["TvfScan: a table function names columns that its argument or its result does not have"];
         "GRAPH g MATCH (a:Person) RETURN 1 AS x",
             NodeMut::Scan(Scan::GraphNode(scan)) => {
                 let target = Arc::clone(&scan.target_element_table_list[0]);

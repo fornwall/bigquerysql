@@ -55,10 +55,10 @@ fn the_external_schema_provider_receives_the_arguments_and_owns_the_schema() {
             _ => None,
         })
         .unwrap();
-    let external_query = r::BuiltinTableValuedFunction::ExternalQuery;
-    assert!(
-        matches!(scan.tvf, r::TableValuedFunctionIdentity::Builtin(called) if called == external_query)
-    );
+    assert!(matches!(
+        scan.tvf,
+        r::TableValuedFunctionIdentity::Builtin(r::BuiltinTableValuedFunctionCall::ExternalQuery)
+    ));
     assert_eq!(scan.result_schema, columns("remote_integer INT64"));
     assert_eq!(scan.column_list[0].ty, Type::Int64);
 }

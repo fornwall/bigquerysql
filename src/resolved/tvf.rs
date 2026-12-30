@@ -1,5 +1,7 @@
 use super::tree_types::tree_types;
-use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, Scan, Spine};
+use super::{
+    BuiltinTableValuedFunction, Expr, NodeSource, ResolvedColumn, ResolvedOption, Scan, Spine,
+};
 use crate::catalog::{
     Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, TableValuedFunction,
 };
@@ -39,10 +41,45 @@ tree_types! {
 
     /// The table-valued function a [`TvfScan`] calls.
     pub enum TableValuedFunctionIdentity {
-        Builtin(super::BuiltinTableValuedFunction),
+        Builtin(BuiltinTableValuedFunctionCall),
         /// `GRAPH_EXPAND`, with the expansion it resolved to.
         GraphExpand(GraphExpandCall),
         Catalog(Arc<dyn TableValuedFunction>),
+    }
+
+    /// A call of one of BigQuery's own table-valued functions, with the columns that its
+    /// arguments name. A column is given by its position in the table argument.
+    pub enum BuiltinTableValuedFunctionCall {
+        RangeSessionize(RangeSessionizeCall),
+        GapFill(GapFillCall),
+        VectorSearch,
+        Appends,
+        Changes,
+        ExternalQuery,
+        ExternalObjectTransform,
+    }
+
+    /// The result columns are `kept`, then the session.
+    pub struct RangeSessionizeCall {
+        pub range: usize,
+        pub partitions: Vec<usize>,
+        /// Whether the ranges of a session overlap; otherwise it is enough that they meet.
+        pub needs_overlap: bool,
+        pub kept: Vec<usize>,
+    }
+
+    /// The result columns are `time`, `partitions`, then those of `values`.
+    pub struct GapFillCall {
+        pub time: usize,
+        pub partitions: Vec<usize>,
+        pub values: Vec<GapFillValue>,
+        pub ignore_null_values: bool,
+    }
+
+    /// A column that [`GapFillCall`] fills.
+    pub struct GapFillValue {
+        pub column: usize,
+        pub method: GapFillMethod,
     }
 
     /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
@@ -91,6 +128,52 @@ tree_types! {
     pub struct GraphExpandJoinKey {
         pub node: GraphPropertyValue,
         pub edge: GraphPropertyValue,
+    }
+}
+
+/// What fills a gap in a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapFillMethod {
+    /// `null`: nothing.
+    Null,
+    /// `locf`: the last value before the gap.
+    LastObserved,
+    /// `linear`: the values on the line between those around the gap.
+    Linear,
+}
+
+impl BuiltinTableValuedFunctionCall {
+    /// The function called.
+    pub fn function(&self) -> BuiltinTableValuedFunction {
+        match self {
+            Self::RangeSessionize(_) => BuiltinTableValuedFunction::RangeSessionize,
+            Self::GapFill(_) => BuiltinTableValuedFunction::GapFill,
+            Self::VectorSearch => BuiltinTableValuedFunction::VectorSearch,
+            Self::Appends => BuiltinTableValuedFunction::Appends,
+            Self::Changes => BuiltinTableValuedFunction::Changes,
+            Self::ExternalQuery => BuiltinTableValuedFunction::ExternalQuery,
+            Self::ExternalObjectTransform => BuiltinTableValuedFunction::ExternalObjectTransform,
+        }
+    }
+}
+
+impl RangeSessionizeCall {
+    /// The columns of the table argument that the call names or returns.
+    pub(super) fn positions(&self) -> impl Iterator<Item = usize> {
+        let named = [self.range]
+            .into_iter()
+            .chain(self.partitions.iter().copied());
+        named.chain(self.kept.iter().copied())
+    }
+}
+
+impl GapFillCall {
+    /// The columns of the table argument that the result has, in its order.
+    pub fn positions(&self) -> impl Iterator<Item = usize> {
+        let keys = [self.time]
+            .into_iter()
+            .chain(self.partitions.iter().copied());
+        keys.chain(self.values.iter().map(|value| value.column))
     }
 }
 

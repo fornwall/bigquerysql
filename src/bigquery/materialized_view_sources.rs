@@ -170,8 +170,8 @@ impl<'c> Sources<'c> {
                     self.read_view(&*table.table, &table.path, depth)?;
                 }
                 Node::Scan(r::Scan::Tvf(tvf)) => match &tvf.tvf {
-                    r::TableValuedFunctionIdentity::Builtin(function) => {
-                        let name = function.name().to_owned();
+                    r::TableValuedFunctionIdentity::Builtin(call) => {
+                        let name = call.function().name().to_owned();
                         self.table_function.get_or_insert(name);
                     }
                     r::TableValuedFunctionIdentity::Catalog(function) => {

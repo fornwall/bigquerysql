@@ -89,7 +89,8 @@ pub use graph::{
 pub use scans::*;
 pub use statements::*;
 pub use tvf::{
-    GraphExpandCall, GraphExpandEdge, GraphExpandJoin, GraphExpandJoinKey, GraphExpandValue,
+    BuiltinTableValuedFunctionCall, GapFillCall, GapFillMethod, GapFillValue, GraphExpandCall,
+    GraphExpandEdge, GraphExpandJoin, GraphExpandJoinKey, GraphExpandValue, RangeSessionizeCall,
     RelationArgument, TableValuedFunctionIdentity, TvfArgument, TvfScan,
 };
 
