@@ -290,7 +290,7 @@ impl<'a> Walk<'a, '_> {
                 analytic::distinct_modifier(call)?;
                 analytic::null_handling_modifier(call)?;
                 if !is_folded {
-                    analytic::tf_idf_window(call, group)?;
+                    analytic::partitioned_window(call, group)?;
                 }
                 analytic::range_null_order(call, group)?;
                 self.is_first_count |=

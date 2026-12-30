@@ -37,13 +37,18 @@ pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     ))
 }
 
-/// TF_IDF over a partitioned window.
-pub(super) fn tf_idf_window(
+/// A function over all rows with a partitioned window.
+pub(super) fn partitioned_window(
     call: &r::AnalyticCall,
     group: &r::AnalyticFunctionGroup,
 ) -> Result<()> {
-    if call.function == Function::Builtin(BuiltinFunction::TfIdf) && group.partition_by.is_some() {
-        reject!("non-empty OVER() clause is disallowed for function 'tf_idf'");
+    let window = match &call.function {
+        Function::Builtin(builtin) => builtin.window(),
+        Function::UserDefined(function) => function.window(),
+    };
+    if group.partition_by.is_some() && window.is_some_and(|window| !window.partitioning) {
+        let name = call.function.name();
+        reject!("non-empty OVER() clause is disallowed for function '{name}'");
     }
     Ok(())
 }

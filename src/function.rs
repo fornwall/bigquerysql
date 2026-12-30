@@ -47,6 +47,9 @@ pub enum WindowOrdering {
 /// The `OVER` clause a function accepts when called as a window function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowSupport {
+    /// Whether the window takes a `PARTITION BY`. Without one, the function answers for the
+    /// column of all rows.
+    pub partitioning: bool,
     /// Whether the window takes an `ORDER BY`.
     pub ordering: WindowOrdering,
     /// Whether the window takes a frame (`ROWS` or `RANGE`); without one written, such a

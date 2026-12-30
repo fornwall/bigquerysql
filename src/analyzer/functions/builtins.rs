@@ -179,7 +179,7 @@ impl Builtin {
     const ML_ANALYTIC: Self = Builtin {
         constant_expression: Unavailable,
         sql: Some(&BIGQUERY_CALL),
-        window: Some(UNORDERED_WINDOW),
+        window: Some(EMPTY_WINDOW),
         ..Self::ANALYTIC
     };
 
@@ -504,9 +504,15 @@ const ML_EXPANSION_DEGREE: ArgConstraint = NON_NULL_LITERAL.at_least(2).at_most(
 const VOCABULARY_SIZE: ArgConstraint = POSITIVE_LITERAL.at_most(1_048_576);
 
 const UNORDERED_WINDOW: WindowSupport = WindowSupport {
+    partitioning: true,
     ordering: WindowOrdering::Unsupported,
     framing: false,
     null_handling: false,
+};
+
+const EMPTY_WINDOW: WindowSupport = WindowSupport {
+    partitioning: false,
+    ..UNORDERED_WINDOW
 };
 
 const OPTIONALLY_ORDERED_WINDOW: WindowSupport = WindowSupport {
@@ -520,9 +526,9 @@ const ORDERED_WINDOW: WindowSupport = WindowSupport {
 };
 
 const VALUE_WINDOW: WindowSupport = WindowSupport {
-    ordering: WindowOrdering::Required,
     framing: true,
     null_handling: true,
+    ..ORDERED_WINDOW
 };
 
 const AGGREGATE_WINDOW: WindowSupport = WindowSupport {
@@ -1782,7 +1788,7 @@ builtin_functions! {
     ] -> ArrayIndexValue) {
         constant_expression: Unavailable,
         sql: Some(&BIGQUERY_CALL),
-        window: Some(UNORDERED_WINDOW), coerced_argument_check: Some(ml::exact_input) },
+        window: Some(EMPTY_WINDOW), coerced_argument_check: Some(ml::exact_input) },
     Time => "time" = SAFE_SCALAR(
         [Int64, Int64, Int64] -> Time;
         [Timestamp, opt(String)] -> Time;

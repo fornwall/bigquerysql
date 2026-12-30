@@ -5,6 +5,7 @@ use bigquerysql::catalog::{PropertyGraph, WindowOrdering, WindowSupport};
 use bigquerysql::resolved::FunctionKind;
 
 const WINDOW: Option<WindowSupport> = Some(WindowSupport {
+    partitioning: true,
     ordering: WindowOrdering::Optional,
     framing: true,
     null_handling: false,

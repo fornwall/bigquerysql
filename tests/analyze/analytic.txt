@@ -1052,3 +1052,33 @@ SELECT SAFE.summ(x) OVER () FROM UNNEST([1]) x
   Function not found: summ; Did you mean SAFE.sum? at [1:8]
 SELECT f(x) OVER () FROM UNNEST([1]) x
   Function not found: f; Did you mean if? at [1:8]
+
+# A function over all rows takes no PARTITION BY, not even one by a constant
+SELECT TF_IDF([s], 10, 1) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'tf_idf'
+SELECT ML.BAG_OF_WORDS([s], 10, 1) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.bag_of_words'
+SELECT ML.IMPUTER(x, 'mean') OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.imputer'
+SELECT ML.LABEL_ENCODER(s, 10, 1) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.label_encoder'
+SELECT ML.MAX_ABS_SCALER(x) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.max_abs_scaler'
+SELECT ML.MIN_MAX_SCALER(x) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.min_max_scaler'
+SELECT ML.MULTI_HOT_ENCODER([s], 10, 1) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.multi_hot_encoder'
+SELECT ML.ONE_HOT_ENCODER(s, 'none', 10, 1) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.one_hot_encoder'
+SELECT ML.QUANTILE_BUCKETIZE(x, 2) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.quantile_bucketize'
+SELECT ML.ROBUST_SCALER(x) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.robust_scaler'
+SELECT ML.STANDARD_SCALER(x) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.standard_scaler'
+SELECT ML.TF_IDF([s], 10, 1) OVER (PARTITION BY g) AS c FROM UNNEST([STRUCT(1 AS g, 'a' AS s, 2.5 AS x)])
+  non-empty OVER() clause is disallowed for function 'ml.tf_idf'
+SELECT ML.MAX_ABS_SCALER(x) OVER (PARTITION BY 1) AS c FROM UNNEST([2.5]) AS x
+  non-empty OVER() clause is disallowed for function 'ml.max_abs_scaler'
+SELECT ML.LABEL_ENCODER(s) OVER w AS c FROM UNNEST(['a']) AS s WINDOW w AS (PARTITION BY s)
+  non-empty OVER() clause is disallowed for function 'ml.label_encoder'

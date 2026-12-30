@@ -459,6 +459,7 @@ impl UserDefinedFunction for SampleFunction {
             _ => return None,
         };
         Some(WindowSupport {
+            partitioning: true,
             ordering,
             framing,
             null_handling: false,
