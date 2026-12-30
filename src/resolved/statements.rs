@@ -176,10 +176,19 @@ tree_types! {
     pub struct LoadDataStmt {
         pub insertion_mode: LoadInsertionMode,
         pub base: CreateTableBase,
+        pub partitions: Option<LoadedPartitions>,
         pub partition_by_list: Vec<Expr>,
         pub cluster_by_list: Vec<Expr>,
+        pub with_partition_columns: Option<WithPartitionColumns>,
         /// The `FROM FILES(...)` options.
         pub from_files_option_list: Vec<ResolvedOption>,
+    }
+
+    /// The `[OVERWRITE] PARTITIONS(filter)` clause of `LOAD DATA`.
+    pub struct LoadedPartitions {
+        pub is_overwrite: bool,
+        /// The partition that is loaded, as `partition_column = value`.
+        pub filter: Expr,
     }
 
     /// An `ASSERT` statement.

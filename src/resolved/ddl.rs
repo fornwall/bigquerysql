@@ -103,7 +103,7 @@ tree_types! {
         pub connection: String,
     }
 
-    /// The `WITH PARTITION COLUMNS` clause of `CREATE EXTERNAL TABLE`.
+    /// The `WITH PARTITION COLUMNS` clause of `CREATE EXTERNAL TABLE` or `LOAD DATA`.
     pub struct WithPartitionColumns {
         pub column_definition_list: Vec<ColumnDefinition>,
     }

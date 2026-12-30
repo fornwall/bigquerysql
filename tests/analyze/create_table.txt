@@ -398,10 +398,11 @@ CREATE TABLE t1 (x FLOAT64) AS SELECT ERROR('x') AS x
         input: SingleRowScan
 
 # Create external table resolves its columns partition columns and connection
-CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
+CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn OPTIONS(format='CSV', uris=['gs://bucket/y.csv'], hive_partition_uri_prefix='gs://bucket')
   tree: CreateExternalTableStmt name_path=[a, b, et] create_mode=CreateOrReplace
     option_list: name=format value=Literal(String("CSV"), STRING)
     option_list: name=uris value=Literal(Array([String("gs://bucket/y.csv")]), ARRAY<STRING>)
+    option_list: name=hive_partition_uri_prefix value=Literal(String("gs://bucket"), STRING)
     column_definition_list: name=x ty=INT64 column=a.b.et.x#1 INT64
       annotations: not_null
     column_definition_list: name=y ty=STRING column=a.b.et.y#2 STRING

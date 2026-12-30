@@ -154,15 +154,71 @@ LOAD DATA INTO ds.t CLUSTER BY d FROM FILES(uris = ['gs://bucket/x.csv'], format
   unsupported: LOAD DATA that partitions or clusters by a column of the files, without a list of the columns
 LOAD DATA INTO ds.t PARTITION BY DATE(_PARTITIONTIME) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
 
-# Load data partitions and partition columns are unsupported
-LOAD DATA INTO ds.t PARTITIONS(x = 1) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
-  unsupported: the PARTITIONS clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only the destination's columns, as in GoogleSQL, is not known)
-LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
-  unsupported: the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only the destination's columns, as in GoogleSQL, is not known)
-LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV') WITH PARTITION COLUMNS (p INT64)
-  unsupported: the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)
-LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV', hive_partition_uri_prefix = 'gs://bucket/') WITH PARTITION COLUMNS (p INT64)
-  unsupported: the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)
+# LOAD DATA names the one partition it loads by its column, which it sees with those of the list
+LOAD DATA INTO ds.t (d DATE, x INT64) PARTITIONS(d = '2020-01-01') PARTITION BY DATE_TRUNC(d, MONTH) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t] pseudo_column_list=[ds.t._partitiondate#3, ds.t._partitiontime#4] partitions=(FunctionCall($equal, args=[ColumnRef(ds.t.d#1 DATE), Literal(Date(18262), DATE)], BOOL)) partition_by_list=[FunctionCall(date_trunc, args=[ColumnRef(ds.t.d#1 DATE), Literal(DatePart(Month), DATE_TIME_PART)], DATE)]
+    column_definition_list: name=d ty=DATE column=ds.t.d#1 DATE
+    column_definition_list: name=x ty=INT64 column=ds.t.x#2 INT64
+    from_files_option_list: name=uris value=Literal(Array([String("gs://bucket/x.csv")]), ARRAY<STRING>)
+    from_files_option_list: name=format value=Literal(String("CSV"), STRING)
+LOAD DATA INTO ds.t OVERWRITE PARTITIONS(_PARTITIONDATE = DATE '2020-01-01') PARTITION BY DATE(_PARTITIONTIME) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+LOAD DATA OVERWRITE ds.t PARTITIONS(nope = 1) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS clause cannot be used with LOAD DATA OVERWRITE. Please use LOAD DATA INTO <table> [OVERWRITE] PARTITIONS instead. at [1:1]
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(nope = 1) PARTITION BY nope FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  Unrecognized name: nope at [1:41]
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(1) PARTITION BY nope FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS expects a boolean expression at [1:41]
+LOAD DATA INTO ds.t PARTITIONS(COUNT(1) = 1) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  Aggregate function COUNT not allowed in PARTITIONS clause at [1:32]
+LOAD DATA INTO ds.t PARTITIONS(TRUE) CLUSTER BY nope FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  unsupported: LOAD DATA that partitions or clusters by a column of the files, without a list of the columns
+LOAD DATA INTO ds.t (x INT64) PARTITIONS(x = 1) PARTITION BY x FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITION BY expression must be _PARTITIONDATE, …
+LOAD DATA INTO ds.t PARTITIONS(TRUE) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS clause can only be used with partitioned table.
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(DATE '2020-01-01' = d) PARTITION BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS clause expects (<partition_column> = <partition_id>).
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(d = CURRENT_DATE()) PARTITION BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS clause expects (<partition_column> = <partition_id>).
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(d > DATE '2020-01-01') PARTITION BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS clause expects (<partition_column> = <partition_id>).
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(d = CAST(NULL AS DATE)) PARTITION BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  Invalid partition filter. Expects non-NULL partition id.
+LOAD DATA INTO ds.t (d DATE, x INT64) PARTITIONS(x = 1) PARTITION BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS column name x does not match table partition column d.
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(_PARTITIONTIME = TIMESTAMP '2020-01-01') PARTITION BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS column name _partitiontime does not match table partition column d.
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(d = DATE '2020-01-01') PARTITION BY _PARTITIONDATE FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS expects _PARTITIONTIME or _PARTITIONDATE, but got d.
+LOAD DATA INTO ds.t (d DATE) PARTITIONS(d = DATE '2020-01-15') PARTITION BY DATE_TRUNC(d, MONTH) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  BigQuery: Invalid MONTH partition id: DATE "2020-01-15"
+
+# The partitions of an existing table
+LOAD DATA INTO PartitionedTable (d DATE) PARTITIONS(d = DATE '2020-01-01') FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+LOAD DATA INTO PartitionedTable (d DATE, x INT64) PARTITIONS(x = 1) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  PARTITIONS column name x does not match table partition column d.
+
+# The columns in the paths of the files need the prefix, and are columns of the table
+LOAD DATA INTO ds.t (a INT64) PARTITION BY dt CLUSTER BY a, k FROM FILES(uris = ['gs://bucket/x/*'], format = 'CSV', hive_partition_uri_prefix = 'gs://bucket/x') WITH PARTITION COLUMNS (dt DATE, k STRING)
+  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t] pseudo_column_list=[ds.t._partitiondate#4, ds.t._partitiontime#5] partition_by_list=[ColumnRef(ds.t.dt#2 DATE)] cluster_by_list=[ColumnRef(ds.t.a#1 INT64), ColumnRef(ds.t.k#3 STRING)]
+    column_definition_list: name=a ty=INT64 column=ds.t.a#1 INT64
+    with_partition_columns:
+      column_definition_list: name=dt ty=DATE column=ds.t.dt#2 DATE
+      column_definition_list: name=k ty=STRING column=ds.t.k#3 STRING
+    from_files_option_list: name=uris value=Literal(Array([String("gs://bucket/x/*")]), ARRAY<STRING>)
+    from_files_option_list: name=format value=Literal(String("CSV"), STRING)
+    from_files_option_list: name=hive_partition_uri_prefix value=Literal(String("gs://bucket/x"), STRING)
+LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x/*'], format = 'CSV', hive_partition_uri_prefix = 'gs://bucket/x') WITH PARTITION COLUMNS
+LOAD DATA INTO ds.t (dt INT64) FROM FILES(uris = ['gs://bucket/x/*'], format = 'CSV', hive_partition_uri_prefix = 'gs://bucket/x') WITH PARTITION COLUMNS (dt DATE)
+  Duplicate column name dt in LOAD DATA at [1:156]
+LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x/*'], format = 'CSV') WITH PARTITION COLUMNS (dt NOPE)
+  hive partitioning requires valid hive_partition_uri_prefix option
+LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x/*'], format = 'GOOGLE_SHEETS') WITH PARTITION COLUMNS
+  hive partitioning requires valid hive_partition_uri_prefix option
+CREATE EXTERNAL TABLE ds.t WITH PARTITION COLUMNS (dt DATE) OPTIONS(uris = ['ftp://bucket/*'], format = 'CSV', hive_partition_uri_prefix = '')
+  hive partitioning requires valid hive_partition_uri_prefix option
+CREATE EXTERNAL TABLE ds.t WITH PARTITION COLUMNS (dt DATE) OPTIONS(uris = ['gs://bucket/*'], format = 'CSV', enum_as_string = TRUE)
+  enum_as_string option not valid for format CSV.
 
 # Load data rejects a value its option does not have, or a NULL element, at the name
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'APACHE_ICEBERG')
@@ -455,12 +511,6 @@ LOAD DATA INTO ds.t FROM FILES(format='CSV', zz_not_an_option=1)
 # A load data option value is worded per list
 LOAD DATA INTO ds.t FROM FILES(uris='gs://bucket/x.csv', format='CSV')
   Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() at [1:37]
-
-# Load data partition clauses are unsupported
-LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris=['gs://bucket/x.csv'], format='CSV')
-  unsupported: the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only the destination's columns, as in GoogleSQL, is not known)
-LOAD DATA INTO ds.t FROM FILES(uris=['gs://bucket/x.csv'], format='CSV') WITH PARTITION COLUMNS (p INT64)
-  unsupported: the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)
 
 # Load data refuses the three iceberg table options by name after the from files list
 LOAD DATA INTO ds.t OPTIONS(table_format='ICEBERG') FROM FILES(uris=['gs://bucket/x.csv'], format='CSV')

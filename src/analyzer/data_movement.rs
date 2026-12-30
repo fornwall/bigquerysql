@@ -1,5 +1,5 @@
 use super::Analyzer;
-use super::ddl::{CreateTableClauses, identifier_vector};
+use super::ddl::{CreateTableClauses, StorageClauses, identifier_vector};
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ast;
@@ -117,12 +117,8 @@ impl Analyzer<'_> {
             let value = self.evaluated_option(&option.name, &option.value)?;
             files.push(&option.name, value);
         }
-        if stmt.is_temp {
-            return Err(if self.analyze_options.in_script_or_session {
-                Error::unsupported("resolving LOAD DATA INTO TEMP TABLE in a script or session")
-            } else {
-                invalid!("Use of LOAD DATA statement with TEMP TABLE requires a script or session")
-            });
+        if stmt.is_temp && !self.analyze_options.in_script_or_session {
+            reject!("Use of LOAD DATA statement with TEMP TABLE requires a script or session");
         }
         let uris = files.uris();
         if let Some(error) = uris.iter().find_map(|uri| load_data_path_error(uri)) {
@@ -137,7 +133,13 @@ impl Analyzer<'_> {
         if let Some(error) = load_data_error(&uris, stmt.with_connection.is_some()) {
             reject!("{error}");
         }
-        reject_unsupported_load_data_clause(stmt)?;
+        if stmt.partitions.is_some() && stmt.insertion_mode == ast::LoadInsertionMode::Overwrite {
+            reject!(
+                stmt.span,
+                "PARTITIONS clause cannot be used with LOAD DATA OVERWRITE. Please use LOAD DATA \
+                 INTO <table> [OVERWRITE] PARTITIONS instead."
+            );
+        }
 
         let (mut base, _) = self.resolve_create_table_base(CreateTableClauses {
             statement: "LOAD DATA",
@@ -148,18 +150,32 @@ impl Analyzer<'_> {
             elements: stmt.elements.as_ref(),
             options: stmt.options.as_ref(),
             collate: stmt.collate.as_ref(),
-            scope: ast::CreateScope::Default,
+            scope: if stmt.is_temp {
+                ast::CreateScope::Temporary
+            } else {
+                ast::CreateScope::Default
+            },
             is_or_replace: false,
             is_if_not_exists: false,
             query: None,
             like_path: None,
         })?;
-        let (partition_by_list, cluster_by_list) = self
+        let with_partition_columns = self.resolve_with_partition_columns(
+            stmt.with_partition_columns.as_ref(),
+            &stmt.name,
+            "LOAD DATA",
+            &base.column_definition_list,
+        )?;
+        let storage = self
             .resolve_table_storage(
                 &mut base,
-                stmt.with_connection.as_ref(),
-                stmt.partition_by.as_ref(),
-                stmt.cluster_by.as_ref(),
+                StorageClauses {
+                    with_connection: stmt.with_connection.as_ref(),
+                    partition_columns: with_partition_columns.as_ref(),
+                    partitions: stmt.partitions.as_ref(),
+                    partition_by: stmt.partition_by.as_ref(),
+                    cluster_by: stmt.cluster_by.as_ref(),
+                },
                 false,
             )
             .map_err(|error| match error.analysis_kind() {
@@ -173,8 +189,10 @@ impl Analyzer<'_> {
         Ok(r::Statement::LoadData(r::LoadDataStmt {
             insertion_mode: stmt.insertion_mode,
             base,
-            partition_by_list,
-            cluster_by_list,
+            partitions: storage.partitions,
+            partition_by_list: storage.partition_by_list,
+            cluster_by_list: storage.cluster_by_list,
+            with_partition_columns,
             from_files_option_list,
         }))
     }
@@ -188,25 +206,4 @@ fn reject_connection(
         Some(_) => Err(invalid!("{message}")),
         None => Ok(()),
     }
-}
-
-fn reject_unsupported_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
-    if let Some(partitions) = &stmt.partitions {
-        return Err(Error::unsupported(format!(
-            "the {} clause of LOAD DATA (BigQuery accepts it, but whether its filter may name \
-             only the destination's columns, as in GoogleSQL, is not known)",
-            if partitions.is_overwrite {
-                "OVERWRITE PARTITIONS"
-            } else {
-                "PARTITIONS"
-            }
-        )));
-    }
-    if stmt.with_partition_columns.is_some() {
-        return Err(Error::unsupported(
-            "the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE \
-             EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)",
-        ));
-    }
-    Ok(())
 }

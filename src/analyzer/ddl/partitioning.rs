@@ -7,35 +7,55 @@ use crate::types::Type;
 
 const CLUSTER_BY: &str = "CLUSTER BY";
 
+/// The names that the clauses for the layout of a table see.
+pub(super) fn layout_scope<'d>(
+    columns: impl IntoIterator<Item = &'d r::ColumnDefinition>,
+    pseudo_columns: &[r::ResolvedColumn],
+) -> Scope {
+    let explicit = |definition: &r::ColumnDefinition| {
+        NamedColumn::explicit(definition.name.as_str(), definition.column.clone())
+    };
+    Scope {
+        columns: shared_names(columns.into_iter().map(explicit)),
+        pseudo_columns: shared_names(pseudo_columns.iter().cloned().map(NamedColumn::implicit_of)),
+        ..Scope::default()
+    }
+}
+
 impl Analyzer<'_> {
-    pub(crate) fn resolve_partition_and_cluster(
+    pub(super) fn resolve_loaded_partitions(
+        &mut self,
+        clause: &ast::AuxLoadDataPartitionsClause,
+        scope: &Scope,
+    ) -> Result<r::LoadedPartitions> {
+        let filter = self.resolve_expr_in("PARTITIONS clause", &clause.filter, scope)?;
+        if *filter.ty() != Type::Bool {
+            reject!(
+                clause.filter.span(),
+                "PARTITIONS expects a boolean expression"
+            );
+        }
+        Ok(r::LoadedPartitions {
+            is_overwrite: clause.is_overwrite,
+            filter,
+        })
+    }
+
+    pub(super) fn resolve_partition_and_cluster(
         &mut self,
         partition_by: Option<&ast::PartitionBy>,
         cluster_by: Option<&ast::ClusterBy>,
-        columns: &[r::ColumnDefinition],
-        pseudo_columns: &[r::ResolvedColumn],
+        scope: &Scope,
     ) -> Result<(Vec<r::Expr>, Vec<r::Expr>)> {
-        if partition_by.is_none() && cluster_by.is_none() {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let scope = Scope {
-            columns: shared_names(columns.iter().map(|definition| {
-                NamedColumn::explicit(definition.name.as_str(), definition.column.clone())
-            })),
-            pseudo_columns: shared_names(
-                pseudo_columns.iter().cloned().map(NamedColumn::implicit_of),
-            ),
-            ..Scope::default()
-        };
         let partition_by_list = self.resolve_partitioning(
             partition_by.map_or(&[], |clause| &clause.exprs),
             "PARTITION BY",
-            &scope,
+            scope,
         )?;
         let cluster_by_list = self.resolve_partitioning(
             cluster_by.map_or(&[], |clause| &clause.exprs),
             CLUSTER_BY,
-            &scope,
+            scope,
         )?;
         Ok((partition_by_list, cluster_by_list))
     }

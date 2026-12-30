@@ -1,3 +1,4 @@
+use super::partitioning::layout_scope;
 use super::{QueryOutput, QueryProducer, create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::with::{SubqueryName, reads_table};
@@ -43,8 +44,7 @@ impl Analyzer<'_> {
         let (partition_by_list, cluster_by_list) = self.resolve_partition_and_cluster(
             stmt.partition_by.as_ref(),
             stmt.cluster_by.as_ref(),
-            &base.column_definition_list,
-            &[],
+            &layout_scope(&base.column_definition_list, &[]),
         )?;
         Ok(r::Statement::CreateMaterializedView(
             r::CreateMaterializedViewStmt {

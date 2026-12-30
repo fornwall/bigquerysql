@@ -654,7 +654,8 @@ impl Tree for r::Statement {
             r::Statement::ExportModel(s) => fields!(node, s; model_name_path, option_list),
             r::Statement::LoadData(s) => fields!(
                 create_table_base(fields!(node, s; insertion_mode), &s.base), s;
-                partition_by_list, cluster_by_list, from_files_option_list,
+                partition_filter = &s.partitions, partition_by_list, cluster_by_list,
+                with_partition_columns, from_files_option_list,
             ),
             r::Statement::CreateConnection(s) => {
                 fields!(create_header(node, &s.name_path, false, s.create_mode), s; option_list)
@@ -726,6 +727,7 @@ trees! {
     IndexItem("IndexItem") |item| { column_ref, descending = &false }
     CreateModelAliasedQuery("CreateModelAliasedQuery") |query| { alias, query, output_column_list }
     WithPartitionColumns("WithPartitionColumns") |with| { column_definition_list }
+    LoadedPartitions("AuxLoadDataPartitionFilter") |partitions| { filter, is_overwrite? }
     Connection("ConnectionList") |connection| {
         connection = connection_node(&connection.connection)
     }

@@ -390,6 +390,9 @@ fn declaration(
             if created.writes_rows() {
                 column_walk::written_identity_column(table)?;
             }
+            if let S::LoadData(load) = stmt {
+                partition_by::loaded_partitions(load, context.catalog)?;
+            }
             Ok(())
         }
     }

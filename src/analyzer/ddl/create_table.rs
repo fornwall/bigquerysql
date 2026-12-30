@@ -4,6 +4,7 @@ use super::columns::{
     table_constraints,
 };
 use super::keys::ColumnIndex;
+use super::partitioning::layout_scope;
 use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, QueryProducer};
 use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
@@ -75,13 +76,19 @@ impl Analyzer<'_> {
             query: stmt.query.as_ref(),
             like_path: stmt.like_path.as_ref(),
         })?;
-        let (partition_by_list, cluster_by_list) = self.resolve_table_storage(
+        let storage = self.resolve_table_storage(
             &mut base,
-            stmt.with_connection.as_ref(),
-            stmt.partition_by.as_ref(),
-            stmt.cluster_by.as_ref(),
+            StorageClauses {
+                with_connection: stmt.with_connection.as_ref(),
+                partition_columns: None,
+                partitions: None,
+                partition_by: stmt.partition_by.as_ref(),
+                cluster_by: stmt.cluster_by.as_ref(),
+            },
             query.is_some(),
         )?;
+        let (partition_by_list, cluster_by_list) =
+            (storage.partition_by_list, storage.cluster_by_list);
 
         if let Some(output) = query {
             self.defer_value_table_error("TABLE", output.is_value_table);
@@ -153,17 +160,12 @@ impl Analyzer<'_> {
             query: None,
             like_path: None,
         })?;
-        let with_partition_columns = stmt
-            .with_partition_columns
-            .as_ref()
-            .map(|clause| {
-                self.resolve_with_partition_columns(
-                    clause,
-                    &stmt.name,
-                    &base.column_definition_list,
-                )
-            })
-            .transpose()?;
+        let with_partition_columns = self.resolve_with_partition_columns(
+            stmt.with_partition_columns.as_ref(),
+            &stmt.name,
+            CREATE_EXTERNAL_TABLE,
+            &base.column_definition_list,
+        )?;
         base.connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         Ok(r::Statement::CreateExternalTable(
             r::CreateExternalTableStmt {
@@ -308,30 +310,44 @@ impl Analyzer<'_> {
         Ok((base, query))
     }
 
-    /// Resolves how the new `table` is stored: its connection, which it sets, and its partitions
-    /// and clusters, which it returns.
+    /// Resolves how the new `table` is stored, and sets its connection.
     pub(crate) fn resolve_table_storage(
         &mut self,
         table: &mut r::CreateTableBase,
-        with_connection: Option<&ast::WithConnectionClause>,
-        partition_by: Option<&ast::PartitionBy>,
-        cluster_by: Option<&ast::ClusterBy>,
+        clauses: StorageClauses<'_>,
         has_query: bool,
-    ) -> Result<(Vec<r::Expr>, Vec<r::Expr>)> {
-        table.connection = self.resolve_with_connection_clause(with_connection)?;
-        if !has_query && (partition_by.is_some() || cluster_by.is_some()) {
+    ) -> Result<TableStorage> {
+        table.connection = self.resolve_with_connection_clause(clauses.with_connection)?;
+        let has_layout = clauses.partitions.is_some()
+            || clauses.partition_by.is_some()
+            || clauses.cluster_by.is_some();
+        if !has_layout {
+            return Ok(TableStorage::default());
+        }
+        if !has_query {
             let producer = to_path_literal(&table.name_path);
             table.pseudo_column_list = PSEUDO_COLUMNS
                 .into_iter()
                 .map(|(name, ty)| self.new_column(&producer, name, ty))
                 .collect();
         }
-        self.resolve_partition_and_cluster(
-            partition_by,
-            cluster_by,
-            &table.column_definition_list,
+        let in_paths = clauses.partition_columns.into_iter();
+        let in_paths = in_paths.flat_map(|columns| &columns.column_definition_list);
+        let scope = layout_scope(
+            table.column_definition_list.iter().chain(in_paths),
             &table.pseudo_column_list,
-        )
+        );
+        let partitions = clauses
+            .partitions
+            .map(|clause| self.resolve_loaded_partitions(clause, &scope))
+            .transpose()?;
+        let (partition_by_list, cluster_by_list) =
+            self.resolve_partition_and_cluster(clauses.partition_by, clauses.cluster_by, &scope)?;
+        Ok(TableStorage {
+            partitions,
+            partition_by_list,
+            cluster_by_list,
+        })
     }
 
     fn column_definitions_of(
@@ -357,12 +373,16 @@ impl Analyzer<'_> {
             .collect()
     }
 
-    fn resolve_with_partition_columns(
+    pub(crate) fn resolve_with_partition_columns(
         &mut self,
-        clause: &ast::WithPartitionColumnsClause,
+        clause: Option<&ast::WithPartitionColumnsClause>,
         table: &ast::PathExpression,
+        statement: &'static str,
         already_defined: &[r::ColumnDefinition],
-    ) -> Result<r::WithPartitionColumns> {
+    ) -> Result<Option<r::WithPartitionColumns>> {
+        let Some(clause) = clause else {
+            return Ok(None);
+        };
         let elements = clause.elements.as_ref().map_or(&[][..], |list| list);
         for element in elements {
             let (span, message) = match element {
@@ -394,14 +414,14 @@ impl Analyzer<'_> {
         let column_definition_list = self.resolve_column_definitions(
             &columns,
             &table.to_sql(),
-            CREATE_EXTERNAL_TABLE,
+            statement,
             OptionTarget::ExternalTableColumn,
             already_defined,
         )?;
         reject_generated_columns(&columns, "WITH PARTITION COLUMNS")?;
-        Ok(r::WithPartitionColumns {
+        Ok(Some(r::WithPartitionColumns {
             column_definition_list,
-        })
+        }))
     }
 }
 
@@ -445,6 +465,22 @@ pub(crate) struct CreateTableClauses<'a> {
     pub(crate) is_if_not_exists: bool,
     pub(crate) query: Option<&'a ast::Query>,
     pub(crate) like_path: Option<&'a ast::PathExpression>,
+}
+
+/// The clauses that say how a table is stored.
+pub(crate) struct StorageClauses<'a> {
+    pub(crate) with_connection: Option<&'a ast::WithConnectionClause>,
+    pub(crate) partition_columns: Option<&'a r::WithPartitionColumns>,
+    pub(crate) partitions: Option<&'a ast::AuxLoadDataPartitionsClause>,
+    pub(crate) partition_by: Option<&'a ast::PartitionBy>,
+    pub(crate) cluster_by: Option<&'a ast::ClusterBy>,
+}
+
+#[derive(Default)]
+pub(crate) struct TableStorage {
+    pub(crate) partitions: Option<r::LoadedPartitions>,
+    pub(crate) partition_by_list: Vec<r::Expr>,
+    pub(crate) cluster_by_list: Vec<r::Expr>,
 }
 
 /// The kind of key among the constraints of a statement that defines no columns, a primary key

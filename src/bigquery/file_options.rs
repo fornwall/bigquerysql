@@ -181,19 +181,24 @@ impl FileOptions {
                 format_args!("{option} option not valid for format {format}."),
             )?;
         }
-        if self.target != OptionTarget::ExternalTable {
-            return self.reject_if(
-                NOT_LOADED.contains(&format),
-                format_args!("Unknown storage format: {format}"),
-            );
-        }
+        let is_loaded = self.target != OptionTarget::ExternalTable;
         self.reject_if(
-            maps_column_names,
+            !is_loaded && maps_column_names,
             "column_name_character_map is not allowed in CREATE EXTERNAL TABLE.",
         )?;
         self.reject_if(
-            format == "CLOUD_BIGTABLE" && !self.is_set("bigtable_options"),
+            !is_loaded && format == "CLOUD_BIGTABLE" && !self.is_set("bigtable_options"),
             "format CLOUD_BIGTABLE needs a valid bigtable_option.",
+        )?;
+        let prefix = "hive_partition_uri_prefix";
+        self.reject_if(
+            has_partition_columns
+                && (self.is_missing(prefix) || self.string(prefix).is_some_and(str::is_empty)),
+            "hive partitioning requires valid hive_partition_uri_prefix option",
+        )?;
+        self.reject_if(
+            is_loaded && NOT_LOADED.contains(&format),
+            format_args!("Unknown storage format: {format}"),
         )
     }
 

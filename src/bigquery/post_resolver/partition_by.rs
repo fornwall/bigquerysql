@@ -1,7 +1,9 @@
 use super::cluster_by::column_entry;
 use super::*;
+use crate::Catalog;
 use crate::analyzer::is_constant_expression;
 use crate::bigquery::option_setting::{option_of_unpartitioned_table, partition_options};
+use crate::column_schema::PartitionKind;
 use crate::types::DateTimestampPart;
 
 const SCHEMA_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), \
@@ -91,6 +93,55 @@ pub(super) fn partition_by(
         _ => return None,
     };
     Some((column, by))
+}
+
+/// The clause of `LOAD DATA` that names the one partition to load, and the column that divides the
+/// table: by `PARTITION BY`, or as the table exists.
+pub(super) fn loaded_partitions(load: &r::LoadDataStmt, catalog: &dyn Catalog) -> Result<()> {
+    let Some(partitions) = &load.partitions else {
+        return Ok(());
+    };
+    let path = Vec::from_iter(load.base.name_path.iter().map(String::as_str));
+    let existing;
+    let partition_column = match &load.partition_by_list[..] {
+        [entry, ..] => partition_by(entry, |_, _| true).map(|(column, _)| &*column.name),
+        [] => {
+            existing = catalog.find_table(&path).ok();
+            let partitioning = existing
+                .as_ref()
+                .and_then(|table| table.partitioning.as_ref());
+            partitioning.map(|kind| match kind {
+                PartitionKind::IngestionTime { .. } => "_partitiontime",
+                PartitionKind::TimeColumn { column, .. }
+                | PartitionKind::IntegerRange { column, .. } => column,
+            })
+        }
+    };
+    let Some(partition_column) = partition_column else {
+        reject!("PARTITIONS clause can only be used with partitioned table.");
+    };
+    let sides = match partitions.filter.as_builtin_call() {
+        Some((B::InternalEqual, args)) => column_entry(&args[0]).zip(args[1].as_literal()),
+        _ => None,
+    };
+    let Some((column, partition)) = sides else {
+        reject!("PARTITIONS clause expects (<partition_column> = <partition_id>).");
+    };
+    if *partition == r::Value::Null {
+        reject!("Invalid partition filter. Expects non-NULL partition id.");
+    }
+    let column = &column.name;
+    if matches!(partition_column, "_partitiontime" | "_partitiondate") {
+        if !matches!(&**column, "_partitiontime" | "_partitiondate") {
+            reject!("PARTITIONS expects _PARTITIONTIME or _PARTITIONDATE, but got {column}.");
+        }
+    } else if !column.eq_ignore_case(partition_column) {
+        reject!(
+            "PARTITIONS column name {column} does not match table partition column \
+             {partition_column}."
+        );
+    }
+    Ok(())
 }
 
 pub(super) fn partitions_by_integer_range(entries: &[r::Expr]) -> bool {

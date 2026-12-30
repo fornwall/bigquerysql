@@ -71,16 +71,23 @@ impl Validator<'_> {
                 return self.check_view(base);
             }
             Node::CreateTableStmt(c) => return self.check_table(&c.base),
-            Node::LoadDataStmt(load) => return self.check_table(&load.base),
             Node::CreateTableAsSelectStmt(c) => {
                 self.check_query_output(Some(&c.query), &c.output_column_list, false);
                 return self.check_table(&c.base).with(c.query.column_list());
             }
-            Node::CreateExternalTableStmt(c) => {
-                let partitions = c.with_partition_columns.iter();
+            Node::CreateExternalTableStmt(CreateExternalTableStmt {
+                base,
+                with_partition_columns,
+            })
+            | Node::LoadDataStmt(LoadDataStmt {
+                base,
+                with_partition_columns,
+                ..
+            }) => {
+                let partitions = with_partition_columns.iter();
                 let partitions = partitions.flat_map(|with| &with.column_definition_list);
                 return self
-                    .check_table(&c.base)
+                    .check_table(base)
                     .with(partitions.map(|definition| &definition.column));
             }
             Node::CreateSchemaStmt(c) => {

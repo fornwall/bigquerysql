@@ -17,7 +17,7 @@ mod view;
 
 pub(super) use columns::{column_attributes, resolve_column_collation, resolve_default_collation};
 pub(super) use create_table::{
-    CreateTableClauses, reject_malformed_created_name, reject_replacing_a_snapshot,
+    CreateTableClauses, StorageClauses, reject_malformed_created_name, reject_replacing_a_snapshot,
 };
 pub(super) use keys::ColumnIndex;
 pub(super) use model::reject_malformed_model;
