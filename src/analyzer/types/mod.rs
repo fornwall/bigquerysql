@@ -21,9 +21,10 @@ pub(super) use literal::{
     is_untyped_empty_array, is_untyped_null_argument, is_untyped_parameter, retype_error_call,
 };
 pub(crate) use literal::{is_literal, is_string_literal, is_untyped_null};
+pub(crate) use properties::supports_grouping;
 pub(super) use properties::{
-    range_element, range_of, reject_unorderable_order_by, supports_equality, supports_grouping,
-    supports_ordering, ungroupable_description, unpartitionable_description,
+    range_element, range_of, reject_unorderable_order_by, supports_equality, supports_ordering,
+    ungroupable_description, unpartitionable_description,
 };
 pub(super) use supertype::{
     Arg, Operand, Untyped, ValueSource, common_supertype, no_supertype_of_measures,

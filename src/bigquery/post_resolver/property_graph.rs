@@ -1,7 +1,8 @@
 use super::*;
+use crate::analyzer::types::supports_grouping;
 
-/// The options of the labels of a graph and then of the properties. Those of the graph itself are
-/// not evaluated when it is created.
+/// The keys of the element tables, and then the options of the labels and of the properties. Those
+/// of the graph itself are not evaluated when it is created.
 pub(super) fn declaration(
     graph: &r::CreatePropertyGraphStmt,
     values: &mut OptionValueChecker<'_>,
@@ -9,11 +10,22 @@ pub(super) fn declaration(
     if graph.is_temp {
         reject!("CREATE TEMP PROPERTY GRAPH is unsupported");
     }
+    let tables = || graph.node_table_list.iter().chain(&graph.edge_table_list);
+    for table in tables() {
+        if let Some(column) = (table.key_list.iter()).find(|key| !supports_grouping(&key.ty)) {
+            reject!(
+                "Column {} of type {} cannot be used as a key for graph element table {}: graph \
+                 element keys must support equality and grouping.",
+                column.name,
+                column.ty,
+                table.alias
+            );
+        }
+    }
     for label in &graph.label_list {
         values.check_plain_options(&label.option_list, OptionTarget::GraphLabel)?;
     }
-    let tables = graph.node_table_list.iter().chain(&graph.edge_table_list);
-    for property in tables.flat_map(|table| &table.property_definition_list) {
+    for property in tables().flat_map(|table| &table.property_definition_list) {
         values.check_plain_options(&property.option_list, OptionTarget::GraphProperty)?;
     }
     Ok(())

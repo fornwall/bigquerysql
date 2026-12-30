@@ -618,6 +618,19 @@ GRAPH graph_properties MATCH (n) RETURN EXISTS { MATCH (m) DELETE m } AS x
 GRAPH graph_properties MATCH (n) RETURN EXISTS { DELETE n } AS x
   Match should be the first operator when the graph reference is omitted at [1:50]
 
+# The key of an element table supports grouping
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64, C_Json) PROPERTIES (c_int64, MEASURE(COUNT(*)) AS m))
+  Column c_json of type JSON cannot be used as a key for graph element table sweep: graph element keys must support equality and grouping.
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep AS s KEY (c_json) PROPERTIES (c_int64 OPTIONS (use_longest_match = TRUE)))
+  Column c_json of type JSON cannot be used as a key for graph element table s: graph element keys must support equality and grouping.
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_struct) NO PROPERTIES) EDGE TABLES (sweep AS e KEY (c_int64) SOURCE KEY (c_json) REFERENCES sweep (c_json) DESTINATION KEY (c_struct) REFERENCES sweep)
+
+# The referenced node table is looked up before the key of the edge table
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64)) EDGE TABLES (sweep AS e KEY (c_int64) SOURCE KEY (nope) REFERENCES nope3 (nope2) DESTINATION KEY (c_int64) REFERENCES sweep)
+  The referenced node table 'nope3' is not defined in the property graph at [1:129]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64)) EDGE TABLES (sweep AS e KEY (c_int64) SOURCE KEY (nope) REFERENCES sweep (nope2) DESTINATION KEY (c_int64) REFERENCES sweep)
+  Column 'nope2' not found in table 'sweep' at [1:136]
+
 # A node table resolves to the flattened shape
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTIES (id, name AS nm))
   tree: CreatePropertyGraphStmt name_path=[sq, g]

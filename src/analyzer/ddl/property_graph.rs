@@ -549,7 +549,6 @@ fn resolve_node_table_reference(
     node_tables: &[r::GraphElementTable],
     checks_types: bool,
 ) -> Result<r::GraphNodeTableReference> {
-    let edge_columns = named_columns(&reference.edge_columns, input_scan)?;
     let node_table = node_tables
         .iter()
         .find(|table| table.alias.eq_ignore_case(&reference.table.name))
@@ -566,6 +565,7 @@ fn resolve_node_table_reference(
         Some(columns) => named_columns(columns, &node_table.input_scan)?,
         None => node_table.key_list.clone(),
     };
+    let edge_columns = named_columns(&reference.edge_columns, input_scan)?;
     if edge_columns.len() != node_columns.len() {
         reject!(
             reference.span,
