@@ -1717,14 +1717,14 @@ builtin_functions! {
     AiAgg => "ai.agg" = AGGREGATE(
         [
             Any1,
-            Any2,
+            req(Any2).constrained(&LITERAL_OR_PARAMETER),
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Float64, "max_error_ratio"),
         ] -> String;
         [
             Any1,
-            Any2,
+            req(Any2).constrained(&LITERAL_OR_PARAMETER),
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Float64, "max_error_ratio"),

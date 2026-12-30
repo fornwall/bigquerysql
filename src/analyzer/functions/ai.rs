@@ -78,21 +78,28 @@ pub(super) fn classify(call: &Arguments<'_>) -> Result<()> {
              with two string fields for label and description."
         );
     }
-    examples_and_embeddings(call, &Type::String)
+    let label = match call.named("output_mode") {
+        Some(_) => A::ArrayString.concrete(),
+        None => &Type::String,
+    };
+    examples_and_embeddings(call, label)
 }
 
 pub(super) fn embed(call: &Arguments<'_>) -> Result<()> {
     let ty = call.args[0].ty();
-    if *ty != Type::Json {
-        text_or_struct(call, ty, "first")?;
-    }
+    text_or_struct(call, ty, "first")?;
     if call.named("endpoint").is_some() == call.named("model").is_some() {
         reject!(
             call.span,
             "ai.embed requires exactly one of 'endpoint' or 'model' argument."
         );
     }
-    struct_is_object_ref(call, ty, "content")?;
+    let endpoint = call.named("endpoint").and_then(string);
+    if endpoint.is_some_and(|name| name.contains("gemini-embedding-2")) {
+        prompt_fields(call, ty)?;
+    } else {
+        struct_is_object_ref(call, ty, "content")?;
+    }
     service(call)
 }
 
@@ -130,7 +137,7 @@ pub(super) fn translate(call: &Arguments<'_>) -> Result<()> {
 }
 
 fn text_or_struct(call: &Arguments<'_>, ty: &Type, ordinal: &str) -> Result<()> {
-    if matches!(ty, Type::String | Type::Struct(_)) {
+    if matches!(ty, Type::String | Type::Json | Type::Struct(_)) {
         return Ok(());
     }
     Err(invalid!(
@@ -236,48 +243,78 @@ fn examples_and_embeddings(call: &Arguments<'_>, label: &Type) -> Result<()> {
 }
 
 fn prompt(call: &Arguments<'_>) -> Result<()> {
-    let fields = match call.args[0].ty() {
-        Type::String => return Ok(()),
-        ty if ty.equivalent(A::ObjectRef.concrete()) => return Ok(()),
-        Type::Struct(fields) => fields,
-        _ => reject!(
+    let ty = call.args[0].ty();
+    if !matches!(ty, Type::String | Type::Struct(_)) {
+        reject!(
             call.span,
             "The first argument to {} must be a string or a struct.",
             call.function.name()
-        ),
+        );
+    }
+    prompt_fields(call, ty)
+}
+
+fn prompt_fields(call: &Arguments<'_>, ty: &Type) -> Result<()> {
+    unsupported_prompt_field(ty).map_or(Ok(()), |why| Err(invalid!(call.span, "{why}")))
+}
+
+/// Why no model reads a struct of the type `ty`, if that is so.
+pub(crate) fn unsupported_prompt_field(ty: &Type) -> Option<String> {
+    let Type::Struct(fields) = ty else {
+        return None;
     };
-    for field in fields.iter() {
+    if ty.equivalent(A::ObjectRef.concrete()) {
+        return None;
+    }
+    let is_unsupported = |field: &&StructField| {
         let part = match &field.ty {
             Type::Array(element) => element,
             ty => ty,
         };
-        if *part != Type::String && !is_object_ref(part) {
-            reject!(
-                call.span,
-                "Unsupported type {} for field `{}`. Supported types are STRING or ObjectRef.; An \
-                 ARRAY of these types is also supported.",
-                field.ty.short_type_name(),
-                field.name.as_deref().unwrap_or("")
-            );
-        }
-    }
-    Ok(())
+        *part != Type::String && !is_object_ref(part)
+    };
+    let field = fields.iter().find(is_unsupported)?;
+    Some(format!(
+        "Unsupported type {} for field `{}`. Supported types are STRING or ObjectRef.; An ARRAY of \
+         these types is also supported.",
+        field.ty.short_type_name(),
+        field.name.as_deref().unwrap_or("")
+    ))
 }
 
-pub(super) fn custom_aggregate(_: &Arguments<'_>) -> Result<Type> {
-    Err(Error::unsupported(
-        "AI.AGG with a customized output_schema (BigQuery did not offer it when tested)",
-    ))
+pub(super) fn aggregated(call: &Arguments<'_>) -> Result<Type> {
+    match not_null(call, "output_schema")
+        .map(schema_text)
+        .transpose()?
+    {
+        None | Some("") => Err(invalid!(
+            call.span,
+            "Invalid AI.AGG() output_schema argument value. Argument output_schema can only be \
+             non-empty string literal."
+        )),
+        Some(schema) => Ok(Type::Struct(output_schema(schema, call.span)?.into())),
+    }
 }
 
 pub(super) fn generated(call: &Arguments<'_>) -> Result<Type> {
     let Some(schema) = not_null(call, "output_schema") else {
         return Ok(A::AiGenerateString.concrete().clone());
     };
-    let schema = string(schema).ok_or_else(|| {
-        Error::unsupported("AI.GENERATE output_schema value unavailable during analysis")
-    })?;
-    Ok(Type::Struct(output_schema(schema, call.span)?.into()))
+    let schema = schema_text(schema)?;
+    if schema.is_empty() {
+        reject!(
+            call.span,
+            "The output_schema argument of ai.generate must not be empty if set."
+        );
+    }
+    let mut fields = output_schema(schema, call.span)?;
+    fields.push(StructField::named("full_response", Type::Json));
+    fields.push(StructField::named("status", Type::String));
+    Ok(Type::Struct(fields.into()))
+}
+
+fn schema_text(schema: &r::Expr) -> Result<&str> {
+    string(schema).ok_or_else(|| Error::unsupported("an output_schema that analysis does not know"))
 }
 
 pub(super) fn categories(call: &Arguments<'_>) -> Result<Type> {
@@ -286,8 +323,9 @@ pub(super) fn categories(call: &Arguments<'_>) -> Result<Type> {
             call.span,
             "output_mode must be specified for multi-label AI.CLASSIFY."
         )),
-        Some(r::Value::String(mode)) if mode == "single" => Ok(Type::String),
-        Some(r::Value::String(mode)) if mode == "multi" => Ok(A::ArrayString.concrete().clone()),
+        Some(r::Value::String(mode)) if mode == "single" || mode == "multi" => {
+            Ok(A::ArrayString.concrete().clone())
+        }
         _ => Err(invalid!(
             call.span,
             "output_mode must be one of (multi, single) for multi-label AI.CLASSIFY."
@@ -302,133 +340,97 @@ pub(super) fn translation(call: &Arguments<'_>) -> Result<Type> {
     }
 }
 
-fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
-    const PARSE_MESSAGE: &str = "Failed to parse the option `output_schema`. It must be a valid Google SQL string that \
-         specifies the column names and types. For example, to specify a schema with two columns, \
-         foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar \
-         INT64`.";
-    if image.is_empty() {
+/// The fields that the text `schema` names, in the order in which BigQuery returns them.
+fn output_schema(schema: &str, span: Span) -> Result<Vec<StructField>> {
+    let schema = crate::parser::parse_column_schema(&format!("STRUCT<{schema}>"));
+    let Some(Type::Struct(fields)) = schema.ok().and_then(|schema| output_type(&schema)) else {
         reject!(
             span,
-            "The output_schema argument of ai.generate must not be empty if set."
+            "Failed to parse the option `output_schema`. It must be a valid Google SQL string that \
+             specifies the column names and types. For example, to specify a schema with two \
+             columns, foo of type STRING and bar of type INT64, the `output_schema` should be \
+             `foo STRING, bar INT64`."
         );
-    }
-    if crate::parse_type(image).is_ok_and(|ty| matches!(ty.kind, ast::TypeKind::Struct(_))) {
-        reject!(
-            span,
-            "Field name in option `output_schema` cannot be empty."
-        );
-    }
-    let synthetic = format!("CREATE TEMP TABLE ai_result ({image})");
-    let parsed = crate::parse(&synthetic).map_err(|_| invalid!(span, "{PARSE_MESSAGE}"))?;
-    let ast::StatementKind::CreateTable(table) = parsed.kind else {
-        reject!(span, "{PARSE_MESSAGE}");
     };
-    if table.query.is_some()
-        || table.options.is_some()
-        || table.partition_by.is_some()
-        || table.cluster_by.is_some()
-        || table.collate.is_some()
-        || table.with_connection.is_some()
-        || table.like_path.is_some()
-        || table.clone_from.is_some()
-        || table.copy_from.is_some()
-    {
-        reject!(span, "{PARSE_MESSAGE}");
+    output_fields(&fields, span)
+}
+
+/// The type of `schema`, unless BigQuery cannot read it.
+fn output_type(schema: &ast::ColumnSchema) -> Option<Type> {
+    use crate::bigquery::type_name::TypeNames;
+
+    if schema.parameters.is_some() || schema.collate.is_some() {
+        return None;
     }
-    fn convert(schema: &ast::ColumnSchema, depth: usize, span: Span) -> Result<Type> {
-        if depth > 64 {
-            return Err(Error::unsupported(
-                "an AI function output_schema nested more than 64 levels deep",
-            ));
+    match &schema.kind {
+        ast::ColumnSchemaKind::Simple(path) => {
+            let names = TypeNames::BuiltinOnly;
+            let ty = crate::analyzer::types::resolve_type_path(path, schema.span, names).ok()?;
+            let is_read = matches!(ty, Type::Int64 | Type::Float64 | Type::Bool | Type::String)
+                || is_unsupported_output(&ty);
+            is_read.then_some(ty)
         }
-        if schema.parameters.is_some()
-            || schema.collate.is_some()
-            || schema.info.is_some()
-            || schema.attributes.as_ref().is_some_and(|attributes| {
-                attributes
-                    .iter()
-                    .any(|attribute| !matches!(attribute, ast::ColumnAttribute::NotNull { .. }))
-            })
-        {
-            reject!(span, "{PARSE_MESSAGE}");
+        ast::ColumnSchemaKind::Array(element) => {
+            let element = output_type(element)?;
+            (!matches!(element, Type::Array(_))).then(|| Type::Array(Arc::new(element)))
         }
-        match &schema.kind {
-            ast::ColumnSchemaKind::Simple(path) => {
-                let ty = crate::analyzer::types::resolve_type_path(
-                    path,
-                    span,
-                    crate::bigquery::type_name::TypeNames::BuiltinOnly,
-                )
-                .map_err(|_| invalid!(span, "{PARSE_MESSAGE}"))?;
-                match ty {
-                    Type::Int64 | Type::Float64 | Type::Bool | Type::String => Ok(ty),
-                    Type::Bytes | Type::Date | Type::Timestamp => Err(invalid!(
-                        span,
-                        "Unsupported field type: TYPE_{}. Only INT64, FLOAT64, BOOL, STRING, \
-                         ARRAY, and STRUCT are supported.",
-                        ty.to_string().to_upper()
-                    )),
-                    _ => Err(invalid!(span, "{PARSE_MESSAGE}")),
-                }
-            }
-            ast::ColumnSchemaKind::Array(element) => {
-                let element = convert(element, depth + 1, span)?;
-                if matches!(element, Type::Array(_)) {
-                    reject!(span, "{PARSE_MESSAGE}");
-                }
-                Ok(Type::Array(Arc::new(element)))
-            }
-            ast::ColumnSchemaKind::Struct(fields) => {
-                let mut output = Vec::new();
-                for field in fields {
-                    let name = field.name.as_ref().map_or("", |name| name.as_str());
-                    if name.is_empty() {
-                        reject!(
-                            span,
-                            "Field name in option `output_schema` cannot be empty."
-                        );
-                    }
-                    output.push(StructField::named(
-                        name,
-                        convert(&field.schema, depth + 1, span)?,
-                    ));
-                }
-                order_fields(&mut output, span)?;
-                Ok(Type::Struct(output.into()))
-            }
-            _ => Err(invalid!(span, "{PARSE_MESSAGE}")),
+        ast::ColumnSchemaKind::Struct(fields) => {
+            let field = |field: &ast::StructColumnField| {
+                let ty = output_type(&field.schema)?;
+                Some(match &field.name {
+                    Some(name) => StructField::named(name.as_str(), ty),
+                    None => StructField::unnamed(ty),
+                })
+            };
+            let fields: Option<Vec<_>> = fields.iter().map(field).collect();
+            Some(Type::Struct(fields?.into()))
         }
+        _ => None,
     }
-    fn order_fields(fields: &mut [StructField], span: Span) -> Result<()> {
-        let mut names = HashSet::default();
-        for field in fields.iter() {
-            if !names.insert(field.name.clone()) {
-                reject!(
-                    span,
-                    "Duplicate field in option `output_schema`: {}",
-                    field.name.as_deref().unwrap_or("")
-                );
-            }
-        }
-        stable_sort::sort_by(fields, |left, right| left.name.cmp(&right.name));
-        Ok(())
-    }
-    let mut fields = Vec::new();
-    let elements = table
-        .elements
-        .ok_or_else(|| invalid!(span, "{PARSE_MESSAGE}"))?;
-    for element in elements.items {
-        let ast::TableElement::Column(column) = element else {
-            reject!(span, "{PARSE_MESSAGE}");
+}
+
+fn is_unsupported_output(ty: &Type) -> bool {
+    matches!(ty, Type::Bytes | Type::Date | Type::Timestamp)
+}
+
+/// Checks `fields` before those within them, and orders them by their names.
+fn output_fields(fields: &[StructField], span: Span) -> Result<Vec<StructField>> {
+    let mut names = HashSet::default();
+    for field in fields {
+        let Some(name) = &field.name else {
+            reject!(
+                span,
+                "Field name in option `output_schema` cannot be empty."
+            );
         };
-        fields.push(StructField::named(
-            column.name.name.to_string(),
-            convert(&column.schema, 0, span)?,
-        ));
+        if !names.insert(name.clone()) {
+            reject!(span, "Duplicate field in option `output_schema`: {name}");
+        }
+        let (ty, kind, supported) = match &field.ty {
+            Type::Array(element) => (&**element, "array element", "STRING, and STRUCT"),
+            ty => (ty, "field", "STRING, ARRAY, and STRUCT"),
+        };
+        if is_unsupported_output(ty) {
+            reject!(
+                span,
+                "Unsupported {kind} type: TYPE_{ty}. Only INT64, FLOAT64, BOOL, {supported} are \
+                 supported."
+            );
+        }
     }
-    order_fields(&mut fields, span)?;
-    fields.push(StructField::named("full_response", Type::Json));
-    fields.push(StructField::named("status", Type::String));
+    let ordered = |ty: &Type| -> Result<Type> {
+        Ok(match ty {
+            Type::Struct(fields) => Type::Struct(output_fields(fields, span)?.into()),
+            ty => ty.clone(),
+        })
+    };
+    let mut fields = fields.to_vec();
+    for field in &mut fields {
+        field.ty = match &field.ty {
+            Type::Array(element) => Type::Array(Arc::new(ordered(element)?)),
+            ty => ordered(ty)?,
+        };
+    }
+    stable_sort::sort_by(&mut fields, |left, right| left.name.cmp(&right.name));
     Ok(fields)
 }

@@ -63,7 +63,7 @@ mod ty;
 mod view;
 mod window;
 
-use crate::ast::{Expr, Script, Statement, Type};
+use crate::ast::{ColumnSchema, Expr, Script, Statement, Type};
 use crate::error::Result;
 use crate::lexer;
 use crate::lexer::token::TokenKind;
@@ -92,6 +92,11 @@ pub fn parse_script(sql: &str) -> Result<Script> {
 /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn parse_type(sql: &str) -> Result<Type> {
     parse_root(sql, "type", Parser::parse_type)
+}
+
+/// Parses the type of a column, with what its fields tell beside their types.
+pub(crate) fn parse_column_schema(sql: &str) -> Result<ColumnSchema> {
+    parse_root(sql, "column schema", Parser::parse_column_schema_inner)
 }
 
 /// Parses a complete expression without resolving names or checking types.

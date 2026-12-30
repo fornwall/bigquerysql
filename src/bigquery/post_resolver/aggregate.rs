@@ -1,4 +1,5 @@
 use super::*;
+use crate::analyzer::functions::ai::unsupported_prompt_field;
 
 /// SAFE on an aggregate or analytic call, which BigQuery rejects before reading its arguments.
 pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
@@ -35,6 +36,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         ..
     } = call;
     bitwise_mode(function, args)?;
+    ai_aggregate(function, args)?;
     let is_percentile = Function::Builtin(B::InternalDifferentialPrivacyPercentileCont);
     if *function == is_percentile
         && (args.get(2)).is_none_or(|bounds| bounds.as_literal() == Some(&r::Value::Null))
@@ -109,6 +111,40 @@ fn bitwise_mode(function: &Function, args: &[r::Expr]) -> Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// Checks what `AI.AGG` summarizes, and by which instruction.
+fn ai_aggregate(function: &Function, args: &[r::Expr]) -> Result<()> {
+    let (Function::Builtin(B::AiAgg), [input, instruction, ..]) = (function, args) else {
+        return Ok(());
+    };
+    let ty = input.ty();
+    if !matches!(ty, Type::String | Type::Json | Type::Struct(_)) {
+        reject!(
+            "The first argument to AI.AGG() must be a STRING, OBJECTREF, or STRUCT. The type \
+             provided was {}.",
+            ty.debug_string()
+        );
+    }
+    if let Some(why) = unsupported_prompt_field(ty) {
+        reject!("{why}");
+    }
+    let is_empty = match instruction.as_literal() {
+        Some(r::Value::Null) => true,
+        Some(r::Value::String(text)) => text.is_empty(),
+        _ => false,
+    };
+    if is_empty {
+        reject!("AI.AGG() function requires a non-empty STRING instruction argument.");
+    }
+    if *instruction.ty() != Type::String {
+        reject!(
+            "The second argument (instruction) to AI.AGG() must be a STRING. The type provided was \
+             {}.",
+            instruction.ty().debug_string()
+        );
+    }
+    Ok(())
 }
 
 /// Checks an analytic call where BigQuery checks an aggregate call.

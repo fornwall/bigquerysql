@@ -157,7 +157,7 @@ builtin_argument_types! {
         RegexpGroups => Computed(super::regexp_groups::result);
         MlExpansion => Computed(ml::expansion);
         MlNormalized => Computed(ml::normalized);
-        AiAggregate => Computed(ai::custom_aggregate);
+        AiAggregate => Computed(ai::aggregated);
         AiCategories => Computed(ai::categories);
         AiGenerated => Computed(ai::generated);
         AiTranslation => Computed(ai::translation);
