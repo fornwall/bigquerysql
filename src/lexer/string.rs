@@ -37,18 +37,23 @@ impl LiteralPrefix {
     }
 }
 
-/// Why a literal fails to decode, and the byte offset into its quoted text where the
-/// error is reported.
+/// Why a literal fails to decode, and the byte offset into its text where the error
+/// is reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DecodeError {
     pub offset: usize,
     pub message: String,
 }
 
-/// The bytes a string or bytes literal or a quoted identifier denotes, given its source
-/// text, which the lexer has already accepted.
-pub(crate) fn literal_value(source: &str) -> Vec<u8> {
+/// The bytes that `source`, a string or bytes literal or a quoted identifier, denotes.
+pub(crate) fn literal_value(source: &str) -> Result<Vec<u8>, DecodeError> {
     let source = source.as_bytes();
+    if source == b"``" {
+        return Err(DecodeError {
+            offset: 0,
+            message: "Invalid empty identifier".to_owned(),
+        });
+    }
     let prefix = LiteralPrefix::of(source).unwrap_or_default();
     let quoted = &source[prefix.len()..];
     let quote_len = if matches!(quoted, [a, b, c, ..] if a == b && b == c) {
@@ -56,8 +61,10 @@ pub(crate) fn literal_value(source: &str) -> Vec<u8> {
     } else {
         1
     };
-    decode(&quoted[quote_len..quoted.len() - quote_len], prefix)
-        .expect("the lexer accepts only literals that decode")
+    decode(&quoted[quote_len..quoted.len() - quote_len], prefix).map_err(|mut error| {
+        error.offset += prefix.len() + quote_len;
+        error
+    })
 }
 
 /// Decodes `content`, the text between the quotes, into the bytes the literal denotes.
@@ -293,7 +300,7 @@ mod tests {
             (r"r'\n'", b"\\n"), (r"B'\xff'", b"\xff"), (r"bR'\n'", b"\\n"), (r"`a\`b`", b"a`b"),
         ];
         for &(source, want) in cases {
-            assert_eq!(literal_value(source), want, "{source:?}");
+            assert_eq!(literal_value(source).unwrap(), want, "{source:?}");
         }
     }
 }

@@ -4,7 +4,6 @@ use crate::ast::{
 };
 use crate::error::Span;
 use crate::lexer::keyword::Keyword;
-use crate::lexer::string::literal_value;
 use crate::lexer::token::TokenKind;
 
 pub(super) fn path_of(name: Identifier) -> PathExpression {
@@ -16,10 +15,10 @@ pub(super) fn path_of(name: Identifier) -> PathExpression {
 
 impl Parser<'_> {
     /// The name the word at `span` denotes.
-    pub(super) fn identifier_from(&self, span: Span) -> Identifier {
+    pub(super) fn identifier_from(&mut self, span: Span) -> Identifier {
         let source = self.text(span);
         let name = if source.starts_with('`') {
-            String::from_utf8(literal_value(source))
+            String::from_utf8(self.literal_value(span))
                 .expect("an escape in an identifier denotes a character")
                 .into()
         } else {
@@ -28,7 +27,7 @@ impl Parser<'_> {
         Identifier { name, span }
     }
 
-    pub(super) fn path_from(&self, span: Span) -> PathExpression {
+    pub(super) fn path_from(&mut self, span: Span) -> PathExpression {
         path_of(self.identifier_from(span))
     }
 

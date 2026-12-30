@@ -52,11 +52,11 @@ SELECT `abc
 SELECT /* abc
   Lex: Syntax error: Unclosed comment at [1:8]
 SELECT ``
-  Lex: Syntax error: Invalid empty identifier at [1:8]
+  Syntax error: Invalid empty identifier at [1:8]
 SELECT ¡
   Lex: Syntax error: Illegal input character "\302" at [1:8]
 SELECT '\q'
-  Lex: Syntax error: Illegal escape sequence: \q at [1:9]
+  Syntax error: Illegal escape sequence: \q at [1:9]
 SELECT 1abc
   Syntax error: Missing whitespace between literal and alias at [1:9]
 SELECT 0x

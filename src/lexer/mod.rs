@@ -281,29 +281,13 @@ impl Lexer<'_> {
         false
     }
 
-    /// Reports the first malformed escape in the literal text from `start` on.
-    fn check_escapes(&self, start: usize, end: usize, prefix: LiteralPrefix) -> Result<()> {
-        let content = &self.src[start..end];
-        if prefix.raw || !content.contains(&b'\\') {
-            return Ok(());
-        }
-        string::decode(content, prefix)
-            .map(drop)
-            .map_err(|e| self.error(start + e.offset, self.pos, e.message))
-    }
-
     fn scan_quoted_identifier(&mut self) -> Result<()> {
         let start = self.pos;
         self.pos += 1;
         if !self.skip_quoted_text(b"`", false) {
             return Err(self.error(start, self.src.len(), "Unclosed identifier literal"));
         }
-        let end = self.pos;
         self.pos += 1;
-        if end == start + 1 {
-            return Err(self.error(start, self.pos, "Invalid empty identifier"));
-        }
-        self.check_escapes(start + 1, end, LiteralPrefix::default())?;
         let kind = TokenKind::Identifier {
             quoted: true,
             keyword: None,
@@ -318,7 +302,6 @@ impl Lexer<'_> {
         let triple = matches!(quotes, [a, b, c, ..] if a == b && b == c);
         let quote = &quotes[..if triple { 3 } else { 1 }];
         self.pos += prefix.len() + quote.len();
-        let content = self.pos;
         if !self.skip_quoted_text(quote, triple) {
             let triple_quoted = if triple { "triple-quoted " } else { "" };
             return Err(self.error(
@@ -327,9 +310,7 @@ impl Lexer<'_> {
                 format!("Unclosed {triple_quoted}{}", prefix.noun()),
             ));
         }
-        let end = self.pos;
         self.pos += quote.len();
-        self.check_escapes(content, end, prefix)?;
         let kind = if prefix.bytes {
             TokenKind::BytesLiteral
         } else {
@@ -558,7 +539,6 @@ mod tests {
     fn an_error_leaves_the_tokens_before_it() {
         for (sql, valid_prefix) in [
             ("SELECT 1", "SELECT 1"),
-            (r"SELECT '\q'", "SELECT "),
             ("SELECT `abc", "SELECT "),
             ("SELECT /* abc", "SELECT "),
             ("SELECT \u{1680}", "SELECT "),
@@ -601,21 +581,6 @@ mod tests {
         for sql in ["select 1 # c\rt", "select 1 -- c\rt"] {
             assert_eq!(tokens(sql), [SELECT, int("1"), name("t")], "{sql:?}");
         }
-    }
-
-    #[test]
-    fn a_backslash_before_crlf_escapes_the_whole_pair() {
-        for sql in ["select 'a\\\r\nb'", "select `a\\\r\nb`"] {
-            let error = lex_error(sql);
-            assert_eq!(error.kind(), ErrorKind::Lex, "{sql:?}");
-            assert_eq!(
-                error.message(),
-                "Syntax error: Illegal escaped newline",
-                "{sql:?}"
-            );
-        }
-        let raw = (TokenKind::StringLiteral, "r'a\\\r\nb'");
-        assert_eq!(tokens("select r'a\\\r\nb'"), [SELECT, raw]);
     }
 
     #[test]

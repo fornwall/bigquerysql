@@ -296,7 +296,8 @@ impl Parser<'_> {
             TokenKind::Keyword(_) if self.at_function_name_keyword() => {
                 self.bump();
                 self.require(TokenKind::LParen);
-                self.finish_call(self.path_from(start), None)
+                let name = self.path_from(start);
+                self.finish_call(name, None)
             }
             TokenKind::Keyword(kw::WITH) if self.peek_with_expression(0) => {
                 self.parse_with_expression()

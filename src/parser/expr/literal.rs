@@ -2,7 +2,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ast::*;
 use crate::error::Span;
 use crate::lexer::keyword::kw;
-use crate::lexer::string::literal_value;
+use crate::lexer::string;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
@@ -102,6 +102,19 @@ impl Parser<'_> {
         }
     }
 
+    /// The bytes that the literal or quoted identifier at `span`, the token just consumed, denotes.
+    pub(crate) fn literal_value(&mut self, span: Span) -> Vec<u8> {
+        string::literal_value(self.text(span)).unwrap_or_else(|error| {
+            // The error of the lexer, if there is one, is about the text behind this token.
+            self.lex_error = None;
+            self.fail(
+                Span::new(span.start + error.offset, span.end),
+                error.message,
+            );
+            Vec::new()
+        })
+    }
+
     /// Parses the literal at the cursor and those after it.
     fn parse_concatenated_literal(
         &mut self,
@@ -109,10 +122,16 @@ impl Parser<'_> {
         noun: &str,
     ) -> (LiteralComponents, Vec<u8>, Span) {
         let first = self.bump();
-        let mut value = literal_value(self.text(first));
+        let mut value = self.literal_value(first);
         let mut others = Vec::new();
-        while self.at(kind) {
+        while self.at([TokenKind::StringLiteral, TokenKind::BytesLiteral]) {
             let part = self.span();
+            let bytes = self.literal_value(part);
+            if !self.at(kind) {
+                self.fail(part, "string and bytes literals cannot be concatenated.");
+                break;
+            }
+            value.extend(bytes);
             if self.prev_span().end == part.start {
                 self.fail(
                     part,
@@ -122,14 +141,7 @@ impl Parser<'_> {
                 );
             }
             self.bump();
-            value.extend(literal_value(self.text(part)));
             others.push(LiteralComponent { span: part });
-        }
-        if self.at([TokenKind::StringLiteral, TokenKind::BytesLiteral]) {
-            self.fail(
-                self.span(),
-                "string and bytes literals cannot be concatenated.",
-            );
         }
         let components = (LiteralComponent { span: first }, others);
         (components, value, first.to(self.prev_span()))

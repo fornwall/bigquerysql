@@ -104,11 +104,19 @@ SELECT a<b>>=c
 SELECT 1 <<= 2
   Syntax error: Unexpected "=" at [1:12]
 
-# Backtick identifier error forms are lex errors
+# A quoted token is unclosed wherever it is, but malformed only where the parser reads it
 SELECT 1 AS ``
-  Lex: Syntax error: Invalid empty identifier at [1:13]
-SELECT 1 AS `\q`
-  Lex: Syntax error: Illegal escape sequence: \q at [1:14]
+  Syntax error: Invalid empty identifier at [1:13]
+SELECT 1 AS `\q` 'abc
+  Syntax error: Illegal escape sequence: \q at [1:14]
+SELECT 'a' b'\q'
+  Syntax error: Illegal escape sequence: \q at [1:14]
+SELECT 1 a ``
+  Syntax error: Expected end of input but got identifier `` at [1:12]
+SELECT 1 AS '\8'
+  Syntax error: Unexpected string literal '\8' at [1:13]
+DROP `\8` x
+  `\8` is not a supported object type at [1:6]
 SELECT 1 AS `\`
   Lex: Syntax error: Unclosed identifier literal at [1:13]
 
