@@ -24,7 +24,7 @@ pub fn validate<'a>(
         .and_then(|()| check_declarations(&script.statements, true, &mut declared))
         .and_then(|()| check_re_raises(&script.statements, false))
         .and_then(|()| check_mixed_parameters(script))
-        .and_then(|()| check_labels(&script.statements, &mut Labels::default()))
+        .and_then(|()| check_labels(&script.statements, &mut Vec::new()))
         .and_then(|()| check_location_is_set_first(&script.statements, true))
         .and_then(|()| check_statement_kinds(&script.statements))
         .map_err(|e| e.with_source(sql))
@@ -140,7 +140,7 @@ pub(crate) fn validate_procedure_body<'a>(
         );
     }
     check_re_raises(&body.statements, false)?;
-    check_labels(&body.statements, &mut Labels::default())
+    check_labels(&body.statements, &mut Vec::new())
 }
 
 #[derive(Default)]
@@ -347,45 +347,27 @@ fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
     Ok(())
 }
 
-#[derive(Default)]
-struct Labels<'a> {
-    /// Each enclosing label and whether it labels a loop.
-    enclosing: Vec<(&'a ast::Identifier, bool)>,
-    loops: usize,
+/// The blocks and loops around a statement, each with its label and whether it is a loop.
+type Enclosing<'a> = Vec<(Option<&'a ast::Label>, bool)>;
+
+/// Whether the statement of `enclosing` that has `label` is a loop, if there is one.
+fn is_loop_label(label: &ast::Label, enclosing: &Enclosing<'_>) -> Option<bool> {
+    let name = &label.name.name;
+    let mut labelled =
+        (enclosing.iter()).filter_map(|(label, is_loop)| Some(((*label)?, *is_loop)));
+    let (_, is_loop) = labelled.find(|(label, _)| label.name.name.eq_ignore_case(name))?;
+    Some(is_loop)
 }
 
-impl Labels<'_> {
-    /// Whether the innermost statement labelled `name` is a loop, if there is one.
-    fn is_loop_label(&self, name: &ast::Identifier) -> Option<bool> {
-        self.enclosing
-            .iter()
-            .rev()
-            .find(|(label, _)| label.name.eq_ignore_case(&name.name))
-            .map(|(_, is_loop)| *is_loop)
-    }
-}
-
-fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Result<()> {
+fn check_labels<'a>(list: &'a ast::StatementList, enclosing: &mut Enclosing<'a>) -> Result<()> {
     for statement in list {
         let (label, is_loop) = match &statement.kind {
             S::Break(jump) => {
-                check_jump(
-                    statement.span,
-                    jump.keyword.keyword(),
-                    &jump.label,
-                    false,
-                    labels,
-                )?;
+                check_jump(statement, jump.keyword.keyword(), &jump.label, enclosing)?;
                 continue;
             }
             S::Continue(jump) => {
-                check_jump(
-                    statement.span,
-                    jump.keyword.keyword(),
-                    &jump.label,
-                    true,
-                    labels,
-                )?;
+                check_jump(statement, jump.keyword.keyword(), &jump.label, enclosing)?;
                 continue;
             }
             S::CreateProcedure(_) => continue,
@@ -393,51 +375,48 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
             S::While(loop_) => (&loop_.label, true),
             S::Repeat(loop_) => (&loop_.label, true),
             S::ForIn(loop_) => (&loop_.label, true),
-            _ => (&None, false),
-        };
-        if let Some(label) = label {
-            if labels.is_loop_label(&label.name).is_some() {
-                reject!(label.span, "Label {} already exists", label.name.name);
+            _ => {
+                check_nested_lists(statement, |nested| check_labels(nested, enclosing))?;
+                continue;
             }
-            labels.enclosing.push((&label.name, is_loop));
+        };
+        if let Some(label) = label
+            && is_loop_label(label, enclosing).is_some()
+        {
+            reject!(label.span, "Label {} already exists", label.name.name);
         }
-        labels.loops += usize::from(is_loop);
-        check_nested_lists(statement, |nested| check_labels(nested, labels))?;
-        labels.loops -= usize::from(is_loop);
-        if label.is_some() {
-            labels.enclosing.pop();
-        }
+        enclosing.push((label.as_ref(), is_loop));
+        check_nested_lists(statement, |nested| check_labels(nested, enclosing))?;
+        enclosing.pop();
     }
     Ok(())
 }
 
 fn check_jump(
-    span: Span,
+    statement: &ast::Statement,
     keyword: &str,
     label: &Option<ast::Label>,
-    is_continue: bool,
-    labels: &Labels<'_>,
+    enclosing: &Enclosing<'_>,
 ) -> Result<()> {
+    let is_continue = matches!(statement.kind, S::Continue(_));
     let Some(label) = label else {
-        if labels.loops > 0 {
+        if enclosing.iter().any(|(_, is_loop)| *is_loop) {
             return Ok(());
         }
         let unlabelled = if is_continue { "" } else { " without label" };
         reject!(
-            span,
+            statement.span,
             "{keyword}{unlabelled} is only allowed inside of a loop body"
         );
     };
-    match labels.is_loop_label(&label.name) {
-        None => Err(Error::name_not_found(
-            span,
-            format!(
-                "Label {} does not exist or is out of scope",
-                label.name.name
-            ),
-        )),
+    match is_loop_label(label, enclosing) {
+        None => {
+            let name = &label.name.name;
+            let message = format!("Label {name} does not exist or is out of scope");
+            Err(Error::name_not_found(statement.span, message))
+        }
         Some(false) if is_continue => {
-            Err(invalid!(span, "{keyword} with label must refer to a loop"))
+            reject!(statement.span, "{keyword} with label must refer to a loop")
         }
         Some(_) => Ok(()),
     }
