@@ -1,43 +1,23 @@
-use super::Arguments;
+use super::{Call, Identity};
 use crate::analyzer::types;
 use crate::ascii::AsciiCase as _;
-use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
-};
+use crate::bigquery::table_function::OVERLAPS;
+use crate::catalog::Column;
 use crate::error::Result;
 use crate::resolved as r;
-use crate::types::{EnumType, Type};
+use crate::types::Type;
 
-const OVERLAPS: i32 = 1;
-
-pub(super) fn declared() -> Vec<Argument> {
-    static MODE: EnumType = EnumType {
-        name: "RANGE_SESSIONIZE_MODE",
-        values: &[("OVERLAPS", OVERLAPS), ("MEETS", 2)],
-    };
-    vec![
-        Argument::new(Kind::AnyRelation),
-        Argument::positional(Type::String),
-        Argument::positional(Type::Array(Type::String.into())),
-        Argument::positional(Type::Enum(&MODE)).optional(Some(r::Value::Enum(2))),
-    ]
-}
-
-pub(super) fn resolve(
-    resolved: &mut r::RangeSessionizeCall,
-    call: Arguments<'_>,
-) -> Result<Vec<Column>> {
-    for index in 1..call.0.len() {
-        match call.literal(index) {
-            None => reject!("Argument {} must be a literal", index + 1),
-            Some(r::Value::Null) => {
-                reject!("Argument {} must be non-NULL", index + 1);
-            }
-            Some(_) => {}
+pub(super) fn resolve(call: Call<'_>) -> Result<(Identity, Vec<Column>)> {
+    for (index, argument) in call.arguments.iter().enumerate() {
+        match argument.as_expr().map(r::Expr::as_literal) {
+            Some(None) => reject!("Argument {} must be a literal", index + 1),
+            Some(Some(r::Value::Null)) => reject!("Argument {} must be non-NULL", index + 1),
+            _ => {}
         }
     }
-    let input = &call.input().schema;
-    let (Some(range_name), Some(r::Value::Array(partitions))) = (call.string(1), call.literal(2))
+    let input = call.table();
+    let (Some(r::Value::String(range_name)), Some(r::Value::Array(partitions))) =
+        (call.literal(1), call.literal(2))
     else {
         unreachable!("the signature requires a string and an array")
     };
@@ -70,13 +50,13 @@ pub(super) fn resolve(
         .collect();
     let mut result: Vec<Column> = kept.iter().map(|index| input[*index].clone()).collect();
     result.push(Column::new("session_range", range_type.clone()));
-    *resolved = r::RangeSessionizeCall {
+    let resolved = r::RangeSessionizeCall {
         range: index,
         partitions: partition_indices,
         needs_overlap: call.literal(3) == Some(&r::Value::Enum(OVERLAPS)),
         kept,
     };
-    Ok(result)
+    Ok((Identity::RangeSessionize(resolved), result))
 }
 
 pub(super) fn column_index(columns: &[Column], name: &str) -> Result<usize> {

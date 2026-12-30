@@ -128,7 +128,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// The argument in each slot of the signature, with the defaults of those the call leaves out.
+/// The argument in each slot of the signature.
 fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Vec<PassedArgument>> {
     if let Some(reason) = arity_mismatch(call.declared, arguments.len(), call.input_slot) {
         return Err(tvf_signature_error(call, &reason, &arguments));
@@ -138,19 +138,12 @@ fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Ve
     }
     check_slots(call.declared, call.names, call.slots)
         .map_err(|reason| tvf_signature_error(call, &reason, &arguments))?;
-    let default = |argument: &TableValuedFunctionArgument| PassedArgument {
-        value: match &argument.default_value {
-            Some(value) => {
-                let declared = argument.kind.scalar_type();
-                let ty = declared.unwrap_or(&Type::Int64).clone();
-                let literal = r::Expr::literal_with(value.clone(), ty, declared.is_some());
-                PassedValue::Expr(literal)
-            }
-            None => PassedValue::Omitted,
-        },
+    let omitted = || PassedArgument {
+        value: PassedValue::Omitted,
         span: call.tvf.span,
     };
-    let mut filled: Vec<_> = call.declared.iter().map(default).collect();
+    let mut filled = Vec::new();
+    filled.resize_with(call.declared.len(), omitted);
     for (&slot, argument) in call.slots.iter().zip(arguments) {
         filled[slot] = argument;
     }

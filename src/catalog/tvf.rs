@@ -51,8 +51,6 @@ pub struct TableValuedFunctionArgument {
     pub named_only: bool,
     /// Whether a call must pass the argument by position.
     pub positional_only: bool,
-    /// The value an omitted optional argument takes.
-    pub default_value: Option<crate::resolved::Value>,
 }
 
 impl TableValuedFunctionArgument {
@@ -64,7 +62,6 @@ impl TableValuedFunctionArgument {
             optional: false,
             named_only: false,
             positional_only: false,
-            default_value: None,
         }
     }
 
@@ -85,11 +82,10 @@ impl TableValuedFunctionArgument {
         self
     }
 
-    /// Makes the argument optional, with the value an omitted argument takes.
+    /// Lets a call omit the argument.
     #[must_use]
-    pub fn optional(mut self, default_value: Option<crate::resolved::Value>) -> Self {
+    pub fn optional(mut self) -> Self {
         self.optional = true;
-        self.default_value = default_value;
         self
     }
 

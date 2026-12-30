@@ -6,10 +6,7 @@ use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::table_function;
 use crate::bigquery::tables_before_analysis::unsupported_table;
-use crate::catalog::{
-    Column, GraphEdgeTable, GraphPropertyDefinition, GraphPropertyValue, Model,
-    TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-};
+use crate::catalog::{Column, Model, TableValuedFunctionArgument, TableValuedFunctionArgumentKind};
 use crate::error::{AnalysisKind, Error, Result, Span, plural};
 use crate::resolved as r;
 use crate::types::{Collation, Type, TypeParameterTree};
@@ -30,8 +27,6 @@ use super::{
 
 mod arguments;
 mod builtins;
-mod graph_expand;
-mod prefixed;
 mod signature;
 
 pub(crate) use builtins::check_planned_builtin_tvf;
@@ -65,19 +60,13 @@ pub(crate) struct ResolvedTvfCall {
 pub(crate) fn declared_arguments(
     function: &r::TableValuedFunctionIdentity,
 ) -> Cow<'_, [TableValuedFunctionArgument]> {
-    match function {
-        r::TableValuedFunctionIdentity::Builtin(builtin) => builtins::declared(builtin).into(),
-        r::TableValuedFunctionIdentity::GraphExpand(_) => graph_expand::declared().into(),
-        r::TableValuedFunctionIdentity::Prefixed(name) => {
-            let signature = table_function::signature(&[name]);
-            signature
-                .map_or_else(Vec::new, table_function::declared)
-                .into()
-        }
-        r::TableValuedFunctionIdentity::Catalog(function) => {
-            function.signature.arguments[..].into()
-        }
+    if let r::TableValuedFunctionIdentity::Catalog(function) = function {
+        return function.signature.arguments[..].into();
     }
+    let signature = function.builtin_name().and_then(table_function::signature);
+    signature
+        .map_or_else(Vec::new, table_function::declared)
+        .into()
 }
 
 fn table_function_not_found(name: &ast::PathExpression) -> Error {
@@ -102,22 +91,12 @@ impl Analyzer<'_> {
             return Err(table_function_not_found(&tvf.name));
         }
         let path = tvf.name.name_strs();
-        let builtin = match path[..] {
-            [name] => r::BuiltinTableValuedFunctionCall::unresolved(name),
-            _ => None,
+        let name = path.join(".");
+        let call = match table_function::signature(&name) {
+            Some(signature) => self.resolve_builtin_tvf(signature, tvf, scope, input)?,
+            None => self.resolve_catalog_tvf(tvf, scope, &path, &name, input)?,
         };
-        let call = match builtin {
-            Some(builtin) => self.resolve_builtin_tvf(builtin, tvf, scope, input)?,
-            None if matches!(path[..], [name] if name.eq_ignore_case(graph_expand::SQL_NAME)) => {
-                self.resolve_graph_expand(tvf, scope, input)?
-            }
-            None => self.resolve_catalog_tvf(tvf, scope, &path, input)?,
-        };
-        let producer = match &call.identity {
-            r::TableValuedFunctionIdentity::Builtin(call) => Cow::Borrowed(call.name()),
-            _ => Cow::Owned(path.join(".")),
-        };
-        let (column_list, names) = self.tvf_output_columns(&producer, &call.result_schema);
+        let (column_list, names) = self.tvf_output_columns(&name, &call.result_schema);
         Ok((
             r::Scan::Tvf(Box::new(r::TvfScan {
                 hint_list,
@@ -138,6 +117,7 @@ impl Analyzer<'_> {
         tvf: &ast::Tvf,
         scope: &Scope,
         path: &[&str],
+        name: &str,
         input: Option<(r::Scan, SharedNames)>,
     ) -> Result<ResolvedTvfCall> {
         let segments = crate::catalog::path_segments(path);
@@ -150,15 +130,9 @@ impl Analyzer<'_> {
             self.catalog.find_table_valued_function(lookup),
             Some(tvf.name.span),
         )?;
-        let Some(function) = found else {
-            return match table_function::signature(&segments) {
-                Some(signature) => self.resolve_prefixed_tvf(signature, tvf, scope, input),
-                None => Err(table_function_not_found(&tvf.name)),
-            };
-        };
-        let name = path.join(".");
+        let function = found.ok_or_else(|| table_function_not_found(&tvf.name))?;
         let declared = &function.signature.arguments;
-        let arguments = self.resolve_tvf_arguments(tvf, scope, declared, &name, input)?;
+        let arguments = self.resolve_tvf_arguments(tvf, scope, declared, name, input)?;
         self.catalog
             .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
                 &*function,
@@ -167,13 +141,9 @@ impl Analyzer<'_> {
             Some(body) => self.specialize_table_function(&*function, &body, tvf, &arguments)?,
             None => function,
         };
-        let result_schema = function.resolve(&arguments).ok_or_else(|| {
-            Error::analysis_of(
-                AnalysisKind::CatalogFailure,
-                tvf.span,
-                invalid_tvf_message(&name),
-            )
-        })?;
+        let result_schema = function
+            .resolve(&arguments)
+            .ok_or_else(|| invalid!(tvf.span, "{}", invalid_tvf_message(tvf)))?;
         self.uses.stored_body = true;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Catalog(function),
@@ -399,17 +369,17 @@ impl Analyzer<'_> {
     }
 }
 
-fn invalid_tvf_message(name: &str) -> String {
-    format!("Invalid table-valued function {name}")
+fn invalid_tvf_message(tvf: &ast::Tvf) -> String {
+    format!("Invalid table-valued function {}", tvf.name.to_sql())
 }
 
 /// Names the call in the error for a rule of the function itself.
-fn invalid_tvf(tvf: &ast::Tvf, name: &str, kind: AnalysisKind, error: Error) -> Error {
+fn invalid_tvf(tvf: &ast::Tvf, error: Error) -> Error {
     if error.analysis_kind() != Some(AnalysisKind::Invalid) {
         return error;
     }
-    let message = format!("{}\n{}", invalid_tvf_message(name), error.message());
-    Error::analysis_of(kind, tvf.span, message)
+    let message = invalid_tvf_message(tvf);
+    invalid!(tvf.span, "{message}\n{}", error.message())
 }
 
 /// The subquery that an argument other than `TABLE ...` must be for a declared table.

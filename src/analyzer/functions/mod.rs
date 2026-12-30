@@ -79,11 +79,6 @@ pub(super) fn resolve_synthetic_call(
     Ok(resolved.into_scalar(r::ErrorMode::DefaultErrorMode, Vec::new()))
 }
 
-pub(super) fn is_builtin_table_function(name: &str) -> bool {
-    r::BuiltinTableValuedFunctionCall::unresolved(name).is_some()
-        || name.eq_ignore_case("graph_expand")
-}
-
 fn names_of_builtins(
     is_suggested: impl Fn(BuiltinFunction) -> bool,
 ) -> impl Iterator<Item = &'static str> {

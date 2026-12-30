@@ -170,14 +170,6 @@ impl<'c> Sources<'c> {
                     self.read_view(&*table.table, &table.path, depth)?;
                 }
                 Node::Scan(r::Scan::Tvf(tvf)) => match &tvf.tvf {
-                    r::TableValuedFunctionIdentity::Builtin(call) => {
-                        let name = call.name().to_owned();
-                        self.table_function.get_or_insert(name);
-                    }
-                    r::TableValuedFunctionIdentity::Prefixed(name) => {
-                        self.table_function
-                            .get_or_insert_with(|| (*name).to_owned());
-                    }
                     r::TableValuedFunctionIdentity::Catalog(function) => {
                         let canonical = self.catalog.canonical_table_function_name(&**function);
                         let name = canonical
@@ -190,6 +182,10 @@ impl<'c> Sources<'c> {
                         return Err(Error::unsupported(
                             "a graph table function in a materialized view",
                         ));
+                    }
+                    builtin => {
+                        let name = builtin.builtin_name().map(str::to_owned);
+                        self.table_function = self.table_function.take().or(name);
                     }
                 },
                 Node::Expr(expr) => {

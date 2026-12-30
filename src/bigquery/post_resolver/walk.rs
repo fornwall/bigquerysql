@@ -55,11 +55,7 @@ impl Contents {
                 r::Scan::Pivot(_) => self.pivot = true,
                 r::Scan::MatchRecognize(_) => self.match_recognize = true,
                 r::Scan::Tvf(tvf) => {
-                    self.builtin_table_function |= matches!(
-                        tvf.tvf,
-                        r::TableValuedFunctionIdentity::Builtin(_)
-                            | r::TableValuedFunctionIdentity::Prefixed(_)
-                    );
+                    self.builtin_table_function |= tvf.tvf.builtin_name().is_some();
                 }
                 scan => {
                     self.grouping_sets |= scan

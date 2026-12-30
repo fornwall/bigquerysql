@@ -195,13 +195,13 @@ SELECT * FROM optional_scalars(finish => 4, lo => 1)
     query: ProjectScan column_list=[optional_scalars.out#1]
       input: TvfScan tvf=Catalog optional_scalars column_index_list=[0] column_list=[optional_scalars.out#1]
         argument_list: Expr Literal(Int64(1), INT64)
-        argument_list: Expr Literal(Int64(2), INT64, has_explicit_type)
+        argument_list: Omitted
         argument_list: Expr Literal(Int64(4), INT64)
 
 # A pipe call passes its input as the first table
 FROM KeyValue |> CALL relation_and_optional_scalar()
   tree: argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
-  tree: argument_list: Expr Literal(Int64(2), INT64, has_explicit_type)
+  tree: argument_list: Omitted
 FROM KeyValue |> CALL relation_and_optional_scalar(TABLE KeyValue)
   No matching signature for relation_and_optional_scalar
     Argument types: TABLE<Key INT64, Value STRING> (from pipe input), TABLE<Key INT64, Value STRING>
@@ -467,3 +467,22 @@ SELECT * FROM one_struct(), one_struct()
 SELECT p + 1 FROM one_struct() p
   No matching signature for operator +⏎  Argument types: STRUCT<a INT64, b INT64>, INT64⏎…
 SELECT * FROM forward_input((SELECT AS VALUE 1)) x JOIN forward_input((SELECT AS VALUE 1)) y ON x = y
+
+# A call that does not match lists the arguments that it leaves out if it names one, and always for
+# GAP_FILL and RANGE_SESSIONIZE
+SELECT * FROM APPENDS((SELECT 1 AS a), 1)
+  No matching signature for APPENDS
+    Argument types: TABLE<a INT64>, INT64
+    Signature: APPENDS(TABLE, [TIMESTAMP], [TIMESTAMP])
+      Argument 2: Unable to coerce type INT64 to expected type TIMESTAMP at [1:15]
+SELECT * FROM RANGE_SESSIONIZE((SELECT 1 AS a), 1, ['a'])
+  No matching signature for RANGE_SESSIONIZE
+    Argument types: TABLE<a INT64>, INT64, ARRAY<STRING>, RANGE_SESSIONIZE_MODE
+    Signature: RANGE_SESSIONIZE(TABLE, STRING, ARRAY<STRING>, [RANGE_SESSIONIZE_MODE])
+      Argument 2: Unable to coerce type INT64 to expected type STRING at [1:15]
+
+# An error spells the function as the call does
+SELECT * FROM gap_fill((SELECT 1 AS t), 't', INTERVAL 1 DAY)
+  Invalid table-valued function gap_fill⏎Column t is not of TIMESTAMP, DATE or DATETIME type at [1:15]
+SELECT * FROM `ml.Describe_data`((SELECT 1 AS a, 2 AS a))
+  Invalid table-valued function `ml.Describe_data`⏎Duplicate expanded column 'a' was found in the input data of ML.DESCRIBE_DATA. at [1:15]

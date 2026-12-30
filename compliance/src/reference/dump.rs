@@ -1017,12 +1017,10 @@ impl Tree for r::Scan {
             r::Scan::Table(s) => s.node(),
             r::Scan::Tvf(s) => {
                 let tvf = match &s.tvf {
-                    r::TableValuedFunctionIdentity::Builtin(call) => call.name().to_owned(),
-                    r::TableValuedFunctionIdentity::Prefixed(name) => (*name).to_owned(),
-                    r::TableValuedFunctionIdentity::GraphExpand(_) => "GRAPH_EXPAND".to_owned(),
                     r::TableValuedFunctionIdentity::Catalog(function) => {
                         function.name_path.join(".")
                     }
+                    builtin => builtin.builtin_name().unwrap_or_default().to_owned(),
                 };
                 fields!(
                     node("TVFScan"), s;

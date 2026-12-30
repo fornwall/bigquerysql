@@ -445,13 +445,9 @@ impl Analyzer<'_> {
         let names = &written[usize::from(safe_qualifier.is_some())..];
         let before_analysis = self.enclosing.evaluated_before_analysis;
         let is_table_valued = !before_analysis
-            && match written[..] {
-                [single] if !single.contains('.') => functions::is_builtin_table_function(single),
-                _ => {
-                    table_function::signature(&written).is_some()
-                        || self.catalog.find_table_valued_function(&written).is_ok()
-                }
-            };
+            && (table_function::signature(&written.join(".")).is_some()
+                || !matches!(written[..], [single] if !single.contains('.'))
+                    && self.catalog.find_table_valued_function(&written).is_ok());
         let not_found = if is_table_valued {
             invalid!(
                 span,

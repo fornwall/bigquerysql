@@ -87,9 +87,9 @@ pub use graph::{
 pub use scans::*;
 pub use statements::*;
 pub use tvf::{
-    BuiltinTableValuedFunctionCall, GapFillCall, GapFillMethod, GapFillValue, GraphExpandCall,
-    GraphExpandEdge, GraphExpandJoin, GraphExpandJoinKey, GraphExpandValue, RangeSessionizeCall,
-    RelationArgument, TableValuedFunctionIdentity, TvfArgument, TvfScan,
+    GapFillCall, GapFillMethod, GapFillValue, GraphExpandCall, GraphExpandEdge, GraphExpandJoin,
+    GraphExpandJoinKey, GraphExpandValue, RangeSessionizeCall, RelationArgument,
+    TableValuedFunctionIdentity, TvfArgument, TvfScan,
 };
 
 use crate::ast::{

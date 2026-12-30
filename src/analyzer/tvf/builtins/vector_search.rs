@@ -1,59 +1,17 @@
-use super::Arguments;
+use super::{Call, column_named};
 use crate::ascii::AsciiCase as _;
-use crate::catalog::{
-    Column, TableKind, TableValuedFunctionArgument as Argument,
-    TableValuedFunctionArgumentKind as Kind,
-};
+use crate::catalog::{Column, TableKind};
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
-const COLUMN_TO_SEARCH: usize = 1;
-const QUERY: usize = 2;
-const QUERY_COLUMN: usize = 3;
-const QUERY_VALUE: usize = 4;
-const LEXICAL_COLUMNS: usize = 5;
-const LEXICAL_VALUE: usize = 6;
-const TOP_K: usize = 7;
-const DISTANCE_TYPE: usize = 8;
-const MAX_DISTANCE: usize = 9;
-const OPTIONS: usize = 10;
+const QUERY_COLUMN: &str = "query_column_to_search";
+const LEXICAL_COLUMNS: &str = "lexical_search_columns";
+const LEXICAL_VALUE: &str = "lexical_search_query_value";
 
-pub(super) fn declared() -> Vec<Argument> {
-    let query_column = Argument::scalar("query_column_to_search", Type::String);
-    let query_value = Argument::new(Kind::AnyScalar).with_name("query_value");
-    let named = |name, ty, default| {
-        let argument = Argument::scalar(name, ty).optional(Some(default));
-        argument.named_only()
-    };
-    let strings = Type::Array(Type::String.into());
-    vec![
-        Argument::new(Kind::AnyRelation),
-        Argument::scalar("column_to_search", Type::String).positional_only(),
-        Argument::new(Kind::AnyRelation).optional(None),
-        query_column.optional(Some(r::Value::Null)),
-        query_value.optional(None).named_only(),
-        named("lexical_search_columns", strings, r::Value::Null),
-        named("lexical_search_query_value", Type::String, r::Value::Null),
-        named("top_k", Type::Int64, r::Value::Int64(10)),
-        named("distance_type", Type::String, r::Value::Null),
-        named("max_distance", Type::Float64, r::Value::Null),
-        named("options", Type::String, r::Value::Null),
-    ]
-}
-
-impl<'a> Arguments<'a> {
-    fn query_columns(self) -> Option<&'a [Column]> {
-        self.0[QUERY].as_relation().map(|query| &query.schema[..])
-    }
-
-    fn is_specified(self, index: usize) -> bool {
-        !matches!(self.0[index], r::TvfArgument::Omitted)
-            && self.literal(index) != Some(&r::Value::Null)
-    }
-
-    fn check_literal_or_parameter(self, index: usize, name: &str) -> Result<()> {
-        match self.expr(index) {
+impl Call<'_> {
+    fn check_literal_or_parameter(self, name: &str) -> Result<()> {
+        match self.argument(name) {
             None | Some(r::Expr::Literal { .. } | r::Expr::Parameter { .. }) => Ok(()),
             Some(_) => reject!(
                 "Invalid {name} argument of VECTOR_SEARCH, should be a literal value or query \
@@ -63,25 +21,17 @@ impl<'a> Arguments<'a> {
     }
 }
 
-pub(super) fn resolve(call: Arguments<'_>, written: usize) -> Result<Vec<Column>> {
-    let is_omitted = |index: usize| matches!(call.0[index], r::TvfArgument::Omitted);
-    if written == 2 && is_omitted(QUERY) && is_omitted(QUERY_VALUE) {
+pub(super) fn resolve(call: Call<'_>) -> Result<Vec<Column>> {
+    if call.passed() == 2 {
         reject!("VECTOR_SEARCH expects at least 3 arguments but 2 was passed.");
     }
-    let base = &call.input().schema;
     let mut result = Vec::with_capacity(3);
-    if let Some(query) = call.query_columns() {
+    if let Some(query) = call.tables().nth(1) {
         result.push(struct_column("query", query));
     }
-    result.push(struct_column("base", base));
+    result.push(struct_column("base", call.table()));
     result.push(Column::new("distance", Type::Float64));
     Ok(result)
-}
-
-fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {
-    columns
-        .iter()
-        .find(|column| column.name.eq_ignore_case(name))
 }
 
 fn struct_column(name: &str, columns: &[Column]) -> Column {
@@ -149,8 +99,8 @@ fn is_generated_embedding(ty: &Type) -> bool {
             })
 }
 
-pub(super) fn check(call: Arguments<'_>) -> Result<()> {
-    let relation = call.input();
+pub(super) fn check(call: Call<'_>) -> Result<()> {
+    let relation = call.relation();
     let base = &relation.schema;
     let table = check_base_query(&relation.scan)?;
     for (column, resolved) in base.iter().zip(&relation.argument_column_list) {
@@ -158,11 +108,11 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
             return Err(renamed_base_column(&column.name));
         }
     }
-    call.check_literal_or_parameter(COLUMN_TO_SEARCH, "column_to_search")?;
-    if !call.is_specified(COLUMN_TO_SEARCH) {
+    call.check_literal_or_parameter("column_to_search")?;
+    if call.argument("column_to_search").is_none() {
         reject!("2nd argument of VECTOR_SEARCH must be specified.");
     }
-    let searched = call.string(COLUMN_TO_SEARCH);
+    let searched = call.string("column_to_search");
     let mut generated = false;
     if let Some(name) = searched {
         if name.is_empty() {
@@ -193,20 +143,18 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
         }
     }
     check_lexical_columns(call, base)?;
-    for (index, name) in [
-        (QUERY_COLUMN, "query_column_to_search"),
-        (LEXICAL_VALUE, "lexical_search_query_value"),
-        (TOP_K, "top_k"),
-        (DISTANCE_TYPE, "distance_type"),
-        (MAX_DISTANCE, "max_distance"),
-        (OPTIONS, "options"),
+    for name in [
+        QUERY_COLUMN,
+        LEXICAL_VALUE,
+        "top_k",
+        "distance_type",
+        "max_distance",
+        "options",
     ] {
-        call.check_literal_or_parameter(index, name)?;
-        match (index, call.string(index)) {
-            (QUERY_COLUMN | LEXICAL_VALUE | DISTANCE_TYPE | OPTIONS, Some("")) => {
-                reject!("{name} argument of VECTOR_SEARCH cannot be empty.");
-            }
-            (DISTANCE_TYPE, Some(distance))
+        call.check_literal_or_parameter(name)?;
+        match (name, call.string(name)) {
+            (_, Some("")) => reject!("{name} argument of VECTOR_SEARCH cannot be empty."),
+            ("distance_type", Some(distance))
                 if !["EUCLIDEAN", "COSINE", "DOT_PRODUCT"]
                     .iter()
                     .any(|supported| distance.eq_ignore_case(supported)) =>
@@ -216,7 +164,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
                      DOT_PRODUCT. Got {distance}."
                 );
             }
-            (OPTIONS, Some(options)) => check_options(options)?,
+            ("options", Some(options)) => check_options(options)?,
             _ => {}
         }
     }
@@ -229,7 +177,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
         )
     };
 
-    let query = call.query_columns();
+    let query = call.tables().nth(1);
     match (query, call.string(QUERY_COLUMN), searched) {
         (Some(query), Some(name), _) => {
             if name.contains('.') {
@@ -257,7 +205,8 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
         _ => {}
     }
 
-    let has_query_value = call.is_specified(QUERY_VALUE);
+    let query_value = call.argument("query_value");
+    let has_query_value = query_value.is_some();
     match (query, has_query_value) {
         (Some(_), true) => {
             reject!("Exactly one of query_value and query data subquery should be specified.");
@@ -268,19 +217,18 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
         _ => {}
     }
     if has_query_value {
-        if call.is_specified(QUERY_COLUMN) {
+        if call.argument(QUERY_COLUMN).is_some() {
             reject!("query_column_to_search is not allowed when query_value is specified.");
         }
-        let value = call.expr(QUERY_VALUE);
-        if value.is_some_and(|value| !is_query_input(value.ty(), generated)) {
+        if query_value.is_some_and(|value| !is_query_input(value.ty(), generated)) {
             let error = invalid!("query_value must be of type ARRAY<FLOAT64>");
             return Err(unusable_query(error));
         }
     }
     match (
         has_query_value,
-        call.is_specified(LEXICAL_COLUMNS),
-        call.is_specified(LEXICAL_VALUE),
+        call.argument(LEXICAL_COLUMNS).is_some(),
+        call.argument(LEXICAL_VALUE).is_some(),
     ) {
         (false, true, _) => {
             reject!("lexical_search_columns is not supported when query_value is not specified.")
@@ -299,9 +247,10 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     }
 }
 
-fn check_lexical_columns(call: Arguments<'_>, base: &[Column]) -> Result<()> {
-    call.check_literal_or_parameter(LEXICAL_COLUMNS, "lexical_search_columns")?;
-    let Some(r::Value::Array(columns)) = call.literal(LEXICAL_COLUMNS) else {
+fn check_lexical_columns(call: Call<'_>, base: &[Column]) -> Result<()> {
+    call.check_literal_or_parameter(LEXICAL_COLUMNS)?;
+    let columns = call.argument(LEXICAL_COLUMNS);
+    let Some(r::Value::Array(columns)) = columns.and_then(r::Expr::as_literal) else {
         return Ok(());
     };
     if columns.is_empty() {

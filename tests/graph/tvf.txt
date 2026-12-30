@@ -151,8 +151,8 @@ SELECT * FROM GRAPH_EXPAND('ds.g')
     query: ProjectScan column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
       input: TvfScan tvf=GraphExpand node_table=ds.g.PersonTable values=[Property(InputColumn(0)), Property(InputColumn(0))] column_index_list=[0, 1] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
         argument_list: Expr Literal(String("ds.g"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.unsorted')
   tree: TvfScan tvf=GraphExpand node_table=ds.unsorted.PersonTable values=[Property(InputColumn(2)), Property(InputColumn(0)), Property(InputColumn(1))] column_index_list=[0, 1, 2] column_list=[GRAPH_EXPAND.PersonTable_Bravo#1, GRAPH_EXPAND.PersonTable_Zeta#2, GRAPH_EXPAND.PersonTable_apple#3]
   tree: values=[Property(InputColumn(2)), Property(InputColumn(0)), Property(InputColumn(1))]
@@ -167,8 +167,8 @@ SELECT * FROM GRAPH_EXPAND('ds.joined')
     query: ProjectScan column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
       input: TvfScan tvf=GraphExpand node_table=ds.joined.PersonTable values=[Property(InputColumn(0))] joins=[(edge=(ds.joined.LinkTable, values=[Property(InputColumn(0)), Property(InputColumn(1))], keys=[(InputColumn(0), InputColumn(1))]), ds.joined.OtherTable, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(2))])] column_index_list=[0, 1, 2, 3] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
         argument_list: Expr Literal(String("ds.joined"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 SELECT Person_id FROM GRAPH_EXPAND('ds.g')
   BigQuery: Unrecognized name: Person_id; Did you mean PersonTable_id? at [1:8]
   Unrecognized name: Person_id at [1:8]
@@ -189,8 +189,8 @@ SELECT AGG(PersonTable_total) AS total FROM GRAPH_EXPAND('ds.measured')
         aggregate_list: column=$aggregate.total#5 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg#6 INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#7 INT64, GetStructField(ColumnRef(GRAPH_EXPAND.PersonTable_total#4 MEASURE<INT64>), 0, INT64))], aggregate_list=[($aggregate.$agg#6 INT64, AggregateFunctionCall(any_value, args=[FunctionCall(if, args=[FunctionCall($is_null, args=[ColumnRef(GRAPH_EXPAND.PersonTable_total#4 MEASURE<INT64>)], BOOL), Literal(Null, INT64), GetStructField(ColumnRef(GRAPH_EXPAND.PersonTable_total#4 MEASURE<INT64>), 1, INT64)], INT64)], INT64))]), INT64)
         input: TvfScan tvf=GraphExpand node_table=ds.measured.PersonTable values=[Property(InputColumn(0)), Measure([InputColumn(0), InputColumn(1), InputColumn(0)]), Property(InputColumn(1)), Measure([InputColumn(0), InputColumn(1)])] column_index_list=[3] column_list=[GRAPH_EXPAND.PersonTable_total#4]
           argument_list: Expr Literal(String("ds.measured"), STRING)
-          argument_list: Expr Literal(Null, STRING, has_explicit_type)
-          argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+          argument_list: Omitted
+          argument_list: Omitted
 SELECT PersonTable_id, AGG(PersonTable_mean) AS mean FROM GRAPH_EXPAND('ds.measured') GROUP BY 1
   tree: QueryStmt
     output_columns: name=PersonTable_id column=$groupby.PersonTable_id#6 INT64
@@ -204,8 +204,8 @@ SELECT PersonTable_id, AGG(PersonTable_mean) AS mean FROM GRAPH_EXPAND('ds.measu
           aggregate_list: column=$aggregate.$agg#12 INT64 expr=AggregateFunctionCall(count, args=[ColumnRef($aggregate.$agg#10 INT64)], distinct, multi_level=(group_by_list=[($group_by_list.$groupbymod#11 INT64, GetStructField(ColumnRef(GRAPH_EXPAND.PersonTable_mean#2 MEASURE<FLOAT64>), 0, INT64))], aggregate_list=[($aggregate.$agg#10 INT64, AggregateFunctionCall(any_value, args=[FunctionCall(if, args=[FunctionCall($is_null, args=[ColumnRef(GRAPH_EXPAND.PersonTable_mean#2 MEASURE<FLOAT64>)], BOOL), Literal(Null, INT64), GetStructField(ColumnRef(GRAPH_EXPAND.PersonTable_mean#2 MEASURE<FLOAT64>), 2, INT64)], INT64)], INT64))]), INT64)
           input: TvfScan tvf=GraphExpand node_table=ds.measured.PersonTable values=[Property(InputColumn(0)), Measure([InputColumn(0), InputColumn(1), InputColumn(0)]), Property(InputColumn(1)), Measure([InputColumn(0), InputColumn(1)])] column_index_list=[0, 1] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_mean#2]
             argument_list: Expr Literal(String("ds.measured"), STRING)
-            argument_list: Expr Literal(Null, STRING, has_explicit_type)
-            argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+            argument_list: Omitted
+            argument_list: Omitted
 SELECT AGG(PersonTable_total) FROM GRAPH_EXPAND('ds.measured') GROUP BY ROLLUP (PersonTable_id)
   Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE.
 SELECT COUNT(*) FROM GRAPH_EXPAND('ds.measured') GROUP BY PersonTable_total
@@ -251,8 +251,8 @@ SELECT * FROM GRAPH_EXPAND('ds.own_rows')
     query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2]
       input: TvfScan tvf=GraphExpand node_table=ds.own_rows.a values=[Property(InputColumn(0))] joins=[(ds.own_rows.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2]
         argument_list: Expr Literal(String("ds.own_rows"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 
 # Every table that the walk reaches is joined, the nearest first
 SELECT * FROM GRAPH_EXPAND('ds.chain')
@@ -263,8 +263,8 @@ SELECT * FROM GRAPH_EXPAND('ds.chain')
     query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.c_id#3]
       input: TvfScan tvf=GraphExpand node_table=ds.chain.a values=[Property(InputColumn(0))] joins=[(edge=(ds.chain.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.chain.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=0, edge=(ds.chain.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.chain.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.c_id#3]
         argument_list: Expr Literal(String("ds.chain"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.chain', start_node => 'b')
   tree: QueryStmt
     output_columns: name=b_id column=GRAPH_EXPAND.b_id#1 INT64
@@ -273,7 +273,7 @@ SELECT * FROM GRAPH_EXPAND('ds.chain', start_node => 'b')
       input: TvfScan tvf=GraphExpand node_table=ds.chain.b values=[Property(InputColumn(0))] joins=[(edge=(ds.chain.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.chain.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1] column_list=[GRAPH_EXPAND.b_id#1, GRAPH_EXPAND.c_id#2]
         argument_list: Expr Literal(String("ds.chain"), STRING)
         argument_list: Expr Literal(String("b"), STRING)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.fork')
   tree: QueryStmt
     output_columns: name=a_id column=GRAPH_EXPAND.a_id#1 INT64
@@ -282,8 +282,8 @@ SELECT * FROM GRAPH_EXPAND('ds.fork')
     query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.c_id#3]
       input: TvfScan tvf=GraphExpand node_table=ds.fork.a values=[Property(InputColumn(0))] joins=[(edge=(ds.fork.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.fork.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (edge=(ds.fork.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.fork.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.c_id#3]
         argument_list: Expr Literal(String("ds.fork"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 
 # A table that several edges reach is named for each of them, and one off the walk does not count
 SELECT * FROM GRAPH_EXPAND('ds.parallel')
@@ -294,8 +294,8 @@ SELECT * FROM GRAPH_EXPAND('ds.parallel')
     query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.e0_b_id#2, GRAPH_EXPAND.e1_b_id#3]
       input: TvfScan tvf=GraphExpand node_table=ds.parallel.a values=[Property(InputColumn(0))] joins=[(edge=(ds.parallel.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.parallel.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (edge=(ds.parallel.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.parallel.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.e0_b_id#2, GRAPH_EXPAND.e1_b_id#3]
         argument_list: Expr Literal(String("ds.parallel"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.diamond')
   tree: QueryStmt
     output_columns: name=a_id column=GRAPH_EXPAND.a_id#1 INT64
@@ -306,8 +306,8 @@ SELECT * FROM GRAPH_EXPAND('ds.diamond')
     query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.c_id#3, GRAPH_EXPAND.e2_d_id#4, GRAPH_EXPAND.e3_d_id#5]
       input: TvfScan tvf=GraphExpand node_table=ds.diamond.a values=[Property(InputColumn(0))] joins=[(edge=(ds.diamond.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.diamond.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (edge=(ds.diamond.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.diamond.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=0, edge=(ds.diamond.e2, keys=[(InputColumn(0), InputColumn(0))]), ds.diamond.d, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=1, edge=(ds.diamond.e3, keys=[(InputColumn(0), InputColumn(0))]), ds.diamond.d, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2, 3, 4] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.c_id#3, GRAPH_EXPAND.e2_d_id#4, GRAPH_EXPAND.e3_d_id#5]
         argument_list: Expr Literal(String("ds.diamond"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.two_roots', start_node => 'a')
   tree: QueryStmt
     output_columns: name=a_id column=GRAPH_EXPAND.a_id#1 INT64
@@ -316,7 +316,7 @@ SELECT * FROM GRAPH_EXPAND('ds.two_roots', start_node => 'a')
       input: TvfScan tvf=GraphExpand node_table=ds.two_roots.a values=[Property(InputColumn(0))] joins=[(edge=(ds.two_roots.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.two_roots.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2]
         argument_list: Expr Literal(String("ds.two_roots"), STRING)
         argument_list: Expr Literal(String("a"), STRING)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.behind_parallel')
   tree: QueryStmt
     output_columns: name=a_id column=GRAPH_EXPAND.a_id#1 INT64
@@ -327,8 +327,8 @@ SELECT * FROM GRAPH_EXPAND('ds.behind_parallel')
     query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.e0_b_id#2, GRAPH_EXPAND.e1_b_id#3, GRAPH_EXPAND.e0_b_e2_c_id#4, GRAPH_EXPAND.e1_b_e2_c_id#5]
       input: TvfScan tvf=GraphExpand node_table=ds.behind_parallel.a values=[Property(InputColumn(0))] joins=[(edge=(ds.behind_parallel.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (edge=(ds.behind_parallel.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=0, edge=(ds.behind_parallel.e2, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=1, edge=(ds.behind_parallel.e2, keys=[(InputColumn(0), InputColumn(0))]), ds.behind_parallel.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2, 3, 4] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.e0_b_id#2, GRAPH_EXPAND.e1_b_id#3, GRAPH_EXPAND.e0_b_e2_c_id#4, GRAPH_EXPAND.e1_b_e2_c_id#5]
         argument_list: Expr Literal(String("ds.behind_parallel"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.uneven')
   tree: QueryStmt
     output_columns: name=a_id column=GRAPH_EXPAND.a_id#1 INT64
@@ -338,8 +338,8 @@ SELECT * FROM GRAPH_EXPAND('ds.uneven')
     query: ProjectScan column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.e1_c_id#3, GRAPH_EXPAND.e2_c_id#4]
       input: TvfScan tvf=GraphExpand node_table=ds.uneven.a values=[Property(InputColumn(0))] joins=[(edge=(ds.uneven.e0, keys=[(InputColumn(0), InputColumn(0))]), ds.uneven.b, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (edge=(ds.uneven.e1, keys=[(InputColumn(0), InputColumn(0))]), ds.uneven.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))]), (from=0, edge=(ds.uneven.e2, keys=[(InputColumn(0), InputColumn(0))]), ds.uneven.c, values=[Property(InputColumn(0))], keys=[(InputColumn(0), InputColumn(1))])] column_index_list=[0, 1, 2, 3] column_list=[GRAPH_EXPAND.a_id#1, GRAPH_EXPAND.b_id#2, GRAPH_EXPAND.e1_c_id#3, GRAPH_EXPAND.e2_c_id#4]
         argument_list: Expr Literal(String("ds.uneven"), STRING)
-        argument_list: Expr Literal(Null, STRING, has_explicit_type)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
+        argument_list: Omitted
 
 # A graph has ten node tables and ten edge tables to follow at most
 SELECT 1 FROM GRAPH_EXPAND('ds.crowded', start_node => 'nope')
@@ -362,7 +362,7 @@ SELECT * FROM GRAPH_EXPAND('ds.unjoined', start_node => 'othertable')
       input: TvfScan tvf=GraphExpand node_table=ds.unjoined.OtherTable values=[Property(InputColumn(0))] column_index_list=[0] column_list=[GRAPH_EXPAND.OtherTable_id#1]
         argument_list: Expr Literal(String("ds.unjoined"), STRING)
         argument_list: Expr Literal(String("othertable"), STRING)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
 SELECT * FROM GRAPH_EXPAND('ds.ambiguous', start_node => 'PersonTable')
   tree: QueryStmt
     output_columns: name=PersonTable_id column=GRAPH_EXPAND.PersonTable_id#1 INT64
@@ -370,7 +370,7 @@ SELECT * FROM GRAPH_EXPAND('ds.ambiguous', start_node => 'PersonTable')
       input: TvfScan tvf=GraphExpand node_table=ds.ambiguous.PersonTable values=[Property(InputColumn(0))] column_index_list=[0] column_list=[GRAPH_EXPAND.PersonTable_id#1]
         argument_list: Expr Literal(String("ds.ambiguous"), STRING)
         argument_list: Expr Literal(String("PersonTable"), STRING)
-        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
+        argument_list: Omitted
 
 # GRAPH_EXPAND takes a query parameter but no system variable, and then wants a literal
 # The checks of the literals follow signature matching, the reference's first

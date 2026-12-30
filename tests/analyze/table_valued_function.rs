@@ -3,7 +3,6 @@ use bigquerysql::catalog::{
     Model, SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument as Argument,
     TableValuedFunctionArgumentKind as Kind, TableValuedFunctionSignature as Signature,
 };
-use bigquerysql::resolved as r;
 use bigquerysql::types::StructField;
 use bigquerysql::{Column, ErrorKind, SimpleCatalog, SimpleTable, Type, parse};
 
@@ -13,7 +12,6 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let named = |name: &str| Argument::scalar(name, Type::Int64);
     let shaped =
         |columns: &[(&str, Type)]| Argument::new(Kind::RelationWithSchema(schema(columns)));
-    let two = || Some(r::Value::Int64(2));
     let key_value = [("Key", Type::Int64), ("Value", Type::String)];
     let bool_and_bytes = [("column_bool", Type::Bool), ("column_bytes", Type::Bytes)];
     let collatable = collatable();
@@ -87,14 +85,14 @@ pub(crate) fn catalog() -> SimpleCatalog {
             "optional_scalars",
             vec![
                 named("lo"),
-                named("hi").optional(two()),
-                named("finish").optional(two()),
+                named("hi").optional(),
+                named("finish").optional(),
             ],
             &out,
         ),
         (
             "relation_and_optional_scalar",
-            vec![any_table(), int64().optional(two())],
+            vec![any_table(), int64().optional()],
             &out,
         ),
     ] {

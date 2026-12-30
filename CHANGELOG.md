@@ -13,6 +13,11 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   a `PivotExpr`, and `GraphPathScan::cost_supertype` replaces `path_cost`.
 - `ast::Expr::FunctionCall` holds a node `FunctionCall`, which is also the `function` of an
   `AnalyticFunctionCall` and an `EstimatorFunctionCall`.
+- `TableValuedFunctionIdentity` names each of BigQuery's own table functions as `Builtin(name)`, but
+  for the three that have what their arguments name. `BuiltinTableValuedFunctionCall` is gone, and
+  `builtin_name()` takes the place of its `name()`.
+- An argument that a call of a table function leaves out is `TvfArgument::Omitted`:
+  `TableValuedFunctionArgument` has no `default_value`, and `optional()` takes no argument.
 
 ## 0.5.0 - 2026-12-30
 

@@ -1,19 +1,10 @@
-use super::Arguments;
-use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
-};
+use super::Call;
+use crate::catalog::Column;
 use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
-pub(super) fn declared() -> Vec<Argument> {
-    vec![
-        Argument::new(Kind::AnyRelation),
-        Argument::positional(Type::Array(Type::String.into())),
-    ]
-}
-
-pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
+pub(super) fn resolve(call: Call<'_>) -> Result<Vec<Column>> {
     let types = match call.literal(1) {
         Some(r::Value::Array(types)) if !types.is_empty() => types,
         _ => reject!(
@@ -35,13 +26,13 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
             _ => reject!("Second argument of EXTERNAL_OBJECT_TRANSFORM may not contain NULL."),
         }
     }
-    let mut columns = call.input().schema.clone();
+    let mut columns = call.table().to_vec();
     columns.push(Column::new("signed_url", Type::String));
     Ok(columns)
 }
 
-pub(super) fn check(call: Arguments<'_>) -> Result<()> {
-    match &*call.input().scan {
+pub(super) fn check(call: Call<'_>) -> Result<()> {
+    match &*call.relation().scan {
         r::Scan::Table(table) if table.table.is_external_object_table => Ok(()),
         r::Scan::Table(_) => reject!(
             "EXTERNAL_OBJECT_TRANSFORM only supports external object tables as the first argument."

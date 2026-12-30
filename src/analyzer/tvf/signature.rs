@@ -118,7 +118,7 @@ pub(crate) fn signature_text(
     declared: &[TableValuedFunctionArgument],
     with_argument_names: bool,
 ) -> String {
-    if let Some(signature) = table_function::signature(&[sql_name]) {
+    if let Some(signature) = table_function::signature(sql_name) {
         return signature.to_owned();
     }
     let arguments: Vec<String> = declared
@@ -126,11 +126,6 @@ pub(crate) fn signature_text(
         .map(|argument| {
             let slot = match &argument.kind {
                 Kind::RelationWithSchema(columns) => relation_schema_text(columns),
-                Kind::AnyScalar
-                    if r::BuiltinTableValuedFunctionCall::unresolved(sql_name).is_some() =>
-                {
-                    "T1".to_owned()
-                }
                 other => kind_name(other),
             };
             let text = match (with_argument_names, argument.name.as_deref()) {
@@ -176,14 +171,22 @@ pub(super) fn tvf_signature_error(
     arguments: &[PassedArgument],
 ) -> Error {
     let is_omitted = |argument: &PassedArgument| matches!(argument.value, PassedValue::Omitted);
-    let last = arguments.iter().rposition(|argument| !is_omitted(argument));
+    let lists_omitted = call.names.iter().any(Option::is_some)
+        || matches!(call.sql_name, "GAP_FILL" | "RANGE_SESSIONIZE");
+    let last = arguments
+        .iter()
+        .rposition(|argument| lists_omitted || !is_omitted(argument));
     let types: Vec<String> = arguments[..last.map_or(0, |last| last + 1)]
         .iter()
         .enumerate()
         .map(|(index, argument)| {
             let from_input = Some(index) == call.input_slot;
             let origin = if from_input { " (from pipe input)" } else { "" };
-            value_name(&argument.value) + origin
+            let ty = match &argument.value {
+                PassedValue::Omitted => call.declared[index].kind.scalar_type(),
+                _ => None,
+            };
+            ty.map_or_else(|| value_name(&argument.value), Type::short_type_name) + origin
         })
         .collect();
     let types = if types.is_empty() {

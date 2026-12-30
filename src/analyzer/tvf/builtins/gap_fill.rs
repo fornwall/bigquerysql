@@ -1,69 +1,37 @@
-use super::Arguments;
-use super::range::column_index;
+use super::range_sessionize::column_index;
+use super::{Call, Identity};
 use crate::analyzer::types;
 use crate::ascii::NameSet;
-use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
-};
+use crate::catalog::Column;
 use crate::encoding::interval;
 use crate::error::Result;
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
-use crate::types::{StructField, Type};
+use crate::types::Type;
 
-const TIME_COLUMN: usize = 1;
-const BUCKET_WIDTH: usize = 2;
-const PARTITIONING_COLUMNS: usize = 3;
-const VALUE_COLUMNS: usize = 4;
-const ORIGIN: usize = 5;
-const IGNORE_NULL_VALUES: usize = 6;
+const PARTITIONING_COLUMNS: &str = "partitioning_columns";
 
-pub(super) fn declared() -> Vec<Argument> {
-    let field = StructField {
-        name: None,
-        ty: Type::String,
-    };
-    let methods = Type::Array(Type::Struct(vec![field.clone(), field].into()).into());
-    vec![
-        Argument::new(Kind::AnyRelation).with_name("table"),
-        Argument::scalar("ts_column", Type::String),
-        Argument::scalar("bucket_width", Type::Interval),
-        Argument::scalar("partitioning_columns", Type::Array(Type::String.into()))
-            .optional(Some(r::Value::Array(Vec::new()))),
-        Argument::scalar("value_columns", methods).optional(Some(r::Value::Null)),
-        Argument::new(Kind::AnyScalar)
-            .with_name("origin")
-            .optional(Some(r::Value::Null)),
-        Argument::scalar("ignore_null_values", Type::Bool).optional(Some(r::Value::Bool(true))),
-    ]
-}
-
-pub(super) fn resolve(resolved: &mut r::GapFillCall, call: Arguments<'_>) -> Result<Vec<Column>> {
-    for index in 1..call.0.len() {
+pub(super) fn resolve(call: Call<'_>) -> Result<(Identity, Vec<Column>)> {
+    for (index, argument) in call.arguments.iter().enumerate() {
         let number = index + 1;
-        match call.literal(index) {
-            None if index != BUCKET_WIDTH => {
-                reject!("Argument {number} must a literal");
-            }
-            Some(r::Value::Null)
-                if matches!(index, TIME_COLUMN | BUCKET_WIDTH | IGNORE_NULL_VALUES) =>
-            {
-                reject!("Argument {number} must be non-NULL");
+        match argument.as_expr().map(r::Expr::as_literal) {
+            Some(None) if number != 3 => reject!("Argument {number} must a literal"),
+            Some(Some(r::Value::Null)) if matches!(number, 2 | 3 | 7) => {
+                reject!("Argument {number} must be non-NULL")
             }
             _ => {}
         }
     }
-    let input = &call.input().schema;
+    let input = call.table();
     let time_name = call
-        .string(TIME_COLUMN)
+        .string("ts_column")
         .expect("the signature requires a string");
     let time_index = column_index(input, time_name)?;
     let time_type = &input[time_index].ty;
     if !matches!(time_type, Type::Timestamp | Type::Datetime | Type::Date) {
         reject!("Column {time_name} is not of TIMESTAMP, DATE or DATETIME type");
     }
-    if let Some(origin) = call.expr(ORIGIN)
-        && !origin.is_null_literal()
+    if let Some(origin) = call.argument("origin")
         && origin.ty() != time_type
     {
         reject!(
@@ -76,16 +44,20 @@ pub(super) fn resolve(resolved: &mut r::GapFillCall, call: Arguments<'_>) -> Res
     let mut used = vec![time_index];
     let partitions = partitions(call, input, &mut used)?;
     let values = values(call, input, &mut used)?;
-    *resolved = r::GapFillCall {
+    let ignore_null_values = call.argument("ignore_null_values");
+    let resolved = r::GapFillCall {
         time: time_index,
         partitions,
         values,
-        ignore_null_values: call.literal(IGNORE_NULL_VALUES) == Some(&r::Value::Bool(true)),
+        ignore_null_values: ignore_null_values.and_then(r::Expr::as_literal)
+            != Some(&r::Value::Bool(false)),
     };
-    Ok((resolved.positions().map(|index| input[index].clone())).collect())
+    let columns = resolved.positions().map(|index| input[index].clone());
+    let columns = columns.collect();
+    Ok((Identity::GapFill(resolved), columns))
 }
 
-fn partitions(call: Arguments<'_>, input: &[Column], used: &mut Vec<usize>) -> Result<Vec<usize>> {
+fn partitions(call: Call<'_>, input: &[Column], used: &mut Vec<usize>) -> Result<Vec<usize>> {
     let names = array(call, PARTITIONING_COLUMNS)
         .iter()
         .map(|value| match value {
@@ -106,19 +78,15 @@ fn partitions(call: Arguments<'_>, input: &[Column], used: &mut Vec<usize>) -> R
         .collect()
 }
 
-fn values(
-    call: Arguments<'_>,
-    input: &[Column],
-    used: &mut Vec<usize>,
-) -> Result<Vec<r::GapFillValue>> {
-    if call.literal(VALUE_COLUMNS) == Some(&r::Value::Null) {
+fn values(call: Call<'_>, input: &[Column], used: &mut Vec<usize>) -> Result<Vec<r::GapFillValue>> {
+    if call.argument("value_columns").is_none() {
         let others = (0..input.len()).filter(|index| !used.contains(index));
         let method = r::GapFillMethod::Null;
         return Ok(others
             .map(|column| r::GapFillValue { column, method })
             .collect());
     }
-    let values = array(call, VALUE_COLUMNS)
+    let values = array(call, "value_columns")
         .iter()
         .map(value_method)
         .collect::<Result<Vec<_>>>()?;
@@ -142,20 +110,17 @@ fn values(
         .collect()
 }
 
-pub(super) fn check(call: &r::GapFillCall, arguments: Arguments<'_>) -> Result<()> {
-    let input = &arguments.input().schema;
-    let time_type = &input[call.time].ty;
-    let Some(width) = arguments.expr(BUCKET_WIDTH).and_then(interval_literal) else {
+pub(super) fn check(columns: &r::GapFillCall, call: Call<'_>) -> Result<()> {
+    let input = call.table();
+    let time_type = &input[columns.time].ty;
+    let Some(width) = call.argument("bucket_width").and_then(interval_literal) else {
         reject!("Argument 3 must be a valid INTERVAL literal");
     };
     if let Some(reason) = invalid_width(time_type, width) {
         reject!("{reason}");
     }
-    for (index, name) in call
-        .partitions
-        .iter()
-        .zip(array(arguments, PARTITIONING_COLUMNS))
-    {
+    let names = array(call, PARTITIONING_COLUMNS);
+    for (index, name) in columns.partitions.iter().zip(names) {
         if let r::Value::String(name) = name
             && let ty @ (Type::Array(_) | Type::Struct(_)) = &input[*index].ty
         {
@@ -168,11 +133,10 @@ pub(super) fn check(call: &r::GapFillCall, arguments: Arguments<'_>) -> Result<(
     Ok(())
 }
 
-fn array(call: Arguments<'_>, index: usize) -> &[r::Value] {
-    match call.literal(index) {
+fn array<'a>(call: Call<'a>, name: &str) -> &'a [r::Value] {
+    match call.argument(name).and_then(r::Expr::as_literal) {
         Some(r::Value::Array(values)) => values,
-        Some(r::Value::Null) => &[],
-        _ => unreachable!("the signature requires an array"),
+        _ => &[],
     }
 }
 

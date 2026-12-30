@@ -1,34 +1,18 @@
-use super::Arguments;
+use super::Call;
 use super::gap_fill::{interval_literal, interval_of_parts};
 use crate::AnalyzeOptions;
 use crate::analyzer::value::{FoldEnv, fold_cast};
 use crate::analyzer::{Analyzer, known_value};
-use crate::catalog::{
-    Column, TableKind, TableValuedFunctionArgument as Argument,
-    TableValuedFunctionArgumentKind as Kind,
-};
+use crate::catalog::{Column, TableKind};
 use crate::encoding::{interval, temporal};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction as F;
 use crate::resolved as r;
-use crate::resolved::BuiltinTableValuedFunctionCall as Call;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
 
-pub(super) fn declared() -> Vec<Argument> {
-    vec![
-        Argument::new(Kind::AnyRelation),
-        Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
-        Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
-    ]
-}
-
-pub(super) fn resolve(
-    analyzer: &Analyzer<'_>,
-    function: &Call,
-    call: Arguments<'_>,
-) -> Result<Vec<Column>> {
-    let relation = call.input();
+pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Call<'_>) -> Result<Vec<Column>> {
+    let relation = call.relation();
     let input = &relation.schema;
     let is_table_clause = relation.scan.node_source() == Some(r::NodeSource::TableClause);
     let mut columns = match base_table(&relation.scan) {
@@ -71,7 +55,7 @@ pub(super) fn resolve(
                         ),
                     ));
                 }
-                if matches!(function, Call::Changes) {
+                if call.name == "CHANGES" {
                     check_change_history(analyzer, scan)?;
                 }
             }
@@ -82,7 +66,7 @@ pub(super) fn resolve(
     };
     // CHANGES has this column only over a `TABLE` argument, and not over the table that a pipe
     // operator passes to it.
-    if matches!(function, Call::Changes) && is_table_clause {
+    if call.name == "CHANGES" && is_table_clause {
         columns.push(Column::new("_CHANGE_IS_FOR_UPDATE", Type::Bool));
     }
     columns.push(Column::new("_CHANGE_TYPE", Type::String));
@@ -113,35 +97,33 @@ fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<
     ))
 }
 
-pub(super) fn check(function: &Call, call: Arguments<'_>, options: &AnalyzeOptions) -> Result<()> {
-    if base_table(&call.input().scan).is_none() {
+pub(super) fn check(call: Call<'_>, options: &AnalyzeOptions) -> Result<()> {
+    if base_table(&call.relation().scan).is_none() {
         reject!("CDC streams are only supported over a base table");
     }
-    let (Some(start), Some(end)) = (call.expr(1), call.expr(2)) else {
-        unreachable!("the signature gives both timestamps a default")
-    };
+    let given = |index| call.expr(index).filter(|bound| !bound.is_null_literal());
+    let (start, end) = (given(1), given(2));
     let now = KnownTimestamp {
         is_relative: true,
         micros: 0,
     };
-    let known_end = if end.is_null_literal() {
-        Some(now)
-    } else {
-        timestamp(end, options)
-    };
-    if let (Some(start), Some(end)) = (timestamp(start, options), known_end)
+    let known_end = end.map_or(Some(now), |end| timestamp(end, options));
+    if let Some(start) = start.and_then(|start| timestamp(start, options))
+        && let Some(end) = known_end
         && start.is_relative == end.is_relative
         && start.micros >= end.micros
     {
         reject!(
             "{} TVF requires that start timestamp value be less than end timestamp value",
-            function.name()
+            call.name
         );
     }
     for (name, bound) in [("start", start), ("end", end)] {
-        let subquery = bound.descendants().find_map(|node| match node {
-            Node::Expr(r::Expr::SubqueryExpr(subquery)) => Some(subquery.subquery_type.label()),
-            _ => None,
+        let subquery = bound.and_then(|bound| {
+            bound.descendants().find_map(|node| match node {
+                Node::Expr(r::Expr::SubqueryExpr(subquery)) => Some(subquery.subquery_type.label()),
+                _ => None,
+            })
         });
         if let Some(subquery) = subquery {
             reject!(

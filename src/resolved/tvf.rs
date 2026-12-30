@@ -1,6 +1,5 @@
 use super::tree_types::tree_types;
 use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, Scan, Spine};
-use crate::ascii::AsciiCase as _;
 use crate::catalog::{
     Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, Model, TableValuedFunction,
 };
@@ -39,31 +38,18 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// The table-valued function a [`TvfScan`] calls.
+    /// The table-valued function a [`TvfScan`] calls. For some of BigQuery's own, it has what the
+    /// arguments of the call name, where a column is given by its position in the table argument.
     pub enum TableValuedFunctionIdentity {
-        Builtin(BuiltinTableValuedFunctionCall),
-        /// `GRAPH_EXPAND`, with the expansion it resolved to.
+        /// One of BigQuery's own functions by its full name, such as `VECTOR_SEARCH` or `ML.PREDICT`.
+        Builtin(&'static str),
+        RangeSessionize(RangeSessionizeCall),
+        GapFill(GapFillCall),
         GraphExpand(GraphExpandCall),
-        /// One of BigQuery's own functions whose name has a prefix, such as `AI.FORECAST` or
-        /// `ML.PREDICT`, by its full name.
-        Prefixed(&'static str),
         Catalog(Arc<dyn TableValuedFunction>),
     }
 
-    /// A call of one of BigQuery's own table-valued functions, with the columns that its
-    /// arguments name. A column is given by its position in the table argument.
-    pub enum BuiltinTableValuedFunctionCall {
-        RangeSessionize(RangeSessionizeCall),
-        GapFill(GapFillCall),
-        VectorSearch,
-        Appends,
-        Changes,
-        ExternalQuery,
-        ExternalObjectTransform,
-    }
-
     /// The result columns are `kept`, then the session.
-    #[derive(Default)]
     pub struct RangeSessionizeCall {
         pub range: usize,
         pub partitions: Vec<usize>,
@@ -73,7 +59,6 @@ tree_types! {
     }
 
     /// The result columns are `time`, `partitions`, then those of `values`.
-    #[derive(Default)]
     pub struct GapFillCall {
         pub time: usize,
         pub partitions: Vec<usize>,
@@ -147,31 +132,15 @@ pub enum GapFillMethod {
     Linear,
 }
 
-impl BuiltinTableValuedFunctionCall {
-    /// A call of the function with this name, in any case, that names no columns yet.
-    pub(crate) fn unresolved(name: &str) -> Option<Self> {
-        let functions = [
-            Self::RangeSessionize(RangeSessionizeCall::default()),
-            Self::GapFill(GapFillCall::default()),
-            Self::VectorSearch,
-            Self::Appends,
-            Self::Changes,
-            Self::ExternalQuery,
-            Self::ExternalObjectTransform,
-        ];
-        (functions.into_iter()).find(|function| name.eq_ignore_case(function.name()))
-    }
-
-    /// The function's SQL name, in upper case.
-    pub fn name(&self) -> &'static str {
+impl TableValuedFunctionIdentity {
+    /// The name in upper case of one of BigQuery's own functions; `None` for another.
+    pub fn builtin_name(&self) -> Option<&'static str> {
         match self {
-            Self::RangeSessionize(_) => "RANGE_SESSIONIZE",
-            Self::GapFill(_) => "GAP_FILL",
-            Self::VectorSearch => "VECTOR_SEARCH",
-            Self::Appends => "APPENDS",
-            Self::Changes => "CHANGES",
-            Self::ExternalQuery => "EXTERNAL_QUERY",
-            Self::ExternalObjectTransform => "EXTERNAL_OBJECT_TRANSFORM",
+            Self::Builtin(name) => Some(name),
+            Self::RangeSessionize(_) => Some("RANGE_SESSIONIZE"),
+            Self::GapFill(_) => Some("GAP_FILL"),
+            Self::GraphExpand(_) => Some("GRAPH_EXPAND"),
+            Self::Catalog(_) => None,
         }
     }
 }
