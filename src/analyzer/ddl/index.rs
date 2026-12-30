@@ -63,6 +63,7 @@ impl Analyzer<'_> {
         let unindexed = match table_scan.table.kind {
             TableKind::Snapshot => Some("SNAPSHOT"),
             TableKind::View => Some("VIEW"),
+            TableKind::MaterializedView => Some("MATERIALIZED_VIEW"),
             _ => None,
         };
         if let Some(table) = unindexed {

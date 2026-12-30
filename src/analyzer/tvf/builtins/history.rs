@@ -34,7 +34,7 @@ pub(super) fn resolve(
     let mut columns = match base_table(&relation.scan) {
         Some(scan) => {
             match scan.table.kind {
-                TableKind::View => {
+                TableKind::View | TableKind::MaterializedView => {
                     return Err(Error::unsupported(if is_table_clause {
                         "a history TVF whose TABLE argument names a view, which BigQuery rejects, \
                          in a stored body too, as `Change history are not supported on \

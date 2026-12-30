@@ -1,4 +1,4 @@
-use crate::catalog::{StoredBodyRead, TableKind};
+use crate::catalog::StoredBodyRead;
 use crate::error::Result;
 use crate::function::Function;
 use crate::resolved as r;
@@ -15,7 +15,7 @@ pub(super) fn read_stored_bodies(
     }
     for node in stmt.descendants() {
         match node {
-            Node::Scan(r::Scan::Table(scan)) if scan.table.kind == TableKind::View => {
+            Node::Scan(r::Scan::Table(scan)) if scan.table.kind.is_view() => {
                 catalog.read_stored_body(StoredBodyRead::View(&*scan.table))?;
             }
             Node::Expr(r::Expr::FunctionCall {

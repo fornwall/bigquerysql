@@ -15,7 +15,6 @@ use super::liveness::{Liveness, Location, RowCounts};
 use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
-use crate::catalog::TableKind;
 use crate::function::BuiltinFunction as B;
 use crate::resolved::visit::{Node, Visitable as _};
 
@@ -307,7 +306,7 @@ impl<'a> Simplifier<'a> {
             Node::Scan(r::Scan::LimitOffset(scan)) => {
                 !matches!(scan.limit.as_literal(), Some(r::Value::Int64(1..)))
             }
-            Node::Scan(r::Scan::Table(scan)) => scan.table.kind == TableKind::View,
+            Node::Scan(r::Scan::Table(scan)) => scan.table.kind.is_view(),
             Node::Scan(r::Scan::Tvf(scan)) => {
                 matches!(scan.tvf, r::TableValuedFunctionIdentity::Catalog(_))
             }

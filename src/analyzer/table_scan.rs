@@ -301,7 +301,7 @@ impl Analyzer<'_> {
         snapshot: Option<&AcceptedSnapshot>,
     ) -> Result<(r::TableScan, TableNames)> {
         let table = self.find_table_at(path, snapshot)?;
-        self.uses.stored_body |= table.kind == crate::catalog::TableKind::View;
+        self.uses.stored_body |= table.kind.is_view();
         self.privacy_policy.any_table |= table.has_privacy_unit_column;
 
         let table_name: Arc<str> = table.name.as_str().into();

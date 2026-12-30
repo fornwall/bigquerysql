@@ -539,10 +539,19 @@ pub enum TableKind {
     Snapshot,
     /// A logical view; its stored query is read through [`Catalog::read_stored_body`].
     View,
+    /// A materialized view, whose stored query is read as that of a logical view is.
+    MaterializedView,
     /// A wildcard table such as `dataset.events_*`.
     Wildcard,
     /// An `INFORMATION_SCHEMA` view.
     InformationSchemaView,
+}
+
+impl TableKind {
+    /// Whether the table has a stored query.
+    pub fn is_view(self) -> bool {
+        matches!(self, Self::View | Self::MaterializedView)
+    }
 }
 
 /// A script variable, which a statement reads as a constant.

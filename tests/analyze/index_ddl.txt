@@ -129,6 +129,10 @@ CREATE SEARCH INDEX i ON a_view(no_such_column) OPTIONS(analyzer = 'BAD')
   InvalidValue: Cannot create search index on table of type VIEW
 CREATE VECTOR INDEX i ON a_view(no_such_column) OPTIONS(index_type = 'IVF', tree_ah_options = '{}')
   InvalidValue: Cannot create vector index on table of type VIEW
+CREATE SEARCH INDEX i ON a_materialized_view(no_such_column)
+  InvalidValue: Cannot create search index on table of type MATERIALIZED_VIEW
+CREATE VECTOR INDEX i ON a_materialized_view(no_such_column) OPTIONS(index_type = 'IVF')
+  InvalidValue: Cannot create vector index on table of type MATERIALIZED_VIEW
 
 # The options of a search index are checked in written order, then its columns
 CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(analyzer = 'log_analyzer')

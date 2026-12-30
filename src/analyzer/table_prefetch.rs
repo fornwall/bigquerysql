@@ -5,7 +5,7 @@ use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::path::path_pieces;
 use crate::bigquery::tables_before_analysis::TableLookup;
-use crate::catalog::{SnapshotChecks, StoredBodyRead, Table, TableKind};
+use crate::catalog::{SnapshotChecks, StoredBodyRead, Table};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction;
 use crate::stable_sort;
@@ -62,7 +62,7 @@ impl Analyzer<'_> {
                 self.find_catalog_table(named)?;
             }
             let found = self.find_catalog_table(table)?;
-            if found.kind == TableKind::View {
+            if found.kind.is_view() {
                 views.push((table.path, found));
             } else {
                 self.catalog.read_stored_body(StoredBodyRead::Table)?;
@@ -153,7 +153,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         table: &dyn Table,
     ) -> Result<()> {
-        if table.kind != TableKind::View {
+        if !table.kind.is_view() {
             return Ok(());
         }
         self.catalog.read_stored_body(StoredBodyRead::NamedView {

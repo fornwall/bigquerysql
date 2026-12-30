@@ -109,7 +109,7 @@ impl<'c> Sources<'c> {
 
     fn read_view(&mut self, table: &dyn Table, written: &str, depth: usize) -> Result<()> {
         self.reads_a_snapshot |= table.kind == TableKind::Snapshot;
-        if table.kind != TableKind::View {
+        if !table.kind.is_view() {
             self.reads_a_base_table = true;
             return Ok(());
         }

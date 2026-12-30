@@ -106,6 +106,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
             kind: TableKind::View,
             ..table("a_view", "x INT64")
         },
+        SimpleTable {
+            kind: TableKind::MaterializedView,
+            ..table("a_materialized_view", "x INT64")
+        },
         table("gt_person", "id INT64, name STRING"),
         table("NoColumns", ""),
         SimpleTable::new(
