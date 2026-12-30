@@ -57,7 +57,6 @@ impl Analyzer<'_> {
         };
 
         let mut exprs = Vec::with_capacity(shape.select_list.len());
-        let mut names = Vec::with_capacity(shape.select_list.len());
         for (index, item) in shape.select_list.iter().enumerate() {
             match item {
                 ast::SelectColumn::Expr { expr, alias, .. } => {
@@ -66,7 +65,7 @@ impl Analyzer<'_> {
                     }
                     let name = output_name(alias.as_ref().map(|alias| &alias.name), expr, index);
                     let resolved = self.resolve_expr_in(context.clone(), expr, &scope)?;
-                    self.add_graph_table_shape_column(name, resolved, &mut exprs, &mut names);
+                    exprs.push(self.compute_column(GRAPH_TABLE_PRODUCER, name, resolved));
                 }
                 ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
                     let element = self.resolve_expr_in("graph table shape", expr, &scope)?;
@@ -86,12 +85,11 @@ impl Analyzer<'_> {
                             name,
                             *span,
                         )?;
-                        self.add_graph_table_shape_column(
+                        exprs.push(self.compute_column(
+                            GRAPH_TABLE_PRODUCER,
                             name.into(),
                             property,
-                            &mut exprs,
-                            &mut names,
-                        );
+                        ));
                     }
                 }
                 ast::SelectColumn::Star(star) => {
@@ -115,22 +113,9 @@ impl Analyzer<'_> {
                 "Analytic functions are not supported in GRAPH_TABLE COLUMNS clause"
             );
         }
+        let columns = exprs.iter().map(|computed| computed.column.clone());
+        let names = shared_names(columns.map(NamedColumn::explicit_of));
         check_unambiguous(&names, shape.select_list.span)?;
-        Ok((exprs, shared_names(names)))
-    }
-
-    fn add_graph_table_shape_column(
-        &mut self,
-        name: Arc<str>,
-        expr: r::Expr,
-        exprs: &mut Vec<r::ComputedColumn>,
-        names: &mut Vec<NamedColumn>,
-    ) {
-        let column = self.new_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), expr.ty().clone());
-        exprs.push(r::ComputedColumn {
-            column: column.clone(),
-            expr,
-        });
-        names.push(NamedColumn::explicit(name, column));
+        Ok((exprs, names))
     }
 }

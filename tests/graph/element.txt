@@ -224,6 +224,10 @@ GRAPH h MATCH (a)-[e]-(b) RETURN ELEMENT_ID(a) AS x
   tree: target_element_table_list=[h.Bravo, h.Yankee]
   tree: ColumnRef($element_table.a#1 GRAPH_NODE(h)<apple INT64, Zeta INT64>)
 
+# A column of COLUMNS keeps its collation
+SELECT REGEXP_CONTAINS(x, 'a') FROM GRAPH_TABLE(g MATCH (n) COLUMNS (COLLATE('b', 'und:ci') AS x))
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+
 # Path functions keep the types of the nodes and edges
 GRAPH g MATCH p = (a:Person)-[e:Knows]->(b:Person) RETURN PATH_LENGTH(p) AS len, NODES(p)[0].id AS node, EDGES(p)[0].since AS edge, ELEMENT_ID(PATH_FIRST(p)) AS first_id, ELEMENT_ID(PATH_LAST(p)) AS last_id, IS_ACYCLIC(p) AS acyclic, IS_TRAIL(p) AS trail, IS_SIMPLE(p) AS simple, LABELS(a) AS labels, PROPERTY_NAMES(a) AS property_names, SOURCE_NODE_ID(e) AS source_id, DESTINATION_NODE_ID(e) AS destination_id, ELEMENT_DEFINITION_NAME(a) AS definition_name
   tree: QueryStmt
