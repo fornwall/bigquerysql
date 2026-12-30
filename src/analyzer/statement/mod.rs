@@ -69,6 +69,7 @@ pub(super) fn finish_analysis(
     if aggregates_measures {
         super::aggregate::aggregate_measures(&mut resolved, next_column_id);
     }
+    r::validate::debug_assert_valid(&resolved, src);
     Ok(Analysis {
         statement: ManuallyDrop::new(resolved),
         undeclared_parameters,

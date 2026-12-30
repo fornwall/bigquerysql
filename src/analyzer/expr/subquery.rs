@@ -101,7 +101,7 @@ impl ResolvedSubquery {
         if !with_fields.is_empty() {
             fields = read_grouped_fields(&mut self.scan, grouping);
             self.reads.retain(|id| !with_fields.contains(id));
-            self.reads.extend(&fields);
+            self.reads.extend(fields.iter().map(|field| field.id));
         }
         self.scan.for_each_node_mut(|node| {
             let (parameters, subquery) = match node {
@@ -117,10 +117,12 @@ impl ResolvedSubquery {
             if let Some(at) = parameters.iter().position(has_fields) {
                 let is_correlated = parameters[at].is_correlated;
                 parameters.retain(|read| !has_fields(read));
-                let read = free_columns(subquery.as_node()).into_iter();
-                let read = read.filter(|column| fields.contains(&column.id)).cloned();
-                parameters.extend(read.map(|column| r::KeyColumnRef {
-                    column,
+                // The parameters of the queries in this one still name what the fields replace.
+                let mut read = ColumnIdSet::default();
+                referenced_column_ids(subquery.as_node(), &mut read);
+                let read = fields.iter().filter(|field| read.contains(field.id));
+                parameters.extend(read.map(|field| r::KeyColumnRef {
+                    column: field.clone(),
                     is_correlated,
                 }));
             }
@@ -135,16 +137,16 @@ impl ResolvedSubquery {
 
 /// Makes `scan` read the columns of `grouping` instead of the fields that they replace, and
 /// returns those that it reads now.
-fn read_grouped_fields(scan: &mut r::Scan, grouping: &Aggregation) -> Vec<usize> {
-    let mut read = Vec::new();
+fn read_grouped_fields(scan: &mut r::Scan, grouping: &Aggregation) -> Vec<r::ResolvedColumn> {
+    let mut read: Vec<r::ResolvedColumn> = Vec::new();
     // `s.a.b` comes before the `s.a` in it, so that the longest path is replaced.
     scan.for_each_node_mut(|node| {
         if let NodeMut::Expr(expr) = node
             && let Some(key) = grouping.grouped_field(expr)
             && let Some(&r::Expr::ColumnRef { is_correlated, .. }) = field_path_root(expr)
         {
-            if !read.contains(&key.id) {
-                read.push(key.id);
+            if !read.iter().any(|field| field.id == key.id) {
+                read.push(key.clone());
             }
             let column = key.clone();
             **expr = r::Expr::ColumnRef {

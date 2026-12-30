@@ -197,14 +197,30 @@ impl Validator<'_> {
             report! { self, "signature occurrence counts do not match the argument count" }
             return;
         }
-        // Consecutive repeated arguments take turns: a, b, a, b.
+        // Consecutive repeated parameters take turns: a, b, a, b. One that takes arguments of any
+        // types has an entry for each of them.
         let is_repeated =
             |argument: &SignatureArgument| argument.cardinality == ArgumentCardinality::Repeated;
         let mut args = args.iter();
         for group in arguments.chunk_by(|a, b| is_repeated(a) && is_repeated(b)) {
-            for _ in 0..group[0].occurrences {
-                for (argument, arg) in group.iter().zip(&mut args) {
-                    if let Some(ty) = &argument.ty {
+            let rounds = group
+                .iter()
+                .map(|argument| argument.occurrences)
+                .max()
+                .unwrap_or(0);
+            for round in 0..rounds {
+                let mut entries = group;
+                while let Some(first) = entries.first() {
+                    let of_parameter = if first.occurrences == rounds {
+                        1
+                    } else {
+                        rounds
+                    };
+                    let argument = entries.get(round % of_parameter);
+                    entries = entries.get(of_parameter..).unwrap_or_default();
+                    if let (Some(argument), Some(arg)) = (argument, args.next())
+                        && let Some(ty) = &argument.ty
+                    {
                         self.check_expr_type("argument", arg, ty);
                     }
                 }

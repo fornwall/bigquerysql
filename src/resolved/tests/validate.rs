@@ -266,6 +266,12 @@ violations! {
                 "FunctionCall: argument has type BOOL, not STRING",
                 "FunctionCall: argument has type BOOL, not STRING",
             ];
+        "SELECT JSON_OBJECT('a', 1, 'b', 'x')",
+            NodeMut::Expr(Expr::FunctionCall { args, .. }) => args.swap(1, 3),
+            [
+                "FunctionCall: argument has type STRING, not INT64",
+                "FunctionCall: argument has type INT64, not STRING",
+            ];
         "SELECT ABS(1)",
             NodeMut::Expr(Expr::FunctionCall { signature, args, .. }) => {
                 let arguments = [usize::MAX, 1].map(|n| SignatureArgument::repeated(Type::Int64, n));

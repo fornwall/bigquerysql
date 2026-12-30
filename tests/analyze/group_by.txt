@@ -641,3 +641,24 @@ SELECT (SELECT TO_JSON_STRING(s) || COUNT(*) FROM (SELECT 1 y) GROUP BY y HAVING
 SELECT (SELECT S.A + COUNT(*) FROM (SELECT 1 y) GROUP BY y HAVING COUNT(*) > (SELECT COUNT(*) FROM (SELECT 1) WHERE s.a = 1)) x FROM (SELECT STRUCT(1 AS a) AS s) GROUP BY s.a
 SELECT (SELECT s.a + COUNT(*) FROM (SELECT 1 y) GROUP BY y HAVING COUNT(*) > (SELECT COUNT(*) FROM (SELECT 1) WHERE s.a = 1)) x, (s).a y FROM (SELECT STRUCT(1 AS a) AS s) GROUP BY s.a
 SELECT (SELECT t.s.a + COUNT(*) FROM (SELECT 1 y) GROUP BY y HAVING COUNT(*) > (SELECT COUNT(*) FROM (SELECT 1) WHERE s.a = 1)) x FROM (SELECT STRUCT(1 AS a) AS s) t GROUP BY s.a
+# The field is read two and three subqueries further in, and each of them names it as a parameter.
+SELECT (SELECT MAX((SELECT (SELECT MAX(t.v) FROM UNNEST([1, 2])))) FROM UNNEST([1, 2])) AS o FROM UNNEST([STRUCT(5 AS v)]) AS t GROUP BY t.v
+  tree: QueryStmt
+    output_columns: name=o column=$query.o#8 INT64
+    query: ProjectScan column_list=[$query.o#8]
+      exprs: column=$query.o#8 INT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.v#7 INT64)], INT64)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#6]
+          input: AggregateScan column_list=[$aggregate.$agg1#6]
+            aggregate_list: column=$aggregate.$agg1#6 INT64 expr=AggregateFunctionCall(max, args=[SubqueryExpr(Scalar, parameter_list=[($groupby.v#7 INT64, is_correlated)], INT64)], INT64)
+              subquery: ProjectScan column_list=[$expr_subquery.$col1#5]
+                exprs: column=$expr_subquery.$col1#5 INT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.v#7 INT64, is_correlated)], INT64)
+                  subquery: ProjectScan column_list=[$aggregate.$agg1#4]
+                    input: AggregateScan column_list=[$aggregate.$agg1#4]
+                      aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($groupby.v#7 INT64, is_correlated)], INT64)
+                      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest2#3 INT64
+                input: SingleRowScan
+            input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest1#2 INT64
+      input: AggregateScan column_list=[$groupby.v#7]
+        group_by_list: column=$groupby.v#7 INT64 expr=GetStructField(ColumnRef($array.t#1 STRUCT<v INT64>), 0, INT64)
+        input: ArrayScan array_expr=Literal(Array([Struct([Int64(5)])]), ARRAY<STRUCT<v INT64>>) element_column=$array.t#1 STRUCT<v INT64> column_list=[$array.t#1]
+SELECT (SELECT (SELECT MAX((SELECT MAX(u) OVER (PARTITION BY s.g) FROM UNNEST([1]))) FROM UNNEST([1])) FROM UNNEST([1]) AS u) AS o FROM (SELECT * FROM UNNEST([STRUCT(STRUCT(1 AS g, 2 AS f) AS s)])) GROUP BY s.f, s.g

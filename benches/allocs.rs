@@ -5,6 +5,7 @@ mod analyze_workloads;
 #[path = "parse_workloads.rs"]
 mod parse_workloads;
 
+use bigquerysql::resolved::validate::without_validation;
 use bigquerysql::{AnalyzeOptions, parse, parse_script, service::script::validate};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -144,7 +145,8 @@ fn main() {
     for w in analyze_workloads::runnable(&catalog) {
         let statement = w.parse();
         let succeeds = !w.name.starts_with("err_");
-        let count = allocations(|| w.resolve(&statement, &catalog, &options), succeeds);
+        let resolve = || without_validation(|| w.resolve(&statement, &catalog, &options));
+        let count = allocations(resolve, succeeds);
         analyses.push((w.name, count));
     }
 

@@ -19,6 +19,7 @@ use crate::resolved::dump::ColumnName;
 use crate::resolved::visit::Node;
 use crate::resolved::{Expr, RecursiveScan, ResolvedColumn, Statement};
 use crate::types::{Collation, CollationName, Type};
+use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 
@@ -57,6 +58,26 @@ mod traversal;
 /// to say.
 pub fn validate(stmt: &Statement) -> Vec<String> {
     Validator::run(stmt).out
+}
+
+thread_local! {
+    static IS_LEFT_OUT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Calls `measured` without the validation that a debug build makes after each analysis, for what
+/// measures the analysis.
+pub fn without_validation<T>(measured: impl FnOnce() -> T) -> T {
+    let outer = IS_LEFT_OUT.replace(true);
+    let result = measured();
+    IS_LEFT_OUT.set(outer);
+    result
+}
+
+/// Panics if the analysis of `sql` broke an invariant, in a debug build.
+pub(crate) fn debug_assert_valid(stmt: &Statement, sql: &str) {
+    if cfg!(debug_assertions) && !IS_LEFT_OUT.get() {
+        assert_eq!(validate(stmt), [""; 0], "{sql}");
+    }
 }
 
 #[cfg(test)]
