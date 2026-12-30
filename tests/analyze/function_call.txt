@@ -894,6 +894,16 @@ SELECT AI.GENERATE('x', output_schema => 's STRUCT<a INT64, a INT64>, b DATE')
   Unsupported field type: TYPE_DATE. Only INT64, FLOAT64, BOOL, STRING, ARRAY, and STRUCT are supported. at [1:8]
 SELECT AI.GENERATE('x', output_schema => 'a ARRAY<DATE>')
   Unsupported array element type: TYPE_DATE. Only INT64, FLOAT64, BOOL, STRING, and STRUCT are supported. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a double, b ARRAY<DOUBLE>, c BOOLEAN')
+  tree: STRUCT<a FLOAT64, b ARRAY<FLOAT64>, c BOOL, full_response JSON, status STRING>
+SELECT AI.GENERATE('x', output_schema => 'a FLOAT, b DATE')
+  Unsupported field type: TYPE_FLOAT. Only INT64, FLOAT64, BOOL, STRING, ARRAY, and STRUCT are supported. at [1:8]
+SELECT AI.GENERATE('x', output_schema => 'a INTEGER')
+  Failed to parse the option `output_schema`. It must be a valid Google SQL string that specifies the column names and types. For example, to specify a schema with two columns, foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar INT64`. at [1:8]
+SELECT AI.GENERATE('x', output_schema => CAST('a STRING' AS STRING))
+  The output_schema argument of ai.generate must be a string literal. at [1:8]
+SELECT AI.AGG('x', 'y', output_schema => CAST('a STRING' AS STRING)) FROM UNNEST([1])
+  Invalid AI.AGG() output_schema argument value. Argument output_schema can only be non-empty string literal. at [1:8]
 
 # What AI.AGG takes, which BigQuery checks last, though the instruction is a literal or a parameter
 # Dry runs in bigquerytest-503519 on 2026-12-30.
@@ -910,6 +920,11 @@ SELECT AI.AGG('x', CAST(NULL AS STRING)) FROM UNNEST([1])
   AI.AGG() function requires a non-empty STRING instruction argument.
 SELECT AI.AGG('x', (1, 'a')) FROM UNNEST([1])
   The second argument (instruction) to AI.AGG() must be a STRING. The type provided was STRUCT<INT64, STRING>.
+
+# A prompt may have JSON, as OBJ.GET_ACCESS_URL returns it. Refusals name the element of an ARRAY.
+SELECT AI.GENERATE(('a', OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), 'r'))), AI.AGG(('a', [JSON '1']), 'y') FROM UNNEST([1])
+SELECT AI.IF(('a', [1.5]))
+  Unsupported type FLOAT64 for field ``. Supported types are STRING or ObjectRef.; An ARRAY of these types is also supported. at [1:8]
 
 # With an output mode, AI.CLASSIFY returns an array, and its examples have arrays of labels
 # Dry runs in bigquerytest-503519 on 2026-12-30.
@@ -955,6 +970,8 @@ SELECT AI.IF('a', optimization_mode => 'x', max_error_ratio => 1.5)
   optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY). at [1:8]
 SELECT AI.SCORE('a', max_error_ratio => CAST(1 AS FLOAT64))
   The max_error_ratio argument to ai.score must be a double literal. at [1:8]
+SELECT AI.GENERATE('a', endpoint => CAST('b' AS STRING))
+  The endpoint argument of ai.generate must be a string literal. at [1:8]
 SELECT AI.IF('a', max_error_ratio => 1.5), CAST('x' AS STRING(1))
   Parameterized types are not allowed in CAST expressions.
 SELECT AI.IF('a', max_error_ratio => 1.5), KEYS.REWRAP_KEYSET('x', 'b', b'x'), LAG(1, 1, x) OVER (ORDER BY x) FROM UNNEST([1]) AS x

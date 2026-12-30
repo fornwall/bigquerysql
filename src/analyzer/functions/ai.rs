@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use super::argument_check::{Arguments, literal, string};
+use super::argument_check::Arguments;
 use super::argument_type::BuiltinArgumentType as A;
 use super::named::{argument_name, argument_value};
 use crate::analyzer::types::is_literal;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::function::BuiltinFunction;
 use crate::hash::HashSet;
 use crate::resolved as r;
@@ -18,6 +18,18 @@ use crate::types::{StructField, Type};
 /// Whether `ty` is an `ObjectRef`, by the names and types of its fields.
 fn is_object_ref(ty: &Type) -> bool {
     ty.equals(A::ObjectRef.concrete())
+}
+
+/// The value of `expr` if it is a literal without a cast, the only kind that these functions read.
+fn literal(expr: &r::Expr) -> Option<&r::Value> {
+    is_literal(expr).then(|| expr.as_literal())?
+}
+
+fn string(expr: &r::Expr) -> Option<&str> {
+    match literal(expr)? {
+        r::Value::String(value) => Some(value),
+        _ => None,
+    }
 }
 
 /// The argument of the parameter called `name` unless it is `NULL`.
@@ -232,7 +244,8 @@ fn examples_and_embeddings(call: &Arguments<'_>, label: &Type) -> Result<()> {
             );
         }
     }
-    if matches!(not_null(call, "embeddings"), Some(r::Expr::Literal { .. })) {
+    let embeddings = call.named("embeddings").and_then(r::Expr::as_literal);
+    if embeddings.is_some_and(|value| *value != r::Value::Null) {
         reject!(
             call.span,
             "The embeddings argument of {} cannot be literal.",
@@ -266,27 +279,22 @@ pub(crate) fn unsupported_prompt_field(ty: &Type) -> Option<String> {
     if ty.equivalent(A::ObjectRef.concrete()) {
         return None;
     }
-    let is_unsupported = |field: &&StructField| {
-        let part = match &field.ty {
-            Type::Array(element) => element,
-            ty => ty,
-        };
-        *part != Type::String && !is_object_ref(part)
-    };
-    let field = fields.iter().find(is_unsupported)?;
-    Some(format!(
-        "Unsupported type {} for field `{}`. Supported types are STRING or ObjectRef.; An ARRAY of \
-         these types is also supported.",
-        field.ty.short_type_name(),
-        field.name.as_deref().unwrap_or("")
-    ))
+    fields.iter().find_map(|field| {
+        let part = field.ty.array_element().unwrap_or(&field.ty);
+        if matches!(part, Type::String | Type::Json) || is_object_ref(part) {
+            return None;
+        }
+        Some(format!(
+            "Unsupported type {} for field `{}`. Supported types are STRING or ObjectRef.; An \
+             ARRAY of these types is also supported.",
+            part.short_type_name(),
+            field.name.as_deref().unwrap_or("")
+        ))
+    })
 }
 
 pub(super) fn aggregated(call: &Arguments<'_>) -> Result<Type> {
-    match not_null(call, "output_schema")
-        .map(schema_text)
-        .transpose()?
-    {
+    match call.named("output_schema").and_then(string) {
         None | Some("") => Err(invalid!(
             call.span,
             "Invalid AI.AGG() output_schema argument value. Argument output_schema can only be \
@@ -300,21 +308,20 @@ pub(super) fn generated(call: &Arguments<'_>) -> Result<Type> {
     let Some(schema) = not_null(call, "output_schema") else {
         return Ok(A::AiGenerateString.concrete().clone());
     };
-    let schema = schema_text(schema)?;
-    if schema.is_empty() {
-        reject!(
+    let mut fields = match string(schema) {
+        None => reject!(
+            call.span,
+            "The output_schema argument of ai.generate must be a string literal."
+        ),
+        Some("") => reject!(
             call.span,
             "The output_schema argument of ai.generate must not be empty if set."
-        );
-    }
-    let mut fields = output_schema(schema, call.span)?;
+        ),
+        Some(schema) => output_schema(schema, call.span)?,
+    };
     fields.push(StructField::named("full_response", Type::Json));
     fields.push(StructField::named("status", Type::String));
     Ok(Type::Struct(fields.into()))
-}
-
-fn schema_text(schema: &r::Expr) -> Result<&str> {
-    string(schema).ok_or_else(|| Error::unsupported("an output_schema that analysis does not know"))
 }
 
 pub(super) fn categories(call: &Arguments<'_>) -> Result<Type> {
@@ -343,58 +350,61 @@ pub(super) fn translation(call: &Arguments<'_>) -> Result<Type> {
 /// The fields that the text `schema` names, in the order in which BigQuery returns them.
 fn output_schema(schema: &str, span: Span) -> Result<Vec<StructField>> {
     let schema = crate::parser::parse_column_schema(&format!("STRUCT<{schema}>"));
-    let Some(Type::Struct(fields)) = schema.ok().and_then(|schema| output_type(&schema)) else {
-        reject!(
-            span,
-            "Failed to parse the option `output_schema`. It must be a valid Google SQL string that \
-             specifies the column names and types. For example, to specify a schema with two \
-             columns, foo of type STRING and bar of type INT64, the `output_schema` should be \
-             `foo STRING, bar INT64`."
-        );
-    };
-    output_fields(&fields, span)
+    if let Ok(schema) = &schema
+        && let ast::ColumnSchemaKind::Struct(fields) = &schema.kind
+        && is_read(schema)
+    {
+        return output_fields(fields, span);
+    }
+    reject!(
+        span,
+        "Failed to parse the option `output_schema`. It must be a valid Google SQL string that \
+         specifies the column names and types. For example, to specify a schema with two columns, \
+         foo of type STRING and bar of type INT64, the `output_schema` should be `foo STRING, bar \
+         INT64`."
+    )
 }
 
-/// The type of `schema`, unless BigQuery cannot read it.
-fn output_type(schema: &ast::ColumnSchema) -> Option<Type> {
-    use crate::bigquery::type_name::TypeNames;
-
-    if schema.parameters.is_some() || schema.collate.is_some() {
+/// The type called `name`, or how the refusal of a type calls it that no field can have. The
+/// names are not those of SQL.
+fn named_type(name: &ast::PathExpression) -> Option<std::result::Result<Type, &'static str>> {
+    let [name] = &name.names[..] else {
         return None;
-    }
-    match &schema.kind {
-        ast::ColumnSchemaKind::Simple(path) => {
-            let names = TypeNames::BuiltinOnly;
-            let ty = crate::analyzer::types::resolve_type_path(path, schema.span, names).ok()?;
-            let is_read = matches!(ty, Type::Int64 | Type::Float64 | Type::Bool | Type::String)
-                || is_unsupported_output(&ty);
-            is_read.then_some(ty)
-        }
-        ast::ColumnSchemaKind::Array(element) => {
-            let element = output_type(element)?;
-            (!matches!(element, Type::Array(_))).then(|| Type::Array(Arc::new(element)))
-        }
-        ast::ColumnSchemaKind::Struct(fields) => {
-            let field = |field: &ast::StructColumnField| {
-                let ty = output_type(&field.schema)?;
-                Some(match &field.name {
-                    Some(name) => StructField::named(name.as_str(), ty),
-                    None => StructField::unnamed(ty),
-                })
-            };
-            let fields: Option<Vec<_>> = fields.iter().map(field).collect();
-            Some(Type::Struct(fields?.into()))
-        }
-        _ => None,
-    }
+    };
+    Some(match &*name.name.to_ascii_uppercase() {
+        "BOOL" | "BOOLEAN" => Ok(Type::Bool),
+        "DOUBLE" | "FLOAT64" => Ok(Type::Float64),
+        "INT64" => Ok(Type::Int64),
+        "STRING" => Ok(Type::String),
+        "BYTES" => Err("BYTES"),
+        "DATE" => Err("DATE"),
+        "FLOAT" | "FLOAT32" => Err("FLOAT"),
+        "INT32" => Err("INT32"),
+        "TIMESTAMP" => Err("TIMESTAMP"),
+        "UINT32" => Err("UINT32"),
+        "UINT64" => Err("UINT64"),
+        _ => return None,
+    })
 }
 
-fn is_unsupported_output(ty: &Type) -> bool {
-    matches!(ty, Type::Bytes | Type::Date | Type::Timestamp)
+/// Whether BigQuery can read `schema`, though it may refuse a field of it.
+fn is_read(schema: &ast::ColumnSchema) -> bool {
+    schema.parameters.is_none()
+        && schema.collate.is_none()
+        && match &schema.kind {
+            ast::ColumnSchemaKind::Simple(name) => named_type(name).is_some(),
+            ast::ColumnSchemaKind::Array(element) => {
+                !matches!(element.kind, ast::ColumnSchemaKind::Array(_)) && is_read(element)
+            }
+            ast::ColumnSchemaKind::Struct(fields) => {
+                fields.iter().all(|field| is_read(&field.schema))
+            }
+            _ => false,
+        }
 }
 
 /// Checks `fields` before those within them, and orders them by their names.
-fn output_fields(fields: &[StructField], span: Span) -> Result<Vec<StructField>> {
+fn output_fields(fields: &[ast::StructColumnField], span: Span) -> Result<Vec<StructField>> {
     let mut names = HashSet::default();
     for field in fields {
         let Some(name) = &field.name else {
@@ -403,14 +413,22 @@ fn output_fields(fields: &[StructField], span: Span) -> Result<Vec<StructField>>
                 "Field name in option `output_schema` cannot be empty."
             );
         };
-        if !names.insert(name.clone()) {
-            reject!(span, "Duplicate field in option `output_schema`: {name}");
+        if !names.insert(name.as_str()) {
+            reject!(
+                span,
+                "Duplicate field in option `output_schema`: {}",
+                name.name
+            );
         }
-        let (ty, kind, supported) = match &field.ty {
-            Type::Array(element) => (&**element, "array element", "STRING, and STRUCT"),
-            ty => (ty, "field", "STRING, ARRAY, and STRUCT"),
+        let (schema, kind, supported) = match &field.schema.kind {
+            ast::ColumnSchemaKind::Array(element) => {
+                (&**element, "array element", "STRING, and STRUCT")
+            }
+            _ => (&field.schema, "field", "STRING, ARRAY, and STRUCT"),
         };
-        if is_unsupported_output(ty) {
+        if let ast::ColumnSchemaKind::Simple(name) = &schema.kind
+            && let Some(Err(ty)) = named_type(name)
+        {
             reject!(
                 span,
                 "Unsupported {kind} type: TYPE_{ty}. Only INT64, FLOAT64, BOOL, {supported} are \
@@ -418,19 +436,24 @@ fn output_fields(fields: &[StructField], span: Span) -> Result<Vec<StructField>>
             );
         }
     }
-    let ordered = |ty: &Type| -> Result<Type> {
-        Ok(match ty {
-            Type::Struct(fields) => Type::Struct(output_fields(fields, span)?.into()),
-            ty => ty.clone(),
-        })
-    };
-    let mut fields = fields.to_vec();
-    for field in &mut fields {
-        field.ty = match &field.ty {
-            Type::Array(element) => Type::Array(Arc::new(ordered(element)?)),
-            ty => ordered(ty)?,
-        };
+    let mut result = Vec::with_capacity(fields.len());
+    for field in fields {
+        let name = field.name.as_ref().expect("a checked name");
+        let ty = output_type(&field.schema, span)?;
+        result.push(StructField::named(name.as_str(), ty));
     }
-    stable_sort::sort_by(&mut fields, |left, right| left.name.cmp(&right.name));
-    Ok(fields)
+    stable_sort::sort_by(&mut result, |left, right| left.name.cmp(&right.name));
+    Ok(result)
+}
+
+fn output_type(schema: &ast::ColumnSchema, span: Span) -> Result<Type> {
+    Ok(match &schema.kind {
+        ast::ColumnSchemaKind::Simple(name) => {
+            let known = named_type(name).and_then(std::result::Result::ok);
+            known.expect("a checked type")
+        }
+        ast::ColumnSchemaKind::Array(element) => Type::Array(Arc::new(output_type(element, span)?)),
+        ast::ColumnSchemaKind::Struct(fields) => Type::Struct(output_fields(fields, span)?.into()),
+        _ => unreachable!("only these are read"),
+    })
 }
