@@ -35,13 +35,8 @@ impl<T: Named, L: Deref<Target = [T]>> Names<L> {
     }
 
     fn index(&self) -> &HashIndex {
-        self.index.get_or_init(|| {
-            let mut index = HashIndex::default();
-            for (at, entry) in self.list.iter().enumerate() {
-                index.insert(name_hash(entry.name()), at);
-            }
-            index
-        })
+        self.index
+            .get_or_init(|| index_of(&mut self.list.iter().map(T::name)))
     }
 
     /// The positions of the entries named `name`, in order.
@@ -98,6 +93,14 @@ impl<T, L: Deref<Target = [T]>> Deref for Names<L> {
     fn deref(&self) -> &[T] {
         &self.list
     }
+}
+
+fn index_of(names: &mut dyn Iterator<Item = &str>) -> HashIndex {
+    let mut index = HashIndex::default();
+    for (at, name) in names.enumerate() {
+        index.insert(name_hash(name), at);
+    }
+    index
 }
 
 fn last_letter(name: &str) -> Option<u8> {

@@ -141,7 +141,7 @@ impl Analyzer<'_> {
             None => ("*", &*scope.columns),
         };
         let names = || StarNames::of_columns(columns);
-        let replacements = self.resolve_star_modifiers(modifiers, names, scope, kind)?;
+        let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         let before = items.len();
         for nc in columns.iter() {
             if nc.is_value_table_column {
@@ -176,7 +176,7 @@ impl Analyzer<'_> {
     pub(crate) fn resolve_star_modifiers<'a, 'n>(
         &mut self,
         modifiers: Option<&'a ast::StarModifiers>,
-        names: impl FnOnce() -> StarNames<'n>,
+        names: &dyn Fn() -> StarNames<'n>,
         scope: &Scope,
         kind: SelectKind,
     ) -> Result<StarReplacements<'a>> {

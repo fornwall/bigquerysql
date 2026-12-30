@@ -69,7 +69,7 @@ impl Analyzer<'_> {
         let (column, computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct".into());
         let names = || StarNames::of_fields(&fields);
-        let replacements = self.resolve_star_modifiers(modifiers, names, scope, kind)?;
+        let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         self.note_column_calls(&column, calls);
         if !calls.any()
             && let Some(computed) = computed
