@@ -565,6 +565,10 @@ EXPORT MODEL ds.m OPTIONS(uri = 'gs://b/m')
 # digit, and an object in it with one asterisk at most.
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = [''])
   Invalid source URI: 
+CREATE EXTERNAL TABLE d.e (x STRUCT<>) OPTIONS (format = 'CSV', uris = [''])
+  Cannot store struct 'x' with no fields
+CREATE EXTERNAL TABLE d.e (`a!b` INT64) OPTIONS (format = 'ICEBERG', uris = [''])
+  Illegal field name: a!b
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['abc'])
   Invalid source URI: abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://'])

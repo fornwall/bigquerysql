@@ -159,7 +159,7 @@ fn rules(
     if let Some(view) = view_base(stmt) {
         collation::view_columns(view)?;
     }
-    // External tables check names, duplicates and defaults earlier in declared_schema.
+    // External tables check names, duplicates and defaults with their own rules.
     if !matches!(stmt, S::CreateExternalTable(_))
         && let Some(columns) = declared_columns(stmt)
     {
@@ -350,6 +350,7 @@ fn declaration(
             let columns = &create.base.column_definition_list;
             let mut walk = ColumnWalk::new(OptionTarget::ExternalTableColumn, values);
             walk.annotated_columns(columns)?;
+            fields::ddl_field_names(columns)?;
             external_table::source_uris(create, &files)?;
             external_table::declared_schema(create, &files)
         }

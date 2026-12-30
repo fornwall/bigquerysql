@@ -44,14 +44,14 @@ pub(super) fn options(
     Ok(files)
 }
 
-/// The files, which BigQuery reads once the annotations of the columns are valid.
+/// The files, which BigQuery reads once the annotations and names of the columns are valid.
 pub(super) fn source_uris(create: &r::CreateExternalTableStmt, files: &FileOptions) -> Result<()> {
     let format = files.format().unwrap_or_default();
     let has_connection = create.base.connection.is_some();
     reject_if(external_table_error(&files.uris(), format, has_connection))
 }
 
-/// Declared columns where the format reads its own schema, then the names of the columns, the
+/// Declared columns where the format reads its own schema, then names that differ in case, the
 /// first identity column or collated field, a reserved name and a default value.
 pub(super) fn declared_schema(
     create: &r::CreateExternalTableStmt,
@@ -67,7 +67,6 @@ pub(super) fn declared_schema(
     {
         reject!("Specifying a schema is disallowed for STORAGE_FORMAT_{format}");
     }
-    fields::ddl_field_names(columns)?;
     fields::declared_field_repeated_in_another_case(columns)?;
     for column in columns {
         if column.identity.is_some() {
