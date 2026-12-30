@@ -375,14 +375,10 @@ impl Parser<'_> {
         }))
     }
 
-    fn parse_assert_rows_modified(&mut self) -> Option<AssertRowsModified> {
-        self.at(kw::ASSERT_ROWS_MODIFIED).then(|| {
-            let start = self.bump();
-            AssertRowsModified {
-                value: self.parse_possibly_cast_int_literal_or_parameter(),
-                span: start.to(self.prev_span()),
-            }
-        })
+    fn parse_assert_rows_modified(&mut self) -> Option<ExprClause> {
+        let start = self.eat_span(kw::ASSERT_ROWS_MODIFIED)?;
+        let count = self.parse_possibly_cast_int_literal_or_parameter();
+        Some(self.expr_clause("AssertRowsModified", start, count))
     }
 
     /// Parses `THEN RETURN [WITH ACTION [AS alias]] select_list`.

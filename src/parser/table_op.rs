@@ -84,14 +84,9 @@ impl Parser<'_> {
                 alias = self.parse_optional_alias();
             }
         }
-        let repeatable = self.at(kw::REPEATABLE).then(|| {
-            let start = self.bump();
-            let (value, parens) =
-                self.parenthesized(Self::parse_possibly_cast_int_literal_or_parameter);
-            RepeatableClause {
-                value,
-                span: start.to(parens),
-            }
+        let repeatable = self.eat_span(kw::REPEATABLE).map(|start| {
+            let (seed, _) = self.parenthesized(Self::parse_possibly_cast_int_literal_or_parameter);
+            self.expr_clause("RepeatableClause", start, seed)
         });
         let span = start.to(self.prev_span());
         SampleSuffix {
@@ -129,8 +124,7 @@ impl Parser<'_> {
 
     /// Parses an optional `AT (name => value, ...)`.
     pub(super) fn parse_at_version_clause(&mut self) -> Option<AtVersionClause> {
-        self.at(kw::AT).then(|| {
-            let start = self.bump();
+        self.eat_span(kw::AT).map(|start| {
             let (_, parens) = self.comma_list_in_parens(|p| {
                 p.parse_identifier();
                 p.expect(TokenKind::FatArrow);
@@ -150,10 +144,7 @@ impl Parser<'_> {
     pub(super) fn parse_pivot_clause(&mut self) -> PivotClause {
         let start = self.bump();
         self.expect(TokenKind::LParen);
-        let exprs = self.comma_separated(|p| {
-            let (expr, alias, span) = p.parse_aliased_expr(false);
-            PivotExpression { expr, alias, span }
-        });
+        let exprs = self.comma_separated(|p| p.parse_aliased_expr("PivotExpression", false));
         if !self.at_for() {
             self.fail_expected(&[",", "FOR"]);
         }
@@ -164,10 +155,7 @@ impl Parser<'_> {
             self.fail_unexpected();
         }
         self.require_or(TokenKind::LParen, &["@ for hint", "UNNEST"]);
-        let (values, _) = self.comma_list_in_parens(|p| {
-            let (expr, alias, span) = p.parse_aliased_expr(false);
-            PivotValue { expr, alias, span }
-        });
+        let (values, _) = self.comma_list_in_parens(|p| p.parse_aliased_expr("PivotValue", false));
         self.expect(TokenKind::RParen);
         PivotClause {
             exprs: exprs.into(),
@@ -243,10 +231,8 @@ impl Parser<'_> {
         let has_label = self.eat(kw::AS) || self.at(LABEL);
         let label = has_label.then(|| {
             self.require(LABEL);
-            UnpivotInItemLabel {
-                value: self.parse_atom(),
-                span: label_start.to(self.prev_span()),
-            }
+            let label = self.parse_atom();
+            self.expr_clause("UnpivotInItemLabel", label_start, label)
         });
         UnpivotInItem {
             columns,

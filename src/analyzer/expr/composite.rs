@@ -158,7 +158,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_struct_constructor_with_keyword(
         &mut self,
         ty: Option<&ast::Type>,
-        args: &[ast::StructConstructorArg],
+        args: &[ast::AliasedExpr],
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {

@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::ast::{Alias, Expr, Identifier};
+use crate::ast::*;
 use crate::error::Span;
 use crate::lexer::keyword::kw;
 
@@ -39,14 +39,32 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn parse_aliased_expr(&mut self, requires_as: bool) -> (Expr, Option<Alias>, Span) {
+    /// Parses the node that GoogleSQL calls `name`.
+    pub(super) fn parse_aliased_expr(
+        &mut self,
+        name: &'static str,
+        requires_as: bool,
+    ) -> AliasedExpr {
         let expr = self.parse_expr(0);
         let alias = if requires_as {
             self.parse_optional_alias_with_required_as()
         } else {
             self.parse_optional_alias()
         };
-        let span = expr.span_with_parentheses().to_end_of(&alias);
-        (expr, alias, span)
+        AliasedExpr {
+            name,
+            span: expr.span_with_parentheses().to_end_of(&alias),
+            expr,
+            alias,
+        }
+    }
+
+    /// The clause that GoogleSQL calls `name`, from `start` to the token before.
+    pub(super) fn expr_clause(&self, name: &'static str, start: Span, expr: Expr) -> ExprClause {
+        ExprClause {
+            name,
+            expr,
+            span: start.to(self.prev_span()),
+        }
     }
 }

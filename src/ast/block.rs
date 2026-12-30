@@ -1,5 +1,5 @@
 use super::node::node;
-use super::{Expr, Identifier, Label, Query, StatementList};
+use super::{Expr, ExprClause, Identifier, Label, Query, StatementList};
 
 node! {
     /// A script block, `[label:] BEGIN ... [EXCEPTION WHEN ERROR THEN ...] END [label]`.
@@ -30,9 +30,7 @@ node! {
     /// `WHILE condition DO ... END WHILE`, or `LOOP ... END LOOP` when `condition` is `None`.
     WhileStatement { label: Option<Label>, condition: Option<Expr>, statements: StatementList },
     /// `REPEAT ... UNTIL condition END REPEAT`.
-    RepeatStatement { label: Option<Label>, statements: StatementList, until: UntilClause },
-    /// `UNTIL condition`.
-    UntilClause { condition: Expr },
+    RepeatStatement { label: Option<Label>, statements: StatementList, until: ExprClause },
     /// `FOR variable IN (query) DO ... END FOR`.
     ForInStatement {
         label: Option<Label>, variable: Identifier, query: Box<Query>, statements: StatementList,

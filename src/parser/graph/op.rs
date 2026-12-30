@@ -161,12 +161,12 @@ impl Parser<'_> {
                 span,
             });
         }
-        let (expr, alias, span) = self.parse_aliased_expr(true);
+        let item = self.parse_aliased_expr("SelectColumn", true);
         SelectColumn::Expr {
-            expr,
-            alias,
+            expr: item.expr,
+            alias: item.alias,
             order: None,
-            span,
+            span: item.span,
         }
     }
 
@@ -196,19 +196,13 @@ impl Parser<'_> {
         }
         let start = self.span();
         Some(GqlPage {
-            offset: self.at([kw::OFFSET, kw::SKIP]).then(|| {
-                let start = self.bump();
-                GqlPageOffset {
-                    value: self.parse_possibly_cast_int_literal_or_parameter(),
-                    span: start.to(self.prev_span()),
-                }
+            offset: self.eat_span([kw::OFFSET, kw::SKIP]).map(|start| {
+                let count = self.parse_possibly_cast_int_literal_or_parameter();
+                self.expr_clause("GqlPageOffset", start, count)
             }),
-            limit: self.at(kw::LIMIT).then(|| {
-                let start = self.bump();
-                GqlPageLimit {
-                    value: self.parse_possibly_cast_int_literal_or_parameter(),
-                    span: start.to(self.prev_span()),
-                }
+            limit: self.eat_span(kw::LIMIT).map(|start| {
+                let count = self.parse_possibly_cast_int_literal_or_parameter();
+                self.expr_clause("GqlPageLimit", start, count)
             }),
             span: start.to(self.prev_span()),
         })

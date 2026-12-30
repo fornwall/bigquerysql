@@ -225,7 +225,7 @@ impl Analyzer<'_> {
             }
 
             let label = match &item.label {
-                Some(label) => resolve_unpivot_label(&label.value)?,
+                Some(label) => resolve_unpivot_label(&label.expr)?,
                 None => r::Expr::literal(r::Value::String(column_names.join("_")), Type::String),
             };
             if unpivot_arg_list
@@ -356,9 +356,9 @@ fn resolve_unpivot_label(expr: &ast::Expr) -> Result<r::Expr> {
 }
 
 fn pivot_column_name(
-    ast_expr: &ast::PivotExpression,
+    ast_expr: &ast::AliasedExpr,
     is_only_expr: bool,
-    ast_value: &ast::PivotValue,
+    ast_value: &ast::AliasedExpr,
     resolved_value: &r::Expr,
 ) -> Result<String> {
     let mut name = String::new();

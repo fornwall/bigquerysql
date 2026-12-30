@@ -605,7 +605,7 @@ impl Analyzer<'_> {
     fn check_assert_and_returning(
         &mut self,
         statement: &str,
-        assert: &Option<ast::AssertRowsModified>,
+        assert: &Option<ast::ExprClause>,
         returning: &Option<ast::ReturningClause>,
     ) -> Result<()> {
         if let Some(clause) = assert {
@@ -613,7 +613,7 @@ impl Analyzer<'_> {
                 Before::Rules,
                 invalid!("Unsupported {statement} statement."),
             );
-            self.resolve_limit_operand(&clause.value, &Scope::default(), "ASSERT_ROWS_MODIFIED")?;
+            self.resolve_limit_operand(&clause.expr, &Scope::default(), "ASSERT_ROWS_MODIFIED")?;
         }
         match returning {
             Some(returning) => Err(invalid!(returning.span, "THEN RETURN is not supported")),

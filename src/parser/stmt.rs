@@ -148,11 +148,12 @@ impl Parser<'_> {
         self.reject_statement_pipe_suffix(statement.into())
     }
 
-    fn parse_execute_using_argument(&mut self) -> ExecuteUsingArgument {
+    fn parse_execute_using_argument(&mut self) -> AliasedExpr {
         let expr = self.parse_expr(0);
         let name = self.eat(kw::AS).then(|| self.parse_identifier());
         let alias = name.map(Alias::without_as);
-        ExecuteUsingArgument {
+        AliasedExpr {
+            name: "ExecuteUsingArgument",
             span: expr.span_with_parentheses().to_end_of(&alias),
             expr,
             alias,

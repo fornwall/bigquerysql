@@ -1,8 +1,8 @@
 use super::node::node;
 use super::{
-    Alias, Expr, Hint, Identifier, IdentifierList, OrderBy, PathExpression, PostfixTableOperator,
-    Quantifier, Query, SampleClause, Select, SetOperationMetadataList, Tvf, WhereClause,
-    WithOffset,
+    Alias, Expr, ExprClause, Hint, Identifier, IdentifierList, OrderBy, PathExpression,
+    PostfixTableOperator, Quantifier, Query, SampleClause, Select, SetOperationMetadataList, Tvf,
+    WhereClause, WithOffset,
 };
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
@@ -78,12 +78,8 @@ node! {
     GqlFilter { where_clause: WhereClause },
     /// `[ORDER BY ...] [OFFSET ...] [LIMIT ...]` as a graph operator or after `RETURN`.
     GqlOrderByAndPage { order_by: Option<OrderBy>, page: Option<GqlPage> },
-    /// `[OFFSET count] [LIMIT count]` in a graph query.
-    GqlPage { offset: Option<GqlPageOffset>, limit: Option<GqlPageLimit> },
-    /// `OFFSET count` or `SKIP count` in a graph query.
-    GqlPageOffset { value: Expr },
-    /// `LIMIT count` in a graph query.
-    GqlPageLimit { value: Expr },
+    /// `[{OFFSET | SKIP} count] [LIMIT count]` in a graph query.
+    GqlPage { offset: Option<ExprClause>, limit: Option<ExprClause> },
     /// `WITH items` between graph operators.
     GqlWith { select: Select },
     /// `FOR name IN array [WITH OFFSET [AS alias]]`.
@@ -138,7 +134,7 @@ node! {
     },
     /// A path search prefix such as `ANY SHORTEST` or `ALL`.
     GraphPathSearchPrefix {
-        -kind: GraphPathSearchPrefixKind, count: Option<GraphPathSearchPrefixCount>,
+        -kind: GraphPathSearchPrefixKind, count: Option<ExprClause>,
     },
 }
 
@@ -160,8 +156,6 @@ pub enum GraphPathSearchPrefixKind {
 }
 
 node! {
-    /// The number of paths a search prefix such as `ANY 3` selects.
-    GraphPathSearchPrefixCount { count: Expr },
     /// A path mode such as `TRAIL`, optionally followed by `PATH` or `PATHS`.
     GraphPathMode { -mode: GraphPathModeKind },
 }
@@ -186,13 +180,15 @@ node! {
     GraphNodePattern { filler: GraphElementPatternFiller },
     /// An edge in a path pattern, such as `-[e :label]->`, `<-` or `-`.
     GraphEdgePattern {
-        lhs_hint: Option<GraphLhsHint>, rhs_hint: Option<GraphRhsHint>,
+        lhs_hint: Option<GraphEdgeHint>, rhs_hint: Option<GraphEdgeHint>,
         filler: Option<GraphElementPatternFiller>, -orientation: EdgeOrientation,
     },
-    /// The hint before an edge pattern.
-    GraphLhsHint { hint: Box<Hint> },
-    /// The hint after an edge pattern.
-    GraphRhsHint { hint: Box<Hint> },
+    /// The hint before or after an edge pattern.
+    GraphEdgeHint {
+        /// GoogleSQL's name for the node, `"GraphLhsHint"` or `"GraphRhsHint"`.
+        -name: &'static str,
+        hint: Box<Hint>,
+    } as *name,
 }
 
 labelled_enum! {

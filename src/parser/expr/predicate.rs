@@ -384,14 +384,14 @@ impl Parser<'_> {
         let start = self.expect(kw::UNNEST);
         self.expect(TokenKind::LParen);
         self.reject_unparenthesized_query("The argument to UNNEST");
-        let mut args = vec![self.parse_expression_with_opt_alias()];
+        let mut args = vec![self.parse_unnest_argument()];
         let mut array_zip_mode = None;
         while self.eat(TokenKind::Comma) {
             if self.at_named_argument() {
                 array_zip_mode = Some(Box::new(self.parse_named_argument()));
                 break;
             }
-            args.push(self.parse_expression_with_opt_alias());
+            args.push(self.parse_unnest_argument());
         }
         let close = if array_zip_mode.is_some() {
             self.expect(TokenKind::RParen)
@@ -405,9 +405,8 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_expression_with_opt_alias(&mut self) -> ExpressionWithOptAlias {
-        let (expr, alias, span) = self.parse_aliased_expr(true);
-        ExpressionWithOptAlias { expr, alias, span }
+    fn parse_unnest_argument(&mut self) -> AliasedExpr {
+        self.parse_aliased_expr("ExpressionWithOptAlias", true)
     }
 }
 

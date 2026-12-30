@@ -68,14 +68,10 @@ impl Parser<'_> {
         let as_span = self.span();
         let body = self.eat(kw::AS).then(|| self.parse_generic_entity_body());
         let is_data_policy = entity_type.name.eq_ignore_case("data_policy");
-        let with_condition = (is_data_policy && self.at_pair(kw::WITH, kw::CONDITION)).then(|| {
-            let start = self.span();
-            self.expect_all(&[kw::WITH, kw::CONDITION]);
-            let (condition, close) = self.parse_expr_in_parens();
-            WithConditionClause {
-                condition,
-                span: start.to(close),
-            }
+        let with_condition = is_data_policy.then(|| {
+            let start = self.eat_pair(kw::WITH, kw::CONDITION)?;
+            let (condition, _) = self.parse_expr_in_parens();
+            Some(self.expr_clause("WithConditionClause", start, condition))
         });
         if is_data_policy && body.is_some() {
             let message = "AS clause is not supported for CREATE DATA_POLICY";
@@ -86,7 +82,7 @@ impl Parser<'_> {
             name,
             options,
             body,
-            with_condition,
+            with_condition: with_condition.flatten(),
             scope: head.scope,
             is_or_replace: head.is_or_replace,
             is_if_not_exists,

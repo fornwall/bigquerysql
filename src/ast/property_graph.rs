@@ -1,6 +1,6 @@
 use super::node::node;
 use super::{
-    Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression,
+    Alias, ColumnList, CreateScope, Expr, ExprClause, Identifier, OptionsList, PathExpression,
     WithConnectionClause,
 };
 use crate::labelled_enum::labelled_enum;
@@ -20,8 +20,8 @@ node! {
         name: PathExpression, alias: Option<Alias>, key: Option<ColumnList>,
         source: Option<GraphNodeTableReference>, destination: Option<GraphNodeTableReference>,
         label_properties: GraphElementLabelAndPropertiesList,
-        dynamic_label: Option<GraphDynamicLabel>,
-        dynamic_properties: Option<GraphDynamicProperties>, options: Option<OptionsList>,
+        dynamic_label: Option<ExprClause>,
+        dynamic_properties: Option<ExprClause>, options: Option<OptionsList>,
         inlined_edges: Vec<GraphInlinedEdgeDefinition>,
     },
 }
@@ -67,15 +67,10 @@ node! {
     list GraphDerivedPropertyList { GraphDerivedProperty },
     /// One `expression [AS name]` property.
     GraphDerivedProperty { expr: Expr, alias: Option<Alias>, options: Option<OptionsList> },
-    /// `DYNAMIC LABEL (expression)`.
-    GraphDynamicLabel { expr: Expr },
-    /// `DYNAMIC PROPERTIES (expression)`.
-    GraphDynamicProperties { expr: Expr },
     /// `EDGE AS alias JOIN KEY (columns) REFERENCES table ...` inside a node table definition,
     /// which BigQuery does not support: its labels and properties.
     GraphInlinedEdgeDefinition {
         label_properties: GraphElementLabelAndPropertiesList,
-        dynamic_label: Option<GraphDynamicLabel>,
-        dynamic_properties: Option<GraphDynamicProperties>,
+        dynamic_label: Option<ExprClause>, dynamic_properties: Option<ExprClause>,
     },
 }

@@ -372,17 +372,11 @@ impl Parser<'_> {
         self.expect(TokenKind::LParen);
         let mut identity = IdentityColumnInfo {
             start_with: self
-                .parse_identity_value(&[kw::START, kw::WITH])
-                .map(|(value, span)| IdentityColumnStartWith { value, span }),
+                .parse_identity_value("IdentityColumnStartWith", &[kw::START, kw::WITH]),
             increment_by: self
-                .parse_identity_value(&[kw::INCREMENT, kw::BY])
-                .map(|(value, span)| IdentityColumnIncrementBy { value, span }),
-            max_value: self
-                .parse_identity_value(&[kw::MAXVALUE])
-                .map(|(value, span)| IdentityColumnMaxValue { value, span }),
-            min_value: self
-                .parse_identity_value(&[kw::MINVALUE])
-                .map(|(value, span)| IdentityColumnMinValue { value, span }),
+                .parse_identity_value("IdentityColumnIncrementBy", &[kw::INCREMENT, kw::BY]),
+            max_value: self.parse_identity_value("IdentityColumnMaxValue", &[kw::MAXVALUE]),
+            min_value: self.parse_identity_value("IdentityColumnMinValue", &[kw::MINVALUE]),
             is_cycling: self.eat(kw::CYCLE),
             span: identity,
         };
@@ -399,12 +393,16 @@ impl Parser<'_> {
     }
 
     /// Parses the value after `words`, and returns the span with them.
-    fn parse_identity_value(&mut self, words: &[Keyword]) -> Option<(Expr, Span)> {
+    fn parse_identity_value(
+        &mut self,
+        name: &'static str,
+        words: &[Keyword],
+    ) -> Option<ExprClause> {
         self.at(words[0]).then(|| {
             let start = self.span();
             self.expect_all(words);
             let value = self.parse_signed_numerical_literal();
-            (value, start.to(self.prev_span()))
+            self.expr_clause(name, start, value)
         })
     }
 

@@ -109,8 +109,8 @@ impl Analyzer<'_> {
                 "Identity columns must have an integer type",
             ));
         }
-        let mut value = |clause: &str, expr: Option<&ast::Expr>, default: i64| {
-            let Some(expr) = expr else {
+        let mut value = |name: &str, clause: &Option<ast::ExprClause>, default: i64| {
+            let Some(ast::ExprClause { expr, .. }) = clause else {
                 return Ok(default);
             };
             let mut value = self.resolve_expr_in("IDENTITY clause", expr, &Scope::default())?;
@@ -118,7 +118,7 @@ impl Analyzer<'_> {
                 value =
                     self.coerce_expr_to_type(value, ty, Some(expr.span()), &|target, actual| {
                         format!(
-                            "{clause} value has type {actual} which cannot be assigned to an \
+                            "{name} value has type {actual} which cannot be assigned to an \
                              identity column with type {target}"
                         )
                     })?;
@@ -139,18 +139,10 @@ impl Analyzer<'_> {
         } else {
             (1, 1)
         };
-        let start_with = identity.start_with.as_ref().map(|clause| &clause.value);
-        let start_with = value("START WITH", start_with, 1)?;
-        let increment_clause = identity.increment_by.as_ref();
-        let increment_by = value(
-            "INCREMENT BY",
-            increment_clause.map(|clause| &clause.value),
-            1,
-        )?;
-        let max = identity.max_value.as_ref().map(|clause| &clause.value);
-        let max = value("MAXVALUE", max, max_default)?;
-        let min = identity.min_value.as_ref().map(|clause| &clause.value);
-        let min = value("MINVALUE", min, min_default)?;
+        let start_with = value("START WITH", &identity.start_with, 1)?;
+        let increment_by = value("INCREMENT BY", &identity.increment_by, 1)?;
+        let max = value("MAXVALUE", &identity.max_value, max_default)?;
+        let min = value("MINVALUE", &identity.min_value, min_default)?;
         for (is_beyond, limit, name, relation) in [
             (start_with < min, min, "MINVALUE", "greater"),
             (start_with > max, max, "MAXVALUE", "less"),
@@ -165,7 +157,7 @@ impl Analyzer<'_> {
         }
         if increment_by == 0 {
             reject!(
-                increment_clause.map(|clause| clause.span),
+                identity.increment_by.as_ref().map(|clause| clause.span),
                 "INCREMENT BY cannot be 0"
             );
         }

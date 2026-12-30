@@ -188,7 +188,7 @@ node! {
         /// `(a, b, ...)`, a struct of two or more fields.
         StructConstructorWithParens { fields: Vec<Expr> },
         /// `STRUCT[<type>](argument, ...)`.
-        StructConstructorWithKeyword { ty: Option<Box<Type>>, args: Vec<StructConstructorArg> },
+        StructConstructorWithKeyword { ty: Option<Box<Type>>, args: Vec<AliasedExpr> },
         /// `{field: value, ...}`, alone or after `NEW type`, `STRUCT[<type>]` or
         /// `UPDATE(expression)`, which GoogleSQL gives another `name` each. `values` has the
         /// expressions in it.

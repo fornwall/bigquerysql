@@ -80,9 +80,9 @@ impl Parser<'_> {
         } else {
             !is_all
         };
-        let count = has_count.then(|| GraphPathSearchPrefixCount {
-            count: self.parse_int_literal_or_parameter(),
-            span: start.to(self.prev_span()),
+        let count = has_count.then(|| {
+            let count = self.parse_int_literal_or_parameter();
+            self.expr_clause("GraphPathSearchPrefixCount", start, count)
         });
         GraphPathSearchPrefix {
             kind,
@@ -153,7 +153,8 @@ impl Parser<'_> {
             }
             (GraphPathBase::Edge(mut edge), None) => {
                 edge.span = hint.span.to(edge.span);
-                edge.lhs_hint = Some(GraphLhsHint {
+                edge.lhs_hint = Some(GraphEdgeHint {
+                    name: "GraphLhsHint",
                     span: hint.span,
                     hint: Box::new(hint),
                 });
@@ -161,7 +162,8 @@ impl Parser<'_> {
             }
             (factor @ (GraphPathBase::Node(_) | GraphPathBase::Path(_)), Some(left_edge)) => {
                 left_edge.span.end = hint.span.end;
-                left_edge.rhs_hint = Some(GraphRhsHint {
+                left_edge.rhs_hint = Some(GraphEdgeHint {
+                    name: "GraphRhsHint",
                     span: hint.span,
                     hint: Box::new(hint),
                 });

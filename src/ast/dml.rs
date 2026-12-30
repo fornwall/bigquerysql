@@ -1,7 +1,7 @@
 use super::node::node;
 use super::{
-    Alias, AtVersionClause, Expr, FromClause, Hint, Identifier, PathExpression, Query, SelectList,
-    Statement, TableExpr,
+    Alias, AtVersionClause, Expr, ExprClause, FromClause, Hint, Identifier, PathExpression, Query,
+    SelectList, Statement, TableExpr,
 };
 use crate::labelled_enum::labelled_enum;
 
@@ -12,7 +12,7 @@ node! {
         target: Expr, hint: Option<Hint>, +insert_mode: InsertMode,
         version_aware: Option<VersionAwareClause>, columns: Option<InsertColumnList>,
         source: Option<InsertSource>, on_conflict: Option<OnConflictClause>,
-        assert_rows_modified: Option<AssertRowsModified>, returning: Option<ReturningClause>,
+        assert_rows_modified: Option<ExprClause>, returning: Option<ReturningClause>,
     },
 }
 
@@ -53,7 +53,7 @@ node! {
         target: Expr, hint: Option<Hint>, alias: Option<Alias>,
         version_aware: Option<VersionAwareClause>, with_offset: Option<WithOffset>,
         using: Option<DeleteUsingClause>, where_expr: Option<Expr>,
-        assert_rows_modified: Option<AssertRowsModified>, returning: Option<ReturningClause>,
+        assert_rows_modified: Option<ExprClause>, returning: Option<ReturningClause>,
     },
     /// `USING table, ...` of a `DELETE`, which BigQuery parses but does not support.
     DeleteUsingClause { table: TableExpr },
@@ -62,7 +62,7 @@ node! {
         target: Expr, hint: Option<Hint>, alias: Option<Alias>,
         version_aware: Option<VersionAwareClause>, with_offset: Option<WithOffset>,
         items: UpdateItemList, from: Option<FromClause>, where_expr: Option<Expr>,
-        assert_rows_modified: Option<AssertRowsModified>, returning: Option<ReturningClause>,
+        assert_rows_modified: Option<ExprClause>, returning: Option<ReturningClause>,
     },
     /// `TRUNCATE TABLE target [WHERE condition]`.
     TruncateStatement { target: PathExpression, where_expr: Option<Expr> },
@@ -113,8 +113,6 @@ labelled_enum! {
 }
 
 node! {
-    /// `ASSERT_ROWS_MODIFIED count`.
-    AssertRowsModified { value: Expr },
     /// `THEN RETURN [WITH ACTION [AS alias]] select_list` of a DML statement.
     ReturningClause {
         select_list: SelectList,

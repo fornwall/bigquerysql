@@ -150,14 +150,12 @@ impl Parser<'_> {
         let statements = self.parse_loop_body(kw::UNTIL);
         let until = self.prev_span();
         let condition = self.parse_expr(0);
+        let until = self.expr_clause("UntilClause", until, condition);
         self.expect_all(&[kw::END, kw::REPEAT]);
         RepeatStatement {
             label,
             statements,
-            until: UntilClause {
-                span: until.to(condition.span_with_parentheses()),
-                condition,
-            },
+            until,
             span: start.to(self.prev_span()),
         }
         .into()

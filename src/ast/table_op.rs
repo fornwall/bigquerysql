@@ -1,5 +1,8 @@
 use super::node::node;
-use super::{Alias, Expr, Identifier, MatchRecognizeClause, PartitionBy, PathExpression};
+use super::{
+    Alias, AliasedExpr, Expr, ExprClause, Identifier, MatchRecognizeClause, PartitionBy,
+    PathExpression,
+};
 use crate::labelled_enum::labelled_enum;
 
 node! {
@@ -13,13 +16,9 @@ node! {
         exprs: PivotExpressionList, for_expr: Expr, values: PivotValueList, alias: Option<Alias>,
     },
     /// The aggregates of a `PIVOT`.
-    list PivotExpressionList { PivotExpression },
-    /// One `aggregate [AS alias]` of a `PIVOT`.
-    PivotExpression { expr: Expr, alias: Option<Alias> },
+    list PivotExpressionList { AliasedExpr },
     /// The values of a `PIVOT`'s `IN` list.
-    list PivotValueList { PivotValue },
-    /// One `value [AS alias]` in a `PIVOT`'s `IN` list.
-    PivotValue { expr: Expr, alias: Option<Alias> },
+    list PivotValueList { AliasedExpr },
     /// `UNPIVOT [{INCLUDE | EXCLUDE} NULLS] (values FOR name IN (columns [AS label], ...))
     /// [AS alias]`.
     UnpivotClause {
@@ -47,9 +46,7 @@ node! {
     /// The items of an `UNPIVOT`'s `IN` list.
     list UnpivotInItemList { UnpivotInItem },
     /// One `column [AS label]` or `(column, ...) [AS label]` in an `UNPIVOT`'s `IN` list.
-    UnpivotInItem { columns: UnpivotColumnList, label: Option<UnpivotInItemLabel> },
-    /// The `AS label` of an `UNPIVOT` `IN` item.
-    UnpivotInItemLabel { value: Expr },
+    UnpivotInItem { columns: UnpivotColumnList, label: Option<ExprClause> },
     /// An operator after a table in `FROM`: `TABLESAMPLE` or `MATCH_RECOGNIZE`.
     enum PostfixTableOperator {
         Sample(Box<SampleClause>),
@@ -74,9 +71,7 @@ labelled_enum! {
 
 node! {
     /// The `WITH WEIGHT` and `REPEATABLE` clauses after a `TABLESAMPLE` size.
-    SampleSuffix { with_weight: Option<WithWeight>, repeatable: Option<RepeatableClause> },
+    SampleSuffix { with_weight: Option<WithWeight>, repeatable: Option<ExprClause> },
     /// `WITH WEIGHT [[AS] alias]`.
     WithWeight { alias: Option<Alias> },
-    /// `REPEATABLE (seed)`.
-    RepeatableClause { value: Expr },
 }

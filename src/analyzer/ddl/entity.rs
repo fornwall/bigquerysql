@@ -72,7 +72,7 @@ impl Analyzer<'_> {
             option_list: self.resolve_options_list(stmt.options.as_ref(), entity.create_options)?,
             condition: match &stmt.with_condition {
                 Some(clause) => Some(self.resolve_data_policy_condition(
-                    &clause.condition,
+                    &clause.expr,
                     "WITH CONDITION",
                     "Query parameters cannot be used inside WITH CONDITION expression of CREATE \
                      DATA_POLICY statement",

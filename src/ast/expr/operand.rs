@@ -17,9 +17,20 @@ node! {
     list InList { Expr },
     /// `UNNEST(array [AS alias], ... [, mode => value])`; `array_zip_mode` holds the named
     /// `mode` argument.
-    UnnestExpression { args: Vec<ExpressionWithOptAlias>, array_zip_mode: Option<Box<Expr>> },
-    /// An expression with an optional alias, as in an `UNNEST` argument.
-    ExpressionWithOptAlias { expr: Expr, alias: Option<Alias> },
+    UnnestExpression { args: Vec<AliasedExpr>, array_zip_mode: Option<Box<Expr>> },
+    /// An `expression [AS alias]`: an argument of `UNNEST` or `STRUCT`, an aggregate or a value of
+    /// a `PIVOT`, or a value of `EXECUTE IMMEDIATE ... USING`.
+    AliasedExpr {
+        /// GoogleSQL's name for the node, such as `"StructConstructorArg"`.
+        -name: &'static str,
+        expr: Expr, alias: Option<Alias>,
+    } as *name,
+    /// A clause of a keyword and an expression, such as the `UNTIL condition` of a loop.
+    ExprClause {
+        /// GoogleSQL's name for the node, such as `"UntilClause"`.
+        -name: &'static str,
+        expr: Expr,
+    } as *name,
     /// `FORMAT format [AT TIME ZONE time_zone]` inside `CAST`.
     FormatClause { format: Expr, time_zone: Option<Expr> },
 }
@@ -64,11 +75,6 @@ pub enum SubqueryModifier {
     Array,
     /// `VALUE { graph query }`.
     Value,
-}
-
-node! {
-    /// One `expression [AS alias]` argument of `STRUCT(...)`.
-    StructConstructorArg { expr: Expr, alias: Option<Alias> },
 }
 
 labelled_enum! {

@@ -189,9 +189,7 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_graph_dynamic_clauses(
-        &mut self,
-    ) -> (Option<GraphDynamicLabel>, Option<GraphDynamicProperties>) {
+    fn parse_graph_dynamic_clauses(&mut self) -> (Option<ExprClause>, Option<ExprClause>) {
         let mut label = None;
         let mut properties = None;
         while let Some(dynamic) = self.eat_span(kw::DYNAMIC) {
@@ -210,11 +208,12 @@ impl Parser<'_> {
             }
             let (expr, _) = self.parse_expr_in_parens();
             let span = expr.span_with_parentheses();
-            if is_label {
-                label = Some(GraphDynamicLabel { expr, span });
+            let (clause, name) = if is_label {
+                (&mut label, "GraphDynamicLabel")
             } else {
-                properties = Some(GraphDynamicProperties { expr, span });
-            }
+                (&mut properties, "GraphDynamicProperties")
+            };
+            *clause = Some(ExprClause { name, expr, span });
         }
         (label, properties)
     }

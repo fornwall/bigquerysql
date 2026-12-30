@@ -1,6 +1,6 @@
 use super::node::node;
 use super::{
-    Alias, Expr, Identifier, IdentifierList, PathExpression, Statement, TvfArgument, Type,
+    AliasedExpr, Expr, Identifier, IdentifierList, PathExpression, Statement, TvfArgument, Type,
 };
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
@@ -71,8 +71,6 @@ node! {
     },
     /// `INTO variable, ...` of `EXECUTE IMMEDIATE`.
     ExecuteIntoClause { identifiers: IdentifierList },
-    /// `USING argument, ...` of `EXECUTE IMMEDIATE`.
-    ExecuteUsingClause { args: Vec<ExecuteUsingArgument> },
-    /// One `value [AS name]` argument of `EXECUTE IMMEDIATE ... USING`.
-    ExecuteUsingArgument { expr: Expr, alias: Option<Alias> },
+    /// `USING value [AS name], ...` of `EXECUTE IMMEDIATE`.
+    ExecuteUsingClause { args: Vec<AliasedExpr> },
 }

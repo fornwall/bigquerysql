@@ -1,6 +1,7 @@
 use super::node::{Kind as _, node};
 use super::{
-    Collate, ColumnList, Expr, Identifier, OptionsList, PathExpression, TypeParameterList,
+    Collate, ColumnList, Expr, ExprClause, Identifier, OptionsList, PathExpression,
+    TypeParameterList,
 };
 use crate::labelled_enum::labelled_enum;
 
@@ -116,19 +117,10 @@ node! {
     /// `IDENTITY (START WITH ... INCREMENT BY ... MAXVALUE ... MINVALUE ... [NO] CYCLE)` of a
     /// generated column.
     IdentityColumnInfo {
-        start_with: Option<IdentityColumnStartWith>,
-        increment_by: Option<IdentityColumnIncrementBy>,
-        max_value: Option<IdentityColumnMaxValue>, min_value: Option<IdentityColumnMinValue>,
+        start_with: Option<ExprClause>, increment_by: Option<ExprClause>,
+        max_value: Option<ExprClause>, min_value: Option<ExprClause>,
         -is_cycling: bool,
     },
-    /// `START WITH value` of an identity column.
-    IdentityColumnStartWith { value: Expr },
-    /// `INCREMENT BY value` of an identity column.
-    IdentityColumnIncrementBy { value: Expr },
-    /// `MAXVALUE value` of an identity column.
-    IdentityColumnMaxValue { value: Expr },
-    /// `MINVALUE value` of an identity column.
-    IdentityColumnMinValue { value: Expr },
     /// The attributes after a column's type.
     list ColumnAttributeList { ColumnAttribute },
     /// One column attribute.

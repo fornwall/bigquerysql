@@ -97,7 +97,7 @@ impl Analyzer<'_> {
         let suffix = sample.suffix.as_ref();
         let repeatable_argument = suffix
             .and_then(|suffix| suffix.repeatable.as_ref())
-            .map(|repeatable| self.resolve_limit_operand(&repeatable.value, &empty, "REPEATABLE"))
+            .map(|repeatable| self.resolve_limit_operand(&repeatable.expr, &empty, "REPEATABLE"))
             .transpose()?;
 
         let mut column_list = input.column_list().to_vec();

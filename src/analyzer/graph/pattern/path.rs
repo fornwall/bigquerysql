@@ -78,7 +78,7 @@ impl Analyzer<'_> {
         // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are rejected at the count.
         if let Some(count) = &prefix.count {
             reject!(
-                count.count.span(),
+                count.expr.span(),
                 "Path search prefix with path count is not supported"
             );
         }

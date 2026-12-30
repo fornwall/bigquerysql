@@ -106,18 +106,14 @@ impl Parser<'_> {
             });
         }
         self.bump();
-        let args =
-            self.comma_separated_until(TokenKind::RParen, Self::parse_struct_constructor_arg);
+        let args = self.comma_separated_until(TokenKind::RParen, |p| {
+            p.parse_aliased_expr("StructConstructorArg", true)
+        });
         let close = self.expect_or(TokenKind::RParen, &[","]);
         Expr::StructConstructorWithKeyword {
             ty,
             args,
             span: start.to(close),
         }
-    }
-
-    fn parse_struct_constructor_arg(&mut self) -> StructConstructorArg {
-        let (expr, alias, span) = self.parse_aliased_expr(true);
-        StructConstructorArg { expr, alias, span }
     }
 }
