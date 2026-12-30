@@ -186,16 +186,15 @@ pub mod script {
         catalog: &dyn Catalog,
         options: &AnalyzeOptions,
         assigned_to: Option<&Type>,
-        fold: impl FnOnce(&resolved::Expr) -> bool,
+        mut fold: impl FnMut(&resolved::Expr) -> bool,
     ) -> Result<ExpressionAnalysis> {
         analyzer::standalone::analyze_expression(
             expression,
             sql,
             catalog,
             options,
-            crate::analysis::ExpressionContext::Script,
             assigned_to,
-            fold,
+            Some(&mut fold),
         )
     }
 

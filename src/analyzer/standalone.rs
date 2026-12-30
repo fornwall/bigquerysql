@@ -1,4 +1,4 @@
-use crate::analysis::{ExpressionAnalysis, ExpressionContext};
+use crate::analysis::ExpressionAnalysis;
 use crate::ast;
 use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::catalog::Catalog;
@@ -7,26 +7,24 @@ use crate::options::AnalyzeOptions;
 use crate::resolved as r;
 use crate::types::Type;
 
+/// Analyzes an expression on its own, or one of a script if there is a `fold`, which returns whether
+/// it has evaluated the resolved expression.
 pub(crate) fn analyze_expression(
     expr: &ast::Expr,
     src: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
-    context: ExpressionContext,
     assigned_to: Option<&Type>,
-    fold: impl FnOnce(&r::Expr) -> bool,
+    fold: Option<&mut dyn FnMut(&r::Expr) -> bool>,
 ) -> Result<ExpressionAnalysis> {
-    let mut analyzer = super::Analyzer::new(catalog, src, ast::visit::Node::Expr(expr), options);
-    if context == ExpressionContext::Script {
+    let node = ast::visit::Node::Expr(expr);
+    let mut analyzer = super::Analyzer::new(catalog, src, node, options);
+    analyzer.expr_context = "standalone expression".into();
+    if fold.is_some() {
+        analyzer.expr_context = "SELECT without FROM clause".into();
         analyzer.function_name_errors = super::FunctionNameErrors::Deferred(None);
-    }
-    analyzer.expr_context = super::ExprContext::from(match context {
-        ExpressionContext::Standalone => "standalone expression",
-        ExpressionContext::Script => "SELECT without FROM clause",
-    });
-    if context == ExpressionContext::Script {
         analyzer
-            .read_stored_bodies(Vec::new(), ast::visit::Node::Expr(expr))
+            .read_stored_bodies(Vec::new(), node)
             .map_err(|error| error.with_source(src))?;
     }
     let resolved = analyzer
@@ -36,18 +34,13 @@ pub(crate) fn analyze_expression(
             None => Ok(resolved),
         })
         .map_err(|error| {
-            analyzer
-                .function_name_errors
-                .take()
-                .unwrap_or(error)
-                .with_source(src)
+            let earlier = analyzer.function_name_errors.take();
+            earlier.unwrap_or(error).with_source(src)
         })?;
-    let folded_script = context == ExpressionContext::Script && fold(&resolved);
-    if !folded_script && let Some(error) = analyzer.function_name_errors.take() {
-        return Err(error.with_source(src));
-    }
-    let root = if folded_script {
+    let root = if fold.is_some_and(|fold| fold(&resolved)) {
         AnalysisRoot::FoldedExpression
+    } else if let Some(error) = analyzer.function_name_errors.take() {
+        return Err(error.with_source(src));
     } else {
         AnalysisRoot::Expression
     };

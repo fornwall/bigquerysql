@@ -26,15 +26,6 @@ pub struct Analysis {
     pub(crate) undeclared_parameters: Vec<UndeclaredParameter>,
 }
 
-/// Selects the rules used when resolving an expression outside a statement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExpressionContext {
-    /// An expression analyzed on its own, as [`crate::analyze_expression`] does.
-    Standalone,
-    /// An expression a script statement evaluates, as [`crate::service::script`] does.
-    Script,
-}
-
 /// The result of [`analyze_expression`](crate::analyze_expression): the resolved expression,
 /// with the types inferred for undeclared query parameters.
 #[derive(Debug, Clone)]

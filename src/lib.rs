@@ -146,15 +146,7 @@ pub fn analyze_expression(
     options: &AnalyzeOptions,
     assigned_to: Option<&Type>,
 ) -> Result<ExpressionAnalysis> {
-    analyzer::standalone::analyze_expression(
-        expression,
-        sql,
-        catalog,
-        options,
-        analysis::ExpressionContext::Standalone,
-        assigned_to,
-        |_| false,
-    )
+    analyzer::standalone::analyze_expression(expression, sql, catalog, options, assigned_to, None)
 }
 
 /// Resolves a type parsed from `sql`, such as one [`parse_type`] returned, with its parameters
