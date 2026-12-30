@@ -646,3 +646,9 @@ CREATE FUNCTION sq_scratch.f() RETURNS INT64 LANGUAGE js WITH CONNECTION (k1 = '
   Multiple connections in CONNECTION clause is not supported at [1:63]
 EXPORT DATA WITH CONNECTION (k1 = 'v1') OPTIONS(uri = 'gs://a/*.csv', format = 'CSV') AS SELECT * FROM `a b`.t
   Multiple connections in CONNECTION clause is not supported at [1:18]
+
+# BigQuery sets enable_fine_grained_mutations before the analysis, ahead of the options before it
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = 1, ENABLE_FINE_GRAINED_MUTATIONS = 'x')
+  Expected type BOOL; found STRING; failed to set 'enable_fine_grained_mutations' in OPTIONS() at [1:105]
+ALTER TABLE KeyValue SET OPTIONS(enable_fine_grained_mutations = 'x', expiration_timestamp = 1)
+  Expected type BOOL; found STRING; failed to set 'enable_fine_grained_mutations' in OPTIONS() at [1:66]

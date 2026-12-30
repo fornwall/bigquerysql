@@ -24,8 +24,9 @@ macro_rules! option_lists {
     };
 }
 
-/// Where a new table is stored, which BigQuery sets before it analyzes the statement.
-const STORED: &str = "file_format kms_key_name managed_table_type storage_uri table_format";
+/// Where and how a new table is stored, which BigQuery sets before it analyzes the statement.
+const STORED: &str = "enable_fine_grained_mutations file_format kms_key_name managed_table_type \
+                      storage_uri table_format";
 
 /// In place of names: BigQuery sets every option before it analyzes the statement, and so reports
 /// an unknown name without its position.
@@ -40,8 +41,8 @@ option_lists! {
     Column: "ALTER COLUMN options", [RESOURCE, TABLE];
     TableConstraint: "table OPTIONS", [RESOURCE, TABLE];
     AlterTableSetOptions: "table OPTIONS", [RESOURCE, TABLE],
-        "expiration_timestamp file_format kms_key_name partition_expiration_days storage_uri \
-         table_format";
+        "enable_fine_grained_mutations expiration_timestamp file_format kms_key_name \
+         partition_expiration_days storage_uri table_format";
     View: "table OPTIONS", [RESOURCE, VIEW];
     AlterView: "table OPTIONS", [RESOURCE, VIEW], "expiration_timestamp";
     ViewColumn: "ALTER COLUMN options", [RESOURCE, VIEW];
