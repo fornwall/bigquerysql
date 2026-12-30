@@ -168,7 +168,6 @@ impl Validator<'_> {
             | Node::PrimaryKey(_)
             | Node::TvfArgument(_)
             | Node::DropStmt(_)
-            | Node::DropFunctionStmt(_)
             | Node::DropIndexStmt(_)
             | Node::GrantOrRevokeStmt(_)
             | Node::Privilege(_)

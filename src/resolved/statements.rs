@@ -267,7 +267,6 @@ statements! {
         CreatePropertyGraph(CreatePropertyGraphStmt): Ddl,
         CreateRowAccessPolicy(CreateRowAccessPolicyStmt): Ddl,
         Drop(DropStmt): Ddl,
-        DropFunction(DropFunctionStmt): Ddl,
         DropRowAccessPolicy(DropRowAccessPolicyStmt): Ddl,
         Grant(GrantOrRevokeStmt): Dcl,
         Revoke(GrantOrRevokeStmt): Dcl,

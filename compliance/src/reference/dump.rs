@@ -415,6 +415,7 @@ fn statement_name(statement: &r::Statement) -> &'static str {
         r::Statement::CreateTable(create) if create.query().is_some() => "CreateTableAsSelectStmt",
         r::Statement::DropEntity(_) => "DropStmt",
         r::Statement::Drop(drop) => match drop.object_kind {
+            SchemaObjectKind::Function => "DropFunctionStmt",
             SchemaObjectKind::TableFunction => "DropTableFunctionStmt",
             SchemaObjectKind::MaterializedView => "DropMaterializedViewStmt",
             SchemaObjectKind::SnapshotTable => "DropSnapshotTableStmt",
@@ -587,17 +588,7 @@ impl Tree for r::Statement {
                     target_name_path,
                 )
             }
-            r::Statement::Drop(s) if name != "DropStmt" => {
-                fields!(node, s; is_if_exists, name_path)
-            }
-            r::Statement::Drop(s) => {
-                let object_type = &s.object_kind.name().to_owned();
-                fields!(node, s; object_type = object_type, is_if_exists, name_path, drop_mode?)
-            }
-            r::Statement::DropEntity(s) => {
-                fields!(node, s; object_type = &s.entity_type, is_if_exists, name_path)
-            }
-            r::Statement::DropFunction(s) => {
+            r::Statement::Drop(s) if s.object_kind == SchemaObjectKind::Function => {
                 let argument =
                     |ty: &Type| Node::new(format!("ArgumentDef(type={})", ty.debug_string()));
                 let arguments = |types: &Vec<Type>| {
@@ -617,6 +608,16 @@ impl Tree for r::Statement {
                     arguments = s.argument_types.as_ref().map(arguments),
                     signature = s.argument_types.as_ref().map(signature),
                 )
+            }
+            r::Statement::Drop(s) if name != "DropStmt" => {
+                fields!(node, s; is_if_exists, name_path)
+            }
+            r::Statement::Drop(s) => {
+                let object_type = &s.object_kind.name().to_owned();
+                fields!(node, s; object_type = object_type, is_if_exists, name_path, drop_mode?)
+            }
+            r::Statement::DropEntity(s) => {
+                fields!(node, s; object_type = &s.entity_type, is_if_exists, name_path)
             }
             r::Statement::AlterObject(s) => match set_options_of_a_table(s) {
                 Some(options) => {

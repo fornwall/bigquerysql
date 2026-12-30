@@ -10,9 +10,6 @@ impl Analyzer<'_> {
         if let Some(index_type) = stmt.object_kind.index_type() {
             return resolve_drop_index(stmt, index_type);
         }
-        if stmt.object_kind == ast::SchemaObjectKind::Function {
-            return self.resolve_drop_function(stmt);
-        }
         if StatementType::of("DROP", stmt.object_kind.name()).is_none() {
             reject!(
                 stmt.span,
@@ -25,6 +22,9 @@ impl Analyzer<'_> {
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
             drop_mode: stmt.drop_mode,
+            argument_types: (stmt.parameters.as_ref())
+                .map(|parameters| self.resolve_dropped_argument_types(parameters))
+                .transpose()?,
         }))
     }
 }

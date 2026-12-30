@@ -172,7 +172,7 @@ nodes! {
     CreateModelAliasedQuery, CreateModelStmt, CreateProcedureStmt, CreatePropertyGraphStmt,
     CreateRowAccessPolicyStmt, CreateSchemaStmt, CreateSnapshotTableStmt, CreateTableFunctionStmt,
     CreateTableStmt, CreateViewStmt, DeleteStmt, DmlValue, DropEntityStmt,
-    DropFunctionStmt, DropIndexStmt, DropRowAccessPolicyStmt, DropStmt, ExportDataStmt,
+    DropIndexStmt, DropRowAccessPolicyStmt, DropStmt, ExportDataStmt,
     ExportModelStmt, Expr, ForeignKey, GrantOrRevokeStmt, GraphElementLabel, GraphElementTable,
     GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, GroupingCall,
     GroupingSet, GroupingSetMultiColumn, IndexItem, InsertRow, InsertStmt, LoadDataStmt,

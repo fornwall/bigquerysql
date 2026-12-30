@@ -64,6 +64,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `TableValuedFunction::specialize_sql_body` has no argument for its columns.
 - `CreateEntityStmt::body` is a JSON or string value, as is that of the new `AlterAction::SetAs`.
 - `ast::DmlTarget` is what a `DeleteStatement` or an `UpdateStatement` changes, with its alias.
+- `Statement::Drop` is also `DROP FUNCTION`, whose types are `DropStmt::argument_types`.
 
 ## 0.5.0 - 2026-12-30
 

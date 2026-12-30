@@ -296,13 +296,7 @@ tree_types! {
         pub is_if_exists: bool,
         pub name_path: Vec<String>,
         pub drop_mode: DropMode,
-    }
-
-    /// A `DROP FUNCTION` statement.
-    pub struct DropFunctionStmt {
-        pub is_if_exists: bool,
-        pub name_path: Vec<String>,
-        /// The parameter types the statement lists to pick an overload.
+        /// The parameter types that `DROP FUNCTION` lists to pick an overload.
         pub argument_types: Option<Vec<Type>>,
     }
 

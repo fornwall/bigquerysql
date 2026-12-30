@@ -598,22 +598,15 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(crate) fn resolve_drop_function(&self, stmt: &ast::DropStatement) -> Result<r::Statement> {
-        let argument_types = stmt
-            .parameters
-            .as_ref()
-            .map(|parameters| {
-                let parameters = parameters.parameters.iter();
-                parameters
-                    .map(|parameter| self.resolve_drop_function_parameter(parameter))
-                    .collect::<Result<Vec<Type>>>()
-            })
-            .transpose()?;
-        Ok(r::Statement::DropFunction(r::DropFunctionStmt {
-            is_if_exists: stmt.is_if_exists,
-            name_path: identifier_vector(&stmt.name),
-            argument_types,
-        }))
+    /// The types of the parameters that `DROP FUNCTION` lists.
+    pub(super) fn resolve_dropped_argument_types(
+        &self,
+        parameters: &ast::FunctionParameters,
+    ) -> Result<Vec<Type>> {
+        let parameters = parameters.parameters.iter();
+        parameters
+            .map(|parameter| self.resolve_drop_function_parameter(parameter))
+            .collect()
     }
 
     fn resolve_drop_function_parameter(&self, parameter: &ast::FunctionParameter) -> Result<Type> {
