@@ -562,3 +562,18 @@ SELECT (SELECT ANY_VALUE(z HAVING MAX t.a) FROM UNNEST([1]) AS z) FROM (SELECT 1
 SELECT (SELECT SUM(z) OVER (PARTITION BY t.a ORDER BY t.s) FROM UNNEST([1]) AS z) FROM (SELECT 1 AS a, 'x' AS s) AS t GROUP BY ALL
 SELECT a, WITH(z AS a, z + RAND()) FROM (SELECT 1 AS a) GROUP BY ALL
 SELECT WITH(z AS ST_GEOGPOINT(1, 1), z) FROM (SELECT 1 AS a) GROUP BY ALL
+
+# A field that the ORDER BY of an aggregate sorts by is no longer found by its path as the key of the
+# GROUP BY, unless the key is an item of the select list. ORDER BY looks for the expression of the key
+SELECT ARRAY_AGG(t.b ORDER BY t.b), t.b FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY t.b
+  SELECT list expression references t.b which is neither grouped nor aggregated at [1:37]
+SELECT t.b, STRING_AGG(t.b ORDER BY t.b) FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY t.b
+  SELECT list expression references t.b which is neither grouped nor aggregated at [1:8]
+SELECT ARRAY_AGG(DISTINCT t.b ORDER BY t.b) FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY t.b HAVING t.b = 'a'
+  HAVING clause expression references t.b which is neither grouped nor aggregated at [1:110]
+SELECT ARRAY_AGG(s.y ORDER BY s.y), s.y FROM (SELECT STRUCT(1 AS y) AS s) GROUP BY s.y
+  SELECT list expression references s.y which is neither grouped nor aggregated at [1:37]
+SELECT ARRAY_AGG(t.b ORDER BY t.b), t.b FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY 2
+SELECT ARRAY_AGG(b ORDER BY b), b FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY b
+SELECT ARRAY_AGG(t.b ORDER BY t.b) FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY t.b ORDER BY t.b
+SELECT ARRAY_AGG(t.b ORDER BY t.a), t.b FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY t.b

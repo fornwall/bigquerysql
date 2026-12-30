@@ -3,8 +3,9 @@ use super::index::Names;
 use super::prune::ColumnIdSet;
 use super::types;
 use super::{
-    Analyzer, CallKinds, EnclosingQuery, ExprContext, HorizontalAggregationContext, Scope,
-    SelectItem, SelectItemKind, Stage, functions, is_internal_alias, numbered_name,
+    Analyzer, CallKinds, EnclosingQuery, ExprContext, HorizontalAggregationContext,
+    ORDER_BY_PRODUCER, Scope, SelectItem, SelectItemKind, Stage, functions, is_internal_alias,
+    numbered_name,
 };
 use crate::ascii::AsciiCase as _;
 use crate::ascii::starts_with_names;
@@ -161,8 +162,16 @@ impl Aggregation {
 
     fn push_group_key(&mut self, key: r::ComputedColumn) {
         let definition = self.precomputed_definition(&key.expr).cloned();
+        self.record_grouped_path(&key.expr, key.column.clone());
+        // BigQuery finds no path by a key that the ORDER BY of an aggregate computed.
+        let is_sort_key = match &key.expr {
+            r::Expr::ColumnRef { column, .. } => *column.table_name == *ORDER_BY_PRODUCER,
+            _ => false,
+        };
+        if let Some(definition) = definition.as_ref().filter(|_| !is_sort_key) {
+            self.record_grouped_path(definition, key.column.clone());
+        }
         for expr in [Some(&key.expr), definition.as_ref()].into_iter().flatten() {
-            self.record_grouped_path(expr, key.column.clone());
             if let Some(hash) = group_key_hash(expr) {
                 self.group_key_index.insert(hash, self.group_by_list.len());
             }
