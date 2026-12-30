@@ -21,32 +21,24 @@ impl Parser<'_> {
     }
 
     fn parse_generic_entity_type(&mut self) -> Identifier {
-        let span = self.span();
+        let span = self.bump();
         let name = self.text(span);
         if Entity::of(name).is_none() {
-            let message = format!("{name} is not a supported object type");
+            let message = format_args!("{name} is not a supported object type");
             self.fail_unprefixed(span, message);
         }
-        self.bump();
-        Identifier {
-            name: name.into(),
-            span,
-        }
+        self.identifier_from(span)
     }
 
     fn parse_generic_sub_entity_type(&mut self) -> Identifier {
-        let span = self.span();
-        let name = self.text(span);
-        if !self.at(kw::REPLICA) {
-            let quoted = to_identifier_literal(name);
-            let message = format!("{quoted} is not a supported nested object type");
+        let is_supported = self.at(kw::REPLICA);
+        let span = self.bump();
+        if !is_supported {
+            let name = to_identifier_literal(self.text(span));
+            let message = format_args!("{name} is not a supported nested object type");
             self.fail_unprefixed(span, message);
         }
-        self.bump();
-        Identifier {
-            name: name.into(),
-            span,
-        }
+        self.identifier_from(span)
     }
 
     pub(super) fn parse_generic_entity_body(&mut self) -> Expr {
