@@ -178,6 +178,32 @@ pub(super) fn ordering(call: &Arguments<'_>) -> Result<()> {
     comparable(call, types::supports_ordering)
 }
 
+/// The operands of `&`, `|` and `^`.
+pub(super) fn bitwise(call: &Arguments<'_>) -> Result<()> {
+    match (call.args[0].ty(), call.args[1].ty()) {
+        (Type::Int64, Type::Int64) | (Type::Bytes, Type::Bytes) => Ok(()),
+        (left, right) => call.type_mismatch(format!(
+            "Bitwise operator {} requires two integer/BYTES arguments of the same type, but saw \
+             {} and {}",
+            call.function.sql_name(),
+            left.debug_string(),
+            right.debug_string()
+        )),
+    }
+}
+
+/// The first operand of `<<` and `>>`.
+pub(super) fn shift(call: &Arguments<'_>) -> Result<()> {
+    match call.args[0].ty() {
+        Type::Int64 | Type::Bytes => Ok(()),
+        other => call.type_mismatch(format!(
+            "The first argument to bitwise operator {} must be an integer or BYTES but saw {}",
+            call.function.sql_name(),
+            other.debug_string()
+        )),
+    }
+}
+
 fn comparable(call: &Arguments<'_>, is_supported: fn(&Type) -> bool) -> Result<()> {
     let mut args = call.args.iter();
     match args.find(|arg| !is_supported(input_argument_type(arg))) {

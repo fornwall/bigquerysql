@@ -20,8 +20,8 @@ pub(crate) use collation::{
 };
 pub(crate) use constraint::remove_wrapping_casts;
 pub(super) use message::{
-    argument_debug_string, argument_type_set, argument_user_facing_name, check_bitwise_same_type,
-    check_shift_first_argument, safe_error_mode_not_supported, set_member_name, unable_to_coerce,
+    argument_debug_string, argument_type_set, argument_user_facing_name,
+    safe_error_mode_not_supported, set_member_name, unable_to_coerce,
 };
 pub(crate) use named::{
     ArgumentName, ArgumentSpans, Misplaced, argument_value, at_argument,

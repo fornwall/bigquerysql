@@ -2271,10 +2271,12 @@ builtin_functions! {
     },
     InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) {
         sql: Some(&INFIX.named("&")),
+        argument_check: Some(check::bitwise),
         null_for_null: Known,
     },
     InternalBitwiseLeftShift => "$bitwise_left_shift" = OPERATOR(BITWISE_SHIFT) {
         sql: Some(&INFIX.named("<<")),
+        argument_check: Some(check::shift),
         null_for_null: Known,
     },
     InternalBitwiseNot => "$bitwise_not" = OPERATOR([Int64] -> Int64; [Bytes] -> Bytes) {
@@ -2283,14 +2285,17 @@ builtin_functions! {
     },
     InternalBitwiseOr => "$bitwise_or" = OPERATOR(BITWISE_BINARY) {
         sql: Some(&INFIX.named("|")),
+        argument_check: Some(check::bitwise),
         null_for_null: Known,
     },
     InternalBitwiseRightShift => "$bitwise_right_shift" = OPERATOR(BITWISE_SHIFT) {
         sql: Some(&INFIX.named(">>")),
+        argument_check: Some(check::shift),
         null_for_null: Known,
     },
     InternalBitwiseXor => "$bitwise_xor" = OPERATOR(BITWISE_BINARY) {
         sql: Some(&INFIX.named("^")),
+        argument_check: Some(check::bitwise),
         null_for_null: Known,
     },
     InternalCaseNoValue => "$case_no_value" = SCALAR([rep(Bool), rep(Any1), Any1] -> Any1) {

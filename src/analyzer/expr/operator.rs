@@ -1,6 +1,5 @@
 use super::cast::cast_operators_are_not_supported;
 use crate::analyzer::expr::CallArguments;
-use crate::analyzer::functions;
 use crate::analyzer::types::is_untyped_null;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast::{self, BinaryOp, UnaryOp};
@@ -132,9 +131,6 @@ impl Analyzer<'_> {
         use BinaryOp::*;
         let function = binary_operator_function(op, operands[1]);
         let operands = CallArguments::pair(operands[0], operands[1]);
-        if matches!(op, BitAnd | BitOr | BitXor) {
-            functions::check_bitwise_same_type(op.symbol(), &args[0], &args[1], span)?;
-        }
         let null_operands = match op {
             Is | IsNot | IsDistinctFrom | IsNotDistinctFrom => Ok(()),
             _ => check_no_null_operand(op.symbol(), &args, operands),
@@ -173,12 +169,10 @@ impl Analyzer<'_> {
         shift_loc: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let value = self.resolve_expr(left, scope)?;
-        let amount = self.resolve_expr(right, scope)?;
-        functions::check_shift_first_argument(op.symbol(), &value, shift_loc)?;
-        let function = binary_operator_function(op, right);
         let operands = CallArguments::pair(left, right);
-        self.resolve_operator(function, vec![value, amount], operands.into(), shift_loc)
+        let args = self.resolve_arguments(operands, scope)?;
+        let function = binary_operator_function(op, right);
+        self.resolve_operator(function, args, operands.into(), shift_loc)
     }
 
     pub(super) fn resolve_concat_expr(

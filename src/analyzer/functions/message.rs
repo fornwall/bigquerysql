@@ -3,7 +3,7 @@ use crate::analyzer::types::{
     is_untyped_null_argument,
 };
 use crate::ascii::AsciiCase as _;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Span};
 use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
@@ -376,41 +376,6 @@ fn case_without_operand(args: &[r::Expr]) -> String {
     message.push(' ');
     message.push_str(&argument_user_facing_name(otherwise));
     message
-}
-
-pub(crate) fn check_bitwise_same_type(
-    op: &str,
-    lhs: &r::Expr,
-    rhs: &r::Expr,
-    span: Span,
-) -> Result<()> {
-    let (lt, rt) = (lhs.ty(), rhs.ty());
-    if lt != rt || !matches!(lt, Type::Int64 | Type::Bytes) {
-        return Err(Error::type_mismatch(
-            span,
-            format!(
-                "Bitwise operator {op} requires two integer/BYTES arguments of the same type, but \
-                 saw {} and {}",
-                lt.debug_string(),
-                rt.debug_string()
-            ),
-        ));
-    }
-    Ok(())
-}
-
-pub(crate) fn check_shift_first_argument(op: &str, lhs: &r::Expr, span: Span) -> Result<()> {
-    let lt = lhs.ty();
-    if matches!(lt, Type::Int64 | Type::Bytes) {
-        return Ok(());
-    }
-    Err(Error::type_mismatch(
-        span,
-        format!(
-            "The first argument to bitwise operator {op} must be an integer or BYTES but saw {}",
-            lt.debug_string()
-        ),
-    ))
 }
 
 pub(crate) fn safe_error_mode_not_supported(name: &str, span: Span) -> Error {
