@@ -305,18 +305,8 @@ impl Analyzer<'_> {
                 crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
             } else if !builtin.is_resolvable() {
                 if builtin == BuiltinFunction::Flatten {
-                    // BigQuery counts FLATTEN's arguments before reading them, and reports a call
-                    // with one or two as a function it does not have. SHORTCUT: it reads those
-                    // arguments first, flattening array paths, so an argument error is reported
-                    // instead; resolve them under array path flattening before reporting the name.
                     reject_scalar_call_modifiers(&function, &call)?;
-                    if !matches!(call.args.len(), 1 | 2) {
-                        reject!(
-                            span,
-                            "Number of arguments does not match for function FLATTEN. Supported \
-                             signature: FLATTEN(ARRAY, [depth => INT64])"
-                        );
-                    }
+                    self.check_flatten_arguments(&call, scope)?;
                 }
                 return Err(self.unresolvable_builtin_not_found(builtin, &call, scope));
             }

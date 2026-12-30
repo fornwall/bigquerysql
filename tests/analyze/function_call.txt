@@ -177,6 +177,38 @@ SELECT SAFE.x.y.sum() OVER () FROM UNNEST([1]) AS x
 SELECT x.net.host() OVER () FROM UNNEST([1]) AS x
   Function not found: x.net.host; Did you mean net.host?; Calling multi-part function names in chained call syntax requires parentheses; Did you mean x.(net.host)(...)? at [1:8]
 
+# FLATTEN is a function that BigQuery does not have, which it says once it has read the arguments
+# dry runs against bigquerytest-503519, 2026-12-30
+SELECT FLATTEN(nope) FROM (SELECT [STRUCT([1] AS b)] AS a) t
+  Unrecognized name: nope at [1:16]
+SELECT FLATTEN([1], nope)
+  Unrecognized name: nope at [1:21]
+SELECT FLATTEN(x => nope)
+  Unrecognized name: nope at [1:21]
+SELECT ([1]).FLATTEN(depth => nope)
+  Unrecognized name: nope at [1:31]
+SELECT SAFE.FLATTEN(nope)
+  Unrecognized name: nope at [1:21]
+SELECT FLATTEN(depth => 1, [1])
+  Call to function GoogleSQL:flatten must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:16]
+SELECT FLATTEN([1], dept => 1)
+  Function not found: FLATTEN at [1:8]
+SELECT FLATTEN(NOSUCHF(1))
+  Function not found: NOSUCHF at [1:16]
+SELECT x FROM UNNEST([1]) x WHERE FLATTEN(COUNT(*)) = 1
+  Aggregate function COUNT(*) not allowed in WHERE clause at [1:43]
+# Its first argument is a path that may reach through arrays
+SELECT FLATTEN(t.a.b, depth => 1) FROM (SELECT [STRUCT([1] AS b)] AS a) t
+  Function not found: FLATTEN at [1:8]
+SELECT FLATTEN(t.a.b[0]) FROM (SELECT [STRUCT([1] AS b)] AS a) t
+  Function not found: FLATTEN at [1:8]
+SELECT FLATTEN(t.a.nope) FROM (SELECT [STRUCT([1] AS b)] AS a) t
+  Field name nope does not exist in STRUCT<b ARRAY<INT64>> at [1:20]
+SELECT FLATTEN(t.a.b.c) FROM (SELECT [STRUCT([1] AS b)] AS a) t
+  Cannot access field c on a value with type INT64 at [1:22]
+SELECT FLATTEN(t.a.b + 1) FROM (SELECT [STRUCT([1] AS b)] AS a) t
+  Cannot access field b on a value with type ARRAY<STRUCT<b ARRAY<INT64>>> at [1:20]
+
 # OVER on a function without a window reads the arguments and not the window
 SELECT FLATTEN(nope) OVER () FROM UNNEST([1]) AS x
   Unrecognized name: nope at [1:16]

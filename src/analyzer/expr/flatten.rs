@@ -1,7 +1,9 @@
-//! The array an operator reads, `x IN UNNEST(arr.f)`: there, and nowhere else, a field access reaches through
-//! an array, and `arr.f` holds the `f` of every element of `arr`.
+//! The array an operator reads, `x IN UNNEST(arr.f)`: there, and in a call of FLATTEN, a field access
+//! reaches through an array, and `arr.f` holds the `f` of every element of `arr`.
 
+use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::expr::subquery::mark_parameter_references_correlated;
+use crate::analyzer::functions::{argument_value, misplaced_argument};
 use crate::analyzer::{Analyzer, Scope, project_scan};
 use crate::ast;
 use crate::error::Result;
@@ -29,6 +31,34 @@ impl Analyzer<'_> {
             array = self.flattened_array(array, arrays);
         }
         Ok(vec![operand, array])
+    }
+
+    /// Finds the errors in the arguments of a call of FLATTEN, which BigQuery reads before it says
+    /// that it does not have the function.
+    pub(super) fn check_flatten_arguments(
+        &mut self,
+        call: &UnresolvedCall<'_>,
+        scope: &Scope,
+    ) -> Result<()> {
+        if !matches!(call.args.len(), 1 | 2) {
+            reject!(
+                call.span,
+                "Number of arguments does not match for function FLATTEN. Supported signature: \
+                 FLATTEN(ARRAY, [depth => INT64])"
+            );
+        }
+        for (index, arg) in call.args.iter().enumerate() {
+            let value = argument_value(arg);
+            if index == 0 {
+                self.resolve_through_arrays(value, scope, &mut Vec::new())?;
+            } else {
+                self.resolve_expr(value, scope)?;
+            }
+        }
+        match misplaced_argument(&call.args.input().names) {
+            Some(misplaced) => Err(misplaced.error("GoogleSQL:flatten")),
+            None => Ok(()),
+        }
     }
 
     fn resolve_through_arrays(
