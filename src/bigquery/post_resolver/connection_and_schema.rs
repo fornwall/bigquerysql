@@ -2,6 +2,7 @@
 //! `UNDROP SCHEMA`.
 
 use super::*;
+use crate::ascii::AsciiCase as _;
 use crate::bigquery::time_travel::check_snapshot_expression;
 
 pub(super) fn created_connection(
@@ -11,10 +12,14 @@ pub(super) fn created_connection(
     if create.create_mode == r::CreateMode::CreateOrReplace {
         reject!("CREATE OR REPLACE CONNECTION is not supported");
     }
-    values.check_plain_options(&create.option_list, OptionTarget::Connection)?;
+    let options = values.check_options(&create.option_list, &OptionTarget::Connection.into())?;
     connection_name(&create.name_path)?;
     if !has_option(&create.option_list, "connection_type") {
         reject!("CREATE CONNECTION must specify a type");
+    }
+    let connection_type = options.string("connection_type").unwrap_or_default();
+    if !connection_type.eq_ignore_case("CLOUD_RESOURCE") {
+        reject!("Unsupported connection type: {connection_type}");
     }
     Ok(())
 }

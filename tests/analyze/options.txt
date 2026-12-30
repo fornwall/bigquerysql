@@ -26,6 +26,9 @@ CREATE SCHEMA sq_scratch_probe_zz OPTIONS(use_longest_match = true)
   Unsupported option 'use_longest_match' in schema OPTIONS
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(failover_reservation = 'x')
   CREATE SCHEMA does not support the option: failover_reservation
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(primary_replica = NULL, failover_reservation = NULL)
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(primary_replica = NULL, replica_kms_key = 'x')
+  CREATE SCHEMA does not support the option: replica_kms_key
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(primary_replica = 'x')
   CREATE SCHEMA does not support the option: primary_replica
 CREATE SCHEMA sq_scratch_probe_zz OPTIONS(replica_kms_key = 'x')

@@ -344,3 +344,24 @@ CREATE ASSIGNMENT `p.region-us.r.a` OPTIONS(principal=NULL, precedence=NULL, con
 ALTER BI_CAPACITY `p.region-us.default` SET OPTIONS(preferred_tables=NULL)
 ALTER BI_CAPACITY `p.region-us.default` SET OPTIONS(size_gb=NULL)
   NULL is not allowed for size_gb; failed to set 'size_gb' in BI_CAPACITY OPTIONS
+
+# Options that go only together
+ALTER RESERVATION r SET OPTIONS(failover_mode='SOFT')
+  To fail over a reservation, is_primary should be set to true when specifying the failover_mode.
+ALTER RESERVATION `p.region-us.r` SET OPTIONS(failover_mode='SOFT', is_primary=FALSE)
+CREATE RESERVATION `p.region-us.r` OPTIONS(failover_mode='SOFT')
+CREATE DATA_POLICY `p.region-us.d` OPTIONS(data_policy_type='data_masking_policy')
+  'masking_expression' must be specified with a non empty value.
+CREATE DATA_POLICY `p.region-us.d` OPTIONS(data_policy_type='DATA_MASKING_POLICY', masking_expression='')
+  'masking_expression' must be specified with a non empty value.
+CREATE DATA_POLICY `p.region-us.d` OPTIONS(data_policy_type='DATA_MASKING_POLICY', masking_expression='d.f')
+CREATE DATA_POLICY `p.region-us.d` OPTIONS(masking_expression=NULL)
+  Data policy of type RAW_DATA_ACCESS_POLICY does not allow 'masking_expression'.
+CREATE DATA_POLICY `p.region-us.d` OPTIONS(masking_expression='x', data_policy_type='column_level_security_policy')
+  Data policy type 'COLUMN_LEVEL_SECURITY_POLICY' is not supported.
+CREATE DATA_POLICY `p.region-us.d` OPTIONS(data_policy_type=NULL)
+  Data policy type 'DATA_POLICY_TYPE_UNSPECIFIED' is not supported.
+ALTER DATA_POLICY `p.region-us.d` SET OPTIONS(masking_expression='d.f')
+  Data policy of type DATA_POLICY_TYPE_UNSPECIFIED does not allow 'masking_expression'.
+ALTER DATA_POLICY `p.region-us.d` SET OPTIONS(data_policy_type='DATA_MASKING_POLICY'), SET CONDITION (TRUE), SET CONDITION (TRUE)
+  'masking_expression' must be specified with a non empty value.

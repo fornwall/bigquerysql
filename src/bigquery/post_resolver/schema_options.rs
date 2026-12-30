@@ -12,7 +12,7 @@ pub(super) fn created_schema(
 ) -> Result<()> {
     let options = values.check_options(&schema.option_list, &OptionTarget::Schema.into())?;
     let refused = ["primary_replica", "replica_kms_key", "failover_reservation"];
-    if let Some(name) = first_option(&schema.option_list, &refused) {
+    if let Some(name) = refused.into_iter().find(|name| options.is_given(name)) {
         reject!("CREATE SCHEMA does not support the option: {name}");
     }
     expirations_are_positive(&options)?;
@@ -39,8 +39,13 @@ pub(super) fn altered_schema(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     // `alter::action_after_set_options` allows one SET OPTIONS action at most.
-    if let Some(options) = actions.iter().find_map(set_options_list) {
-        let options = values.check_options(options, &OptionTarget::Schema.into())?;
+    if let Some(list) = actions.iter().find_map(set_options_list) {
+        let options = values.check_options(list, &OptionTarget::Schema.into())?;
+        if has_option(list, "primary_replica")
+            && options.string("primary_replica").is_none_or(str::is_empty)
+        {
+            reject!("ALTER SCHEMA OPTION 'primary_replica' cannot be set to NULL or empty.");
+        }
         labels::valid_labels(options.value("labels"))?;
         time_travel(&options)?;
         shortest_table_expiration(&options)?;

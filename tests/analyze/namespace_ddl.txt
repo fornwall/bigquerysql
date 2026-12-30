@@ -188,10 +188,12 @@ UNDROP SCHEMA zz_no_such_ds OPTIONS(location = 'a', location = 'b')
 UNDROP SCHEMA IF NOT EXISTS zz_no_such_ds
   BigQuery: Not found: Dataset bigquerytest-503519:zz_no_such_ds
 
-# A connection type value is not checked
-# The accepted connection types are not enumerated.
-CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 'NOT_A_TYPE')
-  BigQuery: Unsupported connection type: NOT_A_TYPE
+# CREATE CONNECTION makes only one type of connection
+CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 'cloud_resource')
+CREATE CONNECTION IF NOT EXISTS `us.zz_conn_probe` OPTIONS(connection_type = 'SPARK')
+  Unsupported connection type: SPARK
+CREATE CONNECTION `us.zz_conn_probe` OPTIONS()
+  CREATE CONNECTION must specify a type
 CREATE CONNECTION zz_bare_conn OPTIONS(connection_type = 'NOT_A_TYPE')
   connection name "zz_bare_conn" cannot be resolved: cannot determine project name or location.
 
@@ -245,6 +247,10 @@ ALTER SCHEMA sq_scratch SET OPTIONS(is_case_insensitive = true)
 ALTER SCHEMA sq_scratch SET OPTIONS(labels = [('k', 'v')])
 ALTER SCHEMA sq_scratch SET OPTIONS(max_time_travel_hours = 48)
 ALTER SCHEMA sq_scratch SET OPTIONS(primary_replica = 'r')
+ALTER SCHEMA sq_scratch SET OPTIONS(primary_replica = NULL, labels = [('A', 'b')])
+  ALTER SCHEMA OPTION 'primary_replica' cannot be set to NULL or empty.
+ALTER SCHEMA sq_scratch SET OPTIONS(max_time_travel_hours = 1, primary_replica = '')
+  ALTER SCHEMA OPTION 'primary_replica' cannot be set to NULL or empty.
 ALTER SCHEMA sq_scratch SET OPTIONS(storage_billing_model = 'LOGICAL')
 
 # Alter schema reports its location option first
