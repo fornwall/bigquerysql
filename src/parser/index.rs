@@ -15,7 +15,13 @@ impl Parser<'_> {
             (kw::VECTOR, IndexType::Vector),
             (kw::AI, IndexType::Ai),
         ]);
-        self.expect(kw::INDEX);
+        if index_type.is_some() {
+            self.expect(kw::INDEX);
+        } else if null_filtered.is_some() {
+            self.expect_or(kw::INDEX, &["AI", "SEARCH", "VECTOR"]);
+        } else if !self.eat(kw::INDEX) {
+            self.fail_unexpected();
+        }
         let is_if_not_exists = self.parse_if_not_exists();
         let name = self.parse_path_expression();
         self.expect_or(kw::ON, &["."]);

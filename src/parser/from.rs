@@ -10,7 +10,7 @@ use crate::lexer::token::TokenKind;
 enum TableNameBase {
     Path,
     Unnest,
-    DashedOrSlashed,
+    Dashed,
 }
 
 impl Parser<'_> {
@@ -115,7 +115,7 @@ impl Parser<'_> {
         let (mut path, is_dashed) = self.parse_maybe_dashed_name();
         if is_dashed {
             path = self.extend_path_expression(path);
-            self.reject_table_name_suffix(TableNameBase::DashedOrSlashed);
+            self.reject_table_name_suffix(TableNameBase::Dashed);
         } else {
             path = self.extend_path_expression_deferring_dot(path);
             if allow_tvf && self.at(TokenKind::LParen) {
@@ -176,7 +176,7 @@ impl Parser<'_> {
     }
 
     fn reject_table_name_suffix(&mut self, base: TableNameBase) {
-        let advises = base != TableNameBase::DashedOrSlashed;
+        let advises = base != TableNameBase::Dashed;
         if advises && self.at(TokenKind::LBracket) {
             self.fail(
                 self.span(),

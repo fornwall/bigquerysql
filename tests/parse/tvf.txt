@@ -60,3 +60,6 @@ select proto
 TABLE IF(1)
 TABLE IF EXISTS t
   Syntax error: Expected "(" but got keyword EXISTS at [1:10]
+SELECT * FROM f(TABLE IF(1), a => TABLE IF(2))
+SELECT * FROM f(TABLE IF x)
+  Syntax error: Expected "(" but got identifier "x" at [1:26]

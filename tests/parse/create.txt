@@ -135,7 +135,7 @@ create index idx on t(c1) options(x=1), y
 create index idx on t(c1) partition by a options(x=1), y
   Syntax error: Expected end of input but got "," at [1:54]
 create unique
-  Syntax error: Expected keyword INDEX but got end of statement at [1:14]
+  Syntax error: Unexpected end of statement at [1:14]
 
 # Options list boundaries
 CREATE SCHEMA s OPTIONS(FROM x)
@@ -152,3 +152,11 @@ CREATE SCHEMA s OPTIONS(=v)
   Syntax error: Expected ")" but got "=" at [1:25]
 CREATE SCHEMA s OPTIONS(a=1, true)
   Syntax error: Unexpected keyword TRUE at [1:30]
+
+# An error names the kinds of index that may still come
+CREATE UNIQUE x
+  Syntax error: Unexpected identifier "x" at [1:15]
+CREATE UNIQUE NULL_FILTERED x
+  Syntax error: Expected keyword AI or keyword INDEX or keyword SEARCH or keyword VECTOR but got identifier "x" at [1:29]
+CREATE SEARCH x
+  Syntax error: Expected keyword INDEX but got identifier "x" at [1:15]

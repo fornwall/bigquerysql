@@ -163,6 +163,7 @@ impl Parser<'_> {
     fn table_clause_at(&self, offset: usize) -> bool {
         self.at_nth(offset, kw::TABLE)
             && (self.identifier_at(offset + 1)
+                || self.at_nth(offset + 1, kw::IF)
                 || self.at_nth(offset + 1, [TokenKind::LParen, TokenKind::StringLiteral]))
     }
 
