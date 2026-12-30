@@ -117,6 +117,8 @@ CREATE FUNCTION d.f() AS (@@dataset_id)
   Invalid reference to system variable @@dataset_id
 CREATE TABLE FUNCTION d.tf() AS (SELECT @@dataset_id AS d)
   Invalid reference to system variable @@dataset_id
+CREATE AGGREGATE FUNCTION d.f(x INT64) AS (LENGTH(@@project_id) + SUM(x + LENGTH(@@dataset_id)))
+  Invalid reference to system variable @@dataset_id
 CREATE TABLE d.t AS SELECT @@dataset_id AS d
 CREATE TABLE d.t2 (x STRING) OPTIONS(description=@@dataset_id)
 

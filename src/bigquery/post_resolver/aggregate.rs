@@ -1,13 +1,5 @@
 use super::*;
 
-fn safe_error_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
-    if matches!(function, Function::Builtin(builtin) if builtin.has_sql_group()) {
-        function.called_name(alias)
-    } else {
-        super::bare_called_name(function, alias)
-    }
-}
-
 /// SAFE on an aggregate or analytic call, which BigQuery rejects before reading its arguments.
 pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     let (kind, function, alias, error_mode) = match expr {
@@ -22,10 +14,12 @@ pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     if error_mode != r::ErrorMode::SafeErrorMode {
         return Ok(());
     }
-    Err(invalid!(
-        "SAFE is unsupported with {kind} function {}",
-        safe_error_name(function, alias)
-    ))
+    let name = function.called_name(alias);
+    let name = match function {
+        Function::Builtin(builtin) if builtin.has_sql_group() => &name,
+        _ => bare_function_name(&name),
+    };
+    reject!("SAFE is unsupported with {kind} function {name}")
 }
 
 /// Checks an aggregate call in BigQuery's order, once its arguments are checked.

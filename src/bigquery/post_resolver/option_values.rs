@@ -92,11 +92,14 @@ impl<'c> OptionValueChecker<'c> {
 }
 
 fn positive_partition_expiration(days: &r::Value) -> Result<()> {
-    match days {
-        r::Value::Float64(days) if *days > 0.0 => Ok(()),
-        r::Value::Float64(_) => Err(invalid!("{PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE}")),
-        _ => Ok(()),
+    if is_no_positive_float(days) {
+        reject!("{PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE}");
     }
+    Ok(())
+}
+
+pub(super) fn is_no_positive_float(value: &r::Value) -> bool {
+    matches!(value, r::Value::Float64(number) if number.is_nan() || *number <= 0.0)
 }
 
 pub(super) fn table_option_values(
@@ -108,9 +111,7 @@ pub(super) fn table_option_values(
     let Some(days) = table_options(&table.option_list, &target.into(), values)? else {
         return Ok(());
     };
-    let is_a_clone_or_copy =
-        matches!(created.stmt, S::CreateTable(create) if is_clone_or_copy(create));
-    if created.partition_by_list.is_empty() && !is_a_clone_or_copy {
+    if created.partition_by_list.is_empty() && !created.is_clone_or_copy() {
         return Ok(());
     }
     if days != r::Value::Null

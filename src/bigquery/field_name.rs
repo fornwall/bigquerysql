@@ -59,17 +59,10 @@ pub fn reserved_column_name_error(name: &str, ty: &Type) -> Option<String> {
 
 /// Visit named fields in declaration order, descending through unnamed fields and arrays.
 fn find_nested_name<'a, T>(ty: &'a Type, check: impl Fn(&'a str) -> Option<T> + Copy) -> Option<T> {
-    match ty {
-        Type::Array(element) => find_nested_name(element, check),
-        Type::Struct(fields) => fields.iter().find_map(|field| {
-            field
-                .name
-                .as_deref()
-                .and_then(check)
-                .or_else(|| find_nested_name(&field.ty, check))
-        }),
-        _ => None,
-    }
+    ty.nested_fields().iter().find_map(|field| {
+        let found = field.name.as_deref().and_then(check);
+        found.or_else(|| find_nested_name(&field.ty, check))
+    })
 }
 
 /// The field names BigQuery reports in a result schema for struct fields named

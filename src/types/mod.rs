@@ -653,6 +653,15 @@ impl Type {
         }
     }
 
+    /// The fields of a `STRUCT` or of the elements of an `ARRAY`; empty for any other type.
+    pub(crate) fn nested_fields(&self) -> &[StructField] {
+        match self {
+            Type::Struct(fields) => fields,
+            Type::Array(element) => element.nested_fields(),
+            _ => &[],
+        }
+    }
+
     pub(crate) fn is_composite(&self) -> bool {
         matches!(self, Type::Array(_) | Type::Struct(_))
     }

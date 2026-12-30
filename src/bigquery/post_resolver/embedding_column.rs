@@ -39,9 +39,7 @@ fn embedding_column_error(column: &r::ColumnDefinition, field: &DeclaredField<'_
     let is_not = |field: &StructField, name: &str, ty: Type| {
         field.name.as_deref() != Some(name) || field.ty != ty
     };
-    let record = field.ty.array_element().unwrap_or(field.ty);
-    let subfields = record.struct_fields().unwrap_or_default();
-    match subfields {
+    match field.ty.nested_fields() {
         [] => format!(
             "Field {name} is specified as a generated embedding column, but only RECORD type is \
              allowed."

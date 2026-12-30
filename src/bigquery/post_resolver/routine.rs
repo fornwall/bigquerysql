@@ -76,11 +76,10 @@ pub(super) fn stored_scalar_language(function: &r::CreateFunctionStmt) -> Result
 }
 
 /// A stored SQL function takes no determinism specifier, and a stored JavaScript function only
-/// `DETERMINISTIC` or `NOT DETERMINISTIC`; a temporary function takes any of them.
+/// `DETERMINISTIC` or `NOT DETERMINISTIC`.
 pub(super) fn stored_function_determinism(function: &r::CreateFunctionStmt) -> Result<()> {
     use ast::DeterminismLevel as D;
     match function.determinism_level {
-        _ if function.is_temp => Ok(()),
         D::Unspecified => Ok(()),
         _ if function.language == SQL => Err(invalid!(
             "determinism specifier is not available for SQL UDFs"
@@ -100,14 +99,10 @@ pub(super) fn templated_aggregate_argument(function: &r::CreateFunctionStmt) -> 
     if !function.is_aggregate || !arguments.any(|argument| argument.ty.is_none()) {
         return Ok(());
     }
-    Err(invalid!(
-        "{}",
-        if function.is_temp {
-            "User defined aggregate function does not support template argument"
-        } else {
-            "ANY TYPE arguments are not supported for aggregate functions"
-        }
-    ))
+    if function.is_temp {
+        reject!("User defined aggregate function does not support template argument");
+    }
+    reject!("ANY TYPE arguments are not supported for aggregate functions")
 }
 
 /// The options of a function that are neither `NULL` nor an empty array, each with its value, or

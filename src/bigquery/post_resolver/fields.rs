@@ -71,13 +71,8 @@ pub(super) fn illegal_field_name(column: &r::ColumnDefinition) -> Result<()> {
 }
 
 fn illegal_nested_field_name(path: &str, ty: &Type) -> Result<()> {
-    let fields = match ty {
-        Type::Array(element) => return illegal_nested_field_name(path, element),
-        Type::Struct(fields) => fields,
-        _ => return Ok(()),
-    };
     let mut earlier = HashSet::default();
-    for (at, field) in fields.iter().enumerate() {
+    for (at, field) in ty.nested_fields().iter().enumerate() {
         let Some(name) = field.name.as_deref().filter(|name| !name.is_empty()) else {
             reject!(
                 "Illegal field name: field {} of path `{path}` has no name",
@@ -88,55 +83,45 @@ fn illegal_nested_field_name(path: &str, ty: &Type) -> Result<()> {
         if !earlier.insert(name) {
             reject!("Duplicate field name = {name}");
         }
-        if field.ty.nests_fields() {
-            illegal_nested_field_name(&format!("{path}.{name}"), &field.ty)?;
-        }
+        illegal_nested_field_name(&format!("{path}.{name}"), &field.ty)?;
     }
     Ok(())
 }
 
 pub(super) fn added_field_repeated_in_another_case(alter: &r::AlterObjectStmt) -> Result<()> {
-    added_columns(alter).try_for_each(|column| field_repeated_in_another_case("", &column.ty))
+    added_columns(alter).try_for_each(|column| nested_field_repeated("", &column.ty))
 }
 
 pub(super) fn declared_field_repeated_in_another_case(
     columns: &[r::ColumnDefinition],
 ) -> Result<()> {
+    let fields = columns.iter().map(|column| (&*column.name, &column.ty));
+    field_repeated_in_another_case("", &mut { fields })
+}
+
+/// Checks the names and types of `fields`, whose names `path` precedes in their paths.
+fn field_repeated_in_another_case<'a>(
+    path: &str,
+    fields: &mut dyn Iterator<Item = (&'a str, &'a Type)>,
+) -> Result<()> {
     let mut earlier = HashSet::default();
-    for column in columns {
-        let name = &column.name;
+    for (name, ty) in fields {
         if !earlier.insert(upper_case(name)) {
-            return reject_value(format!("Field {name} already exists in schema"));
+            return reject_value(format!("Field {path}{name} already exists in schema"));
         }
-        if column.ty.nests_fields() {
-            field_repeated_in_another_case(&format!("{name}."), &column.ty)?;
-        }
+        nested_field_repeated(&format!("{path}{name}."), ty)?;
     }
     Ok(())
+}
+
+fn nested_field_repeated(path: &str, ty: &Type) -> Result<()> {
+    let fields = ty.nested_fields().iter();
+    let mut fields = fields.map(|field| (field_name_of(field), &field.ty));
+    field_repeated_in_another_case(path, &mut fields)
 }
 
 fn upper_case(name: &str) -> String {
     name.chars().flat_map(char::to_uppercase).collect()
-}
-
-/// `path` is what precedes the name of a field in its path.
-fn field_repeated_in_another_case(path: &str, ty: &Type) -> Result<()> {
-    let fields = match ty {
-        Type::Array(element) => return field_repeated_in_another_case(path, element),
-        Type::Struct(fields) => fields,
-        _ => return Ok(()),
-    };
-    let mut earlier = HashSet::default();
-    for field in fields.iter() {
-        let name = field_name_of(field);
-        if !earlier.insert(upper_case(name)) {
-            return reject_value(format!("Field {path}{name} already exists in schema"));
-        }
-        if field.ty.nests_fields() {
-            field_repeated_in_another_case(&format!("{path}{name}."), &field.ty)?;
-        }
-    }
-    Ok(())
 }
 
 /// Checks the names of the columns that a query returns and, unless a script computes the value
@@ -248,11 +233,7 @@ pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> 
 }
 
 fn published_fields_repeating(ty: &Type) -> Result<()> {
-    let fields = match ty {
-        Type::Array(element) => return published_fields_repeating(element),
-        Type::Struct(fields) => fields,
-        _ => return Ok(()),
-    };
+    let fields = ty.nested_fields();
     if (fields.iter()).any(|field| may_equal_another(field_name_of(field))) {
         let names: Vec<&str> = fields.iter().map(field_name_of).collect();
         names_repeating_in_another_case(&names, &published_field_names(&names), false)?;

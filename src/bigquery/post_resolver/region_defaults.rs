@@ -73,18 +73,14 @@ impl Takes {
         }
     }
 
-    fn type_name(self) -> Cow<'static, str> {
-        Cow::Borrowed(match self {
-            T::Bool => "BOOL",
-            T::Int32 => "INT32",
-            T::Int64 => "INT64",
-            T::String => "STRING",
-            T::Name(name, _) => {
-                return Cow::Owned(format!(
-                    "google.cloud.bigquery.projectconfig.v1alpha1.{name}"
-                ));
-            }
-        })
+    fn type_name(self) -> String {
+        match self {
+            T::Bool => "BOOL".into(),
+            T::Int32 => "INT32".into(),
+            T::Int64 => "INT64".into(),
+            T::String => "STRING".into(),
+            T::Name(name, _) => format!("google.cloud.bigquery.projectconfig.v1alpha1.{name}"),
+        }
     }
 }
 
@@ -223,25 +219,21 @@ fn settable(entity: &Entity, setting: &Setting<'_>, value: &Value) -> Result<()>
         );
     }
     let is_of_an_id = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
-    match value {
-        Value::String(id)
-            if name == "default_cloud_resource_connection_id" && !id.chars().all(is_of_an_id) =>
-        {
-            reject!(
-                "Error parsing value of {name}. {name} option can only be set to a string \
-                 containing alphanumeric characters, underscores, or dashes."
-            )
-        }
-        _ => Ok(()),
+    if name == "default_cloud_resource_connection_id"
+        && matches!(value, Value::String(id) if !id.chars().all(is_of_an_id))
+    {
+        reject!(
+            "Error parsing value of {name}. {name} option can only be set to a string containing \
+             alphanumeric characters, underscores, or dashes."
+        );
     }
+    Ok(())
 }
 
 fn one_region<V>(entity: &Entity, settings: &[(Setting<'_>, V)]) -> Result<()> {
-    let Some(((first, _), others)) = settings.split_first() else {
-        return Ok(());
-    };
-    for (other, _) in others {
-        match (first.region, other.region) {
+    let region = settings.first().and_then(|(first, _)| first.region);
+    for (setting, _) in settings {
+        match (region, setting.region) {
             (Some(first), Some(other)) if !first.eq_ignore_case(other) => reject!(
                 "Only one region is supported per ALTER {} statement",
                 entity.sql

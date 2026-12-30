@@ -7,7 +7,7 @@ pub(super) fn read_stored_bodies(
 ) -> Result<()> {
     match stmt {
         S::CreateSnapshotTable(_) => return Ok(()),
-        S::CreateTable(create) if super::is_clone_or_copy(create) => return Ok(()),
+        S::CreateTable(create) if is_clone_or_copy(create) => return Ok(()),
         _ => {}
     }
     for node in stmt.descendants() {

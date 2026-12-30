@@ -53,7 +53,7 @@ use std::borrow::Cow;
 use crate::ascii::AsciiCase as _;
 use crate::ast::{self, SchemaObjectKind};
 use crate::error::{AnalysisKind, Error, Result};
-use crate::function::{BuiltinFunction, BuiltinFunction as B, Function};
+use crate::function::{BuiltinFunction, BuiltinFunction as B, Function, bare_function_name};
 use crate::resolved::visit::{Node, Visitable as _};
 use crate::resolved::{self as r, Statement as S};
 use crate::types::{Type, TypeParameterTree, TypeParameters};
@@ -502,6 +502,10 @@ impl<'a> Created<'a> {
         matches!(self.stmt, S::CreateTable(_) | S::LoadData(_))
     }
 
+    fn is_clone_or_copy(self) -> bool {
+        matches!(self.stmt, S::CreateTable(create) if is_clone_or_copy(create))
+    }
+
     /// Whether a query or load job writes rows into the table.
     fn writes_rows(self) -> bool {
         matches!(self.stmt, S::CreateTableAsSelect(_) | S::LoadData(_))
@@ -538,13 +542,6 @@ fn created_table(stmt: &r::Statement) -> Option<&r::CreateTableBase> {
 
 fn is_clone_or_copy(create: &r::CreateTableStmt) -> bool {
     create.clone_from.is_some() || create.copy_from.is_some()
-}
-
-fn bare_called_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
-    match function.called_name(alias) {
-        Cow::Borrowed(name) => Cow::Borrowed(crate::function::bare_function_name(name)),
-        Cow::Owned(name) => Cow::Owned(crate::function::bare_function_name(&name).to_owned()),
-    }
 }
 
 /// Refuses what BigQuery reports as an invalid value.

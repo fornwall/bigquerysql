@@ -35,14 +35,10 @@ pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
     if partition_by(&entries[0], names).is_some() {
         return Ok(());
     }
-    Err(invalid!(
-        "{}",
-        if created.declares_schema() {
-            SCHEMA_PARTITION_BY_MESSAGE
-        } else {
-            QUERY_PARTITION_BY_MESSAGE
-        }
-    ))
+    if created.declares_schema() {
+        reject!("{SCHEMA_PARTITION_BY_MESSAGE}");
+    }
+    reject!("{QUERY_PARTITION_BY_MESSAGE}")
 }
 
 pub(super) fn partition_by_identity_column(created: Created<'_>) -> Result<()> {
@@ -120,20 +116,17 @@ pub(super) fn date_part(expr: &r::Expr) -> Option<DateTimestampPart> {
     }
 }
 
-/// The table that a clone or copy is made of.
+/// Refuses the options that only a partitioned table takes on one that is not.
 pub(super) fn partition_only_table_options(
     created: Created<'_>,
     table: &r::CreateTableBase,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let is_a_clone_or_copy =
-        matches!(created.stmt, S::CreateTable(create) if is_clone_or_copy(create));
-    let is_partitioned = !created.partition_by_list.is_empty()
-        || table
-            .like_table
-            .as_ref()
-            .is_some_and(|like| like.table.partitioning.is_some());
-    if is_partitioned || is_a_clone_or_copy {
+    let like = table.like_table.as_ref();
+    if !created.partition_by_list.is_empty()
+        || like.is_some_and(|like| like.table.partitioning.is_some())
+        || created.is_clone_or_copy()
+    {
         return Ok(());
     }
     for (option, name) in partition_options(&table.option_list) {

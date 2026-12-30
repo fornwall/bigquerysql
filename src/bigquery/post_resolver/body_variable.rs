@@ -1,64 +1,29 @@
 use super::*;
 
+/// Refuses a variable in a stored body, and a system variable in any function.
 pub(super) fn stored_body_variable(stmt: &r::Statement) -> Result<()> {
-    let Some(body) = stored_body(stmt) else {
-        return Ok(());
+    let place = match stmt {
+        S::CreateView(_) | S::CreateTableFunction(_) => String::new(),
+        S::CreateFunction(function) if function.is_temp => {
+            (function.name_path.last()).map_or_default(|name| format!("; in function {name}"))
+        }
+        S::CreateFunction(_) => String::new(),
+        _ => return Ok(()),
     };
-    let nodes = std::iter::once(body.node).chain(body.aggregates.iter().map(Node::ComputedColumn));
-    for node in nodes.flat_map(Node::descendants) {
-        let (variable, is_script_variable) = match node.as_expr() {
+    for node in nodes_except_options(Node::Statement(stmt)) {
+        match node.as_expr() {
             Some(r::Expr::SystemVariable { name, .. }) => {
-                (format!("system variable @@{name}"), false)
+                reject!("Invalid reference to system variable @@{name}{place}")
             }
-            Some(r::Expr::Constant { constant, .. }) => {
-                (format!("script variable {}", constant.name), true)
+            Some(r::Expr::Constant { constant }) => {
+                let name = &constant.name;
+                return Err(Error::analysis(
+                    AnalysisKind::ScriptStepRestriction,
+                    format!("Invalid reference to script variable {name}{place}"),
+                ));
             }
-            _ => continue,
-        };
-        let message = format!(
-            "Invalid reference to {variable}{}",
-            body.in_function
-                .map_or_default(|name| format!("; in function {name}"))
-        );
-        return if is_script_variable {
-            Err(Error::analysis(
-                AnalysisKind::ScriptStepRestriction,
-                message,
-            ))
-        } else {
-            Err(invalid!("{message}"))
-        };
+            _ => {}
+        }
     }
     Ok(())
-}
-
-struct StoredBody<'a> {
-    node: Node<'a>,
-    aggregates: &'a [r::ComputedColumn],
-    in_function: Option<&'a str>,
-}
-
-fn stored_body(stmt: &r::Statement) -> Option<StoredBody<'_>> {
-    match stmt {
-        S::CreateView(view) => Some(StoredBody {
-            node: Node::Scan(view.base.query.as_ref()?),
-            aggregates: &[],
-            in_function: None,
-        }),
-        S::CreateTableFunction(function) => Some(StoredBody {
-            node: Node::Scan(function.query.as_ref()?),
-            aggregates: &[],
-            in_function: None,
-        }),
-        S::CreateFunction(function) => Some(StoredBody {
-            node: Node::Expr(function.function_expression.as_ref()?),
-            aggregates: &function.aggregate_expression_list,
-            in_function: function
-                .name_path
-                .last()
-                .filter(|_| function.is_temp)
-                .map(String::as_str),
-        }),
-        _ => None,
-    }
 }

@@ -15,10 +15,6 @@ const VALUES_WITH_RULES: [&str; 4] = [
     "max_time_travel_hours",
     "storage_billing_model",
 ];
-const EXPIRATIONS: [&str; 2] = [
-    "default_table_expiration_days",
-    "default_partition_expiration_days",
-];
 
 /// Evaluates and judges the options of a dataset one after the other, and puts the values in the
 /// place of their expressions for the rules that follow.
@@ -52,13 +48,12 @@ pub(super) fn not_for_a_new_schema(options: &[r::ResolvedOption]) -> Result<()> 
 }
 
 pub(super) fn expirations_are_positive(options: &[r::ResolvedOption]) -> Result<()> {
-    for name in EXPIRATIONS {
-        match named_option(options, name).and_then(|option| option.value.as_literal()) {
-            Some(r::Value::Float64(days)) if *days > 0.0 => {}
-            Some(r::Value::Float64(_)) => {
-                reject!("default_partition_expiration_days value in OPTIONS must be positive");
-            }
-            _ => {}
+    for name in [
+        "default_table_expiration_days",
+        "default_partition_expiration_days",
+    ] {
+        if named_literal(options, name).is_some_and(option_values::is_no_positive_float) {
+            reject!("default_partition_expiration_days value in OPTIONS must be positive");
         }
     }
     Ok(())
@@ -89,12 +84,10 @@ fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<
     let target = OptionTarget::Replica;
     option_values::plain_options(options, target, values)?;
     let is_empty = match named_option(options, "location") {
-        Some(location) => values
-            .value(location, &target.into())?
-            .is_some_and(|location| {
-                matches!(&*location, r::Value::Null)
-                    || matches!(&*location, r::Value::String(location) if location.is_empty())
-            }),
+        Some(location) => match values.value(location, &target.into())?.as_deref() {
+            Some(r::Value::String(location)) => location.is_empty(),
+            value => value == Some(&r::Value::Null),
+        },
         None => true,
     };
     if is_empty {
@@ -104,8 +97,7 @@ fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<
 }
 
 pub(super) fn shortest_table_expiration(options: &[r::ResolvedOption]) -> Result<()> {
-    if let Some(days) = named_option(options, EXPIRATIONS[0])
-        && let Some(r::Value::Float64(days)) = days.value.as_literal()
+    if let Some(r::Value::Float64(days)) = named_literal(options, "default_table_expiration_days")
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
         reject!("Table expiration is less than 3600000ms");
@@ -114,21 +106,27 @@ pub(super) fn shortest_table_expiration(options: &[r::ResolvedOption]) -> Result
 }
 
 pub(super) fn time_travel(options: &[r::ResolvedOption]) -> Result<()> {
-    let Some(hours) = named_option(options, "max_time_travel_hours") else {
+    let Some(r::Value::Int64(hours)) = named_literal(options, "max_time_travel_hours") else {
         return Ok(());
     };
-    match hours.value.as_literal() {
-        Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => Err(invalid!(
+    if !TIME_TRAVEL_HOURS.contains(hours) {
+        reject!(
             "Invalid max_time_travel_hours: The provided value \"{hours}\" is outside the allowed \
              range. Please use a value between \"{}\" and \"{}\", in multiples of \
              {TIME_TRAVEL_HOURS_STEP}.",
             TIME_TRAVEL_HOURS.start(),
             TIME_TRAVEL_HOURS.end()
-        )),
-        Some(r::Value::Int64(hours)) if hours % TIME_TRAVEL_HOURS_STEP != 0 => Err(invalid!(
+        );
+    }
+    if hours % TIME_TRAVEL_HOURS_STEP != 0 {
+        reject!(
             "Invalid max_time_travel_hours: \"{hours}\" has to be multiple of \
              {TIME_TRAVEL_HOURS_STEP}."
-        )),
-        _ => Ok(()),
+        );
     }
+    Ok(())
+}
+
+fn named_literal<'o>(options: &'o [r::ResolvedOption], name: &str) -> Option<&'o r::Value> {
+    named_option(options, name)?.value.as_literal()
 }

@@ -25,34 +25,27 @@ impl<'a> TableLookup<'a> {
 /// Why BigQuery refuses the table that `node` names, if it is a string literal or has a version
 /// other than `FOR SYSTEM_TIME AS OF`.
 pub(crate) fn unsupported_table(node: Node<'_>) -> Option<Error> {
-    let (literal, at_version, for_version) = match node {
-        Node::TablePathExpression(table) => {
-            let literal = match &table.base {
-                ast::TablePathBase::StringLiteral(literal) => Some(literal),
-                _ => None,
-            };
-            (
-                literal,
-                table.at_version.as_ref(),
-                table.for_system_time.as_deref(),
-            )
-        }
-        Node::TableClause(table) => match &table.source {
-            ast::TableClauseSource::StringLiteral(literal) => (Some(literal), None, None),
-            ast::TableClauseSource::PathWithVersion(path) => (None, Some(&path.version), None),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    if let Some(literal) = literal {
+    let literal = |span| {
         let message = "String literal table references are not supported";
-        return Some(invalid!(literal.span(), "{message}"));
-    }
-    if let Some(at) = at_version {
+        Some(invalid!(span, "{message}"))
+    };
+    let at_version = |version: &ast::AtVersionClause| {
         let message = "AT versioning clause on tables is not supported";
-        return Some(invalid!(at.span, "{message}"));
+        Some(invalid!(version.span, "{message}"))
+    };
+    match node {
+        Node::TablePathExpression(table) => match (&table.base, &table.at_version) {
+            (ast::TablePathBase::StringLiteral(name), _) => literal(name.span()),
+            (_, Some(version)) => at_version(version),
+            _ => unsupported_version(table.for_system_time.as_deref()?),
+        },
+        Node::TableClause(table) => match &table.source {
+            ast::TableClauseSource::StringLiteral(name) => literal(name.span()),
+            ast::TableClauseSource::PathWithVersion(path) => at_version(&path.version),
+            _ => None,
+        },
+        _ => None,
     }
-    unsupported_version(for_version?)
 }
 
 /// Why BigQuery refuses a table version other than `FOR SYSTEM_TIME AS OF`.

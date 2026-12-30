@@ -43,7 +43,7 @@ pub(super) fn definitions(stmt: &r::Statement) -> Result<()> {
                         function => reject!(
                             "Aggregate function {} is not allowed in a measure expression in \
                              BigQuery.",
-                            super::bare_called_name(function, call.alias).to_lower()
+                            bare_function_name(&function.called_name(call.alias)).to_lower()
                         ),
                     }
                 }

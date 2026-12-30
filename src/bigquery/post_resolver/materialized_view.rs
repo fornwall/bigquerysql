@@ -300,7 +300,7 @@ fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
             B::Rand | B::GenerateUuid | B::AiTranslate | B::ObjFetchMetadata => {
                 (if aggregates { 1 } else { 13 }, NON_DETERMINISTIC_FUNCTION)
             }
-            B::ToJsonString if args.first().is_some_and(|arg| holds_a_struct(arg.ty())) => (
+            B::ToJsonString if args.first().is_some_and(|arg| arg.ty().nests_fields()) => (
                 if aggregates { 0 } else { 12 },
                 "Materialized views may not use the TO_JSON_STRING function with a STRUCT input.",
             ),
@@ -310,13 +310,6 @@ fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
         _ => return None,
     };
     Some((place, message.into()))
-}
-
-fn holds_a_struct(ty: &Type) -> bool {
-    match ty {
-        Type::Array(element) => matches!(**element, Type::Struct(_)),
-        ty => matches!(ty, Type::Struct(_)),
-    }
 }
 
 const NON_DETERMINISTIC_FUNCTION: &str =
@@ -427,10 +420,13 @@ fn unsupported_aggregation(call: &r::AggregateCall) -> Option<Refusal> {
             Some((2, message.into()))
         }
         _ if call.multi_level.is_some() => Some((19, UNSUPPORTED_FEATURE.into())),
-        B::ArrayAgg if holds_a_struct(&call.ty) && call.order_by_item_list.is_empty() => {
+        B::ArrayAgg if call.ty.nests_fields() && call.order_by_item_list.is_empty() => {
             Some((20, STRUCT_OPERATION.into()))
         }
-        _ => holds_a_struct(&call.ty).then(|| (2, UNSUPPORTED_FEATURE.into())),
+        _ => call
+            .ty
+            .nests_fields()
+            .then(|| (2, UNSUPPORTED_FEATURE.into())),
     }
 }
 
