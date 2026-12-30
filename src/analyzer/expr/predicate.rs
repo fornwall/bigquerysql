@@ -1,9 +1,6 @@
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::functions::{self, ArgumentSpans};
-use crate::analyzer::types::{
-    Arg, add_cast_or_convert_literal, is_untyped_argument, is_untyped_parameter, supports_equality,
-    unify_args,
-};
+use crate::analyzer::types::{is_untyped_parameter, supports_equality};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{Error, Result};
@@ -113,91 +110,20 @@ impl Analyzer<'_> {
         span: crate::Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        let arms = when_thens.iter().flat_map(|(when, then)| [when, then]);
         let mut args = Vec::with_capacity(2 * when_thens.len() + 2);
-        if let Some(operand) = operand {
-            args.push(self.resolve_expr(operand, scope)?);
+        let mut spans = Vec::with_capacity(args.capacity());
+        for part in operand.into_iter().chain(arms).chain(else_result) {
+            args.push(self.resolve_expr(part, scope)?);
+            spans.push(Some(part.span()));
         }
-        for (when, then) in when_thens {
-            args.push(self.resolve_expr(when, scope)?);
-            args.push(self.resolve_expr(then, scope)?);
+        if else_result.is_none() {
+            args.push(r::Expr::literal(r::Value::Null, Type::Int64));
         }
-        args.push(match else_result {
-            Some(result) => self.resolve_expr(result, scope)?,
-            None => r::Expr::literal(r::Value::Null, Type::Int64),
-        });
-        self.finish_case(operand, when_thens, else_result, args, span)
-    }
-
-    /// Resolves the call for a `CASE` whose `args` are its operand, if it has one, each `WHEN`
-    /// and `THEN` in turn, and its `ELSE`.
-    fn finish_case(
-        &self,
-        operand: Option<&ast::Expr>,
-        when_thens: &[(ast::Expr, ast::Expr)],
-        else_result: Option<&ast::Expr>,
-        args: Vec<r::Expr>,
-        span: crate::Span,
-    ) -> Result<r::Expr> {
-        let no_match = || functions::no_matching_signature_for_case(operand.is_some(), &args, span);
-        let arms = &args[usize::from(operand.is_some())..args.len() - 1];
-        let whens = arms.iter().step_by(2);
-        let results = arms.iter().skip(1).step_by(2).chain(args.last());
-
-        let result_ty = unify_args(results.map(Arg::of).collect()).ok_or_else(no_match)?;
-        let when_ty = match operand {
-            Some(operand) => {
-                let compared = args.first().into_iter().chain(whens);
-                let ty = unify_args(compared.map(Arg::of).collect()).ok_or_else(no_match)?;
-                if !supports_equality(&ty) {
-                    return Err(Error::type_mismatch(
-                        operand.span(),
-                        format!(
-                            "Argument 1 to CASE must support equality; Type {} does not",
-                            ty.short_type_name()
-                        ),
-                    ));
-                }
-                ty
-            }
-            None => {
-                if !whens
-                    .clone()
-                    .all(|w| *w.ty() == Type::Bool || is_untyped_argument(w))
-                {
-                    return Err(no_match());
-                }
-                Type::Bool
-            }
+        let function = match operand {
+            Some(_) => BuiltinFunction::InternalCaseWithValue,
+            None => BuiltinFunction::InternalCaseNoValue,
         };
-
-        let mut unconverted = args.into_iter();
-        let mut convert = |ty: &Type, source: Option<&ast::Expr>| {
-            let arg = unconverted
-                .next()
-                .expect("`args` holds every part of the CASE");
-            add_cast_or_convert_literal(arg, ty, self.fold_env(), source.map(ast::Expr::span))
-        };
-        let mut args = Vec::with_capacity(2 * when_thens.len() + 2);
-        if operand.is_some() {
-            args.push(convert(&when_ty, operand)?);
-        }
-        for (when, then) in when_thens {
-            args.push(convert(&when_ty, Some(when))?);
-            args.push(convert(&result_ty, Some(then))?);
-        }
-        args.push(convert(&result_ty, else_result)?);
-
-        let mut signature = vec![
-            r::SignatureArgument::repeated(when_ty.clone(), when_thens.len()),
-            r::SignatureArgument::repeated(result_ty.clone(), when_thens.len()),
-            r::SignatureArgument::required(result_ty.clone()),
-        ];
-        let function = if operand.is_some() {
-            signature.insert(0, r::SignatureArgument::required(when_ty));
-            BuiltinFunction::InternalCaseWithValue
-        } else {
-            BuiltinFunction::InternalCaseNoValue
-        };
-        functions::resolve_synthetic_call(function, args, result_ty, "CASE", span, Some(signature))
+        self.resolve_operator(function, args, ArgumentSpans::Each(spans), span)
     }
 }

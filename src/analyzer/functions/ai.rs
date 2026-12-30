@@ -167,7 +167,7 @@ pub(super) fn parse_document(call: &Arguments<'_>) -> Result<()> {
             call.span,
             "The document argument to AI.PARSE_DOCUMENT must be a STRING or ObjectRef STRUCT, but \
              got {}.",
-            ty.internal_short_type_name()
+            ty.internal_type_name()
         );
     }
     service(call)

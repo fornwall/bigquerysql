@@ -321,3 +321,8 @@ default: SELECT x FROM t WHERE x = ?
 @…: SELECT RANGE_CONTAINS(@r, DATE '2020-01-01')
 @…: SELECT RANGE(@a, @b)
   INT64 is not supported by RANGE() at [1:8]
+@…: SELECT @p OR 1
+  No matching signature for operator OR
+    Argument types: INT64, INT64
+    Signature: BOOL OR ([BOOL, ...])
+      Argument 2: Unable to coerce type INT64 to expected type BOOL at [1:8]

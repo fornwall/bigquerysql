@@ -585,7 +585,6 @@ impl Analyzer<'_> {
             return Ok(r::DmlValue::Default(target.clone()));
         }
         let resolved = self.resolve_expr_in(clause, value, scope)?;
-        let resolved = types::coerce_null(resolved, target, self.fold_env());
         self.coerce_dml_value(resolved, target, value.span(), message)
     }
 

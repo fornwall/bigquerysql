@@ -215,7 +215,6 @@ impl Analyzer<'_> {
         let Some(ty) = option.ty.coercion_target() else {
             return Ok(value);
         };
-        let value = types::coerce_null(value, &ty, self.fold_env());
         let mismatch = |expected: &str, found: &str| {
             if option.is_set_before_analysis {
                 let problem = types::expected_type_found(expected, found);

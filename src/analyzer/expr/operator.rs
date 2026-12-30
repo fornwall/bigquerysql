@@ -1,7 +1,7 @@
 use super::cast::cast_operators_are_not_supported;
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::functions;
-use crate::analyzer::types::{coerce_null, is_untyped_null};
+use crate::analyzer::types::is_untyped_null;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast::{self, BinaryOp, UnaryOp};
 use crate::error::{Error, Result, Span};
@@ -157,11 +157,6 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let arguments = CallArguments::new(None, operands);
         let args = self.resolve_arguments(arguments, scope)?;
-        let env = self.fold_env();
-        let args = args
-            .into_iter()
-            .map(|arg| coerce_null(arg, &Type::Bool, env))
-            .collect();
         let last = &operands[operands.len() - 1];
         let function = binary_operator_function(op, last);
         let span = operands[0]
@@ -180,11 +175,10 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let value = self.resolve_expr(left, scope)?;
         let amount = self.resolve_expr(right, scope)?;
-        let args = [value, amount].map(|arg| coerce_null(arg, &Type::Int64, self.fold_env()));
-        functions::check_shift_first_argument(op.symbol(), &args[0], shift_loc)?;
+        functions::check_shift_first_argument(op.symbol(), &value, shift_loc)?;
         let function = binary_operator_function(op, right);
         let operands = CallArguments::pair(left, right);
-        self.resolve_operator(function, args.into(), operands.into(), shift_loc)
+        self.resolve_operator(function, vec![value, amount], operands.into(), shift_loc)
     }
 
     pub(super) fn resolve_concat_expr(

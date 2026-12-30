@@ -161,7 +161,7 @@ pub(super) fn resolve_call_collations(
     sql_name: &dyn Fn() -> String,
     span: Span,
     distinct: bool,
-    matched: Option<&Matched>,
+    matched: &Matched,
 ) -> Result<r::OperationCollation> {
     let collation_use = function.definition().collation;
     if collation_use == Names {
@@ -203,12 +203,12 @@ pub(super) fn resolve_call_collations(
                 ),
             ));
         }
-        let param = matched.and_then(|matched| matched.param(index));
+        let param = matched.param(index);
         // A function that takes an array and returns none reads the elements.
         let (ty, collation) = match arg.ty() {
             Type::Array(element)
                 if !matches!(ret, Type::Array(_))
-                    && param.is_none_or(|param| param.ty.is_array()) =>
+                    && param.is_some_and(|param| param.ty.is_array()) =>
             {
                 (&**element, collation.child(0).clone())
             }

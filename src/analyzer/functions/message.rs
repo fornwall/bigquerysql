@@ -210,6 +210,15 @@ pub(super) fn no_matching_signature(
             let message = first_against_rest(qualifier, headline.unwrap_or(&sql_name), args);
             return invalid!(span, "{message}");
         }
+        NoMatch::Case => {
+            let has_operand = args.len().is_multiple_of(2);
+            let message = if has_operand {
+                no_matching_call(qualifier, &sql_name, ON_THE_NEXT_LINE, &types)
+            } else {
+                case_without_operand(args)
+            };
+            return invalid!(span, "{message}");
+        }
         NoMatch::Subscript => {
             return invalid!(span, "{}", unsupported_subscript(args));
         }
@@ -325,24 +334,8 @@ fn string_literal_vs_bytes(lhs: &r::Expr, rhs: &r::Expr, rhs_ty: &Type) -> bool 
     }
 }
 
-/// The error for a `CASE` whose `args`, its operand, if it has one, each `WHEN` and `THEN` in turn
-/// and its `ELSE`, have no common types.
-pub(crate) fn no_matching_signature_for_case(
-    has_operand: bool,
-    args: &[r::Expr],
-    span: Span,
-) -> Error {
-    let message = if has_operand {
-        format!(
-            "No matching signature for operator CASE\n  Argument types: {}",
-            argument_names(args).join(", ")
-        )
-    } else {
-        case_without_operand(args)
-    };
-    invalid!(span, "{message}")
-}
-
+/// The error text for a `CASE` whose `args`, each `WHEN` and `THEN` in turn and its `ELSE`, have no
+/// common types.
 fn case_without_operand(args: &[r::Expr]) -> String {
     let (otherwise, arms) = args.split_last().expect("a CASE has an ELSE argument");
     let caseless_set = |args: &mut dyn Iterator<Item = &r::Expr>| {

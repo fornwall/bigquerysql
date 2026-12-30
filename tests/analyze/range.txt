@@ -180,6 +180,12 @@ SELECT RANGE([], [])
 SELECT RANGE(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-01, 2020-02-01)')
   RANGE<DATE> is not supported by RANGE() at [1:8]
 
+# Each STRUCT expression makes a type of its own
+SELECT RANGE(a, b) FROM (SELECT STRUCT(1 AS x) AS a, STRUCT(2 AS x) AS b)
+  RANGE() arguments must be of the same type at [1:8]
+WITH t AS (SELECT STRUCT(1 AS x) AS s) SELECT RANGE(a.s, b.s) FROM t AS a, t AS b
+  STRUCT<x INT64> is not supported by RANGE() at [1:47]
+
 # Range constructor takes null and unordered endpoints
 SELECT RANGE(NULL, DATE '2020-02-01')
 SELECT RANGE(DATE '2020-01-01', NULL)

@@ -184,7 +184,7 @@ pub(super) const fn pos_or_named(ty: BuiltinArgumentType, name: &'static str) ->
     Param::new(ty, ArgumentCardinality::Optional, Some(name))
 }
 
-/// One way to call a builtin: its parameters, required ones first, then repeated, then optional.
+/// One way to call a builtin: its parameters, the repeated ones together and the optional ones last.
 #[derive(Clone, Copy)]
 pub(super) struct Signature {
     pub(super) params: &'static [Param],
@@ -194,6 +194,8 @@ pub(super) struct Signature {
     pub(super) ret: BuiltinArgumentType,
     required: u8,
     repeated: u8,
+    /// How many parameters precede the repeated ones.
+    leading: u8,
 }
 
 impl Signature {
@@ -205,26 +207,29 @@ impl Signature {
             ret,
             required: 0,
             repeated: 0,
+            leading: 0,
         };
         let mut at = 0;
         while at < params.len() {
             let param = &params[at];
             signature.templates |= param.ty.templates();
-            match param.cardinality {
-                ArgumentCardinality::Required => signature.required += 1,
-                ArgumentCardinality::Repeated => signature.repeated += 1,
-                ArgumentCardinality::Optional => {}
-            }
             let in_order = match param.cardinality {
-                ArgumentCardinality::Required => signature.required as usize == at + 1,
-                ArgumentCardinality::Repeated => {
+                ArgumentCardinality::Required => {
+                    signature.required += 1;
+                    if signature.repeated == 0 {
+                        signature.leading += 1;
+                    }
                     (signature.required + signature.repeated) as usize == at + 1
+                }
+                ArgumentCardinality::Repeated => {
+                    signature.repeated += 1;
+                    (signature.leading + signature.repeated) as usize == at + 1
                 }
                 ArgumentCardinality::Optional => true,
             };
             assert!(
                 in_order,
-                "required parameters precede repeated ones, which precede optional ones"
+                "repeated parameters are together and optional ones are last"
             );
             assert!(
                 param.default.is_none()
@@ -502,10 +507,10 @@ impl Signature {
         }
         // Arguments before this position have no names, and those after it do.
         let positional = input.names.iter().position(Option::is_some).unwrap_or(n);
-        let repeats = (0..repetitions).flat_map(|_| required..required + repeated);
-        let params = (0..required)
-            .chain(repeats)
-            .chain(required + repeated..self.params.len());
+        let run = usize::from(self.leading)..usize::from(self.leading) + repeated;
+        let params = (0..run.start)
+            .chain((0..repetitions).flat_map(|_| run.clone()))
+            .chain(run.end..self.params.len());
         let mut places = Vec::with_capacity(n);
         for (place, index) in params.enumerate() {
             let param = &self.params[index];
@@ -745,6 +750,7 @@ pub(super) enum NoMatch {
     Inline,
     FirstAgainstTheRest(Option<&'static str>),
     InlineOverAnArray(Option<&'static str>),
+    Case,
     Subscript,
 }
 

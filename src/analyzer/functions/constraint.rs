@@ -25,20 +25,6 @@ pub(super) enum ArgForm {
     LiteralOrParameter,
 }
 
-fn bad_arg_prefix(arg: BadArgument<'_>, arity: usize, sql_name: &str) -> String {
-    match arg {
-        BadArgument::Named(name) => format!("Argument '{name}' to {sql_name}"),
-        BadArgument::At(_) if arity == 1 => format!("The argument to {sql_name}"),
-        BadArgument::At(index) => format!("Argument {} to {sql_name}", index + 1),
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum BadArgument<'a> {
-    At(usize),
-    Named(&'a str),
-}
-
 impl ArgConstraint {
     pub(super) const fn new(form: ArgForm) -> Self {
         ArgConstraint {
@@ -64,12 +50,11 @@ impl ArgConstraint {
         self
     }
 
-    pub(super) fn check_argument(
+    /// Checks what kind of expression `arg` is, which is at `at` and has `name` in errors.
+    pub(super) fn check_form(
         self,
         arg: &r::Expr,
-        bad: BadArgument<'_>,
-        arity: usize,
-        sql_name: &dyn Fn() -> String,
+        name: &dyn Fn() -> String,
         at: Span,
     ) -> Result<()> {
         let value = remove_wrapping_casts(arg);
@@ -101,30 +86,28 @@ impl ArgConstraint {
         if holds {
             return Ok(());
         }
-        let argument = bad_arg_prefix(bad, arity, &sql_name());
         Err(match self.form {
             ArgForm::Supporting(..) => Error::type_mismatch(
                 at,
                 format!(
-                    "{argument} must support {requirement}; Type {} does not",
+                    "{} must support {requirement}; Type {} does not",
+                    name(),
                     arg.ty().short_type_name()
                 ),
             ),
-            _ => invalid!(at, "{argument} must be {requirement}"),
+            _ => invalid!(at, "{} must be {requirement}", name()),
         })
     }
 
+    /// The same for the value of `arg`, where analysis knows it.
     pub(super) fn check_value(
         self,
         arg: &r::Expr,
-        bad: BadArgument<'_>,
-        arity: usize,
-        sql_name: &dyn Fn() -> String,
+        name: &dyn Fn() -> String,
         at: Span,
         env: FoldEnv<'_>,
     ) -> Result<()> {
-        let prefix = || bad_arg_prefix(bad, arity, &sql_name());
-        let reject = |what: &str| Err(invalid!(at, "{} must be {what}", prefix()));
+        let reject = |what: &str| Err(invalid!(at, "{} must be {what}", name()));
         let r::Expr::Literal { value, .. } = arg else {
             if let Some(UnfoldableCast { null_possible }) = unfoldable_cast_over_literal(arg, env)?
                 && (self.min.is_some() || self.max.is_some() || (self.is_non_null && null_possible))
@@ -132,7 +115,7 @@ impl ArgConstraint {
                 return Err(Error::unsupported(format!(
                     "{} is a CAST bigquerysql cannot constant-fold, so its value cannot be \
                      checked against the constraint GoogleSQL applies to the folded literal",
-                    prefix()
+                    name()
                 )));
             }
             return Ok(());

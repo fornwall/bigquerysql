@@ -1,4 +1,4 @@
-use super::conversion::{add_cast_or_convert_literal, coerce_null};
+use super::conversion::add_cast_or_convert_literal;
 use super::supertype::{Arg, Fields, Operand, ValueSource, supertypes};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -51,17 +51,9 @@ pub(crate) fn expected_type_found(target: &str, actual: &str) -> String {
 
 impl crate::analyzer::Analyzer<'_> {
     pub(crate) fn coerce_to_bool(&self, expr: r::Expr, clause: &str, at: Span) -> Result<r::Expr> {
-        let expr = coerce_null(expr, &Type::Bool, self.fold_env());
-        if *expr.ty() != Type::Bool {
-            return Err(Error::type_mismatch(
-                at,
-                format!(
-                    "{clause} should return type BOOL, but returns {}",
-                    crate::analyzer::functions::argument_user_facing_name(&expr)
-                ),
-            ));
-        }
-        Ok(expr)
+        self.coerce_expr_to_type(expr, &Type::Bool, Some(at), &|_, found| {
+            format!("{clause} should return type BOOL, but returns {found}")
+        })
     }
 
     pub(crate) fn coerce_expr_to_type(

@@ -13,7 +13,7 @@ use super::signature::{
     pos_or_named, rep, req, signatures,
 };
 use super::{ai, ml};
-use crate::analyzer::types::{supports_grouping, supports_ordering};
+use crate::analyzer::types::{supports_equality, supports_grouping, supports_ordering};
 use NullForNull::{Known, KnownByOwnName, KnownOverJson, Unknown};
 use SafeErrorMode::{Allowed, RejectedByResolver};
 use ScriptEvaluation::{Deferred, Fold, Unsupported};
@@ -495,6 +495,8 @@ const NON_NULL: ArgConstraint = ArgConstraint::new(ArgForm::Any).non_null();
 const KLL_QUANTILE_COUNT: ArgConstraint = NON_NULL.at_least(1);
 const KLL_PHI: ArgConstraint = NON_NULL.at_least(0).at_most(1);
 
+const SUPPORTS_EQUALITY: ArgConstraint =
+    ArgConstraint::new(ArgForm::Supporting("equality", supports_equality));
 const SUPPORTS_ORDERING: ArgConstraint =
     ArgConstraint::new(ArgForm::Supporting("ordering", supports_ordering));
 const SUPPORTS_GROUPING: ArgConstraint =
@@ -2263,10 +2265,10 @@ builtin_functions! {
         [Interval, Interval] -> Interval
     ) { sql: Some(&INFIX.named("+")), null_for_null: Known },
     InternalAnd => "$and" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: Some(&INFIX) },
-    InternalArrayAtOffset => "$array_at_offset" = SCALAR() {
+    InternalArrayAtOffset => "$array_at_offset" = SCALAR([ArrayAny1, Int64] -> Any1) {
         sql: Some(&CALL.named("array[offset()]")),
     },
-    InternalArrayAtOrdinal => "$array_at_ordinal" = SCALAR() {
+    InternalArrayAtOrdinal => "$array_at_ordinal" = SCALAR([ArrayAny1, Int64] -> Any1) {
         sql: Some(&CALL.named("array[ordinal()]")),
     },
     InternalBetween => "$between" = COMPARISON([Any1, Any1, Any1] -> Bool) {
@@ -2297,12 +2299,17 @@ builtin_functions! {
         sql: Some(&INFIX.named("^")),
         null_for_null: Known,
     },
-    InternalCaseNoValue => "$case_no_value" = SCALAR() {
-        sql: Some(&CALL.named("case")),
+    InternalCaseNoValue => "$case_no_value" = SCALAR([rep(Bool), rep(Any1), Any1] -> Any1) {
+        sql: Some(&OPERATOR.named("case").no_match(NoMatch::Case)),
         collation: Case { operand: false },
     },
-    InternalCaseWithValue => "$case_with_value" = SCALAR() {
-        sql: Some(&CALL.named("case")),
+    InternalCaseWithValue => "$case_with_value" = SCALAR([
+        req(Any1).constrained(&SUPPORTS_EQUALITY),
+        rep(Any1),
+        rep(Any2),
+        Any2,
+    ] -> Any2) {
+        sql: Some(&OPERATOR.named("case").no_match(NoMatch::Case)),
         collation: Case { operand: true },
     },
     InternalConcatOp => "$concat_op" = OPERATOR(
@@ -2473,7 +2480,8 @@ builtin_functions! {
         constant_expression: StatementOrClause,
         sql: Some(&OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST")))),
     },
-    InternalMakeArray => "$make_array" = SCALAR() {
+    InternalMakeArray => "$make_array" = SCALAR([rep(Any1)] -> ArrayAny1) {
+        sql: Some(&CALL.named("array[...]")),
         constant_expression: ArrayLiteralOnly,
         column_default: true,
     },
@@ -2513,10 +2521,10 @@ builtin_functions! {
     InternalPathConcat => "$path_concat" = GRAPH_SCALAR([GraphPath, rep(GraphPath)] -> GraphPath) {
         sql: Some(&INFIX.named("||")),
     },
-    InternalSafeArrayAtOffset => "$safe_array_at_offset" = SCALAR() {
+    InternalSafeArrayAtOffset => "$safe_array_at_offset" = SCALAR([ArrayAny1, Int64] -> Any1) {
         sql: Some(&CALL.named("array[safe_offset()]")),
     },
-    InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = SCALAR() {
+    InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = SCALAR([ArrayAny1, Int64] -> Any1) {
         sql: Some(&CALL.named("array[safe_ordinal()]")),
     },
     InternalSubscript => "$subscript" = OPERATOR([Json, Int64] -> Json; [Json, String] -> Json) {

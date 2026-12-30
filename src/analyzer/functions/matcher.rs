@@ -264,18 +264,14 @@ fn unify<'a>(
     args: impl Iterator<Item = Arg<'a>> + Clone,
     explain: Explain,
 ) -> std::result::Result<Option<Type>, String> {
-    // An untyped argument has a say only where no typed one does.
-    let mut typed = args.clone().filter(|arg| matches!(arg, Arg::Typed(_)));
-    let mut deciding: Vec<Arg<'_>> = typed.clone().collect();
-    if deciding.is_empty() {
-        deciding = args.collect();
-    }
-    if deciding.is_empty() {
+    let given: Vec<Arg<'_>> = args.clone().collect();
+    if given.is_empty() {
         return Ok(None);
     }
-    unify_args(deciding).map(Some).ok_or_else(|| {
+    unify_args(given).map(Some).ok_or_else(|| {
         explain.say(|| {
             let kind = kind.kind_string();
+            let mut typed = args.filter(|arg| matches!(arg, Arg::Typed(_)));
             format!(
                 "Unable to find common supertype for templated argument {kind}\n  \
                  Input types for {kind}: {}",

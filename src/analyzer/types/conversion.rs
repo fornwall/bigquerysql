@@ -11,18 +11,6 @@ use crate::resolved as r;
 use crate::types::{EnumType, Type};
 use std::fmt::Write as _;
 
-pub(crate) fn coerce_null(e: r::Expr, target: &Type, env: FoldEnv<'_>) -> r::Expr {
-    if is_untyped_null(&e) {
-        r::Expr::literal(r::Value::Null, target.clone())
-    } else if is_error_call(&e) && e.ty() != target {
-        retype_error_call(e, target, false)
-    } else if let Some(inferred) = env.infer_undeclared_parameter(&e, target) {
-        inferred
-    } else {
-        e
-    }
-}
-
 pub(crate) fn add_cast_or_convert_literal(
     e: r::Expr,
     target: &Type,

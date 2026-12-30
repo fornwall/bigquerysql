@@ -1172,3 +1172,15 @@ SELECT TIMESTAMP_FROM_UNIX_MILLIS(1)
   Function TIMESTAMP_FROM_UNIX_MILLIS is not yet implemented
 SELECT TIMESTAMP_FROM_UNIX_MICROS(1)
   Function TIMESTAMP_FROM_UNIX_MICROS is not yet implemented
+
+# A condition takes a value without a type, of which only [] is an error
+SELECT ERROR('a') AND 'a'
+  No matching signature for operator AND
+    Argument types: NULL, STRING
+    Signature: BOOL AND ([BOOL, ...])
+      Argument 2: Unable to coerce type STRING to expected type BOOL at [1:8]
+SELECT 1 FROM (SELECT 1 AS x) WHERE []
+  Could not cast literal [] to type BOOL at [1:37]
+SELECT CASE WHEN TRUE THEN 1 WHEN [] THEN 1 END
+  Could not cast literal [] to type BOOL at [1:35]
+SELECT CASE WHEN NULL THEN 1 WHEN ERROR('a') THEN 1 END FROM (SELECT 1 AS x) WHERE NULL

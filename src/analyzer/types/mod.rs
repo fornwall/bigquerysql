@@ -14,7 +14,7 @@ pub(super) use coercion::{
     coerces_by_value, coerces_implicitly, coercion_cost, expected_type_found, implicitly_coerces_to,
 };
 pub(super) use conversion::{
-    add_cast_or_convert_literal, add_cast_or_convert_literal_with_collation, coerce_null,
+    add_cast_or_convert_literal, add_cast_or_convert_literal_with_collation,
 };
 pub(super) use literal::{
     collapse_explicit_literal_struct, is_error_call, is_untyped, is_untyped_argument,

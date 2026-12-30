@@ -21,8 +21,7 @@ pub(crate) use collation::{
 pub(crate) use constraint::remove_wrapping_casts;
 pub(super) use message::{
     argument_debug_string, argument_type_set, argument_user_facing_name, check_bitwise_same_type,
-    check_shift_first_argument, no_matching_signature_for_case, safe_error_mode_not_supported,
-    set_member_name, unable_to_coerce,
+    check_shift_first_argument, safe_error_mode_not_supported, set_member_name, unable_to_coerce,
 };
 pub(crate) use named::{
     ArgumentName, ArgumentSpans, Misplaced, argument_value, at_argument,
@@ -47,37 +46,6 @@ use matcher::{Matched, apply, find_signature};
 use message::no_matching_signature;
 use std::borrow::Cow;
 use std::fmt::Write as _;
-
-pub(super) fn resolve_synthetic_call(
-    function: BuiltinFunction,
-    args: Vec<r::Expr>,
-    ret: Type,
-    sql_name: &'static str,
-    span: Span,
-    signature: Option<Vec<r::SignatureArgument>>,
-) -> Result<r::Expr> {
-    let collation_list = resolve_call_collations(
-        function,
-        &args,
-        &ret,
-        &|| sql_name.to_string(),
-        span,
-        false,
-        None,
-    )?;
-    let resolved = ResolvedCall {
-        function: Function::Builtin(function),
-        alias: None,
-        signature: match signature {
-            None => r::CallSignature::each_argument_required(),
-            Some(arguments) => r::CallSignature::of(arguments, &args),
-        },
-        args,
-        ty: ret,
-        collation_list,
-    };
-    Ok(resolved.into_scalar(r::ErrorMode::DefaultErrorMode, Vec::new()))
-}
 
 fn names_of_builtins(
     is_suggested: impl Fn(BuiltinFunction) -> bool,
@@ -354,7 +322,7 @@ pub(super) fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCal
     }
     let ret = matcher::result_type(&matched, &call)?;
     let collation_list =
-        resolve_call_collations(b, &coerced, &ret, sql_name, span, distinct, Some(&matched))?;
+        resolve_call_collations(b, &coerced, &ret, sql_name, span, distinct, &matched)?;
     Ok(ResolvedCall {
         function: Function::Builtin(b),
         alias: b.alias_index(source_name),
@@ -374,25 +342,26 @@ fn check_matched_argument_constraints(
     env: FoldEnv<'_>,
     input: &CallInput<'_>,
 ) -> Result<()> {
-    let name = |i| input.name(matched.input_index(i)?);
+    let given_name = |i| input.name(matched.input_index(i)?);
     let at = |i| {
-        name(i)
+        given_name(i)
             .map(|name| name.span)
             .or_else(|| arg_span(matched.input_index(i)?))
             .unwrap_or(span)
     };
-    let bad = |i| match name(i).and_then(|_| matched.param(i)?.name) {
-        Some(name) => constraint::BadArgument::Named(name),
-        None => constraint::BadArgument::At(i),
+    let name = |i| match given_name(i).and_then(|_| matched.param(i)?.name) {
+        Some(name) => format!("Argument '{name}' to {}", sql_name()),
+        None if args.len() == 1 => format!("The argument to {}", sql_name()),
+        None => format!("Argument {} to {}", i + 1, sql_name()),
     };
     let constrained = (args.iter().enumerate())
         .filter_map(|(i, arg)| Some((i, arg, matched.param(i)?.constraint?)));
     let constrained = Vec::from_iter(constrained);
     for (i, arg, constraint) in &constrained {
-        constraint.check_argument(arg, bad(*i), args.len(), sql_name, at(*i))?;
+        constraint.check_form(arg, &|| name(*i), at(*i))?;
     }
     for (i, arg, constraint) in constrained {
-        constraint.check_value(arg, bad(i), args.len(), sql_name, at(i), env)?;
+        constraint.check_value(arg, &|| name(i), at(i), env)?;
     }
     Ok(())
 }

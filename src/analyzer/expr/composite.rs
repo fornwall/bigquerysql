@@ -130,17 +130,9 @@ impl Analyzer<'_> {
                 has_explicit_type,
             )),
             None => {
-                let element_ty = args.first().map_or(&element_ty, r::Expr::ty).clone();
-                let elements = r::SignatureArgument::repeated(element_ty.clone(), args.len());
-                let ty = Type::Array(Arc::new(element_ty));
-                functions::resolve_synthetic_call(
-                    BuiltinFunction::InternalMakeArray,
-                    args,
-                    ty,
-                    "ARRAY[...]",
-                    span,
-                    Some(vec![elements]),
-                )
+                let spans = elements.iter().map(|element| Some(element.span()));
+                let spans = ArgumentSpans::Each(spans.collect());
+                self.resolve_operator(BuiltinFunction::InternalMakeArray, args, spans, span)
             }
         }
     }
@@ -311,7 +303,7 @@ impl Analyzer<'_> {
         let pos = self.coerce_expr_to_type(pos, &Type::Int64, Some(arg.span()), &|_, found| {
             format!("Array position in [] must be coercible to INT64 type, but has type {found}")
         })?;
-        let Type::Array(element_ty) = base.ty().clone() else {
+        if !matches!(base.ty(), Type::Array(_)) {
             let name = name.to_upper();
             let found = base.ty().short_type_name();
             let message = format!(
@@ -320,15 +312,9 @@ impl Analyzer<'_> {
                  type but found {found}"
             );
             return Err(Error::type_mismatch(span, message));
-        };
-        functions::resolve_synthetic_call(
-            function,
-            vec![base, pos],
-            Arc::unwrap_or_clone(element_ty),
-            "array subscript",
-            position.span(),
-            None,
-        )
+        }
+        let args = vec![base, pos];
+        self.resolve_operator(function, args, ArgumentSpans::UNKNOWN, position.span())
     }
 
     fn resolve_struct_subscript(

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::analyzer::types;
 use crate::ascii::same_names;
 use crate::error::{Error, Result, Span};
@@ -252,6 +254,15 @@ pub(super) fn regexp_groups(call: &Arguments<'_>) -> Result<()> {
     ))
 }
 
+/// Whether two types are the same one: each `STRUCT` expression makes a type of its own.
+fn is_one_type(left: &Type, right: &Type) -> bool {
+    match (left, right) {
+        (Type::Struct(left), Type::Struct(right)) => Arc::ptr_eq(left, right),
+        (Type::Array(left), Type::Array(right)) => is_one_type(left, right),
+        _ => left == right,
+    }
+}
+
 pub(super) fn range_constructor(call: &Arguments<'_>) -> Result<()> {
     if call.args.len() != 2 {
         return call.type_mismatch("RANGE() must take exactly two arguments");
@@ -260,10 +271,8 @@ pub(super) fn range_constructor(call: &Arguments<'_>) -> Result<()> {
     let Some(first) = typed.next() else {
         return call.type_mismatch("at least one of RANGE() arguments must be typed");
     };
-    for arg in typed {
-        if !arg.ty().equals(first.ty()) || !same_struct_type_instance(first, arg)? {
-            return call.type_mismatch("RANGE() arguments must be of the same type");
-        }
+    if !typed.all(|arg| is_one_type(arg.ty(), first.ty())) {
+        return call.type_mismatch("RANGE() arguments must be of the same type");
     }
     if types::is_untyped_empty_array(first)
         || !matches!(first.ty(), Type::Date | Type::Datetime | Type::Timestamp)
@@ -274,26 +283,6 @@ pub(super) fn range_constructor(call: &Arguments<'_>) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-/// `RANGE` compares `STRUCT` types by identity, not structure: a literal, constructor or cast
-/// makes its own type, and only reads of one column share theirs.
-fn same_struct_type_instance(a: &r::Expr, b: &r::Expr) -> Result<bool> {
-    let makes_own_type = |expr: &r::Expr| {
-        matches!(
-            expr,
-            r::Expr::Literal { .. } | r::Expr::MakeStruct { .. } | r::Expr::Cast { .. }
-        )
-    };
-    if !a.ty().nests_fields() || crate::analyzer::aggregate::same_field_path(a, b) {
-        Ok(true)
-    } else if makes_own_type(a) || makes_own_type(b) {
-        Ok(false)
-    } else {
-        Err(Error::unsupported(
-            "whether two RANGE() arguments read one STRUCT type instance",
-        ))
-    }
 }
 
 /// The first `ranges` arguments are ranges, none of them an untyped `NULL`.
@@ -375,7 +364,7 @@ pub(super) fn array_agg(call: &Arguments<'_>) -> Result<()> {
     match call.args.first().map(r::Expr::ty) {
         Some(ty @ Type::Array(_)) => call.type_mismatch(format!(
             "The argument to ARRAY_AGG must not be an array type but was {}",
-            ty.internal_short_type_name()
+            ty.internal_type_name()
         )),
         _ => Ok(()),
     }
