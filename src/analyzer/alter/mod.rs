@@ -127,6 +127,7 @@ impl Analyzer<'_> {
             renamed_columns: NameSet::default(),
             new_column_names: Vec::new(),
             added_columns: Vec::new(),
+            table_scan: None,
         };
         if object == ast::AlterObject::View
             && let Ok(view) = &alter.table
@@ -161,6 +162,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::AlterObject(r::AlterObjectStmt {
             object,
             name_path: identifier_vector(&stmt.name),
+            table_scan: alter.table_scan,
             alter_action_list,
             is_if_exists: stmt.is_if_exists,
         }))
@@ -390,6 +392,7 @@ struct Alter<'a> {
     new_column_names: Vec<&'a str>,
     /// The columns that earlier actions add.
     added_columns: Vec<NamedColumn>,
+    table_scan: Option<Box<r::TableScan>>,
 }
 
 impl Alter<'_> {

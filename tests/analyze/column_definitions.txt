@@ -326,6 +326,12 @@ CREATE TABLE sq_scratch.zz (`x!y` INT64, a STRUCT<>)
   Cannot store struct 'a' with no fields
 CREATE TABLE sq_scratch.zz (a STRUCT<b INT64, b INT64>, c STRUCT<>)
   Cannot store struct 'c' with no fields
+CREATE TABLE sq_scratch.zz (a INT64 AS (1), b STRUCT<y STRUCT<>>)
+  Cannot store struct 'b.y' with no fields
+CREATE TABLE sq_scratch.zz (a STRUCT<>, b INT64 AS (1))
+  Unsupported generated column expression.
+CREATE TABLE sq_scratch.zz (a STRUCT<y STRUCT<> OPTIONS(asynchronous = TRUE)>)
+  asynchronous option is only supported for generated columns.
 CREATE TABLE sq_scratch.zz (a STRUCT<>) CLUSTER BY a
   CLUSTER BY columns may only have simple types, but column a has type STRUCT<>
 CREATE TABLE sq_scratch.zz AS SELECT STRUCT(STRUCT()) AS a

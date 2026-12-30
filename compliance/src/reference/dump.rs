@@ -341,6 +341,7 @@ text_values! {
     r::JoinType: |ty| ty.label(), unset if *ty == r::JoinType::Inner;
     r::ArgumentKind: |kind| kind.label(), unset if *kind == r::ArgumentKind::Scalar;
     ast::GeneratedMode: |mode| mode.label(), unset if *mode == ast::GeneratedMode::Always;
+    ast::StoredMode: |mode| mode.label().unwrap_or_default(), unset if *mode == ast::StoredMode::NonStored;
     r::IndexType: |ty| format!("INDEX_{}", ty.label());
     r::NodeSource: |source| to_string_literal(source.label());
 
@@ -614,7 +615,7 @@ impl Tree for r::Statement {
                 Some(options) => {
                     fields!(node, s; name_path, option_list = options, is_if_exists?)
                 }
-                None => fields!(node, s; name_path, alter_action_list, is_if_exists?),
+                None => fields!(node, s; name_path, alter_action_list, is_if_exists?, table_scan),
             },
             r::Statement::CreateEntity(s) => fields!(
                 create_header(node, &s.name_path, false, s.create_mode), s;
@@ -734,7 +735,11 @@ trees! {
     }
     ColumnDefinition("ColumnDefinition") |definition| {
         name, type = &definition.ty, annotations, column, default_value,
-        generated_column_info = definition.identity.as_ref().map(identity_node)
+        generated_column_info = definition.identity.as_ref().map(identity_node),
+        generated_column_info = &definition.generated,
+    }
+    GeneratedColumn("GeneratedColumnInfo") |generated| {
+        expression, stored_mode?, generated_mode?
     }
     ColumnDefaultValue("ColumnDefaultValue") |default| {
         expression = &default.checked_expression, sql

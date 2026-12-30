@@ -36,6 +36,7 @@ impl Validator<'_> {
             | Node::GroupingSetMultiColumn(_)
             | Node::GraphPropertyDefinition(_)
             | Node::IndexItem(_)
+            | Node::AlterAction(AlterAction::AddColumn(_))
             | Node::MergeWhen(_) => return scope.visible.clone(),
             Node::QueryStmt(q) => {
                 let query = Some(&q.query);
@@ -102,10 +103,26 @@ impl Validator<'_> {
                 if let Some(annotations) = &definition.annotations {
                     self.check_annotations(&definition.ty, annotations);
                 }
+                if let Some(generated) = &definition.generated {
+                    let expression = &generated.expression;
+                    self.check_expr_type("generated column", expression, &definition.ty);
+                }
                 if let Some(default) = &definition.default_value {
                     let expression = &default.checked_expression;
                     self.check_expr_type("default value", expression, &definition.ty);
                 }
+                return scope.visible.clone();
+            }
+            Node::AlterObjectStmt(alter) => {
+                let added = alter
+                    .alter_action_list
+                    .iter()
+                    .filter_map(|action| match action {
+                        AlterAction::AddColumn(add) => Some(&add.column_definition.column),
+                        _ => None,
+                    });
+                let scan = alter.table_scan.iter();
+                return IdSet::of(scan.flat_map(|scan| &scan.column_list)).with(added);
             }
             Node::GraphElementTable(table) => return IdSet::of(&table.input_scan.column_list),
             Node::GraphNodeTableReference(reference) => {
@@ -134,7 +151,6 @@ impl Validator<'_> {
             | Node::CallStmt(_)
             | Node::DropRowAccessPolicyStmt(_)
             | Node::CreatePropertyGraphStmt(_)
-            | Node::AlterObjectStmt(_)
             | Node::AlterAction(_)
             | Node::CreateEntityStmt(_)
             | Node::AlterEntityStmt(_)

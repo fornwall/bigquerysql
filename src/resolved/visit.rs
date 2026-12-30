@@ -217,7 +217,7 @@ node_parts! {
     AddColumnAction, AddConstraintAction, AggregateBase, AggregateCall, AggregateGrouping,
     AggregateHavingModifier, AggregateScan, AlterColumnAction, AnalyticCall, AnalyticScan, ArrayAggregate, ArrayScan, CastFormat, ColumnChange,
     BuiltinTableValuedFunctionCall, Constraint, CreateTableBase, CreateViewBase, FilterScan, FunctionSignature,
-    GapFillCall, GapFillValue, RangeSessionizeCall,
+    GapFillCall, GapFillValue, GeneratedColumn, RangeSessionizeCall,
     FunctionSignatureArgument, GraphCallScan, GraphEdgeScan, GraphExpandCall, GraphExpandEdge, GraphExpandJoin,
     GraphExpandJoinKey, GraphExpandValue, GraphGetElementProperty, GraphLabelExpr, GraphLinearScan,
     GraphMakeArrayVariable, GraphNodeScan, GraphPathPatternQuantifier, GraphPathScan,

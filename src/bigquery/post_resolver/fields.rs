@@ -11,20 +11,7 @@ use crate::hash::HashSet;
 use crate::types::StructField;
 
 pub(super) fn ddl_field_names(columns: &[r::ColumnDefinition]) -> Result<()> {
-    (columns.iter()).try_for_each(empty_struct)?;
     (columns.iter()).try_for_each(illegal_field_name)
-}
-
-pub(super) fn empty_struct(column: &r::ColumnDefinition) -> Result<()> {
-    reject_if(
-        path_to_empty_struct(&column.ty, declared_name)
-            .map(|path| format!("Cannot store struct '{}{path}' with no fields", column.name)),
-    )
-}
-
-/// The path from a column of type `ty` to its first STRUCT without fields.
-fn path_to_empty_struct(ty: &Type, name: fn(&[StructField], usize) -> String) -> Option<String> {
-    path_to_struct(ty, 1, |_, fields| fields.is_empty(), name)
 }
 
 fn declared_name(fields: &[StructField], at: usize) -> String {
@@ -154,7 +141,8 @@ pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Resu
         if !ty.nests_fields() {
             continue;
         }
-        reject_if(path_to_empty_struct(ty, published_name).map(|path| {
+        let to_empty_struct = path_to_struct(ty, 1, |_, fields| fields.is_empty(), published_name);
+        reject_if(to_empty_struct.map(|path| {
             let column = published_column(name, at);
             format!("Unsupported empty struct type for field '{column}{path}'")
         }))?;

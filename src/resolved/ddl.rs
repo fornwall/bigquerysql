@@ -16,10 +16,12 @@ tree_types! {
         pub default_value: Option<ColumnDefaultValue>,
         /// The sequence that fills the column, if it is an identity column.
         pub identity: Option<IdentityColumn>,
+        /// The expression that generates the column, if it is a generated embedding column.
+        pub generated: Option<GeneratedColumn>,
         /// Whether the column is `HIDDEN`, which BigQuery supports for no column.
         pub is_hidden: bool,
-        /// The error for the expression or the sequence that generates the column, if BigQuery
-        /// does not support it.
+        /// The error for the type of a generated column or for the sequence that fills the column,
+        /// if BigQuery does not support it.
         pub generation_error: Option<&'static str>,
     }
 
@@ -28,6 +30,14 @@ tree_types! {
         pub generated_mode: GeneratedMode,
         pub start_with: i64,
         pub increment_by: i64,
+    }
+
+    /// `GENERATED ... AS (...)` of a column. BigQuery supports only a stored call of `AI.EMBED`,
+    /// which it evaluates once a row is written.
+    pub struct GeneratedColumn {
+        pub expression: Expr,
+        pub generated_mode: GeneratedMode,
+        pub stored_mode: StoredMode,
     }
 
     /// A column's `DEFAULT` expression.
@@ -414,6 +424,8 @@ tree_types! {
     pub struct AlterObjectStmt {
         pub object: AlterObject,
         pub name_path: Vec<String>,
+        /// The table, if the expression of a column that is added reads its columns.
+        pub table_scan: Option<Box<TableScan>>,
         pub alter_action_list: Vec<AlterAction>,
         pub is_if_exists: bool,
     }
@@ -599,6 +611,7 @@ impl ColumnDefinition {
             column,
             default_value: None,
             identity: None,
+            generated: None,
             is_hidden: false,
             generation_error: None,
         }

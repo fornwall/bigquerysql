@@ -287,7 +287,7 @@ enums! {
     RecursiveSetOperationType, RowPatternAnchor, RowPatternOp, SampleUnit,
     SchemaObjectKind,
     SetOperationColumnMatchMode unless ByPosition, SetOperationType,
-    SqlSecurity unless Unspecified, SubqueryType, SystemProcedure, TransactionCommand,
+    SqlSecurity unless Unspecified, StoredMode unless Stored, SubqueryType, SystemProcedure, TransactionCommand,
 }
 
 // The dump leaves these out: they repeat the arguments and columns of their call or, as for

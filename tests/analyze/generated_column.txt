@@ -268,9 +268,74 @@ ALTER TABLE sq_scratch.sweep ADD COLUMN c_int64 INT64 GENERATED ALWAYS AS IDENTI
 ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 GENERATED ALWAYS AS IDENTITY (), DROP COLUMN c_int64
   ALTER TABLE does not support mixing ADD COLUMN of generated columns with DROP COLUMN yet at [1:30]
 
+# A generated column embeds a column, or a text with columns in it
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  tree: CreateTableStmt name_path=[sq_scratch, zz]
+    column_definition_list: name=a ty=STRING column=sq_scratch.zz.a#1 STRING
+    column_definition_list: name=b ty=STRUCT<result ARRAY<FLOAT64>, status STRING> column=sq_scratch.zz.b#2 STRUCT<result ARRAY<FLOAT64>, status STRING> generated=(FunctionCall(ai.embed, args=[ColumnRef(sq_scratch.zz.a#1 STRING), Literal(String("embeddinggemma-300m"), STRING)], STRUCT<result ARRAY<FLOAT64>, status STRING>))
+      annotations:
+        option_list: name=asynchronous value=Literal(Bool(true), BOOL)
+CREATE TABLE sq_scratch.zz (a STRING, b STRUCT<result ARRAY<FLOAT64>, status STRING> GENERATED ALWAYS AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+CREATE TABLE sq_scratch.zz (a STRING, c STRING, b AS (AI.EMBED(CONCAT(a, 'x', c, 5), model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+CREATE TABLE sq_scratch.zz (a STRING, c STRING, b AS (AI.EMBED(content => SAFE.CONCAT(a, c), model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(UPPER(a), model => 'embeddinggemma-300m')))
+  Generated embedding column requires the first argument of AI.EMBED to be a column reference, or a CONCAT of column references and string literals.
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED('x', model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  Generated embedding column requires the first argument of AI.EMBED to be a column reference, or a CONCAT of column references and string literals.
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(CONCAT(a, UPPER(a)), model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  AI.EMBED content argument CONCAT only supports column references and string literals.
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a || (a || 'x'), model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  AI.EMBED content argument CONCAT only supports column references and string literals.
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(CONCAT('x', NULL), model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  AI.EMBED content argument CONCAT only supports non-null string literals or column references.
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED('x' || 'y', model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  AI.EMBED content argument CONCAT must contain at least one column reference.
+ALTER TABLE sq_scratch.sweep ADD COLUMN b AS (AI.EMBED(c_string, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE)
+  tree: AlterObjectStmt object=Table name_path=[sq_scratch, sweep]
+    table_scan: table=sweep path=sq_scratch.sweep column_list=[sweep.c_string#1] column_index_list=[0]
+    alter_action_list: AddColumn
+      column_definition: name=b ty=STRUCT<result ARRAY<FLOAT64>, status STRING> column=sq_scratch.sweep.b#4 STRUCT<result ARRAY<FLOAT64>, status STRING> generated=(FunctionCall(ai.embed, args=[ColumnRef(sweep.c_string#1 STRING), Literal(String("embeddinggemma-300m"), STRING)], STRUCT<result ARRAY<FLOAT64>, status STRING>))
+        annotations:
+          option_list: name=asynchronous value=Literal(Bool(true), BOOL)
+ALTER TABLE sq_scratch.sweep ADD COLUMN x STRING, ADD COLUMN b AS (AI.EMBED(x, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE)
+ALTER TABLE sq_scratch.sweep ADD COLUMN IF NOT EXISTS c_int64 AS (AI.EMBED(c_string, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE)
+
+# The model of a generated column is the one that BigQuery runs, or is behind a connection
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'EmbeddingGemma-300M')) STORED OPTIONS(asynchronous = TRUE))
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'nope')))
+  Model nope is not supported for AI.EMBED.
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, endpoint => 'text-embedding-005')) STORED)
+  connection_id parameter is required for embedding generation.
+
+# A column is embedded asynchronously, always, and into storage
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')))
+  Generated embedding column requires asynchronous option to be true
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = FALSE))
+  Generated embedding column requires asynchronous option to be true
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) OPTIONS(asynchronous = TRUE))
+  Generated embedding column requires stored mode to be STORED
+CREATE TABLE sq_scratch.zz (a STRING, b GENERATED BY DEFAULT AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED VOLATILE OPTIONS(asynchronous = TRUE))
+  Generated embedding column requires stored mode to be STORED
+CREATE TABLE sq_scratch.zz (a STRING, b GENERATED BY DEFAULT AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  Generated embedding column only supports GENERATED_ALWAYS mode
+CREATE TABLE sq_scratch.zz (a STRING, b STRUCT<r ARRAY<FLOAT64>, status STRING> AS (AI.EMBED(UPPER(a), model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
+
+# A table has one generated column, after which no other is checked
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'nope')) STORED OPTIONS(asynchronous = TRUE), c AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  Multiple generated embedding columns are not supported.
+CREATE TABLE sq_scratch.zz (a STRING, c INT64 AS (1), b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE))
+  Multiple generated embedding columns are not supported.
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE), c INT64 AS (1))
+  Unsupported generated column expression.
+ALTER TABLE sq_scratch.sweep ADD COLUMN b AS (AI.EMBED(c_string, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE), ADD COLUMN c AS (AI.EMBED(c_string, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE)
+  Multiple generated embedding columns are not supported.
+
+# A query does not write a generated column
+CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, model => 'embeddinggemma-300m')) STORED OPTIONS(asynchronous = TRUE)) AS SELECT 'x' AS a, NULL AS b
+  Cannot explicitly write to GENERATED ALWAYS generated column 'b'
+
 # A generated column whose BigQuery outcome a dry run does not show is unsupported
-CREATE TABLE sq_scratch.zz (a STRING, b AS (AI.EMBED(a, connection_id => 'us.c', endpoint => 'text-embedding-005')) STORED)
-  unsupported: a column generated by AI.EMBED
 CREATE EXTERNAL TABLE sq_scratch.zz WITH PARTITION COLUMNS (c INT64 AS (1)) OPTIONS(format='CSV', uris=['gs://bucket/*'], hive_partition_uri_prefix='gs://bucket')
   unsupported: generated columns in WITH PARTITION COLUMNS
 CREATE MODEL sq_scratch.m INPUT(a INT64, b INT64 AS (a)) OUTPUT(c INT64) OPTIONS(model_type='ONNX', model_path='gs://a/*')

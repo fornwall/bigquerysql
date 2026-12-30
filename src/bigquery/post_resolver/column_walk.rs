@@ -1,20 +1,20 @@
 use super::column_default::added_column_default;
+use super::embedding_column::{SEVERAL_EMBEDDINGS, generated_embedding};
 use super::option_values::OptionsClause;
 use super::*;
 
 /// A `GENERATED ALWAYS` column that the query or the files of a new table would write.
-pub(super) fn written_identity_column(table: &r::CreateTableBase) -> Result<()> {
-    let is_always = |column: &&r::ColumnDefinition| {
-        let mode = column
-            .identity
-            .as_ref()
-            .map(|identity| identity.generated_mode);
-        mode == Some(ast::GeneratedMode::Always)
-    };
-    let written = table.column_definition_list.iter().find(is_always);
-    reject_if(written.map(|column| {
-        let name = &column.name;
-        format!("Cannot explicitly write to GENERATED ALWAYS identity column '{name}'")
+pub(super) fn written_generated_column(table: &r::CreateTableBase) -> Result<()> {
+    let written = table.column_definition_list.iter().find_map(|column| {
+        let identity = column.identity.as_ref();
+        let identity = identity.map(|identity| (identity.generated_mode, "identity"));
+        let generated = column.generated.as_ref();
+        let generated = generated.map(|generated| (generated.generated_mode, "generated"));
+        let (mode, kind) = identity.or(generated)?;
+        (mode == ast::GeneratedMode::Always).then_some((kind, &column.name))
+    });
+    reject_if(written.map(|(kind, name)| {
+        format!("Cannot explicitly write to GENERATED ALWAYS {kind} column '{name}'")
     }))
 }
 
@@ -29,11 +29,17 @@ fn hidden_column(columns: &[r::ColumnDefinition]) -> Result<()> {
 pub(super) struct ColumnWalk<'w, 'c> {
     values: &'w mut OptionValueChecker<'c>,
     target: OptionTarget,
+    /// Whether a column of the new table that is checked already is a generated embedding column.
+    has_embedding: bool,
 }
 
 impl<'w, 'c> ColumnWalk<'w, 'c> {
     pub(super) fn new(target: OptionTarget, values: &'w mut OptionValueChecker<'c>) -> Self {
-        ColumnWalk { values, target }
+        ColumnWalk {
+            values,
+            target,
+            has_embedding: false,
+        }
     }
 
     pub(super) fn created_columns(&mut self, base: &r::CreateTableBase) -> Result<()> {
@@ -52,13 +58,17 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     }
 
     fn column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
-        self.field(&DeclaredField::of(column), column.generation_error)
+        self.field(&DeclaredField::of(column), Some(column))
     }
 
     pub(super) fn altered_columns(&mut self, alter: &r::AlterObjectStmt) -> Result<()> {
+        let mut embeddings = 0;
         for action in &alter.alter_action_list {
             match action {
-                r::AlterAction::AddColumn(add) => self.added_column(&add.column_definition)?,
+                r::AlterAction::AddColumn(add) => {
+                    self.added_column(&add.column_definition)?;
+                    embeddings += usize::from(std::mem::take(&mut self.has_embedding));
+                }
                 r::AlterAction::AlterColumn(altered) => {
                     if let r::ColumnChange::SetDataType { updated, .. } = &altered.change {
                         self.column(updated)?;
@@ -67,13 +77,15 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                 _ => {}
             }
         }
+        if embeddings > 1 {
+            reject!("{SEVERAL_EMBEDDINGS}");
+        }
         Ok(())
     }
 
     fn added_column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
         hidden_column(std::slice::from_ref(column))?;
         self.column(column)?;
-        fields::empty_struct(column)?;
         fields::illegal_field_name(column)?;
         if DeclaredField::of(column).annotations.not_null {
             reject!(
@@ -84,11 +96,11 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         added_column_default(column)
     }
 
-    /// `generation_error` is that of a column.
+    /// Checks `field`, which is that of all of `column` if there is one.
     fn field(
         &mut self,
         field: &DeclaredField<'_>,
-        generation_error: Option<&'static str>,
+        column: Option<&r::ColumnDefinition>,
     ) -> Result<()> {
         let (path, annotations) = (&*field.path, field.annotations);
         let is_array = matches!(field.ty, Type::Array(_));
@@ -110,10 +122,22 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         }
         let is_asynchronous = self.field_options(path, &annotations.option_list)?;
         collation::supported(&annotations.collation_name)?;
-        if is_asynchronous && generation_error.is_none() {
+        let generation_error = column.and_then(|column| column.generation_error);
+        let generated = column.and_then(|column| column.generated.as_ref());
+        if is_asynchronous && generation_error.is_none() && generated.is_none() {
             reject!("asynchronous option is only supported for generated columns.");
         }
+        if generated.is_some() && self.has_embedding {
+            reject!("{SEVERAL_EMBEDDINGS}");
+        }
         reject_if(generation_error)?;
+        if let Some(generated) = generated {
+            generated_embedding(generated, is_asynchronous)?;
+            self.has_embedding = true;
+        }
+        if field.ty.struct_fields().is_some_and(<[_]>::is_empty) {
+            reject!("Cannot store struct '{path}' with no fields");
+        }
         let mut last_to_first = field.children().rev();
         last_to_first.try_for_each(|field| self.field(&field, None))
     }

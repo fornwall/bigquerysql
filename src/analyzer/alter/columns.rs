@@ -91,7 +91,8 @@ impl Analyzer<'_> {
                         "ALTER TABLE ADD COLUMN does not support generated identity columns yet"
                     );
                 }
-                let (_, table) = self.scan_table(&alter.stmt.name, None)?;
+                let (scan, table) = self.scan_table(&alter.stmt.name, None)?;
+                alter.table_scan = Some(Box::new(scan));
                 let range_variable = range_variable_name(None, &alter.stmt.name);
                 let mut scope = self.operand_scope(Some(range_variable), table.columns.into());
                 Rc::make_mut(&mut scope.columns).extend(alter.added_columns.iter().cloned());

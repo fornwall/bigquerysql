@@ -110,7 +110,7 @@ labelled_enum! {
         /// `STORED VOLATILE`
         StoredVolatile => Some("STORED_VOLATILE"),
     }
-    pub(super) fn label(self) -> Option<&'static str>;
+    pub fn label(self) -> Option<&'static str>;
 }
 
 node! {

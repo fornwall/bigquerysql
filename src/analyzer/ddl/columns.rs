@@ -103,20 +103,21 @@ impl Analyzer<'_> {
         let resolved = self.new_column(table_name, column.name.name.clone(), ty.clone());
         let is_hidden = column_attributes(schema)
             .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. }));
-        let (identity, generation_error) = match generated {
-            None => (None, None),
+        let (identity, generated, generation_error) = match generated {
+            None => (None, None, None),
             Some(generated) => match &generated.value {
                 ast::GeneratedColumnValue::Identity(clause) => {
                     let mode = generated.generated_mode;
                     let (identity, error) =
                         self.resolve_identity(mode, clause, Some(&ty), false)?;
-                    (Some(identity), error)
+                    (Some(identity), None, error)
                 }
                 ast::GeneratedColumnValue::Expr(_) => {
                     let declared = (!matches!(schema.kind, ast::ColumnSchemaKind::Inferred))
                         .then_some((&ty, annotations.as_ref()));
-                    let error = self.generated_column_error(generated, declared, scope)?;
-                    (None, Some(error))
+                    let (generated, error) =
+                        self.resolve_generated_column(generated, declared, scope)?;
+                    (None, Some(generated), error)
                 }
             },
         };
@@ -124,6 +125,7 @@ impl Analyzer<'_> {
             annotations,
             default_value,
             identity,
+            generated,
             is_hidden,
             generation_error,
             ..r::ColumnDefinition::plain(column.name.name.to_string(), resolved)

@@ -393,7 +393,7 @@ fn declaration(
             let (_, target) = created.option_targets();
             ColumnWalk::new(target, values).created_columns(table)?;
             if created.writes_rows() {
-                column_walk::written_identity_column(table)?;
+                column_walk::written_generated_column(table)?;
             }
             if let S::LoadData(load) = stmt {
                 partition_by::loaded_partitions(load, context.catalog)?;
