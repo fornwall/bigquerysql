@@ -501,9 +501,14 @@ pub(crate) fn changed_dataset_error(name_path: &[&str]) -> Option<String> {
 /// BigQuery's error for the ID of a table that a statement or a request creates or changes: at
 /// most 1024 bytes of letters, marks, numbers, dashes, underscores and spaces.
 pub fn table_id_error(id: &str) -> Option<String> {
-    if ["INFORMATION_SCHEMA", "__TABLES__", "__TABLES_SUMMARY__"]
-        .iter()
-        .any(|name| id.eq_ignore_case(name))
+    if [
+        "INFORMATION_SCHEMA",
+        "TABLE",
+        "__TABLES__",
+        "__TABLES_SUMMARY__",
+    ]
+    .iter()
+    .any(|name| id.eq_ignore_case(name))
     {
         return Some(format!("Invalid table ID: \"{id}\" is a reserved name."));
     }

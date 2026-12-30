@@ -22,6 +22,12 @@ file: approx_aggregate_functions.test
 + Function not found: * [at *]
 
 [configuration]
+BigQuery reserves the name `table` in statements that create, change or drop a table, view or model
+(dry runs of DROP MATERIALIZED VIEW sq_scratch.table and of twenty more, 2026-12-30).
++ Invalid table ID: "table" is a reserved name.
+- tree
+
+[configuration]
 BigQuery requires a name of every row access policy, and says so before anything else about the
 statement: with OR REPLACE, IF NOT EXISTS, a missing table, no grantees, a parameter among them, and
 under the older syntax (dry runs of CREATE ROW ACCESS POLICY ON t GRANT TO (...) FILTER USING (...),

@@ -75,6 +75,9 @@ DROP TABLE `sq-scratch`.__TABLES__
   InvalidValue: Invalid table ID: "__TABLES__" is a reserved name.
 DROP TABLE sq_scratch.INFORMATION_SCHEMA
   InvalidValue: Invalid table ID: "INFORMATION_SCHEMA" is a reserved name.
+DROP MODEL IF EXISTS ds.Table
+  InvalidValue: Invalid table ID: "Table" is a reserved name.
+CREATE TABLE FUNCTION ds.table() AS (SELECT 1 AS a)
 DROP TABLE sq_scratch.INFORMATION_SCHEMA.PARTITIONS
   InvalidValue: Invalid table ID: tables within INFORMATION_SCHEMA are reserved.
 DROP TABLE sq_scratch.INFORMATION_SCHEMA.NOSUCH

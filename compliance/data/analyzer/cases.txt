@@ -10435,10 +10435,10 @@ drop_function.test :: drop table function foo ;\n :: {{}}	passing(override)
 drop_function.test :: drop table function foo() ;\n	passing	
 drop_function.test :: drop table function foo(string) ;\n	passing	
 drop_function.test :: drop table function if exists do.foo.too ;\n	passing	
-drop_materialized_view.test :: DROP MATERIALIZED VIEW IF EXISTS namespace.table;\n	passing	
-drop_materialized_view.test :: DROP MATERIALIZED VIEW IF EXISTS table;\n	passing	
-drop_materialized_view.test :: DROP MATERIALIZED VIEW namespace.table;\n	passing	
-drop_materialized_view.test :: DROP MATERIALIZED VIEW table;\n	passing	
+drop_materialized_view.test :: DROP MATERIALIZED VIEW IF EXISTS namespace.table;\n	passing(override)	
+drop_materialized_view.test :: DROP MATERIALIZED VIEW IF EXISTS table;\n	passing(override)	
+drop_materialized_view.test :: DROP MATERIALIZED VIEW namespace.table;\n	passing(override)	
+drop_materialized_view.test :: DROP MATERIALIZED VIEW table;\n	passing(override)	
 drop_row_access_policy.test :: DROP ALL ROW ACCESS POLICIES ON bar;\n	passing	
 drop_row_access_policy.test :: DROP ALL ROW ACCESS POLICIES ON bar;\n :: {{+ALLOW_LEGACY_ROW_ACCESS_POLICY_SYNTAX}}	passing	
 drop_row_access_policy.test :: DROP ALL ROW ACCESS POLICIES ON bar;\n :: {{}}	passing	
