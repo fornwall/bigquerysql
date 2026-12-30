@@ -122,6 +122,42 @@ SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TR
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), timestamp_col => 'ts', data_col => 'v', model => 'timesfm 2.0')
   Invalid table-valued function AI.FORECAST⏎model of AI.FORECAST is expected to be a STRING literal with value in {TimesFM 2.0, TimesFM 2.5, TimesFM 3.0}, but value timesfm 2.0 was passed. at [1:15]
 
+# The settings of the functions over time series, with what BigQuery refuses first of two
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', model => LOWER('x'), context_window => 5)
+  Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects the Named Argument `model` to be a literal value. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', context_window => 5, horizon => LENGTH('x'))
+  Invalid table-valued function AI.FORECAST⏎context_window of AI.FORECAST is expected to be a Int64 literal with value in {64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360} for model TimesFM 2.5, but number 5 was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', model => 'TimesFM 2.0', context_window => 4096)
+  Invalid table-valued function AI.FORECAST⏎context_window of AI.FORECAST is expected to be a Int64 literal with value in {64, 128, 256, 512, 1024, 2048} for model TimesFM 2.0, but number 4096 was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', model => 'TimesFM 3.0', context_window => 5)
+  context_window of AI.FORECAST is expected to be an Int64 literal between 64 and 14336 for model TimesFM 3.0, but number 5 was passed.
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', context_window => LENGTH('x'))
+  Invalid table-valued function AI.FORECAST⏎context_window of AI.FORECAST is expected to be a Int64 literal, but INT64 was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', forecast_end_timestamp => CURRENT_TIMESTAMP(), horizon => 0)
+  Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects the Named Argument `horizon`, `confidence_level`, `forecast_end_timestamp` to be a literal value. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', horizon => 3, forecast_end_timestamp => TIMESTAMP '2020-02-01')
+  Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects either `horizon` or `forecast_end_timestamp` to be set, but both were passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', id_cols => ['nope'], output_historical_time_series => 1 = 1)
+  Invalid table-valued function AI.FORECAST⏎output_historical_time_series of AI.FORECAST is expected to be a Bool literal, but BOOL was passed. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', label_col => 'v')
+  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects either timestamp_col and data_col to be provided for TimesFM forecasting tasks, or label_col for tabular classification/regression tasks. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', n_ensembles => 3, model => LOWER('x'))
+  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE doesn't support n_ensembles as an argument for TimesFM. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', model => LOWER('x'))
+  Invalid table-valued function AI.EVALUATE⏎model of AI.EVALUATE is expected to be a STRING literal, but STRING was passed. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', horizon => LENGTH('x'))
+  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects the Named Argument `horizon` to be a literal value. at [1:15]
+SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', target_last_n_points => 3, continuous_query_window_size => INTERVAL 1 DAY)
+  Invalid table-valued function AI.DETECT_ANOMALIES⏎continuous_query_window_size is not supported in batch queries. Please remove this argument or run the query in continuous mode. at [1:15]
+SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', target_last_n_points => LENGTH('x'), context_window => 5)
+  Invalid table-valued function AI.DETECT_ANOMALIES⏎AI.DETECT_ANOMALIES expects the Named Argument `target_last_n_points` to be a literal value if provided. at [1:15]
+SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', full_table_detection_mode => TRUE)
+  Invalid table-valued function AI.DETECT_ANOMALIES⏎full_table_detection_mode is only supported for ARIMA_PLUS model. at [1:15]
+SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', target_last_n_points => 10001)
+  Invalid table-valued function AI.DETECT_ANOMALIES⏎AI.DETECT_ANOMALIES expects the target_last_n_points to be in range (0, 10000] but 10001 was passed. at [1:15]
+SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', target_start_timestamp => CURRENT_TIMESTAMP())
+  tree: time_series_timestamp TIMESTAMP, time_series_data FLOAT64, is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, anomaly_probability FLOAT64, ai_detect_anomalies_status STRING
+
 SELECT * FROM AI.RANK()
   No matching signature for AI.RANK with no arguments
     Signature: AI.RANK(TABLE, STRING, STRING, [model => STRING], [top_n => INT64])
@@ -186,9 +222,15 @@ SELECT * FROM ML.PREDICT()
 
 SELECT * FROM ML.TFDV_DESCRIBE((SELECT 1 AS a, 'b' AS b))
   tree: dataset_feature_statistics_list JSON
+SELECT * FROM ML.TFDV_DESCRIBE((SELECT 1 AS a), STRUCT(3 AS num_histogram_buckets, 4 AS num_quantiles_histogram_buckets, 5 AS num_values_histogram_buckets, 6 AS num_rank_histogram_buckets))
+  tree: dataset_feature_statistics_list JSON
+SELECT * FROM ML.TFDV_DESCRIBE((SELECT 1 AS q, 2 AS q))
+  Invalid table-valued function ML.TFDV_DESCRIBE⏎Duplicate expanded column 'q' was found in the input data of ML.TFDV_DESCRIBE. at [1:15]
 
 SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS b))
   tree: input STRING, metric STRING, threshold FLOAT64, value FLOAT64, is_anomaly BOOL
+SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS q, 2 AS q))
+  Invalid table-valued function ML.VALIDATE_DATA_DRIFT⏎Duplicate expanded column 'q' was found in the input data of ML.VALIDATE_DATA_DRIFT. at [1:15]
 SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS a), 1)
   No matching signature for ML.VALIDATE_DATA_DRIFT
     Argument types: TABLE<a INT64>, TABLE<a INT64>, INT64
@@ -200,6 +242,8 @@ SELECT * FROM ML.WHATCOMMAND()
 
 SELECT * FROM OBJ.LIST('gs://cloud-samples-data/bigquery/*')
   tree: uri STRING, generation INT64, content_type STRING, size INT64, md5_hash STRING, updated TIMESTAMP, metadata ARRAY<STRUCT<name STRING, value STRING>>, ref STRUCT<uri STRING, version STRING, authorizer STRING, details JSON>
+SELECT * FROM OBJ.LIST('gs://b/*', CONCAT('us', '.c'))
+  Invalid table-valued function OBJ.LIST⏎OBJ.LIST expects argument 2 to be a literal string. at [1:15]
 SELECT * FROM OBJ.LIST()
   No matching signature for OBJ.LIST with no arguments
     Signature: OBJ.LIST(STRING, [STRING])
@@ -446,3 +490,47 @@ SELECT * FROM ML.TREND((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col =
 SELECT * FROM AI.EVALUATE((SELECT 1 AS a, 2 AS b), (SELECT 1 AS a, 2 AS b), label_col => 'b')
   unsupported: table function AI.EVALUATE of a predicted label
   BigQuery: accepted
+
+# The input of a function over a model, with what BigQuery refuses first of two
+SELECT * FROM ML.EVALUATE(MODEL ds.arima_xreg, (SELECT 'zz' AS zz, DATE '2024-01-01' AS t, 1 AS v, 3 AS f), STRUCT(FALSE AS perform_aggregation))
+  tree: t TIMESTAMP, v FLOAT64, forecasted_v FLOAT64, lower_bound FLOAT64, upper_bound FLOAT64, absolute_error FLOAT64, absolute_percentage_error FLOAT64, zz STRING, f INT64
+SELECT * FROM ML.EVALUATE(MODEL ds.multiclass, (SELECT 1 AS x, 2 AS z, 1.5 AS label))
+  tree: precision FLOAT64, recall FLOAT64, accuracy FLOAT64, f1_score FLOAT64, log_loss FLOAT64, roc_auc FLOAT64
+SELECT * FROM ML.EVALUATE(MODEL ds.arima, (SELECT 'a' AS t))
+  Invalid table-valued function ML.EVALUATE⏎Column t can only be Timestamp, Date or DateTime type but found STRING. at [1:15]
+SELECT * FROM ML.EVALUATE(MODEL ds.arima_by_id, (SELECT DATE '2024-01-01' AS t, 'a' AS V))
+  Invalid table-valued function ML.EVALUATE⏎Column v can only be numerical type but found STRING. at [1:15]
+SELECT * FROM ML.EVALUATE(MODEL ds.arima_by_id, (SELECT DATE '2024-01-01' AS t, 1 AS v, 1.5 AS id))
+  Invalid table-valued function ML.EVALUATE⏎Column id with type FLOAT64 in the data input does not match the one with type INT64 in the model input. at [1:15]
+SELECT * FROM ML.DETECT_ANOMALIES(MODEL ds.arima_by_id, STRUCT(0.8 AS anomaly_prob_threshold), (SELECT DATE '2024-01-01' AS t, 1 AS v, 'k' AS k))
+  Invalid table-valued function ML.DETECT_ANOMALIES⏎Data input to DETECT_ANOMALIES must include 'id' columns. at [1:15]
+SELECT * FROM ML.DETECT_ANOMALIES(MODEL ds.arima_xreg, STRUCT(0.8 AS anomaly_prob_threshold), (SELECT DATE '2024-01-01' AS t, 1 AS v))
+  Invalid table-valued function ML.DETECT_ANOMALIES⏎Column f is not found in the input data to the DETECT_ANOMALIES function. at [1:15]
+SELECT * FROM ML.EVALUATE(MODEL ds.kmeans, (SELECT 'a' AS x, 1 AS q, 2 AS q))
+  Invalid table-valued function ML.EVALUATE⏎Duplicate columns are not allowed in the input data to EVALUATE: q at [1:15]
+SELECT * FROM ML.FORECAST(MODEL ds.arima_xreg, STRUCT(1 AS horizon), (SELECT 1 AS q, 2 AS q))
+  Invalid table-valued function ML.FORECAST⏎Column `t` is not found in the input data to the ML.FORECAST function. at [1:15]
+SELECT * FROM ML.FORECAST(MODEL ds.arima_xreg, STRUCT(1 AS horizon), (SELECT 'a' AS t))
+  Invalid table-valued function ML.FORECAST⏎Column f is not found in the input data to the FORECAST function. at [1:15]
+SELECT * FROM ML.FORECAST(MODEL ds.arima_xreg, STRUCT(1 AS horizon), (SELECT 'a' AS t, 3 AS f))
+  Invalid table-valued function ML.FORECAST⏎Column t can only be Timestamp, Date or DateTime type but found STRING. at [1:15]
+SELECT * FROM ML.GENERATE_EMBEDDING(MODEL ds.pca, (SELECT 1 AS x))
+  Invalid table-valued function ML.GENERATE_EMBEDDING⏎Column z is not found in the input data to the GENERATE_EMBEDDING function. at [1:15]
+SELECT * FROM ML.GENERATE_EMBEDDING(MODEL ds.pca, (SELECT 1 AS x, 2 AS z, 3 AS w), STRUCT(TRUE AS flatten_json_output))
+  Invalid table-valued function ML.GENERATE_EMBEDDING⏎Found unsupported setting field `flatten_json_output` in function GENERATE_EMBEDDING. at [1:15]
+SELECT * FROM ML.ROC_CURVE(MODEL ds.logistic, (SELECT 1 AS q, 2 AS q))
+  Invalid table-valued function ML.ROC_CURVE⏎Data input to ROC_CURVE must include a 'y' column. at [1:15]
+SELECT * FROM ML.ROC_CURVE(MODEL ds.multiclass, (SELECT 1 AS x))
+  Invalid table-valued function ML.ROC_CURVE⏎Data input to ROC_CURVE must include a 'label' column. at [1:15]
+SELECT * FROM ML.ROC_CURVE(MODEL ds.logistic, (SELECT 1 AS x, 'a' AS y), [0.5], STRUCT(TRUE AS flatten_json_output))
+  Invalid table-valued function ML.ROC_CURVE⏎Found unsupported setting field `flatten_json_output` in function ROC_CURVE. at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_SKEW(MODEL ds.arima, (SELECT DATE '2024-01-01' AS t))
+  Invalid table-valued function ML.VALIDATE_DATA_SKEW⏎ML.VALIDATE_DATA_SKEW does not support model type: ARIMA_PLUS. Please provide a BQML trained model supporting feature columns. at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_SKEW(MODEL ds.linear, (SELECT 1 AS q, 2 AS q))
+  Invalid table-valued function ML.VALIDATE_DATA_SKEW⏎Duplicate expanded column 'q' was found in the input data of ML.VALIDATE_DATA_SKEW. at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_SKEW(MODEL ds.linear, (SELECT 1 AS X))
+  The 2nd argument should contain at least 1 feature column that the model is trained on.
+SELECT * FROM ML.VALIDATE_DATA_SKEW(MODEL ds.linear, (SELECT 1 AS s))
+  tree: input STRING, metric STRING, threshold FLOAT64, value FLOAT64, is_anomaly BOOL
+FROM (SELECT 1 AS f) |> CALL ML.FORECAST(MODEL ds.arima_xreg, STRUCT(1 AS horizon))
+  Table-valued function cannot be called with pipe CALL syntax because it has an optional argument before its first table-typed argument; Supported signature: ML.FORECAST(MODEL, [STRUCT], [TABLE]) at [1:30]

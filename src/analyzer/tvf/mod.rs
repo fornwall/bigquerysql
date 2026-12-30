@@ -465,6 +465,14 @@ fn pipe_input_slot(
             supported()
         );
     };
+    if declared[..table].iter().any(|argument| argument.optional) {
+        reject!(
+            tvf.span,
+            "Table-valued function cannot be called with pipe CALL syntax because it has an \
+             optional argument before its first table-typed argument; Supported signature: {}",
+            supported()
+        );
+    }
     if names.len() < table {
         let has = match names.len() {
             0 => "no arguments".to_string(),

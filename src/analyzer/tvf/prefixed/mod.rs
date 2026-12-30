@@ -123,7 +123,12 @@ impl<'a> Call<'a> {
             "ML.ARIMA_EVALUATE" => ("show_all_candidate_models", short_name),
             "ML.DETECT_ANOMALIES" => ("contamination anomaly_prob_threshold", short_name),
             "ML.DESCRIBE_DATA" => ("num_quantiles num_array_length_quantiles top_k", short_name),
-            "ML.TFDV_DESCRIBE" => ("", short_name),
+            "ML.TFDV_DESCRIBE" => (
+                "num_histogram_buckets num_quantiles_histogram_buckets \
+                 num_values_histogram_buckets num_rank_histogram_buckets",
+                short_name,
+            ),
+            "ML.GENERATE_EMBEDDING" | "ML.ROC_CURVE" => ("trial_id", short_name),
             "ML.VALIDATE_DATA_DRIFT" | "ML.VALIDATE_DATA_SKEW" => (
                 "numerical_default_threshold categorical_default_threshold numerical_metric_type \
                  categorical_metric_type thresholds enable_visualization_link",
@@ -180,6 +185,13 @@ impl<'a> Call<'a> {
         }
     }
 
+    fn integer(self, name: &str) -> Option<i64> {
+        match self.argument(name)?.as_literal()? {
+            r::Value::Int64(value) => Some(*value),
+            _ => None,
+        }
+    }
+
     /// The columns of the tables that the call passes.
     fn tables(self) -> impl Iterator<Item = &'a [Column]> {
         let tables = self
@@ -195,11 +207,23 @@ impl<'a> Call<'a> {
             .expect("the signature requires a table")
     }
 
-    fn reject_duplicate_columns(self) -> Result<()> {
+    fn reject_duplicate_columns(self, function: &str) -> Result<()> {
         for table in self.tables() {
             if let Some(name) = duplicate_column(table) {
                 reject!(
-                    "Duplicate columns are not allowed in the input data to {}: {name}",
+                    "Duplicate columns are not allowed in the input data to {function}: {name}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Like [`Call::reject_duplicate_columns`], for functions that describe each column.
+    fn reject_duplicate_expanded_columns(self) -> Result<()> {
+        for table in self.tables() {
+            if let Some(name) = duplicate_column(table) {
+                reject!(
+                    "Duplicate expanded column '{name}' was found in the input data of {}.",
                     self.name
                 );
             }

@@ -1,6 +1,4 @@
-use super::{
-    Call, FORECAST_METRICS, VALIDATION, column_named, columns, duplicate_column, unsupported,
-};
+use super::{Call, FORECAST_METRICS, VALIDATION, column_named, columns, unsupported};
 use crate::analyzer::types;
 use crate::catalog::{Column, Model};
 use crate::error::{Error, Result};
@@ -147,7 +145,16 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
             )
         }
         ("ML.FORECAST", F::TimeSeries) => {
-            let confidence = if has_regressors {
+            let confidence = if let Some(input) = input {
+                let time = &*model.time_series_timestamp_column;
+                let Some(column) = column_named(input, time) else {
+                    reject!(
+                        "Column `{time}` is not found in the input data to the {} function.",
+                        call.name
+                    );
+                };
+                check_features(call, model, input)?;
+                check_time(time, &column.ty)?;
                 ""
             } else {
                 ", confidence_interval_lower_bound FLOAT64, confidence_interval_upper_bound FLOAT64"
@@ -202,6 +209,7 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
             if family != F::Pca {
                 reject!("Unsupported model is found in {}.", call.name);
             }
+            check_input(call, model, input)?;
             result = columns("ml_generate_embedding_result ARRAY<FLOAT64>");
             add_input(&mut result, input);
             return Ok(result);
@@ -218,6 +226,9 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
             if family != F::Classification {
                 reject!("function only accepts Binary Classification models.");
             }
+            if let Some(input) = input {
+                check_input(call, model, input)?;
+            }
             if !is_binary {
                 reject!(
                     "function only accepts Binary Classification models, and specified model has \
@@ -228,7 +239,19 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
              true_positives INT64, false_positives INT64, true_negatives INT64, \
              false_negatives INT64"
         }
-        ("ML.VALIDATE_DATA_SKEW", _) => VALIDATION,
+        ("ML.VALIDATE_DATA_SKEW", _) => {
+            if model.feature_columns.is_empty() {
+                reject!(
+                    "{} does not support model type: {}. Please provide a BQML trained model \
+                     supporting feature columns.",
+                    call.name,
+                    type_name(model)
+                );
+            }
+            call.reject_duplicate_expanded_columns()?;
+            result.clear();
+            VALIDATION
+        }
         _ => return Err(refusal(call.name, model)),
     };
     result.extend(columns(own));
@@ -282,6 +305,8 @@ fn refusal(function: &str, model: &Model) -> Error {
 
 fn evaluate(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>> {
     let input = call.tables().next();
+    let has_each_time = family == Family::TimeSeries
+        && call.setting("perform_aggregation") == Some(&r::Value::Bool(false));
     let mut result = Vec::new();
     let metrics = match family {
         Family::Regression => REGRESSION_METRICS,
@@ -301,7 +326,7 @@ fn evaluate(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>
             result.clone_from(&model.time_series_id_columns);
             if input.is_none() {
                 ARIMA_ORDER
-            } else if call.setting("perform_aggregation") == Some(&r::Value::Bool(false)) {
+            } else if has_each_time {
                 let data = &*model.time_series_data_column;
                 result.extend(time_and_data(model));
                 result.push(Column::new(format!("forecasted_{data}"), Type::Float64));
@@ -315,49 +340,18 @@ fn evaluate(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>
         }
         Family::Other => return Err(unsupported(call.name)),
     };
-    if let Some(input) = input {
-        let labels = model.label_columns.iter().filter_map(|label| {
-            let name = label.name.strip_prefix("predicted_")?;
-            Some((name, Some(&label.ty)))
-        });
-        let time_series = match family {
-            Family::TimeSeries => {
-                let names = [
-                    &model.time_series_timestamp_column,
-                    &model.time_series_data_column,
-                ];
-                names.map(|name| Some((&**name, None)))
-            }
-            _ => [None; 2],
-        };
-        for (name, ty) in labels.chain(time_series.into_iter().flatten()) {
-            let Some(column) = column_named(input, name) else {
-                reject!("Data input to EVALUATE must include a '{name}' column.");
-            };
-            if let Some(ty) = ty
-                && !types::coerces_implicitly(&column.ty, ty)
-            {
-                reject!(
-                    "EVALUATE expects that column '{name}' is a {}, but type was {}.",
-                    ty.short_type_name(),
-                    column.ty.short_type_name()
-                );
-            }
-        }
-        check_features(call, model, input)?;
-    }
     result.extend(columns(metrics));
+    if let Some(input) = input {
+        check_input(call, model, input)?;
+        if has_each_time {
+            add_input(&mut result, input);
+        }
+    }
     Ok(result)
 }
 
 fn predict(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>> {
     let input = call.table();
-    if let Some(name) = duplicate_column(input) {
-        reject!(
-            "Duplicate columns are not allowed in the input data to {}: {name}",
-            short_name(call)
-        );
-    }
     check_features(call, model, input)?;
     let is_explained = call.name == "ML.EXPLAIN_PREDICT";
     let mut result = Vec::new();
@@ -426,7 +420,10 @@ fn detect_anomalies(call: Call<'_>, model: &Model, family: Family) -> Result<Vec
         }
         _ => columns("is_anomaly BOOL, mean_squared_error FLOAT64"),
     };
-    add_input(&mut result, input.unwrap_or_default());
+    if let Some(input) = input {
+        check_input(call, model, input)?;
+        add_input(&mut result, input);
+    }
     Ok(result)
 }
 
@@ -458,8 +455,78 @@ fn short_name(call: Call<'_>) -> &'static str {
     call.name.trim_start_matches("ML.")
 }
 
-/// Checks that `input` has what the model was trained on.
+/// Checks that `input` has what the model was trained on, and what it predicts.
+fn check_input(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
+    let function = short_name(call);
+    let column = |name: &str| {
+        column_named(input, name)
+            .ok_or_else(|| invalid!("Data input to {function} must include a '{name}' column."))
+    };
+    if !model.time_series_timestamp_column.is_empty() {
+        let (time, data) = (
+            &model.time_series_timestamp_column,
+            &model.time_series_data_column,
+        );
+        check_time(time, &column(time)?.ty)?;
+        let ty = &column(data)?.ty;
+        if !ty.is_numeric() {
+            reject!(
+                "Column {data} can only be numerical type but found {}.",
+                ty.short_type_name()
+            );
+        }
+        let mut missing = Vec::new();
+        for id in &model.time_series_id_columns {
+            match column_named(input, &id.name) {
+                None => missing.push(&*id.name),
+                Some(column) if column.ty != id.ty => reject!(
+                    "Column {} with type {} in the data input does not match the one with type {} \
+                     in the model input.",
+                    id.name,
+                    column.ty.short_type_name(),
+                    id.ty.short_type_name()
+                ),
+                Some(_) => {}
+            }
+        }
+        if !missing.is_empty() {
+            let missing = missing.join(", ");
+            reject!("Data input to {function} must include '{missing}' columns.");
+        }
+    }
+    for label in &model.label_columns {
+        let Some(name) = label.name.strip_prefix("predicted_") else {
+            continue;
+        };
+        let (found, expected) = (&column(name)?.ty, &label.ty);
+        let is_comparable = types::coerces_implicitly(found, expected)
+            || found.is_numeric() && expected.is_numeric();
+        if !is_comparable {
+            reject!(
+                "{function} expects that column '{name}' is a {}, but type was {}.",
+                expected.short_type_name(),
+                found.short_type_name()
+            );
+        }
+    }
+    check_features(call, model, input)
+}
+
+fn check_time(name: &str, ty: &Type) -> Result<()> {
+    if matches!(ty, Type::Timestamp | Type::Date | Type::Datetime) {
+        return Ok(());
+    }
+    Err(invalid!(
+        "Column {name} can only be Timestamp, Date or DateTime type but found {}.",
+        ty.short_type_name()
+    ))
+}
+
+/// Checks that `input` has what the model was trained on, if that is more than a time series.
 fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
+    if !model.feature_columns.is_empty() {
+        call.reject_duplicate_columns(short_name(call))?;
+    }
     for feature in &model.feature_columns {
         let name = &feature.name;
         let Some(column) = column_named(input, name) else {
@@ -487,9 +554,10 @@ fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()>
             &feature.ty
         };
         reject!(
-            "Model {} cannot accept column {name} due to type mismatch. Data type {found} does \
-             not match what model expects: {}.",
+            "Model {} cannot accept column {} due to type mismatch. Data type {found} does not \
+             match what model expects: {}.",
             model.full_name,
+            column.name,
             expected.short_type_name()
         );
     }

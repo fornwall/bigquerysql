@@ -1,4 +1,4 @@
-use super::{Call, column_named, columns, duplicate_column, time_series, unsupported};
+use super::{Call, column_named, columns, time_series, unsupported};
 use crate::catalog::Column;
 use crate::error::Result;
 use crate::resolved as r;
@@ -12,12 +12,7 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
         }
         "AI.EVALUATE" => return time_series::result(call),
         "ML.DESCRIBE_DATA" => {
-            if let Some(name) = duplicate_column(call.table()) {
-                reject!(
-                    "Duplicate expanded column '{name}' was found in the input data of {}.",
-                    call.name
-                );
-            }
+            call.reject_duplicate_expanded_columns()?;
             "name STRING, num_rows INT64, num_nulls INT64, num_zeros INT64, min STRING, \
              max STRING, mean FLOAT64, stddev FLOAT64, median FLOAT64, quantiles ARRAY<FLOAT64>, \
              unique INT64, avg_string_length FLOAT64, num_values INT64, \
@@ -28,9 +23,27 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
         "ML.ENTITY_FEATURES_AT_TIME" | "ML.FEATURES_AT_TIME" => {
             return features_at_time(call);
         }
-        "ML.TFDV_DESCRIBE" => "dataset_feature_statistics_list JSON",
-        "ML.VALIDATE_DATA_DRIFT" => super::VALIDATION,
+        "ML.TFDV_DESCRIBE" => {
+            call.reject_duplicate_expanded_columns()?;
+            "dataset_feature_statistics_list JSON"
+        }
+        "ML.VALIDATE_DATA_DRIFT" => {
+            call.reject_duplicate_expanded_columns()?;
+            super::VALIDATION
+        }
         "OBJ.LIST" => {
+            for (index, argument) in call.arguments.iter().enumerate() {
+                if argument
+                    .as_expr()
+                    .is_some_and(|value| value.as_literal().is_none())
+                {
+                    reject!(
+                        "{} expects argument {} to be a literal string.",
+                        call.name,
+                        index + 1
+                    );
+                }
+            }
             "uri STRING, generation INT64, content_type STRING, size INT64, md5_hash STRING, \
              updated TIMESTAMP, metadata ARRAY<STRUCT<name STRING, value STRING>>, \
              ref STRUCT<uri STRING, version STRING, authorizer STRING, details JSON>"
@@ -76,6 +89,21 @@ pub(super) fn check_planned(call: Call<'_>) -> Result<()> {
     match call.name {
         "AI.DETECT_ANOMALIES" | "AI.EVALUATE" | "AI.FORECAST" => time_series::check_planned(call),
         "ML.DESCRIBE_DATA" => check_described(call),
+        "ML.VALIDATE_DATA_SKEW" => {
+            let r::TvfArgument::Model(model) = &call.arguments[0] else {
+                unreachable!("the signature starts with a model");
+            };
+            let input = call.table();
+            // Unlike elsewhere, a name in another case is that of another column.
+            let mut names = model.feature_columns.iter().map(|feature| &feature.name);
+            if names.any(|name| input.iter().any(|column| column.name == *name)) {
+                return Ok(());
+            }
+            reject!(
+                "The 2nd argument should contain at least 1 feature column that the model is \
+                 trained on."
+            )
+        }
         "VECTOR_INDEX.STATISTICS" => match call.arguments[0].as_relation() {
             Some(table) if matches!(&*table.scan, r::Scan::Table(_)) => Ok(()),
             _ => reject!("The 1st argument for {} must be a table.", call.name),
