@@ -194,7 +194,7 @@ impl<'a> Walk<'a, '_> {
         // evaluates the default of a column and the key of a table that it creates as constants,
         // which are no part of a query.
         let is_read = |child: Node<'_>| match child {
-            Node::ResolvedOption(_) | Node::ColumnDefaultValue(_) => false,
+            Node::ResolvedOption(_) | Node::ColumnDefaultValue(_) | Node::OutputColumn(_) => false,
             Node::Expr(_) if creates_a_table => false,
             Node::Expr(r::Expr::Literal { value, .. }) => matches!(value, r::Value::Json(_)),
             Node::Expr(r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }) => false,
