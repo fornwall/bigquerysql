@@ -7,61 +7,47 @@ impl Parser<'_> {
     /// Parses the words that name a kind of schema object, such as `MATERIALIZED VIEW`, and
     /// returns their span with it.
     pub(super) fn expect_schema_object_kind(&mut self) -> (SchemaObjectKind, Span) {
-        const KINDS: &[(Keyword, Option<Keyword>, SchemaObjectKind)] = &[
-            (
-                kw::AGGREGATE,
-                Some(kw::FUNCTION),
-                SchemaObjectKind::AggregateFunction,
-            ),
-            (kw::AI, Some(kw::INDEX), SchemaObjectKind::AiIndex),
-            (kw::APPROX, Some(kw::VIEW), SchemaObjectKind::ApproxView),
-            (kw::CONNECTION, None, SchemaObjectKind::Connection),
-            (kw::CONSTANT, None, SchemaObjectKind::Constant),
-            (kw::DATABASE, None, SchemaObjectKind::Database),
-            (kw::FUNCTION, None, SchemaObjectKind::Function),
-            (kw::INDEX, None, SchemaObjectKind::Index),
-            (kw::LIVE, Some(kw::TABLE), SchemaObjectKind::LiveTable),
-            (
-                kw::MATERIALIZED,
-                Some(kw::VIEW),
-                SchemaObjectKind::MaterializedView,
-            ),
-            (kw::MODEL, None, SchemaObjectKind::Model),
-            (kw::PROCEDURE, None, SchemaObjectKind::Procedure),
-            (
-                kw::PROPERTY,
-                Some(kw::GRAPH),
-                SchemaObjectKind::PropertyGraph,
-            ),
-            (kw::SCHEMA, None, SchemaObjectKind::Schema),
-            (kw::SEARCH, Some(kw::INDEX), SchemaObjectKind::SearchIndex),
-            (kw::SEQUENCE, None, SchemaObjectKind::Sequence),
-            (kw::VECTOR, Some(kw::INDEX), SchemaObjectKind::VectorIndex),
-            (kw::VIEW, None, SchemaObjectKind::View),
+        use SchemaObjectKind as Kind;
+        const KINDS: &[(&[Keyword], Kind)] = &[
+            (&[kw::AGGREGATE, kw::FUNCTION], Kind::AggregateFunction),
+            (&[kw::AI, kw::INDEX], Kind::AiIndex),
+            (&[kw::APPROX, kw::VIEW], Kind::ApproxView),
+            (&[kw::CONNECTION], Kind::Connection),
+            (&[kw::CONSTANT], Kind::Constant),
+            (&[kw::DATABASE], Kind::Database),
+            (&[kw::FUNCTION], Kind::Function),
+            (&[kw::INDEX], Kind::Index),
+            (&[kw::LIVE, kw::TABLE], Kind::LiveTable),
+            (&[kw::MATERIALIZED, kw::VIEW], Kind::MaterializedView),
+            (&[kw::MODEL], Kind::Model),
+            (&[kw::PROCEDURE], Kind::Procedure),
+            (&[kw::PROPERTY, kw::GRAPH], Kind::PropertyGraph),
+            (&[kw::SCHEMA], Kind::Schema),
+            (&[kw::SEARCH, kw::INDEX], Kind::SearchIndex),
+            (&[kw::SEQUENCE], Kind::Sequence),
+            (&[kw::VECTOR, kw::INDEX], Kind::VectorIndex),
+            (&[kw::VIEW], Kind::View),
         ];
         let start = self.span();
         if self.eat(kw::EXTERNAL) {
             let kind = self.expect_choice(&[
-                (kw::SCHEMA, SchemaObjectKind::ExternalSchema),
-                (kw::TABLE, SchemaObjectKind::ExternalTable),
+                (kw::SCHEMA, Kind::ExternalSchema),
+                (kw::TABLE, Kind::ExternalTable),
             ]);
-            if kind == SchemaObjectKind::ExternalTable && self.at(kw::FUNCTION) {
+            if kind == Kind::ExternalTable && self.at(kw::FUNCTION) {
                 let message = "EXTERNAL TABLE FUNCTION is not supported";
                 self.fail_unprefixed(start, message);
             }
             return (kind, start.to(self.prev_span()));
         }
-        let Some(&(first, second, mut kind)) = KINDS.iter().find(|(word, ..)| self.at(word)) else {
+        let Some(&(words, mut kind)) = KINDS.iter().find(|(words, _)| self.at(words[0])) else {
             self.fail_unexpected();
-            return (SchemaObjectKind::Schema, start);
+            return (Kind::Schema, start);
         };
-        self.expect(first);
-        if let Some(second) = second {
-            self.expect(second);
-        }
-        if kind == SchemaObjectKind::PropertyGraph && self.at_graph_type_keyword() {
+        self.expect_all(words);
+        if kind == Kind::PropertyGraph && self.at_graph_type_keyword() {
             self.bump();
-            kind = SchemaObjectKind::PropertyGraphType;
+            kind = Kind::PropertyGraphType;
         }
         (kind, start.to(self.prev_span()))
     }
