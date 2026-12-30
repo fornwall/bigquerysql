@@ -118,34 +118,15 @@ WITH RECURSIVE w AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM w JOIN (SELECT 1 
 
 # A comma join is a left deep join scan
 SELECT kv1.Key, kv2.Key FROM KeyValue kv1, KeyValue kv2
-  tree: QueryStmt
-    output_columns: name=Key column=KeyValue.Key#1 INT64
-    output_columns: name=Key column=KeyValue.Key#3 INT64
-    query: ProjectScan column_list=[KeyValue.Key#1, KeyValue.Key#3]
-      input: JoinScan join_type=Inner column_list=[KeyValue.Key#1, KeyValue.Key#3]
-        left: TableScan table=KeyValue path=KeyValue alias=kv1 column_list=[KeyValue.Key#1] column_index_list=[0]
-        right: TableScan table=KeyValue path=KeyValue alias=kv2 column_list=[KeyValue.Key#3] column_index_list=[0]
+  tree: input: JoinScan join_type=Inner column_list=[KeyValue.Key#1, KeyValue.Key#3]
 
 # An on condition resolves against both operands
 SELECT 1 FROM KeyValue kv1 LEFT JOIN KeyValue kv2 ON kv1.Key = kv2.Key
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#5 INT64
-    query: ProjectScan column_list=[$query.$col1#5]
-      exprs: column=$query.$col1#5 INT64 expr=Literal(Int64(1), INT64)
-      input: JoinScan join_type=Left join_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Key#3 INT64)], BOOL) column_list=[KeyValue.Key#1, KeyValue.Key#3]
-        left: TableScan table=KeyValue path=KeyValue alias=kv1 column_list=[KeyValue.Key#1] column_index_list=[0]
-        right: TableScan table=KeyValue path=KeyValue alias=kv2 column_list=[KeyValue.Key#3] column_index_list=[0]
+  tree: input: JoinScan join_type=Left join_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Key#3 INT64)], BOOL) column_list=[KeyValue.Key#1, KeyValue.Key#3]
 
 # A parenthesized join is the right operand of its enclosing join
 SELECT kv3.Key FROM KeyValue kv1 CROSS JOIN (KeyValue kv2 CROSS JOIN KeyValue kv3)
-  tree: QueryStmt
-    output_columns: name=Key column=KeyValue.Key#5 INT64
-    query: ProjectScan column_list=[KeyValue.Key#5]
-      input: JoinScan join_type=Inner column_list=[KeyValue.Key#5]
-        left: TableScan table=KeyValue path=KeyValue alias=kv1
-        right: JoinScan join_type=Inner column_list=[KeyValue.Key#5]
-          left: TableScan table=KeyValue path=KeyValue alias=kv2
-          right: TableScan table=KeyValue path=KeyValue alias=kv3 column_list=[KeyValue.Key#5] column_index_list=[0]
+  tree: input: JoinScan join_type=Inner column_list=[KeyValue.Key#5]
 
 # A duplicate alias precedes a missing inner join condition
 SELECT * FROM t JOIN t

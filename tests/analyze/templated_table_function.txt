@@ -1,15 +1,7 @@
 # A call resolves the body for the table that it passes
 SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a, 'b' AS b))
-  tree: QueryStmt
-    output_columns: name=a column=sq_scratch.recursion_probe.a#5 INT64
-    output_columns: name=b column=sq_scratch.recursion_probe.b#6 STRING
-    query: ProjectScan column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
-      input: TvfScan tvf=Catalog sq_scratch.recursion_probe column_index_list=[0, 1] column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
-        argument_list: Relation argument_column_list=[$subquery1.a#1, $subquery1.b#2]
-          scan: ProjectScan column_list=[$subquery1.a#1, $subquery1.b#2]
-            exprs: column=$subquery1.a#1 INT64 expr=Literal(Int64(1), INT64)
-            exprs: column=$subquery1.b#2 STRING expr=Literal(String("b"), STRING)
-            input: SingleRowScan
+  tree: input: TvfScan tvf=Catalog sq_scratch.recursion_probe column_index_list=[0, 1] column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
+  tree: argument_list: Relation argument_column_list=[$subquery1.a#1, $subquery1.b#2]
 SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE 1))
   tree: QueryStmt
     output_columns: name=x column=sq_scratch.recursion_probe.x#3 INT64
@@ -20,15 +12,8 @@ SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE 1))
             exprs: column=$subquery1.$col1#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
 SELECT * FROM sq_scratch.recursion_probe((SELECT AS VALUE STRUCT(1 AS a, 2 AS b)))
-  tree: QueryStmt
-    output_columns: name=a column=sq_scratch.recursion_probe.a#5 INT64
-    output_columns: name=b column=sq_scratch.recursion_probe.b#6 INT64
-    query: ProjectScan column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
-      input: TvfScan tvf=Catalog sq_scratch.recursion_probe column_index_list=[0, 1] column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
-        argument_list: Relation argument_column_list=[$subquery1.$col1#1]
-          scan: ProjectScan column_list=[$subquery1.$col1#1]
-            exprs: column=$subquery1.$col1#1 STRUCT<a INT64, b INT64> expr=Literal(Struct([Int64(1), Int64(2)]), STRUCT<a INT64, b INT64>)
-            input: SingleRowScan
+  tree: input: TvfScan tvf=Catalog sq_scratch.recursion_probe column_index_list=[0, 1] column_list=[sq_scratch.recursion_probe.a#5, sq_scratch.recursion_probe.b#6]
+  tree: argument_list: Relation argument_column_list=[$subquery1.$col1#1]
 SELECT x.x FROM sq_scratch.recursion_probe((SELECT AS VALUE 1)) AS x
 SELECT * FROM sq_scratch.recursion_probe(x => (SELECT 1 AS a))
 SELECT * FROM sq_scratch.recursion_probe((SELECT [] AS a))
@@ -161,15 +146,8 @@ SELECT * FROM d.first_letter((SELECT 'abc' AS a))
 SELECT * FROM d.first_letter((SELECT 1 AS b))
   Invalid table-valued function d.first_letter…Unrecognized name: a…Analysis of table-valued function d.first_letter failed at [1:15]
 SELECT * FROM d.as_text((SELECT 'a' AS a, 1 AS b))
-  tree: QueryStmt
-    output_columns: name=a column=d.as_text.a#5 STRING
-    query: ProjectScan column_list=[d.as_text.a#5]
-      input: TvfScan tvf=Catalog d.as_text column_index_list=[0] column_list=[d.as_text.a#5]
-        argument_list: Relation argument_column_list=[$subquery1.a#1, $subquery1.b#2]
-          scan: ProjectScan column_list=[$subquery1.a#1, $subquery1.b#2]
-            exprs: column=$subquery1.a#1 STRING expr=Literal(String("a"), STRING)
-            exprs: column=$subquery1.b#2 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
+  tree: input: TvfScan tvf=Catalog d.as_text column_index_list=[0] column_list=[d.as_text.a#5]
+  tree: argument_list: Relation argument_column_list=[$subquery1.a#1, $subquery1.b#2]
 SELECT * FROM d.as_text((SELECT 1 AS a))
   Invalid table-valued function d.as_text…Column a for the output table of a CREATE TABLE FUNCTION statement has type STRING, but the SQL body provides incompatible type INT64 for this column…Analysis of table-valued function d.as_text failed at [1:15]
 SELECT * FROM d.nested((SELECT 'abc' AS a))

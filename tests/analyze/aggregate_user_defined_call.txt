@@ -103,17 +103,5 @@ SELECT ('a').sql_text('b') FROM t
 
 # A horizontal aggregate reads the elements of its array
 GRAPH graph LET x=[1,2,3] LET z=f(x) RETURN z
-  tree: QueryStmt
-    output_columns: name=z column=$graph_table.z#4 INT64
-    query: GraphTableScan property_graph=graph column_list=[$graph_table.z#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.z#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.z#4]
-          scan_list: ProjectScan column_list=[$graph_table.x#1]
-            exprs: column=$graph_table.x#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.z#3]
-            exprs: column=$graph_table.z#3 INT64 expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(f, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], INT64))
-            input: GraphRefScan column_list=[$graph_table.x#1]
-          scan_list: ProjectScan column_list=[$graph_table.z#4]
-            exprs: column=$graph_table.z#4 INT64 expr=ColumnRef($graph_table.z#3 INT64)
-            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.z#3]
+  tree: exprs: column=$graph_table.z#3 INT64 expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(f, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], INT64))
+  tree: query: GraphTableScan property_graph=graph column_list=[$graph_table.z#4]

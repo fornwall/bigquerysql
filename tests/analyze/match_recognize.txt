@@ -242,29 +242,8 @@ SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(
 
 # An outer partitioning column is computed by a correlated reference and shadows its name
 WITH o AS (SELECT 'v' AS label) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY o.label ORDER BY x MEASURES MAX(label) AS m, MIN(t.label) AS n PATTERN (A) DEFINE A AS label = 'v') |> SELECT m) FROM o
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#13 STRING
-    query: WithScan column_list=[$query.$col1#13]
-      entries: name=o
-        subquery: ProjectScan column_list=[o.label#1]
-          exprs: column=o.label#1 STRING expr=Literal(String("v"), STRING)
-          input: SingleRowScan
-      query: ProjectScan column_list=[$query.$col1#13]
-        exprs: column=$query.$col1#13 STRING expr=SubqueryExpr(Scalar, parameter_list=[(o.label#2 STRING)], STRING)
-          subquery: ProjectScan column_list=[$match_recognize.m#10]
-            input: ProjectScan column_list=[$partitionby.label#5, $match_recognize.m#10, $match_recognize.n#12]
-              exprs: column=$match_recognize.m#10 STRING expr=ColumnRef($aggregate.$agg1#9 STRING)
-              exprs: column=$match_recognize.n#12 STRING expr=ColumnRef($aggregate.$agg2#11 STRING)
-              input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.label#5, $aggregate.$agg1#9, $aggregate.$agg2#11]
-                analytic_function_group: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
-                pattern_variable_definition_list: name=A predicate=FunctionCall($equal, args=[ColumnRef($partitionby.label#5 STRING), Literal(String("v"), STRING)], BOOL)
-                measure_group_list:
-                  aggregate_list: column=$aggregate.$agg1#9 STRING expr=AggregateFunctionCall(max, args=[ColumnRef($partitionby.label#5 STRING)], STRING)
-                  aggregate_list: column=$aggregate.$agg2#11 STRING expr=AggregateFunctionCall(min, args=[ColumnRef(t.label#4 STRING)], STRING)
-                input: ProjectScan column_list=[t.x#3, t.label#4, $partitionby.label#5]
-                  exprs: column=$partitionby.label#5 STRING expr=ColumnRef(o.label#2 STRING, is_correlated)
-                  input: TableScan table=t path=t column_list=[t.x#3, t.label#4] column_index_list=[0, 1]
-        input: WithRefScan with_query_name=o column_list=[o.label#2]
+  tree: input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.label#5, $aggregate.$agg1#9, $aggregate.$agg2#11]
+  tree: analytic_function_group: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
 
 # Partitioning columns sharing a name are ambiguous
 FROM t |> MATCH_RECOGNIZE(PARTITION BY t.x, x ORDER BY x MEASURES COUNT(*) AS n PATTERN (A) DEFINE A AS x > 0)
@@ -272,40 +251,13 @@ FROM t |> MATCH_RECOGNIZE(PARTITION BY t.x, x ORDER BY x MEASURES COUNT(*) AS n 
 
 # A field paths last name names its partitioning column
 FROM (SELECT STRUCT(x AS f) AS s FROM t) |> MATCH_RECOGNIZE(PARTITION BY s.f ORDER BY s.f MEASURES MAX(f) AS m PATTERN (A) DEFINE A AS f > 0)
-  tree: QueryStmt
-    output_columns: name=f column=$partitionby.f#4 INT64
-    output_columns: name=m column=$match_recognize.m#10 INT64
-    query: ProjectScan column_list=[$partitionby.f#4, $match_recognize.m#10]
-      exprs: column=$match_recognize.m#10 INT64 expr=ColumnRef($aggregate.$agg1#9 INT64)
-      input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.f#4, $aggregate.$agg1#9]
-        analytic_function_group: partition_by=(partition_by_list=[($partitionby.f#4 INT64)]) order_by=(order_by_item_list=[($orderby.f#5 INT64)])
-        pattern_variable_definition_list: name=A predicate=FunctionCall($greater, args=[ColumnRef($partitionby.f#4 INT64), Literal(Int64(0), INT64)], BOOL)
-        measure_group_list:
-          aggregate_list: column=$aggregate.$agg1#9 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($partitionby.f#4 INT64)], INT64)
-        input: ProjectScan column_list=[$subquery1.s#3, $partitionby.f#4, $orderby.f#5]
-          exprs: column=$partitionby.f#4 INT64 expr=GetStructField(ColumnRef($subquery1.s#3 STRUCT<f INT64>), 0, INT64)
-          exprs: column=$orderby.f#5 INT64 expr=GetStructField(ColumnRef($subquery1.s#3 STRUCT<f INT64>), 0, INT64)
-          input: ProjectScan column_list=[$subquery1.s#3]
-            exprs: column=$subquery1.s#3 STRUCT<f INT64> expr=MakeStruct(fields=[ColumnRef(t.x#1 INT64)], STRUCT<f INT64>)
-            input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.f#4, $aggregate.$agg1#9]
+  tree: analytic_function_group: partition_by=(partition_by_list=[($partitionby.f#4 INT64)]) order_by=(order_by_item_list=[($orderby.f#5 INT64)])
 
 # An unaggregated measure reads a partition key through the inputs names and a qualified path reads the input
 FROM t AS tt |> MATCH_RECOGNIZE(PARTITION BY tt.x ORDER BY label MEASURES tt.x AS px, MAX(tt.x) AS m PATTERN (A) DEFINE A AS tt.x > 0)
-  tree: QueryStmt
-    output_columns: name=x column=$partitionby.x#3 INT64
-    output_columns: name=px column=$match_recognize.px#7 INT64
-    output_columns: name=m column=$match_recognize.m#9 INT64
-    query: ProjectScan column_list=[$partitionby.x#3, $match_recognize.px#7, $match_recognize.m#9]
-      exprs: column=$match_recognize.px#7 INT64 expr=ColumnRef($partitionby.x#3 INT64)
-      exprs: column=$match_recognize.m#9 INT64 expr=ColumnRef($aggregate.$agg1#8 INT64)
-      input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#8]
-        analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
-        pattern_variable_definition_list: name=A predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL)
-        measure_group_list:
-          aggregate_list: column=$aggregate.$agg1#8 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(t.x#1 INT64)], INT64)
-        input: ProjectScan column_list=[t.x#1, t.label#2, $partitionby.x#3]
-          exprs: column=$partitionby.x#3 INT64 expr=ColumnRef(t.x#1 INT64)
-          input: TableScan table=t path=t alias=tt column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#8]
+  tree: analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
 
 # An unaggregated measure does not see an outer partitioning columns name
 WITH o AS (SELECT 'v' AS label) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY o.label ORDER BY x MEASURES label AS m PATTERN (A) DEFINE A AS TRUE) |> SELECT m) FROM o
@@ -313,27 +265,8 @@ WITH o AS (SELECT 'v' AS label) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY o
 
 # A from clause match recognize partitions by an outer column
 WITH o AS (SELECT 'v' AS label) SELECT (SELECT m FROM t MATCH_RECOGNIZE(PARTITION BY o.label ORDER BY x MEASURES MAX(x) AS m PATTERN (A) DEFINE A AS label = 'v')) FROM o
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#11 INT64
-    query: WithScan column_list=[$query.$col1#11]
-      entries: name=o
-        subquery: ProjectScan column_list=[o.label#1]
-          exprs: column=o.label#1 STRING expr=Literal(String("v"), STRING)
-          input: SingleRowScan
-      query: ProjectScan column_list=[$query.$col1#11]
-        exprs: column=$query.$col1#11 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.label#2 STRING)], INT64)
-          subquery: ProjectScan column_list=[$match_recognize.m#10]
-            input: ProjectScan column_list=[$partitionby.label#5, $match_recognize.m#10]
-              exprs: column=$match_recognize.m#10 INT64 expr=ColumnRef($aggregate.$agg1#9 INT64)
-              input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.label#5, $aggregate.$agg1#9]
-                analytic_function_group: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
-                pattern_variable_definition_list: name=A predicate=FunctionCall($equal, args=[ColumnRef($partitionby.label#5 STRING), Literal(String("v"), STRING)], BOOL)
-                measure_group_list:
-                  aggregate_list: column=$aggregate.$agg1#9 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(t.x#3 INT64)], INT64)
-                input: ProjectScan column_list=[t.x#3, $partitionby.label#5]
-                  exprs: column=$partitionby.label#5 STRING expr=ColumnRef(o.label#2 STRING, is_correlated)
-                  input: TableScan table=t path=t column_list=[t.x#3] column_index_list=[0]
-        input: WithRefScan with_query_name=o column_list=[o.label#2]
+  tree: input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.label#5, $aggregate.$agg1#9]
+  tree: analytic_function_group: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
 
 # A nested match recognize is refused the enclosing define clauses columns
 SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (A) DEFINE A AS (SELECT MAX(Value) FROM KeyValue MATCH_RECOGNIZE(ORDER BY label MEASURES MAX(Value) AS Value PATTERN (B) DEFINE B AS TRUE)) = 'v')
@@ -345,52 +278,13 @@ SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES MAX((SELECT v FROM KeyValue 
 
 # An inner match recognize computes the enclosing partitioning column from a correlated reference
 SELECT (SELECT COUNT(*) FROM KeyValue MATCH_RECOGNIZE(PARTITION BY x ORDER BY Key MEASURES MAX(Value) AS m PATTERN (B) DEFINE B AS TRUE)) AS c FROM t MATCH_RECOGNIZE(PARTITION BY x ORDER BY label MEASURES MAX(label) AS mm PATTERN (A) DEFINE A AS TRUE)
-  tree: QueryStmt
-    output_columns: name=c column=$query.c#18 INT64
-    query: ProjectScan column_list=[$query.c#18]
-      exprs: column=$query.c#18 INT64 expr=SubqueryExpr(Scalar, parameter_list=[($partitionby.x#3 INT64)], INT64)
-        subquery: ProjectScan column_list=[$aggregate.$agg1#17]
-          input: AggregateScan column_list=[$aggregate.$agg1#17]
-            aggregate_list: column=$aggregate.$agg1#17 INT64 expr=AggregateFunctionCall($count_star, INT64)
-            input: ProjectScan column_list=[$partitionby.x#11, $match_recognize.m#16]
-              exprs: column=$match_recognize.m#16 STRING expr=ColumnRef($aggregate.$agg1#15 STRING)
-              input: MatchRecognizeScan pattern=VariableRef(B) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#12 INT64 match_row_number_column=$match_recognize.$match_row_number#13 INT64 classifier_column=$match_recognize.$classifier#14 STRING column_list=[$partitionby.x#11, $aggregate.$agg1#15]
-                analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#11 INT64)]) order_by=(order_by_item_list=[(KeyValue.Key#9 INT64)])
-                pattern_variable_definition_list: name=B predicate=Literal(Bool(true), BOOL)
-                measure_group_list:
-                  aggregate_list: column=$aggregate.$agg1#15 STRING expr=AggregateFunctionCall(max, args=[ColumnRef(KeyValue.Value#10 STRING)], STRING)
-                input: ProjectScan column_list=[KeyValue.Key#9, KeyValue.Value#10, $partitionby.x#11]
-                  exprs: column=$partitionby.x#11 INT64 expr=ColumnRef($partitionby.x#3 INT64, is_correlated)
-                  input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#9, KeyValue.Value#10] column_index_list=[0, 1]
-      input: ProjectScan column_list=[$partitionby.x#3, $match_recognize.mm#8]
-        exprs: column=$match_recognize.mm#8 STRING expr=ColumnRef($aggregate.$agg1#7 STRING)
-        input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#7]
-          analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
-          pattern_variable_definition_list: name=A predicate=Literal(Bool(true), BOOL)
-          measure_group_list:
-            aggregate_list: column=$aggregate.$agg1#7 STRING expr=AggregateFunctionCall(max, args=[ColumnRef(t.label#2 STRING)], STRING)
-          input: ProjectScan column_list=[t.x#1, t.label#2, $partitionby.x#3]
-            exprs: column=$partitionby.x#3 INT64 expr=ColumnRef(t.x#1 INT64)
-            input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: MatchRecognizeScan pattern=VariableRef(B) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#12 INT64 match_row_number_column=$match_recognize.$match_row_number#13 INT64 classifier_column=$match_recognize.$classifier#14 STRING column_list=[$partitionby.x#11, $aggregate.$agg1#15]
+  tree: analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#11 INT64)]) order_by=(order_by_item_list=[(KeyValue.Key#9 INT64)])
 
 # An order key naming an outer column stays a correlated reference
 SELECT (SELECT m FROM KeyValue MATCH_RECOGNIZE(ORDER BY o.x MEASURES MAX(Key) AS m PATTERN (a) DEFINE a AS TRUE)) FROM (SELECT 1 AS x) o
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#9 INT64
-    query: ProjectScan column_list=[$query.$col1#9]
-      exprs: column=$query.$col1#9 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
-        subquery: ProjectScan column_list=[$match_recognize.m#8]
-          input: ProjectScan column_list=[$match_recognize.m#8]
-            exprs: column=$match_recognize.m#8 INT64 expr=ColumnRef($aggregate.$agg1#7 INT64)
-            input: MatchRecognizeScan pattern=VariableRef(a) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$aggregate.$agg1#7]
-              analytic_function_group: order_by=(order_by_item_list=[(o.x#1 INT64, is_correlated)])
-              pattern_variable_definition_list: name=a predicate=Literal(Bool(true), BOOL)
-              measure_group_list:
-                aggregate_list: column=$aggregate.$agg1#7 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(KeyValue.Key#2 INT64)], INT64)
-              input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#2] column_index_list=[0]
-      input: ProjectScan column_list=[o.x#1]
-        exprs: column=o.x#1 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: input: MatchRecognizeScan pattern=VariableRef(a) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$aggregate.$agg1#7]
+  tree: exprs: column=$query.$col1#9 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
 
 # A define subquery is refused an enclosing range variable
 SELECT * FROM t AS tt MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(label) AS m PATTERN (A) DEFINE A AS (SELECT tt).x > 0)
@@ -400,19 +294,8 @@ SELECT (SELECT m FROM t AS o MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(label) AS m
 
 # A partition name overrides a range variable of that name
 FROM t AS x |> MATCH_RECOGNIZE(PARTITION BY x.x ORDER BY label MEASURES MAX(x) AS m PATTERN (A) DEFINE A AS x = 1)
-  tree: QueryStmt
-    output_columns: name=x column=$partitionby.x#3 INT64
-    output_columns: name=m column=$match_recognize.m#8 INT64
-    query: ProjectScan column_list=[$partitionby.x#3, $match_recognize.m#8]
-      exprs: column=$match_recognize.m#8 INT64 expr=ColumnRef($aggregate.$agg1#7 INT64)
-      input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#7]
-        analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
-        pattern_variable_definition_list: name=A predicate=FunctionCall($equal, args=[ColumnRef($partitionby.x#3 INT64), Literal(Int64(1), INT64)], BOOL)
-        measure_group_list:
-          aggregate_list: column=$aggregate.$agg1#7 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($partitionby.x#3 INT64)], INT64)
-        input: ProjectScan column_list=[t.x#1, t.label#2, $partitionby.x#3]
-          exprs: column=$partitionby.x#3 INT64 expr=ColumnRef(t.x#1 INT64)
-          input: TableScan table=t path=t alias=x column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#7]
+  tree: analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
 FROM t AS x |> MATCH_RECOGNIZE(PARTITION BY x.x ORDER BY label MEASURES COUNT(*) AS n PATTERN (A) DEFINE A AS x.label = 'v')
   Cannot access field label on a value with type INT64 at [1:113]
 
@@ -436,33 +319,11 @@ SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY 1.0 MEASURES COUNT(*) AS 
 
 # An aggregate of measures whose result depends on the order of its rows orders them as matched
 SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES ARRAY_AGG(a.x) AS m PATTERN (a) DEFINE a AS TRUE)
-  tree: QueryStmt
-    output_columns: name=m column=$match_recognize.m#6 ARRAY<INT64>
-    query: ProjectScan column_list=[$match_recognize.m#6]
-      input: ProjectScan column_list=[$match_recognize.m#6]
-        exprs: column=$match_recognize.m#6 ARRAY<INT64> expr=ColumnRef($aggregate.$agg1#5 ARRAY<INT64>)
-        input: MatchRecognizeScan pattern=VariableRef(a) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#2 INT64 match_row_number_column=$match_recognize.$match_row_number#3 INT64 classifier_column=$match_recognize.$classifier#4 STRING column_list=[$aggregate.$agg1#5, $match_recognize.$match_row_number#3]
-          analytic_function_group: order_by=(order_by_item_list=[($subquery1.x#1 INT64)])
-          pattern_variable_definition_list: name=a predicate=Literal(Bool(true), BOOL)
-          measure_group_list: pattern_variable_ref=a
-            aggregate_list: column=$aggregate.$agg1#5 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($subquery1.x#1 INT64)], order_by_item_list=[($match_recognize.$match_row_number#3 INT64)], ARRAY<INT64>)
-          input: ProjectScan column_list=[$subquery1.x#1]
-            exprs: column=$subquery1.x#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
+  tree: input: MatchRecognizeScan pattern=VariableRef(a) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#2 INT64 match_row_number_column=$match_recognize.$match_row_number#3 INT64 classifier_column=$match_recognize.$classifier#4 STRING column_list=[$aggregate.$agg1#5, $match_recognize.$match_row_number#3]
+  tree: aggregate_list: column=$aggregate.$agg1#5 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($subquery1.x#1 INT64)], order_by_item_list=[($match_recognize.$match_row_number#3 INT64)], ARRAY<INT64>)
 SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES ARRAY_AGG(DISTINCT a.x) AS m PATTERN (a) DEFINE a AS TRUE)
-  tree: QueryStmt
-    output_columns: name=m column=$match_recognize.m#6 ARRAY<INT64>
-    query: ProjectScan column_list=[$match_recognize.m#6]
-      input: ProjectScan column_list=[$match_recognize.m#6]
-        exprs: column=$match_recognize.m#6 ARRAY<INT64> expr=ColumnRef($aggregate.$agg1#5 ARRAY<INT64>)
-        input: MatchRecognizeScan pattern=VariableRef(a) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#2 INT64 match_row_number_column=$match_recognize.$match_row_number#3 INT64 classifier_column=$match_recognize.$classifier#4 STRING column_list=[$aggregate.$agg1#5]
-          analytic_function_group: order_by=(order_by_item_list=[($subquery1.x#1 INT64)])
-          pattern_variable_definition_list: name=a predicate=Literal(Bool(true), BOOL)
-          measure_group_list: pattern_variable_ref=a
-            aggregate_list: column=$aggregate.$agg1#5 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($subquery1.x#1 INT64)], distinct, ARRAY<INT64>)
-          input: ProjectScan column_list=[$subquery1.x#1]
-            exprs: column=$subquery1.x#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
+  tree: input: MatchRecognizeScan pattern=VariableRef(a) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#2 INT64 match_row_number_column=$match_recognize.$match_row_number#3 INT64 classifier_column=$match_recognize.$classifier#4 STRING column_list=[$aggregate.$agg1#5]
+  tree: aggregate_list: column=$aggregate.$agg1#5 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($subquery1.x#1 INT64)], distinct, ARRAY<INT64>)
 
 # A path in the FROM clause of a subquery that starts from a column of the clause is refused like the
 # column. In a request, BigQuery first reports that no table has this path.

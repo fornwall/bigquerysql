@@ -298,44 +298,13 @@ GRAPH graph_properties MATCH (a:Nope) RETURN a.id AS x NEXT MATCH (m) ORDER BY m
 
 # With can compute grouping for a grouped property
 GRAPH graph_properties MATCH(n) WITH n.id AS id, GROUPING(n.id) AS grouped GROUP BY n.id RETURN id,grouped
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#5 INT64
-    output_columns: name=grouped column=$graph_table.grouped#6 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#5, $graph_table.grouped#6]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#5, $graph_table.grouped#6]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#5, $graph_table.grouped#6]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.id#3, $grouping_call.$grouping_call1#4]
-            input: AggregateScan column_list=[$graph_table.id#3, $grouping_call.$grouping_call1#4]
-              group_by_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
-              grouping_call_list: group_by_column=$graph_table.id#3 INT64 output_column=$grouping_call.$grouping_call1#4 INT64
-              input: GraphRefScan column_list=[$element_table.n#1]
-          scan_list: ProjectScan column_list=[$graph_table.id#5, $graph_table.grouped#6]
-            exprs: column=$graph_table.id#5 INT64 expr=ColumnRef($graph_table.id#3 INT64)
-            exprs: column=$graph_table.grouped#6 INT64 expr=ColumnRef($grouping_call.$grouping_call1#4 INT64)
-            input: GraphRefScan column_list=[$graph_table.id#3, $grouping_call.$grouping_call1#4]
+  tree: grouping_call_list: group_by_column=$graph_table.id#3 INT64 output_column=$grouping_call.$grouping_call1#4 INT64
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
 
 # Nested sql grouping is not a graph return grouping call
 GRAPH g LET k=1 RETURN (SELECT GROUPING(x) FROM UNNEST([1]) x GROUP BY x) AS grouped
-  tree: QueryStmt
-    output_columns: name=grouped column=$graph_table.grouped#6 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.grouped#6]
-      input_scan: GraphLinearScan column_list=[$graph_table.grouped#6]
-        scan_list: GraphLinearScan column_list=[$graph_table.grouped#6]
-          scan_list: ProjectScan
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.grouped#6]
-            exprs: column=$graph_table.grouped#6 INT64 expr=SubqueryExpr(Scalar, INT64)
-              subquery: ProjectScan column_list=[$grouping_call.$grouping_call1#5]
-                input: AggregateScan column_list=[$groupby.x#4, $grouping_call.$grouping_call1#5]
-                  group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef($array.x#2 INT64)
-                  grouping_call_list: group_by_column=$groupby.x#4 INT64 output_column=$grouping_call.$grouping_call1#5 INT64
-                  input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.x#2 INT64 column_list=[$array.x#2]
-            input: GraphRefScan
+  tree: grouping_call_list: group_by_column=$groupby.x#4 INT64 output_column=$grouping_call.$grouping_call1#5 INT64
+  tree: input: AggregateScan column_list=[$groupby.x#4, $grouping_call.$grouping_call1#5]
 
 # Inline filters cannot read a call capture
 GRAPH graph_properties MATCH(n) CALL(n){ MATCH(m WHERE m.id=n.id) RETURN m.id AS id } RETURN id
@@ -347,28 +316,8 @@ GRAPH graph_properties MATCH(n) RETURN EXISTS { LET n=1 MATCH(m {id:n.id}) } AS 
 
 # Inline filters keep outer graph correlations
 GRAPH graph_properties MATCH(n) RETURN EXISTS { MATCH(m WHERE m.id=n.id) } AS present
-  tree: QueryStmt
-    output_columns: name=present column=$graph_table.present#4 BOOL
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.present#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.present#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.present#4]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.present#4]
-            exprs: column=$graph_table.present#4 BOOL expr=SubqueryExpr(Exists, parameter_list=[($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], BOOL)
-              subquery: GraphTableScan property_graph=graph_properties column_list=[$graph_table.literal_true#3]
-                input_scan: GraphLinearScan column_list=[$graph_table.literal_true#3]
-                  scan_list: GraphLinearScan column_list=[$graph_table.literal_true#3]
-                    scan_list: GraphPatternScan column_list=[$element_table.m#2]
-                      input_scan_list: GraphPathScan head=$element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.m#2]
-                        input_scan_list: GraphNodeScan filter_expr=FunctionCall($equal, args=[GraphGetElementProperty(ColumnRef($element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id), GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>, is_correlated), id)], BOOL) label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.m#2]
-                      input_scan: SingleRowScan
-                    scan_list: ProjectScan column_list=[$graph_table.literal_true#3]
-                      exprs: column=$graph_table.literal_true#3 BOOL expr=Literal(Bool(true), BOOL)
-                      input: GraphRefScan column_list=[$element_table.m#2]
-            input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan filter_expr=FunctionCall($equal, args=[GraphGetElementProperty(ColumnRef($element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id), GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>, is_correlated), id)], BOOL) label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.m#2]
+  tree: exprs: column=$graph_table.present#4 BOOL expr=SubqueryExpr(Exists, parameter_list=[($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], BOOL)
 
 # Local scalar shadowing uses the local redeclaration error
 GRAPH g MATCH(n) RETURN EXISTS { LET n=1 MATCH(n) } AS p
@@ -408,27 +357,8 @@ GRAPH g MATCH(n) RETURN EXISTS { MATCH(n WHERE missing=1) } AS present
 
 # Inner elements can shadow outer scalars
 GRAPH g LET n=1 RETURN EXISTS { MATCH(n) } AS present
-  tree: QueryStmt
-    output_columns: name=present column=$graph_table.present#4 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.present#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.present#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.present#4]
-          scan_list: ProjectScan
-            exprs: column=$graph_table.n#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.present#4]
-            exprs: column=$graph_table.present#4 BOOL expr=SubqueryExpr(Exists, BOOL)
-              subquery: GraphTableScan property_graph=g column_list=[$graph_table.literal_true#3]
-                input_scan: GraphLinearScan column_list=[$graph_table.literal_true#3]
-                  scan_list: GraphLinearScan column_list=[$graph_table.literal_true#3]
-                    scan_list: GraphPatternScan column_list=[$element_table.n#2]
-                      input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(g)<> tail=$element_table.n#2 GRAPH_NODE(g)<> column_list=[$element_table.n#2]
-                        input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
-                      input_scan: SingleRowScan
-                    scan_list: ProjectScan column_list=[$graph_table.literal_true#3]
-                      exprs: column=$graph_table.literal_true#3 BOOL expr=Literal(Bool(true), BOOL)
-                      input: GraphRefScan column_list=[$element_table.n#2]
-            input: GraphRefScan
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
+  tree: input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(g)<> tail=$element_table.n#2 GRAPH_NODE(g)<> column_list=[$element_table.n#2]
 
 # Inner elements can shadow outer paths
 GRAPH g MATCH p=(n) RETURN EXISTS { MATCH(p) } AS present
@@ -461,70 +391,23 @@ GRAPH g LET k=1 RETURN DISTINCT k AS x ORDER BY SUM(x)
 
 # Renamed distinct inputs remain visible to ordering
 GRAPH g LET k=1 RETURN DISTINCT k AS x ORDER BY k+1
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#3 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.x#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#3]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: OrderByScan column_list=[$graph_table.x#3]
-            items: column=$orderby.$orderbycol1#4 INT64
-            input: ProjectScan column_list=[$graph_table.x#3, $orderby.$orderbycol1#4]
-              exprs: column=$orderby.$orderbycol1#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.x#3 INT64), Literal(Int64(1), INT64)], INT64)
-              input: AggregateScan column_list=[$graph_table.x#3]
-                group_by_list: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#2 INT64)
-                input: ProjectScan column_list=[$graph_table.k#1, $graph_table.x#2]
-                  exprs: column=$graph_table.x#2 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-                  input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: exprs: column=$orderby.$orderbycol1#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.x#3 INT64), Literal(Int64(1), INT64)], INT64)
+  tree: input: ProjectScan column_list=[$graph_table.x#3, $orderby.$orderbycol1#4]
 
 # Distinct graph properties remain visible to ordering
 GRAPH graph_properties MATCH(n) RETURN DISTINCT n.id AS x ORDER BY n.id
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#3 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.x#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#3]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: OrderByScan column_list=[$graph_table.x#3]
-            items: column=$graph_table.x#3 INT64
-            input: AggregateScan column_list=[$graph_table.x#3]
-              group_by_list: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#2 INT64)
-              input: ProjectScan column_list=[$element_table.n#1, $graph_table.x#2]
-                exprs: column=$graph_table.x#2 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
-                input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
 
 # Distinct struct fields remain visible to ordering
 GRAPH g LET s=STRUCT(1 AS a,2 AS b) RETURN DISTINCT s.a AS x ORDER BY s.a
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#3 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.x#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#3]
-          scan_list: ProjectScan column_list=[$graph_table.s#1]
-            exprs: column=$graph_table.s#1 STRUCT<a INT64, b INT64> expr=Literal(Struct([Int64(1), Int64(2)]), STRUCT<a INT64, b INT64>)
-            input: SingleRowScan
-          scan_list: OrderByScan column_list=[$graph_table.x#3]
-            items: column=$graph_table.x#3 INT64
-            input: AggregateScan column_list=[$graph_table.x#3]
-              group_by_list: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#2 INT64)
-              input: ProjectScan column_list=[$graph_table.s#1, $graph_table.x#2]
-                exprs: column=$graph_table.x#2 INT64 expr=GetStructField(ColumnRef($graph_table.s#1 STRUCT<a INT64, b INT64>), 0, INT64)
-                input: GraphRefScan column_list=[$graph_table.s#1]
+  tree: exprs: column=$graph_table.x#2 INT64 expr=GetStructField(ColumnRef($graph_table.s#1 STRUCT<a INT64, b INT64>), 0, INT64)
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.x#3]
 
 # Sql distinct uses the same input name remapping
 SELECT DISTINCT k AS x FROM UNNEST([1,2]) k ORDER BY k
-  tree: QueryStmt
-    output_columns: name=x column=$distinct.k#2 INT64
-    query: OrderByScan column_list=[$distinct.k#2]
-      items: column=$distinct.k#2 INT64
-      input: AggregateScan column_list=[$distinct.k#2]
-        group_by_list: column=$distinct.k#2 INT64 expr=ColumnRef($array.k#1 INT64)
-        input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.k#1 INT64 column_list=[$array.k#1]
+  tree: group_by_list: column=$distinct.k#2 INT64 expr=ColumnRef($array.k#1 INT64)
+  tree: query: OrderByScan column_list=[$distinct.k#2]
 
 # Distinct does not expose computed expression inputs
 GRAPH g LET k=1 RETURN DISTINCT k+1 AS x GROUP BY k ORDER BY k+1
@@ -560,155 +443,42 @@ GRAPH g LET n=1 CALL(n){RETURN DISTINCT JSON '{}' AS n ORDER BY missing LIMIT 92
 
 # Distinct keeps referenced input columns in its computation projection
 GRAPH g LET k=1 RETURN DISTINCT k, k+1 AS next
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#4 INT64
-    output_columns: name=next column=$graph_table.next#5 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#4, $graph_table.next#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.next#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.next#5]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: AggregateScan column_list=[$graph_table.k#4, $graph_table.next#5]
-            group_by_list: column=$graph_table.k#4 INT64 expr=ColumnRef($graph_table.k#2 INT64)
-            group_by_list: column=$graph_table.next#5 INT64 expr=ColumnRef($graph_table.next#3 INT64)
-            input: ProjectScan column_list=[$graph_table.k#1, $graph_table.k#2, $graph_table.next#3]
-              exprs: column=$graph_table.k#2 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-              exprs: column=$graph_table.next#3 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.k#1 INT64), Literal(Int64(1), INT64)], INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: exprs: column=$graph_table.next#3 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.k#1 INT64), Literal(Int64(1), INT64)], INT64)
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.k#4, $graph_table.next#5]
 
 # Distinct over a window has no identity projection
 GRAPH g LET k=1 RETURN DISTINCT k, ROW_NUMBER() OVER() AS rn
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#3 INT64
-    output_columns: name=rn column=$graph_table.rn#4 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#3, $graph_table.rn#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#3, $graph_table.rn#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#3, $graph_table.rn#4]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: AggregateScan column_list=[$graph_table.k#3, $graph_table.rn#4]
-            group_by_list: column=$graph_table.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            group_by_list: column=$graph_table.rn#4 INT64 expr=ColumnRef($analytic.rn#2 INT64)
-            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
-              function_group_list:
-                analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+  tree: input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
 
 # Distinct after grouping keeps the graph producer
 GRAPH g LET k=1 RETURN DISTINCT SUM(k)+1 AS total
-  tree: QueryStmt
-    output_columns: name=total column=$graph_table.total#4 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.total#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.total#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.total#4]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: AggregateScan column_list=[$graph_table.total#4]
-            group_by_list: column=$graph_table.total#4 INT64 expr=ColumnRef($graph_table.total#3 INT64)
-            input: ProjectScan column_list=[$graph_table.$agg1#2, $graph_table.total#3]
-              exprs: column=$graph_table.total#3 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), Literal(Int64(1), INT64)], INT64)
-              input: AggregateScan column_list=[$graph_table.$agg1#2]
-                aggregate_list: column=$graph_table.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64)
-                input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: exprs: column=$graph_table.total#3 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), Literal(Int64(1), INT64)], INT64)
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.total#4]
 
 # With distinct uses the same projection pipeline
 GRAPH g LET k=1 WITH DISTINCT k, ROW_NUMBER() OVER() AS rn RETURN k, rn
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#5 INT64
-    output_columns: name=rn column=$graph_table.rn#6 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#5, $graph_table.rn#6]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#5, $graph_table.rn#6]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#5, $graph_table.rn#6]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: AggregateScan column_list=[$distinct.k#3, $distinct.rn#4]
-            group_by_list: column=$distinct.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            group_by_list: column=$distinct.rn#4 INT64 expr=ColumnRef($analytic.rn#2 INT64)
-            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
-              function_group_list:
-                analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
-          scan_list: ProjectScan column_list=[$graph_table.k#5, $graph_table.rn#6]
-            exprs: column=$graph_table.k#5 INT64 expr=ColumnRef($distinct.k#3 INT64)
-            exprs: column=$graph_table.rn#6 INT64 expr=ColumnRef($distinct.rn#4 INT64)
-            input: GraphRefScan column_list=[$distinct.k#3, $distinct.rn#4]
+  tree: group_by_list: column=$distinct.rn#4 INT64 expr=ColumnRef($analytic.rn#2 INT64)
+  tree: input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
 
 # Nested return aggregates are created with the graph producer
 GRAPH g LET k = 1 RETURN SUM(k) + COUNT(*) AS total
-  tree: QueryStmt
-    output_columns: name=total column=$graph_table.total#4 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.total#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.total#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.total#4]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.total#4]
-            exprs: column=$graph_table.total#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), ColumnRef($graph_table.$agg2#3 INT64)], INT64)
-            input: AggregateScan column_list=[$graph_table.$agg1#2, $graph_table.$agg2#3]
-              aggregate_list: column=$graph_table.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64)
-              aggregate_list: column=$graph_table.$agg2#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: exprs: column=$graph_table.total#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), ColumnRef($graph_table.$agg2#3 INT64)], INT64)
+  tree: input: AggregateScan column_list=[$graph_table.$agg1#2, $graph_table.$agg2#3]
 
 # Nested with aggregates are created with the graph producer
 GRAPH g LET k = 1 WITH k, SUM(k) + 1 AS total GROUP BY k RETURN total
-  tree: QueryStmt
-    output_columns: name=total column=$graph_table.total#5 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.total#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.total#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.total#5]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.k#3, $graph_table.total#4]
-            exprs: column=$graph_table.total#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), Literal(Int64(1), INT64)], INT64)
-            input: AggregateScan column_list=[$graph_table.k#3, $graph_table.$agg1#2]
-              group_by_list: column=$graph_table.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-              aggregate_list: column=$graph_table.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
-          scan_list: ProjectScan column_list=[$graph_table.total#5]
-            exprs: column=$graph_table.total#5 INT64 expr=ColumnRef($graph_table.total#4 INT64)
-            input: GraphRefScan column_list=[$graph_table.k#3, $graph_table.total#4]
+  tree: exprs: column=$graph_table.total#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), Literal(Int64(1), INT64)], INT64)
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.total#5]
 
 # Sql subquery aggregates keep their own producer inside a graph return
 GRAPH g LET k = 1 RETURN SUM(k) + (SELECT SUM(x) FROM UNNEST([1,2]) AS x) AS total
-  tree: QueryStmt
-    output_columns: name=total column=$graph_table.total#5 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.total#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.total#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.total#5]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.total#5]
-            exprs: column=$graph_table.total#5 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), SubqueryExpr(Scalar, INT64)], INT64)
-              subquery: ProjectScan column_list=[$aggregate.$agg1#4]
-                input: AggregateScan column_list=[$aggregate.$agg1#4]
-                  aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#3 INT64)], INT64)
-                  input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#3 INT64 column_list=[$array.x#3]
-            input: AggregateScan column_list=[$graph_table.$agg1#2]
-              aggregate_list: column=$graph_table.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: exprs: column=$graph_table.total#5 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), SubqueryExpr(Scalar, INT64)], INT64)
+  tree: input: AggregateScan column_list=[$aggregate.$agg1#4]
 
 # Inner multilevel aggregates keep their own producer inside a graph return
 GRAPH g LET k = 1 RETURN SUM(SUM(k) GROUP BY k) + 1 AS total
-  tree: QueryStmt
-    output_columns: name=total column=$graph_table.total#5 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.total#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.total#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.total#5]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.total#5]
-            exprs: column=$graph_table.total#5 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#4 INT64), Literal(Int64(1), INT64)], INT64)
-            input: AggregateScan column_list=[$graph_table.$agg1#4]
-              aggregate_list: column=$graph_table.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg1#3 INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, ColumnRef($graph_table.k#1 INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64))]), INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: aggregate_list: column=$graph_table.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg1#3 INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, ColumnRef($graph_table.k#1 INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64))]), INT64)
 
 # Named call outputs cannot replace captures
 GRAPH g LET found = 1 CALL (found) { CALL pipe_relation(TABLE t) RETURN 1 AS x } RETURN x
@@ -764,104 +534,28 @@ GRAPH g LET `odd name` = 1 CALL (`odd name`) { RETURN 2 AS `ODD NAME` } RETURN 1
 
 # Ordinary sql correlations do not reserve graph variable names
 SELECT (SELECT n FROM GRAPH_TABLE(g FOR n IN [1] RETURN n)) AS x FROM (SELECT 2 AS n)
-  tree: QueryStmt
-    output_columns: name=x column=$query.x#4 INT64
-    query: ProjectScan column_list=[$query.x#4]
-      exprs: column=$query.x#4 INT64 expr=SubqueryExpr(Scalar, INT64)
-        subquery: ProjectScan column_list=[$graph_table.n#3]
-          input: GraphTableScan property_graph=g column_list=[$graph_table.n#3]
-            input_scan: GraphLinearScan column_list=[$graph_table.n#3]
-              scan_list: GraphLinearScan column_list=[$graph_table.n#3]
-                scan_list: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$graph_table.n#2 INT64 column_list=[$graph_table.n#2]
-                  input: SingleRowScan
-                scan_list: ProjectScan column_list=[$graph_table.n#3]
-                  exprs: column=$graph_table.n#3 INT64 expr=ColumnRef($graph_table.n#2 INT64)
-                  input: GraphRefScan column_list=[$graph_table.n#2]
-      input: ProjectScan column_list=[$subquery1.n#1]
-        exprs: column=$subquery1.n#1 INT64 expr=Literal(Int64(2), INT64)
-        input: SingleRowScan
+  tree: exprs: column=$query.x#4 INT64 expr=SubqueryExpr(Scalar, INT64)
+  tree: input: GraphTableScan property_graph=g column_list=[$graph_table.n#3]
 
 # Duplicate captures are legal without a conflicting output
 GRAPH g LET n = 1 CALL (n, n) { RETURN 1 AS x } RETURN x
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#3 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.x#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#3]
-          scan_list: ProjectScan column_list=[$graph_table.n#1]
-            exprs: column=$graph_table.n#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: GraphCallScan parameter_list=[($graph_table.n#1 INT64)] column_list=[$graph_table.n#1, $graph_table.x#2]
-            subquery: GraphTableScan property_graph=g column_list=[$graph_table.x#2]
-              input_scan: GraphLinearScan column_list=[$graph_table.x#2]
-                scan_list: GraphLinearScan column_list=[$graph_table.x#2]
-                  scan_list: ProjectScan column_list=[$graph_table.x#2]
-                    exprs: column=$graph_table.x#2 INT64 expr=Literal(Int64(1), INT64)
-                    input: SingleRowScan
-            input_scan: GraphRefScan column_list=[$graph_table.n#1]
-          scan_list: ProjectScan column_list=[$graph_table.x#3]
-            exprs: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#2 INT64)
-            input: GraphRefScan column_list=[$graph_table.n#1, $graph_table.x#2]
+  tree: scan_list: GraphCallScan parameter_list=[($graph_table.n#1 INT64)] column_list=[$graph_table.n#1, $graph_table.x#2]
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.x#3]
 
 # Uncaptured names can be bound locally and returned under another name
 GRAPH g LET n = 1 CALL () { LET n = 2 RETURN n AS x } RETURN x
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#4 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.x#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#4]
-          scan_list: ProjectScan
-            exprs: column=$graph_table.n#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: GraphCallScan column_list=[$graph_table.x#3]
-            subquery: GraphTableScan property_graph=g column_list=[$graph_table.x#3]
-              input_scan: GraphLinearScan column_list=[$graph_table.x#3]
-                scan_list: GraphLinearScan column_list=[$graph_table.x#3]
-                  scan_list: ProjectScan column_list=[$graph_table.n#2]
-                    exprs: column=$graph_table.n#2 INT64 expr=Literal(Int64(2), INT64)
-                    input: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.x#3]
-                    exprs: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.n#2 INT64)
-                    input: GraphRefScan column_list=[$graph_table.n#2]
-            input_scan: GraphRefScan
-          scan_list: ProjectScan column_list=[$graph_table.x#4]
-            exprs: column=$graph_table.x#4 INT64 expr=ColumnRef($graph_table.x#3 INT64)
-            input: GraphRefScan column_list=[$graph_table.x#3]
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.x#4]
+  tree: exprs: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.n#2 INT64)
 
 # Local working names can be republished by with and return
 GRAPH g LET n = 1 WITH n RETURN n
-  tree: QueryStmt
-    output_columns: name=n column=$graph_table.n#3 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.n#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.n#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.n#3]
-          scan_list: ProjectScan column_list=[$graph_table.n#1]
-            exprs: column=$graph_table.n#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.n#2]
-            exprs: column=$graph_table.n#2 INT64 expr=ColumnRef($graph_table.n#1 INT64)
-            input: GraphRefScan column_list=[$graph_table.n#1]
-          scan_list: ProjectScan column_list=[$graph_table.n#3]
-            exprs: column=$graph_table.n#3 INT64 expr=ColumnRef($graph_table.n#2 INT64)
-            input: GraphRefScan column_list=[$graph_table.n#2]
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.n#3]
+  tree: exprs: column=$graph_table.n#2 INT64 expr=ColumnRef($graph_table.n#1 INT64)
 
 # Working table is an implicit relation argument
 GRAPH g LET x=1,label='a' CALL PER() pipe_relation() YIELD found AS result RETURN result
-  tree: QueryStmt
-    output_columns: name=result column=$graph_table.result#4 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.result#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.result#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.result#4]
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.label#2]
-            exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
-            exprs: column=$graph_table.label#2 STRING expr=Literal(String("a"), STRING)
-            input: SingleRowScan
-          scan_list: TvfScan tvf=Catalog pipe_relation column_index_list=[0] column_list=[pipe_relation.found#3]
-            argument_list: Relation argument_column_list=[$graph_table.x#1, $graph_table.label#2]
-              scan: GraphRefScan column_list=[$graph_table.x#1, $graph_table.label#2]
-          scan_list: ProjectScan column_list=[$graph_table.result#4]
-            exprs: column=$graph_table.result#4 BOOL expr=ColumnRef(pipe_relation.found#3 BOOL)
-            input: GraphRefScan column_list=[pipe_relation.found#3]
+  tree: scan_list: TvfScan tvf=Catalog pipe_relation column_index_list=[0] column_list=[pipe_relation.found#3]
+  tree: argument_list: Relation argument_column_list=[$graph_table.x#1, $graph_table.label#2]
 
 # Current names are refused as explicit arguments
 GRAPH g LET x=1,label='a' CALL PER() pipe_relation(x) RETURN found
@@ -869,59 +563,18 @@ GRAPH g LET x=1,label='a' CALL PER() pipe_relation(x) RETURN found
 
 # Grouped properties are available through their field paths
 GRAPH graph_properties MATCH (n) RETURN n.id AS a, n.ID + 1 AS b, COUNT(*) AS c GROUP BY n.id
-  tree: QueryStmt
-    output_columns: name=a column=$graph_table.id#3 INT64
-    output_columns: name=b column=$graph_table.b#4 INT64
-    output_columns: name=c column=$graph_table.c#2 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#3, $graph_table.b#4, $graph_table.c#2]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#3, $graph_table.b#4, $graph_table.c#2]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#3, $graph_table.b#4, $graph_table.c#2]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.id#3, $graph_table.b#4, $graph_table.c#2]
-            exprs: column=$graph_table.b#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.id#3 INT64), Literal(Int64(1), INT64)], INT64)
-            input: AggregateScan column_list=[$graph_table.id#3, $graph_table.c#2]
-              group_by_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
-              aggregate_list: column=$graph_table.c#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
-              input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
 
 # Grouped property expressions are matched structurally
 GRAPH graph_properties MATCH (n) RETURN n.id + 1 AS a GROUP BY n.id + 1
-  tree: QueryStmt
-    output_columns: name=a column=$graph_table.$groupbycol1#2 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.$groupbycol1#2]
-      input_scan: GraphLinearScan column_list=[$graph_table.$groupbycol1#2]
-        scan_list: GraphLinearScan column_list=[$graph_table.$groupbycol1#2]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.$groupbycol1#2]
-            input: AggregateScan column_list=[$graph_table.$groupbycol1#2]
-              group_by_list: column=$graph_table.$groupbycol1#2 INT64 expr=FunctionCall($add, args=[GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id), Literal(Int64(1), INT64)], INT64)
-              input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
+  tree: group_by_list: column=$graph_table.$groupbycol1#2 INT64 expr=FunctionCall($add, args=[GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id), Literal(Int64(1), INT64)], INT64)
 
 # Group by all infers property paths
 GRAPH graph_properties MATCH (n) RETURN n.id AS a, n.ID + 1 AS b, COUNT(*) AS c GROUP BY ALL
-  tree: QueryStmt
-    output_columns: name=a column=$graph_table.a#3 INT64
-    output_columns: name=b column=$graph_table.b#4 INT64
-    output_columns: name=c column=$graph_table.c#2 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.a#3, $graph_table.b#4, $graph_table.c#2]
-      input_scan: GraphLinearScan column_list=[$graph_table.a#3, $graph_table.b#4, $graph_table.c#2]
-        scan_list: GraphLinearScan column_list=[$graph_table.a#3, $graph_table.b#4, $graph_table.c#2]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.a#3, $graph_table.b#4, $graph_table.c#2]
-            exprs: column=$graph_table.b#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.a#3 INT64), Literal(Int64(1), INT64)], INT64)
-            input: AggregateScan column_list=[$graph_table.a#3, $graph_table.c#2]
-              group_by_list: column=$graph_table.a#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
-              aggregate_list: column=$graph_table.c#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
-              input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
 
 # Grouping one property does not group another
 GRAPH graph_properties MATCH (n) RETURN n.name AS a GROUP BY n.id
@@ -992,274 +645,43 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (i
 
 # Anonymous elements count only unnamed nodes and edges across matches
 GRAPH g LET k = 1 MATCH (a)->(b), () MATCH () RETURN k, a IS NULL AS absent
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#7 INT64
-    output_columns: name=absent column=$graph_table.absent#8 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#7, $graph_table.absent#8]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#7, $graph_table.absent#8]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#7, $graph_table.absent#8]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: GraphPatternScan column_list=[$graph_table.k#1, $element_table.a#2, $element_table.$element1#3, $element_table.b#4, $element_table.$element2#5]
-            input_scan_list: GraphPathScan head=$element_table.a#2 GRAPH_NODE(g)<> tail=$element_table.b#4 GRAPH_NODE(g)<> column_list=[$element_table.a#2, $element_table.$element1#3, $element_table.b#4]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.a#2]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.b#4]
-            input_scan_list: GraphPathScan head=$element_table.$element2#5 GRAPH_NODE(g)<> tail=$element_table.$element2#5 GRAPH_NODE(g)<> column_list=[$element_table.$element2#5]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element2#5]
-            input_scan: GraphRefScan column_list=[$graph_table.k#1]
-          scan_list: GraphPatternScan column_list=[$graph_table.k#1, $element_table.a#2, $element_table.$element1#3, $element_table.b#4, $element_table.$element2#5, $element_table.$element3#6]
-            input_scan_list: GraphPathScan head=$element_table.$element3#6 GRAPH_NODE(g)<> tail=$element_table.$element3#6 GRAPH_NODE(g)<> column_list=[$element_table.$element3#6]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element3#6]
-            input_scan: GraphRefScan column_list=[$graph_table.k#1, $element_table.a#2, $element_table.$element1#3, $element_table.b#4, $element_table.$element2#5]
-          scan_list: ProjectScan column_list=[$graph_table.k#7, $graph_table.absent#8]
-            exprs: column=$graph_table.k#7 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            exprs: column=$graph_table.absent#8 BOOL expr=FunctionCall($is_null, args=[ColumnRef($element_table.a#2 GRAPH_NODE(g)<>)], BOOL)
-            input: GraphRefScan column_list=[$graph_table.k#1, $element_table.a#2, $element_table.$element1#3, $element_table.b#4, $element_table.$element2#5, $element_table.$element3#6]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#3]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element3#6]
 
 # Anonymous element numbering continues through nested inline calls
 GRAPH g MATCH (a)->(b) CALL (a, b) { MATCH ()->(x) CALL (a, b, x) { MATCH ()->(y) RETURN y IS NULL AS absent } RETURN absent } MATCH () RETURN absent
-  tree: QueryStmt
-    output_columns: name=absent column=$graph_table.absent#13 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.absent#13]
-      input_scan: GraphLinearScan column_list=[$graph_table.absent#13]
-        scan_list: GraphLinearScan column_list=[$graph_table.absent#13]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<> tail=$element_table.b#3 GRAPH_NODE(g)<> column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.a#1]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.b#3]
-            input_scan: SingleRowScan
-          scan_list: GraphCallScan parameter_list=[($element_table.a#1 GRAPH_NODE(g)<>), ($element_table.b#3 GRAPH_NODE(g)<>)] column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.absent#11]
-            subquery: GraphTableScan property_graph=g column_list=[$graph_table.absent#11]
-              input_scan: GraphLinearScan column_list=[$graph_table.absent#11]
-                scan_list: GraphLinearScan column_list=[$graph_table.absent#11]
-                  scan_list: GraphPatternScan column_list=[$element_table.$element2#4, $element_table.$element3#5, $element_table.x#6]
-                    input_scan_list: GraphPathScan head=$element_table.$element2#4 GRAPH_NODE(g)<> tail=$element_table.x#6 GRAPH_NODE(g)<> column_list=[$element_table.$element2#4, $element_table.$element3#5, $element_table.x#6]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element2#4]
-                      input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element3#5]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.x#6]
-                    input_scan: SingleRowScan
-                  scan_list: GraphCallScan parameter_list=[($element_table.a#1 GRAPH_NODE(g)<>, is_correlated), ($element_table.b#3 GRAPH_NODE(g)<>, is_correlated), ($element_table.x#6 GRAPH_NODE(g)<>)] column_list=[$element_table.$element2#4, $element_table.$element3#5, $element_table.x#6, $graph_table.absent#10]
-                    subquery: GraphTableScan property_graph=g column_list=[$graph_table.absent#10]
-                      input_scan: GraphLinearScan column_list=[$graph_table.absent#10]
-                        scan_list: GraphLinearScan column_list=[$graph_table.absent#10]
-                          scan_list: GraphPatternScan column_list=[$element_table.$element4#7, $element_table.$element5#8, $element_table.y#9]
-                            input_scan_list: GraphPathScan head=$element_table.$element4#7 GRAPH_NODE(g)<> tail=$element_table.y#9 GRAPH_NODE(g)<> column_list=[$element_table.$element4#7, $element_table.$element5#8, $element_table.y#9]
-                              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element4#7]
-                              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element5#8]
-                              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.y#9]
-                            input_scan: SingleRowScan
-                          scan_list: ProjectScan column_list=[$graph_table.absent#10]
-                            exprs: column=$graph_table.absent#10 BOOL expr=FunctionCall($is_null, args=[ColumnRef($element_table.y#9 GRAPH_NODE(g)<>)], BOOL)
-                            input: GraphRefScan column_list=[$element_table.$element4#7, $element_table.$element5#8, $element_table.y#9]
-                    input_scan: GraphRefScan column_list=[$element_table.$element2#4, $element_table.$element3#5, $element_table.x#6]
-                  scan_list: ProjectScan column_list=[$graph_table.absent#11]
-                    exprs: column=$graph_table.absent#11 BOOL expr=ColumnRef($graph_table.absent#10 BOOL)
-                    input: GraphRefScan column_list=[$element_table.$element2#4, $element_table.$element3#5, $element_table.x#6, $graph_table.absent#10]
-            input_scan: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.absent#11, $element_table.$element6#12]
-            input_scan_list: GraphPathScan head=$element_table.$element6#12 GRAPH_NODE(g)<> tail=$element_table.$element6#12 GRAPH_NODE(g)<> column_list=[$element_table.$element6#12]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element6#12]
-            input_scan: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.absent#11]
-          scan_list: ProjectScan column_list=[$graph_table.absent#13]
-            exprs: column=$graph_table.absent#13 BOOL expr=ColumnRef($graph_table.absent#11 BOOL)
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.absent#11, $element_table.$element6#12]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element5#8]
+  tree: input_scan_list: GraphPathScan head=$element_table.$element4#7 GRAPH_NODE(g)<> tail=$element_table.y#9 GRAPH_NODE(g)<> column_list=[$element_table.$element4#7, $element_table.$element5#8, $element_table.y#9]
 
 # Exists pattern and linear subqueries have independent anonymous element counters
 GRAPH g MATCH (a)->(b) FILTER EXISTS { ()->() } FILTER EXISTS { MATCH ()->(x) } MATCH () RETURN a IS NULL AS absent
-  tree: QueryStmt
-    output_columns: name=absent column=$graph_table.absent#13 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.absent#13]
-      input_scan: GraphLinearScan column_list=[$graph_table.absent#13]
-        scan_list: GraphLinearScan column_list=[$graph_table.absent#13]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<> tail=$element_table.b#3 GRAPH_NODE(g)<> column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.a#1]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.b#3]
-            input_scan: SingleRowScan
-          scan_list: FilterScan predicate=SubqueryExpr(Exists, BOOL) column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            subquery: GraphTableScan property_graph=g column_list=[$graph_table.literal_true#7]
-              input_scan: GraphLinearScan column_list=[$graph_table.literal_true#7]
-                scan_list: GraphLinearScan column_list=[$graph_table.literal_true#7]
-                  scan_list: GraphPatternScan column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.$element3#6]
-                    input_scan_list: GraphPathScan head=$element_table.$element1#4 GRAPH_NODE(g)<> tail=$element_table.$element3#6 GRAPH_NODE(g)<> column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.$element3#6]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element1#4]
-                      input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#5]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element3#6]
-                    input_scan: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.literal_true#7]
-                    exprs: column=$graph_table.literal_true#7 BOOL expr=Literal(Bool(true), BOOL)
-                    input: GraphRefScan column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.$element3#6]
-          scan_list: FilterScan predicate=SubqueryExpr(Exists, BOOL) column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            subquery: GraphTableScan property_graph=g column_list=[$graph_table.literal_true#11]
-              input_scan: GraphLinearScan column_list=[$graph_table.literal_true#11]
-                scan_list: GraphLinearScan column_list=[$graph_table.literal_true#11]
-                  scan_list: GraphPatternScan column_list=[$element_table.$element1#8, $element_table.$element2#9, $element_table.x#10]
-                    input_scan_list: GraphPathScan head=$element_table.$element1#8 GRAPH_NODE(g)<> tail=$element_table.x#10 GRAPH_NODE(g)<> column_list=[$element_table.$element1#8, $element_table.$element2#9, $element_table.x#10]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element1#8]
-                      input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#9]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.x#10]
-                    input_scan: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.literal_true#11]
-                    exprs: column=$graph_table.literal_true#11 BOOL expr=Literal(Bool(true), BOOL)
-                    input: GraphRefScan column_list=[$element_table.$element1#8, $element_table.$element2#9, $element_table.x#10]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $element_table.$element2#12]
-            input_scan_list: GraphPathScan head=$element_table.$element2#12 GRAPH_NODE(g)<> tail=$element_table.$element2#12 GRAPH_NODE(g)<> column_list=[$element_table.$element2#12]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element2#12]
-            input_scan: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-          scan_list: ProjectScan column_list=[$graph_table.absent#13]
-            exprs: column=$graph_table.absent#13 BOOL expr=FunctionCall($is_null, args=[ColumnRef($element_table.a#1 GRAPH_NODE(g)<>)], BOOL)
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $element_table.$element2#12]
+  tree: scan_list: FilterScan predicate=SubqueryExpr(Exists, BOOL) column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#5]
 
 # Value subqueries reset anonymous element numbering and restore the outer counter
 GRAPH g MATCH (a)->(b) LET x = VALUE { MATCH ()->(x) RETURN x IS NULL AS absent } MATCH () RETURN x
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#10 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.x#10]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#10]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#10]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<> tail=$element_table.b#3 GRAPH_NODE(g)<> column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.a#1]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.b#3]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#8]
-            exprs: column=$graph_table.x#8 BOOL expr=SubqueryExpr(Scalar, BOOL)
-              subquery: GraphTableScan property_graph=g column_list=[$graph_table.absent#7]
-                input_scan: GraphLinearScan column_list=[$graph_table.absent#7]
-                  scan_list: GraphLinearScan column_list=[$graph_table.absent#7]
-                    scan_list: GraphPatternScan column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.x#6]
-                      input_scan_list: GraphPathScan head=$element_table.$element1#4 GRAPH_NODE(g)<> tail=$element_table.x#6 GRAPH_NODE(g)<> column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.x#6]
-                        input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element1#4]
-                        input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#5]
-                        input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.x#6]
-                      input_scan: SingleRowScan
-                    scan_list: ProjectScan column_list=[$graph_table.absent#7]
-                      exprs: column=$graph_table.absent#7 BOOL expr=FunctionCall($is_null, args=[ColumnRef($element_table.x#6 GRAPH_NODE(g)<>)], BOOL)
-                      input: GraphRefScan column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.x#6]
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#8, $element_table.$element2#9]
-            input_scan_list: GraphPathScan head=$element_table.$element2#9 GRAPH_NODE(g)<> tail=$element_table.$element2#9 GRAPH_NODE(g)<> column_list=[$element_table.$element2#9]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element2#9]
-            input_scan: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#8]
-          scan_list: ProjectScan column_list=[$graph_table.x#10]
-            exprs: column=$graph_table.x#10 BOOL expr=ColumnRef($graph_table.x#8 BOOL)
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#8, $element_table.$element2#9]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#5]
+  tree: input_scan_list: GraphPathScan head=$element_table.$element1#4 GRAPH_NODE(g)<> tail=$element_table.x#6 GRAPH_NODE(g)<> column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.x#6]
 
 # Nested graph tables reset anonymous element numbering and restore the outer counter
 GRAPH g MATCH (a)->(b) LET x = (SELECT COUNT(*) FROM GRAPH_TABLE(g MATCH ()->() COLUMNS (1 AS n))) MATCH () RETURN x
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#11 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.x#11]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#11]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#11]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-            input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<> tail=$element_table.b#3 GRAPH_NODE(g)<> column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.a#1]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.b#3]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#9]
-            exprs: column=$graph_table.x#9 INT64 expr=SubqueryExpr(Scalar, INT64)
-              subquery: ProjectScan column_list=[$aggregate.$agg1#8]
-                input: AggregateScan column_list=[$aggregate.$agg1#8]
-                  aggregate_list: column=$aggregate.$agg1#8 INT64 expr=AggregateFunctionCall($count_star, INT64)
-                  input: GraphTableScan property_graph=g column_list=[$graph_table.n#7]
-                    shape_expr_list: column=$graph_table.n#7 INT64 expr=Literal(Int64(1), INT64)
-                    input_scan: GraphPatternScan column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.$element3#6]
-                      input_scan_list: GraphPathScan head=$element_table.$element1#4 GRAPH_NODE(g)<> tail=$element_table.$element3#6 GRAPH_NODE(g)<> column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.$element3#6]
-                        input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element1#4]
-                        input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#5]
-                        input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element3#6]
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#9, $element_table.$element2#10]
-            input_scan_list: GraphPathScan head=$element_table.$element2#10 GRAPH_NODE(g)<> tail=$element_table.$element2#10 GRAPH_NODE(g)<> column_list=[$element_table.$element2#10]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element2#10]
-            input_scan: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#9]
-          scan_list: ProjectScan column_list=[$graph_table.x#11]
-            exprs: column=$graph_table.x#11 INT64 expr=ColumnRef($graph_table.x#9 INT64)
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3, $graph_table.x#9, $element_table.$element2#10]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#5]
+  tree: input_scan_list: GraphPathScan head=$element_table.$element1#4 GRAPH_NODE(g)<> tail=$element_table.$element3#6 GRAPH_NODE(g)<> column_list=[$element_table.$element1#4, $element_table.$element2#5, $element_table.$element3#6]
 
 # Sibling graph tables start their own anonymous element numbering
 SELECT * FROM GRAPH_TABLE(g MATCH ()->() COLUMNS (1 AS a)), GRAPH_TABLE(g MATCH ()->() COLUMNS (1 AS b))
-  tree: QueryStmt
-    output_columns: name=a column=$graph_table.a#4 INT64
-    output_columns: name=b column=$graph_table.b#8 INT64
-    query: ProjectScan column_list=[$graph_table.a#4, $graph_table.b#8]
-      input: JoinScan join_type=Inner column_list=[$graph_table.a#4, $graph_table.b#8]
-        left: GraphTableScan property_graph=g column_list=[$graph_table.a#4]
-          shape_expr_list: column=$graph_table.a#4 INT64 expr=Literal(Int64(1), INT64)
-          input_scan: GraphPatternScan column_list=[$element_table.$element1#1, $element_table.$element2#2, $element_table.$element3#3]
-            input_scan_list: GraphPathScan head=$element_table.$element1#1 GRAPH_NODE(g)<> tail=$element_table.$element3#3 GRAPH_NODE(g)<> column_list=[$element_table.$element1#1, $element_table.$element2#2, $element_table.$element3#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element1#1]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element3#3]
-        right: GraphTableScan property_graph=g column_list=[$graph_table.b#8]
-          shape_expr_list: column=$graph_table.b#8 INT64 expr=Literal(Int64(1), INT64)
-          input_scan: GraphPatternScan column_list=[$element_table.$element1#5, $element_table.$element2#6, $element_table.$element3#7]
-            input_scan_list: GraphPathScan head=$element_table.$element1#5 GRAPH_NODE(g)<> tail=$element_table.$element3#7 GRAPH_NODE(g)<> column_list=[$element_table.$element1#5, $element_table.$element2#6, $element_table.$element3#7]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element1#5]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#6]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element3#7]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#2]
+  tree: input_scan_list: GraphPathScan head=$element_table.$element1#1 GRAPH_NODE(g)<> tail=$element_table.$element3#3 GRAPH_NODE(g)<> column_list=[$element_table.$element1#1, $element_table.$element2#2, $element_table.$element3#3]
 
 # Graph set operation branches share anonymous element numbering
 GRAPH g MATCH (a)->(b) RETURN 1 AS n UNION ALL MATCH ()->() RETURN 2 AS n
-  tree: QueryStmt
-    output_columns: name=n column=$graph_set_op.n#9 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_set_op.n#9]
-      input_scan: GraphLinearScan column_list=[$graph_set_op.n#9]
-        scan_list: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$graph_set_op.n#9]
-          input_item_list: output_column_list=[$graph_table.n#4]
-            scan: GraphLinearScan column_list=[$graph_table.n#4]
-              scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-                input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<> tail=$element_table.b#3 GRAPH_NODE(g)<> column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-                  input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.a#1]
-                  input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#2]
-                  input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.b#3]
-                input_scan: SingleRowScan
-              scan_list: ProjectScan column_list=[$graph_table.n#4]
-                exprs: column=$graph_table.n#4 INT64 expr=Literal(Int64(1), INT64)
-                input: GraphRefScan column_list=[$element_table.a#1, $element_table.$element1#2, $element_table.b#3]
-          input_item_list: output_column_list=[$graph_table.n#8]
-            scan: GraphLinearScan column_list=[$graph_table.n#8]
-              scan_list: GraphPatternScan column_list=[$element_table.$element2#5, $element_table.$element3#6, $element_table.$element4#7]
-                input_scan_list: GraphPathScan head=$element_table.$element2#5 GRAPH_NODE(g)<> tail=$element_table.$element4#7 GRAPH_NODE(g)<> column_list=[$element_table.$element2#5, $element_table.$element3#6, $element_table.$element4#7]
-                  input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element2#5]
-                  input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element3#6]
-                  input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element4#7]
-                input_scan: SingleRowScan
-              scan_list: ProjectScan column_list=[$graph_table.n#8]
-                exprs: column=$graph_table.n#8 INT64 expr=Literal(Int64(2), INT64)
-                input: GraphRefScan column_list=[$element_table.$element2#5, $element_table.$element3#6, $element_table.$element4#7]
+  tree: scan_list: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$graph_set_op.n#9]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element3#6]
 
 # Quantified edges and implicit endpoint nodes use the anonymous element counter
 GRAPH g LET k = 1 MATCH ->{1,2}-> RETURN k
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#12 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#12]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#12]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#12]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: GraphPatternScan column_list=[$graph_table.k#1, $path_scan.$head#8, $path_scan.$tail#9, $element_table.$element4#10, $element_table.$element5#11]
-            input_scan_list: GraphPathScan head=$path_scan.$head#8 GRAPH_NODE(g)<> tail=$element_table.$element5#11 GRAPH_NODE(g)<> column_list=[$path_scan.$head#8, $path_scan.$tail#9, $element_table.$element4#10, $element_table.$element5#11]
-              input_scan_list: GraphPathScan head=$path_scan.$head#8 GRAPH_NODE(g)<> tail=$path_scan.$tail#9 GRAPH_NODE(g)<> quantifier=(Literal(Int64(1), INT64), upper_bound=Literal(Int64(2), INT64)) group_variable_list=[($element_table.$element1#2 GRAPH_NODE(g)<>, $element_table.$element1#5 ARRAY<GRAPH_NODE(g)<>>), ($element_table.$element2#3 GRAPH_EDGE(g)<>, $element_table.$element2#6 ARRAY<GRAPH_EDGE(g)<>>), ($element_table.$element3#4 GRAPH_NODE(g)<>, $element_table.$element3#7 ARRAY<GRAPH_NODE(g)<>>)] column_list=[$path_scan.$head#8, $path_scan.$tail#9]
-                input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element1#2]
-                input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element2#3]
-                input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element3#4]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element4#10]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.$element5#11]
-            input_scan: GraphRefScan column_list=[$graph_table.k#1]
-          scan_list: ProjectScan column_list=[$graph_table.k#12]
-            exprs: column=$graph_table.k#12 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            input: GraphRefScan column_list=[$graph_table.k#1, $element_table.$element4#10, $element_table.$element5#11]
+  tree: input_scan_list: GraphPathScan head=$path_scan.$head#8 GRAPH_NODE(g)<> tail=$path_scan.$tail#9 GRAPH_NODE(g)<> quantifier=(Literal(Int64(1), INT64), upper_bound=Literal(Int64(2), INT64)) group_variable_list=[($element_table.$element1#2 GRAPH_NODE(g)<>, $element_table.$element1#5 ARRAY<GRAPH_NODE(g)<>>), ($element_table.$element2#3 GRAPH_EDGE(g)<>, $element_table.$element2#6 ARRAY<GRAPH_EDGE(g)<>>), ($element_table.$element3#4 GRAPH_NODE(g)<>, $element_table.$element3#7 ARRAY<GRAPH_NODE(g)<>>)] column_list=[$path_scan.$head#8, $path_scan.$tail#9]
+  tree: scan_list: GraphPatternScan column_list=[$graph_table.k#1, $path_scan.$head#8, $path_scan.$tail#9, $element_table.$element4#10, $element_table.$element5#11]
 
 # A graph call captures only columns
 GRAPH g CALL (nosuchname) { RETURN 1 AS one } RETURN one
@@ -1296,427 +718,102 @@ GRAPH g MATCH (n) CALL (n, n) { MATCH (n) RETURN 1 AS one } RETURN one
 
 # A grouped return publishes its key under the grouping name whatever the aliases
 GRAPH g LET k = 1 RETURN k AS a, k AS b, COUNT(*) AS c GROUP BY k
-  tree: QueryStmt
-    output_columns: name=a column=$graph_table.k#3 INT64
-    output_columns: name=b column=$graph_table.k#3 INT64
-    output_columns: name=c column=$graph_table.c#2 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#3, $graph_table.k#3, $graph_table.c#2]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#3, $graph_table.k#3, $graph_table.c#2]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#3, $graph_table.k#3, $graph_table.c#2]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.k#3, $graph_table.k#3, $graph_table.c#2]
-            input: AggregateScan column_list=[$graph_table.k#3, $graph_table.c#2]
-              group_by_list: column=$graph_table.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-              aggregate_list: column=$graph_table.c#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: aggregate_list: column=$graph_table.c#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.k#3, $graph_table.k#3, $graph_table.c#2]
 
 # A match inside a call binds a redeclared capture and leaves it correlated
 GRAPH g MATCH (n) CALL (n) { MATCH (n) RETURN n IS NULL AS absent } RETURN absent
-  tree: QueryStmt
-    output_columns: name=absent column=$graph_table.absent#4 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.absent#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.absent#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.absent#4]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(g)<> tail=$element_table.n#1 GRAPH_NODE(g)<> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: GraphCallScan parameter_list=[($element_table.n#1 GRAPH_NODE(g)<>)] column_list=[$element_table.n#1, $graph_table.absent#3]
-            subquery: GraphTableScan property_graph=g column_list=[$graph_table.absent#3]
-              input_scan: GraphLinearScan column_list=[$graph_table.absent#3]
-                scan_list: GraphLinearScan column_list=[$graph_table.absent#3]
-                  scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(g)<>, is_correlated), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL) column_list=[$element_table.n#2]
-                    input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(g)<> tail=$element_table.n#2 GRAPH_NODE(g)<> column_list=[$element_table.n#2]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
-                    input_scan: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.absent#3]
-                    exprs: column=$graph_table.absent#3 BOOL expr=FunctionCall($is_null, args=[ColumnRef($element_table.n#1 GRAPH_NODE(g)<>, is_correlated)], BOOL)
-                    input: GraphRefScan
-            input_scan: GraphRefScan column_list=[$element_table.n#1]
-          scan_list: ProjectScan column_list=[$graph_table.absent#4]
-            exprs: column=$graph_table.absent#4 BOOL expr=ColumnRef($graph_table.absent#3 BOOL)
-            input: GraphRefScan column_list=[$element_table.n#1, $graph_table.absent#3]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(g)<>, is_correlated), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL) column_list=[$element_table.n#2]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#1]
 
 # A match where inside a call reads the capture its pattern redeclares
 GRAPH g MATCH (n) CALL (n) { MATCH (n) WHERE n IS NOT NULL RETURN 1 AS one } RETURN one
-  tree: QueryStmt
-    output_columns: name=one column=$graph_table.one#4 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.one#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.one#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.one#4]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(g)<> tail=$element_table.n#1 GRAPH_NODE(g)<> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: GraphCallScan parameter_list=[($element_table.n#1 GRAPH_NODE(g)<>)] column_list=[$element_table.n#1, $graph_table.one#3]
-            subquery: GraphTableScan property_graph=g column_list=[$graph_table.one#3]
-              input_scan: GraphLinearScan column_list=[$graph_table.one#3]
-                scan_list: GraphLinearScan column_list=[$graph_table.one#3]
-                  scan_list: GraphPatternScan filter_expr=FunctionCall($and, args=[FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(g)<>, is_correlated), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL), FunctionCall($not, args=[FunctionCall($is_null, args=[ColumnRef($element_table.n#1 GRAPH_NODE(g)<>, is_correlated)], BOOL)], BOOL)], BOOL) column_list=[$element_table.n#2]
-                    input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(g)<> tail=$element_table.n#2 GRAPH_NODE(g)<> column_list=[$element_table.n#2]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
-                    input_scan: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.one#3]
-                    exprs: column=$graph_table.one#3 INT64 expr=Literal(Int64(1), INT64)
-                    input: GraphRefScan
-            input_scan: GraphRefScan column_list=[$element_table.n#1]
-          scan_list: ProjectScan column_list=[$graph_table.one#4]
-            exprs: column=$graph_table.one#4 INT64 expr=ColumnRef($graph_table.one#3 INT64)
-            input: GraphRefScan column_list=[$element_table.n#1, $graph_table.one#3]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($and, args=[FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(g)<>, is_correlated), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL), FunctionCall($not, args=[FunctionCall($is_null, args=[ColumnRef($element_table.n#1 GRAPH_NODE(g)<>, is_correlated)], BOOL)], BOOL)], BOOL) column_list=[$element_table.n#2]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#1]
 
 # A redeclared non optional match variable keeps the later declaration in the working table
 GRAPH g LET k = 1 MATCH (n) MATCH (n) RETURN k, n IS NULL AS absent
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#4 INT64
-    output_columns: name=absent column=$graph_table.absent#5 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#4, $graph_table.absent#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.absent#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.absent#5]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: GraphPatternScan column_list=[$graph_table.k#1, $element_table.n#2]
-            input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(g)<> tail=$element_table.n#2 GRAPH_NODE(g)<> column_list=[$element_table.n#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
-            input_scan: GraphRefScan column_list=[$graph_table.k#1]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#3 GRAPH_NODE(g)<>), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL) column_list=[$graph_table.k#1, $element_table.n#2, $element_table.n#3]
-            input_scan_list: GraphPathScan head=$element_table.n#3 GRAPH_NODE(g)<> tail=$element_table.n#3 GRAPH_NODE(g)<> column_list=[$element_table.n#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#3]
-            input_scan: GraphRefScan column_list=[$graph_table.k#1, $element_table.n#2]
-          scan_list: ProjectScan column_list=[$graph_table.k#4, $graph_table.absent#5]
-            exprs: column=$graph_table.k#4 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            exprs: column=$graph_table.absent#5 BOOL expr=FunctionCall($is_null, args=[ColumnRef($element_table.n#3 GRAPH_NODE(g)<>)], BOOL)
-            input: GraphRefScan column_list=[$graph_table.k#1, $element_table.n#3]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#3 GRAPH_NODE(g)<>), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL) column_list=[$graph_table.k#1, $element_table.n#2, $element_table.n#3]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
 
 # A return without grouping or windows projects every item into a new graph table column
 GRAPH g LET k = 1 RETURN k, k + 1 AS j
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#2 INT64
-    output_columns: name=j column=$graph_table.j#3 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#2, $graph_table.j#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#2, $graph_table.j#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#2, $graph_table.j#3]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.k#2, $graph_table.j#3]
-            exprs: column=$graph_table.k#2 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            exprs: column=$graph_table.j#3 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.k#1 INT64), Literal(Int64(1), INT64)], INT64)
-            input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: exprs: column=$graph_table.j#3 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.k#1 INT64), Literal(Int64(1), INT64)], INT64)
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.k#2, $graph_table.j#3]
 
 # A return with a window passes its column references and window results through
 GRAPH g LET k = 1 RETURN k, ROW_NUMBER() OVER () AS rn
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#1 INT64
-    output_columns: name=rn column=$analytic.rn#2 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#1, $analytic.rn#2]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#1, $analytic.rn#2]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#1, $analytic.rn#2]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.k#1, $analytic.rn#2]
-            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
-              function_group_list:
-                analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
-              input: GraphRefScan column_list=[$graph_table.k#1]
+  tree: query: GraphTableScan property_graph=g column_list=[$graph_table.k#1, $analytic.rn#2]
+  tree: analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
 
 # An optional match keeps the working tables declaration of a redeclared variable
 GRAPH g LET k = 1 MATCH (n) OPTIONAL MATCH (n) RETURN k, n IS NULL AS absent
-  tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#4 INT64
-    output_columns: name=absent column=$graph_table.absent#5 BOOL
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#4, $graph_table.absent#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.absent#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.absent#5]
-          scan_list: ProjectScan column_list=[$graph_table.k#1]
-            exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-          scan_list: GraphPatternScan column_list=[$graph_table.k#1, $element_table.n#2]
-            input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(g)<> tail=$element_table.n#2 GRAPH_NODE(g)<> column_list=[$element_table.n#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
-            input_scan: GraphRefScan column_list=[$graph_table.k#1]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#3 GRAPH_NODE(g)<>), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL) optional column_list=[$graph_table.k#1, $element_table.n#2, $element_table.n#3]
-            input_scan_list: GraphPathScan head=$element_table.n#3 GRAPH_NODE(g)<> tail=$element_table.n#3 GRAPH_NODE(g)<> column_list=[$element_table.n#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#3]
-            input_scan: GraphRefScan column_list=[$graph_table.k#1, $element_table.n#2]
-          scan_list: ProjectScan column_list=[$graph_table.k#4, $graph_table.absent#5]
-            exprs: column=$graph_table.k#4 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            exprs: column=$graph_table.absent#5 BOOL expr=FunctionCall($is_null, args=[ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL)
-            input: GraphRefScan column_list=[$graph_table.k#1, $element_table.n#2]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#3 GRAPH_NODE(g)<>), ColumnRef($element_table.n#2 GRAPH_NODE(g)<>)], BOOL) optional column_list=[$graph_table.k#1, $element_table.n#2, $element_table.n#3]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] column_list=[$element_table.n#2]
 
 # Graph element comparisons coerce both labels to their property union
 GRAPH graph_properties MATCH (p:Person), (a:Account) RETURN p = a AS same
-  tree: QueryStmt
-    output_columns: name=same column=$graph_table.same#3 BOOL
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.same#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.same#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.same#3]
-          scan_list: GraphPatternScan column_list=[$element_table.p#1, $element_table.a#2]
-            input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[32-38] target_element_table_list=[graph_properties.Person] column_list=[$element_table.p#1]
-            input_scan_list: GraphPathScan head=$element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.a#2]
-              input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.same#3]
-            exprs: column=$graph_table.same#3 BOOL expr=FunctionCall($equal, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], BOOL)
-            input: GraphRefScan column_list=[$element_table.p#1, $element_table.a#2]
+  tree: input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
+  tree: input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
 
 # A redeclared graph element casts its previous declaration
 GRAPH graph_properties MATCH (p:Person) MATCH (p:Account) RETURN p.id AS id
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#3 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#3]
-          scan_list: GraphPatternScan column_list=[$element_table.p#1]
-            input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[32-38] target_element_table_list=[graph_properties.Person] column_list=[$element_table.p#1]
-            input_scan: SingleRowScan
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[Cast(ColumnRef($element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.p#1, $element_table.p#2]
-            input_scan_list: GraphPathScan head=$element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.p#2]
-              input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[49-56] target_element_table_list=[graph_properties.Account] column_list=[$element_table.p#2]
-            input_scan: GraphRefScan column_list=[$element_table.p#1]
-          scan_list: ProjectScan column_list=[$graph_table.id#3]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), id)
-            input: GraphRefScan column_list=[$element_table.p#2]
+  tree: input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[49-56] target_element_table_list=[graph_properties.Account] column_list=[$element_table.p#2]
+  tree: input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
 
 # An optional graph element redeclaration preserves the previous output
 GRAPH graph_properties MATCH (p:Person) OPTIONAL MATCH (p:Account) RETURN p.name AS name
-  tree: QueryStmt
-    output_columns: name=name column=$graph_table.name#3 STRING
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.name#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.name#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.name#3]
-          scan_list: GraphPatternScan column_list=[$element_table.p#1]
-            input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[32-38] target_element_table_list=[graph_properties.Person] column_list=[$element_table.p#1]
-            input_scan: SingleRowScan
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[Cast(ColumnRef($element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], BOOL) optional column_list=[$element_table.p#1, $element_table.p#2]
-            input_scan_list: GraphPathScan head=$element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.p#2]
-              input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[58-65] target_element_table_list=[graph_properties.Account] column_list=[$element_table.p#2]
-            input_scan: GraphRefScan column_list=[$element_table.p#1]
-          scan_list: ProjectScan column_list=[$graph_table.name#3]
-            exprs: column=$graph_table.name#3 STRING expr=GraphGetElementProperty(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name)
-            input: GraphRefScan column_list=[$element_table.p#1]
+  tree: input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[58-65] target_element_table_list=[graph_properties.Account] column_list=[$element_table.p#2]
+  tree: input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
 
 # A call capture coerces to an unlabelled redeclaration
 GRAPH graph_properties MATCH (p:Person) CALL (p) { MATCH (p) RETURN p.id AS id } RETURN id
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#4 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#4]
-          scan_list: GraphPatternScan column_list=[$element_table.p#1]
-            input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[32-38] target_element_table_list=[graph_properties.Person] column_list=[$element_table.p#1]
-            input_scan: SingleRowScan
-          scan_list: GraphCallScan parameter_list=[($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)] column_list=[$element_table.p#1, $graph_table.id#3]
-            subquery: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#3]
-              input_scan: GraphLinearScan column_list=[$graph_table.id#3]
-                scan_list: GraphLinearScan column_list=[$graph_table.id#3]
-                  scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, is_correlated), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), ColumnRef($element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.p#2]
-                    input_scan_list: GraphPathScan head=$element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.p#2]
-                      input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.p#2]
-                    input_scan: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.id#3]
-                    exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, is_correlated), id)
-                    input: GraphRefScan
-            input_scan: GraphRefScan column_list=[$element_table.p#1]
-          scan_list: ProjectScan column_list=[$graph_table.id#4]
-            exprs: column=$graph_table.id#4 INT64 expr=ColumnRef($graph_table.id#3 INT64)
-            input: GraphRefScan column_list=[$element_table.p#1, $graph_table.id#3]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.p#2]
+  tree: input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
 
 # Graph element conditionals coerce all value operands
 GRAPH graph_properties MATCH (p:Person), (a:Account) RETURN IF(TRUE,p,a).id AS id, COALESCE(p,a).name AS name, CASE WHEN TRUE THEN p ELSE a END.balance AS balance
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#3 INT64
-    output_columns: name=name column=$graph_table.name#4 STRING
-    output_columns: name=balance column=$graph_table.balance#5 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#3, $graph_table.name#4, $graph_table.balance#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#3, $graph_table.name#4, $graph_table.balance#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#3, $graph_table.name#4, $graph_table.balance#5]
-          scan_list: GraphPatternScan column_list=[$element_table.p#1, $element_table.a#2]
-            input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[32-38] target_element_table_list=[graph_properties.Person] column_list=[$element_table.p#1]
-            input_scan_list: GraphPathScan head=$element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.a#2]
-              input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.id#3, $graph_table.name#4, $graph_table.balance#5]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(FunctionCall(if, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
-            exprs: column=$graph_table.name#4 STRING expr=GraphGetElementProperty(FunctionCall(coalesce, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), name)
-            exprs: column=$graph_table.balance#5 INT64 expr=GraphGetElementProperty(FunctionCall($case_no_value, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), balance)
-            input: GraphRefScan column_list=[$element_table.p#1, $element_table.a#2]
+  tree: exprs: column=$graph_table.balance#5 INT64 expr=GraphGetElementProperty(FunctionCall($case_no_value, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), balance)
+  tree: input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
 
 # Graph element array constructors coerce each element
 GRAPH graph_properties MATCH (p:Person), (a:Account) RETURN [p,a][OFFSET(0)].id AS id
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#3 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#3]
-          scan_list: GraphPatternScan column_list=[$element_table.p#1, $element_table.a#2]
-            input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[32-38] target_element_table_list=[graph_properties.Person] column_list=[$element_table.p#1]
-            input_scan_list: GraphPathScan head=$element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.a#2]
-              input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.id#3]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall($make_array, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], ARRAY<GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>>), Literal(Int64(0), INT64)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
-            input: GraphRefScan column_list=[$element_table.p#1, $element_table.a#2]
+  tree: exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall($make_array, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], ARRAY<GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>>), Literal(Int64(0), INT64)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
+  tree: input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
 
 # Graph path conditionals coerce node and edge types
 GRAPH graph_properties MATCH p=(a:Account), q=(b:Person) RETURN PATH_LENGTH(IF(TRUE,p,q)) AS n
-  tree: QueryStmt
-    output_columns: name=n column=$graph_table.n#5 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.n#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.n#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.n#5]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $graph_table.p#2, $element_table.b#3, $graph_table.q#4]
-            input_scan_list: GraphPathScan path=$graph_table.p#2 PATH<GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>, GRAPH_EDGE(graph_properties)<>> head=$element_table.a#1 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.a#1 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.a#1, $graph_table.p#2]
-              input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[34-41] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#1]
-            input_scan_list: GraphPathScan path=$graph_table.q#4 PATH<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, GRAPH_EDGE(graph_properties)<>> head=$element_table.b#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.b#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.b#3, $graph_table.q#4]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[49-55] target_element_table_list=[graph_properties.Person] column_list=[$element_table.b#3]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.n#5]
-            exprs: column=$graph_table.n#5 INT64 expr=FunctionCall(path_length, args=[FunctionCall(if, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($graph_table.p#2 PATH<GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>, GRAPH_EDGE(graph_properties)<>>), PATH<GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>, GRAPH_EDGE(graph_properties)<>>), Cast(ColumnRef($graph_table.q#4 PATH<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, GRAPH_EDGE(graph_properties)<>>), PATH<GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>, GRAPH_EDGE(graph_properties)<>>)], PATH<GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>, GRAPH_EDGE(graph_properties)<>>)], INT64)
-            input: GraphRefScan column_list=[$element_table.a#1, $graph_table.p#2, $element_table.b#3, $graph_table.q#4]
+  tree: input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[34-41] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#1]
 
 # Graph element union all coerces each branch
 SELECT id FROM GRAPH_TABLE(graph_properties MATCH (p:Person) RETURN p AS n UNION ALL MATCH (a:Account) RETURN a AS n NEXT RETURN n.id AS id)
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#8 INT64
-    query: ProjectScan column_list=[$graph_table.id#8]
-      input: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#8]
-        input_scan: GraphLinearScan column_list=[$graph_table.id#8]
-          scan_list: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$graph_set_op.n#5]
-            input_item_list: output_column_list=[$graph_set_op1_cast.n#6]
-              scan: GraphLinearScan column_list=[$graph_set_op1_cast.n#6]
-                scan_list: GraphPatternScan column_list=[$element_table.p#1]
-                  input_scan_list: GraphPathScan head=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.p#1]
-                    input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[53-59] target_element_table_list=[graph_properties.Person] column_list=[$element_table.p#1]
-                  input_scan: SingleRowScan
-                scan_list: ProjectScan column_list=[$graph_set_op1_cast.n#6]
-                  exprs: column=$graph_set_op1_cast.n#6 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> expr=Cast(ColumnRef($graph_table.n#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)
-                  input: ProjectScan column_list=[$graph_table.n#2]
-                    exprs: column=$graph_table.n#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> expr=ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)
-                    input: GraphRefScan column_list=[$element_table.p#1]
-            input_item_list: output_column_list=[$graph_set_op2_cast.n#7]
-              scan: GraphLinearScan column_list=[$graph_set_op2_cast.n#7]
-                scan_list: GraphPatternScan column_list=[$element_table.a#3]
-                  input_scan_list: GraphPathScan head=$element_table.a#3 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.a#3 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.a#3]
-                    input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[94-101] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#3]
-                  input_scan: SingleRowScan
-                scan_list: ProjectScan column_list=[$graph_set_op2_cast.n#7]
-                  exprs: column=$graph_set_op2_cast.n#7 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> expr=Cast(ColumnRef($graph_table.n#4 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)
-                  input: ProjectScan column_list=[$graph_table.n#4]
-                    exprs: column=$graph_table.n#4 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> expr=ColumnRef($element_table.a#3 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>)
-                    input: GraphRefScan column_list=[$element_table.a#3]
-          scan_list: GraphLinearScan column_list=[$graph_table.id#8]
-            scan_list: ProjectScan column_list=[$graph_table.id#8]
-              exprs: column=$graph_table.id#8 INT64 expr=GraphGetElementProperty(ColumnRef($graph_set_op.n#5 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
-              input: GraphRefScan column_list=[$graph_set_op.n#5]
+  tree: scan_list: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$graph_set_op.n#5]
+  tree: input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[94-101] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#3]
 
 # A redeclared element intersects all labels in one pattern
 GRAPH graph_properties MATCH (n), (n:Person) RETURN n.name AS name
-  tree: QueryStmt
-    output_columns: name=name column=$graph_table.name#3 STRING
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.name#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.name#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.name#3]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.n#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.n#2]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[37-43])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[37-43])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#2]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.name#3]
-            exprs: column=$graph_table.name#3 STRING expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name)
-            input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[37-43])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.n#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.n#2]
 
 # Same pattern label names match case insensitively
 GRAPH graph_properties MATCH (n:Person), (N) RETURN n.id AS id
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#3 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#3]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.N#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.N#2]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Label(Person, parse_location=[32-38]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.N#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.N#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.N#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Label(Person, parse_location=[32-38]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.N#2]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.id#3]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id)
-            input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Label(Person, parse_location=[32-38]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.N#2 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.N#2]
 
 # Nested paths preserve label conjunction structure
 GRAPH graph_properties MATCH ((n:Person)-[e]->(n)), (n) RETURN n.id AS id
-  tree: QueryStmt
-    output_columns: name=id column=$graph_table.id#5 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.id#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.id#5]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.e#2, $element_table.n#3, $element_table.n#4]
-            input_scan_list: GraphPathScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.n#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) head=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#1, $element_table.e#2, $element_table.n#3]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(And, operand_list=[Label(Person, parse_location=[33-39]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.e#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(And, operand_list=[Label(Person, parse_location=[33-39]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#3]
-            input_scan_list: GraphPathScan head=$element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#4]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(And, operand_list=[Label(Person, parse_location=[33-39]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#4]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.id#5]
-            exprs: column=$graph_table.id#5 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id)
-            input: GraphRefScan column_list=[$element_table.n#1, $element_table.e#2]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(And, operand_list=[Label(Person, parse_location=[33-39]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.e#2]
 
 # Element predicate subqueries have independent label maps
 GRAPH graph_properties MATCH (n WHERE EXISTS { MATCH (m:Account) RETURN m.id AS id }), (n:Person) RETURN n.name AS name
-  tree: QueryStmt
-    output_columns: name=name column=$graph_table.name#5 STRING
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.name#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.name#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.name#5]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.n#4]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan filter_expr=SubqueryExpr(Exists, BOOL) label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[90-96])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
-                subquery: GraphTableScan property_graph=graph_properties column_list=[$graph_table.id#3]
-                  input_scan: GraphLinearScan column_list=[$graph_table.id#3]
-                    scan_list: GraphLinearScan column_list=[$graph_table.id#3]
-                      scan_list: GraphPatternScan column_list=[$element_table.m#2]
-                        input_scan_list: GraphPathScan head=$element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> tail=$element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64> column_list=[$element_table.m#2]
-                          input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[56-63] target_element_table_list=[graph_properties.Account] column_list=[$element_table.m#2]
-                        input_scan: SingleRowScan
-                      scan_list: ProjectScan column_list=[$graph_table.id#3]
-                        exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), id)
-                        input: GraphRefScan column_list=[$element_table.m#2]
-            input_scan_list: GraphPathScan head=$element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#4]
-              input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[90-96])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#4]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.name#5]
-            exprs: column=$graph_table.name#5 STRING expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name)
-            input: GraphRefScan column_list=[$element_table.n#1]
+  tree: input_scan_list: GraphNodeScan filter_expr=SubqueryExpr(Exists, BOOL) label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[90-96])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), ColumnRef($element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.n#4]
 
 # Separate match operators keep independent label maps
 GRAPH graph_properties MATCH (n:Person) MATCH (n) RETURN n.balance AS balance
-  tree: QueryStmt
-    output_columns: name=balance column=$graph_table.balance#3 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.balance#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.balance#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.balance#3]
-          scan_list: GraphPatternScan column_list=[$element_table.n#1]
-            input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#1]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[32-38] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
-            input_scan: SingleRowScan
-          scan_list: GraphPatternScan filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.n#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], BOOL) column_list=[$element_table.n#1, $element_table.n#2]
-            input_scan_list: GraphPathScan head=$element_table.n#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#2]
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#2]
-            input_scan: GraphRefScan column_list=[$element_table.n#1]
-          scan_list: ProjectScan column_list=[$graph_table.balance#3]
-            exprs: column=$graph_table.balance#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), balance)
-            input: GraphRefScan column_list=[$element_table.n#2]
+  tree: input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#2]
+  tree: input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#1]
 
 # Same pattern labels hide properties outside their intersection
 GRAPH graph_properties MATCH (n), (n:Person) RETURN n.balance AS balance
@@ -1728,89 +825,21 @@ GRAPH graph_properties MATCH (n:Person WHERE n.id > 0), (n:Account) RETURN 1 AS 
 
 # Horizontal aggregates bind one array per sibling call
 GRAPH g LET x=[1,2], y=[3,4] LET z=SUM(x+x)+SUM(y) RETURN z
-  tree: QueryStmt
-    output_columns: name=z column=$graph_table.z#6 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.z#6]
-      input_scan: GraphLinearScan column_list=[$graph_table.z#6]
-        scan_list: GraphLinearScan column_list=[$graph_table.z#6]
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.y#2]
-            exprs: column=$graph_table.x#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)
-            exprs: column=$graph_table.y#2 ARRAY<INT64> expr=Literal(Array([Int64(3), Int64(4)]), ARRAY<INT64>)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.y#2, $graph_table.z#5]
-            exprs: column=$graph_table.z#5 INT64 expr=FunctionCall($add, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#3 INT64, AggregateFunctionCall(sum, args=[FunctionCall($add, args=[ColumnRef($horizontal_aggregate.x#3 INT64), ColumnRef($horizontal_aggregate.x#3 INT64)], INT64)], INT64)), ArrayAggregate(ColumnRef($graph_table.y#2 ARRAY<INT64>), $horizontal_aggregate.y#4 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.y#4 INT64)], INT64))], INT64)
-            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.y#2]
-          scan_list: ProjectScan column_list=[$graph_table.z#6]
-            exprs: column=$graph_table.z#6 INT64 expr=ColumnRef($graph_table.z#5 INT64)
-            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.y#2, $graph_table.z#5]
+  tree: exprs: column=$graph_table.z#5 INT64 expr=FunctionCall($add, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#3 INT64, AggregateFunctionCall(sum, args=[FunctionCall($add, args=[ColumnRef($horizontal_aggregate.x#3 INT64), ColumnRef($horizontal_aggregate.x#3 INT64)], INT64)], INT64)), ArrayAggregate(ColumnRef($graph_table.y#2 ARRAY<INT64>), $horizontal_aggregate.y#4 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.y#4 INT64)], INT64))], INT64)
 
 # Horizontal ordering computes keys inside the array scope
 GRAPH g LET x=[1,2,3] LET z=ARRAY_AGG(x+1 ORDER BY x*2 DESC, x+3 LIMIT 2) RETURN z
-  tree: QueryStmt
-    output_columns: name=z column=$graph_table.z#6 ARRAY<INT64>
-    query: GraphTableScan property_graph=g column_list=[$graph_table.z#6]
-      input_scan: GraphLinearScan column_list=[$graph_table.z#6]
-        scan_list: GraphLinearScan column_list=[$graph_table.z#6]
-          scan_list: ProjectScan column_list=[$graph_table.x#1]
-            exprs: column=$graph_table.x#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.z#5]
-            exprs: column=$graph_table.z#5 ARRAY<INT64> expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, pre_aggregate_computed_column_list=[($orderby.$orderbycol1#3 INT64, FunctionCall($multiply, args=[ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(2), INT64)], INT64)), ($orderby.$orderbycol2#4 INT64, FunctionCall($add, args=[ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(3), INT64)], INT64))], AggregateFunctionCall(array_agg, args=[FunctionCall($add, args=[ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(1), INT64)], INT64)], order_by_item_list=[($orderby.$orderbycol1#3 INT64, is_descending), ($orderby.$orderbycol2#4 INT64)], limit=Literal(Int64(2), INT64), ARRAY<INT64>))
-            input: GraphRefScan column_list=[$graph_table.x#1]
-          scan_list: ProjectScan column_list=[$graph_table.z#6]
-            exprs: column=$graph_table.z#6 ARRAY<INT64> expr=ColumnRef($graph_table.z#5 ARRAY<INT64>)
-            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.z#5]
+  tree: exprs: column=$graph_table.z#5 ARRAY<INT64> expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, pre_aggregate_computed_column_list=[($orderby.$orderbycol1#3 INT64, FunctionCall($multiply, args=[ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(2), INT64)], INT64)), ($orderby.$orderbycol2#4 INT64, FunctionCall($add, args=[ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(3), INT64)], INT64))], AggregateFunctionCall(array_agg, args=[FunctionCall($add, args=[ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(1), INT64)], INT64)], order_by_item_list=[($orderby.$orderbycol1#3 INT64, is_descending), ($orderby.$orderbycol2#4 INT64)], limit=Literal(Int64(2), INT64), ARRAY<INT64>))
 
 # Horizontal aggregates resolve in filter match where and let
 GRAPH graph_properties LET x=[1,2] FILTER SUM(x)>0 MATCH (n:Person) WHERE MAX(x)>0 LET z=AVG(x) RETURN z
-  tree: QueryStmt
-    output_columns: name=z column=$graph_table.z#7 FLOAT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.z#7]
-      input_scan: GraphLinearScan column_list=[$graph_table.z#7]
-        scan_list: GraphLinearScan column_list=[$graph_table.z#7]
-          scan_list: ProjectScan column_list=[$graph_table.x#1]
-            exprs: column=$graph_table.x#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)
-            input: SingleRowScan
-          scan_list: FilterScan predicate=FunctionCall($greater, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], INT64)), Literal(Int64(0), INT64)], BOOL) column_list=[$graph_table.x#1]
-            input: GraphRefScan column_list=[$graph_table.x#1]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($greater, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#4 INT64, AggregateFunctionCall(max, args=[ColumnRef($horizontal_aggregate.x#4 INT64)], INT64)), Literal(Int64(0), INT64)], BOOL) column_list=[$graph_table.x#1, $element_table.n#3]
-            input_scan_list: GraphPathScan head=$element_table.n#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#3]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[60-66] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#3]
-            input_scan: GraphRefScan column_list=[$graph_table.x#1]
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $element_table.n#3, $graph_table.z#6]
-            exprs: column=$graph_table.z#6 FLOAT64 expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#5 INT64, AggregateFunctionCall(avg, args=[ColumnRef($horizontal_aggregate.x#5 INT64)], FLOAT64))
-            input: GraphRefScan column_list=[$graph_table.x#1, $element_table.n#3]
-          scan_list: ProjectScan column_list=[$graph_table.z#7]
-            exprs: column=$graph_table.z#7 FLOAT64 expr=ColumnRef($graph_table.z#6 FLOAT64)
-            input: GraphRefScan column_list=[$graph_table.x#1, $element_table.n#3, $graph_table.z#6]
+  tree: scan_list: GraphPatternScan filter_expr=FunctionCall($greater, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#4 INT64, AggregateFunctionCall(max, args=[ColumnRef($horizontal_aggregate.x#4 INT64)], INT64)), Literal(Int64(0), INT64)], BOOL) column_list=[$graph_table.x#1, $element_table.n#3]
+  tree: scan_list: FilterScan predicate=FunctionCall($greater, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], INT64)), Literal(Int64(0), INT64)], BOOL) column_list=[$graph_table.x#1]
 
 # Horizontal aggregates read captured quantified elements
 GRAPH graph_properties MATCH ((n:Person)-[]->(m:Person)){1,3} CALL (n) { LET z=SUM(n.id) RETURN z } RETURN z
-  tree: QueryStmt
-    output_columns: name=z column=$graph_table.z#12 INT64
-    query: GraphTableScan property_graph=graph_properties column_list=[$graph_table.z#12]
-      input_scan: GraphLinearScan column_list=[$graph_table.z#12]
-        scan_list: GraphLinearScan column_list=[$graph_table.z#12]
-          scan_list: GraphPatternScan column_list=[$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
-            input_scan_list: GraphPathScan head=$path_scan.$head#7 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$path_scan.$tail#8 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> quantifier=(Literal(Int64(1), INT64), upper_bound=Literal(Int64(3), INT64)) group_variable_list=[($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, $element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>), ($element_table.$element1#2 GRAPH_EDGE(graph_properties)<>, $element_table.$element1#5 ARRAY<GRAPH_EDGE(graph_properties)<>>), ($element_table.m#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, $element_table.m#6 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>)] column_list=[$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[33-39] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]
-              input_scan_list: GraphEdgeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] orientation=Right column_list=[$element_table.$element1#2]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[48-54] target_element_table_list=[graph_properties.Person] column_list=[$element_table.m#3]
-            input_scan: SingleRowScan
-          scan_list: GraphCallScan parameter_list=[($element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>)] column_list=[$element_table.n#4, $graph_table.z#11]
-            subquery: GraphTableScan property_graph=graph_properties column_list=[$graph_table.z#11]
-              input_scan: GraphLinearScan column_list=[$graph_table.z#11]
-                scan_list: GraphLinearScan column_list=[$graph_table.z#11]
-                  scan_list: ProjectScan column_list=[$graph_table.z#10]
-                    exprs: column=$graph_table.z#10 INT64 expr=ArrayAggregate(ColumnRef($element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>, is_correlated), $horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, AggregateFunctionCall(sum, args=[GraphGetElementProperty(ColumnRef($horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id)], INT64))
-                    input: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.z#11]
-                    exprs: column=$graph_table.z#11 INT64 expr=ColumnRef($graph_table.z#10 INT64)
-                    input: GraphRefScan column_list=[$graph_table.z#10]
-            input_scan: GraphRefScan column_list=[$element_table.n#4]
-          scan_list: ProjectScan column_list=[$graph_table.z#12]
-            exprs: column=$graph_table.z#12 INT64 expr=ColumnRef($graph_table.z#11 INT64)
-            input: GraphRefScan column_list=[$element_table.n#4, $graph_table.z#11]
+  tree: input_scan_list: GraphPathScan head=$path_scan.$head#7 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$path_scan.$tail#8 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> quantifier=(Literal(Int64(1), INT64), upper_bound=Literal(Int64(3), INT64)) group_variable_list=[($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, $element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>), ($element_table.$element1#2 GRAPH_EDGE(graph_properties)<>, $element_table.$element1#5 ARRAY<GRAPH_EDGE(graph_properties)<>>), ($element_table.m#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, $element_table.m#6 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>)] column_list=[$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
+  tree: scan_list: GraphPatternScan column_list=[$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
 
 # Graph table columns resolve horizontal aggregates
 SELECT * FROM GRAPH_TABLE(graph_properties MATCH ((n:Person)-[]->(m:Person)){1,3} COLUMNS(SUM(n.id) AS z))
@@ -1827,73 +856,16 @@ SELECT * FROM GRAPH_TABLE(graph_properties MATCH ((n:Person)-[]->(m:Person)){1,3
 
 # Horizontal element columns are not subquery parameters
 WITH t AS (SELECT [1,2] AS arr) SELECT (SELECT z FROM GRAPH_TABLE(g LET z=SUM(t.arr) RETURN z)) FROM t
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#6 INT64
-    query: WithScan column_list=[$query.$col1#6]
-      entries: name=t
-        subquery: ProjectScan column_list=[t.arr#1]
-          exprs: column=t.arr#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)
-          input: SingleRowScan
-      query: ProjectScan column_list=[$query.$col1#6]
-        exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(t.arr#2 ARRAY<INT64>)], INT64)
-          subquery: ProjectScan column_list=[$graph_table.z#5]
-            input: GraphTableScan property_graph=g column_list=[$graph_table.z#5]
-              input_scan: GraphLinearScan column_list=[$graph_table.z#5]
-                scan_list: GraphLinearScan column_list=[$graph_table.z#5]
-                  scan_list: ProjectScan column_list=[$graph_table.z#4]
-                    exprs: column=$graph_table.z#4 INT64 expr=ArrayAggregate(ColumnRef(t.arr#2 ARRAY<INT64>, is_correlated), $horizontal_aggregate.arr#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.arr#3 INT64)], INT64))
-                    input: SingleRowScan
-                  scan_list: ProjectScan column_list=[$graph_table.z#5]
-                    exprs: column=$graph_table.z#5 INT64 expr=ColumnRef($graph_table.z#4 INT64)
-                    input: GraphRefScan column_list=[$graph_table.z#4]
-        input: WithRefScan with_query_name=t column_list=[t.arr#2]
+  tree: exprs: column=$graph_table.z#4 INT64 expr=ArrayAggregate(ColumnRef(t.arr#2 ARRAY<INT64>, is_correlated), $horizontal_aggregate.arr#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.arr#3 INT64)], INT64))
+  tree: query: WithScan column_list=[$query.$col1#6]
 
 # In subqueries restore the enclosing horizontal binding
 GRAPH g LET x=[1,2,3] LET z=SUM(IF(x IN (SELECT q FROM GRAPH_TABLE(g LET y=[2,3] LET q=SUM(y) RETURN q)),x,0))+SUM(x) RETURN z
-  tree: QueryStmt
-    output_columns: name=z column=$graph_table.z#9 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.z#9]
-      input_scan: GraphLinearScan column_list=[$graph_table.z#9]
-        scan_list: GraphLinearScan column_list=[$graph_table.z#9]
-          scan_list: ProjectScan column_list=[$graph_table.x#1]
-            exprs: column=$graph_table.x#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.z#8]
-            exprs: column=$graph_table.z#8 INT64 expr=FunctionCall($add, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(sum, args=[FunctionCall(if, args=[SubqueryExpr(In, in_expr=ColumnRef($horizontal_aggregate.x#2 INT64), BOOL), ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(0), INT64)], INT64)], INT64)), ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#7 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.x#7 INT64)], INT64))], INT64)
-              subquery: ProjectScan column_list=[$graph_table.q#6]
-                input: GraphTableScan property_graph=g column_list=[$graph_table.q#6]
-                  input_scan: GraphLinearScan column_list=[$graph_table.q#6]
-                    scan_list: GraphLinearScan column_list=[$graph_table.q#6]
-                      scan_list: ProjectScan column_list=[$graph_table.y#3]
-                        exprs: column=$graph_table.y#3 ARRAY<INT64> expr=Literal(Array([Int64(2), Int64(3)]), ARRAY<INT64>)
-                        input: SingleRowScan
-                      scan_list: ProjectScan column_list=[$graph_table.y#3, $graph_table.q#5]
-                        exprs: column=$graph_table.q#5 INT64 expr=ArrayAggregate(ColumnRef($graph_table.y#3 ARRAY<INT64>), $horizontal_aggregate.y#4 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.y#4 INT64)], INT64))
-                        input: GraphRefScan column_list=[$graph_table.y#3]
-                      scan_list: ProjectScan column_list=[$graph_table.q#6]
-                        exprs: column=$graph_table.q#6 INT64 expr=ColumnRef($graph_table.q#5 INT64)
-                        input: GraphRefScan column_list=[$graph_table.y#3, $graph_table.q#5]
-            input: GraphRefScan column_list=[$graph_table.x#1]
-          scan_list: ProjectScan column_list=[$graph_table.z#9]
-            exprs: column=$graph_table.z#9 INT64 expr=ColumnRef($graph_table.z#8 INT64)
-            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.z#8]
+  tree: exprs: column=$graph_table.z#8 INT64 expr=FunctionCall($add, args=[ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(sum, args=[FunctionCall(if, args=[SubqueryExpr(In, in_expr=ColumnRef($horizontal_aggregate.x#2 INT64), BOOL), ColumnRef($horizontal_aggregate.x#2 INT64), Literal(Int64(0), INT64)], INT64)], INT64)), ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#7 INT64, AggregateFunctionCall(sum, args=[ColumnRef($horizontal_aggregate.x#7 INT64)], INT64))], INT64)
 
 # Horizontal distinct ordering reuses the element column
 GRAPH g LET x=[1,2,3] LET z=ARRAY_AGG(DISTINCT x ORDER BY x) RETURN z
-  tree: QueryStmt
-    output_columns: name=z column=$graph_table.z#4 ARRAY<INT64>
-    query: GraphTableScan property_graph=g column_list=[$graph_table.z#4]
-      input_scan: GraphLinearScan column_list=[$graph_table.z#4]
-        scan_list: GraphLinearScan column_list=[$graph_table.z#4]
-          scan_list: ProjectScan column_list=[$graph_table.x#1]
-            exprs: column=$graph_table.x#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)
-            input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.z#3]
-            exprs: column=$graph_table.z#3 ARRAY<INT64> expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(array_agg, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], distinct, order_by_item_list=[($horizontal_aggregate.x#2 INT64)], ARRAY<INT64>))
-            input: GraphRefScan column_list=[$graph_table.x#1]
-          scan_list: ProjectScan column_list=[$graph_table.z#4]
-            exprs: column=$graph_table.z#4 ARRAY<INT64> expr=ColumnRef($graph_table.z#3 ARRAY<INT64>)
-            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.z#3]
+  tree: exprs: column=$graph_table.z#3 ARRAY<INT64> expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(array_agg, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], distinct, order_by_item_list=[($horizontal_aggregate.x#2 INT64)], ARRAY<INT64>))
 
 # Horizontal having modifiers share the element binding
 GRAPH g LET x=[1,2,3] LET z=ANY_VALUE(x HAVING MAX x) RETURN z

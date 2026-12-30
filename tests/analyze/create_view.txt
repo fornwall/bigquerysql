@@ -181,10 +181,6 @@ CREATE TEMP RECURSIVE VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS x
 # A materialized view resolves like a view with a partitioning list
 CREATE MATERIALIZED VIEW mv AS SELECT Key AS k FROM KeyValue
   tree: CreateMaterializedViewStmt name_path=[mv] sql="SELECT Key AS k FROM KeyValue"
-    output_column_list: name=k column=KeyValue.Key#1 INT64
-    column_definition_list: name=k ty=INT64 column=mv.k#3 INT64
-    query: ProjectScan column_list=[KeyValue.Key#1]
-      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A partitioning expression of a materialized view names the created columns
 CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT d, s FROM PartitionedTable

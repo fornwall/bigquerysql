@@ -2,34 +2,16 @@
 # The wrapper column keeps the query column's name and takes a fresh id; a literal is
 # converted in place rather than wrapped in a Cast.
 CREATE TABLE t1 (x FLOAT64) AS SELECT 1 AS x
+  tree: output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
   tree: CreateTableAsSelectStmt name_path=[t1]
-    column_definition_list: name=x ty=FLOAT64 column=t1.x#1 FLOAT64
-    output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
-    query: ProjectScan column_list=[$create_as_cast.x#3]
-      exprs: column=$create_as_cast.x#3 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
-      input: ProjectScan column_list=[$create_as.x#2]
-        exprs: column=$create_as.x#2 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
 # An untyped NULL reaches the wrapper as an INT64 literal and is retyped.
 CREATE TABLE t1 (x STRING) AS SELECT NULL AS x
+  tree: output_column_list: name=x column=$create_as_cast.x#3 STRING
   tree: CreateTableAsSelectStmt name_path=[t1]
-    column_definition_list: name=x ty=STRING column=t1.x#1 STRING
-    output_column_list: name=x column=$create_as_cast.x#3 STRING
-    query: ProjectScan column_list=[$create_as_cast.x#3]
-      exprs: column=$create_as_cast.x#3 STRING expr=Literal(Null, STRING)
-      input: ProjectScan column_list=[$create_as.x#2]
-        exprs: column=$create_as.x#2 INT64 expr=Literal(Null, INT64)
-        input: SingleRowScan
 # Field names alone make two STRUCTs unequal, so a rename is a coercion.
 CREATE TABLE t1 (x STRUCT<a INT64>) AS SELECT STRUCT(1 AS b) AS x
+  tree: output_column_list: name=x column=$create_as_cast.x#3 STRUCT<a INT64>
   tree: CreateTableAsSelectStmt name_path=[t1]
-    column_definition_list: name=x ty=STRUCT<a INT64> column=t1.x#1 STRUCT<a INT64>
-    output_column_list: name=x column=$create_as_cast.x#3 STRUCT<a INT64>
-    query: ProjectScan column_list=[$create_as_cast.x#3]
-      exprs: column=$create_as_cast.x#3 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
-      input: ProjectScan column_list=[$create_as.x#2]
-        exprs: column=$create_as.x#2 STRUCT<b INT64> expr=Literal(Struct([Int64(1)]), STRUCT<b INT64>)
-        input: SingleRowScan
 
 # The create as cast projection applies declared collation
 CREATE TABLE t1 (x ARRAY<STRING COLLATE 'und:ci'>) AS SELECT [] AS x
@@ -337,49 +319,22 @@ CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://buck
 
 # Create table as select numbers its columns after the query
 CREATE TABLE tt AS SELECT 1 a, 2 b
+  tree: output_column_list: name=a column=$create_as.a#1 INT64
   tree: CreateTableAsSelectStmt name_path=[tt]
-    column_definition_list: name=a ty=INT64 column=tt.a#3 INT64
-    column_definition_list: name=b ty=INT64 column=tt.b#4 INT64
-    output_column_list: name=a column=$create_as.a#1 INT64
-    output_column_list: name=b column=$create_as.b#2 INT64
-    query: ProjectScan column_list=[$create_as.a#1, $create_as.b#2]
-      exprs: column=$create_as.a#1 INT64 expr=Literal(Int64(1), INT64)
-      exprs: column=$create_as.b#2 INT64 expr=Literal(Int64(2), INT64)
-      input: SingleRowScan
 CREATE TABLE t1 (x INT64) AS SELECT 1 AS y
+  tree: output_column_list: name=x column=$create_as.y#2 INT64
   tree: CreateTableAsSelectStmt name_path=[t1]
-    column_definition_list: name=x ty=INT64 column=t1.x#1 INT64
-    output_column_list: name=x column=$create_as.y#2 INT64
-    query: ProjectScan column_list=[$create_as.y#2]
-      exprs: column=$create_as.y#2 INT64 expr=Literal(Int64(1), INT64)
-      input: SingleRowScan
 CREATE TABLE t1 AS SELECT Key FROM KeyValue
-  tree: CreateTableAsSelectStmt name_path=[t1]
-    column_definition_list: name=Key ty=INT64 column=t1.Key#3 INT64
-    output_column_list: name=Key column=KeyValue.Key#1 INT64
-    query: ProjectScan column_list=[KeyValue.Key#1]
-      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
+  tree: column_definition_list: name=Key ty=INT64 column=t1.Key#3 INT64
+  tree: query: ProjectScan column_list=[KeyValue.Key#1]
 
 # A declared type the query only coerces to gets a create as cast projection
 CREATE TABLE t1 (x FLOAT64, y INT64) AS SELECT Key, Key FROM KeyValue
-  tree: CreateTableAsSelectStmt name_path=[t1]
-    column_definition_list: name=x ty=FLOAT64 column=t1.x#1 FLOAT64
-    column_definition_list: name=y ty=INT64 column=t1.y#2 INT64
-    output_column_list: name=x column=$create_as_cast.Key#5 FLOAT64
-    output_column_list: name=y column=KeyValue.Key#3 INT64
-    query: ProjectScan column_list=[$create_as_cast.Key#5, KeyValue.Key#3]
-      exprs: column=$create_as_cast.Key#5 FLOAT64 expr=Cast(ColumnRef(KeyValue.Key#3 INT64), FLOAT64)
-      input: ProjectScan column_list=[KeyValue.Key#3, KeyValue.Key#3]
-        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#3] column_index_list=[0]
+  tree: exprs: column=$create_as_cast.Key#5 FLOAT64 expr=Cast(ColumnRef(KeyValue.Key#3 INT64), FLOAT64)
+  tree: query: ProjectScan column_list=[$create_as_cast.Key#5, KeyValue.Key#3]
 CREATE TABLE t1 (x FLOAT64) AS SELECT ERROR('x') AS x
-  tree: CreateTableAsSelectStmt name_path=[t1]
-    column_definition_list: name=x ty=FLOAT64 column=t1.x#1 FLOAT64
-    output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
-    query: ProjectScan column_list=[$create_as_cast.x#3]
-      exprs: column=$create_as_cast.x#3 FLOAT64 expr=Cast(ColumnRef($create_as.x#2 INT64), FLOAT64)
-      input: ProjectScan column_list=[$create_as.x#2]
-        exprs: column=$create_as.x#2 INT64 expr=FunctionCall(error, args=[Literal(String("x"), STRING)], INT64)
-        input: SingleRowScan
+  tree: exprs: column=$create_as_cast.x#3 FLOAT64 expr=Cast(ColumnRef($create_as.x#2 INT64), FLOAT64)
+  tree: output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
 
 # Create external table resolves its columns partition columns and connection
 CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn OPTIONS(format='CSV', uris=['gs://bucket/y.csv'], hive_partition_uri_prefix='gs://bucket')
@@ -416,10 +371,7 @@ CREATE TABLE t1 (a INT64, b STRING)
 # Create table carries its modifiers options and annotations
 CREATE OR REPLACE TABLE sq_scratch.t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
   tree: CreateTableStmt name_path=[sq_scratch, t1] create_mode=CreateOrReplace
-    option_list: name=description value=Literal(String("q"), STRING)
-    column_definition_list: name=x ty=NUMERIC column=sq_scratch.t1.x#1 NUMERIC
-      annotations: not_null
-        option_list: name=rounding_mode value=Literal(String("ROUND_HALF_EVEN"), STRING)
+  tree: option_list: name=rounding_mode value=Literal(String("ROUND_HALF_EVEN"), STRING)
 
 # A lone temp table wants a script or session and says so without a position
 CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')

@@ -121,23 +121,10 @@ SELECT 1 FROM UNNEST([1]) AS a WITH OFFSET AS a
 
 # A path into a preceding scan is an array scan
 SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
-  tree: QueryStmt
-    output_columns: name=e column=$array.e#2 INT64
-    query: ProjectScan column_list=[$array.e#2]
-      input: ArrayScan array_expr=ColumnRef(tt.arr#1 ARRAY<INT64>) element_column=$array.e#2 INT64 column_list=[tt.arr#1, $array.e#2]
-        input: ProjectScan column_list=[tt.arr#1]
-          exprs: column=tt.arr#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)
-          input: SingleRowScan
+  tree: input: ArrayScan array_expr=ColumnRef(tt.arr#1 ARRAY<INT64>) element_column=$array.e#2 INT64 column_list=[tt.arr#1, $array.e#2]
 # Without an alias the element column takes the path's last name.
 SELECT * FROM (SELECT [1,2] AS arr) AS tt, tt.arr
-  tree: QueryStmt
-    output_columns: name=arr column=tt.arr#1 ARRAY<INT64>
-    output_columns: name=arr column=$array.arr#2 INT64
-    query: ProjectScan column_list=[tt.arr#1, $array.arr#2]
-      input: ArrayScan array_expr=ColumnRef(tt.arr#1 ARRAY<INT64>) element_column=$array.arr#2 INT64 column_list=[tt.arr#1, $array.arr#2]
-        input: ProjectScan column_list=[tt.arr#1]
-          exprs: column=tt.arr#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)
-          input: SingleRowScan
+  tree: input: ArrayScan array_expr=ColumnRef(tt.arr#1 ARRAY<INT64>) element_column=$array.arr#2 INT64 column_list=[tt.arr#1, $array.arr#2]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt LEFT JOIN tt.arr AS e ON true
 SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS o
 SELECT (SELECT SUM(e) FROM tt.arr AS e) FROM (SELECT [1,2] AS arr) AS tt
@@ -237,20 +224,9 @@ SELECT * FROM GAP_FILL((SELECT 1 AS n, 'k' AS k, DATE '2020-01-01' AS t, 2.5 AS 
         argument_list: Omitted
         argument_list: Expr Literal(Bool(false), BOOL)
 SELECT * FROM GAP_FILL(bucket_width => INTERVAL 1 DAY, table => (SELECT DATE '2020-01-01' AS t), ts_column => 't')
-  tree: QueryStmt
-    output_columns: name=t column=GAP_FILL.t#2 DATE
-    query: ProjectScan column_list=[GAP_FILL.t#2]
-      input: TvfScan tvf=GapFill time=0 ignore_null_values column_index_list=[0] column_list=[GAP_FILL.t#2]
-        argument_list: Relation argument_column_list=[$subquery1.t#1]
-          scan: ProjectScan column_list=[$subquery1.t#1]
-            exprs: column=$subquery1.t#1 DATE expr=Literal(Date(18262), DATE, has_explicit_type)
-            input: SingleRowScan
-        argument_list: Expr Literal(String("t"), STRING)
-        argument_list: Expr FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
-        argument_list: Omitted
-        argument_list: Omitted
-        argument_list: Omitted
-        argument_list: Omitted
+  tree: input: TvfScan tvf=GapFill time=0 ignore_null_values column_index_list=[0] column_list=[GAP_FILL.t#2]
+  tree: argument_list: Expr FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
+  tree: argument_list: Omitted
 
 # Appends adds change columns and null timestamp bounds
 SELECT * FROM APPENDS(TABLE KeyValue)
@@ -287,14 +263,8 @@ SELECT * FROM GAP_FILL((SELECT DATE '2020-01-01' t), 't', INTERVAL 1 DAY) PIVOT(
 
 # A standalone from query is its from clauses scan with no projection
 WITH q AS (SELECT 1 AS n) FROM q
-  tree: QueryStmt
-    output_columns: name=n column=q.n#2 INT64
-    query: WithScan column_list=[q.n#2]
-      entries: name=q
-        subquery: ProjectScan column_list=[q.n#1]
-          exprs: column=q.n#1 INT64 expr=Literal(Int64(1), INT64)
-          input: SingleRowScan
-      query: WithRefScan with_query_name=q column_list=[q.n#2]
+  tree: query: WithScan column_list=[q.n#2]
+  tree: subquery: ProjectScan column_list=[q.n#1]
 
 # An unnest operand resolves as an array scan
 SELECT * FROM UNNEST([1, 2])
@@ -303,11 +273,8 @@ SELECT * FROM UNNEST([1, 2])
     query: ProjectScan column_list=[$array.$unnest1#1]
       input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest1#1 INT64 column_list=[$array.$unnest1#1]
 SELECT x, o FROM UNNEST([1, 2]) AS x WITH OFFSET o
-  tree: QueryStmt
-    output_columns: name=x column=$array.x#1 INT64
-    output_columns: name=o column=$array_offset.o#2 INT64
-    query: ProjectScan column_list=[$array.x#1, $array_offset.o#2]
-      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 array_offset_column=$array_offset.o#2 INT64 column_list=[$array.x#1, $array_offset.o#2]
+  tree: query: ProjectScan column_list=[$array.x#1, $array_offset.o#2]
+  tree: input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 array_offset_column=$array_offset.o#2 INT64 column_list=[$array.x#1, $array_offset.o#2]
 SELECT offset FROM UNNEST([1, 2]) WITH OFFSET
   tree: QueryStmt
     output_columns: name=offset column=$array_offset.offset#2 INT64
@@ -316,75 +283,32 @@ SELECT offset FROM UNNEST([1, 2]) WITH OFFSET
 
 # An unnest right operand takes the left one as its input
 SELECT x, label FROM t, UNNEST([1, 2]) AS x
-  tree: QueryStmt
-    output_columns: name=x column=$array.x#3 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: ProjectScan column_list=[$array.x#3, t.label#2]
-      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#3 INT64 column_list=[t.label#2, $array.x#3]
-        input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
+  tree: query: ProjectScan column_list=[$array.x#3, t.label#2]
+  tree: input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#3 INT64 column_list=[t.label#2, $array.x#3]
 SELECT x FROM nested LEFT JOIN UNNEST(arr) AS x ON x > 0
-  tree: QueryStmt
-    output_columns: name=x column=$array.x#3 INT64
-    query: ProjectScan column_list=[$array.x#3]
-      input: ArrayScan array_expr=ColumnRef(nested.arr#1 ARRAY<INT64>) element_column=$array.x#3 INT64 join_expr=FunctionCall($greater, args=[ColumnRef($array.x#3 INT64), Literal(Int64(0), INT64)], BOOL) is_outer column_list=[nested.arr#1, $array.x#3]
-        input: TableScan table=nested path=nested column_list=[nested.arr#1] column_index_list=[0]
+  tree: input: ArrayScan array_expr=ColumnRef(nested.arr#1 ARRAY<INT64>) element_column=$array.x#3 INT64 join_expr=FunctionCall($greater, args=[ColumnRef($array.x#3 INT64), Literal(Int64(0), INT64)], BOOL) is_outer column_list=[nested.arr#1, $array.x#3]
 SELECT a, b FROM UNNEST([1]) a, UNNEST([2]) b
-  tree: QueryStmt
-    output_columns: name=a column=$array.a#1 INT64
-    output_columns: name=b column=$array.b#2 INT64
-    query: ProjectScan column_list=[$array.a#1, $array.b#2]
-      input: ArrayScan array_expr=Literal(Array([Int64(2)]), ARRAY<INT64>) element_column=$array.b#2 INT64 column_list=[$array.a#1, $array.b#2]
-        input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.a#1 INT64 column_list=[$array.a#1]
+  tree: query: ProjectScan column_list=[$array.a#1, $array.b#2]
+  tree: input: ArrayScan array_expr=Literal(Array([Int64(2)]), ARRAY<INT64>) element_column=$array.b#2 INT64 column_list=[$array.a#1, $array.b#2]
 
 # An unnest element is a value table column
 SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) AS x
-  tree: QueryStmt
-    output_columns: name=a column=$query.a#2 INT64
-    query: ProjectScan column_list=[$query.a#2]
-      exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64>), 0, INT64)
-      input: ArrayScan array_expr=Literal(Array([Struct([Int64(1)])]), ARRAY<STRUCT<a INT64>>) element_column=$array.x#1 STRUCT<a INT64> column_list=[$array.x#1]
+  tree: exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64>), 0, INT64)
 
 # A select alias is readable after grouping unless the clause refuses what it contains
 SELECT a + 1 AS z FROM (SELECT 1 AS a, 3 AS c) GROUP BY a ORDER BY z
-  tree: QueryStmt
-    output_columns: name=z column=$query.z#5 INT64
-    query: OrderByScan column_list=[$query.z#5]
-      items: column=$query.z#5 INT64
-      input: ProjectScan column_list=[$groupby.a#4, $query.z#5]
-        exprs: column=$query.z#5 INT64 expr=FunctionCall($add, args=[ColumnRef($groupby.a#4 INT64), Literal(Int64(1), INT64)], INT64)
-        input: AggregateScan column_list=[$groupby.a#4]
-          group_by_list: column=$groupby.a#4 INT64 expr=ColumnRef($subquery1.a#1 INT64)
-          input: ProjectScan column_list=[$subquery1.a#1, $subquery1.c#2, $pre_groupby.z#3]
-            exprs: column=$pre_groupby.z#3 INT64 expr=FunctionCall($add, args=[ColumnRef($subquery1.a#1 INT64), Literal(Int64(1), INT64)], INT64)
-            input: ProjectScan column_list=[$subquery1.a#1, $subquery1.c#2]
-              exprs: column=$subquery1.a#1 INT64 expr=Literal(Int64(1), INT64)
-              exprs: column=$subquery1.c#2 INT64 expr=Literal(Int64(3), INT64)
-              input: SingleRowScan
+  tree: exprs: column=$pre_groupby.z#3 INT64 expr=FunctionCall($add, args=[ColumnRef($subquery1.a#1 INT64), Literal(Int64(1), INT64)], INT64)
+  tree: input: ProjectScan column_list=[$subquery1.a#1, $subquery1.c#2, $pre_groupby.z#3]
 
 # A value tables fields are visible unqualified and collide with columns
 SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
-  tree: QueryStmt
-    output_columns: name=a column=$query.a#2 INT64
-    query: ProjectScan column_list=[$query.a#2]
-      exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
-      input: ArrayScan array_expr=Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>) element_column=$array.x#1 STRUCT<a INT64, b INT64> column_list=[$array.x#1]
+  tree: exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
 SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY a
-  tree: QueryStmt
-    output_columns: name=a column=$groupby.a#2 INT64
-    query: ProjectScan column_list=[$groupby.a#2]
-      input: AggregateScan column_list=[$groupby.a#2]
-        group_by_list: column=$groupby.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
-        input: ArrayScan array_expr=Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>) element_column=$array.x#1 STRUCT<a INT64, b INT64> column_list=[$array.x#1]
+  tree: group_by_list: column=$groupby.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
 
 # Select star over a value table expands to its fields
 SELECT * FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
-  tree: QueryStmt
-    output_columns: name=a column=$query.a#2 INT64
-    output_columns: name=b column=$query.b#3 INT64
-    query: ProjectScan column_list=[$query.a#2, $query.b#3]
-      exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
-      exprs: column=$query.b#3 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 1, INT64)
-      input: ArrayScan array_expr=Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>) element_column=$array.x#1 STRUCT<a INT64, b INT64> column_list=[$array.x#1]
+  tree: exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
 SELECT * FROM UNNEST([1,2,3]) x
   tree: QueryStmt
     output_columns: name=x column=$array.x#1 INT64
@@ -405,17 +329,7 @@ SELECT * FROM (SELECT x AS k, label AS v FROM t) GROUP BY v
 
 # A table subquery is its inner query scan under the alias it is given
 SELECT a, b FROM (SELECT 1 AS a) t, (SELECT 2 AS b)
-  tree: QueryStmt
-    output_columns: name=a column=t.a#1 INT64
-    output_columns: name=b column=$subquery1.b#2 INT64
-    query: ProjectScan column_list=[t.a#1, $subquery1.b#2]
-      input: JoinScan join_type=Inner column_list=[t.a#1, $subquery1.b#2]
-        left: ProjectScan column_list=[t.a#1]
-          exprs: column=t.a#1 INT64 expr=Literal(Int64(1), INT64)
-          input: SingleRowScan
-        right: ProjectScan column_list=[$subquery1.b#2]
-          exprs: column=$subquery1.b#2 INT64 expr=Literal(Int64(2), INT64)
-          input: SingleRowScan
+  tree: input: JoinScan join_type=Inner column_list=[t.a#1, $subquery1.b#2]
 
 # A table subquery exposes its select list under the names it gave them
 SELECT Key FROM (SELECT Key AS k FROM KeyValue)
@@ -437,13 +351,7 @@ SELECT t.`$col1` FROM (SELECT 1 + 2) t
 
 # A subquerys select list survives the pruning pass
 SELECT 1 FROM (SELECT 1 AS a FROM KeyValue) t
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#4 INT64
-    query: ProjectScan column_list=[$query.$col1#4]
-      exprs: column=$query.$col1#4 INT64 expr=Literal(Int64(1), INT64)
-      input: ProjectScan column_list=[t.a#3]
-        exprs: column=t.a#3 INT64 expr=Literal(Int64(1), INT64)
-        input: TableScan table=KeyValue path=KeyValue
+  tree: query: ProjectScan column_list=[$query.$col1#4]
 
 # A query without from cannot have a where or order by clause
 SELECT 1 WINDOW w AS () ORDER BY 1

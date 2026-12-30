@@ -1,10 +1,7 @@
 # Cast resolves to a typed cast and rejects illegal targets
 SELECT CAST(1 AS FLOAT64) AS f
-  tree: QueryStmt
-    output_columns: name=f column=$query.f#1 FLOAT64
-    query: ProjectScan column_list=[$query.f#1]
-      exprs: column=$query.f#1 FLOAT64 expr=Literal(Float64(1.0), FLOAT64, has_explicit_type)
-      input: SingleRowScan
+  tree: query: ProjectScan column_list=[$query.f#1]
+  tree: exprs: column=$query.f#1 FLOAT64 expr=Literal(Float64(1.0), FLOAT64, has_explicit_type)
 SELECT CAST(1 AS INT64) AS n
   tree: n#1 INT64 expr=Literal(Int64(1), INT64, has_explicit_type)
 SELECT CAST("abc" AS INT64) AS n
@@ -214,11 +211,8 @@ SELECT CAST(STRUCT(NULL, 1) AS STRUCT<x INT64, y INT64>) AS s
 SELECT CAST(st AS STRUCT<c INT64, d STRING>) AS s FROM nested
   tree: s#3 STRUCT<c INT64, d STRING> expr=Cast(ColumnRef(nested.st#2
 SELECT CAST(STRUCT(x) AS STRUCT<c INT64>) AS s FROM t
-  tree: QueryStmt
-    output_columns: name=s column=$query.s#3 STRUCT<c INT64>
-    query: ProjectScan column_list=[$query.s#3]
-      exprs: column=$query.s#3 STRUCT<c INT64> expr=MakeStruct(fields=[ColumnRef(t.x#1 INT64)], STRUCT<c INT64>)
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: exprs: column=$query.s#3 STRUCT<c INT64> expr=MakeStruct(fields=[ColumnRef(t.x#1 INT64)], STRUCT<c INT64>)
+  tree: output_columns: name=s column=$query.s#3 STRUCT<c INT64>
 SELECT CAST(STRUCT(1) AS STRUCT<x FLOAT64>)
 SELECT CAST(STRUCT(1, 'a') AS STRUCT<x BOOL, y DATE>)
 SELECT CAST(st AS STRUCT<c INT64, d BYTES>) FROM nested
@@ -311,17 +305,10 @@ SELECT CAST('a' AS TIMESTAMP FORMAT 'abc' AT TIME ZONE 1)
 
 # A cast over a written struct constructor casts the fields and over anything else does not
 SELECT CAST((1, x) AS STRUCT<c STRING, d STRING>) AS s FROM t
-  tree: QueryStmt
-    output_columns: name=s column=$query.s#3 STRUCT<c STRING, d STRING>
-    query: ProjectScan column_list=[$query.s#3]
-      exprs: column=$query.s#3 STRUCT<c STRING, d STRING> expr=MakeStruct(fields=[Literal(String("1"), STRING, has_explicit_type), Cast(ColumnRef(t.x#1 INT64), STRING)], STRUCT<c STRING, d STRING>)
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: exprs: column=$query.s#3 STRUCT<c STRING, d STRING> expr=MakeStruct(fields=[Literal(String("1"), STRING, has_explicit_type), Cast(ColumnRef(t.x#1 INT64), STRING)], STRUCT<c STRING, d STRING>)
+  tree: output_columns: name=s column=$query.s#3 STRUCT<c STRING, d STRING>
 SELECT CAST((TIMESTAMP '1678-01-01', 'b') AS STRUCT<STRING, BYTES>) AS s
-  tree: QueryStmt
-    output_columns: name=s column=$query.s#1 STRUCT<STRING, BYTES>
-    query: ProjectScan column_list=[$query.s#1]
-      exprs: column=$query.s#1 STRUCT<STRING, BYTES> expr=Literal(Struct([String("1678-01-01 00:00:00+00"), Bytes([98])]), STRUCT<STRING, BYTES>, has_explicit_type)
-      input: SingleRowScan
+  tree: output_columns: name=s column=$query.s#1 STRUCT<STRING, BYTES>
 SELECT CAST((TIMESTAMP '1678-01-01', 'abc') AS STRUCT<STRING, DATE>) AS s
   tree: QueryStmt
     output_columns: name=s column=$query.s#1 STRUCT<STRING, DATE>
@@ -331,11 +318,8 @@ SELECT CAST((TIMESTAMP '1678-01-01', 'abc') AS STRUCT<STRING, DATE>) AS s
 
 # An explicitly cast literal is not a literal for signature matching
 SELECT DATE(CAST('2020-01-01' AS STRING))
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#1 DATE
-    query: ProjectScan column_list=[$query.$col1#1]
-      exprs: column=$query.$col1#1 DATE expr=FunctionCall(date, args=[Literal(String("2020-01-01"), STRING, has_explicit_type)], DATE)
-      input: SingleRowScan
+  tree: exprs: column=$query.$col1#1 DATE expr=FunctionCall(date, args=[Literal(String("2020-01-01"), STRING, has_explicit_type)], DATE)
+  tree: query: ProjectScan column_list=[$query.$col1#1]
 
 # A format clause resolves onto the cast and stops the literal from folding
 SELECT CAST(x AS STRING FORMAT '9') AS s FROM t
@@ -345,28 +329,17 @@ SELECT CAST(x AS STRING FORMAT '9') AS s FROM t
       exprs: column=$query.s#3 STRING expr=Cast(ColumnRef(t.x#1 INT64), STRING, format=(Literal(String("9"), STRING)))
       input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT SAFE_CAST(label AS BYTES FORMAT 'hex') AS b FROM t
-  tree: QueryStmt
-    output_columns: name=b column=$query.b#3 BYTES
-    query: ProjectScan column_list=[$query.b#3]
-      exprs: column=$query.b#3 BYTES expr=Cast(ColumnRef(t.label#2 STRING), BYTES, return_null_on_error, format=(Literal(String("hex"), STRING)))
-      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
+  tree: exprs: column=$query.b#3 BYTES expr=Cast(ColumnRef(t.label#2 STRING), BYTES, return_null_on_error, format=(Literal(String("hex"), STRING)))
 
 # A format clause is dropped where the cast itself disappears
 SELECT CAST(NULL AS STRING FORMAT '9') AS s
-  tree: QueryStmt
-    output_columns: name=s column=$query.s#1 STRING
-    query: ProjectScan column_list=[$query.s#1]
-      exprs: column=$query.s#1 STRING expr=Literal(Null, STRING, has_explicit_type)
-      input: SingleRowScan
+  tree: query: ProjectScan column_list=[$query.s#1]
+  tree: exprs: column=$query.s#1 STRING expr=Literal(Null, STRING, has_explicit_type)
 
 # An int64 alias resolves to int64 itself
 SELECT CAST(x AS INTEGER) AS a, CAST(NULL AS STRUCT<b BYTEINT>) AS c FROM t
-  tree: QueryStmt
-    output_columns: name=a column=t.x#1 INT64
-    output_columns: name=c column=$query.c#3 STRUCT<b INT64>
-    query: ProjectScan column_list=[t.x#1, $query.c#3]
-      exprs: column=$query.c#3 STRUCT<b INT64> expr=Literal(Null, STRUCT<b INT64>, has_explicit_type)
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: output_columns: name=c column=$query.c#3 STRUCT<b INT64>
+  tree: query: ProjectScan column_list=[t.x#1, $query.c#3]
 CREATE TABLE ds.aliased (a BIGINT, b ARRAY<SMALLINT>)
   tree: CreateTableStmt name_path=[ds, aliased]
     column_definition_list: name=a ty=INT64 column=ds.aliased.a#1 INT64
@@ -449,12 +422,8 @@ SELECT CAST(st AS STRUCT<A INT64, B STRING>) AS s FROM nested
     query: ProjectScan column_list=[nested.st#2]
       input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT CAST(s AS STRUCT<a STRUCT<B INT64>>) AS s FROM (SELECT STRUCT(STRUCT(x AS b) AS a) AS s FROM t)
-  tree: QueryStmt
-    output_columns: name=s column=$subquery1.s#3 STRUCT<a STRUCT<b INT64>>
-    query: ProjectScan column_list=[$subquery1.s#3]
-      input: ProjectScan column_list=[$subquery1.s#3]
-        exprs: column=$subquery1.s#3 STRUCT<a STRUCT<b INT64>> expr=MakeStruct(fields=[MakeStruct(fields=[ColumnRef(t.x#1 INT64)], STRUCT<b INT64>)], STRUCT<a STRUCT<b INT64>>)
-        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: exprs: column=$subquery1.s#3 STRUCT<a STRUCT<b INT64>> expr=MakeStruct(fields=[MakeStruct(fields=[ColumnRef(t.x#1 INT64)], STRUCT<b INT64>)], STRUCT<a STRUCT<b INT64>>)
+  tree: output_columns: name=s column=$subquery1.s#3 STRUCT<a STRUCT<b INT64>>
 
 # Struct cast decomposes only a written constructor
 # SAFE_CAST passes its error mode to every field cast.

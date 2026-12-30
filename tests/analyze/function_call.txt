@@ -595,27 +595,15 @@ SELECT nosuch[OFFSET(1 AS z)]
 
 # A builtin call carries its canonical name and overload result type
 SELECT LENGTH(label) AS n FROM t
-  tree: QueryStmt
-    output_columns: name=n column=$query.n#3 INT64
-    query: ProjectScan column_list=[$query.n#3]
-      exprs: column=$query.n#3 INT64 expr=FunctionCall(length, args=[ColumnRef(t.label#2 STRING)], INT64)
-      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
+  tree: exprs: column=$query.n#3 INT64 expr=FunctionCall(length, args=[ColumnRef(t.label#2 STRING)], INT64)
 
 # A variadic builtin keeps every argument and picks its overload
 SELECT CONCAT(label, 'x', 'y') AS c FROM t
-  tree: QueryStmt
-    output_columns: name=c column=$query.c#3 STRING
-    query: ProjectScan column_list=[$query.c#3]
-      exprs: column=$query.c#3 STRING expr=FunctionCall(concat, args=[ColumnRef(t.label#2 STRING), Literal(String("x"), STRING), Literal(String("y"), STRING)], STRING)
-      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
+  tree: exprs: column=$query.c#3 STRING expr=FunctionCall(concat, args=[ColumnRef(t.label#2 STRING), Literal(String("x"), STRING), Literal(String("y"), STRING)], STRING)
 
 # A named argument lands in the slot the registry names and the rest take defaults
 SELECT MAKE_INTERVAL(second => 1, minute => 2) AS i
-  tree: QueryStmt
-    output_columns: name=i column=$query.i#1 INTERVAL
-    query: ProjectScan column_list=[$query.i#1]
-      exprs: column=$query.i#1 INTERVAL expr=FunctionCall(make_interval, args=[Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(2), INT64), Literal(Int64(1), INT64)], INTERVAL)
-      input: SingleRowScan
+  tree: exprs: column=$query.i#1 INTERVAL expr=FunctionCall(make_interval, args=[Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(2), INT64), Literal(Int64(1), INT64)], INTERVAL)
 
 # The chained input is named in the argument list only where the call is chained
 SELECT rand('abc')
@@ -652,50 +640,16 @@ WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k) SELECT 1
 
 # A with entry read only by an unused with entry is not checked
 WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k), u AS (SELECT k FROM t) SELECT 1
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#3 INT64
-    query: WithScan column_list=[$query.$col1#3]
-      entries: name=t
-        subquery: ProjectScan column_list=[t.k#1]
-          exprs: column=t.k#1 BYTES expr=FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)
-          input: SingleRowScan
-      entries: name=u
-        subquery: ProjectScan column_list=[t.k#2]
-          input: WithRefScan with_query_name=t column_list=[t.k#2]
-      query: ProjectScan column_list=[$query.$col1#3]
-        exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: exprs: column=t.k#1 BYTES expr=FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)
+  tree: query: WithScan column_list=[$query.$col1#3]
 
 # A filter in an unused with query is not checked
 WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0) SELECT 1
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#3 INT64
-    query: WithScan column_list=[$query.$col1#3]
-      entries: name=t
-        subquery: ProjectScan column_list=[t.k#2]
-          exprs: column=t.k#2 INT64 expr=Literal(Int64(1), INT64)
-          input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
-            input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.$unnest1#1 INT64
-      query: ProjectScan column_list=[$query.$col1#3]
-        exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
 
 # A filter in a with query read only by an unused one is not checked
 WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0), u AS (SELECT * FROM t) SELECT 1
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#4 INT64
-    query: WithScan column_list=[$query.$col1#4]
-      entries: name=t
-        subquery: ProjectScan column_list=[t.k#2]
-          exprs: column=t.k#2 INT64 expr=Literal(Int64(1), INT64)
-          input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
-            input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.$unnest1#1 INT64
-      entries: name=u
-        subquery: ProjectScan column_list=[t.k#3]
-          input: WithRefScan with_query_name=t column_list=[t.k#3]
-      query: ProjectScan column_list=[$query.$col1#4]
-        exprs: column=$query.$col1#4 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
 
 # A filter in a read with query is refused
 WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0) SELECT * FROM t

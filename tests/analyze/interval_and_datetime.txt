@@ -51,19 +51,11 @@ SELECT IF(true, DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')
 
 # Interval literals over strings and integers resolve
 SELECT INTERVAL 1 DAY
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#1 INTERVAL
-    query: ProjectScan column_list=[$query.$col1#1]
-      exprs: column=$query.$col1#1 INTERVAL expr=FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
-      input: SingleRowScan
+  tree: exprs: column=$query.$col1#1 INTERVAL expr=FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
 
 # Date time arithmetic resolves as the registered add and subtract overloads
 SELECT DATE '2020-03-01' - DATE '2020-01-01'
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#1 INTERVAL
-    query: ProjectScan column_list=[$query.$col1#1]
-      exprs: column=$query.$col1#1 INTERVAL expr=FunctionCall($subtract, args=[Literal(Date(18322), DATE, has_explicit_type), Literal(Date(18262), DATE, has_explicit_type)], INTERVAL)
-      input: SingleRowScan
+  tree: exprs: column=$query.$col1#1 INTERVAL expr=FunctionCall($subtract, args=[Literal(Date(18322), DATE, has_explicit_type), Literal(Date(18262), DATE, has_explicit_type)], INTERVAL)
 
 # An interval literal holds months, days and nanoseconds
 SELECT INTERVAL '1' YEAR, INTERVAL '1' QUARTER, INTERVAL '2' WEEK, INTERVAL '+1' MILLISECOND

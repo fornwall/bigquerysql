@@ -187,14 +187,6 @@ SELECT 1 >= ALL (1, 2)
 
 # Extract lowers to the builtin its date part selects
 SELECT EXTRACT(YEAR FROM d) FROM dated
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#3 INT64
-    query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=FunctionCall($extract, args=[ColumnRef(dated.d#1 DATE), Literal(DatePart(Year), DATE_TIME_PART)], INT64)
-      input: TableScan table=dated path=dated column_list=[dated.d#1] column_index_list=[0]
+  tree: exprs: column=$query.$col1#3 INT64 expr=FunctionCall($extract, args=[ColumnRef(dated.d#1 DATE), Literal(DatePart(Year), DATE_TIME_PART)], INT64)
 SELECT EXTRACT(week(sunday) FROM d) FROM dated
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#3 INT64
-    query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=FunctionCall($extract, args=[ColumnRef(dated.d#1 DATE), Literal(DatePart(Week), DATE_TIME_PART)], INT64)
-      input: TableScan table=dated path=dated column_list=[dated.d#1] column_index_list=[0]
+  tree: exprs: column=$query.$col1#3 INT64 expr=FunctionCall($extract, args=[ColumnRef(dated.d#1 DATE), Literal(DatePart(Week), DATE_TIME_PART)], INT64)

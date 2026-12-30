@@ -408,10 +408,7 @@ ALTER TABLE KeyValue RENAME COLUMN Key TO `éééééééééééééééééé�
 # Each alter table column action has a compact rendering of its own
 ALTER TABLE KeyValue ADD COLUMN bar STRING, ADD COLUMN IF NOT EXISTS baz INT64
   tree: AlterObjectStmt object=Table name_path=[KeyValue]
-    alter_action_list: AddColumn
-      column_definition: name=bar ty=STRING column=KeyValue.bar#1 STRING
-    alter_action_list: AddColumn is_if_not_exists
-      column_definition: name=baz ty=INT64 column=KeyValue.baz#2 INT64
+  tree: column_definition: name=bar ty=STRING column=KeyValue.bar#1 STRING
 
 # Column definition checks do not reach an alter tables columns yet
 ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING(MAX)

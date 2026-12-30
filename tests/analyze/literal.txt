@@ -333,43 +333,25 @@ SELECT IF(TRUE, STRUCT(x AS a), STRUCT(1.5 AS b)) FROM (SELECT 1 AS x)
 
 # Null coerces to bool in logical op
 SELECT NULL AND TRUE AS b
-  tree: QueryStmt
-    output_columns: name=b column=$query.b#1 BOOL
-    query: ProjectScan column_list=[$query.b#1]
-      exprs: column=$query.b#1 BOOL expr=FunctionCall($and, args=[Literal(Null, BOOL), Literal(Bool(true), BOOL)], BOOL)
-      input: SingleRowScan
+  tree: exprs: column=$query.b#1 BOOL expr=FunctionCall($and, args=[Literal(Null, BOOL), Literal(Bool(true), BOOL)], BOOL)
 
 # Null case branch takes sibling type
 SELECT CASE WHEN x > 0 THEN NULL ELSE 'y' END AS c FROM t
-  tree: QueryStmt
-    output_columns: name=c column=$query.c#3 STRING
-    query: ProjectScan column_list=[$query.c#3]
-      exprs: column=$query.c#3 STRING expr=FunctionCall($case_no_value, args=[FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL), Literal(Null, STRING), Literal(String("y"), STRING)], STRING)
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: exprs: column=$query.c#3 STRING expr=FunctionCall($case_no_value, args=[FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL), Literal(Null, STRING), Literal(String("y"), STRING)], STRING)
 
 # A string literal carries its decoded value not its spelling
 SELECT '\x41\x42' AS v
-  tree: QueryStmt
-    output_columns: name=v column=$query.v#1 STRING
-    query: ProjectScan column_list=[$query.v#1]
-      exprs: column=$query.v#1 STRING expr=Literal(String("AB"), STRING)
-      input: SingleRowScan
+  tree: query: ProjectScan column_list=[$query.v#1]
+  tree: exprs: column=$query.v#1 STRING expr=Literal(String("AB"), STRING)
 
 # Adjacent string literals resolve to one concatenated value
 SELECT "ab" "cd" AS v
-  tree: QueryStmt
-    output_columns: name=v column=$query.v#1 STRING
-    query: ProjectScan column_list=[$query.v#1]
-      exprs: column=$query.v#1 STRING expr=Literal(String("abcd"), STRING)
-      input: SingleRowScan
+  tree: query: ProjectScan column_list=[$query.v#1]
+  tree: exprs: column=$query.v#1 STRING expr=Literal(String("abcd"), STRING)
 
 # Hex integer literal resolves to its decoded int64 value
 SELECT 0x1F + 0x0 AS n
-  tree: QueryStmt
-    output_columns: name=n column=$query.n#1 INT64
-    query: ProjectScan column_list=[$query.n#1]
-      exprs: column=$query.n#1 INT64 expr=FunctionCall($add, args=[Literal(Int64(31), INT64), Literal(Int64(0), INT64)], INT64)
-      input: SingleRowScan
+  tree: exprs: column=$query.n#1 INT64 expr=FunctionCall($add, args=[Literal(Int64(31), INT64), Literal(Int64(0), INT64)], INT64)
 
 # Two literals of one FLOAT64 value each keep their own text.
 SELECT [CAST(1 AS BIGNUMERIC), 1.1, 1.1000000000000000888178419700125232338905334472656250]

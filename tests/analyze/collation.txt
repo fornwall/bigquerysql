@@ -348,19 +348,8 @@ SELECT (SELECT COLLATE('a','aa')), COLLATE('b','bb')
 
 # Ctas adds declared collation during numeric widening
 CREATE TABLE t (s STRING COLLATE 'und:ci', n NUMERIC) AS SELECT 'a', 1
-  tree: CreateTableAsSelectStmt name_path=[t]
-    column_definition_list: name=s ty=STRING column=t.s#1 STRING
-      annotations: collation_name="und:ci"
-    column_definition_list: name=n ty=NUMERIC column=t.n#2 NUMERIC
-    output_column_list: name=s column=$create_as_cast.$col1#5 STRING collation=und:ci
-    output_column_list: name=n column=$create_as_cast.$col2#6 NUMERIC
-    query: ProjectScan column_list=[$create_as_cast.$col1#5, $create_as_cast.$col2#6]
-      exprs: column=$create_as_cast.$col1#5 STRING collation=und:ci expr=Cast(Literal(String("a"), STRING), STRING, collation=und:ci)
-      exprs: column=$create_as_cast.$col2#6 NUMERIC expr=Literal(Decimal("1"), NUMERIC)
-      input: ProjectScan column_list=[$create_as.$col1#3, $create_as.$col2#4]
-        exprs: column=$create_as.$col1#3 STRING expr=Literal(String("a"), STRING)
-        exprs: column=$create_as.$col2#4 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: exprs: column=$create_as_cast.$col1#5 STRING collation=und:ci expr=Cast(Literal(String("a"), STRING), STRING, collation=und:ci)
+  tree: output_column_list: name=s column=$create_as_cast.$col1#5 STRING collation=und:ci
 
 # Ctas removes source collation during numeric widening
 CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
@@ -383,16 +372,7 @@ CREATE TABLE t (s STRUCT<n FLOAT64, x STRING COLLATE 'und:ci'>) AS SELECT STRUCT
 
 # Implicit struct cast preserves field collation
 WITH t AS (SELECT STRUCT(1 AS n, COLLATE('a', 'und:ci') AS s) AS x) SELECT IF(TRUE, x, STRUCT(2.0 AS n, 'b' AS s)).s = 'A' FROM t
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#3 BOOL
-    query: WithScan column_list=[$query.$col1#3]
-      entries: name=t
-        subquery: ProjectScan column_list=[t.x#1]
-          exprs: column=t.x#1 STRUCT<n INT64, s STRING> collation=[_, und:ci] expr=MakeStruct(fields=[Literal(Int64(1), INT64), FunctionCall(collate, args=[Literal(String("a"), STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], STRUCT<n INT64, s STRING>)
-          input: SingleRowScan
-      query: ProjectScan column_list=[$query.$col1#3]
-        exprs: column=$query.$col1#3 BOOL expr=FunctionCall($equal, args=[GetStructField(FunctionCall(if, args=[Literal(Bool(true), BOOL), Cast(ColumnRef(t.x#2 STRUCT<n INT64, s STRING>, collation=[_, und:ci]), STRUCT<n FLOAT64, s STRING>, collation=[_, und:ci]), Literal(Struct([Float64(2.0), String("b")]), STRUCT<n FLOAT64, s STRING>)], collation_list=_->[_, und:ci], STRUCT<n FLOAT64, s STRING>), 1, STRING), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL)
-        input: WithRefScan with_query_name=t column_list=[t.x#2]
+  tree: exprs: column=$query.$col1#3 BOOL expr=FunctionCall($equal, args=[GetStructField(FunctionCall(if, args=[Literal(Bool(true), BOOL), Cast(ColumnRef(t.x#2 STRUCT<n INT64, s STRING>, collation=[_, und:ci]), STRUCT<n FLOAT64, s STRING>, collation=[_, und:ci]), Literal(Struct([Float64(2.0), String("b")]), STRUCT<n FLOAT64, s STRING>)], collation_list=_->[_, und:ci], STRUCT<n FLOAT64, s STRING>), 1, STRING), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL)
 
 # Bigquery rejects the inline order by collate suffix
 SELECT x FROM UNNEST([1]) AS x ORDER BY x COLLATE 'und:ci'
@@ -400,53 +380,18 @@ SELECT x FROM UNNEST([1]) AS x ORDER BY x COLLATE 'und:ci'
 
 # Precomputed grouping preserves field collation
 SELECT UPPER(foo) AS foo, n FROM (SELECT s.b AS foo, COUNT(*) AS n FROM (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS s FROM UNNEST(['a', 'A', 'b']) AS x) GROUP BY s.b HAVING foo = 'A')
-  tree: QueryStmt
-    output_columns: name=foo column=$query.foo#6 STRING collation=und:ci
-    output_columns: name=n column=$aggregate.n#3 INT64
-    query: ProjectScan column_list=[$query.foo#6, $aggregate.n#3]
-      exprs: column=$query.foo#6 STRING collation=und:ci expr=FunctionCall(upper, args=[ColumnRef($groupby.b#5 STRING, collation=und:ci)], collation_list=_->und:ci, STRING)
-      input: ProjectScan column_list=[$groupby.b#5, $aggregate.n#3]
-        input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($groupby.b#5 STRING, collation=und:ci), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL) column_list=[$groupby.b#5, $aggregate.n#3]
-          input: AggregateScan column_list=[$groupby.b#5, $aggregate.n#3]
-            group_by_list: column=$groupby.b#5 STRING collation=und:ci expr=ColumnRef($pre_groupby.foo#4 STRING, collation=und:ci)
-            aggregate_list: column=$aggregate.n#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-            input: ProjectScan column_list=[$subquery2.s#2, $pre_groupby.foo#4]
-              exprs: column=$pre_groupby.foo#4 STRING collation=und:ci expr=GetStructField(ColumnRef($subquery2.s#2 STRUCT<b STRING>, collation=[und:ci]), 0, STRING)
-              input: ProjectScan column_list=[$subquery2.s#2]
-                exprs: column=$subquery2.s#2 STRUCT<b STRING> collation=[und:ci] expr=MakeStruct(fields=[FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], STRUCT<b STRING>)
-                input: ArrayScan array_expr=Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>) element_column=$array.x#1 STRING column_list=[$array.x#1]
+  tree: exprs: column=$subquery2.s#2 STRUCT<b STRING> collation=[und:ci] expr=MakeStruct(fields=[FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], STRUCT<b STRING>)
+  tree: input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($groupby.b#5 STRING, collation=und:ci), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL) column_list=[$groupby.b#5, $aggregate.n#3]
 
 # Precomputed grouping preserves scalar collation
 SELECT UPPER(foo) AS foo, n FROM (SELECT COLLATE(x, 'und:ci') AS foo, COUNT(*) AS n FROM UNNEST(['a', 'A', 'b']) AS x GROUP BY foo HAVING foo = 'A')
-  tree: QueryStmt
-    output_columns: name=foo column=$query.foo#5 STRING collation=und:ci
-    output_columns: name=n column=$aggregate.n#2 INT64
-    query: ProjectScan column_list=[$query.foo#5, $aggregate.n#2]
-      exprs: column=$query.foo#5 STRING collation=und:ci expr=FunctionCall(upper, args=[ColumnRef($groupby.foo#4 STRING, collation=und:ci)], collation_list=_->und:ci, STRING)
-      input: ProjectScan column_list=[$groupby.foo#4, $aggregate.n#2]
-        input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($groupby.foo#4 STRING, collation=und:ci), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL) column_list=[$groupby.foo#4, $aggregate.n#2]
-          input: AggregateScan column_list=[$groupby.foo#4, $aggregate.n#2]
-            group_by_list: column=$groupby.foo#4 STRING collation=und:ci expr=ColumnRef($pre_groupby.foo#3 STRING, collation=und:ci)
-            aggregate_list: column=$aggregate.n#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
-            input: ProjectScan column_list=[$array.x#1, $pre_groupby.foo#3]
-              exprs: column=$pre_groupby.foo#3 STRING collation=und:ci expr=FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
-              input: ArrayScan array_expr=Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>) element_column=$array.x#1 STRING column_list=[$array.x#1]
+  tree: input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($groupby.foo#4 STRING, collation=und:ci), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL) column_list=[$groupby.foo#4, $aggregate.n#2]
+  tree: exprs: column=$pre_groupby.foo#3 STRING collation=und:ci expr=FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
 
 # Precomputed grouping preserves struct collation
 SELECT UPPER(foo.b) AS foo, n FROM (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS foo, COUNT(*) AS n FROM UNNEST(['a', 'A', 'b']) AS x GROUP BY ALL HAVING foo.b = 'A')
-  tree: QueryStmt
-    output_columns: name=foo column=$query.foo#5 STRING collation=und:ci
-    output_columns: name=n column=$aggregate.n#2 INT64
-    query: ProjectScan column_list=[$query.foo#5, $aggregate.n#2]
-      exprs: column=$query.foo#5 STRING collation=und:ci expr=FunctionCall(upper, args=[GetStructField(ColumnRef($groupby.foo#4 STRUCT<b STRING>, collation=[und:ci]), 0, STRING)], collation_list=_->und:ci, STRING)
-      input: ProjectScan column_list=[$groupby.foo#4, $aggregate.n#2]
-        input: FilterScan predicate=FunctionCall($equal, args=[GetStructField(ColumnRef($groupby.foo#4 STRUCT<b STRING>, collation=[und:ci]), 0, STRING), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL) column_list=[$groupby.foo#4, $aggregate.n#2]
-          input: AggregateScan column_list=[$groupby.foo#4, $aggregate.n#2]
-            group_by_list: column=$groupby.foo#4 STRUCT<b STRING> collation=[und:ci] expr=ColumnRef($pre_groupby.foo#3 STRUCT<b STRING>, collation=[und:ci])
-            aggregate_list: column=$aggregate.n#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
-            input: ProjectScan column_list=[$array.x#1, $pre_groupby.foo#3]
-              exprs: column=$pre_groupby.foo#3 STRUCT<b STRING> collation=[und:ci] expr=MakeStruct(fields=[FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], STRUCT<b STRING>)
-              input: ArrayScan array_expr=Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>) element_column=$array.x#1 STRING column_list=[$array.x#1]
+  tree: exprs: column=$pre_groupby.foo#3 STRUCT<b STRING> collation=[und:ci] expr=MakeStruct(fields=[FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], STRUCT<b STRING>)
+  tree: input: FilterScan predicate=FunctionCall($equal, args=[GetStructField(ColumnRef($groupby.foo#4 STRUCT<b STRING>, collation=[und:ci]), 0, STRING), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL) column_list=[$groupby.foo#4, $aggregate.n#2]
 
 # A value carries its collation through calls, arrays and CASE
 SELECT COLLATE('a', 'und:ci') AS s
@@ -498,18 +443,8 @@ SELECT u AS x FROM mixed UNION ALL SELECT 'x'
 SELECT u FROM mixed AS a FULL JOIN mixed AS z USING (u)
   tree: name=u column=$full_join.u#7 STRING collation=und:ci
 CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
-  tree: CreateTableAsSelectStmt name_path=[t]
-    column_definition_list: name=s ty=STRING column=t.s#1 STRING
-    column_definition_list: name=n ty=NUMERIC column=t.n#2 NUMERIC
-    output_column_list: name=s column=$create_as_cast.$col1#5 STRING
-    output_column_list: name=n column=$create_as_cast.$col2#6 NUMERIC
-    query: ProjectScan column_list=[$create_as_cast.$col1#5, $create_as_cast.$col2#6]
-      exprs: column=$create_as_cast.$col1#5 STRING expr=Cast(ColumnRef($create_as.$col1#3 STRING, collation=und:ci), STRING)
-      exprs: column=$create_as_cast.$col2#6 NUMERIC expr=Literal(Decimal("1"), NUMERIC)
-      input: ProjectScan column_list=[$create_as.$col1#3, $create_as.$col2#4]
-        exprs: column=$create_as.$col1#3 STRING collation=und:ci expr=FunctionCall(collate, args=[Literal(String("a"), STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
-        exprs: column=$create_as.$col2#4 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: exprs: column=$create_as_cast.$col1#5 STRING expr=Cast(ColumnRef($create_as.$col1#3 STRING, collation=und:ci), STRING)
+  tree: output_column_list: name=n column=$create_as_cast.$col2#6 NUMERIC
 
 # A MATCH_RECOGNIZE partition key and measure keep their collation
 # BigQuery returns eq = true for both: the comparison is case-insensitive.

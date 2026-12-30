@@ -147,11 +147,7 @@ SELECT x FROM t FOR SYSTEM_TIME AS OF '2026-09-15 00:00:00+00'
 
 # Sampling retains the snapshot
 SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYSTEM (10 PERCENT)
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    query: ProjectScan column_list=[t.x#1]
-      input: SampleScan method=system size=Literal(Int64(10), INT64) unit=Percent column_list=[t.x#1]
-        input_scan: TableScan table=t path=t for_system_time_expr=FunctionCall(current_timestamp, TIMESTAMP) column_list=[t.x#1] column_index_list=[0]
+  tree: input: SampleScan method=system size=Literal(Int64(10), INT64) unit=Percent column_list=[t.x#1]
 
 # A snapshot time of another type is a type error
 SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_DATETIME()

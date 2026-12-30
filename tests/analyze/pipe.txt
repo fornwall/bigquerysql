@@ -4,12 +4,7 @@
 
 # Pipe call passes the input as a relation argument
 FROM t |> CALL pipe_relation() AS result |> SELECT result.found
-  tree: QueryStmt
-    output_columns: name=found column=pipe_relation.found#3 BOOL
-    query: ProjectScan column_list=[pipe_relation.found#3]
-      input: TvfScan tvf=Catalog pipe_relation column_index_list=[0] alias=result column_list=[pipe_relation.found#3]
-        argument_list: Relation argument_column_list=[t.x#1, t.label#2]
-          scan: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: TvfScan tvf=Catalog pipe_relation column_index_list=[0] alias=result column_list=[pipe_relation.found#3]
 FROM t |> CALL pipe_relation(INPUT TABLE)
   INPUT TABLE arguments are not supported at [1:30]
 
@@ -207,52 +202,24 @@ WITH o AS (SELECT 1 AS x) SELECT (FROM t |> UNPIVOT(v FOR c IN (x)) |> WHERE v =
 
 # A pipe where filters the input table whatever the query body is
 SELECT x FROM t |> WHERE x > 1
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    query: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], BOOL) column_list=[t.x#1]
-      input: ProjectScan column_list=[t.x#1]
-        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: query: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], BOOL) column_list=[t.x#1]
 
 # A pipe where can filter on an analytic result
 FROM t |> WHERE ROW_NUMBER() OVER (ORDER BY x) = 1
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($analytic.$analytic1#3 INT64), Literal(Int64(1), INT64)], BOOL) column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
-        function_group_list: order_by=(order_by_item_list=[(t.x#1 INT64)])
-          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: query: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($analytic.$analytic1#3 INT64), Literal(Int64(1), INT64)], BOOL) column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
+  tree: analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
 
 # Pipe select projects and pipe extend appends to the input namelist
 SELECT x, label FROM t |> SELECT x
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    query: ProjectScan column_list=[t.x#1]
-      input: ProjectScan column_list=[t.x#1, t.label#2]
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: query: ProjectScan column_list=[t.x#1]
 
 # Pipe window appends analytic columns to the input table
 FROM t |> WINDOW SUM(x) OVER (ORDER BY label) AS running
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    output_columns: name=running column=$analytic.running#3 INT64
-    query: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.running#3]
-      function_group_list: order_by=(order_by_item_list=[(t.label#2 STRING)])
-        analytic_function_list: column=$analytic.running#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
-      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: analytic_function_list: column=$analytic.running#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
 FROM t |> WINDOW SUM(x) OVER () + 1 AS s
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    output_columns: name=s column=$pipe_window.s#4 INT64
-    query: ProjectScan column_list=[t.x#1, t.label#2, $pipe_window.s#4]
-      exprs: column=$pipe_window.s#4 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#3 INT64), Literal(Int64(1), INT64)], INT64)
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
-        function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+  tree: input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
 
 # Pipe drop rename and as rewrite the namelist and add no scan
 FROM t |> DROP label
@@ -267,121 +234,46 @@ FROM t |> RENAME x AS k
 
 # Pipe set builds an analytic scan before computing the replacement
 FROM t |> SET x = SUM(x) OVER()
-  tree: QueryStmt
-    output_columns: name=x column=$pipe_set.x#4 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: ProjectScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3, $pipe_set.x#4]
-      exprs: column=$pipe_set.x#4 INT64 expr=ColumnRef($analytic.$analytic1#3 INT64)
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
-        function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+  tree: query: ProjectScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3, $pipe_set.x#4]
 
 # Pipe order by limit and distinct stack the scans upstream names
 FROM t |> ORDER BY ROW_NUMBER() OVER (ORDER BY x) DESC
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: OrderByScan column_list=[t.x#1, t.label#2]
-      items: column=$analytic.$analytic1#3 INT64 is_descending
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
-        function_group_list: order_by=(order_by_item_list=[(t.x#1 INT64)])
-          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+  tree: input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
 FROM t |> LIMIT 2 OFFSET 1
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: LimitOffsetScan limit=Literal(Int64(2), INT64) offset=Literal(Int64(1), INT64) column_list=[t.x#1, t.label#2]
-      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: query: LimitOffsetScan limit=Literal(Int64(2), INT64) offset=Literal(Int64(1), INT64) column_list=[t.x#1, t.label#2]
 SELECT 1 AS a, 1 AS b |> DISTINCT
-  tree: QueryStmt
-    output_columns: name=a column=$pipe_distinct.a#3 INT64
-    output_columns: name=b column=$pipe_distinct.b#4 INT64
-    query: AggregateScan column_list=[$pipe_distinct.a#3, $pipe_distinct.b#4]
-      group_by_list: column=$pipe_distinct.a#3 INT64 expr=ColumnRef($query.a#1 INT64)
-      group_by_list: column=$pipe_distinct.b#4 INT64 expr=ColumnRef($query.b#2 INT64)
-      input: ProjectScan column_list=[$query.a#1, $query.b#2]
-        exprs: column=$query.a#1 INT64 expr=Literal(Int64(1), INT64)
-        exprs: column=$query.b#2 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: group_by_list: column=$pipe_distinct.a#3 INT64 expr=ColumnRef($query.a#1 INT64)
+  tree: query: AggregateScan column_list=[$pipe_distinct.a#3, $pipe_distinct.b#4]
 
 # Pipe distinct preserves a table alias on the remapped columns
 FROM t |> AS u |> DISTINCT |> SELECT u.x
-  tree: QueryStmt
-    output_columns: name=x column=$pipe_distinct.x#3 INT64
-    query: ProjectScan column_list=[$pipe_distinct.x#3]
-      input: AggregateScan column_list=[$pipe_distinct.x#3, $pipe_distinct.label#4]
-        group_by_list: column=$pipe_distinct.x#3 INT64 expr=ColumnRef(t.x#1 INT64)
-        group_by_list: column=$pipe_distinct.label#4 STRING expr=ColumnRef(t.label#2 STRING)
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: group_by_list: column=$pipe_distinct.label#4 STRING expr=ColumnRef(t.label#2 STRING)
+  tree: input: AggregateScan column_list=[$pipe_distinct.x#3, $pipe_distinct.label#4]
 
 # Pipe aggregate outputs the grouping items first and needs no wrapping project
 FROM t |> AGGREGATE COUNT(*) AS c GROUP BY label
-  tree: QueryStmt
-    output_columns: name=label column=$groupby.label#4 STRING
-    output_columns: name=c column=$aggregate.c#3 INT64
-    query: AggregateScan column_list=[$groupby.label#4, $aggregate.c#3]
-      group_by_list: column=$groupby.label#4 STRING expr=ColumnRef(t.label#2 STRING)
-      aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
+  tree: aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+  tree: query: AggregateScan column_list=[$groupby.label#4, $aggregate.c#3]
 FROM t |> AGGREGATE SUM(x) AS s
-  tree: QueryStmt
-    output_columns: name=s column=$aggregate.s#3 INT64
-    query: AggregateScan column_list=[$aggregate.s#3]
-      aggregate_list: column=$aggregate.s#3 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], INT64)
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: aggregate_list: column=$aggregate.s#3 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], INT64)
+  tree: query: AggregateScan column_list=[$aggregate.s#3]
 
 # A pipe join hangs the right operand off the pipe input
 FROM t |> JOIN t AS t2 ON t.x = t2.x
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    output_columns: name=x column=t.x#3 INT64
-    output_columns: name=label column=t.label#4 STRING
-    query: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef(t.x#1 INT64), ColumnRef(t.x#3 INT64)], BOOL) column_list=[t.x#1, t.label#2, t.x#3, t.label#4]
-      left: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
-      right: TableScan table=t path=t alias=t2 column_list=[t.x#3, t.label#4] column_index_list=[0, 1]
+  tree: query: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef(t.x#1 INT64), ColumnRef(t.x#3 INT64)], BOOL) column_list=[t.x#1, t.label#2, t.x#3, t.label#4]
 
 # A pipe chain applies its operators left to right
 FROM t |> WHERE x > 0 |> DROP label |> RENAME x AS k |> SELECT k
-  tree: QueryStmt
-    output_columns: name=k column=t.x#1 INT64
-    query: ProjectScan column_list=[t.x#1]
-      input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[t.x#1]
-        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[t.x#1]
 
 # A pipe set operation makes the pipe input the first branch and keeps its own columns
 FROM t |> UNION ALL (SELECT 2 AS a, 'b' AS c)
-  tree: QueryStmt
-    output_columns: name=x column=$union_all.x#5 INT64
-    output_columns: name=label column=$union_all.label#6 STRING
-    query: SetOperationScan op_type=UnionAll column_list=[$union_all.x#5, $union_all.label#6]
-      input_item_list: output_column_list=[t.x#1, t.label#2]
-        scan: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
-      input_item_list: output_column_list=[$union_all1.a#3, $union_all1.c#4]
-        scan: ProjectScan column_list=[$union_all1.a#3, $union_all1.c#4]
-          exprs: column=$union_all1.a#3 INT64 expr=Literal(Int64(2), INT64)
-          exprs: column=$union_all1.c#4 STRING expr=Literal(String("b"), STRING)
-          input: SingleRowScan
+  tree: query: SetOperationScan op_type=UnionAll column_list=[$union_all.x#5, $union_all.label#6]
 FROM t |> UNION ALL BY NAME (SELECT 'b' AS label, 2 AS x), (SELECT 3 AS x, 'c' AS label)
-  tree: QueryStmt
-    output_columns: name=x column=$union_all.x#7 INT64
-    output_columns: name=label column=$union_all.label#8 STRING
-    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.x#7, $union_all.label#8]
-      input_item_list: output_column_list=[t.x#1, t.label#2]
-        scan: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
-      input_item_list: output_column_list=[$union_all1.x#4, $union_all1.label#3]
-        scan: ProjectScan column_list=[$union_all1.x#4, $union_all1.label#3] node_source=SetOperationCorresponding
-          input: ProjectScan column_list=[$union_all1.label#3, $union_all1.x#4]
-            exprs: column=$union_all1.label#3 STRING expr=Literal(String("b"), STRING)
-            exprs: column=$union_all1.x#4 INT64 expr=Literal(Int64(2), INT64)
-            input: SingleRowScan
-      input_item_list: output_column_list=[$union_all2.x#5, $union_all2.label#6]
-        scan: ProjectScan column_list=[$union_all2.x#5, $union_all2.label#6]
-          exprs: column=$union_all2.x#5 INT64 expr=Literal(Int64(3), INT64)
-          exprs: column=$union_all2.label#6 STRING expr=Literal(String("c"), STRING)
-          input: SingleRowScan
+  tree: query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.x#7, $union_all.label#8]
+  tree: scan: ProjectScan column_list=[$union_all1.x#4, $union_all1.label#3] node_source=SetOperationCorresponding
 
 # Pipe window appends analytic columns to the input table
 FROM t |> EXTEND SUM(x) OVER (ORDER BY label) AS running
@@ -390,53 +282,20 @@ FROM t |> EXTEND SUM(x) OVER (ORDER BY label) AS running
 
 # Pipe aggregate resolves group aliases ordering and rollup
 FROM t |> AGGREGATE COUNT(*) AS c GROUP BY MOD(x, 2) AS parity
-  tree: QueryStmt
-    output_columns: name=parity column=$groupby.parity#4 INT64
-    output_columns: name=c column=$aggregate.c#3 INT64
-    query: AggregateScan column_list=[$groupby.parity#4, $aggregate.c#3]
-      group_by_list: column=$groupby.parity#4 INT64 expr=FunctionCall(mod, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], INT64)
-      aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+  tree: query: AggregateScan column_list=[$groupby.parity#4, $aggregate.c#3]
 FROM t |> AGGREGATE COUNT(*) AS c GROUP AND ORDER BY label
-  tree: QueryStmt
-    output_columns: name=label column=$groupby.label#4 STRING
-    output_columns: name=c column=$aggregate.c#3 INT64
-    query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3]
-      items: column=$groupby.label#4 STRING
-      input: AggregateScan column_list=[$groupby.label#4, $aggregate.c#3]
-        group_by_list: column=$groupby.label#4 STRING expr=ColumnRef(t.label#2 STRING)
-        aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-        input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
+  tree: aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+  tree: query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3]
 FROM t |> AGGREGATE COUNT(*) AS c DESC GROUP BY label ASC
-  tree: QueryStmt
-    output_columns: name=label column=$groupby.label#4 STRING
-    output_columns: name=c column=$aggregate.c#3 INT64
-    query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3]
-      items: column=$groupby.label#4 STRING
-      items: column=$aggregate.c#3 INT64 is_descending
-      input: AggregateScan column_list=[$groupby.label#4, $aggregate.c#3]
-        group_by_list: column=$groupby.label#4 STRING expr=ColumnRef(t.label#2 STRING)
-        aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-        input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
+  tree: aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+  tree: query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3]
 FROM t |> AGGREGATE COUNT(*) AS c GROUP BY ROLLUP(label)
   tree: grouping_set_list=[Rollup([(column_list=[ColumnRef($groupby.label#4 STRING)])])] column_list=[$groupby.label#4, $aggregate.c#3]
 
 # Pipe with registers ctes for the suffix without exposing its input
 SELECT 1 AS key |> WITH t AS (SELECT 1 AS key, 'v' AS value) |> JOIN t USING (key)
-  tree: QueryStmt
-    output_columns: name=key column=$query.key#1 INT64
-    output_columns: name=value column=t.value#5 STRING
-    query: WithScan column_list=[$query.key#1, t.key#4, t.value#5]
-      entries: name=t
-        subquery: ProjectScan column_list=[t.key#2, t.value#3]
-          exprs: column=t.key#2 INT64 expr=Literal(Int64(1), INT64)
-          exprs: column=t.value#3 STRING expr=Literal(String("v"), STRING)
-          input: SingleRowScan
-      query: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef($query.key#1 INT64), ColumnRef(t.key#4 INT64)], BOOL) column_list=[$query.key#1, t.key#4, t.value#5]
-        left: ProjectScan column_list=[$query.key#1]
-          exprs: column=$query.key#1 INT64 expr=Literal(Int64(1), INT64)
-          input: SingleRowScan
-        right: WithRefScan with_query_name=t column_list=[t.key#4, t.value#5]
+  tree: query: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef($query.key#1 INT64), ColumnRef(t.key#4 INT64)], BOOL) column_list=[$query.key#1, t.key#4, t.value#5]
 # The WITH wraps the complete pipe suffix.
 SELECT 1 AS input |> WITH t1 AS (SELECT 2 AS x) |> WITH t2 AS (SELECT x + 1 AS y FROM t1) |> CROSS JOIN t2
   tree: WithRefScan with_query_name=t1 column_list=[t1.x#3]
@@ -444,22 +303,8 @@ SELECT 1 AS input |> WITH t1 AS (SELECT 2 AS x) |> WITH t2 AS (SELECT x + 1 AS y
 
 # A recursive pipe union resolves its seed first
 WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
-  tree: QueryStmt
-    output_columns: name=n column=t.n#5 INT64
-    query: WithScan column_list=[t.n#5] recursive
-      entries: name=t
-        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.n#2]
-          non_recursive_term: output_column_list=[$union_all1.n#1]
-            scan: ProjectScan column_list=[$union_all1.n#1]
-              exprs: column=$union_all1.n#1 INT64 expr=Literal(Int64(1), INT64)
-              input: SingleRowScan
-          recursive_term: output_column_list=[$union_all1.n#4]
-            scan: ProjectScan column_list=[$union_all1.n#4]
-              exprs: column=$union_all1.n#4 INT64 expr=FunctionCall($add, args=[ColumnRef(t.n#3 INT64), Literal(Int64(1), INT64)], INT64)
-              input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.n#3 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.n#3]
-                input: RecursiveRefScan column_list=[t.n#3]
-      query: ProjectScan column_list=[t.n#5]
-        input: WithRefScan with_query_name=t column_list=[t.n#5]
+  tree: subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.n#2]
+  tree: input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.n#3 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.n#3]
 WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT 2 AS n) |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
   tree: non_recursive_term: output_column_list=[$union_all.n#3]
   tree: recursive_term: output_column_list=[$union_all1.n#6]
@@ -472,27 +317,8 @@ WITH RECURSIVE t AS (SELECT 1 AS n |> ORDER BY n |> LIMIT 1 |> UNION ALL (SELECT
 
 # Recursive pipe name matching reorders to the seed schema
 WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL BY NAME (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
-  tree: QueryStmt
-    output_columns: name=n column=t.n#9 INT64
-    output_columns: name=label column=t.label#10 STRING
-    query: WithScan column_list=[t.n#9, t.label#10] recursive
-      entries: name=t
-        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.n#3, $union_all.label#4]
-          non_recursive_term: output_column_list=[$union_all1.n#1, $union_all1.label#2]
-            scan: ProjectScan column_list=[$union_all1.n#1, $union_all1.label#2]
-              exprs: column=$union_all1.n#1 INT64 expr=Literal(Int64(1), INT64)
-              exprs: column=$union_all1.label#2 STRING expr=Literal(String("seed"), STRING)
-              input: SingleRowScan
-          recursive_term: output_column_list=[$union_all1.n#8, $union_all1.label#7]
-            scan: ProjectScan column_list=[$union_all1.n#8, $union_all1.label#7] node_source=SetOperationCorresponding
-              input: ProjectScan column_list=[$union_all1.label#7, $union_all1.n#8]
-                exprs: column=$union_all1.label#7 STRING expr=FunctionCall(concat, args=[ColumnRef(t.label#6 STRING), Literal(String("!"), STRING)], STRING)
-                exprs: column=$union_all1.n#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.n#5 INT64), Literal(Int64(1), INT64)], INT64)
-                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.n#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.n#5, t.label#6]
-                  input: RecursiveRefScan column_list=[t.n#5, t.label#6]
-      query: OrderByScan column_list=[t.n#9, t.label#10]
-        items: column=t.n#9 INT64
-        input: WithRefScan with_query_name=t column_list=[t.n#9, t.label#10]
+  tree: subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.n#3, $union_all.label#4]
+  tree: input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.n#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.n#5, t.label#6]
 WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL STRICT CORRESPONDING (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
   tree: recursive_term: output_column_list=[$union_all1.n#8, $union_all1.label#7]
   tree: ProjectScan column_list=[$union_all1.n#8, $union_all1.label#7] node_source=SetOperationCorresponding

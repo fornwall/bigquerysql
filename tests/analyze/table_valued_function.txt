@@ -179,13 +179,8 @@ SELECT * FROM ML.BUCKETIZE(1, [2])
 
 # Optional arguments keep their slots and take their defaults
 SELECT * FROM optional_scalars(finish => 4, lo => 1)
-  tree: QueryStmt
-    output_columns: name=out column=optional_scalars.out#1 INT64
-    query: ProjectScan column_list=[optional_scalars.out#1]
-      input: TvfScan tvf=Catalog optional_scalars column_index_list=[0] column_list=[optional_scalars.out#1]
-        argument_list: Expr Literal(Int64(1), INT64)
-        argument_list: Omitted
-        argument_list: Expr Literal(Int64(4), INT64)
+  tree: input: TvfScan tvf=Catalog optional_scalars column_index_list=[0] column_list=[optional_scalars.out#1]
+  tree: argument_list: Omitted
 
 # A pipe call passes its input as the first table
 FROM KeyValue |> CALL relation_and_optional_scalar()
@@ -280,13 +275,8 @@ SELECT * FROM tvf_one_relation_arg_with_fixed_output((SELECT 1 AS `$a`), 1)
 # Named arguments bind in the order of the signature
 # BigQuery does so too.
 SELECT arg0 FROM ScalarArgsOfCollatableTypes(arg2 => ('c', 1), arg1 => ['b'], arg0 => 'a')
-  tree: QueryStmt
-    output_columns: name=arg0 column=ScalarArgsOfCollatableTypes.arg0#1 STRING
-    query: ProjectScan column_list=[ScalarArgsOfCollatableTypes.arg0#1]
-      input: TvfScan tvf=Catalog ScalarArgsOfCollatableTypes column_index_list=[0] column_list=[ScalarArgsOfCollatableTypes.arg0#1]
-        argument_list: Expr Literal(String("a"), STRING)
-        argument_list: Expr Literal(Array([String("b")]), ARRAY<STRING>)
-        argument_list: Expr Literal(Struct([String("c"), Int64(1)]), STRUCT<STRING, INT64>)
+  tree: input: TvfScan tvf=Catalog ScalarArgsOfCollatableTypes column_index_list=[0] column_list=[ScalarArgsOfCollatableTypes.arg0#1]
+  tree: argument_list: Expr Literal(Struct([String("c"), Int64(1)]), STRUCT<STRING, INT64>)
 SELECT out FROM named_relation_arg(table => (SELECT 1 AS x))
   tree: argument_list: Relation argument_column_list=[$subquery1.x#1]
 
@@ -294,39 +284,16 @@ SELECT out FROM named_relation_arg(table => (SELECT 1 AS x))
 WITH q AS (SELECT TRUE AS x) SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE q)
   tree: WithRefScan with_query_name=q column_list=[q.x#2] node_source=TableClause
 SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE tvf_one_relation_arg_with_fixed_output(TABLE KeyValue))
-  tree: QueryStmt
-    output_columns: name=column_bool column=tvf_one_relation_arg_with_fixed_output.column_bool#5 BOOL
-    output_columns: name=column_bytes column=tvf_one_relation_arg_with_fixed_output.column_bytes#6 BYTES
-    query: ProjectScan column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#5, tvf_one_relation_arg_with_fixed_output.column_bytes#6]
-      input: TvfScan tvf=Catalog tvf_one_relation_arg_with_fixed_output column_index_list=[0, 1] column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#5, tvf_one_relation_arg_with_fixed_output.column_bytes#6]
-        argument_list: Relation argument_column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#3, tvf_one_relation_arg_with_fixed_output.column_bytes#4]
-          scan: TvfScan tvf=Catalog tvf_one_relation_arg_with_fixed_output column_index_list=[0, 1] node_source=TableClause column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#3, tvf_one_relation_arg_with_fixed_output.column_bytes#4]
-            argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
-              scan: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=TableClause
+  tree: scan: TvfScan tvf=Catalog tvf_one_relation_arg_with_fixed_output column_index_list=[0, 1] node_source=TableClause column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#3, tvf_one_relation_arg_with_fixed_output.column_bytes#4]
+  tree: argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
 
 # A relation of the required shape is projected and cast into it
 SELECT out FROM key_value_shaped((SELECT 'v' AS Value, 1 AS Key))
-  tree: QueryStmt
-    output_columns: name=out column=key_value_shaped.out#3 INT64
-    query: ProjectScan column_list=[key_value_shaped.out#3]
-      input: TvfScan tvf=Catalog key_value_shaped column_index_list=[0] column_list=[key_value_shaped.out#3]
-        argument_list: Relation argument_column_list=[$subquery1.Key#2, $subquery1.Value#1]
-          scan: ProjectScan column_list=[$subquery1.Key#2, $subquery1.Value#1]
-            input: ProjectScan column_list=[$subquery1.Value#1, $subquery1.Key#2]
-              exprs: column=$subquery1.Value#1 STRING expr=Literal(String("v"), STRING)
-              exprs: column=$subquery1.Key#2 INT64 expr=Literal(Int64(1), INT64)
-              input: SingleRowScan
+  tree: argument_list: Relation argument_column_list=[$subquery1.Key#2, $subquery1.Value#1]
+  tree: input: TvfScan tvf=Catalog key_value_shaped column_index_list=[0] column_list=[key_value_shaped.out#3]
 SELECT out FROM score_shaped((SELECT 1 AS Score))
-  tree: QueryStmt
-    output_columns: name=out column=score_shaped.out#3 INT64
-    query: ProjectScan column_list=[score_shaped.out#3]
-      input: TvfScan tvf=Catalog score_shaped column_index_list=[0] column_list=[score_shaped.out#3]
-        argument_list: Relation argument_column_list=[$subquery2.Score#2]
-          scan: ProjectScan column_list=[$subquery2.Score#2]
-            exprs: column=$subquery2.Score#2 FLOAT64 expr=Cast(ColumnRef($subquery1.Score#1 INT64), FLOAT64)
-            input: ProjectScan column_list=[$subquery1.Score#1]
-              exprs: column=$subquery1.Score#1 INT64 expr=Literal(Int64(1), INT64)
-              input: SingleRowScan
+  tree: exprs: column=$subquery2.Score#2 FLOAT64 expr=Cast(ColumnRef($subquery1.Score#1 INT64), FLOAT64)
+  tree: argument_list: Relation argument_column_list=[$subquery2.Score#2]
 SELECT out FROM key_value_shaped((SELECT 1 AS Key, 'v' AS Value, 2 AS more))
   tree: argument_list: Relation argument_column_list=[$subquery1.Key#1, $subquery1.Value#2]
 

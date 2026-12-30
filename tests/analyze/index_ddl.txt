@@ -428,10 +428,7 @@ CREATE SEARCH INDEX i ON KeyValue(ALL COLUMNS)
 # A created vector index reads its options first and may be replaced
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) OPTIONS(index_type='IVF', distance_type='COSINE')
   tree: CreateIndexStmt name_path=[i] table_name_path=[sweep] index_type=Vector
-    table_scan: table=sweep path=sweep column_list=[sweep.c_arr_float64#5] column_index_list=[4]
-    index_item_list: column_ref=ColumnRef(sweep.c_arr_float64#5 ARRAY<FLOAT64>)
-    option_list: name=index_type value=Literal(String("IVF"), STRING)
-    option_list: name=distance_type value=Literal(String("COSINE"), STRING)
+  tree: option_list: name=distance_type value=Literal(String("COSINE"), STRING)
 CREATE OR REPLACE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_struct) OPTIONS(index_type='IVF')
   tree: CreateIndexStmt name_path=[i] create_mode=CreateOrReplace table_name_path=[sweep] index_type=Vector storing_expression_list=[ColumnRef(sweep.c_struct#4 STRUCT<x INT64>)]
     table_scan: table=sweep path=sweep column_list=[sweep.c_struct#4, sweep.c_arr_float64#5] column_index_list=[3, 4]

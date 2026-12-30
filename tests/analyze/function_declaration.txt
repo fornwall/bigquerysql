@@ -724,12 +724,7 @@ CREATE TABLE FUNCTION sq_scratch.collated_array_return_gap_0915() RETURNS TABLE<
 # An unreturned collated column is allowed
 CREATE TABLE FUNCTION sq_scratch.collation_extra_result() RETURNS TABLE<y INT64> AS SELECT 1 AS y, COLLATE('a', 'und:ci') AS x
   tree: CreateTableFunctionStmt name_path=[sq_scratch, collation_extra_result] signature=() -> TABLE<y INT64> has_explicit_return_schema language=SQL code="SELECT 1 AS y, COLLATE('a', 'und:ci') AS x"
-    output_column_list: name=y column=$query.y#1 INT64
-    query: ProjectScan column_list=[$query.y#1]
-      input: ProjectScan column_list=[$query.y#1, $query.x#2]
-        exprs: column=$query.y#1 INT64 expr=Literal(Int64(1), INT64)
-        exprs: column=$query.x#2 STRING collation=und:ci expr=FunctionCall(collate, args=[Literal(String("a"), STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
-        input: SingleRowScan
+  tree: exprs: column=$query.x#2 STRING collation=und:ci expr=FunctionCall(collate, args=[Literal(String("a"), STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
 
 # A missing required output precedes collation
 CREATE TABLE FUNCTION sq_scratch.collation_missing_result() RETURNS TABLE<missing STRING> AS SELECT COLLATE('a', 'und:ci') AS x

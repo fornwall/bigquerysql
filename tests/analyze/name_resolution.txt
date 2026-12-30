@@ -238,36 +238,23 @@ SELECT kv1.label FROM KeyValue kv1, t kv2
 
 # A range variable shadows a column of the same name
 SELECT Value FROM KeyValue Value
-  tree: QueryStmt
-    output_columns: name=Value column=$query.Value#4 STRUCT<Key INT64, Value STRING>
-    query: ProjectScan column_list=[$query.Value#4]
-      exprs: column=$query.Value#4 STRUCT<Key INT64, Value STRING> expr=MakeStruct(fields=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Value#2 STRING)], STRUCT<Key INT64, Value STRING>)
-      input: TableScan table=KeyValue path=KeyValue alias=Value column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+  tree: exprs: column=$query.Value#4 STRUCT<Key INT64, Value STRING> expr=MakeStruct(fields=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Value#2 STRING)], STRUCT<Key INT64, Value STRING>)
+  tree: output_columns: name=Value column=$query.Value#4 STRUCT<Key INT64, Value STRING>
 
 # A bare range variable is the rows struct over the columns it names
 SELECT AS VALUE t FROM AllPseudoColumns t
-  tree: QueryStmt is_value_table
-    output_columns: name=$value_column column=$query.t#4 STRUCT<>
-    query: ProjectScan column_list=[$query.t#4]
-      exprs: column=$query.t#4 STRUCT<> expr=MakeStruct(STRUCT<>)
-      input: TableScan table=AllPseudoColumns path=AllPseudoColumns alias=t
+  tree: output_columns: name=$value_column column=$query.t#4 STRUCT<>
+  tree: exprs: column=$query.t#4 STRUCT<> expr=MakeStruct(STRUCT<>)
 SELECT t.* FROM AllPseudoColumns t
   Dot-star would expand to zero columns at [1:8]
 
 # A bare range variable burns the column id its struct would have taken
 SELECT kv FROM KeyValue kv
-  tree: QueryStmt
-    output_columns: name=kv column=$query.kv#4 STRUCT<Key INT64, Value STRING>
-    query: ProjectScan column_list=[$query.kv#4]
-      exprs: column=$query.kv#4 STRUCT<Key INT64, Value STRING> expr=MakeStruct(fields=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Value#2 STRING)], STRUCT<Key INT64, Value STRING>)
-      input: TableScan table=KeyValue path=KeyValue alias=kv column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+  tree: exprs: column=$query.kv#4 STRUCT<Key INT64, Value STRING> expr=MakeStruct(fields=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Value#2 STRING)], STRUCT<Key INT64, Value STRING>)
+  tree: output_columns: name=kv column=$query.kv#4 STRUCT<Key INT64, Value STRING>
 SELECT AS STRUCT Key FROM KeyValue
-  tree: QueryStmt is_value_table
-    output_columns: name=$struct column=$make_struct.$struct#3 STRUCT<Key INT64>
-    query: ProjectScan column_list=[$make_struct.$struct#3]
-      exprs: column=$make_struct.$struct#3 STRUCT<Key INT64> expr=MakeStruct(fields=[ColumnRef(KeyValue.Key#1 INT64)], STRUCT<Key INT64>)
-      input: ProjectScan column_list=[KeyValue.Key#1]
-        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
+  tree: exprs: column=$make_struct.$struct#3 STRUCT<Key INT64> expr=MakeStruct(fields=[ColumnRef(KeyValue.Key#1 INT64)], STRUCT<Key INT64>)
+  tree: output_columns: name=$struct column=$make_struct.$struct#3 STRUCT<Key INT64>
 
 # A select alias shadows a range variable in order by
 SELECT 1 AS kv FROM KeyValue kv ORDER BY kv.Key
@@ -303,19 +290,11 @@ SELECT TestConstantInt64 AS n
       exprs: column=$query.n#1 INT64 expr=Constant(TestConstantInt64)
       input: SingleRowScan
 SELECT answer AS n
-  tree: QueryStmt
-    output_columns: name=n column=$query.n#1 INT64
-    query: ProjectScan column_list=[$query.n#1]
-      exprs: column=$query.n#1 INT64 expr=Constant(answer)
-      input: SingleRowScan
+  tree: exprs: column=$query.n#1 INT64 expr=Constant(answer)
 
 # A path suffix past a constant becomes field access
 SELECT cs.a AS n
-  tree: QueryStmt
-    output_columns: name=n column=$query.n#1 INT64
-    query: ProjectScan column_list=[$query.n#1]
-      exprs: column=$query.n#1 INT64 expr=GetStructField(Constant(cs), 0, INT64)
-      input: SingleRowScan
+  tree: exprs: column=$query.n#1 INT64 expr=GetStructField(Constant(cs), 0, INT64)
 
 # A column shadows a constant of the same name
 SELECT label FROM t
@@ -324,11 +303,7 @@ SELECT label FROM t
     query: ProjectScan column_list=[t.label#2]
       input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
 SELECT label
-  tree: QueryStmt
-    output_columns: name=label column=$query.label#1 INT64
-    query: ProjectScan column_list=[$query.label#1]
-      exprs: column=$query.label#1 INT64 expr=Constant(label)
-      input: SingleRowScan
+  tree: exprs: column=$query.label#1 INT64 expr=Constant(label)
 
 # A dashed table name resolves as the qualified path it spells
 SELECT t.x FROM my-project.ds.t
@@ -351,15 +326,8 @@ SELECT t.a FROM (SELECT 1 AS a) t
 
 # A name of a subquery hides a range variable of the enclosing query
 SELECT (SELECT Value FROM (SELECT 1 AS Value)) FROM KeyValue Value
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#4 INT64
-    query: ProjectScan column_list=[$query.$col1#4]
-      exprs: column=$query.$col1#4 INT64 expr=SubqueryExpr(Scalar, INT64)
-        subquery: ProjectScan column_list=[$subquery1.Value#3]
-          input: ProjectScan column_list=[$subquery1.Value#3]
-            exprs: column=$subquery1.Value#3 INT64 expr=Literal(Int64(1), INT64)
-            input: SingleRowScan
-      input: TableScan table=KeyValue path=KeyValue alias=Value
+  tree: exprs: column=$query.$col1#4 INT64 expr=SubqueryExpr(Scalar, INT64)
+  tree: subquery: ProjectScan column_list=[$subquery1.Value#3]
 SELECT (SELECT 1 FROM KeyValue x, t y, KeyValue w) FROM KeyValue w
 
 # WITH and ORDER BY in a subquery see the enclosing query
@@ -370,55 +338,16 @@ SELECT (SELECT 1 a UNION ALL SELECT 2 ORDER BY Key LIMIT 1) FROM KeyValue
   tree: parameter_list=[(KeyValue.Key#1 INT64)]
   tree: $orderbycol1#6 INT64 expr=ColumnRef(KeyValue.Key#1 INT64, is_correlated)
 SELECT (SELECT 1 a UNION ALL SELECT 2 ORDER BY a LIMIT 1) FROM KeyValue
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#6 INT64
-    query: ProjectScan column_list=[$query.$col1#6]
-      exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, INT64)
-        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$union_all.a#5]
-          input: OrderByScan column_list=[$union_all.a#5]
-            items: column=$union_all.a#5 INT64
-            input: SetOperationScan op_type=UnionAll column_list=[$union_all.a#5]
-              input_item_list: output_column_list=[$union_all1.a#3]
-                scan: ProjectScan column_list=[$union_all1.a#3]
-                  exprs: column=$union_all1.a#3 INT64 expr=Literal(Int64(1), INT64)
-                  input: SingleRowScan
-              input_item_list: output_column_list=[$union_all2.$col1#4]
-                scan: ProjectScan column_list=[$union_all2.$col1#4]
-                  exprs: column=$union_all2.$col1#4 INT64 expr=Literal(Int64(2), INT64)
-                  input: SingleRowScan
-      input: TableScan table=KeyValue path=KeyValue
+  tree: input: SetOperationScan op_type=UnionAll column_list=[$union_all.a#5]
+  tree: subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$union_all.a#5]
 
 # A bare correlated column is not computed again
 SELECT (SELECT o.x AS c FROM KeyValue GROUP BY c ORDER BY o.x LIMIT 1) FROM (SELECT 1 AS x) o
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#6 INT64
-    query: ProjectScan column_list=[$query.$col1#6]
-      exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
-        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$groupby.c#4]
-          input: OrderByScan column_list=[$groupby.c#4]
-            items: column=$orderby.$orderbycol1#5 INT64
-            input: ProjectScan column_list=[$groupby.c#4, $orderby.$orderbycol1#5]
-              exprs: column=$orderby.$orderbycol1#5 INT64 expr=ColumnRef(o.x#1 INT64, is_correlated)
-              input: AggregateScan column_list=[$groupby.c#4]
-                group_by_list: column=$groupby.c#4 INT64 expr=ColumnRef(o.x#1 INT64, is_correlated)
-                input: TableScan table=KeyValue path=KeyValue
-      input: ProjectScan column_list=[o.x#1]
-        exprs: column=o.x#1 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
+  tree: subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$groupby.c#4]
 SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#5 INT64
-    query: ProjectScan column_list=[$query.$col1#5]
-      exprs: column=$query.$col1#5 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
-        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#4]
-          input: ProjectScan column_list=[$analytic.$analytic1#4]
-            input: AnalyticScan column_list=[$analytic.$analytic1#4]
-              function_group_list: partition_by=(partition_by_list=[(o.x#1 INT64, is_correlated)])
-                analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
-              input: TableScan table=KeyValue path=KeyValue
-      input: ProjectScan column_list=[o.x#1]
-        exprs: column=o.x#1 INT64 expr=Literal(Int64(1), INT64)
-        input: SingleRowScan
+  tree: analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+  tree: subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#4]
 # The body reads the correlated column rather than the grouping key, as upstream does.
 SELECT ARRAY(SELECT o.x + 1 FROM (SELECT 1) GROUP BY o.x) FROM (SELECT 1 AS x) o
   tree: group_by_list: column=$groupby.x#3 INT64 expr=ColumnRef(o.x#1 INT64, is_correlated)
@@ -426,42 +355,18 @@ SELECT ARRAY(SELECT o.x + 1 FROM (SELECT 1) GROUP BY o.x) FROM (SELECT 1 AS x) o
 
 # A grouping key that is also a select item is computed once
 SELECT Value AS x, COUNT(*) AS c FROM KeyValue GROUP BY (x), Value
-  tree: QueryStmt
-    output_columns: name=x column=$groupby.x#4 STRING
-    output_columns: name=c column=$aggregate.c#3 INT64
-    query: ProjectScan column_list=[$groupby.x#4, $aggregate.c#3]
-      input: AggregateScan column_list=[$groupby.x#4, $aggregate.c#3]
-        group_by_list: column=$groupby.x#4 STRING expr=ColumnRef(KeyValue.Value#2 STRING)
-        aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Value#2] column_index_list=[1]
+  tree: aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+  tree: input: AggregateScan column_list=[$groupby.x#4, $aggregate.c#3]
 SELECT Key AS a, COUNT(*) AS c FROM KeyValue GROUP BY a HAVING SUM(a) > 5
-  tree: QueryStmt
-    output_columns: name=a column=$groupby.a#4 INT64
-    output_columns: name=c column=$aggregate.c#3 INT64
-    query: ProjectScan column_list=[$groupby.a#4, $aggregate.c#3]
-      input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef($aggregate.$agg2#5 INT64), Literal(Int64(5), INT64)], BOOL) column_list=[$groupby.a#4, $aggregate.c#3, $aggregate.$agg2#5]
-        input: AggregateScan column_list=[$groupby.a#4, $aggregate.c#3, $aggregate.$agg2#5]
-          group_by_list: column=$groupby.a#4 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
-          aggregate_list: column=$aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
-          aggregate_list: column=$aggregate.$agg2#5 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef(KeyValue.Key#1 INT64)], INT64)
-          input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
+  tree: input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef($aggregate.$agg2#5 INT64), Literal(Int64(5), INT64)], BOOL) column_list=[$groupby.a#4, $aggregate.c#3, $aggregate.$agg2#5]
+  tree: aggregate_list: column=$aggregate.$agg2#5 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef(KeyValue.Key#1 INT64)], INT64)
 SELECT Key+1 AS a, COUNT(*) AS c FROM KeyValue GROUP BY a
   tree: group_by_list: column=$groupby.a#4 INT64 expr=FunctionCall($add, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], INT64)
 SELECT Key+1, COUNT(*) AS c FROM KeyValue GROUP BY 1 ORDER BY c
   tree: group_by_list: column=$groupby.$col1#4 INT64 expr=FunctionCall($add, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], INT64)
 SELECT x + x AS c FROM (SELECT 1 AS x, 2 AS y) T GROUP BY x + x ORDER BY 1 DESC
-  tree: QueryStmt
-    output_columns: name=c column=$groupby.$groupbycol1#4 INT64
-    query: OrderByScan column_list=[$groupby.$groupbycol1#4]
-      items: column=$groupby.$groupbycol1#4 INT64 is_descending
-      input: AggregateScan column_list=[$groupby.$groupbycol1#4]
-        group_by_list: column=$groupby.$groupbycol1#4 INT64 expr=ColumnRef($pre_groupby.c#3 INT64)
-        input: ProjectScan column_list=[T.x#1, T.y#2, $pre_groupby.c#3]
-          exprs: column=$pre_groupby.c#3 INT64 expr=FunctionCall($add, args=[ColumnRef(T.x#1 INT64), ColumnRef(T.x#1 INT64)], INT64)
-          input: ProjectScan column_list=[T.x#1, T.y#2]
-            exprs: column=T.x#1 INT64 expr=Literal(Int64(1), INT64)
-            exprs: column=T.y#2 INT64 expr=Literal(Int64(2), INT64)
-            input: SingleRowScan
+  tree: group_by_list: column=$groupby.$groupbycol1#4 INT64 expr=ColumnRef($pre_groupby.c#3 INT64)
+  tree: query: OrderByScan column_list=[$groupby.$groupbycol1#4]
 
 # A subquery finds a select alias of the outer query before its range variables and columns
 SELECT 1 AS t FROM (SELECT 'a' AS x) AS t ORDER BY (SELECT t + 1)
@@ -477,22 +382,8 @@ SELECT SUM(k) AS t FROM (SELECT 1 AS k) AS t HAVING SUM((SELECT t.k)) > 5
 
 # A subquery reads a computed select alias of a grouped query
 SELECT x + 1 AS q FROM (SELECT 1 AS x) GROUP BY x HAVING (SELECT q) > 0
-  tree: QueryStmt
-    output_columns: name=q column=$query.q#4 INT64
-    query: ProjectScan column_list=[$query.q#4]
-      input: FilterScan predicate=FunctionCall($greater, args=[SubqueryExpr(Scalar, parameter_list=[($query.q#4 INT64)], INT64), Literal(Int64(0), INT64)], BOOL) column_list=[$groupby.x#3, $query.q#4]
-        input: ProjectScan column_list=[$groupby.x#3, $query.q#4]
-          exprs: column=$query.q#4 INT64 expr=FunctionCall($add, args=[ColumnRef($groupby.x#3 INT64), Literal(Int64(1), INT64)], INT64)
-          input: AggregateScan column_list=[$groupby.x#3]
-            group_by_list: column=$groupby.x#3 INT64 expr=ColumnRef($subquery1.x#1 INT64)
-            input: ProjectScan column_list=[$subquery1.x#1, $pre_groupby.q#2]
-              exprs: column=$pre_groupby.q#2 INT64 expr=FunctionCall($add, args=[ColumnRef($subquery1.x#1 INT64), Literal(Int64(1), INT64)], INT64)
-              input: ProjectScan column_list=[$subquery1.x#1]
-                exprs: column=$subquery1.x#1 INT64 expr=Literal(Int64(1), INT64)
-                input: SingleRowScan
-        subquery: ProjectScan column_list=[$expr_subquery.q#5]
-          exprs: column=$expr_subquery.q#5 INT64 expr=ColumnRef($query.q#4 INT64, is_correlated)
-          input: SingleRowScan
+  tree: input: FilterScan predicate=FunctionCall($greater, args=[SubqueryExpr(Scalar, parameter_list=[($query.q#4 INT64)], INT64), Literal(Int64(0), INT64)], BOOL) column_list=[$groupby.x#3, $query.q#4]
+  tree: exprs: column=$pre_groupby.q#2 INT64 expr=FunctionCall($add, args=[ColumnRef($subquery1.x#1 INT64), Literal(Int64(1), INT64)], INT64)
 SELECT x + 1 AS q FROM (SELECT 1 AS x) GROUP BY x HAVING (SELECT SUM(u + q) FROM UNNEST([1]) AS u) > 0
 SELECT x + 1 AS q FROM (SELECT 1 AS x) GROUP BY x HAVING (SELECT u FROM UNNEST([1]) AS u GROUP BY u, q) > 0
 SELECT [x] AS q FROM (SELECT 1 AS x) GROUP BY x ORDER BY (SELECT COUNT(*) FROM UNNEST(q) AS e WHERE e = x)

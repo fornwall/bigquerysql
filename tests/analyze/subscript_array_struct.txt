@@ -26,11 +26,8 @@ SELECT st[0] FROM nested
       exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
       input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[OFFSET(0)] FROM nested
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#3 INT64
-    query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
-      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
+  tree: exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
+  tree: query: ProjectScan column_list=[$query.$col1#3]
 SELECT st[ORDINAL(1)] FROM nested
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#3 INT64
@@ -38,11 +35,8 @@ SELECT st[ORDINAL(1)] FROM nested
       exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
       input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[SAFE_OFFSET(0)] FROM nested
-  tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#3 INT64
-    query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
-      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
+  tree: exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
+  tree: query: ProjectScan column_list=[$query.$col1#3]
 SELECT label[OFFSET(0)] FROM t
   Subscript access using [OFFSET()] is not supported on values of type STRING at [1:13]
 SELECT label[SAFE_KEY('a')] FROM t
@@ -204,19 +198,11 @@ SELECT RANGE_BUCKET(1.0, [1, 2])
 
 # Array subscript lowers to its position builtin
 SELECT arr[OFFSET(0)] AS e FROM nested
-  tree: QueryStmt
-    output_columns: name=e column=$query.e#3 INT64
-    query: ProjectScan column_list=[$query.e#3]
-      exprs: column=$query.e#3 INT64 expr=FunctionCall($array_at_offset, args=[ColumnRef(nested.arr#1 ARRAY<INT64>), Literal(Int64(0), INT64)], INT64)
-      input: TableScan table=nested path=nested column_list=[nested.arr#1] column_index_list=[0]
+  tree: exprs: column=$query.e#3 INT64 expr=FunctionCall($array_at_offset, args=[ColumnRef(nested.arr#1 ARRAY<INT64>), Literal(Int64(0), INT64)], INT64)
 
 # Struct field access resolves to get struct field
 SELECT nested.st.a AS f FROM nested
-  tree: QueryStmt
-    output_columns: name=f column=$query.f#3 INT64
-    query: ProjectScan column_list=[$query.f#3]
-      exprs: column=$query.f#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
-      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
+  tree: exprs: column=$query.f#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
 
 # Field access on a json value
 SELECT CAST(NULL AS JSON).a
@@ -226,11 +212,7 @@ SELECT CAST(NULL AS JSON).a
       exprs: column=$query.a#1 JSON expr=GetJsonField(Literal(Null, JSON, has_explicit_type), field_name=a, JSON)
       input: SingleRowScan
 SELECT json_col.a.b AS f FROM JSONTable
-  tree: QueryStmt
-    output_columns: name=f column=$query.f#2 JSON
-    query: ProjectScan column_list=[$query.f#2]
-      exprs: column=$query.f#2 JSON expr=GetJsonField(GetJsonField(ColumnRef(JSONTable.json_col#1 JSON), field_name=a, JSON), field_name=b, JSON)
-      input: TableScan table=JSONTable path=JSONTable column_list=[JSONTable.json_col#1] column_index_list=[0]
+  tree: exprs: column=$query.f#2 JSON expr=GetJsonField(GetJsonField(ColumnRef(JSONTable.json_col#1 JSON), field_name=a, JSON), field_name=b, JSON)
 
 # Array element type is the common supertype of the elements
 SELECT [([1])]

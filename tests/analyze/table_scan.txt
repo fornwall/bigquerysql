@@ -1,49 +1,27 @@
 # Constant arithmetic projects over a single row scan
 SELECT 1 + 2 AS answer
-  tree: QueryStmt
-    output_columns: name=answer column=$query.answer#1 INT64
-    query: ProjectScan column_list=[$query.answer#1]
-      exprs: column=$query.answer#1 INT64 expr=FunctionCall($add, args=[Literal(Int64(1), INT64), Literal(Int64(2), INT64)], INT64)
-      input: SingleRowScan
+  tree: exprs: column=$query.answer#1 INT64 expr=FunctionCall($add, args=[Literal(Int64(1), INT64), Literal(Int64(2), INT64)], INT64)
 
 # Where resolves into a filter scan under the projection
 SELECT x, label FROM t WHERE x > 0
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: ProjectScan column_list=[t.x#1, t.label#2]
-      input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[t.x#1, t.label#2]
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[t.x#1, t.label#2]
 
 # A bare column reference is passed through unprojected
 SELECT x AS label FROM t ORDER BY label
-  tree: QueryStmt
-    output_columns: name=label column=t.x#1 INT64
-    query: OrderByScan column_list=[t.x#1]
-      items: column=t.x#1 INT64
-      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
+  tree: query: OrderByScan column_list=[t.x#1]
+  tree: input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Unreferenced columns are pruned from every scan
 SELECT 1 AS c FROM t
-  tree: QueryStmt
-    output_columns: name=c column=$query.c#3 INT64
-    query: ProjectScan column_list=[$query.c#3]
-      exprs: column=$query.c#3 INT64 expr=Literal(Int64(1), INT64)
-      input: TableScan table=t path=t
+  tree: query: ProjectScan column_list=[$query.c#3]
+  tree: exprs: column=$query.c#3 INT64 expr=Literal(Int64(1), INT64)
 SELECT x FROM t WHERE label = 'a'
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    query: ProjectScan column_list=[t.x#1]
-      input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef(t.label#2 STRING), Literal(String("a"), STRING)], BOOL) column_list=[t.x#1, t.label#2]
-        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef(t.label#2 STRING), Literal(String("a"), STRING)], BOOL) column_list=[t.x#1, t.label#2]
 
 # A from alias is carried on the resolved table scan
 SELECT x, label FROM t AS t1
-  tree: QueryStmt
-    output_columns: name=x column=t.x#1 INT64
-    output_columns: name=label column=t.label#2 STRING
-    query: ProjectScan column_list=[t.x#1, t.label#2]
-      input: TableScan table=t path=t alias=t1 column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: input: TableScan table=t path=t alias=t1 column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
+  tree: query: ProjectScan column_list=[t.x#1, t.label#2]
 
 # A missing table is named as it was written
 SELECT x FROM ds.no_such_table

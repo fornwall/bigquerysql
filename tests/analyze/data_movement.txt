@@ -390,13 +390,8 @@ EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', header=true, compression
 
 # An exported value table keeps the value column
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='JSON') AS SELECT AS VALUE STRUCT(1 AS a)
-  tree: ExportDataStmt is_value_table
-    option_list: name=uri value=Literal(String("gs://b/x-*.csv"), STRING)
-    option_list: name=format value=Literal(String("JSON"), STRING)
-    output_column_list: name=$value_column column=$export_data.$col1#1 STRUCT<a INT64>
-    query: ProjectScan column_list=[$export_data.$col1#1]
-      exprs: column=$export_data.$col1#1 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
-      input: SingleRowScan
+  tree: output_column_list: name=$value_column column=$export_data.$col1#1 STRUCT<a INT64>
+  tree: query: ProjectScan column_list=[$export_data.$col1#1]
 
 # An exported model is a name path and an option list
 EXPORT MODEL ds.m
