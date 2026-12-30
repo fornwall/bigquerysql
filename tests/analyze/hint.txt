@@ -128,6 +128,8 @@ WITH w AS (SELECT 1 AS x) SELECT * FROM w @{a=1}
 WITH RECURSIVE w AS (SELECT 1 AS x UNION @{a=1} ALL SELECT x+1 FROM w WHERE x<3) SELECT * FROM w
 CREATE VIEW v AS SELECT @{a=1} 1 AS x
 CREATE FUNCTION f() AS ((SELECT @{a=1} 1))
+CREATE VIEW v AS SELECT @{a=@@project_id} 1 AS x
+CREATE FUNCTION f() AS ((SELECT @{a=@@project_id} 1))
 @{a=1} DELETE FROM KeyValue WHERE true
 
 # A hint value resolves with nothing in scope
