@@ -16,15 +16,6 @@ fn int64(value: i64) -> Expr {
     Expr::literal(Value::Int64(value), Type::Int64)
 }
 
-fn literal(value: Value, ty: Type) -> Expr {
-    Expr::Literal {
-        value,
-        ty,
-        has_explicit_type: false,
-        float_literal_id: FloatLiteralId::default(),
-    }
-}
-
 fn struct_of(name: &str, ty: Type) -> Type {
     Type::Struct(Arc::new(vec![StructField::named(name, ty)]))
 }

@@ -305,8 +305,7 @@ impl Field for catalog::GraphPropertyValue {
     fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
         match self {
             Self::InputColumn(index) => d.text(name, format_args!("InputColumn({index})")),
-            Self::Expression(expr) => expr.write_item(name, d),
-            Self::Measure(expr) => expr.write_item(name, d),
+            Self::Expression(expr) | Self::Measure(expr) => expr.write_item(name, d),
         }
     }
 }

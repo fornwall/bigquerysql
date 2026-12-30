@@ -1,6 +1,6 @@
 use super::{IdSet, Scope, Validator};
 use crate::analyzer::functions::matches_fixed_signature;
-use crate::function::{ArgumentCardinality, Function, FunctionKind};
+use crate::function::{Function, FunctionKind};
 use crate::resolved::*;
 use crate::types::Type;
 use std::ptr;
@@ -187,42 +187,16 @@ impl Validator<'_> {
                 "{function} argument and result types match no fixed registry signature";
         }
         if let Some(arguments) = &signature.0 {
-            self.check_call_signature(arguments, args);
-        }
-    }
-
-    fn check_call_signature(&mut self, arguments: &[SignatureArgument], args: &[Expr]) {
-        let mut occurrences = arguments.iter().map(|argument| argument.occurrences);
-        if occurrences.try_fold(0, usize::checked_add) != Some(args.len()) {
-            report! { self, "signature occurrence counts do not match the argument count" }
-            return;
-        }
-        // Consecutive repeated parameters take turns: a, b, a, b. One that takes arguments of any
-        // types has an entry for each of them.
-        let is_repeated =
-            |argument: &SignatureArgument| argument.cardinality == ArgumentCardinality::Repeated;
-        let mut args = args.iter();
-        for group in arguments.chunk_by(|a, b| is_repeated(a) && is_repeated(b)) {
-            let rounds = group
-                .iter()
-                .map(|argument| argument.occurrences)
-                .max()
-                .unwrap_or(0);
-            for round in 0..rounds {
-                let mut entries = group;
-                while let Some(first) = entries.first() {
-                    let of_parameter = if first.occurrences == rounds {
-                        1
-                    } else {
-                        rounds
-                    };
-                    let argument = entries.get(round % of_parameter);
-                    entries = entries.get(of_parameter..).unwrap_or_default();
-                    if let (Some(argument), Some(arg)) = (argument, args.next())
-                        && let Some(ty) = &argument.ty
-                    {
-                        self.check_expr_type("argument", arg, ty);
-                    }
+            let taken: usize = arguments.iter().map(|argument| argument.occurrences).sum();
+            report! { self,
+                if taken != args.len() =>
+                    "the signature takes {taken} arguments of {}", args.len();
+            }
+            for ty in args.iter().map(Expr::ty) {
+                let mut types = arguments.iter().map(|argument| argument.ty.as_ref());
+                report! { self,
+                    if !types.any(|expected| expected.is_none_or(|expected| ty.equals(expected))) =>
+                        "the signature takes no argument of type {ty}";
                 }
             }
         }

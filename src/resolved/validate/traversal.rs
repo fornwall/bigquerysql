@@ -2,7 +2,8 @@ use super::{IdSet, Scope, Validator};
 use crate::ast::MergeMatchType;
 use crate::resolved::visit::{Node, Visitable};
 use crate::resolved::{
-    AggregateBase, AggregateGrouping, ComputedColumn, Expr, ResolvedColumn, ResolvedOption, Scan,
+    AggregateBase, AggregateGrouping, ComputedColumn, CreateExternalTableStmt,
+    CreateTableAsSelectStmt, CreateTableStmt, Expr, ResolvedColumn, ResolvedOption, Scan,
     Statement,
 };
 use std::ptr;
@@ -65,14 +66,10 @@ impl<'stmt> Validator<'stmt> {
                 Node::GroupingCall(call) => self.define([&call.output_column]),
                 Node::PivotColumn(pivoted) => self.define([&pivoted.column]),
                 Node::ColumnDefinition(cd) => self.define([&cd.column]),
-                Node::CreateTableStmt(c) => {
-                    self.define(&c.base.pseudo_column_list);
-                }
-                Node::CreateTableAsSelectStmt(c) => {
-                    self.define(&c.base.pseudo_column_list);
-                }
-                Node::CreateExternalTableStmt(c) => {
-                    self.define(&c.base.pseudo_column_list);
+                Node::CreateTableStmt(CreateTableStmt { base, .. })
+                | Node::CreateTableAsSelectStmt(CreateTableAsSelectStmt { base, .. })
+                | Node::CreateExternalTableStmt(CreateExternalTableStmt { base, .. }) => {
+                    self.define(&base.pseudo_column_list);
                 }
                 Node::WithEntry(entry) => {
                     let columns = entry.subquery.column_list();

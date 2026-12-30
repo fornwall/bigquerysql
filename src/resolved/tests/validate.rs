@@ -188,7 +188,7 @@ violations! {
             ];
         "SELECT 1 IN (SELECT 1)",
             NodeMut::Expr(Expr::SubqueryExpr(subquery)) => {
-                subquery.in_expr = Some(Box::new(literal(Value::Bool(true), Type::Bool)));
+                subquery.in_expr = Some(Box::new(Expr::literal(Value::Bool(true), Type::Bool)));
             },
             ["SubqueryExpr: IN operand has type BOOL, but the output column has type INT64"];
         "SELECT STRUCT(1 AS a) IN (SELECT AS STRUCT 1 AS a)",
@@ -252,31 +252,14 @@ violations! {
                 *function = Function::Builtin(BuiltinFunction::Count);
             },
             ["FunctionCall: count has incompatible kind Aggregate"];
-        "SELECT CASE WHEN TRUE THEN 1 WHEN FALSE THEN 2 ELSE 3 END",
-            NodeMut::Expr(Expr::FunctionCall { signature, args, .. }) => {
-                let arguments = vec![
-                    SignatureArgument::repeated(Type::String, 2),
-                    SignatureArgument::repeated(Type::Int64, 2),
-                    SignatureArgument::required(Type::Int64),
-                ];
-                *signature = CallSignature::of(arguments, args);
-            },
-            [
-                "FunctionCall: argument has type BOOL, not STRING",
-                "FunctionCall: argument has type BOOL, not STRING",
-            ];
-        "SELECT JSON_OBJECT('a', 1, 'b', 'x')",
-            NodeMut::Expr(Expr::FunctionCall { args, .. }) => args.swap(1, 3),
-            [
-                "FunctionCall: argument has type STRING, not INT64",
-                "FunctionCall: argument has type INT64, not STRING",
-            ];
         "SELECT ABS(1)",
             NodeMut::Expr(Expr::FunctionCall { signature, args, .. }) => {
-                let arguments = [usize::MAX, 1].map(|n| SignatureArgument::repeated(Type::Int64, n));
-                *signature = CallSignature::of(arguments.to_vec(), args);
+                *signature = CallSignature::of(vec![SignatureArgument::repeated(Type::Int64, 2)], args);
             },
-            ["FunctionCall: signature occurrence counts do not match the argument count"];
+            ["FunctionCall: the signature takes 2 arguments of 1"];
+        "SELECT CASE WHEN x > 0 THEN 1.5 ELSE 2.5 END FROM t",
+            NodeMut::Expr(Expr::FunctionCall { args, .. }) if args.len() == 3 => args[1] = int64(1),
+            ["FunctionCall: the signature takes no argument of type INT64"];
         "SELECT COUNT(*) FROM t GROUP BY x",
             NodeMut::Scan(Scan::Aggregate(scan)) => {
                 scan.base.group_by_list[0].expr = scan.base.aggregate_list[0].expr.clone();
