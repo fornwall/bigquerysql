@@ -26,6 +26,14 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `UserDefinedFunction::window` replaces `catalog_function_options`.
 - `ResolvedFunctionBody::nodes()` yields the aggregates of a body before its expression.
 - `encoding::decimal::numeric_coefficient_from_double` returns `None` in place of an error.
+- `parse_statements` reads the statements of a script, as `parse_script_statements` did.
+- `Catalog::read_table_snapshot` only evaluates the time of `FOR SYSTEM_TIME AS OF`, and
+  `find_table_at` checks that the table existed then, in place of `SnapshotChecks`.
+- `TableValuedFunctionSignature::result` is the columns, or `None`, in place of
+  `TableValuedFunctionResult`.
+- `AlterAction::AlterColumn` with its `ColumnChange` replaces the seven actions on a column, and its
+  `SetDataType` holds the `Column` of the table and the new `ColumnDefinition`.
+- `DropRowAccessPolicyStmt::name` is `None` for `DROP ALL ROW ACCESS POLICIES`.
 
 ### Added
 
@@ -38,7 +46,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `deprecation_warnings()`, `UserDefinedFunction::is_volatile`, `CreateViewBase::recursive`,
   `UndropStmt::schema_object_kind` and `dialect::supports_generic_entity_type`: BigQuery has no such
   thing.
-- `SimpleCatalog::with_shared_function`, `encoding::unicode_version`,
+- `analyze_statements`, `SimpleTableValuedFunction::unsupported_call_reason`,
+  `SimpleCatalog::with_shared_function`, `encoding::unicode_version`,
   `encoding::interval::parse_range_from_string` and `encoding::temporal::seconds_of_day`.
 
 ## 0.4.0 - 2026-12-29
