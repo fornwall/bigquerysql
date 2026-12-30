@@ -8,6 +8,7 @@ mod index;
 mod keys;
 mod model;
 mod partitioning;
+pub(crate) mod procedure;
 pub(super) mod property_graph;
 mod query_output;
 mod row_access_policy;

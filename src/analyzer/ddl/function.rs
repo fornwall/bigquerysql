@@ -1,5 +1,4 @@
 use super::{create_mode_of, identifier_vector, is_temp};
-use crate::analyzer::procedure_options::strict_mode_is_off;
 use crate::analyzer::table_prefetch::sort_in_path_order;
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
@@ -10,13 +9,11 @@ use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::post_resolver::TemporaryObjects;
-use crate::bigquery::routine_language::{
-    SQL, UNDECLARED, checks_library_while_resolving, is_spark_language,
-};
+use crate::bigquery::routine_language::{SQL, UNDECLARED, checks_library_while_resolving};
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
-    Column, ProcedureBody, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionSignature, checked,
+    Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
+    TableValuedFunctionSignature,
 };
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -41,7 +38,7 @@ pub(crate) struct TableFunctionBody {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DeclarationKind {
+pub(super) enum DeclarationKind {
     ScalarFunction,
     TableFunction,
     Procedure,
@@ -125,7 +122,7 @@ fn table_function_language(
 
 impl FunctionArgument {
     /// The type of the parameter if it takes values of just one.
-    fn signature_type(&self) -> Option<Type> {
+    pub(super) fn signature_type(&self) -> Option<Type> {
         match &self.kind {
             TableValuedFunctionArgumentKind::Scalar(ty) => Some(ty.clone()),
             _ => None,
@@ -488,103 +485,7 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(crate) fn resolve_create_procedure(
-        &mut self,
-        stmt: &ast::CreateProcedureStatement,
-    ) -> Result<r::Statement> {
-        let create_mode = create_mode_of!(stmt, "CREATE PROCEDURE")?;
-        if is_temp(stmt.span, stmt.scope, "CREATE PROCEDURE")? {
-            reject!(stmt.span, "CREATE TEMP PROCEDURE is not supported");
-        }
-        let strict_modes = self.resolve_strict_modes(stmt)?;
-
-        let arguments: Vec<_> = self
-            .resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?
-            .into_iter()
-            .zip(&stmt.parameters.parameters)
-            .map(|(argument, parameter)| r::ProcedureSignatureArgument {
-                ty: argument.signature_type(),
-                name: argument.name,
-                mode: parameter.mode,
-            })
-            .collect();
-
-        if stmt.external_security != ast::SqlSecurity::Unspecified && stmt.body.is_some() {
-            reject!(
-                stmt.span,
-                "EXTERNAL SECURITY clause cannot be used with BEGIN END statement"
-            );
-        }
-        if stmt.connection.is_some() {
-            return Err(Error::unsupported(
-                "`WITH CONNECTION` on CREATE PROCEDURE (connections are not modelled)",
-            ));
-        }
-
-        let procedure_body = match &stmt.body {
-            None => String::new(),
-            Some(body) => {
-                let parameter = body.parameters.first().cloned();
-                reject_query_parameter_in_body(parameter, PROCEDURE, &stmt.name.to_sql())?;
-                crate::script::validate_procedure_body(stmt, body)?;
-                self.src[body.span.start..body.span.end].to_string()
-            }
-        };
-
-        if let Some(language) = &stmt.language {
-            if language.name.eq_ignore_case("SQL") {
-                reject!(
-                    language.span,
-                    "To write SQL procedure, write the function body using 'BEGIN ... END'"
-                );
-            }
-            if !is_spark_language(&language.name) {
-                reject!(
-                    language.span,
-                    "CREATE PROCEDURE does not support {}",
-                    language.name
-                );
-            }
-        }
-        let mut option_list =
-            self.resolve_procedure_options(stmt.options.as_ref(), strict_modes)?;
-        if let Some(body) = &stmt.body
-            && !strict_mode_is_off(&option_list)
-        {
-            let simple = |parameter: &&ast::FunctionParameter| {
-                matches!(parameter.ty, ast::FunctionParameterType::Simple(_))
-            };
-            if let Some(parameter) = stmt.parameters.parameters.iter().find(|p| !simple(p)) {
-                let name = parameter
-                    .name
-                    .as_ref()
-                    .expect("`resolve_function_parameters` requires every parameter's name");
-                reject!(
-                    parameter.span,
-                    "ANY TYPE parameter can only be used with procedure having \
-                     OPTIONS(strict_mode=false): {}",
-                    name.name
-                );
-            }
-            checked(self.catalog.check_procedure_body(&ProcedureBody {
-                name_path: &stmt.name.name_strs(),
-                arguments: &arguments,
-                span: body.span,
-                sql: self.src,
-            }))?;
-        }
-        self.reject_procedure_options(stmt, &mut option_list)?;
-
-        Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
-            name_path: identifier_vector(&stmt.name),
-            create_mode,
-            signature: r::ProcedureSignature { arguments },
-            option_list,
-            procedure_body,
-        }))
-    }
-
-    fn resolve_function_parameters(
+    pub(super) fn resolve_function_parameters(
         &self,
         parameters: &ast::FunctionParameters,
         kind: DeclarationKind,
@@ -999,8 +900,6 @@ fn aggregate_argument_outside_aggregate(expr: &r::Expr) -> Option<(&str, Option<
 
 const SQL_FUNCTION: &str = "SQL function";
 
-const PROCEDURE: &str = "procedure";
-
 fn is_templated(arguments: &[FunctionArgument]) -> bool {
     arguments.iter().any(|argument| {
         matches!(
@@ -1020,7 +919,7 @@ fn query_parameter(node: Node<'_>) -> Option<ast::QueryParameter> {
     Some(ast::QueryParameter { name, span })
 }
 
-fn reject_query_parameter_in_body(
+pub(super) fn reject_query_parameter_in_body(
     parameter: Option<ast::QueryParameter>,
     routine: &str,
     routine_name: &str,

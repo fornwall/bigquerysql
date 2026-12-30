@@ -164,7 +164,7 @@ pub mod script {
         resolved,
     };
 
-    pub use crate::analyzer::procedure_options::check_script_step;
+    pub use crate::analyzer::ddl::procedure::check_script_step;
     pub use crate::bigquery::nesting_depth::{procedure_type_error, variable_type_error};
     pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::bigquery::statement_check::{StatementCheck, statement_check};
