@@ -5,6 +5,11 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 ## Unreleased
 
+### Changed
+
+- `ExpressionEvaluation::Unknown` tells a value that needs no query, but a variable that is not known,
+  from a `Deferred` one.
+
 ### Added
 
 - `StepAnalyzer::ends_early` is called if the check of a script leaves out steps that a run may come

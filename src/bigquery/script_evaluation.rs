@@ -8,16 +8,17 @@ use crate::types::Type;
 pub enum ExpressionEvaluation {
     /// The value is computable during the dry run.
     Fold,
-    /// The value is known only when the script runs.
+    /// The value is known only when the script runs, though BigQuery finds it without a query: a
+    /// part of it is a variable whose value is not known, or names the job.
+    Unknown,
+    /// The value is that of a query, which is a child job of the script.
     Deferred,
     /// The expression uses this feature, which script evaluation does not support.
     Unsupported(&'static str),
 }
 
-/// The system variables that name what a dry run does not have or date it. BigQuery folds some of
-/// them, to values that nobody can tell beforehand.
-const UNPREDICTABLE_VARIABLES: [&str; 5] = [
-    "current_job_id",
+/// The system variables that BigQuery folds to values that nobody can tell beforehand.
+const UNPREDICTABLE_VARIABLES: [&str; 4] = [
     "last_job_id",
     "reservation",
     "script.creation_time",
@@ -26,12 +27,14 @@ const UNPREDICTABLE_VARIABLES: [&str; 5] = [
 
 /// Classifies a resolved script expression: it folds if every part of it is a literal,
 /// a constant with a known value, a declared parameter, a system variable whose value a dry run
-/// can tell or a builtin call that folds.
+/// can tell or a builtin call that folds. One that folds is a child job too if its computation
+/// fails.
 pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
     use crate::analyzer::functions::builtins::ScriptEvaluation;
     use crate::resolved::visit::{Node, Visitable};
 
     let mut result = ExpressionEvaluation::Fold;
+    let mut is_unknown = false;
     let mut pending = vec![(expression, false, false)];
     while let Some((expression, type_only, array_element)) = pending.pop() {
         let mut nodes = expression.descendants();
@@ -46,16 +49,23 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                 result = ExpressionEvaluation::Deferred;
             }
             let folds = match expression {
+                r::Expr::Constant { constant, .. } if !type_only && constant.value.is_none() => {
+                    is_unknown = true;
+                    true
+                }
+                r::Expr::SystemVariable { name, .. } => {
+                    is_unknown |= UNPREDICTABLE_VARIABLES.contains(name);
+                    *name != "current_job_id"
+                }
                 r::Expr::Literal { .. }
+                | r::Expr::Constant { .. }
                 | r::Expr::Cast { .. }
                 | r::Expr::MakeStruct { .. }
                 | r::Expr::GetStructField { .. }
                 | r::Expr::GetJsonField { .. } => true,
-                r::Expr::Constant { constant, .. } => type_only || constant.value.is_some(),
                 r::Expr::Parameter { declaration, .. } => {
                     *declaration == r::ParameterDeclaration::Declared
                 }
-                r::Expr::SystemVariable { name, .. } => !UNPREDICTABLE_VARIABLES.contains(name),
                 r::Expr::FunctionCall { function, args, .. } => match function {
                     Function::Builtin(builtin) => {
                         if *builtin == BuiltinFunction::InternalMakeArray {
@@ -97,5 +107,8 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
             }
         }
     }
-    result
+    match result {
+        ExpressionEvaluation::Fold if is_unknown => ExpressionEvaluation::Unknown,
+        result => result,
+    }
 }

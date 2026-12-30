@@ -43,9 +43,13 @@ DECLARE x STRING DEFAULT @@error.message
 DECLARE x STRING DEFAULT @@current_job_id
   tree: Deferred QueryStmt
 DECLARE x STRING DEFAULT @@last_job_id
-  tree: Deferred QueryStmt
+  tree: Unknown QueryStmt
 DECLARE x STRING DEFAULT @@script.job_id
+  tree: Unknown QueryStmt
+DECLARE x STRING DEFAULT CONCAT(@@script.job_id, SESSION_USER())
   tree: Deferred QueryStmt
+DECLARE x STRING DEFAULT (SELECT 'a'); DECLARE y STRING DEFAULT UPPER(x)
+  tree: Unknown QueryStmt
 
 # A dry run folds some calls and defers others
 DECLARE x DEFAULT RAND()
