@@ -76,6 +76,41 @@ pub(crate) fn graphs_read_by(query: &ast::Query) -> impl Iterator<Item = &ast::P
         })
 }
 
+/// The error of syntax that BigQuery does not know when it parses the statement once more to train
+/// the model. What it cannot parse comes before what it does not support.
+pub(crate) fn unknown_syntax(stmt: &ast::CreateModelStatement) -> Option<Error> {
+    use ast::BinaryOp::{IsDistinctFrom, IsNotDistinctFrom};
+    let nodes = Node::CreateModelStatement(stmt).descendants();
+    let found = nodes.filter_map(|node| {
+        Some(match node {
+            Node::FromQuery(query) => (false, query.span.start, "Syntax error: Unexpected FROM"),
+            // SHORTCUT: the token that ends the text differs in parentheses and after an alias.
+            Node::MatchRecognizeClause(clause) => (
+                false,
+                clause.span.start,
+                "Syntax error: Expected end of input but got \"(\"",
+            ),
+            Node::GraphTableQuery(graph) => (
+                false,
+                graph.span.start,
+                "Syntax error: Expected \")\" but got keyword MATCH",
+            ),
+            Node::Expr(ast::Expr::Binary {
+                op: IsDistinctFrom | IsNotDistinctFrom,
+                span,
+                ..
+            }) => (true, span.end, "IS DISTINCT FROM is not supported"),
+            Node::Select(select) if select.from.is_some() => {
+                let qualify = select.qualify.as_ref()?;
+                (true, qualify.span.end, "QUALIFY is not supported")
+            }
+            _ => return None,
+        })
+    });
+    let (.., message) = found.min_by_key(|(is_parsed, at, _)| (*is_parsed, *at))?;
+    Some(invalid!("{message}"))
+}
+
 /// The error of the clauses that BigQuery checks before it reads the training query.
 pub(crate) fn clause_error(stmt: &ast::CreateModelStatement) -> Option<Error> {
     let transform = stmt.transform.as_ref().map_or(Ok(()), check_transform);

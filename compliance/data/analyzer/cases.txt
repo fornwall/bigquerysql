@@ -7239,7 +7239,7 @@ create_model.test :: create model t1 options (abc = def)\n :: {{}}	passing(overr
 create_model.test :: create model t1 options (abc = def, abc = 2)\n	failing	needs analyzer context we cannot set: got ERROR: unsupported option abc ⏎  ⏎ (recorded under [disallow_duplicate_options], a setting this crate has no counterpart for) (want ERROR: Duplicate option sp…
 create_model.test :: create model t1 remote with connection (key1="connection1", key2="connection1")\n	passing	
 create_model.test :: create model t1 remote with connection (key1="connection1", key2=connection2)\n	failing	tree expected, we errored: got ERROR: Multiple connections in CONNECTION clause is not supported [at 1:29] (want CreateModelStmt ⏎ +-name_path=t1 ⏎ +-is_remote=TRUE ⏎ +-connection_list= ⏎   +-Connecti…
-create_model.test :: create model t1 remote with connection connection1\n :: {{+REMOTE_MODEL,}}	passing	
+create_model.test :: create model t1 remote with connection connection1\n :: {{+REMOTE_MODEL,}}	passing(override)	
 create_model.test :: create model t1 remote with connection connection1\n :: {{}}	passing(override)	
 create_model.test :: create model t1 remote\n :: {{+REMOTE_MODEL,}}	passing(override)	
 create_model.test :: create model t1 remote\n :: {{}}	passing(override)	
@@ -7250,7 +7250,7 @@ create_model.test :: create model t1 with connection connection1 as select 1 a\n
 create_model.test :: create model t1\ninput (i1 INT64, i2 FLOAT64)\noutput (o1 BOOL)\nremote with connection connection1\noptions (abc = def)\n	passing(override)	
 create_model.test :: create model t1\ninput (i1 INT64, i2 FLOAT64)\noutput (o1 BOOL)\ntransform(a, 2 as b)\nremote with connection connection1\noptions (abc = def)\nas select * from t2;\n	passing(override)	
 create_model.test :: create model t1\nremote with connection ``\n	passing	
-create_model.test :: create model t1\nremote with connection default\n	passing	
+create_model.test :: create model t1\nremote with connection default\n	passing(override)	
 create_model.test :: create model t1\nremote with connection default\n :: #2	ignored	recorded against another catalog (use_database): use_database=SpecialCatalog
 create_model.test :: create model tt\nas (training_data as (select 1 a))\n	passing(override)	
 create_model.test :: create model tt\nas (training_data as (select 1))\n	passing(override)	

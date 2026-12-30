@@ -459,6 +459,45 @@ CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG') AS WITH RECURSIVE r A
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG') AS (training_data AS (WITH RECURSIVE r AS (SELECT 1 AS n) SELECT n, 2 AS label FROM r))
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 
+# A model takes no syntax that BigQuery does not know when it trains it
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS FROM (SELECT 1 AS a, 2 AS label)
+  Syntax error: Unexpected FROM
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT nosuch AS a, 2 AS label FROM t QUALIFY TRUE
+  QUALIFY is not supported
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label WHERE 1 IS NOT DISTINCT FROM 2
+  IS DISTINCT FROM is not supported
+CREATE MODEL m TRANSFORM (a IS DISTINCT FROM 1 AS b, label) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
+  IS DISTINCT FROM is not supported
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT b AS a, 2 AS label FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES MAX(x) AS b PATTERN (z) DEFINE z AS TRUE)
+  Syntax error: Expected end of input but got "("
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT * FROM GRAPH_TABLE(g MATCH (a) COLUMNS (1 AS x, 2 AS label))
+  Syntax error: Expected ")" but got keyword MATCH
+# What it cannot parse comes first, then the first that it does not support.
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT (FROM UNNEST([1])) AS a, 2 AS label FROM t QUALIFY TRUE
+  Syntax error: Unexpected FROM
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label FROM t WHERE 1 IS DISTINCT FROM 2 QUALIFY TRUE
+  IS DISTINCT FROM is not supported
+CREATE MODEL m OPTIONS(model_type='linear_reg', num_clusters=2) AS SELECT 1 AS a, 2 AS label FROM t QUALIFY TRUE
+  QUALIFY is not supported
+CREATE MODEL m AS FROM (SELECT 1 AS a, 2 AS label)
+  training options cannot be empty
+
+# The options of a remote model are checked after its connection
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+CREATE MODEL m REMOTE WITH CONNECTION nosuch.conn OPTIONS(max_iterations=0) AS FROM (SELECT 1 AS a)
+  ConnectionNotFound: Not found: Connection conn
+CREATE MODEL m WITH CONNECTION nosuch.conn AS SELECT 1 AS a
+  training options cannot be empty
+CREATE MODEL m REMOTE WITH CONNECTION sq_scratch.conn AS SELECT 1 AS a
+  training options cannot be empty
+CREATE MODEL m REMOTE WITH CONNECTION sq_scratch.conn OPTIONS(max_iterations=0) AS SELECT 1 AS a
+  Option MODEL_TYPE must be specified in the model training.
+CREATE MODEL m REMOTE WITH CONNECTION sq_scratch.conn OPTIONS(model_type='linear_reg', endpoint='e') AS SELECT 1 AS a
+  MODEL_TYPE must not be set when specifying endpoint training option.
+CREATE MODEL m REMOTE WITH CONNECTION sq_scratch.conn OPTIONS(max_iterations=0) AS SELECT nosuch FROM t QUALIFY TRUE
+  QUALIFY is not supported
+
 # What an option requires of its value and of the others, ahead of the query
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', vertex_ai_model_id='x') AS SELECT 1 a, 2 label
   vertex_ai_model_id or vertex_ai_model_version_aliases can only be set when model_registry is set to 'vertex_ai'.

@@ -756,7 +756,6 @@ REMOTE_FUNCTION on maximum
 
 REMOTE_MODEL on maximum
 `CREATE MODEL ds.m REMOTE OPTIONS(endpoint='https://example.com')` answers `Unsupported remote model endpoint …`; WITH CONNECTION, and INPUT and OUTPUT, also resolve (2026-08-02; resolver_stmt.cc:3426-3466).
-off: REMOTE is not supported
 
 REPEAT on maximum
 Accepts `REPEAT SELECT 1; UNTIL TRUE END REPEAT;`.

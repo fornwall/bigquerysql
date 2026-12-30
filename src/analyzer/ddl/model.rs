@@ -43,6 +43,9 @@ impl Analyzer<'_> {
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {
                 self.property_graph_named(&graph.name_strs(), Some(graph.span))?;
             }
+            if stmt.is_remote {
+                self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
+            }
             return Err(error);
         }
         let create_mode = create_mode_of!(stmt, "CREATE MODEL")?;

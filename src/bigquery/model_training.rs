@@ -1,6 +1,6 @@
 //! What BigQuery requires of the options and of the columns that it trains a model with.
 
-use super::model::Hyperparameter;
+use super::model::{Hyperparameter, unknown_syntax};
 use super::option_setting::is_unset;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -313,14 +313,10 @@ impl<'a> Training<'a> {
         Ok(())
     }
 
-    /// Checks the options, as BigQuery does once the tables are found and before it reads the
-    /// query.
+    /// Checks the options, as BigQuery does once the tables and the connection are found and before
+    /// it reads the query.
     pub(crate) fn check_options(&self, stmt: &ast::CreateModelStatement) -> Result<()> {
         let model_type = &self.model_type;
-        let checks_its_connection_first = stmt.is_remote && stmt.with_connection.is_some();
-        if checks_its_connection_first {
-            return Ok(());
-        }
         if stmt
             .options
             .as_ref()
@@ -330,6 +326,9 @@ impl<'a> Training<'a> {
         }
         if stmt.transform.is_some() && stmt.queries.is_some() {
             reject!("TRANSFORM clause cannot be used with aliased query list.");
+        }
+        if let Some(error) = unknown_syntax(stmt) {
+            return Err(error);
         }
         let mut endpoint = ENDPOINT_OPTIONS.iter().filter(|name| self.sets(name));
         match endpoint.next() {
