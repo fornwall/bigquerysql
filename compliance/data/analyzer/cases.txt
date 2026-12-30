@@ -8530,7 +8530,7 @@ create_table_function.test :: create table function myfunc()\n  language SQL ;\n
 create_table_function.test :: create table function myfunc()\n  language SQL\n  as select 1 x;\n	passing	
 create_table_function.test :: create table function myfunc()\n  returns table<x string>\n  language SQL ;\n	passing	
 create_table_function.test :: create table function myfunc()\n  returns table<x string>\n  language SQL\n    as """5""";\n	passing	
-create_table_function.test :: create table function myfunc()\n  returns table<x string>\n  with connection (key1="connection1", key2=connection2)\n  language python;\n	passing(override)	
+create_table_function.test :: create table function myfunc()\n  returns table<x string>\n  with connection (key1="connection1", key2=connection2)\n  language python;\n	failing	tree expected, we errored: got ERROR: Multiple connections in CONNECTION clause is not supported [at 3:8] (want CreateTableFunctionStmt ⏎ +-name_path=myfunc ⏎ +-signature=() -> TABLE<x STRING> ⏎ +-has…
 create_table_function.test :: create table function myfunc()\n  returns table<x string>\n  with connection connection1;\n	passing	
 create_table_function.test :: create table function myfunc()\n  returns table<x string>\n  with connection connection1\n  language PyThOn;\n	passing(override)	
 create_table_function.test :: create table function myfunc()\n  returns table<x string>\n  with connection connection1\n  language javascript;\n	passing(override)	

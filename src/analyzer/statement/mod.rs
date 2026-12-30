@@ -85,19 +85,17 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     if let Some(error) = clause_error(stmt) {
         return Err(error);
     }
-    let recursion_error = crate::bigquery::with_recursive::check_placement(
-        stmt,
-        analyzer.src,
-        analyzer.analyze_options.in_script_or_session,
-    )
-    .err();
+    let in_script_or_session = analyzer.analyze_options.in_script_or_session;
+    let recursion_error =
+        crate::bigquery::with_recursive::check_placement(stmt, analyzer.src, in_script_or_session)
+            .err();
     // A missing table's error precedes the misplaced recursion's.
     let recursion_error = match recursion_error {
         Some(error) if all_named_tables_found(analyzer, stmt) => return Err(error),
         error => error,
     };
 
-    analyzer.look_up_connection(connection_found_before_analysis(stmt))?;
+    analyzer.look_up_connection(connection_found_before_analysis(stmt, in_script_or_session))?;
 
     let transaction = |command| Ok(r::Statement::Transaction(r::TransactionStmt { command }));
     let mut resolved = match &stmt.kind {

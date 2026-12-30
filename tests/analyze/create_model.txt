@@ -120,6 +120,8 @@ CREATE MODEL m OPTIONS() AS (a AS (SELECT 1 AS x), b AS (SELECT * FROM NoSuchTab
   Table not found: NoSuchTable at [1:72]
 CREATE MODEL m REMOTE WITH CONNECTION nosuch.conn
   ConnectionNotFound: Not found: Connection conn
+CREATE TEMP MODEL d.m REMOTE WITH CONNECTION nosuch.conn
+  Temporary models may not be qualified at [1:19]
 CREATE MODEL m AS GRAPH nosuch MATCH (a) RETURN 1 AS x
   PropertyGraphNotFound: Not found: Property graph nosuch
 CREATE MODEL m AS SELECT * FROM GRAPH_TABLE(nosuch MATCH (a) COLUMNS (1 AS x))

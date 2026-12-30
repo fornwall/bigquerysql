@@ -232,7 +232,8 @@ impl<'a> Request<'a> {
             if let Some(reads) = tables_looked_up_before_analysis(self.statement) {
                 self.look_up_tables(&reads)?;
             }
-            let connection = connection_found_before_analysis(self.statement);
+            let connection =
+                connection_found_before_analysis(self.statement, self.options.in_script_or_session);
             self.analyzer().look_up_connection(connection)?;
         }
         Ok(())

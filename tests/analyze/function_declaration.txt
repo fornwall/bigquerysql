@@ -668,6 +668,12 @@ CREATE TABLE FUNCTION sq_scratch.f(x NOPE) RETURNS TABLE<a INT64> LANGUAGE pytho
   ConnectionNotFound: Not found: Connection nosuch
 CREATE TABLE FUNCTION sq_scratch.f(x INT64) WITH CONNECTION us.nosuch AS SELECT x AS a
   WITH CONNECTION clause must be used with LANGUAGE clause at [1:45]
+CREATE TEMP TABLE FUNCTION f(x NOPE) RETURNS TABLE<a INT64> LANGUAGE python WITH CONNECTION us.nosuch AS 'x'
+  CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.
+CREATE TABLE FUNCTION sq_scratch.f(x INT64) RETURNS TABLE<a INT64> LANGUAGE python WITH CONNECTION (a = 'x', b = 'y') AS 'x'
+  Multiple connections in CONNECTION clause is not supported at [1:89]
+CREATE TABLE FUNCTION sq_scratch.f(x INT64) RETURNS TABLE<a INT64> LANGUAGE python WITH CONNECTION DEFAULT OPTIONS(nope = 1) AS 'x'
+  CONNECTION DEFAULT is not supported at [1:100]
 CREATE PROCEDURE sq_scratch.p(x NOPE) WITH CONNECTION us.nosuch OPTIONS(nope = 1) LANGUAGE PYTHON
   Not found: Connection nosuch at [1:1]
 CREATE PROCEDURE sq_scratch.p() WITH CONNECTION nosuch OPTIONS(engine = 'SPARK') LANGUAGE PYTHON AS 'x'
@@ -678,8 +684,22 @@ CREATE PROCEDURE sq_scratch.p(x NOPE) WITH CONNECTION us.nosuch BEGIN SELECT 1; 
   Type not found: NOPE at [1:33]
 CREATE PROCEDURE sq_scratch.p(x INT64) WITH CONNECTION us.nosuch OPTIONS(nope = 1) BEGIN SELECT @p; END
   Connection not found: us.nosuch at [1:56]
+CREATE TEMP PROCEDURE p() WITH CONNECTION us.nosuch OPTIONS(engine = 'SPARK') LANGUAGE python AS 'x'
+  CREATE TEMP PROCEDURE is not supported at [1:1]
 CREATE PROCEDURE sq_scratch.p() WITH CONNECTION sq_scratch.conn BEGIN SELECT 1; END
   unsupported: `WITH CONNECTION` on a SQL procedure (BigQuery's response to one that it finds is not known)
+
+# The connections of a table function in another language than python are found after its signature
+CREATE TABLE FUNCTION sq_scratch.f(x NOPE) RETURNS TABLE<a INT64> LANGUAGE js WITH CONNECTION us.nosuch AS 'x'
+  Type not found: NOPE at [1:38]
+CREATE TABLE FUNCTION sq_scratch.f(x INT64) LANGUAGE js WITH CONNECTION us.nosuch AS 'x'
+  TVF whose language is js must specify a return type; only REMOTE TVF and SQL TVF can omit return type at [1:1]
+CREATE TABLE FUNCTION sq_scratch.f(x INT64) LANGUAGE remote WITH CONNECTION us.nosuch OPTIONS(nope = 1)
+  ConnectionNotFound: Connection not found: us.nosuch at [1:77]
+CREATE TABLE FUNCTION sq_scratch.f(x INT64) LANGUAGE remote WITH CONNECTION (a = 'x', a = 'y')
+  ConnectionNotFound: Connection not found: x at [1:82]
+CREATE TABLE FUNCTION sq_scratch.f(x INT64) LANGUAGE remote WITH CONNECTION DEFAULT
+  CONNECTION DEFAULT is not supported at [1:77]
 
 # A sql function takes only a null or empty library
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL) AS ('x')

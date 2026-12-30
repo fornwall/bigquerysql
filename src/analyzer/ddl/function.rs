@@ -6,6 +6,7 @@ use crate::analyzer::{
 use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
+use crate::bigquery::clauses::is_python;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::post_resolver::TemporaryObjects;
@@ -376,6 +377,13 @@ impl Analyzer<'_> {
             _ => None,
         };
         let language = table_function_language(stmt, query.is_some())?;
+        match &stmt.with_connection {
+            Some(clause) if is_python(stmt.language.as_ref()) => {
+                self.resolve_named_connection(clause)?;
+            }
+            Some(clause) => self.check_connection_argument(&clause.connection)?,
+            None => {}
+        }
 
         if let Some(query) = query {
             reject_query_parameter(query.as_node(), &stmt.declaration.name)?;

@@ -4,22 +4,33 @@
 use super::model;
 use crate::ascii::AsciiCase as _;
 use crate::ast::{
-    ConnectionClause, CreateScope, CreateTableStatement, Expr, OptionsEntry, Statement,
+    ConnectionClause, CreateScope, CreateTableStatement, Expr, Identifier, OptionsEntry, Statement,
     StatementKind, WithConnectionClause,
 };
 use crate::bigquery::DdlVerb;
-use crate::bigquery::routine_language::is_spark_language;
+use crate::bigquery::path::is_temporary_table_path;
+use crate::bigquery::routine_language::{PYTHON, is_spark_language};
 use crate::error::Error;
 
+/// The clause of `statement`, unless the analysis reports something else before it: that BigQuery
+/// has no temporary object of the kind, or what is wrong with a table function that is not in
+/// Python.
 fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
+    use CreateScope::Temporary;
     let clause = match &statement.unhinted().kind {
         StatementKind::CreateTable(create) => &create.with_connection,
-        StatementKind::CreateExternalTable(create) => &create.with_connection,
+        StatementKind::CreateExternalTable(create) if create.scope != Temporary => {
+            &create.with_connection
+        }
         StatementKind::CreateExternalSchema(create) => &create.with_connection,
         StatementKind::CreateModel(create) if create.is_remote => &create.with_connection,
         StatementKind::CreateFunction(create) => &create.connection,
-        StatementKind::CreateTableFunction(create) => &create.with_connection,
-        StatementKind::CreateProcedure(create) => &create.connection,
+        StatementKind::CreateTableFunction(create)
+            if create.scope != Temporary && is_python(create.language.as_ref()) =>
+        {
+            &create.with_connection
+        }
+        StatementKind::CreateProcedure(create) if create.scope != Temporary => &create.connection,
         StatementKind::ExportData(export) => &export.with_connection,
         StatementKind::LoadData(load) => &load.with_connection,
         _ => return None,
@@ -27,19 +38,32 @@ fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
     clause.as_ref()
 }
 
+pub(crate) fn is_python(language: Option<&Identifier>) -> bool {
+    language.is_some_and(|language| language.as_str().eq_ignore_case(PYTHON))
+}
+
 /// The clause with the connection that BigQuery finds before it analyzes `statement`, unless the
 /// clause has no place there. It finds that of a SQL procedure later.
 pub(crate) fn connection_found_before_analysis(
     statement: &Statement,
+    in_script_or_session: bool,
 ) -> Option<&WithConnectionClause> {
     let clause = with_connection(statement)?;
+    let is_qualified =
+        |name, scope| scope == CreateScope::Temporary && !is_temporary_table_path(name);
     match &statement.unhinted().kind {
         StatementKind::ExportData(_) => return None,
         StatementKind::CreateExternalSchema(create) if create.is_or_replace => return None,
         StatementKind::CreateFunction(create) if create.scope == CreateScope::Temporary => {
             return None;
         }
-        StatementKind::CreateTableFunction(create) if create.language.is_none() => return None,
+        StatementKind::CreateTable(create) if is_qualified(&create.name, create.scope) => {
+            return None;
+        }
+        StatementKind::CreateModel(create) if is_qualified(&create.name, create.scope) => {
+            return None;
+        }
+        StatementKind::LoadData(load) if load.is_temp && !in_script_or_session => return None,
         StatementKind::CreateProcedure(create) => {
             let language = create.language.as_ref()?;
             is_spark_language(language.as_str()).then_some(())?;
@@ -52,9 +76,9 @@ pub(crate) fn connection_found_before_analysis(
 /// The error of a `WITH CONNECTION` clause that writes the connection out.
 pub(crate) fn unnamed_connection(statement: &Statement) -> Option<Error> {
     let clause = with_connection(statement)?;
-    let is_python = matches!(&statement.unhinted().kind, StatementKind::CreateFunction(create)
-        if create.language.as_ref().is_some_and(|name| name.as_str().eq_ignore_case("python")));
-    if is_python {
+    if let StatementKind::CreateFunction(create) = &statement.unhinted().kind
+        && is_python(create.language.as_ref())
+    {
         return None;
     }
     connection_name(&clause.connection).err()

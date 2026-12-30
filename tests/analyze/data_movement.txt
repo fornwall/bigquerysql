@@ -461,6 +461,10 @@ LOAD DATA INTO ds.t FROM FILES(uris=['gs://bucket/x.csv'], format='CSV') WITH CO
     connection: connection=sq_scratch.conn
     from_files_option_list: name=uris value=Literal(Array([String("gs://bucket/x.csv")]), ARRAY<STRING>)
     from_files_option_list: name=format value=Literal(String("CSV"), STRING)
+LOAD DATA INTO ds.t FROM FILES(uris=['gs://bucket/x.csv'], format='CSV') WITH CONNECTION us.nosuch
+  ConnectionNotFound: Not found: Connection nosuch
+LOAD DATA INTO TEMP TABLE t FROM FILES(uris=['gs://bucket/x.csv'], format='CSV') WITH CONNECTION us.nosuch
+  Use of LOAD DATA statement with TEMP TABLE requires a script or session
 
 # Export data reads uri then the query then the option map then format
 EXPORT DATA AS SELECT 1 AS a
