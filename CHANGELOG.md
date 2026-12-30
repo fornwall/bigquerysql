@@ -18,6 +18,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `builtin_name()` takes the place of its `name()`.
 - An argument that a call of a table function leaves out is `TvfArgument::Omitted`:
   `TableValuedFunctionArgument` has no `default_value`, and `optional()` takes no argument.
+- `Type::debug_string` takes the place of `Type::internal_type_name`.
 - `Model` tells with `enable_global_explain` whether `ML.GLOBAL_EXPLAIN` can read it.
 
 ## 0.5.0 - 2026-12-30

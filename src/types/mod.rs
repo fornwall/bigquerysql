@@ -691,12 +691,8 @@ impl Type {
         self.name_in(NameStyle::Sql).into_owned()
     }
 
-    /// The full type name in GoogleSQL's internal spelling, which writes `FLOAT64` as `DOUBLE`.
-    pub fn internal_type_name(&self) -> String {
-        self.name_in(NameStyle::Internal).into_owned()
-    }
-
-    /// The type as GoogleSQL's debug strings of resolved trees print it.
+    /// The full type name in GoogleSQL's internal spelling, which writes `FLOAT64` as `DOUBLE`, as
+    /// some messages of BigQuery do.
     pub fn debug_string(&self) -> String {
         self.name_in(NameStyle::Debug).into_owned()
     }
@@ -749,19 +745,17 @@ enum NameStyle {
     Sql,
     /// As BigQuery's messages do: with at most three fields.
     Message,
-    /// As `Sql`, but with GoogleSQL's internal names of the floating point types.
-    Internal,
-    /// As `Message`, with those internal names.
-    InternalMessage,
-    /// In full, as GoogleSQL's debug strings do.
+    /// In full, with GoogleSQL's internal names.
     Debug,
+    /// As `Message`, with the internal name of `FLOAT64`.
+    InternalMessage,
 }
 
 impl NameStyle {
     fn field_limit(self) -> usize {
         match self {
             NameStyle::Message | NameStyle::InternalMessage => 3,
-            NameStyle::Sql | NameStyle::Internal | NameStyle::Debug => usize::MAX,
+            NameStyle::Sql | NameStyle::Debug => usize::MAX,
         }
     }
 }

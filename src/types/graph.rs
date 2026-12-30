@@ -122,7 +122,6 @@ impl GraphElementType {
             .join(".");
         let property_style = match style {
             NameStyle::Sql => NameStyle::Message,
-            NameStyle::Internal => NameStyle::InternalMessage,
             other => other,
         };
         name_with_fields(

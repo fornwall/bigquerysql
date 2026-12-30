@@ -100,7 +100,7 @@ fn type_name(ty: &Type, parameters: &TypeParameterTree, collation: &Collation) -
             let names = fields.iter().map(|field| field.name.as_deref());
             struct_type_name(names.zip(fields.iter().enumerate().map(field)))
         }
-        ty => ty.internal_type_name(),
+        ty => ty.debug_string(),
     };
     match parameters.parameters {
         TypeParameters::Unspecified => {}

@@ -297,7 +297,7 @@ fn id_columns(call: Call<'_>, names: &[&str]) -> Result<Vec<Column>> {
             reject!(
                 "{function} expects the column {name} specified in id_cols to be INT64 or STRING \
                  type, but {} was passed.",
-                ty.internal_type_name()
+                ty.debug_string()
             );
         }
         ids.push(Column::new(*name, ty.clone()));
@@ -347,7 +347,7 @@ pub(super) fn check_planned(call: Call<'_>) -> Result<()> {
                 _ => (ty.is_numeric(), "INT64, FLOAT64, NUMERIC or BIGNUMERIC"),
             };
             if !fits {
-                return Err(wrong_type(name, expected, ty.internal_type_name()));
+                return Err(wrong_type(name, expected, ty.debug_string()));
             }
         }
     }
