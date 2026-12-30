@@ -43,7 +43,7 @@ impl Analyzer<'_> {
             ast::PredicateRhs::List(list) => {
                 let operands = CallArguments::new(Some(left), list);
                 let args = self.resolve_arguments(operands, scope)?;
-                let function = like_function(quantifier, negated, false);
+                let function = quantified_like_function(quantifier, negated, false);
                 self.resolve_operator(function, args, operands.into(), like_loc)
             }
             ast::PredicateRhs::Subquery(query) => Err(invalid!(
@@ -68,7 +68,7 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                let function = like_function(quantifier, negated, true);
+                let function = quantified_like_function(quantifier, negated, true);
                 let operands = CallArguments::pair(left, array);
                 self.resolve_operator(function, args, operands.into(), like_loc)
             }
@@ -99,7 +99,11 @@ impl Analyzer<'_> {
     }
 }
 
-fn like_function(quantifier: ast::AnySomeAll, negated: bool, array: bool) -> BuiltinFunction {
+pub(crate) fn quantified_like_function(
+    quantifier: ast::AnySomeAll,
+    negated: bool,
+    array: bool,
+) -> BuiltinFunction {
     let any = !matches!(quantifier, ast::AnySomeAll::All);
     match (any, negated, array) {
         (true, false, false) => BuiltinFunction::InternalLikeAny,

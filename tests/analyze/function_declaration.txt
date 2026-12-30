@@ -469,19 +469,15 @@ CREATE PROCEDURE p() OPTIONS (description = CASE WHEN TRUE THEN 'a' END) BEGIN E
 CREATE PROCEDURE p() OPTIONS (description = CASE 1 WHEN 1 THEN 'a' END) BEGIN END
   Function not found: `$case_with_value` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = 'a' LIKE ANY ('a', 'b')) BEGIN END
-  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
-  BigQuery: Function not found: `$like_any` at [1:49]
+  Function not found: `$like_any` at [1:49]
 CREATE PROCEDURE p() OPTIONS (description = 1 NOT IN (1, 2)) BEGIN END
   Function not found: `$in` at [1:51]
 CREATE PROCEDURE p() OPTIONS (description = 1 IN UNNEST([1])) BEGIN END
-  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
-  BigQuery: Function not found: `$in_array` at [1:47]
+  Function not found: `$in_array` at [1:47]
 CREATE PROCEDURE p() OPTIONS (description = EXTRACT(DAY FROM DATE '2020-01-01')) BEGIN END
-  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
-  BigQuery: Function not found: `$extract` at [1:45]
+  Function not found: `$extract` at [1:45]
 CREATE PROCEDURE p() OPTIONS (description = INTERVAL 1 DAY) BEGIN END
-  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
-  BigQuery: Function not found: `$interval` at [1:45]
+  Function not found: `$interval` at [1:45]
 
 # A sql procedure rejects spark options in a fixed order
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = NULL) BEGIN END
@@ -1005,3 +1001,161 @@ CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_ty
   BigQuery: 'NOT_MASKING' is not a valid value; failed to set 'data_governance_type' in function OPTIONS
 CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(entry_point = 'x', data_governance_type = 'x') AS (REVERSE(x))
   'x' is not a valid value; failed to set 'data_governance_type' in function OPTIONS
+
+# The values of a procedure's options are resolved without functions, and a call that BigQuery
+# cannot find is named by its operator (dry runs of 2026-12-30)
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1/2) BEGIN END
+  Function not found: `$divide` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' LIKE ALL ('a', 'b')) BEGIN END
+  Function not found: `$like_all` at [1:63]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' NOT LIKE ANY ('a', 'b')) BEGIN END
+  Function not found: `$not_like_any` at [1:67]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' LIKE ANY UNNEST(['a'])) BEGIN END
+  Function not found: `$like_any_array` at [1:63]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' LIKE ALL UNNEST(['a'])) BEGIN END
+  Function not found: `$like_all_array` at [1:63]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' NOT LIKE ALL UNNEST(['a'])) BEGIN END
+  Function not found: `$not_like_all_array` at [1:67]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' LIKE SOME ('a', 'b')) BEGIN END
+  Function not found: `$like_any` at [1:63]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 NOT IN UNNEST([1])) BEGIN END
+  Function not found: `$in_array` at [1:65]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 IN (SELECT 1)) BEGIN END
+  Query error: Option description value has type BOOL which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' LIKE ANY (SELECT 'a')) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:73]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = EXTRACT(DAY FROM DATE '2020-01-01')) BEGIN END
+  Function not found: `$extract` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = EXTRACT(DATE FROM CURRENT_TIMESTAMP())) BEGIN END
+  Function not found: `CURRENT_TIMESTAMP` at [1:77]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = EXTRACT(DAY FROM CURRENT_TIMESTAMP() AT TIME ZONE 'UTC')) BEGIN END
+  Function not found: `CURRENT_TIMESTAMP` at [1:76]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = INTERVAL 1 DAY) BEGIN END
+  Function not found: `$interval` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = INTERVAL (1 + 2) DAY) BEGIN END
+  Function not found: `$add` at [1:69]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = INTERVAL '1-2' YEAR TO MONTH) BEGIN END
+  Query error: Option description value has type INTERVAL which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = [1][OFFSET(0)]) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: Element access using [OFFSET()] is not supported on values of type ARRAY<INT64> at [1:62]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = [1][0]) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: Element access using [] is not supported on values of type ARRAY<INT64> at [1:62]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = JSON '{}'.a) BEGIN END
+  Query error: Option description value has type JSON which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = JSON '{}'['a']) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: Subscript access using [] is not supported on values of type JSON at [1:68]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = STRUCT(1 AS a).a) BEGIN END
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (1+2, 3)) BEGIN END
+  Function not found: `$add` at [1:60]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = [1+2]) BEGIN END
+  Function not found: `$add` at [1:60]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CAST(1+2 AS STRING)) BEGIN END
+  Function not found: `$add` at [1:64]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CAST(1 AS STRING FORMAT '9')) BEGIN END
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = SAFE_CAST(1+2 AS STRING)) BEGIN END
+  Function not found: `$add` at [1:69]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = NET.HOST('a')) BEGIN END
+  Function not found: NET.HOST at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = SAFE.UPPER('a')) BEGIN END
+  Function not found: UPPER at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = d.f('a')) BEGIN END
+  Function not found: d.f at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = p.d.f('a')) BEGIN END
+  Function not found: p.d.f at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = COUNT(*)) BEGIN END
+  Function not found: `$count_star` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = SUM(1)) BEGIN END
+  Function not found: SUM at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = SUM(1) OVER ()) BEGIN END
+  Analytic function not allowed in option at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = ROW_NUMBER() OVER ()) BEGIN END
+  Analytic function not allowed in option at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = ARRAY(SELECT 1)) BEGIN END
+  Query error: Option description value has type ARRAY<INT64> which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = EXISTS(SELECT 1)) BEGIN END
+  Query error: Option description value has type BOOL which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a'.UPPER()) BEGIN END
+  Function not found: UPPER at [1:63]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = ('a').UPPER()) BEGIN END
+  Function not found: UPPER at [1:65]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (1+2).ABS()) BEGIN END
+  Function not found: `$add` at [1:60]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = IF(TRUE, 'a', 'b')) BEGIN END
+  Function not found: `IF` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = COALESCE('a', 'b')) BEGIN END
+  Function not found: COALESCE at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = NULLIF('a', 'b')) BEGIN END
+  Function not found: NULLIF at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CURRENT_DATE()) BEGIN END
+  Function not found: `CURRENT_DATE` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = CURRENT_DATE) BEGIN END
+  Function not found: `CURRENT_DATE` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = @@time_zone) BEGIN END
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 IS NULL) BEGIN END
+  Function not found: `$is_null` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE IS TRUE) BEGIN END
+  Function not found: `$is_true` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE IS NOT TRUE) BEGIN END
+  Function not found: `$is_true` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = NOT TRUE) BEGIN END
+  Function not found: `$not` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = -1) BEGIN END
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = -(1)) BEGIN END
+  Function not found: `$unary_minus` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 BETWEEN 0 AND 2) BEGIN END
+  Function not found: `$between` at [1:61]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 NOT BETWEEN 0 AND 2) BEGIN END
+  Function not found: `$between` at [1:65]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = WITH(a AS 1, a)) BEGIN END
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = WITH(a AS 1 + 2, a)) BEGIN END
+  Function not found: `$add` at [1:69]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = ARRAY_AGG(1 ORDER BY 1)) BEGIN END
+  Function not found: ARRAY_AGG at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = UPPER(@p)) BEGIN END
+  Function not found: UPPER at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 + @p) BEGIN END
+  Function not found: `$add` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = DATE_ADD(DATE '2020-01-01', INTERVAL 1 DAY)) BEGIN END
+  Function not found: DATE_ADD at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' COLLATE 'b') BEGIN END
+  Syntax error: Expected ")" but got keyword COLLATE at [1:63]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = COLLATE('a', 'b')) BEGIN END
+  Function not found: `COLLATE` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = f(x => 1)) BEGIN END
+  Function not found: f at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = AI.IF('a')) BEGIN END
+  Function not found: AI.`IF` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE != FALSE) BEGIN END
+  Function not found: `$not_equal` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 <> 2) BEGIN END
+  Function not found: `$not_equal` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 % 2) BEGIN END
+  Syntax error: Expected ")" but got "%" at [1:61]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 IS NOT DISTINCT FROM 2) BEGIN END
+  Function not found: `$is_not_distinct_from` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 ^ 2) BEGIN END
+  Function not found: `$bitwise_xor` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 | 2) BEGIN END
+  Function not found: `$bitwise_or` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 - 2) BEGIN END
+  Function not found: `$subtract` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 * 2) BEGIN END
+  Function not found: `$multiply` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 >= 2) BEGIN END
+  Function not found: `$greater_or_equal` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a' NOT LIKE 'b') BEGIN END
+  Function not found: `$like` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 IS NOT NULL) BEGIN END
+  Function not found: `$is_null` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE OR FALSE) BEGIN END
+  Function not found: `$or` at [1:59]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 >> 2) BEGIN END
+  Function not found: `$bitwise_right_shift` at [1:61]
+

@@ -11,6 +11,7 @@ pub(super) use operator::{binary_operator_function, unary_operator_function};
 mod parameter;
 mod predicate;
 mod quantified;
+pub(super) use quantified::quantified_like_function;
 pub(super) mod special_args;
 pub(crate) mod subquery;
 pub(super) mod suggestion;

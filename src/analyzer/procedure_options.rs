@@ -1,5 +1,5 @@
 use super::Analyzer;
-use super::expr::{binary_operator_function, unary_operator_function};
+use super::expr::{binary_operator_function, quantified_like_function, unary_operator_function};
 use super::hint_or_option::{OPTION_CLAUSE, option_entries, unknown_option_message};
 use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
@@ -260,21 +260,34 @@ fn reads_subquery(value: &r::Expr) -> bool {
 }
 
 /// Rejects a value that calls a function or reads a parameter, neither of which BigQuery resolves
-/// in a procedure's options.
+/// in a procedure's options (dry runs of 2026-12-30).
 fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
-    let call_or_parameter = ast::visit::Node::Expr(value)
+    use ast::Expr as E;
+    let mut expressions = ast::visit::Node::Expr(value)
         .descendants()
-        .filter_map(ast::visit::Node::as_expr)
-        .find(|expr| !calls_nothing(expr));
-    Err(match call_or_parameter {
-        None => return Ok(()),
-        Some(
-            ast::Expr::NamedParameter { span, .. } | ast::Expr::PositionalParameter { span, .. },
-        ) => invalid!(*span, "Parameters are not supported"),
-        Some(_) => match missing_function(value) {
-            Some((name, span)) => {
-                invalid!(span, "Function not found: {name}")
-            }
+        .filter_map(ast::visit::Node::as_expr);
+    let Some(expr) = expressions.find(|expr| !calls_nothing(expr)) else {
+        return Ok(());
+    };
+    // BigQuery looks for the function of a call before it resolves the arguments, but for these.
+    match expr {
+        E::FunctionCall {
+            chained_base: Some(operand),
+            ..
+        } => reject_call_or_parameter(operand)?,
+        E::Extract { source, .. } => reject_call_or_parameter(source)?,
+        E::IntervalExpr { value, .. } => reject_call_or_parameter(value)?,
+        _ => {}
+    }
+    Err(match expr {
+        E::NamedParameter { span, .. } | E::PositionalParameter { span, .. } => {
+            invalid!(*span, "Parameters are not supported")
+        }
+        E::AnalyticFunctionCall { span, .. } => {
+            invalid!(*span, "Analytic function not allowed in option")
+        }
+        _ => match missing_function(expr) {
+            Some((name, span)) => invalid!(span, "Function not found: {name}"),
             None => Error::unsupported(
                 "a procedure option value that calls a function or operator in a shape whose \
                  BigQuery error is not known (BigQuery resolves these values without its function \
@@ -284,68 +297,98 @@ fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
     })
 }
 
+/// Whether BigQuery resolves `expr` itself, though perhaps not what is in it.
 fn calls_nothing(expr: &ast::Expr) -> bool {
-    is_literal_value(expr)
-        || matches!(
-            expr,
-            ast::Expr::Path(_)
-                | ast::Expr::Parenthesized { .. }
-                | ast::Expr::Cast { .. }
-                | ast::Expr::ArrayConstructor { .. }
-                | ast::Expr::StructConstructorWithParens { .. }
-                | ast::Expr::StructConstructorWithKeyword { .. }
-                | ast::Expr::ExpressionWithAlias { .. }
-                | ast::Expr::ExpressionSubquery { .. }
-                | ast::Expr::SystemVariable { .. }
-        )
+    use ast::Expr as E;
+    match expr {
+        E::Path(_)
+        | E::Parenthesized { .. }
+        | E::Cast { .. }
+        | E::ArrayConstructor { .. }
+        | E::StructConstructorWithParens { .. }
+        | E::StructConstructorWithKeyword { .. }
+        | E::ExpressionWithAlias { .. }
+        | E::ExpressionSubquery { .. }
+        | E::SystemVariable { .. }
+        | E::DotIdentifier { .. }
+        | E::WithExpression { .. }
+        | E::Unary {
+            op: ast::UnaryOp::Plus,
+            ..
+        }
+        | E::In {
+            rhs: ast::PredicateRhs::Subquery(_),
+            ..
+        } => true,
+        E::IntervalExpr { value, .. } => matches!(**value, E::StringLiteral { .. }),
+        _ => is_literal_value(expr),
+    }
 }
 
-/// The function BigQuery reports as not found for a value that calls one: the outermost.
-fn missing_function(value: &ast::Expr) -> Option<(String, Span)> {
-    let (function, span) = match value {
-        ast::Expr::Parenthesized { inner, .. } => return missing_function(inner),
-        ast::Expr::Unary {
-            op: ast::UnaryOp::Plus,
-            operand,
-            ..
-        } => return missing_function(operand),
-        ast::Expr::FunctionCall {
-            name,
-            chained_base: None,
-            span,
-            ..
-        } if name.names.len() == 1 => {
-            return Some((to_identifier_literal(&name.names[0].name), *span));
+/// The function that BigQuery looks for where `expr` calls one or applies an operator.
+fn missing_function(expr: &ast::Expr) -> Option<(String, Span)> {
+    use BuiltinFunction as B;
+    use ast::Expr as E;
+    let (function, span) = match expr {
+        E::FunctionCall { name, args, .. } => {
+            let mut names = name.name_strs();
+            if let ([name], [E::Star { .. }]) = (&*names, &**args)
+                && name.eq_ignore_case("COUNT")
+            {
+                names = vec![B::InternalCountStar.name()];
+            } else if let [prefix, _, ..] = *names
+                && prefix.eq_ignore_case("SAFE")
+            {
+                names.remove(0);
+            }
+            let names = Vec::from_iter(names.into_iter().map(to_identifier_literal));
+            return Some((names.join("."), name.span));
         }
-        ast::Expr::Unary { op, span, .. } => (unary_operator_function(*op)?, *span),
-        ast::Expr::Binary {
+        E::Unary { op, span, .. } => (unary_operator_function(*op)?, *span),
+        E::Binary {
             op, right, span, ..
         }
-        | ast::Expr::BitwiseShift {
+        | E::BitwiseShift {
             op,
             right,
             shift_loc: ast::Location { span },
             ..
         } => (binary_operator_function(*op, right), *span),
-        ast::Expr::And { span, .. } => (BuiltinFunction::InternalAnd, *span),
-        ast::Expr::Or { span, .. } => (BuiltinFunction::InternalOr, *span),
-        ast::Expr::Concat { span, .. } => (BuiltinFunction::InternalConcatOp, *span),
-        ast::Expr::Between { between_loc, .. } => {
-            (BuiltinFunction::InternalBetween, between_loc.span)
-        }
-        ast::Expr::In {
-            rhs: ast::PredicateRhs::List(_),
-            in_loc,
+        E::And { span, .. } => (B::InternalAnd, *span),
+        E::Or { span, .. } => (B::InternalOr, *span),
+        E::Concat { span, .. } => (B::InternalConcatOp, *span),
+        E::Between { between_loc, .. } => (B::InternalBetween, between_loc.span),
+        E::In { rhs, in_loc, .. } => match rhs {
+            ast::PredicateRhs::List(_) => (B::InternalIn, in_loc.span),
+            ast::PredicateRhs::Unnest(_) => (B::InternalInArray, in_loc.span),
+            ast::PredicateRhs::Subquery(_) => return None,
+        },
+        E::Quantified {
+            op: ast::QuantifiedOp::Like { negated },
+            op_loc,
+            quantifier,
+            rhs,
             ..
-        } => (BuiltinFunction::InternalIn, in_loc.span),
-        ast::Expr::Case { operand, span, .. } => {
-            let function = if operand.is_some() {
-                BuiltinFunction::InternalCaseWithValue
+        } => {
+            let is_array = match rhs {
+                ast::PredicateRhs::List(_) => false,
+                ast::PredicateRhs::Unnest(_) => true,
+                ast::PredicateRhs::Subquery(_) => return None,
+            };
+            let function = quantified_like_function(quantifier.op, *negated, is_array);
+            (function, op_loc.span)
+        }
+        E::Case { operand, span, .. } => {
+            let has_operand = operand.is_some();
+            let function = if has_operand {
+                B::InternalCaseWithValue
             } else {
-                BuiltinFunction::InternalCaseNoValue
+                B::InternalCaseNoValue
             };
             (function, *span)
         }
+        E::Extract { span, .. } => (B::InternalExtract, *span),
+        E::IntervalExpr { span, .. } => (B::InternalInterval, *span),
         _ => return None,
     };
     Some((to_identifier_literal(function.name()), span))
