@@ -269,11 +269,6 @@ impl SignatureArgument {
         SignatureArgument::typed(ty, ArgumentCardinality::Repeated, occurrences)
     }
 
-    /// An optional parameter that matched `occurrences` (zero or one) arguments.
-    pub fn optional(ty: Type, occurrences: usize) -> SignatureArgument {
-        SignatureArgument::typed(ty, ArgumentCardinality::Optional, occurrences)
-    }
-
     pub(crate) fn any_type(cardinality: ArgumentCardinality) -> SignatureArgument {
         SignatureArgument {
             ty: None,
@@ -501,21 +496,22 @@ impl Expr {
     /// The expression's type.
     pub fn ty(&self) -> &Type {
         match self {
-            Expr::Literal { ty, .. } => ty,
+            Expr::Literal { ty, .. }
+            | Expr::ArgumentRef { ty, .. }
+            | Expr::CatalogColumnRef { ty, .. }
+            | Expr::FunctionCall { ty, .. }
+            | Expr::Parameter { ty, .. }
+            | Expr::SystemVariable { ty, .. }
+            | Expr::Cast { ty, .. }
+            | Expr::MakeStruct { ty, .. }
+            | Expr::GetStructField { ty, .. }
+            | Expr::GetJsonField { ty, .. } => ty,
             Expr::ColumnRef { column, .. } => &column.ty,
-            Expr::ArgumentRef { ty, .. } | Expr::CatalogColumnRef { ty, .. } => ty,
-            Expr::FunctionCall { ty, .. } => ty,
             Expr::AggregateFunctionCall(call) => &call.ty,
             Expr::ArrayAggregate(array) => array.aggregate.ty(),
             Expr::AnalyticFunctionCall(call) => &call.ty,
-            Expr::Parameter { ty, .. } => ty,
             Expr::Constant { constant } => &constant.ty,
-            Expr::SystemVariable { ty, .. } => ty,
-            Expr::Cast { ty, .. } => ty,
-            Expr::MakeStruct { ty, .. } => ty,
             Expr::SubqueryExpr(s) => &s.ty,
-            Expr::GetStructField { ty, .. } => ty,
-            Expr::GetJsonField { ty, .. } => ty,
             Expr::WithExpr(with_expr) => &with_expr.ty,
             Expr::GraphGetElementProperty(property) => &property.property.ty,
         }
@@ -665,10 +661,8 @@ pub enum Value {
 
 impl Value {
     pub(crate) fn has_type(&self, ty: &Type) -> bool {
-        let mut pending = Vec::new();
-        let mut current = (self, ty);
-        loop {
-            let (value, ty) = current;
+        let mut pending = vec![(self, ty)];
+        while let Some((value, ty)) = pending.pop() {
             let matches = match value {
                 Value::Null => true,
                 Value::Int64(_) => *ty == Type::Int64,
@@ -689,32 +683,20 @@ impl Value {
                 Value::Range(value) => {
                     matches!(ty, Type::Range(element) if element.external_name() == value.element.name())
                 }
-                Value::Array(values) => {
-                    let Type::Array(element) = ty else {
-                        return false;
-                    };
-                    pending.extend(values.iter().map(|value| (value, element.as_ref())));
+                Value::Array(values) => ty.array_element().is_some_and(|element| {
+                    pending.extend(values.iter().map(|value| (value, element)));
                     true
-                }
-                Value::Struct(values) => {
-                    let Type::Struct(fields) = ty else {
-                        return false;
-                    };
-                    if values.len() != fields.len() {
-                        return false;
-                    }
+                }),
+                Value::Struct(values) => ty.struct_fields().is_some_and(|fields| {
                     pending.extend(values.iter().zip(fields.iter().map(|field| &field.ty)));
-                    true
-                }
+                    values.len() == fields.len()
+                }),
             };
             if !matches {
                 return false;
             }
-            let Some(next) = pending.pop() else {
-                return true;
-            };
-            current = next;
         }
+        true
     }
 
     pub(crate) fn equals(&self, other: &Self) -> bool {
