@@ -1,5 +1,6 @@
+use super::stub_function::{StubFunction, templated_function};
 use super::{catalog, resolved};
-use bigquerysql::catalog::{CatalogError, Table};
+use bigquerysql::catalog::{CatalogError, Table, UserDefinedFunction};
 use bigquerysql::{Catalog, ErrorKind, analyze};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -141,4 +142,36 @@ fn table_lookups(sql: &str) -> (bool, usize) {
         super::assert_well_formed(sql, statement.statement());
     }
     (analysis.is_ok(), catalog.0.get())
+}
+
+#[test]
+fn templates_that_each_call_the_two_before_resolve_once() {
+    /// The functions `d.f0`, `d.f1` and so on, and how often one is looked up.
+    struct Chain(Vec<Arc<StubFunction>>, Cell<usize>);
+
+    impl Catalog for Chain {
+        fn find_function(
+            &self,
+            path: &[&str],
+        ) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
+            let number = path[path.len() - 1].trim_start_matches('f');
+            self.1.set(self.1.get() + 1);
+            Ok(self.0[number.parse::<usize>().expect("a number")].clone())
+        }
+    }
+
+    let functions = (0..24).map(|at: usize| {
+        let body = match at {
+            0 | 1 => "x".to_owned(),
+            _ => format!("d.f{}(x) + d.f{}(x)", at - 1, at - 2),
+        };
+        Arc::new(StubFunction {
+            name_path: vec!["d".to_owned(), format!("f{at}")],
+            ..templated_function(&body)
+        })
+    });
+    let chain = Chain(functions.collect(), Cell::new(0));
+    analyze("SELECT d.f23(1)", &chain).unwrap();
+    // The call, and the two in each body but the first two.
+    assert_eq!(chain.1.get(), 1 + 2 * 22);
 }

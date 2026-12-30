@@ -156,6 +156,10 @@ impl<'a> Analyzer<'a> {
         }
         let root = Node::Expr(template.body);
         let mut analyzer = self.analyzer_of_template(function.name_path(), &template, root);
+        // Without what is known already, a chain of templates that each call the two before it would
+        // resolve the first of them as often as there are ways to reach it.
+        let known = &mut self.templated_functions.specializations;
+        analyzer.templated_functions.specializations = std::mem::take(known);
         let body_arguments: Vec<_> = (arguments.iter().zip(args))
             .map(|(argument, arg)| {
                 let kind = TableValuedFunctionArgumentKind::Scalar(arg.ty().clone());
@@ -185,6 +189,7 @@ impl<'a> Analyzer<'a> {
                 })?,
         };
         self.next_column_id = analyzer.next_column_id;
+        self.templated_functions.specializations = analyzer.templated_functions.specializations;
         let result = Some(body.ty().clone());
         function.specialize_sql_body(r::FunctionSignature { arguments, result }, body)
     }
