@@ -13,13 +13,7 @@ pub(crate) fn check_placement(
     in_script_or_session: bool,
 ) -> Result<()> {
     use ast::StatementKind as K;
-    if !stmt
-        .span
-        .text(src)
-        .as_bytes()
-        .windows(9)
-        .any(|word| word.eq_ignore_ascii_case(b"recursive"))
-    {
+    if !mentions_recursive(stmt.span.text(src)) {
         return Ok(());
     }
     let is_temporary = |scope| scope == ast::CreateScope::Temporary;
@@ -71,6 +65,13 @@ pub(crate) fn check_placement(
         Some(message) => reject!("{message}"),
         None => Ok(()),
     }
+}
+
+fn mentions_recursive(sql: &str) -> bool {
+    // Without an early exit, the search for a rare letter is compiled to vector instructions.
+    let has_v = (sql.bytes()).fold(false, |found, byte| found | (byte | 0x20 == b'v'));
+    let mut words = sql.as_bytes().array_windows();
+    has_v && words.any(|word: &[u8; 9]| word.eq_ignore_ascii_case(b"recursive"))
 }
 
 /// The query whose rows `statement` returns or stores.
