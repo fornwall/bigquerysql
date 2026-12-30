@@ -361,7 +361,7 @@ tree_types! {
         pub name_path: Vec<String>,
         pub table_name_path: Vec<String>,
         pub index_type: IndexType,
-        pub table_scan: Option<TableScan>,
+        pub table_scan: TableScan,
         pub alter_action_list: Vec<AlterAction>,
         pub is_if_exists: bool,
     }

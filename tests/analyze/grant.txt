@@ -47,11 +47,8 @@ REVOKE SELECT, INSERT ON SCHEMA ds FROM 'g'
 # A privilege may name columns but not fields inside one
 REVOKE SELECT(Key, Value), INSERT(Value) ON TABLE KeyValue FROM 'g'
   tree: RevokeStmt object_type_list=[TABLE] name_path=[KeyValue] grantee_expr_list=[Literal(String("g"), STRING)]
-    privilege_list: action_type=SELECT
-      unit_list: name_path=[Key]
-      unit_list: name_path=[Value]
-    privilege_list: action_type=INSERT
-      unit_list: name_path=[Value]
+    privilege_list: action_type=SELECT column_list=[Key, Value]
+    privilege_list: action_type=INSERT column_list=[Value]
 GRANT SELECT (a.b) ON TABLE KeyValue TO 'g'
   Privileges on nested fields are not supported in GRANT at [1:15]
 

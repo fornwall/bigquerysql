@@ -177,7 +177,7 @@ nodes! {
     GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, GroupingCall,
     GroupingSet, GroupingSetMultiColumn, IndexItem, InsertRow, InsertStmt, LoadDataStmt,
     MatchRecognizePatternExpr, MatchRecognizeVariableDefinition, MeasureGroup, MergeStmt, MergeWhen,
-    ObjectUnit, OrderByItem, OutputColumn, PivotColumn, PrimaryKey, Privilege, QueryStmt,
+    OrderByItem, OutputColumn, PivotColumn, PrimaryKey, Privilege, QueryStmt,
     ResolvedOption, Scan, SetOperationItem, Statement, TableScan, TransactionStmt, TruncateStmt,
     TvfArgument, UndropStmt, UnpivotArg, UpdateItem, UpdateStmt, WithEntry, WithPartitionColumns,
 }

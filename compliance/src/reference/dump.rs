@@ -802,8 +802,12 @@ trees! {
         enforced = &false,
         referencing_column_list?,
     }
-    Privilege("Privilege") |privilege| { action_type, unit_list }
-    ObjectUnit("ObjectUnit") |unit| { name_path }
+    Privilege("Privilege") |privilege| {
+        action_type,
+        unit_list = (privilege.column_list.iter())
+            .map(|column| node!("ObjectUnit"; name_path = &vec![column.clone()]))
+            .collect::<Vec<_>>(),
+    }
     GraphElementTable("GraphElementTable") |table| {
         alias,
         input_scan,

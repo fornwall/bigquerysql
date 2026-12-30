@@ -285,7 +285,7 @@ impl Analyzer<'_> {
             name_path: identifier_vector(&stmt.name),
             table_name_path: identifier_vector(table_name),
             index_type: kind,
-            table_scan: Some(table_scan),
+            table_scan,
             alter_action_list,
             is_if_exists: stmt.is_if_exists,
         }))

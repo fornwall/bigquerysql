@@ -171,7 +171,6 @@ impl Validator<'_> {
             | Node::DropIndexStmt(_)
             | Node::GrantOrRevokeStmt(_)
             | Node::Privilege(_)
-            | Node::ObjectUnit(_)
             | Node::GraphElementLabel(_)
             | Node::GraphPropertyDeclaration(_)
             | Node::WithPartitionColumns(_) => {}

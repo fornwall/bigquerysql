@@ -61,21 +61,19 @@ fn resolve_privileges(privileges: &ast::Privileges, verb: &str) -> Result<Vec<r:
         .privileges
         .iter()
         .map(|privilege| {
-            let mut unit_list = Vec::new();
+            let mut column_list = Vec::new();
             for path in privilege.paths.iter().flatten() {
-                if path.names.len() > 1 {
+                let [column] = &path.names[..] else {
                     reject!(
                         path.span,
                         "Privileges on nested fields are not supported in {verb}"
                     );
-                }
-                unit_list.push(r::ObjectUnit {
-                    name_path: identifier_vector(path),
-                });
+                };
+                column_list.push(column.name.to_string());
             }
             Ok(r::Privilege {
                 action_type: privilege.action.name.to_string(),
-                unit_list,
+                column_list,
             })
         })
         .collect()

@@ -144,12 +144,8 @@ tree_types! {
     /// A role or privilege a `GRANT` or `REVOKE` names.
     pub struct Privilege {
         pub action_type: String,
-        pub unit_list: Vec<ObjectUnit>,
-    }
-
-    /// A column or field path a privilege is restricted to.
-    pub struct ObjectUnit {
-        pub name_path: Vec<String>,
+        /// The columns that it is restricted to, if any.
+        pub column_list: Vec<String>,
     }
 
     /// An `EXPORT DATA` statement.
