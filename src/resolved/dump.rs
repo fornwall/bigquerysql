@@ -11,7 +11,7 @@ use super::tree_types::{Field, Fields};
 use super::visit::{Node, Visitable};
 use super::*;
 use crate::analyzer::tvf::{relation_schema_text, signature_text};
-use crate::catalog::{self, TableValuedFunctionResult, TableValuedFunctionSignature};
+use crate::catalog::{self, TableValuedFunctionSignature};
 use crate::{stable_sort, types};
 use std::fmt::{self, Write as _};
 use std::mem;
@@ -271,10 +271,7 @@ leaves! {
     TableValuedFunctionSignature => |signature| (
         "{} -> {}",
         signature_text("", &signature.arguments, true),
-        match &signature.result {
-            TableValuedFunctionResult::AnyRelation => "ANY TABLE".to_owned(),
-            TableValuedFunctionResult::RelationWithSchema(columns) => relation_schema_text(columns),
-        }
+        (signature.result.as_deref()).map_or_else(|| "ANY TABLE".to_owned(), relation_schema_text)
     );
 }
 

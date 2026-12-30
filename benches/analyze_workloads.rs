@@ -5,7 +5,7 @@ use bigquerysql::{
     AnalyzeOptions, Column, SimpleCatalog, SimpleTable, Type, analyze_parsed, ast,
     catalog::{
         SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-        TableValuedFunctionResult, TableValuedFunctionSignature,
+        TableValuedFunctionSignature,
     },
     parse, resolved,
     types::StructField,
@@ -84,7 +84,7 @@ fn table_valued_function() -> SimpleTableValuedFunction {
         ))
         .chain(scalars)
         .collect(),
-        result: TableValuedFunctionResult::RelationWithSchema(output),
+        result: Some(output),
     };
     SimpleTableValuedFunction::new(["tvf"], signature)
 }

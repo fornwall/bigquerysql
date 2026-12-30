@@ -5,8 +5,7 @@
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
-        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionResult,
-        TableValuedFunctionSignature,
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionSignature,
     },
     encoding::interval::Interval,
     resolved::{Expr, Value, validate::validate},
@@ -70,7 +69,7 @@ fn catalog() -> SimpleCatalog {
             ["scalar_only"],
             TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
-                result: TableValuedFunctionResult::RelationWithSchema(out()),
+                result: Some(out()),
             },
         ))
 }

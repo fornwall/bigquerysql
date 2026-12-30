@@ -162,9 +162,6 @@ impl Analyzer<'_> {
             .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
                 &*function,
             ))?;
-        if let Some(reason) = &function.unsupported_call_reason {
-            return Err(Error::unsupported(reason));
-        }
         let function = match function.templated_body() {
             Some(body) => self.specialize_table_function(&*function, &body, tvf, &arguments)?,
             None => function,

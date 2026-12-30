@@ -10,8 +10,7 @@ use crate::bigquery::post_resolver;
 use crate::bigquery::routine_language::SQL;
 use crate::catalog::{
     Column, SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
-    TemplatedFunctionBody,
+    TableValuedFunctionArgumentKind, TableValuedFunctionSignature, TemplatedFunctionBody,
 };
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::UserDefinedFunction;
@@ -231,16 +230,12 @@ impl<'a> Analyzer<'a> {
             .collect();
         let root = Node::Query(template.body);
         let mut analyzer = self.analyzer_of_template(&function.name_path, template, root);
-        let declared_schema = match &function.signature.result {
-            TableValuedFunctionResult::RelationWithSchema(columns) => Some(columns.clone()),
-            TableValuedFunctionResult::AnyRelation => None,
-        };
         let body = analyzer
             .resolve_table_function_body(
                 template.body.span,
                 template.body,
                 &body_arguments,
-                declared_schema,
+                function.signature.result.clone(),
             )
             .map_err(|error| named.body_error(tvf.span, error))?;
         reject_variables(r::visit::Node::Scan(&body.query), named.written)?;
@@ -276,7 +271,7 @@ impl<'a> Analyzer<'a> {
         };
         let signature = TableValuedFunctionSignature {
             arguments: specialized,
-            result: TableValuedFunctionResult::RelationWithSchema(schema),
+            result: Some(schema),
         };
         let definition = SimpleTableValuedFunction {
             resolved_body: stored.query,

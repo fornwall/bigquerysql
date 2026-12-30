@@ -3,7 +3,7 @@ use bigquerysql::catalog::{
     Constant, GraphElementLabel, GraphElementTable, GraphPropertyDeclaration,
     GraphPropertyDefinition, GraphPropertyValue, PropertyGraph, SimpleTableValuedFunction,
     TableKind, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
+    TableValuedFunctionSignature,
 };
 use bigquerysql::column_schema::{PartitionKind, TimeGranularity};
 use bigquerysql::resolved::Value;
@@ -33,7 +33,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
                         "x INT64, label STRING",
                     )),
                 )],
-                result: TableValuedFunctionResult::RelationWithSchema(columns("found BOOL")),
+                result: Some(columns("found BOOL")),
             },
         ));
     let fields = vec![

@@ -109,22 +109,13 @@ impl TableValuedFunctionArgument {
     }
 }
 
-/// The declared result of a [`TableValuedFunctionSignature`].
-#[derive(Debug, Clone, PartialEq)]
-pub enum TableValuedFunctionResult {
-    /// A table whose schema only the call determines.
-    AnyRelation,
-    /// A table with these columns.
-    RelationWithSchema(Vec<Column>),
-}
-
 /// The arguments and the declared result of a table-valued function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableValuedFunctionSignature {
     /// The parameters, in positional order.
     pub arguments: Vec<TableValuedFunctionArgument>,
-    /// The declared result.
-    pub result: TableValuedFunctionResult,
+    /// The columns of the table that a call returns; `None` if only the call determines them.
+    pub result: Option<Vec<Column>>,
 }
 
 /// A table-valued function of a [`Catalog`](super::Catalog), which a `FROM` clause can call, such
@@ -178,16 +169,12 @@ pub struct SimpleTableValuedFunction {
     pub name_path: Vec<String>,
     /// The signature that calls are matched against.
     pub signature: TableValuedFunctionSignature,
-    /// The columns of a call. If the signature returns
-    /// [`AnyRelation`](TableValuedFunctionResult::AnyRelation), they follow those of the call's
-    /// first argument, a table.
+    /// The columns of a call. If the signature has no [`result`](TableValuedFunctionSignature), they
+    /// follow those of the call's first argument, a table.
     pub output_columns: Vec<Column>,
     /// The resolved query of a SQL table function, which materialized view checks and
     /// stored-body nesting limits look through; `None` when there is none to inspect.
     pub resolved_body: Option<crate::resolved::Scan>,
-    /// Why calls cannot be analyzed, which analysis reports as unsupported; `None` when they
-    /// can.
-    pub unsupported_call_reason: Option<String>,
 }
 
 impl SimpleTableValuedFunction {
@@ -198,13 +185,9 @@ impl SimpleTableValuedFunction {
     ) -> Self {
         Self {
             name_path: name_path.into_iter().map(Into::into).collect(),
-            output_columns: match &signature.result {
-                TableValuedFunctionResult::RelationWithSchema(columns) => columns.clone(),
-                TableValuedFunctionResult::AnyRelation => Vec::new(),
-            },
+            output_columns: signature.result.clone().unwrap_or_default(),
             signature,
             resolved_body: None,
-            unsupported_call_reason: None,
         }
     }
 
@@ -212,9 +195,7 @@ impl SimpleTableValuedFunction {
     /// one of the table that the call passes.
     pub(crate) fn resolve(&self, arguments: &[TvfArgument]) -> Option<Vec<Column>> {
         let input = match (&self.signature.result, arguments.first()) {
-            (TableValuedFunctionResult::AnyRelation, Some(TvfArgument::Relation(input))) => {
-                &input.schema[..]
-            }
+            (None, Some(TvfArgument::Relation(input))) => &input.schema[..],
             _ => &[],
         };
         let mut repeats = self

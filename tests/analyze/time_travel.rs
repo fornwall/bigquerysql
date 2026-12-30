@@ -3,7 +3,7 @@ use crate::schema::{columns, table};
 use crate::stub_function::{function, templated_function};
 use bigquerysql::catalog::{
     CatalogError, Constant, SimpleTableValuedFunction, Table, TableSnapshot,
-    TableValuedFunctionResult, TableValuedFunctionSignature, UserDefinedFunction,
+    TableValuedFunctionSignature, UserDefinedFunction,
 };
 use bigquerysql::{AnalyzeOptions, Catalog, SimpleCatalog, TimeZone, Type, resolved as r};
 use std::cell::RefCell;
@@ -13,7 +13,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let time = r::Value::Timestamp(1_789_430_400_000_000);
     let table_function = TableValuedFunctionSignature {
         arguments: Vec::new(),
-        result: TableValuedFunctionResult::RelationWithSchema(columns("x INT64")),
+        result: Some(columns("x INT64")),
     };
     super::catalog()
         .with_table(table("lcc_plain", "x INT64"))

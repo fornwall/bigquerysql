@@ -43,7 +43,7 @@ pub use graph::{
 };
 pub use tvf::{
     SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
+    TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 
 pub use crate::bigquery::path::path_segments;

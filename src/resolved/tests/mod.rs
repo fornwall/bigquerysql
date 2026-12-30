@@ -2,8 +2,7 @@ use super::visit::{Node, NodeMut, Visitable, VisitableMut};
 use super::*;
 use crate::catalog::{
     self, Column, Constant, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
-    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 use crate::types::StructField;
 
@@ -88,7 +87,7 @@ fn catalog() -> crate::SimpleCatalog {
     };
     let table_function = |name: &str, arguments, column: &str| {
         let columns = vec![Column::new(column, Type::Int64)];
-        let result = TableValuedFunctionResult::RelationWithSchema(columns);
+        let result = Some(columns);
         SimpleTableValuedFunction::new([name], TableValuedFunctionSignature { arguments, result })
     };
     crate::SimpleCatalog::new()

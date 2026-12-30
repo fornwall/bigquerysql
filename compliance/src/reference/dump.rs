@@ -1675,7 +1675,9 @@ pub fn tvf_signature_string(signature: &c::TableValuedFunctionSignature) -> Stri
         let name = argument.name.as_ref();
         ty + &name.map_or(String::new(), |name| format!(" {name}"))
     });
-    format!("({arguments}) -> {}", tvf_result_string(&signature.result))
+    let result = signature.result.as_deref();
+    let result = result.map_or_else(|| "ANY TABLE".to_owned(), relation_schema_string);
+    format!("({arguments}) -> {result}")
 }
 
 /// The declared signature of a call, with the types of the arguments that take any.
@@ -1692,15 +1694,6 @@ fn call_signature_string(tvf: &r::TvfScan) -> String {
         }
     }
     tvf_signature_string(&signature)
-}
-
-fn tvf_result_string(result: &c::TableValuedFunctionResult) -> String {
-    match result {
-        c::TableValuedFunctionResult::AnyRelation => "ANY TABLE".to_owned(),
-        c::TableValuedFunctionResult::RelationWithSchema(columns) => {
-            relation_schema_string(columns)
-        }
-    }
 }
 
 fn concrete_signature_string(tvf: &r::TvfScan) -> String {

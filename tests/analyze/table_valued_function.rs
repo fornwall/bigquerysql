@@ -1,8 +1,7 @@
 use crate::schema::table;
 use bigquerysql::catalog::{
     SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument as Argument,
-    TableValuedFunctionArgumentKind as Kind, TableValuedFunctionResult as TableResult,
-    TableValuedFunctionSignature as Signature,
+    TableValuedFunctionArgumentKind as Kind, TableValuedFunctionSignature as Signature,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::types::StructField;
@@ -110,7 +109,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
     ] {
         let signature = Signature {
             arguments: vec![any_table()],
-            result: TableResult::AnyRelation,
+            result: None,
         };
         catalog = catalog.with_table_valued_function(SimpleTableValuedFunction {
             output_columns: schema(appended),
@@ -144,7 +143,7 @@ fn fixed(
 ) -> SimpleTableValuedFunction {
     let signature = Signature {
         arguments,
-        result: TableResult::RelationWithSchema(schema(output)),
+        result: Some(schema(output)),
     };
     SimpleTableValuedFunction::new([name], signature)
 }

@@ -16,7 +16,7 @@ use crate::bigquery::routine_language::{
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
     Column, ProcedureBody, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionResult, TableValuedFunctionSignature, checked,
+    TableValuedFunctionSignature, checked,
 };
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -386,10 +386,7 @@ impl Analyzer<'_> {
                             TableValuedFunctionArgument::new(a.kind.clone()).with_name(&a.name)
                         })
                         .collect(),
-                    result: match return_schema {
-                        Some(columns) => TableValuedFunctionResult::RelationWithSchema(columns),
-                        None => TableValuedFunctionResult::AnyRelation,
-                    },
+                    result: return_schema,
                 },
                 has_explicit_return_schema,
                 option_list,

@@ -3,7 +3,7 @@ use super::{resolved, tree};
 use crate::schema::columns;
 use bigquerysql::catalog::{
     ConstantEvaluation, SimpleTableValuedFunction, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
+    TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::{ErrorKind, SimpleCatalog};
@@ -30,7 +30,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
             arguments: vec![TableValuedFunctionArgument::new(
                 TableValuedFunctionArgumentKind::AnyRelation,
             )],
-            result: TableValuedFunctionResult::RelationWithSchema(columns("predicted FLOAT64")),
+            result: Some(columns("predicted FLOAT64")),
         },
     ))
 }

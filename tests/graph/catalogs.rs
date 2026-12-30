@@ -7,7 +7,7 @@ use bigquerysql::catalog::{
     Constant, GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
     GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
+    TableValuedFunctionSignature,
 };
 use bigquerysql::resolved::{Statement, Value};
 use bigquerysql::types::{MeasureType, StructField};
@@ -162,7 +162,7 @@ fn function(
 ) -> SimpleTableValuedFunction {
     let signature = TableValuedFunctionSignature {
         arguments,
-        result: TableValuedFunctionResult::RelationWithSchema(columns(output)),
+        result: Some(columns(output)),
     };
     SimpleTableValuedFunction::new([name], signature)
 }

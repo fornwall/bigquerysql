@@ -7,8 +7,8 @@ use bigquerysql::catalog::{
     GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
     GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
     SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
-    UserDefinedFunction, WindowOrdering, WindowSupport,
+    TableValuedFunctionArgumentKind, TableValuedFunctionSignature, UserDefinedFunction,
+    WindowOrdering, WindowSupport,
 };
 use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
@@ -361,16 +361,10 @@ fn table_valued_function(entry: &Entry) -> SimpleTableValuedFunction {
         (arguments, "TABLE<column_bool BOOL, column_bytes BYTES>")
     });
     let (result, output) = match result.strip_prefix("INPUT") {
-        Some(appended) => (
-            TableValuedFunctionResult::AnyRelation,
-            appended.strip_prefix(" AND ").map_or_default(schema),
-        ),
+        Some(appended) => (None, appended.strip_prefix(" AND ").map_or_default(schema)),
         None => {
             let (declared, returned) = result.split_once(" returning ").unwrap_or((result, result));
-            (
-                TableValuedFunctionResult::RelationWithSchema(schema(declared)),
-                schema(returned),
-            )
+            (Some(schema(declared)), schema(returned))
         }
     };
     let arguments = split_list(arguments).map(table_valued_function_argument);

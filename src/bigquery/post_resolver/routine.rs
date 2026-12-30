@@ -7,7 +7,7 @@ use crate::bigquery::option_setting::unevaluated_option;
 use crate::bigquery::routine_language::{
     JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language, unsupported_language,
 };
-use crate::catalog::{Column, TableValuedFunctionArgumentKind, TableValuedFunctionResult};
+use crate::catalog::{Column, TableValuedFunctionArgumentKind};
 
 /// What BigQuery rejects before it reads the stored bodies that the function uses.
 pub(super) fn unsupported_function(function: &r::CreateFunctionStmt) -> Result<()> {
@@ -346,7 +346,7 @@ pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Res
     if function.language != SQL {
         reject!("{}", unsupported_language(&function.language));
     }
-    if let TableValuedFunctionResult::RelationWithSchema(columns) = &function.signature.result
+    if let Some(columns) = &function.signature.result
         && function.query.is_some()
     {
         let mut seen = NameSet::default();
@@ -368,11 +368,7 @@ pub(super) fn declared_table_columns(function: &r::CreateTableFunctionStmt) -> R
         }
     }
     match &function.signature.result {
-        TableValuedFunctionResult::RelationWithSchema(columns)
-            if function.has_explicit_return_schema =>
-        {
-            unnamed_or_repeated_column(columns)
-        }
+        Some(columns) if function.has_explicit_return_schema => unnamed_or_repeated_column(columns),
         _ => Ok(()),
     }
 }
@@ -416,7 +412,7 @@ pub(super) fn table_function_depth(function: &r::CreateTableFunctionStmt) -> Res
             _ => {}
         }
     }
-    if let TableValuedFunctionResult::RelationWithSchema(columns) = &signature.result
+    if let Some(columns) = &signature.result
         && function.has_explicit_return_schema
     {
         for column in columns {
