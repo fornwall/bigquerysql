@@ -1512,9 +1512,9 @@ builtin_functions! {
     Search => "search" = REMOTE_SCALAR([
         Arbitrary,
         req(String).constrained(&CONSTANT_EXPRESSION),
-        named_opt(String, "json_scope").constrained(&CONSTANT_EXPRESSION),
-        named_opt(String, "analyzer").constrained(&CONSTANT_EXPRESSION),
-        named_opt(String, "analyzer_options").constrained(&CONSTANT_EXPRESSION),
+        named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")).constrained(&CONSTANT_EXPRESSION),
+        named_opt(String, "analyzer").default(&DefaultArgument::String("LOG_ANALYZER")).constrained(&CONSTANT_EXPRESSION),
+        named_opt(String, "analyzer_options").default(&DefaultArgument::String("{}")).constrained(&CONSTANT_EXPRESSION),
     ] -> Bool),
     Sec => "sec" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     Sech => "sech" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
@@ -1772,8 +1772,8 @@ builtin_functions! {
     Tanh => "tanh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     TextAnalyze => "text_analyze" = REMOTE_SCALAR([
         String,
-        named_opt(String, "analyzer"),
-        named_opt(String, "analyzer_options"),
+        named_opt(String, "analyzer").default(&DefaultArgument::String("LOG_ANALYZER")),
+        named_opt(String, "analyzer_options").default(&DefaultArgument::String("{}")),
     ] -> ArrayString),
     TfIdf => "tf_idf" = ANALYTIC([
         ArrayString,

@@ -361,7 +361,7 @@ SELECT SEARCH('a', 'b', analyzer_options => x) FROM (SELECT '{}' AS x)
 SELECT SEARCH(JSON '{}', x, json_scope => x) FROM (SELECT 'JSON_KEYS' AS x)
   Argument 2 to BIGQUERYGOOGLESQL:SEARCH must be a constant expression at [1:26]
 SELECT SEARCH(JSON '{}', 'b', json_scope => CONCAT('JSON', '_KEYS'))
-  tree: search(JSON, STRING, json_scope => STRING) -> BOOL
+  tree: search(JSON, STRING, json_scope => STRING, analyzer => STRING, analyzer_options => STRING) -> BOOL
 
 # The encoders of BigQuery ML check the size of the vocabulary and the threshold where they stand,
 # before they check what is encoded
