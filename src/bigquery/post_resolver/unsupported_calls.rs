@@ -37,6 +37,18 @@ pub(super) fn planned_builtin_table_functions(
     })
 }
 
+/// `SECURE_CONTEXT`, which reads a value of the request, in `stmt`.
+pub(super) fn secure_context(stmt: &r::Statement) -> Result<()> {
+    match stmt {
+        r::Statement::CreateView(_) => Ok(()),
+        r::Statement::CreateRowAccessPolicy(_) => reject!("SECURE_CONTEXT() is not supported."),
+        _ => reject!(
+            "SECURE_CONTEXT() is only supported inside logical view definitions or row access \
+             policy definitions."
+        ),
+    }
+}
+
 /// The builtin calls BigQuery does not support, which it checks once it has read the arguments.
 pub(super) fn unsupported_call(builtin: BuiltinFunction, args: &[r::Expr]) -> Result<()> {
     match builtin {

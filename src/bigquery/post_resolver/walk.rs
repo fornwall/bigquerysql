@@ -3,7 +3,7 @@
 use super::join_predicate::join_condition;
 use super::simplified::is_a_full_join;
 use crate::descendants::Descendants;
-use crate::function::UserDefinedFunction;
+use crate::function::{BuiltinFunction, UserDefinedFunction};
 use crate::resolved::{
     self as r,
     visit::{Node, Visitable as _},
@@ -27,6 +27,7 @@ pub(super) struct Contents {
     pub(super) subquery: bool,
     pub(super) user_defined_call: bool,
     pub(super) builtin_table_function: bool,
+    pub(super) secure_context: bool,
 }
 
 impl Contents {
@@ -68,6 +69,10 @@ impl Contents {
                 }
                 Node::Expr(expr) => {
                     contents.user_defined_call |= expr.user_defined_function().is_some();
+                    contents.secure_context |= matches!(
+                        expr.as_builtin_call(),
+                        Some((BuiltinFunction::SecureContext, _))
+                    );
                 }
                 _ => {}
             }

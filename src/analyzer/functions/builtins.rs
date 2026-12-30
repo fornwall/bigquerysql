@@ -1412,6 +1412,9 @@ builtin_functions! {
     ] -> Bool),
     Sec => "sec" = SAFE_SCALAR([Float64] -> Float64),
     Sech => "sech" = SAFE_SCALAR([Float64] -> Float64),
+    SecureContext => "secure_context" = RUNTIME_SCALAR(
+        [req(String).constrained(&NON_NULL_LITERAL)] -> String
+    ) { safe: RejectedByResolver },
     SessionUser => "session_user" = RUNTIME_SCALAR([] -> String) { column_default: true },
     Sha1 => "sha1" = SCALAR(DIGEST),
     Sha256 => "sha256" = SCALAR(DIGEST),

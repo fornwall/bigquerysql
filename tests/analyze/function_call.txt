@@ -931,6 +931,24 @@ SELECT AI.SIMILARITY(('a', 'b'), 'z', endpoint => 'gemini-embedding-2')
   Unsupported type STRUCT<STRING, STRING> for field `content1`. Supported types are STRING or ObjectRef. at [1:8]
 SELECT AI.SIMILARITY(JSON '1', 'z', endpoint => 'text-embedding-005')
 
+# SECURE_CONTEXT reads a value of the request, which only a logical view may do
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+CREATE VIEW ds.v AS SELECT SECURE_CONTEXT('x') AS a, ARRAY_INCLUDES([1], 1) AS b
+SELECT ARRAY_INCLUDES([1], 1), IF(FALSE, SECURE_CONTEXT('x'), 'a')
+  SECURE_CONTEXT() is only supported inside logical view definitions or row access policy definitions.
+CREATE MATERIALIZED VIEW ds.v AS SELECT SECURE_CONTEXT('x') AS s FROM t
+  SECURE_CONTEXT() is only supported inside logical view definitions or row access policy definitions.
+CREATE FUNCTION ds.f() AS (SECURE_CONTEXT('x'))
+  SECURE_CONTEXT() is only supported inside logical view definitions or row access policy definitions.
+CREATE ROW ACCESS POLICY p ON t GRANT TO ('allAuthenticatedUsers') FILTER USING (SECURE_CONTEXT('x') = 'a')
+  SECURE_CONTEXT() is not supported.
+SELECT SECURE_CONTEXT(LOWER('x'))
+  The argument to SECURE_CONTEXT must be a literal or query parameter at [1:23]
+CREATE VIEW ds.v AS SELECT SECURE_CONTEXT(CAST(NULL AS STRING)) AS s
+  The argument to SECURE_CONTEXT must be non-NULL at [1:43]
+SELECT SAFE.SECURE_CONTEXT('x')
+  Function SECURE_CONTEXT does not support SAFE error mode at [1:8]
+
 # The options of an AI function
 SELECT AI.IF('a', optimization_mode => 'minimize_cost', max_error_ratio => NULL), AI.IF('a', optimization_mode => NULL, max_error_ratio => 1.0)
 SELECT AI.IF('a', optimization_mode => 'x', max_error_ratio => 1.5)

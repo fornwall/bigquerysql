@@ -123,6 +123,9 @@ fn rules(
         tablesample::reservoir_method(stmt)?;
     }
     deferred.report(Before::Rules)?;
+    if contents.secure_context && !context.options.is_stored_definition {
+        unsupported_calls::secure_context(stmt)?;
+    }
     if contents.grouping_sets {
         grouping_sets::expansion_limits(stmt)?;
     }
