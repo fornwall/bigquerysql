@@ -127,6 +127,7 @@ tree_types! {
         /// The system procedure called, such as `BQ.ABORT_SESSION`; `None` for a
         /// catalog procedure.
         pub system_procedure: Option<SystemProcedure>,
+        /// What the procedure declares, one parameter for each argument.
         pub parameter_list: Vec<ProcedureSignatureArgument>,
         pub argument_list: Vec<CallArgument>,
     }

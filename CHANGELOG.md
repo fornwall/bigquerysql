@@ -8,21 +8,24 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 ### Changed
 
 - `Catalog::find_procedure` returns the parameters of a procedure, which `CallStmt::parameter_list`
-  and `CreateProcedureStmt::arguments` hold; `Procedure` and `ProcedureSignature` are gone.
+  and `CreateProcedureStmt::arguments` hold; `Procedure`, `ProcedureSignature` and
+  `CallStmt::procedure_name_path` are gone. `SystemProcedure::parameters()` replaces `signature()`,
+  and `service::script::procedure_type_error` takes the parameters.
 - In the resolved tree a connection is its name in place of a `Connection`, `PivotScan::for_expr` is
   a `PivotExpr`, and `GraphPathScan::cost_supertype` replaces `path_cost`.
 - `ast::Expr::FunctionCall` holds a node `FunctionCall`, which is also the `function` of an
   `AnalyticFunctionCall` and an `EstimatorFunctionCall`.
 - `TableValuedFunctionIdentity` names each of BigQuery's own table functions as `Builtin(name)`, but
-  for the three that have what their arguments name. `BuiltinTableValuedFunctionCall` is gone, and
-  `builtin_name()` takes the place of its `name()`.
+  for `GapFill`, `RangeSessionize` and `GraphExpand`, which hold what their arguments name.
+  `Prefixed` and `BuiltinTableValuedFunctionCall` are gone, and `builtin_name()` takes the place of
+  the `name()` of the latter.
 - An argument that a call of a table function leaves out is `TvfArgument::Omitted`:
   `TableValuedFunctionArgument` has no `default_value`, and `optional()` takes no argument.
 - `Type::debug_string` takes the place of `Type::internal_type_name`.
 - `Model` tells with `enable_global_explain` whether `ML.GLOBAL_EXPLAIN` can read it.
 - The microseconds in a unit of time are constants of `encoding::temporal` only.
 - `AnalysisKind::TableValuedFunctionNotFound` is gone: a missing table function is `NameNotFound`,
-  as a missing function is.
+  as a missing function is. A bad escape in a literal is a `Parse` error, not one of the lexer.
 - `StatementType::name()` returns a `String`, in place of `as_str()`.
 - `SimpleTable::dataset` and `SimpleTableValuedFunction::project` give the names that the hooks
   `canonical_table_name`, `canonical_table_function_name` and `numbered_table_name` of `Catalog` gave.
@@ -30,7 +33,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   value of a filter that reads no column.
 - `UserDefinedFunction` has the shape of `Table`: `definition()` returns a `SimpleFunction`, whose
   fields take the place of the other methods, and whose `group` is `None` for a function in SQL
-  only. `ResolvedFunctionBody` owns the body.
+  only. `specialize_sql_body` takes the `SimpleFunction` that a call resolves to, and
+  `ResolvedFunctionBody` owns the body.
 - `StatementType` has `GrantOnDataPolicy` and `RevokeOnDataPolicy`.
 - `ast::Select` and `ast::CallModifiers` hold rare clauses such as `group_by` and `having` in a `Box`,
   as do `Star` its `modifiers` and the items of a list their `order`.
@@ -46,6 +50,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `TableValuedFunction::specialize_sql_body` has no argument for its columns.
 - `CreateEntityStmt::body` is a JSON or string value, as is that of the new `AlterAction::SetAs`.
 - `ast::DmlTarget` is what a `DeleteStatement` or an `UpdateStatement` changes, with its alias.
+- `InsertStmt::query()` replaces the methods of `InsertSource`, whose `Rows` holds a `VALUES` list.
 - `Statement::Drop` is also `DROP FUNCTION`, whose types are `DropStmt::argument_types`.
 - `Privilege::column_list` holds the names of columns, in place of `unit_list`, and
   `AlterIndexStmt::table_scan` is not optional.
@@ -55,10 +60,11 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 - `service::analyze_script` analyzes a script as BigQuery's dry run does, and the module
   `service::script` lets a program that runs scripts take part: `StepEvaluator`, `StepAnalyzer`,
-  `analyze_steps`, `analyze_procedure_body`, `assign_variables`, `dynamic_statement` and
-  `remove_temporary_function`.
+  `analyze_steps`, `analyze_procedure_body`, `assign_variables`, `dynamic_statement`,
+  `drops_temporary_function` and `remove_temporary_function`.
 - `AnalyzeOptions::temporary_functions` and `in_procedure_body`, and
   `service::object_name::reads_session_table`.
+- `SimpleTable::full_name()`.
 - `BuiltinFunction` has `AddMonths`, `MonthsBetween` and `NextDay`.
 
 ### Removed
