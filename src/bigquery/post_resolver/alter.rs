@@ -164,21 +164,9 @@ fn type_change_allowed(from: &Type, to: &Type) -> bool {
 /// Whether a type with parameters `to` holds every value of one with `from`, where
 /// [`type_change_allowed`] allows the change of the type itself.
 fn parameters_widen(from: &TypeParameterTree, to: &TypeParameterTree) -> bool {
-    use TypeParameters as P;
-    let widens = match (from.parameters, to.parameters) {
-        (_, to) if to.is_max() || !to.is_specified() => true,
-        (P::StringLength(from), P::StringLength(to)) => to >= from,
-        (
-            P::NumericDigits { precision, scale },
-            P::NumericDigits {
-                precision: to_precision,
-                scale: to_scale,
-            },
-        ) => to_scale >= scale && to_precision - to_scale >= precision - scale,
-        _ => false,
-    };
     let mut children = to.children.iter().enumerate();
-    widens && children.all(|(at, to)| parameters_widen(from.child(at), to))
+    from.parameters.widen_to(to.parameters)
+        && children.all(|(at, to)| parameters_widen(from.child(at), to))
 }
 
 pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {

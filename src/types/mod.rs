@@ -179,6 +179,22 @@ impl TypeParameters {
         matches!(self, Self::MaxStringLength | Self::MaxNumericDigits { .. })
     }
 
+    /// Whether a type with the parameters `to` holds every value of the same type with these.
+    pub fn widen_to(self, to: Self) -> bool {
+        match (self, to) {
+            (_, to) if to.is_max() || !to.is_specified() => true,
+            (Self::StringLength(from), Self::StringLength(to)) => to >= from,
+            (
+                Self::NumericDigits { precision, scale },
+                Self::NumericDigits {
+                    precision: to_precision,
+                    scale: to_scale,
+                },
+            ) => to_scale >= scale && to_precision - to_scale >= precision - scale,
+            _ => false,
+        }
+    }
+
     /// Whether `ty` takes these parameters: a length for `STRING` and `BYTES`, a precision and
     /// scale within the limits of `NUMERIC` or `BIGNUMERIC`.
     pub fn is_compatible_with(self, ty: &Type) -> bool {
