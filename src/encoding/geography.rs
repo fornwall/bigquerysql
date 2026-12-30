@@ -3,6 +3,7 @@
 
 use super::double::format_g;
 
+mod antimeridian;
 mod geojson;
 mod planar;
 mod shapes;
@@ -189,8 +190,8 @@ impl Geography {
         wkt::to_text(self)
     }
 
-    /// The GeoJSON that `ST_ASGEOJSON` prints; `None` if a line or the polygon reaches the
-    /// longitude of 180 degrees, where BigQuery cuts them.
+    /// The GeoJSON that `ST_ASGEOJSON` prints, in which lines and polygons are cut at the longitude
+    /// of 180 degrees; `None` if that goes through a corner at a pole, where it is not known.
     pub fn to_geojson(&self) -> Option<String> {
         geojson::to_geojson(self)
     }

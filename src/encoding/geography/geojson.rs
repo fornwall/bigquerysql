@@ -1,10 +1,11 @@
 //! The GeoJSON form of geographies. Its edges are straight on a map of longitudes and latitudes,
 //! so lines get vertices in both directions.
 
+use super::antimeridian::{self, AROUND_MAP};
 use super::planar;
 use super::shapes::{Degrees, Options, Shapes, check_place};
+use super::sphere::Point;
 use super::sphere::polygon::Loop;
-use super::sphere::{Edge, Point};
 use super::{Error, Geography, Shape, degrees_text};
 use crate::ascii::is_space;
 use crate::encoding::double;
@@ -388,29 +389,39 @@ impl<'a> Coordinates<'a> {
     }
 }
 
-/// The GeoJSON that `ST_ASGEOJSON` prints; `None` if a line or the polygon reaches the longitude
-/// of 180 degrees.
+/// The GeoJSON that `ST_ASGEOJSON` prints; `None` if it is not known.
 pub(super) fn to_geojson(geography: &Geography) -> Option<String> {
-    if geography.polygon.is_full() {
-        return Some(FULL.to_owned());
-    }
-    // SHORTCUT: BigQuery cuts lines and polygons at this longitude. Doing the same needs the
-    // edges of its cut, on which the first vertex of a ring and the last digits depend.
-    if reaches_antimeridian(geography) {
-        return None;
-    }
+    let cut = if antimeridian::is_reached_by(geography) {
+        Some(antimeridian::cut(geography)?)
+    } else {
+        None
+    };
+    let line = |line: &[Point]| {
+        places_text(&match &cut {
+            None => planar::to_map(line),
+            Some(_) => antimeridian::line_to_map(line),
+        })
+    };
+    let ring = |ring: &Loop| {
+        places_text(&match &cut {
+            None => planar::to_map(&ring.closed_vertices().collect::<Vec<_>>()),
+            Some(_) => antimeridian::ring_to_map(ring),
+        })
+    };
+    let mut has_map_inside = cut.is_none() && antimeridian::is_inside(&geography.polygon);
     let [mut points, mut lines, mut polygons] = [const { Vec::new() }; 3];
-    for shape in geography.shapes() {
+    for shape in cut.as_ref().unwrap_or(geography).shapes() {
         match shape {
             Shape::Point(point) => {
                 points.push(place_text([point.longitude(), point.latitude()]));
             }
-            Shape::Line(line) => lines.push(line_text(line)),
+            Shape::Line(vertices) => lines.push(line(vertices)),
             Shape::Polygon(rings) => {
-                let rings = rings.iter().map(|ring| {
-                    let vertices: Vec<Point> = ring.closed_vertices().collect();
-                    line_text(&vertices)
-                });
+                // All other polygons lie in the holes of one that has the edge of the map inside.
+                let around = has_map_inside.then(|| places_text(&AROUND_MAP));
+                has_map_inside = false;
+                let rings = rings.iter().filter(|ring| !ring.vertices().is_empty());
+                let rings = around.into_iter().chain(rings.map(|each| ring(each)));
                 polygons.push(array_text(&rings.collect::<Vec<_>>()));
             }
         }
@@ -428,30 +439,6 @@ pub(super) fn to_geojson(geography: &Geography) -> Option<String> {
             array_text(&geometries)
         ),
     })
-}
-
-/// The whole sphere.
-const FULL: &str = "{ \"type\": \"Polygon\", \"coordinates\": \
-     [ [ [180, 90], [-180, 90], [-180, -90], [180, -90], [180, 90] ] ] } ";
-
-/// Whether a line or the polygon has a place at the longitude of 180 degrees or at a pole.
-fn reaches_antimeridian(geography: &Geography) -> bool {
-    // More than the coordinates of a pole and of points at 180 degrees are off.
-    const ERROR: f64 = 1e-15;
-
-    let reaches = |[a, b]: Edge| {
-        let [Point([ax, ay, _]), Point([bx, by, _])] = [a, b];
-        let has_end = [[ax, ay], [bx, by]]
-            .iter()
-            .any(|[x, y]| *x <= ERROR && y.abs() <= ERROR);
-        has_end || (ay > 0.0) != (by > 0.0) && (ax * by - bx * ay) / (by - ay) <= ERROR
-    };
-    let polygon = &geography.polygon;
-    let mut lines = geography.lines.iter().flat_map(|line| line.windows(2));
-    let mut rings = polygon.loops().iter().flat_map(Loop::oriented_edges);
-    lines.any(|ends| reaches([ends[0], ends[1]]))
-        || rings.any(reaches)
-        || polygon.contains(Point([-1.0, 0.0, 0.0]))
 }
 
 /// One or more geometries of a kind.
@@ -477,10 +464,7 @@ fn place_text([longitude, latitude]: Degrees) -> String {
     format!("[{}, {}]", degrees_text(longitude), degrees_text(latitude))
 }
 
-fn line_text(vertices: &[Point]) -> String {
-    let places: Vec<String> = planar::to_map(vertices)
-        .into_iter()
-        .map(place_text)
-        .collect();
+fn places_text(places: &[Degrees]) -> String {
+    let places: Vec<String> = places.iter().copied().map(place_text).collect();
     array_text(&places)
 }

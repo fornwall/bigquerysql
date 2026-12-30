@@ -70,7 +70,7 @@ pub(super) fn from_map(places: [Degrees; 2], [a, b]: [Point; 2], vertices: &mut 
 }
 
 /// The places on the map of the vertices of a line, with more of them where the shortest way is
-/// not straight there. The line must not reach 180 degrees or a pole.
+/// not straight there. Longitudes go on beyond 180 degrees where an edge crosses it.
 pub(super) fn to_map(vertices: &[Point]) -> Vec<Degrees> {
     let mut places: Vec<Degrees> = vertices
         .first()
@@ -84,7 +84,18 @@ pub(super) fn to_map(vertices: &[Point]) -> Vec<Degrees> {
     places
 }
 
+/// A place with its longitude some times around the sphere, if that is nearer to another place.
+fn nearest_turn(from: Degrees, [longitude, latitude]: Degrees) -> Degrees {
+    let way = longitude - from[0];
+    if way.abs() <= 180.0 {
+        return [longitude, latitude];
+    }
+    let turns = (way / 360.0).round_ties_even();
+    [from[0] + (way - turns * 360.0), latitude]
+}
+
 fn append_to_map(from: Degrees, [a, b]: [Point; 2], to: Degrees, places: &mut Vec<Degrees>) {
+    let to = nearest_turn(from, to);
     if is_near_enough([from, to], [a, b]) {
         places.push(to);
         return;
