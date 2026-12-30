@@ -188,6 +188,11 @@ SELECT AI.IF('x', max_error_ratio => 2.0) AS i, AI.EMBED('x', model => 'nosuch')
   Model nosuch is not supported for AI.EMBED.
 SELECT a FROM (SELECT 1 AS a) ORDER BY AI.SIMILARITY('x', 'y', model => 'nosuch')
   Model nosuch is not supported for AI.SIMILARITY.
+SELECT AI.EMBED('x', model => '')
+  The model argument of ai.embed cannot be empty.
+SELECT AI.EMBED('x', model => 'EmbeddingGemma-2')
+SELECT AI.SIMILARITY('x', 'y', model => 'embeddinggemma-2')
+  Model embeddinggemma-2 is not supported for AI.SIMILARITY.
 SELECT IF(FALSE, AI.EMBED('x', model => 'nosuch'), NULL) AS e, EXISTS(SELECT AI.EMBED('x', model => 'nosuch')) AS f
 
 # BigQuery reads the connection of an AI function before its arguments

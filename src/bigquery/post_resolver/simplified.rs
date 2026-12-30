@@ -32,8 +32,8 @@ pub(super) fn constant_arguments(
         .filter(|(_, arg)| !matches!(arg, r::Expr::Literal { .. } | r::Expr::Parameter { .. }))
 }
 
-/// The only model that BigQuery embeds with itself.
-const EMBEDDING_MODEL: &str = "embeddinggemma-300m";
+/// The models that BigQuery embeds with itself. AI.SIMILARITY takes only the first.
+const EMBEDDING_MODELS: [&str; 2] = ["embeddinggemma-300m", "embeddinggemma-2"];
 
 /// The rules in the order in which BigQuery checks them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,12 +113,18 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
         _ => return None,
     };
     let literal = |name| argument_named(signature, args, name)?.as_literal();
-    if let Some(r::Value::String(model)) = literal("model")
-        && !model.eq_ignore_case(EMBEDDING_MODEL)
-    {
-        let name = function.name().to_upper();
-        let error = format!("Model {model} is not supported for {name}.");
-        return Some((Rule::EmbeddingModel, error));
+    if let Some(r::Value::String(model)) = literal("model") {
+        let is_embed = *function == B::AiEmbed;
+        let models = &EMBEDDING_MODELS[..if is_embed { 2 } else { 1 }];
+        if !models.iter().any(|known| model.eq_ignore_case(known)) {
+            let name = function.name();
+            let error = if is_embed && model.is_empty() {
+                format!("The model argument of {name} cannot be empty.")
+            } else {
+                format!("Model {model} is not supported for {}.", name.to_upper())
+            };
+            return Some((Rule::EmbeddingModel, error));
+        }
     }
     if let Some(r::Value::String(endpoint)) = literal("endpoint")
         && let Some(error) = unsupported_endpoint(*function, endpoint)
