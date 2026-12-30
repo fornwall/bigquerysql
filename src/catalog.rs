@@ -227,8 +227,9 @@ pub trait Catalog {
         Ok(())
     }
 
-    /// The default time zone of the literals that [`ConstantEvaluator::Request`] and the
-    /// expression of a table's `FOR SYSTEM_TIME AS OF` clause read, overriding the one in
+    /// The default time zone in which analysis reads the constants of
+    /// [`ConstantEvaluator::Request`], the default values of columns and the expression of a
+    /// table's `FOR SYSTEM_TIME AS OF` clause, overriding the one in
     /// [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
     ///
     /// In BigQuery it is `America/Los_Angeles` in a request that does not set `@@time_zone`.
@@ -245,6 +246,13 @@ pub trait Catalog {
         _evaluator: ConstantEvaluator,
     ) -> Result<ConstantEvaluation, CatalogError> {
         Ok(ConstantEvaluation::NotEvaluated)
+    }
+
+    /// Why a string cannot be read as a value of `ty`, a date or time type, by `format`, the
+    /// `FORMAT` of a `CAST`: BigQuery checks it for the options of files, such as `date_format`.
+    /// The default checks nothing.
+    fn unusable_format(&self, _ty: &Type, _format: &str) -> Option<String> {
+        None
     }
 
     /// Checks the statements in the body of a procedure in strict mode, which BigQuery does before
@@ -316,7 +324,8 @@ pub trait Catalog {
 }
 
 /// The two evaluators of constant expressions in BigQuery, which differ in the functions they
-/// know. Both evaluate calls in the zone of [`Catalog::request_option_time_zone`].
+/// know. The default time zone of a call is that of [`Catalog::request_option_time_zone`] in both,
+/// even where analysis reads the literals in another one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConstantEvaluator {
     /// Evaluates what the analysis of a statement reads.

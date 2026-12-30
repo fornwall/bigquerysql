@@ -1,4 +1,4 @@
-use super::request;
+use super::{request, tree};
 use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
@@ -288,6 +288,17 @@ fn request_option_literals_use_the_evaluators_time_zone() {
         &ZonedCatalog,
     )
     .unwrap();
+    // So do those of a default value, but not those of an option that is evaluated later.
+    let columns = "a TIMESTAMP DEFAULT '1970-01-01 03:00:00'";
+    let default = tree(&ZonedCatalog, &format!("CREATE TABLE d.t ({columns})")).unwrap();
+    assert!(default.contains("Timestamp(0)"), "{default}");
+    let option = "description = CAST(TIMESTAMP '1970-01-01 00:00:00' AS STRING)";
+    let option = tree(
+        &ZonedCatalog,
+        &format!("ALTER VIEW d.v SET OPTIONS({option})"),
+    )
+    .unwrap();
+    assert!(option.contains("1970-01-01 00:00:00+00"), "{option}");
 }
 
 #[test]

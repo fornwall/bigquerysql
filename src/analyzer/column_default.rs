@@ -26,6 +26,17 @@ impl Analyzer<'_> {
         column_type: Option<&Type>,
         scope: &Scope,
     ) -> Result<r::ColumnDefaultValue> {
+        self.in_request_time_zone(|analyzer| {
+            analyzer.resolve_column_default_in_its_time_zone(expr, column_type, scope)
+        })
+    }
+
+    fn resolve_column_default_in_its_time_zone(
+        &mut self,
+        expr: &ast::Expr,
+        column_type: Option<&Type>,
+        scope: &Scope,
+    ) -> Result<r::ColumnDefaultValue> {
         let written = expr.span();
         let resolved = self.enclosed(
             |enclosing| {
