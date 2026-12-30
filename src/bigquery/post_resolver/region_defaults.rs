@@ -17,6 +17,7 @@ enum Takes {
     Int32,
     Int64,
     String,
+    Strings,
     /// A string literal that is one of these names, in any case, for the type that errors name.
     Name(&'static str, &'static str),
 }
@@ -30,7 +31,7 @@ const DEFAULT_LOCATION: &str = "default_location";
 const RESERVATION_FAIRNESS: &str = "enable_reservation_based_fairness";
 
 /// The options in the order in which BigQuery validates their values.
-const OPTIONS: [(&str, Takes); 23] = [
+const OPTIONS: [(&str, Takes); 25] = [
     ("default_kms_key_name", T::String),
     ("default_time_zone", T::String),
     ("default_query_job_timeout_ms", T::Int64),
@@ -74,6 +75,8 @@ const OPTIONS: [(&str, Takes); 23] = [
         "reusable_column_aliases_mode",
         T::Name("BigQueryConfig.ReusableColumnAliasesMode", "ON OFF"),
     ),
+    ("default_data_policy_projects", T::Strings),
+    ("preflight_fluid_autoscaling_reservations", T::Strings),
     ("disable_on_demand_billing", T::Bool),
     ("enable_fine_grained_dataset_acls_option", T::Bool),
     ("enable_global_queries_data_access", T::Bool),
@@ -89,6 +92,7 @@ impl Takes {
         match (self, expr.ty()) {
             (T::Bool, Type::Bool) | (T::Int32 | T::Int64, Type::Int64) => true,
             (T::String, Type::String) => true,
+            (T::Strings, Type::Array(element)) => matches!(**element, Type::String),
             (T::Name(..), Type::String) => expr.as_literal().is_some(),
             _ => is_untyped_null(expr),
         }
@@ -100,6 +104,7 @@ impl Takes {
             T::Int32 => "INT32".into(),
             T::Int64 => "INT64".into(),
             T::String => "STRING".into(),
+            T::Strings => "ARRAY<STRING>".into(),
             T::Name(name, _) => format!("google.cloud.bigquery.projectconfig.v1alpha1.{name}"),
         }
     }
@@ -157,13 +162,15 @@ pub(super) fn altered_defaults(
         settings.filter_map(|(setting, value)| Some((setting, value.as_deref()?)))
     };
     for (Setting { name, takes, .. }, value) in evaluated() {
-        if let (T::Name(_, names), Value::String(value)) = (takes, value)
-            && !is_one_of(names, value)
-        {
-            reject!(
-                "'{value}' is not a valid value; failed to set '{name}' in {}",
-                entity.alter_options.list_name()
-            );
+        let list = entity.alter_options.list_name();
+        match (takes, value) {
+            (T::Name(_, names), Value::String(value)) if !is_one_of(names, value) => {
+                reject!("'{value}' is not a valid value; failed to set '{name}' in {list}");
+            }
+            (T::Strings, Value::Array(values)) if values.contains(&Value::Null) => {
+                reject!("NULL elements are not allowed; failed to set '{name}' in {list}");
+            }
+            _ => {}
         }
     }
     for (name, _) in OPTIONS {

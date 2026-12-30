@@ -171,3 +171,12 @@ ALTER PROJECT SET OPTIONS (`region-nowhere.default_time_zone` = 'UTC')
   BigQuery: Unknown location: "region-nowhere".
 ALTER PROJECT SET OPTIONS (default_location = 'nope')
   BigQuery: Unknown default_location: nope
+
+# Two options take an array of strings without NULL
+ALTER ORGANIZATION SET OPTIONS (`region-us.default_data_policy_projects` = ['a'])
+ALTER PROJECT p SET OPTIONS (`region-us.preflight_fluid_autoscaling_reservations` = CAST([] AS ARRAY<STRING>))
+ALTER PROJECT p SET OPTIONS (`region-us.preflight_fluid_autoscaling_reservations` = NULL)
+ALTER PROJECT p SET OPTIONS (`region-us.preflight_fluid_autoscaling_reservations` = ['a', NULL])
+  NULL elements are not allowed; failed to set 'preflight_fluid_autoscaling_reservations' in project OPTIONS
+ALTER PROJECT p SET OPTIONS (`region-us.preflight_fluid_autoscaling_reservations` = [])
+  Option preflight_fluid_autoscaling_reservations value has type ARRAY<INT64> which cannot be coerced to expected type ARRAY<STRING>
