@@ -13,17 +13,17 @@ ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci'
     alter_action_list: SetCollate collation_name="und:ci"
 ALTER TABLE KeyValue ALTER COLUMN IF EXISTS z SET OPTIONS(description='d')
   tree: AlterObjectStmt object=Table name_path=[KeyValue]
-    alter_action_list: AlterColumnOptions is_if_exists column=z
+    alter_action_list: AlterColumn is_if_exists column=z change=SetOptions
       option_list: name=description value=Literal(String("d"), STRING)
 ALTER TABLE KeyValue ALTER COLUMN Key DROP NOT NULL
   tree: AlterObjectStmt object=Table name_path=[KeyValue]
-    alter_action_list: AlterColumnDropNotNull column=Key
+    alter_action_list: AlterColumn column=Key change=DropNotNull
 ALTER TABLE KeyValue ALTER COLUMN Key DROP DEFAULT
   tree: AlterObjectStmt object=Table name_path=[KeyValue]
-    alter_action_list: AlterColumnDropDefault column=Key
+    alter_action_list: AlterColumn column=Key change=DropDefault
 ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING
   tree: AlterObjectStmt object=Table name_path=[KeyValue]
-    alter_action_list: AlterColumnSetDataType column=Value existing_type=STRING updated_type=STRING
+    alter_action_list: AlterColumn column=Value change=SetDataType existing_type=STRING updated_type=STRING
 
 # Alter table option names and collations
 ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING COLLATE 'zzz'
@@ -487,7 +487,7 @@ ALTER SCHEMA s ALTER CONSTRAINT c NOT ENFORCED
 # Set data type checks parameters at every depth
 ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(7)>
   tree: AlterObjectStmt object=Table name_path=[parameterized]
-    alter_action_list: AlterColumnSetDataType column=s existing_type=STRUCT<a INT64, b STRING> existing_type_parameters=[, (5)] updated_type=STRUCT<a NUMERIC, b STRING> updated_type_parameter_tree=[, (7)]
+    alter_action_list: AlterColumn column=s change=SetDataType existing_type=STRUCT<a INT64, b STRING> existing_type_parameters=[, (5)] updated_type=STRUCT<a NUMERIC, b STRING> updated_type_parameter_tree=[, (7)]
       updated_annotations:
         child_list:
         child_list: type_parameters=(7)
@@ -543,7 +543,7 @@ ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>
 # Field names keep the existing column's case.
 ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<I BIGNUMERIC, N FLOAT64>
   tree: AlterObjectStmt object=Table name_path=[widen]
-    alter_action_list: AlterColumnSetDataType column=s existing_type=STRUCT<i INT64, n NUMERIC> updated_type=STRUCT<i BIGNUMERIC, n FLOAT64> updated_type_parameter_tree=[, ]
+    alter_action_list: AlterColumn column=s change=SetDataType existing_type=STRUCT<i INT64, n NUMERIC> updated_type=STRUCT<i BIGNUMERIC, n FLOAT64> updated_type_parameter_tree=[, ]
 
 # Set data type parameters may only become less restrictive
 ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)

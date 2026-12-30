@@ -464,7 +464,10 @@ pub(super) fn altered_option_values(
             r::AlterAction::SetOptions { option_list } => {
                 return altered_options(option_list, OptionTarget::altered(object), values);
             }
-            r::AlterAction::AlterColumnOptions { option_list, .. } => {
+            r::AlterAction::AlterColumn(altered) => {
+                let r::ColumnChange::SetOptions { option_list } = &mut altered.change else {
+                    continue;
+                };
                 let target = match object {
                     ast::AlterObject::View => OptionTarget::ViewColumn,
                     _ => OptionTarget::Column,

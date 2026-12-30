@@ -449,30 +449,7 @@ tree_types! {
         SetCondition {
             condition: Expr,
         },
-        AlterColumnOptions {
-            is_if_exists: bool,
-            column: String,
-            option_list: Vec<ResolvedOption>,
-        },
-        AlterColumnDropNotNull {
-            is_if_exists: bool,
-            column: String,
-        },
-        AlterColumnDropDefault {
-            is_if_exists: bool,
-            column: String,
-        },
-        AlterColumnDropGenerated {
-            is_if_exists: bool,
-            column: String,
-        },
-        AlterColumnSetGenerated {
-            is_if_exists: bool,
-            column: String,
-            identity: IdentityColumn,
-        },
-        AlterColumnSetDataType(Box<AlterColumnSetDataTypeAction>),
-        AlterColumnSetDefault(Box<AlterColumnSetDefaultAction>),
+        AlterColumn(Box<AlterColumnAction>),
         /// `REBUILD` of an index.
         Rebuild,
         /// `ADD REPLICA` of a schema.
@@ -494,20 +471,35 @@ tree_types! {
         pub column_definition: ColumnDefinition,
     }
 
-    /// `ALTER COLUMN ... SET DEFAULT`.
-    pub struct AlterColumnSetDefaultAction {
+    /// `ALTER COLUMN`.
+    pub struct AlterColumnAction {
         pub is_if_exists: bool,
         pub column: String,
-        /// Those of the table's column of exactly this name, for which alone BigQuery checks how
-        /// long the value is.
-        pub type_parameters: crate::types::TypeParameterTree,
-        pub default_value: ColumnDefaultValue,
+        pub change: ColumnChange,
     }
 
-    /// `ALTER COLUMN ... SET DATA TYPE`, with the column's current and new type.
-    pub struct AlterColumnSetDataTypeAction {
-        pub is_if_exists: bool,
-        pub column: String,
+    /// What an `ALTER COLUMN` changes.
+    pub enum ColumnChange {
+        SetOptions {
+            option_list: Vec<ResolvedOption>,
+        },
+        SetDataType(SetDataTypeAction),
+        SetDefault {
+            /// Those of the table's column of exactly this name, for which alone BigQuery checks
+            /// how long the value is.
+            type_parameters: crate::types::TypeParameterTree,
+            default_value: ColumnDefaultValue,
+        },
+        SetGenerated {
+            identity: IdentityColumn,
+        },
+        DropDefault,
+        DropGenerated,
+        DropNotNull,
+    }
+
+    /// `SET DATA TYPE`, with the column's current and new type.
+    pub struct SetDataTypeAction {
         /// The column's current type; `None` when `IF EXISTS` names a missing column.
         pub existing_type: Option<Type>,
         pub existing_collation_names: crate::types::CollationNameTree,
@@ -658,13 +650,15 @@ impl AlterAction {
             AlterAction::RenameTo { .. } => "RENAME TO",
             AlterAction::SetCollate { .. } => "SET DEFAULT COLLATE",
             AlterAction::SetCondition { .. } => "SET CONDITION",
-            AlterAction::AlterColumnOptions { .. } => "ALTER COLUMN SET OPTIONS",
-            AlterAction::AlterColumnDropNotNull { .. } => "ALTER COLUMN DROP NOT NULL",
-            AlterAction::AlterColumnDropDefault { .. } => "ALTER COLUMN DROP DEFAULT",
-            AlterAction::AlterColumnDropGenerated { .. } => "ALTER COLUMN DROP GENERATED",
-            AlterAction::AlterColumnSetGenerated { .. } => "ALTER COLUMN SET GENERATED",
-            AlterAction::AlterColumnSetDataType(_) => "ALTER COLUMN SET DATA TYPE",
-            AlterAction::AlterColumnSetDefault(_) => "ALTER COLUMN SET DEFAULT",
+            AlterAction::AlterColumn(alter) => match alter.change {
+                ColumnChange::SetOptions { .. } => "ALTER COLUMN SET OPTIONS",
+                ColumnChange::SetDataType(_) => "ALTER COLUMN SET DATA TYPE",
+                ColumnChange::SetDefault { .. } => "ALTER COLUMN SET DEFAULT",
+                ColumnChange::SetGenerated { .. } => "ALTER COLUMN SET GENERATED",
+                ColumnChange::DropDefault => "ALTER COLUMN DROP DEFAULT",
+                ColumnChange::DropGenerated => "ALTER COLUMN DROP GENERATED",
+                ColumnChange::DropNotNull => "ALTER COLUMN DROP NOT NULL",
+            },
             AlterAction::Rebuild => "REBUILD",
             AlterAction::AddReplica { .. } => "ADD REPLICA",
             AlterAction::DropReplica { .. } => "DROP REPLICA",

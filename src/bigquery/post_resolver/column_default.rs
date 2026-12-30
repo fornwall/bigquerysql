@@ -21,9 +21,13 @@ pub(super) fn altered_column_defaults(
     values: &OptionValueChecker<'_>,
 ) -> Result<()> {
     for action in &alter.alter_action_list {
-        if let r::AlterAction::AlterColumnSetDefault(set) = action {
-            let parameters = &set.type_parameters;
-            column_default(&set.column, parameters, &set.default_value, values)?;
+        if let r::AlterAction::AlterColumn(altered) = action
+            && let r::ColumnChange::SetDefault {
+                type_parameters,
+                default_value,
+            } = &altered.change
+        {
+            column_default(&altered.column, type_parameters, default_value, values)?;
         }
     }
     Ok(())

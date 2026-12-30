@@ -1,6 +1,7 @@
 use super::fields::field_name_of;
 use super::*;
 use crate::bigquery::table_schema::schema_type_name;
+use std::mem::discriminant;
 
 /// Checks that every `SET DATA TYPE` keeps the values of its column.
 ///
@@ -9,19 +10,22 @@ use crate::bigquery::table_schema::schema_type_name;
 pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> {
     let mut first_failure = Ok(());
     for action in &alter.alter_action_list {
-        let r::AlterAction::AlterColumnSetDataType(set) = action else {
+        let r::AlterAction::AlterColumn(altered) = action else {
+            continue;
+        };
+        let (column, r::ColumnChange::SetDataType(set)) = (&altered.column, &altered.change) else {
             continue;
         };
         let Some(existing_type) = &set.existing_type else {
             continue;
         };
         reject_if(renamed_field(
-            &set.column,
-            &set.column,
+            column,
+            column,
             existing_type,
             &set.updated_type,
         ))?;
-        let compatibility = column_compatibility(alter, set, existing_type);
+        let compatibility = column_compatibility(alter, column, set, existing_type);
         let is_refused_record = compatibility.is_err() && existing_type.nests_fields();
         first_failure = first_failure.and(compatibility);
         if is_refused_record {
@@ -33,11 +37,12 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
 
 fn column_compatibility(
     alter: &r::AlterObjectStmt,
-    set: &r::AlterColumnSetDataTypeAction,
+    column: &str,
+    set: &r::SetDataTypeAction,
     existing_type: &Type,
 ) -> Result<()> {
     reject_if(changed_collation(
-        &set.column,
+        column,
         existing_type,
         Some(&set.existing_collation_names),
         set.updated_annotations.as_ref(),
@@ -57,8 +62,7 @@ fn column_compatibility(
         invalid!("Narrowing type parameters is not compatible")
     } else {
         invalid!(
-            "Field {} has changed type from {} to {}",
-            set.column,
+            "Field {column} has changed type from {} to {}",
             schema_type_name(existing_type),
             schema_type_name(&set.updated_type)
         )
@@ -215,16 +219,14 @@ pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
 /// The error for the action at `at` where an earlier one does the same to the same column.
 pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> Result<()> {
     let action = &alter.alter_action_list[at];
-    let Some(column) = altered_column(action) else {
+    let r::AlterAction::AlterColumn(altered) = action else {
         return Ok(());
     };
-    let sets_type = matches!(action, r::AlterAction::AlterColumnSetDataType(_));
-    let mut earlier = alter.alter_action_list[..at].iter();
-    if !earlier.any(|earlier| {
-        std::mem::discriminant(earlier) == std::mem::discriminant(action)
-            && altered_column(earlier).is_some_and(|earlier| {
-                earlier == column || sets_type && earlier.eq_ignore_case(column)
-            })
+    let column = &altered.column;
+    let sets_type = matches!(altered.change, r::ColumnChange::SetDataType(_));
+    if !altered_columns(&alter.alter_action_list[..at]).any(|earlier| {
+        discriminant(&earlier.change) == discriminant(&altered.change)
+            && (earlier.column == *column || sets_type && earlier.column.eq_ignore_case(column))
     }) {
         return Ok(());
     }
@@ -243,35 +245,31 @@ pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> R
 
 /// Two actions that BigQuery does not combine for one column.
 pub(super) fn conflicting_column_actions(alter: &r::AlterObjectStmt) -> Result<()> {
-    use r::AlterAction as A;
-    let actions = &alter.alter_action_list;
-    for (at, action) in actions.iter().enumerate() {
-        let Some(column) = altered_column(action) else {
-            continue;
-        };
-        for earlier in &actions[..at] {
-            if altered_column(earlier) != Some(column) {
+    use r::ColumnChange as C;
+    for (at, altered) in altered_columns(&alter.alter_action_list).enumerate() {
+        let column = &altered.column;
+        for earlier in altered_columns(&alter.alter_action_list).take(at) {
+            if earlier.column != *column {
                 continue;
             }
-            let repeated = match (earlier, action) {
-                (A::AlterColumnSetGenerated { .. }, A::AlterColumnSetDefault(_)) => {
+            let repeated = match (&earlier.change, &altered.change) {
+                (C::SetGenerated { .. }, C::SetDefault { .. }) => {
                     return reject_value(format!(
                         "Cannot set default value for column {column}, which is an identity \
                          column."
                     ));
                 }
-                (A::AlterColumnSetDefault(_), A::AlterColumnSetGenerated { .. }) => {
+                (C::SetDefault { .. }, C::SetGenerated { .. }) => {
                     return reject_value(format!(
                         "Cannot set identity column for column {column}, which has a default \
                          value."
                     ));
                 }
-                (A::AlterColumnSetDefault(_), A::AlterColumnDropDefault { .. })
-                | (A::AlterColumnDropDefault { .. }, A::AlterColumnSetDefault(_)) => "DEFAULT",
-                (A::AlterColumnSetGenerated { .. }, A::AlterColumnDropGenerated { .. })
-                | (A::AlterColumnDropGenerated { .. }, A::AlterColumnSetGenerated { .. }) => {
-                    "GENERATED"
+                (C::SetDefault { .. }, C::DropDefault) | (C::DropDefault, C::SetDefault { .. }) => {
+                    "DEFAULT"
                 }
+                (C::SetGenerated { .. }, C::DropGenerated)
+                | (C::DropGenerated, C::SetGenerated { .. }) => "GENERATED",
                 _ => continue,
             };
             return reject_value(format!(
@@ -282,30 +280,11 @@ pub(super) fn conflicting_column_actions(alter: &r::AlterObjectStmt) -> Result<(
     Ok(())
 }
 
-/// The column of an `ALTER COLUMN` action.
-fn altered_column(action: &r::AlterAction) -> Option<&str> {
-    match action {
-        r::AlterAction::AlterColumnOptions { column, .. }
-        | r::AlterAction::AlterColumnDropNotNull { column, .. }
-        | r::AlterAction::AlterColumnDropDefault { column, .. }
-        | r::AlterAction::AlterColumnDropGenerated { column, .. }
-        | r::AlterAction::AlterColumnSetGenerated { column, .. } => Some(column),
-        r::AlterAction::AlterColumnSetDataType(set) => Some(&set.column),
-        r::AlterAction::AlterColumnSetDefault(set) => Some(&set.column),
-        r::AlterAction::SetOptions { .. }
-        | r::AlterAction::AddConstraint(_)
-        | r::AlterAction::DropConstraint { .. }
-        | r::AlterAction::DropPrimaryKey { .. }
-        | r::AlterAction::AddColumn(_)
-        | r::AlterAction::DropColumn { .. }
-        | r::AlterAction::RenameColumn { .. }
-        | r::AlterAction::RenameTo { .. }
-        | r::AlterAction::SetCollate { .. }
-        | r::AlterAction::SetCondition { .. }
-        | r::AlterAction::AddReplica { .. }
-        | r::AlterAction::DropReplica { .. }
-        | r::AlterAction::Rebuild => None,
-    }
+fn altered_columns(actions: &[r::AlterAction]) -> impl Iterator<Item = &r::AlterColumnAction> {
+    actions.iter().filter_map(|action| match action {
+        r::AlterAction::AlterColumn(altered) => Some(&**altered),
+        _ => None,
+    })
 }
 
 pub(super) fn action_after_set_options(alter: &r::AlterObjectStmt) -> Result<()> {
@@ -323,6 +302,8 @@ pub(super) fn action_after_set_options(alter: &r::AlterObjectStmt) -> Result<()>
     ))
 }
 
+const CHANGED_COLUMNS: &str = "{{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE}";
+
 /// The actions BigQuery lets one statement combine with `action`, as its error lists them.
 fn action_group(action: &r::AlterAction) -> &'static str {
     match action {
@@ -332,20 +313,15 @@ fn action_group(action: &r::AlterAction) -> &'static str {
         | r::AlterAction::DropPrimaryKey { .. } => "{ADD | DROP} {CONSTRAINT | PRIMARY KEY}",
         r::AlterAction::AddColumn(_)
         | r::AlterAction::DropColumn { .. }
-        | r::AlterAction::RenameColumn { .. }
-        | r::AlterAction::AlterColumnSetDataType(_) => {
-            "{{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE}"
-        }
+        | r::AlterAction::RenameColumn { .. } => CHANGED_COLUMNS,
         r::AlterAction::SetCollate { .. } => "SET DEFAULT COLLATE",
-        r::AlterAction::AlterColumnOptions { .. }
-        | r::AlterAction::AlterColumnDropNotNull { .. }
-        | r::AlterAction::AlterColumnDropGenerated { .. }
-        | r::AlterAction::AlterColumnSetGenerated { .. }
-        | r::AlterAction::AlterColumnDropDefault { .. }
-        | r::AlterAction::AlterColumnSetDefault(_) => {
-            "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | \
-             SET GENERATED}"
-        }
+        r::AlterAction::AlterColumn(altered) => match altered.change {
+            r::ColumnChange::SetDataType(_) => CHANGED_COLUMNS,
+            _ => {
+                "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP \
+                 GENERATED | SET GENERATED}"
+            }
+        },
         r::AlterAction::Rebuild
         | r::AlterAction::SetCondition { .. }
         | r::AlterAction::AddReplica { .. }

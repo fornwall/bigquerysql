@@ -170,85 +170,67 @@ impl Analyzer<'_> {
         )?;
 
         let is_if_exists = action.is_if_exists;
-        let column = action.name.name.to_string();
-        match &action.kind {
+        let table = alter.table_or_none()?;
+        let column = table.and_then(|table| column_named(table, &action.name.name));
+        let change = match &action.kind {
             ast::AlterColumnKind::SetOptions(options) => {
                 let target = match alter.stmt.object {
                     ast::AlterObject::View => OptionTarget::ViewColumn,
                     _ => OptionTarget::AlterTableSetOptions,
                 };
-                Ok(r::AlterAction::AlterColumnOptions {
-                    is_if_exists,
-                    column,
+                r::ColumnChange::SetOptions {
                     option_list: self.resolve_altered_options(options, target)?,
-                })
+                }
             }
-            ast::AlterColumnKind::DropNotNull => Ok(r::AlterAction::AlterColumnDropNotNull {
-                is_if_exists,
-                column,
-            }),
-            ast::AlterColumnKind::DropDefault => Ok(r::AlterAction::AlterColumnDropDefault {
-                is_if_exists,
-                column,
-            }),
-            ast::AlterColumnKind::DropGenerated => Ok(r::AlterAction::AlterColumnDropGenerated {
-                is_if_exists,
-                column,
-            }),
+            ast::AlterColumnKind::DropNotNull => r::ColumnChange::DropNotNull,
+            ast::AlterColumnKind::DropDefault => r::ColumnChange::DropDefault,
+            ast::AlterColumnKind::DropGenerated => r::ColumnChange::DropGenerated,
+            ast::AlterColumnKind::SetDataType(_) if table.is_none() => {
+                return Err(Error::unsupported(
+                    "`ALTER COLUMN ... SET DATA TYPE` in `ALTER TABLE IF EXISTS` on a table that \
+                     does not exist",
+                ));
+            }
             ast::AlterColumnKind::SetDataType(schema) => {
-                self.resolve_set_data_type(action, schema, alter)
+                r::ColumnChange::SetDataType(self.resolve_set_data_type(action, schema, column)?)
             }
             ast::AlterColumnKind::SetDefault(expr) => {
-                let table = alter.table_or_none()?;
-                let existing = table.and_then(|table| column_named(table, &column));
-                let ty = existing.map(|column| &column.ty);
+                let ty = column.map(|column| &column.ty);
                 let scope = column_default::scope_rejecting_every_column(&column_names(table));
-                let type_parameters = existing
-                    .filter(|existing| *existing.name == column)
-                    .map_or_default(|existing| existing.type_parameters.clone());
-                Ok(r::AlterAction::AlterColumnSetDefault(Box::new(
-                    r::AlterColumnSetDefaultAction {
-                        is_if_exists,
-                        column,
-                        type_parameters,
-                        default_value: self.resolve_column_default_value(expr, ty, &scope)?,
-                    },
-                )))
+                r::ColumnChange::SetDefault {
+                    type_parameters: column
+                        .filter(|column| *column.name == *action.name.name)
+                        .map_or_default(|column| column.type_parameters.clone()),
+                    default_value: self.resolve_column_default_value(expr, ty, &scope)?,
+                }
             }
             ast::AlterColumnKind::SetGenerated(generated) => {
                 let ast::GeneratedColumnValue::Identity(identity) = &generated.value else {
                     unreachable!("ALTER COLUMN SET GENERATED parses only an identity clause");
                 };
-                let table = alter.table_or_none()?;
-                let ty = table
-                    .and_then(|table| column_named(table, &column))
-                    .map(|column| &column.ty);
+                let ty = column.map(|column| &column.ty);
                 let mode = generated.generated_mode;
                 let (identity, error) = self.resolve_identity(mode, identity, ty, is_if_exists)?;
                 self.deferred_errors
                     .defer(Before::Declaration, error.map(|error| invalid!("{error}")));
-                Ok(r::AlterAction::AlterColumnSetGenerated {
-                    is_if_exists,
-                    column,
-                    identity,
-                })
+                r::ColumnChange::SetGenerated { identity }
             }
-        }
+        };
+        Ok(r::AlterAction::AlterColumn(Box::new(
+            r::AlterColumnAction {
+                is_if_exists,
+                column: action.name.name.to_string(),
+                change,
+            },
+        )))
     }
 
     fn resolve_set_data_type(
         &mut self,
         action: &ast::AlterColumnAction,
         schema: &ast::ColumnSchema,
-        alter: &Alter<'_>,
-    ) -> Result<r::AlterAction> {
-        let Some(table) = alter.table_or_none()? else {
-            return Err(Error::unsupported(
-                "`ALTER COLUMN ... SET DATA TYPE` in `ALTER TABLE IF EXISTS` on a table that does \
-                 not exist",
-            ));
-        };
-        let existing = column_named(table, &action.name.name);
+        existing: Option<&crate::catalog::Column>,
+    ) -> Result<r::SetDataTypeAction> {
         assert!(
             schema.info.is_none(),
             "SET DATA TYPE parses neither a DEFAULT value nor a generated expression",
@@ -290,24 +272,18 @@ impl Analyzer<'_> {
             keep_struct_field_case(&column.ty, &mut updated_type);
         }
 
-        Ok(r::AlterAction::AlterColumnSetDataType(Box::new(
-            r::AlterColumnSetDataTypeAction {
-                is_if_exists: action.is_if_exists,
-                column: action.name.name.to_string(),
-                existing_type: existing.map(|column| column.ty.clone()),
-                existing_collation_names: existing
-                    .map_or_default(|column| column.collation_names.clone()),
-                existing_type_parameters: existing
-                    .map_or_default(|column| column.type_parameters.clone()),
-                updated_collation: column_annotations_collation(
-                    updated_annotations.as_ref(),
-                    &updated_type,
-                ),
-                updated_type,
-                updated_type_parameter_tree,
-                updated_annotations,
-            },
-        )))
+        Ok(r::SetDataTypeAction {
+            existing_type: existing.map(|column| column.ty.clone()),
+            existing_collation_names: existing.map_or_default(|it| it.collation_names.clone()),
+            existing_type_parameters: existing.map_or_default(|it| it.type_parameters.clone()),
+            updated_collation: column_annotations_collation(
+                updated_annotations.as_ref(),
+                &updated_type,
+            ),
+            updated_type,
+            updated_type_parameter_tree,
+            updated_annotations,
+        })
     }
 }
 

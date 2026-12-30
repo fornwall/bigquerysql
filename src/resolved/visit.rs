@@ -215,8 +215,7 @@ macro_rules! node_parts {
 
 node_parts! {
     AddColumnAction, AddConstraintAction, AggregateBase, AggregateCall, AggregateGrouping,
-    AggregateHavingModifier, AggregateScan, AlterColumnSetDataTypeAction,
-    AlterColumnSetDefaultAction, AnalyticCall, AnalyticScan, ArrayAggregate, ArrayScan, CastFormat,
+    AggregateHavingModifier, AggregateScan, AlterColumnAction, AnalyticCall, AnalyticScan, ArrayAggregate, ArrayScan, CastFormat, ColumnChange,
     BuiltinTableValuedFunctionCall, Constraint, CreateTableBase, CreateViewBase, FilterScan, FunctionSignature,
     GapFillCall, GapFillValue, RangeSessionizeCall,
     FunctionSignatureArgument, GraphCallScan, GraphEdgeScan, GraphExpandCall, GraphExpandEdge, GraphExpandJoin,
@@ -226,7 +225,7 @@ node_parts! {
     KeyColumnRef, LikeTable, LimitOffsetScan, MatchRecognizeScan, OrderByScan, PivotExpr,
     PivotForExpr, PivotScan, PrivacyAggregateScan, ProcedureSignature, ProcedureSignatureArgument,
     ProjectScan, RecursiveRefScan, RecursiveScan, RelationArgument, RelationArgumentScan,
-    SampleScan, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
+    SampleScan, SetDataTypeAction, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
     WindowFrame, WindowFrameExpr, WindowOrdering, WindowPartitioning, WithExpr, WithRefScan,
     WithScan,
 }

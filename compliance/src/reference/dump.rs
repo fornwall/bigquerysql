@@ -824,7 +824,7 @@ trees! {
 
 impl Tree for r::AlterAction {
     fn node(&self) -> Node {
-        use r::AlterAction as A;
+        use r::{AlterAction as A, ColumnChange as C};
         match self {
             A::SetOptions { option_list } => node!("SetOptionsAction"; option_list),
             A::AddConstraint(a) => {
@@ -867,40 +867,30 @@ impl Tree for r::AlterAction {
             ),
             A::SetCollate { collation_name } => node!("SetCollateClause"; collation_name),
             A::SetCondition { condition } => node!("SetConditionAction"; condition),
-            A::AlterColumnOptions {
-                is_if_exists,
-                column,
-                option_list,
-            } => node!("AlterColumnOptionsAction"; is_if_exists?, column, option_list),
-            A::AlterColumnDropNotNull {
-                is_if_exists,
-                column,
-            } => node!("AlterColumnDropNotNullAction"; is_if_exists?, column),
-            A::AlterColumnDropGenerated {
-                is_if_exists,
-                column,
-            } => node!("AlterColumnDropGeneratedAction"; is_if_exists?, column),
-            A::AlterColumnSetGenerated {
-                is_if_exists,
-                column,
-                identity,
-            } => node!(
-                "AlterColumnSetGeneratedAction";
-                is_if_exists?, column, generated_column_info = identity_node(identity),
-            ),
-            A::AlterColumnDropDefault {
-                is_if_exists,
-                column,
-            } => node!("AlterColumnDropDefaultAction"; is_if_exists?, column),
-            A::AlterColumnSetDefault(a) => {
-                node!("AlterColumnSetDefaultAction", a; is_if_exists?, column, default_value)
-            }
-            A::AlterColumnSetDataType(a) => node!(
-                "AlterColumnSetDataTypeAction", a;
-                is_if_exists?, column, updated_type,
-                updated_type_parameters = &a.updated_type_parameter_tree.parameters,
-                updated_annotations,
-            ),
+            A::AlterColumn(a) => match &a.change {
+                C::SetOptions { option_list } => {
+                    node!("AlterColumnOptionsAction", a; is_if_exists?, column, option_list = option_list)
+                }
+                C::DropNotNull => node!("AlterColumnDropNotNullAction", a; is_if_exists?, column),
+                C::DropGenerated => {
+                    node!("AlterColumnDropGeneratedAction", a; is_if_exists?, column)
+                }
+                C::SetGenerated { identity } => node!(
+                    "AlterColumnSetGeneratedAction", a;
+                    is_if_exists?, column, generated_column_info = identity_node(identity),
+                ),
+                C::DropDefault => node!("AlterColumnDropDefaultAction", a; is_if_exists?, column),
+                C::SetDefault { default_value, .. } => node!(
+                    "AlterColumnSetDefaultAction", a;
+                    is_if_exists?, column, default_value = default_value,
+                ),
+                C::SetDataType(set) => node!(
+                    "AlterColumnSetDataTypeAction", a;
+                    is_if_exists?, column, updated_type = &set.updated_type,
+                    updated_type_parameters = &set.updated_type_parameter_tree.parameters,
+                    updated_annotations = &set.updated_annotations,
+                ),
+            },
         }
     }
 }
