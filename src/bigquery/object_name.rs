@@ -318,25 +318,33 @@ fn precedes_names(statement: &Statement, in_script_or_session: bool) -> bool {
 
 const INFORMATION_SCHEMA: &str = "INFORMATION_SCHEMA";
 
-/// The views that `INFORMATION_SCHEMA` has in each dataset.
+/// The views that `INFORMATION_SCHEMA` has in each dataset. BigQuery reads the models' names as such
+/// but has no such views.
 const DATASET_VIEWS: &[&str] = &[
     "COLUMNS",
     "COLUMN_FIELD_PATHS",
     "CONSTRAINT_COLUMN_USAGE",
     "KEY_COLUMN_USAGE",
     "MATERIALIZED_VIEWS",
+    "MODELS",
+    "MODEL_OPTIONS",
     "PARAMETERS",
     "PARTITIONS",
+    "PROPERTY_GRAPHS",
     "ROUTINES",
     "ROUTINE_OPTIONS",
+    "ROW_ACCESS_POLICIES",
     "SEARCH_INDEXES",
     "SEARCH_INDEX_COLUMNS",
+    "SEARCH_INDEX_COLUMN_OPTIONS",
+    "SEARCH_INDEX_OPTIONS",
     "TABLES",
     "TABLE_CONSTRAINTS",
     "TABLE_OPTIONS",
     "TABLE_SNAPSHOTS",
     "VECTOR_INDEXES",
     "VECTOR_INDEX_COLUMNS",
+    "VECTOR_INDEX_OPTIONS",
     "VIEWS",
 ];
 

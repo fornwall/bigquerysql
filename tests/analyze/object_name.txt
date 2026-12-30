@@ -16,6 +16,11 @@ DROP SCHEMA `a-b.c.d`
   InvalidValue: Invalid project ID 'a-b.c'. …
 SELECT * FROM `sq_scratch`.nosuch.x
   InvalidValue: Invalid project ID 'sq_scratch'. …
+SELECT * FROM sq_scratch.INFORMATION_SCHEMA.JOBS
+  InvalidValue: Invalid project ID 'sq_scratch'. …
+# These are views of a dataset, which no project precedes. BigQuery finds no MODELS.
+SELECT 1 FROM sq_scratch.INFORMATION_SCHEMA.MODELS, sq_scratch.INFORMATION_SCHEMA.MODEL_OPTIONS, sq_scratch.INFORMATION_SCHEMA.PROPERTY_GRAPHS, sq_scratch.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES, sq_scratch.INFORMATION_SCHEMA.SEARCH_INDEX_COLUMN_OPTIONS, sq_scratch.INFORMATION_SCHEMA.SEARCH_INDEX_OPTIONS, sq_scratch.INFORMATION_SCHEMA.VECTOR_INDEX_OPTIONS
+  Table not found: sq_scratch.INFORMATION_SCHEMA.MODELS at [1:15]
 SELECT * FROM GRAPH_TABLE(`sq:c.d` MATCH (n) RETURN 1 AS x)
   InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in property_graph name "sq:c.d".
 CREATE FUNCTION `sq:scratch.b`() AS (1)
