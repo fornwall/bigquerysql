@@ -3,6 +3,8 @@
 //! with Unicode 18 moved only on scalars that Unicode 17 left unassigned, so
 //! excluding those keeps the toolchain's predicates at Unicode 17.
 
+use crate::ascii::has_identifier_spelling;
+
 const MAX_DECLARED_FIELD_NAME_BYTES: usize = 300;
 
 pub(crate) fn valid_declared_field_name(name: &str) -> bool {
@@ -16,7 +18,8 @@ pub(crate) fn flexible_field_characters(name: &str) -> bool {
 /// Whether a query may return a column or field of this name: unlike that of a table, it may hold
 /// a slash.
 pub(crate) fn result_field_characters(name: &str) -> bool {
-    (name.chars()).all(|ch| ch == '/' || valid_flexible_field_char(ch))
+    has_identifier_spelling(name)
+        || (name.chars()).all(|ch| ch == '/' || valid_flexible_field_char(ch))
 }
 
 fn valid_flexible_field_char(ch: char) -> bool {
