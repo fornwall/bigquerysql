@@ -14,9 +14,19 @@ pub enum ExpressionEvaluation {
     Unsupported(&'static str),
 }
 
+/// The system variables that name what a dry run does not have or date it. BigQuery folds some of
+/// them, to values that nobody can tell beforehand.
+const UNPREDICTABLE_VARIABLES: [&str; 5] = [
+    "current_job_id",
+    "last_job_id",
+    "reservation",
+    "script.creation_time",
+    "script.job_id",
+];
+
 /// Classifies a resolved script expression: it folds if every part of it is a literal,
-/// a constant with a known value, a declared parameter, a foldable system variable or
-/// a builtin call that folds.
+/// a constant with a known value, a declared parameter, a system variable whose value a dry run
+/// can tell or a builtin call that folds.
 pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
     use crate::analyzer::functions::builtins::ScriptEvaluation;
     use crate::resolved::visit::{Node, Visitable};
@@ -45,7 +55,7 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                 r::Expr::Parameter { declaration, .. } => {
                     *declaration == r::ParameterDeclaration::Declared
                 }
-                r::Expr::SystemVariable { name, .. } => *name == "time_zone",
+                r::Expr::SystemVariable { name, .. } => !UNPREDICTABLE_VARIABLES.contains(name),
                 r::Expr::FunctionCall { function, args, .. } => match function {
                     Function::Builtin(builtin) => {
                         if *builtin == BuiltinFunction::InternalMakeArray {

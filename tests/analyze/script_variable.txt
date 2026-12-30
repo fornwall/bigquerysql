@@ -33,6 +33,20 @@ DECLARE x INT64; DECLARE y STRING; SET (x, y) = (1, 2)
 DECLARE v INT64;⏎SET v = nope + 1
   Unrecognized name: nope at [2:9]
 
+# A dry run knows the system variables, but not those that name or date jobs
+DECLARE x STRING DEFAULT @@project_id || @@location
+  tree: Fold QueryStmt
+DECLARE x INT64 DEFAULT @@row_count + @@script.num_child_jobs
+  tree: Fold QueryStmt
+DECLARE x STRING DEFAULT @@error.message
+  tree: Fold QueryStmt
+DECLARE x STRING DEFAULT @@current_job_id
+  tree: Deferred QueryStmt
+DECLARE x STRING DEFAULT @@last_job_id
+  tree: Deferred QueryStmt
+DECLARE x STRING DEFAULT @@script.job_id
+  tree: Deferred QueryStmt
+
 # A refusal of a variable's type is positioned at the whole type
 DECLARE x STRUCT<x STRING(0)>
   STRING length must be greater than 0 at [1:11]
