@@ -187,6 +187,11 @@ impl Region {
         self.chains.iter().map(|chain| self.edges[chain.end - 1][1])
     }
 
+    /// Whether there is a polygon and also a point or a line.
+    pub fn is_mixed(&self) -> bool {
+        self.first_side > 0 && !self.polygon.is_empty()
+    }
+
     /// The polygon.
     pub fn polygon(&self) -> &Polygon {
         &self.polygon

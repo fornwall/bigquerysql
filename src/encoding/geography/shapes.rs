@@ -530,14 +530,18 @@ pub fn union(
     let of_points = (!points.is_empty()).then(|| Region::new(&points, &[], Polygon::default()));
     let of_polygons =
         union_of_polygons(polygons, goes_on)?.map(|polygon| Region::new(&[], &[], polygon));
+    // BigQuery takes only polygons together with the others as S2 does it, which snaps all edges.
+    let snapping = Snapping::within(SNAP_RADIUS);
+    let snapping =
+        snapping.with_edges(of_polygons.is_some() && (of_lines.is_some() || of_points.is_some()));
     // The order decides which vertices lines have where they pass points, and so the order of
     // their parts.
     let mut regions = of_lines.into_iter().chain(of_polygons).chain(of_points);
     let first = regions.next().unwrap_or_default();
     let second = regions.next().unwrap_or_default();
-    let mut union: Geography = union_of_two(&first, &second, goes_on)?.into();
+    let mut union: Geography = union_of_two(&first, &second, snapping, goes_on)?.into();
     for region in regions {
-        union = union_of_two(&union.region(), &region, goes_on)?.into();
+        union = union_of_two(&union.region(), &region, snapping, goes_on)?.into();
     }
     Ok(union)
 }
@@ -566,23 +570,22 @@ fn union_of_polygons(
             return Ok(Some(first));
         };
         let [first, second] = [first, second].map(|polygon| Region::new(&[], &[], polygon));
-        let polygon = union_of_two(&first, &second, goes_on)?.polygon;
+        let snapping = Snapping::within(SNAP_RADIUS);
+        let polygon = union_of_two(&first, &second, snapping, goes_on)?.polygon;
         queue.insert((count(&polygon), next), polygon);
         next += 1;
     }
 }
 
-fn union_of_two(a: &Region, b: &Region, goes_on: GoesOn<'_>) -> Result<Overlay, Unfinished> {
+fn union_of_two(
+    a: &Region,
+    b: &Region,
+    snapping: Snapping,
+    goes_on: GoesOn<'_>,
+) -> Result<Overlay, Unfinished> {
     let boundaries = Boundaries {
         polygons: PolygonModel::SemiOpen,
         lines: LineModel::Closed,
     };
-    overlay(
-        Operation::Union,
-        a,
-        b,
-        boundaries,
-        Snapping::within(SNAP_RADIUS),
-        goes_on,
-    )
+    overlay(Operation::Union, a, b, boundaries, snapping, goes_on)
 }

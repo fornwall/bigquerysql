@@ -42,6 +42,9 @@ pub struct Snapping {
     edge_separation: f64,
     /// The number of steps of a grid for each degree, if vertices have to be on one.
     steps_per_degree: Option<f64>,
+    /// Whether edges stay as they are if they and the vertices already keep these distances, and
+    /// not only the radius.
+    keeps_snapped: bool,
 }
 
 impl Snapping {
@@ -56,6 +59,7 @@ impl Snapping {
             vertex_separation: radius,
             edge_separation: 0.5 * radius,
             steps_per_degree: None,
+            keeps_snapped: true,
         }
     }
 
@@ -77,6 +81,17 @@ impl Snapping {
             vertex_separation,
             edge_separation,
             steps_per_degree: Some(steps),
+            keeps_snapped: true,
+        }
+    }
+
+    /// If `also_snapped`, edges pass over each vertex within the radius even where an earlier
+    /// snapping could have left them and nothing else has to move.
+    #[must_use]
+    pub fn with_edges(self, also_snapped: bool) -> Snapping {
+        Snapping {
+            keeps_snapped: !also_snapped,
+            ..self
         }
     }
 
@@ -129,8 +144,9 @@ pub(super) fn snap(
     let have_moved = snapper.choose_sites(&vertices)?;
     snapper.collect_edge_sites()?;
     // Edges that keep half the radius from every vertex can be what an earlier snapping gave.
-    // They stay as they are unless something else has to move.
-    let chains = if has_crossings || have_moved || snapper.has_edges_near_sites() {
+    let has_to_move =
+        !snapping.keeps_snapped || has_crossings || have_moved || snapper.has_edges_near_sites();
+    let chains = if has_to_move {
         snapper.add_extra_sites()?;
         let chains = (0..edges.len()).map(|edge| snapper.chain(edge));
         chains.collect::<Result<_, _>>()?
