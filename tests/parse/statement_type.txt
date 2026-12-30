@@ -55,6 +55,10 @@ GRANT `roles/bigquery.dataViewer` ON `MATERIALIZED` `VIEW` ds.mv TO 'user:a@b.c'
   tree: GRANT_ON_VIEW
 REVOKE `roles/bigquery.dataViewer` ON MATERIALIZED VIEW ds.mv FROM 'user:a@b.c'
   tree: REVOKE_ON_VIEW
+GRANT FINE_GRAINED_READ ON DATA_POLICY `p.region-us.d` TO 'user:a@b.c'
+  tree: GRANT_ON_DATA_POLICY
+REVOKE FINE_GRAINED_READ ON DATA_POLICY `p.region-us.d` FROM 'user:a@b.c'
+  tree: REVOKE_ON_DATA_POLICY
 GRANT `roles/bigquery.dataViewer` ON EXTERNAL TABLE ds.t TO 'user:a@b.c'
   tree: none
   BigQuery: Invalid object type for GRANT statement: EXTERNAL TABLE at [1:1]

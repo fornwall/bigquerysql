@@ -43,8 +43,8 @@ statement_types! {
         AlterReservationGroup DropReservationGroup CreateDataPolicy AlterDataPolicy
         DropDataPolicy;
     Dcl:
-        GrantOnTable GrantOnSchema GrantOnView GrantOnProject RevokeOnTable RevokeOnSchema
-        RevokeOnView RevokeOnProject;
+        GrantOnTable GrantOnSchema GrantOnView GrantOnProject GrantOnDataPolicy RevokeOnTable
+        RevokeOnSchema RevokeOnView RevokeOnProject RevokeOnDataPolicy;
     Export: ExportData ExportModel;
     LoadData: LoadData;
     Call: Call;
@@ -166,12 +166,13 @@ impl StatementKind {
 /// The kind of object that these words of a `GRANT` or `REVOKE` statement name; `None` for one that
 /// BigQuery does not accept there.
 pub(crate) fn granted_object(words: &[Identifier]) -> Option<&'static str> {
-    const OBJECTS: [(&[&str], &str); 5] = [
+    const OBJECTS: [(&[&str], &str); 6] = [
         (&["TABLE"], "TABLE"),
         (&["SCHEMA"], "SCHEMA"),
         (&["VIEW"], "VIEW"),
         (&["MATERIALIZED", "VIEW"], "VIEW"),
         (&["PROJECT"], "PROJECT"),
+        (&["DATA_POLICY"], "DATA_POLICY"),
     ];
     let mut objects = OBJECTS.into_iter();
     let (_, object) = objects.find(|(known, _)| crate::ascii::same_names(*known, words))?;

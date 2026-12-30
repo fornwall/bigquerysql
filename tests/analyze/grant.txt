@@ -7,7 +7,7 @@ GRANT `roles/bigquery.dataViewer` ON table KeyValue TO 'user:a@b.c'
 REVOKE ALL ON PROJECT p FROM 'user:a@b.c'
   tree: RevokeStmt object_type_list=[PROJECT] name_path=[p] grantee_expr_list=[Literal(String("user:a@b.c"), STRING)]
 
-# The five object types BigQuery accepts resolve
+# The object types BigQuery accepts resolve
 GRANT SELECT ON MATERIALIZED VIEW KeyValue TO 'g'
 GRANT SELECT ON SCHEMA ds TO 'g'
 GRANT SELECT ON PROJECT p TO 'g'
@@ -74,3 +74,22 @@ GRANT `roles/a` ON PROJECT p TO 'connection:p.us.c.d'
   Invalid connection path p.us.c.d. Expected format: [PROJECT_ID.]LOCATION_ID.CONNECTION_ID
 GRANT `roles/a` ON PROJECT p TO 'connection:us.c', 'connection:p.us.c'
 GRANT `roles/a` ON SCHEMA ds TO 'Connection:c'
+
+# A role on a data policy, which its region names, is for fine-grained reads
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+GRANT FINE_GRAINED_READ ON DATA_POLICY `p.region-us.d` TO 'user:a@b.c'
+  tree: GrantStmt object_type_list=[DATA_POLICY] name_path=[p.region-us.d]
+REVOKE FINE_GRAINED_READ ON data_policy `region-us`.d FROM 'user:a@b.c'
+GRANT FINE_GRAINED_READ ON DATA POLICY `p.region-us.d` TO 'user:a@b.c'
+  Invalid object type for GRANT statement: DATA POLICY at [1:1]
+GRANT r ON DATA_POLICY d TO 'user:a@b.c'
+  data policy name "d" cannot be resolved: cannot parse location id and data policy id.
+GRANT r ON DATA_POLICY `p.us.d` TO 'user:a@b.c'
+  Unqualified region name: us
+GRANT FINE_GRAINED_READ ON DATA_POLICY `p.region-nosuch.d` TO 'user:a@b.c'
+  Unrecognized region: nosuch
+GRANT FINE_GRAINED_READ ON DATA_POLICY `p.region-us.d` TO 'connection:us.c'
+  GRANT/REVOKE on connections is only supported for PROJECT object type.
+GRANT SELECT, FINE_GRAINED_READ ON PROJECT p TO 'user:a@b.c'
+  Fine-grained ACLs are only supported for data policy statements.
+GRANT fine_grained_read ON SCHEMA ds TO 'user:a@b.c'

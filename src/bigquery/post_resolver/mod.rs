@@ -15,6 +15,7 @@ mod entity;
 mod export_data;
 mod external_table;
 mod fields;
+mod grant;
 mod graph_measure;
 mod grouping_sets;
 mod hints;
@@ -296,7 +297,7 @@ fn declaration(
             connection_and_schema::created_external_schema(create, values)
         }
         S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop, values),
-        S::Grant(grant) | S::Revoke(grant) => connection_and_schema::granted_to_connection(grant),
+        S::Grant(grant) | S::Revoke(grant) => grant::granted(grant),
         S::CreatePropertyGraph(create) if create.is_temp => {
             reject!("CREATE TEMP PROPERTY GRAPH is unsupported")
         }

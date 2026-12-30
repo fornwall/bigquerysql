@@ -31,6 +31,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `UserDefinedFunction` has the shape of `Table`: `definition()` returns a `SimpleFunction`, whose
   fields take the place of the other methods, and whose `group` is `None` for a function in SQL
   only. `ResolvedFunctionBody` owns the body.
+- `StatementType` has `GrantOnDataPolicy` and `RevokeOnDataPolicy`.
 
 ## 0.5.0 - 2026-12-30
 
