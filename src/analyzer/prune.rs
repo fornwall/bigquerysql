@@ -1,3 +1,4 @@
+use crate::bigquery::post_resolver::Contents;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
 
@@ -52,18 +53,30 @@ where
     }
 }
 
-pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: ColumnIdSet) {
-    referenced_column_ids(root.as_node(), &mut referenced);
-    root.for_each_node_mut(|node| match node {
-        NodeMut::Scan(r::Scan::Table(table)) => prune_table(table, &referenced),
-        NodeMut::TableScan(table) => prune_table(table, &referenced),
-        NodeMut::Scan(scan) => prune_scan(scan, &referenced),
-        _ => {}
-    });
+/// Drops the columns of the scans in `statement` that neither it nor `referenced` reads, and
+/// returns what the statement holds.
+pub(super) fn prune(statement: &mut r::Statement, mut referenced: ColumnIdSet) -> Contents {
+    let mut contents = Contents::default();
+    let read = (statement.as_node()).columns_read(|node| contents.observe(node));
+    referenced.extend(read);
+    let mut nodes = Vec::with_capacity(16);
+    nodes.push(statement.as_node_mut());
+    while let Some(mut node) = nodes.pop() {
+        match &mut node {
+            NodeMut::Scan(r::Scan::Table(table)) => prune_table(table, &referenced),
+            NodeMut::TableScan(table) => prune_table(table, &referenced),
+            NodeMut::Scan(scan) => prune_scan(scan, &referenced),
+            // Only a subquery has a scan below an expression.
+            NodeMut::Expr(_) if !contents.subquery => continue,
+            _ => {}
+        }
+        node.children(&mut nodes);
+    }
+    contents
 }
 
 pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
-    out.extend(root.columns_read());
+    out.extend(root.columns_read(|_| {}));
 }
 
 fn prune_table(table: &mut r::TableScan, referenced: &ColumnIdSet) {

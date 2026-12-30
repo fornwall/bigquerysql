@@ -39,6 +39,11 @@ pub(super) fn planned_builtin_table_functions(
 
 /// `SECURE_CONTEXT`, which reads a value of the request, in `stmt`.
 pub(super) fn secure_context(stmt: &r::Statement) -> Result<()> {
+    let is_call = |expr: &r::Expr| matches!(expr.as_builtin_call(), Some((B::SecureContext, _)));
+    if !nodes_except_options(Node::Statement(stmt)).any(|node| node.as_expr().is_some_and(is_call))
+    {
+        return Ok(());
+    }
     match stmt {
         r::Statement::CreateView(_) => Ok(()),
         r::Statement::CreateRowAccessPolicy(_) => reject!("SECURE_CONTEXT() is not supported."),

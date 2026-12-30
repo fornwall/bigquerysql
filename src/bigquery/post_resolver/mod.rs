@@ -48,6 +48,7 @@ mod with_recursive;
 
 pub(crate) use fields::result_name_with_slash;
 pub(crate) use temporary_object::TemporaryObjects;
+pub(crate) use walk::Contents;
 
 use std::borrow::Cow;
 
@@ -67,9 +68,7 @@ use column_walk::ColumnWalk;
 use declared_field::{DeclaredField, declared_fields};
 use option_values::OptionValueChecker;
 use query_rules::LaterChecks;
-use walk::{
-    Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
-};
+use walk::{nodes_except_options, nodes_through_called_bodies, push_children_except_options};
 
 /// The constructs a statement uses that rules here check but its tree does not show.
 #[derive(Clone, Copy, Default)]
@@ -96,6 +95,7 @@ pub(crate) struct Context<'a> {
     pub(crate) request_catalog: Option<&'a dyn crate::Catalog>,
     pub(crate) root: AnalysisRoot,
     pub(crate) uses: StatementUses,
+    pub(crate) contents: Contents,
     /// The hints ahead of the statement.
     pub(crate) hints: &'a [r::ResolvedOption],
 }
@@ -116,7 +116,7 @@ fn rules(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let checks_body = !defers_body(stmt, context.options.is_stored_definition);
-    let contents = Contents::of(stmt);
+    let contents = context.contents;
     if contents.recursive_query && (checks_body || !matches!(stmt, S::CreateView(_))) {
         with_recursive::validate(stmt, context.root)?;
     }

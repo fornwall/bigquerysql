@@ -293,6 +293,7 @@ impl<'a> Analyzer<'a> {
             request_catalog: None,
             root: post_resolver::AnalysisRoot::Statement,
             uses: self.uses,
+            contents: post_resolver::Contents::of(stored),
             hints: &[],
         };
         post_resolver::validate(stored, context, self.deferred_errors).err()

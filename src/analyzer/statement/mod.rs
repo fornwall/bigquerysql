@@ -1,3 +1,4 @@
+use super::prune::prune;
 use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns};
 use crate::analysis::Analysis;
 use crate::ast::visit::Node;
@@ -42,12 +43,16 @@ pub(crate) fn analyze(
 }
 
 pub(super) fn finish_analysis(
-    analyzer: Analyzer<'_>,
+    mut analyzer: Analyzer<'_>,
     mut resolved: r::Statement,
     src: &str,
     root: AnalysisRoot,
     request_catalog: Option<&dyn Catalog>,
 ) -> Result<Analysis> {
+    let contents = prune(
+        &mut resolved,
+        std::mem::take(&mut analyzer.recorded_column_access),
+    );
     let analyze_options = analyzer.analyze_options;
     let (next_column_id, aggregates_measures) =
         (analyzer.next_column_id, analyzer.uses.measure_aggregate);
@@ -61,6 +66,7 @@ pub(super) fn finish_analysis(
         request_catalog,
         root,
         uses: analyzer.uses,
+        contents,
         hints: &analyzer.statement_hints,
     };
     post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
@@ -98,7 +104,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     analyzer.look_up_connection(connection_found_before_analysis(stmt, in_script_or_session))?;
 
     let transaction = |command| Ok(r::Statement::Transaction(r::TransactionStmt { command }));
-    let mut resolved = match &stmt.kind {
+    let resolved = match &stmt.kind {
         S::Hinted(_) => {
             unreachable!("a hinted statement returned above")
         }
@@ -188,7 +194,6 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Err(error);
     }
     output::reject_unreturnable_types(&resolved, stmt.span)?;
-    analyzer.prune_columns(&mut resolved);
     Ok(resolved)
 }
 

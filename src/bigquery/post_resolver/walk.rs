@@ -11,9 +11,9 @@ use crate::resolved::{
 use std::sync::Arc;
 
 /// Which of the constructs few statements hold a statement does, so that a rule about one can
-/// skip the statements without it.
-#[derive(Default)]
-pub(super) struct Contents {
+/// skip the statements without it. What only an option or a hint holds counts too.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Contents {
     pub(super) option_or_hint: bool,
     /// A recursive query, or an option with a computed value, which can hold one.
     pub(super) recursive_query: bool,
@@ -24,60 +24,59 @@ pub(super) struct Contents {
     pub(super) join_condition: bool,
     pub(super) full_join: bool,
     /// An expression subquery, or a `WITH` expression.
-    pub(super) subquery: bool,
+    pub(crate) subquery: bool,
     pub(super) user_defined_call: bool,
     pub(super) builtin_table_function: bool,
     pub(super) secure_context: bool,
 }
 
 impl Contents {
-    pub(super) fn of(stmt: &r::Statement) -> Contents {
+    pub(crate) fn of(stmt: &r::Statement) -> Contents {
         let mut contents = Contents::default();
-        let mut nodes = stmt.descendants();
-        while let Some(node) = nodes.next() {
-            match node {
-                Node::ResolvedOption(option) => {
-                    contents.option_or_hint = true;
-                    contents.recursive_query |= option.value.as_literal().is_none();
-                    nodes.skip_children();
-                }
-                Node::Scan(r::Scan::Join(_)) | Node::MergeStmt(_) => {
-                    contents.join_condition |= join_condition(node).is_some();
-                    contents.full_join |= is_a_full_join(node);
-                }
-                Node::Scan(scan) => match scan {
-                    r::Scan::With(with) => contents.recursive_query |= with.recursive,
-                    r::Scan::Recursive(_) => contents.recursive_query = true,
-                    r::Scan::Sample(_) => contents.sample = true,
-                    r::Scan::Pivot(_) => contents.pivot = true,
-                    r::Scan::MatchRecognize(_) => contents.match_recognize = true,
-                    r::Scan::Tvf(tvf) => {
-                        contents.builtin_table_function |= matches!(
-                            tvf.tvf,
-                            r::TableValuedFunctionIdentity::Builtin(_)
-                                | r::TableValuedFunctionIdentity::Prefixed(_)
-                        );
-                    }
-                    scan => {
-                        contents.grouping_sets |= scan
-                            .aggregate_base()
-                            .is_some_and(|base| !base.grouping_set_list.is_empty());
-                    }
-                },
-                Node::Expr(r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_)) => {
-                    contents.subquery = true;
-                }
-                Node::Expr(expr) => {
-                    contents.user_defined_call |= expr.user_defined_function().is_some();
-                    contents.secure_context |= matches!(
-                        expr.as_builtin_call(),
-                        Some((BuiltinFunction::SecureContext, _))
+        stmt.descendants().for_each(|node| contents.observe(node));
+        contents
+    }
+
+    /// Adds `node`, one of the statement's, without what is below it.
+    pub(crate) fn observe(&mut self, node: Node<'_>) {
+        match node {
+            Node::ResolvedOption(option) => {
+                self.option_or_hint = true;
+                self.recursive_query |= option.value.as_literal().is_none();
+            }
+            Node::Scan(r::Scan::Join(_)) | Node::MergeStmt(_) => {
+                self.join_condition |= join_condition(node).is_some();
+                self.full_join |= is_a_full_join(node);
+            }
+            Node::Scan(scan) => match scan {
+                r::Scan::With(with) => self.recursive_query |= with.recursive,
+                r::Scan::Recursive(_) => self.recursive_query = true,
+                r::Scan::Sample(_) => self.sample = true,
+                r::Scan::Pivot(_) => self.pivot = true,
+                r::Scan::MatchRecognize(_) => self.match_recognize = true,
+                r::Scan::Tvf(tvf) => {
+                    self.builtin_table_function |= matches!(
+                        tvf.tvf,
+                        r::TableValuedFunctionIdentity::Builtin(_)
+                            | r::TableValuedFunctionIdentity::Prefixed(_)
                     );
                 }
-                _ => {}
+                scan => {
+                    self.grouping_sets |= scan
+                        .aggregate_base()
+                        .is_some_and(|base| !base.grouping_set_list.is_empty());
+                }
+            },
+            Node::Expr(r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_)) => self.subquery = true,
+            Node::Expr(expr) => {
+                self.user_defined_call |= expr.user_defined_function().is_some();
+                self.secure_context |= matches!(
+                    expr.as_builtin_call(),
+                    Some((BuiltinFunction::SecureContext, _))
+                );
             }
+            _ => {}
         }
-        contents
     }
 }
 

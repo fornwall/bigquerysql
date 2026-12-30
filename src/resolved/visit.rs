@@ -263,12 +263,13 @@ impl<'a> Node<'a> {
     }
 
     /// The columns this node and its descendants read, in no particular order. A column that several
-    /// places read is there several times.
-    pub(crate) fn columns_read(self) -> Vec<&'a ResolvedColumn> {
+    /// places read is there several times. `observe` sees each of these nodes.
+    pub(crate) fn columns_read(self, mut observe: impl FnMut(Node<'a>)) -> Vec<&'a ResolvedColumn> {
         let mut columns = Vec::with_capacity(16);
         let mut nodes = Vec::with_capacity(16);
         nodes.push(self);
         while let Some(node) = nodes.pop() {
+            observe(node);
             // A grouping set repeats columns that the keys of its GROUP BY read.
             if !matches!(node, Node::GroupingSet(_)) {
                 node.children(&mut nodes);

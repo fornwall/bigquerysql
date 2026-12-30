@@ -415,14 +415,6 @@ const QUERY_PRODUCER: &str = "$query";
 const PRE_PROJECT_PRODUCER: &str = "$preproject";
 
 impl Analyzer<'_> {
-    /// Drops the scan columns that neither `root` nor a recorded column access references.
-    fn prune_columns<T>(&mut self, root: &mut T)
-    where
-        T: r::visit::Visitable + r::visit::VisitableMut,
-    {
-        prune::prune(root, std::mem::take(&mut self.recorded_column_access));
-    }
-
     fn fold_env(&self) -> value::FoldEnv<'_> {
         let statement_time_zone = &self.analyze_options.default_time_zone;
         let request_time_zone = self.request_time_zone.as_ref();
