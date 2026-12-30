@@ -122,11 +122,16 @@ impl Builtin {
         ..Self::SCALAR
     };
 
-    const GRAPH_SCALAR: Self = Builtin {
+    /// A scalar function that takes no `SAFE.`, and that a script's dry run cannot evaluate.
+    const QUERY_SCALAR: Self = Builtin {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        suggestible: false,
         ..Self::SCALAR
+    };
+
+    const GRAPH_SCALAR: Self = Builtin {
+        suggestible: false,
+        ..Self::QUERY_SCALAR
     };
 
     const AGGREGATE: Self = Builtin {
@@ -812,27 +817,21 @@ builtin_functions! {
         constant_expression: RequestStatementOrClause,
         suggestible: false,
     },
-    ArrayIncludes => "array_includes" = SCALAR(
+    ArrayIncludes => "array_includes" = QUERY_SCALAR(
         [pos_named(ArrayAny1, "array_to_search"), pos_named(Any1, "search_value")] -> Bool;
         [pos_named(ArrayAny1, "array_to_search"), pos_named(LambdaAny1ToBool, "condition")] -> Bool
     ) {
         constant_expression: RequestStatementOrClause,
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(check::array_element_equality),
         collation: Operates,
     },
-    ArrayIncludesAll => "array_includes_all" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
+    ArrayIncludesAll => "array_includes_all" = QUERY_SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(check::array_element_equality),
         collation: Operates,
     },
-    ArrayIncludesAny => "array_includes_any" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
+    ArrayIncludesAny => "array_includes_any" = QUERY_SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(check::array_element_equality),
         collation: Operates,
     },
@@ -853,10 +852,7 @@ builtin_functions! {
         [ArrayString, String, opt(String)] -> String;
         [ArrayBytes, Bytes, opt(Bytes)] -> Bytes
     ),
-    ArrayTransform => "array_transform" = SCALAR([ArrayAny1, LambdaAny1ToAny2] -> ArrayAny2) {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-    },
+    ArrayTransform => "array_transform" = QUERY_SCALAR([ArrayAny1, LambdaAny1ToAny2] -> ArrayAny2),
     Ascii => "ascii" = SAFE_SCALAR(TEXT_TO_INT64),
     Asin => "asin" = SAFE_SCALAR([Float64] -> Float64),
     Asinh => "asinh" = SAFE_SCALAR([Float64] -> Float64),
@@ -881,10 +877,7 @@ builtin_functions! {
     Ceil => "ceil" | "ceiling" = SAFE_SCALAR(DECIMAL_UNARY),
     CharLength => "char_length" | "character_length" = SCALAR([String] -> Int64),
     Chr => "chr" = SAFE_SCALAR([Int64] -> String),
-    Classifier => "classifier" = SCALAR([] -> String) {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-    },
+    Classifier => "classifier" = QUERY_SCALAR([] -> String),
     Coalesce => "coalesce" = SCALAR([rep(Any1)] -> Any1),
     CodePointsToBytes => "code_points_to_bytes" = SAFE_SCALAR([ArrayInt64] -> Bytes),
     CodePointsToString => "code_points_to_string" = SAFE_SCALAR([ArrayInt64] -> String),
@@ -1218,14 +1211,8 @@ builtin_functions! {
         pos_or_named(Int64, "minute").default(&DefaultArgument::Int64(0)),
         pos_or_named(Int64, "second").default(&DefaultArgument::Int64(0)),
     ] -> Interval),
-    MatchNumber => "match_number" = SCALAR([] -> Int64) {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-    },
-    MatchRowNumber => "match_row_number" = SCALAR([] -> Int64) {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-    },
+    MatchNumber => "match_number" = QUERY_SCALAR([] -> Int64),
+    MatchRowNumber => "match_row_number" = QUERY_SCALAR([] -> Int64),
     Max => "max" = AGGREGATE([Any1] -> Any1) {
         argument_check: Some(check::ordering),
         collation: Operates,
@@ -1252,10 +1239,7 @@ builtin_functions! {
         window: None,
     },
     Mod => "mod" = SAFE_SCALAR(DIV_MOD),
-    Next => "next" = SCALAR(OFFSET) {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-    },
+    Next => "next" = QUERY_SCALAR(OFFSET),
     Nodes => "nodes" = GRAPH_SCALAR([GraphPath] -> GraphResult),
     Normalize => "normalize" = SCALAR([String, opt(NormalizeMode)] -> String),
     NormalizeAndCasefold => "normalize_and_casefold" = SCALAR(
@@ -1314,10 +1298,7 @@ builtin_functions! {
         collation: Operates,
     },
     Pow => "pow" | "power" = SAFE_SCALAR(DECIMAL_BINARY),
-    Prev => "prev" = SCALAR(OFFSET) {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-    },
+    Prev => "prev" = QUERY_SCALAR(OFFSET),
     PropertyExists => "property_exists" = GRAPH_SCALAR(),
     PropertyNames => "property_names" = GRAPH_SCALAR([GraphElement] -> ArrayString),
     Rand => "rand" = RUNTIME_SCALAR([] -> Float64) {
@@ -1620,14 +1601,11 @@ builtin_functions! {
         named_opt(String, "analyzer").default(&DefaultArgument::String("LOG_ANALYZER")),
         named_opt(String, "analyzer_options").default(&DefaultArgument::String("{}")),
     ] -> ArrayString),
-    TfIdf => "tf_idf" = ANALYTIC([
+    TfIdf => "tf_idf" = ML_ANALYTIC([
         ArrayString,
         opt(Int64).constrained(&VOCABULARY_SIZE),
         opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-    ] -> ArrayIndexValue) {
-        constant_expression: Unavailable,
-        sql: Some(&BIGQUERY_CALL),
-        window: Some(EMPTY_WINDOW), coerced_argument_check: Some(ml::exact_input) },
+    ] -> ArrayIndexValue) { coerced_argument_check: Some(ml::exact_input) },
     Time => "time" = SAFE_SCALAR(
         [Int64, Int64, Int64] -> Time;
         [Timestamp, opt(String)] -> Time;
