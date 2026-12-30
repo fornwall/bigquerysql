@@ -19,8 +19,9 @@ use super::crossing::{Crosser, angle_contains_vertex};
 use super::graph::{
     Degenerate, Graph, GraphOptions, InputSet, InputSets, Link, Opposite, POLYGON_EDGES,
 };
+use super::limits::{GoesOn, Unfinished, count};
 use super::polygon::Polygon;
-use super::tree::{Bounds, Tree};
+use super::tree::Tree;
 use super::{Edge, Point};
 
 /// How often the paths go around a point, for one point after the other.
@@ -37,7 +38,7 @@ impl Windings<'_> {
     fn at(&mut self, point: Point) -> i32 {
         let way = [self.point, point];
         let mut crossed = 0;
-        self.tree.visit(&Bounds::of_edge(way), &mut |link| {
+        self.tree.visit_along(way, 0.0, &mut |link| {
             let (from, to) = self.links[link];
             let [from, to] = [from, to].map(|vertex| self.vertices[vertex as usize]);
             crossed += Crosser::new(way, from).signed_edge_or_vertex_crossing(to);
@@ -55,19 +56,25 @@ pub(super) fn wound_around(
     paths: &[Vec<Point>],
     (reference, winding): (Point, i32),
     snapping: Snapping,
-) -> Option<Polygon> {
+    goes_on: GoesOn<'_>,
+) -> Result<Option<Polygon>, Unfinished> {
     let mut edges: Vec<Edge> = Vec::with_capacity(paths.iter().map(Vec::len).sum::<usize>() + 1);
     for path in paths {
         let next = path.iter().skip(1).chain(path.first());
         edges.extend(path.iter().zip(next).map(|(&from, &to)| [from, to]));
     }
     edges.push([reference, reference]);
-    let snapped = snap(&edges, &[], snapping);
+    let snapped = snap(&edges, &[], snapping, goes_on)?;
     let vertices = &snapped.vertices;
-    let (reference_chain, chains) = snapped.chains.split_last()?;
-    let site = *reference_chain.first()?;
+    let Some((&[site], chains)) = snapped
+        .chains
+        .split_last()
+        .map(|(reference, chains)| (&reference[..], chains))
+    else {
+        return Ok(None);
+    };
     if vertices[site as usize] != reference || chains.iter().any(|chain| chain.contains(&site)) {
-        return None;
+        return Ok(None);
     }
     let (mut links, mut inputs): (Vec<Link>, Vec<InputSet>) = Default::default();
     for (input, chain) in chains.iter().enumerate() {
@@ -85,6 +92,7 @@ pub(super) fn wound_around(
         point: reference,
         winding,
     };
+    count(goes_on, 256 * links.len())?;
     let mut sets = InputSets::default();
     let both_ways = GraphOptions {
         undirected: false,
@@ -93,9 +101,12 @@ pub(super) fn wound_around(
         opposite: Opposite::Create,
     };
     let graph = Graph::with_all_edges(&links, &inputs, both_ways, &mut sets);
+    count(goes_on, 256 * links.len())?;
     let (edges, inputs) = boundary(&graph, vertices, &sets, &mut windings);
     let graph = Graph::with_all_edges(&edges, &inputs, POLYGON_EDGES, &mut sets);
-    Some(graph.polygon(vertices, &sets, &|| windings.winding > 0))
+    Ok(Some(
+        graph.polygon(vertices, &sets, &|| windings.winding > 0),
+    ))
 }
 
 /// The edges of a graph with a point to the left that the paths go around and one to the right

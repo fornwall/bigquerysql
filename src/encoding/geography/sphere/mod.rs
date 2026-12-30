@@ -28,6 +28,7 @@ pub mod crossing;
 pub mod distance;
 mod exact;
 mod graph;
+pub mod limits;
 pub mod overlay;
 pub mod polygon;
 pub mod predicates;

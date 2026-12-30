@@ -17,6 +17,7 @@ pub use wkb::from_wkb;
 pub use wkt::from_text;
 
 use sphere::Point;
+use sphere::limits::Unfinished;
 use sphere::overlay::{Overlay, Region};
 use sphere::polygon::{Loop, Polygon};
 use wkb::from_wkb_hex;
@@ -53,6 +54,17 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl From<Unfinished> for Error {
+    fn from(unfinished: Unfinished) -> Error {
+        Error(match unfinished {
+            Unfinished::Exhausted => {
+                "resources exhausted. Try simplifying the geometry.".to_owned()
+            }
+            Unfinished::Stopped => "stopped".to_owned(),
+        })
+    }
+}
 
 /// The point `ST_GEOGPOINT(longitude, latitude)` returns.
 ///

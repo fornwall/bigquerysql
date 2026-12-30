@@ -56,9 +56,17 @@ fn the_areas_of_a_union_and_an_intersection_add_up() {
         let sum = a.area() + b.area();
         let [a, b] = [Region::new(&[], &[], a), Region::new(&[], &[], b)];
         let area = |operation| {
-            overlay(operation, &a, &b, BOUNDARIES, Snapping::within(0.0))
-                .polygon
-                .area()
+            overlay(
+                operation,
+                &a,
+                &b,
+                BOUNDARIES,
+                Snapping::within(0.0),
+                &|_| true,
+            )
+            .unwrap()
+            .polygon
+            .area()
         };
         let united = area(Operation::Union);
         let common = area(Operation::Intersection);
@@ -80,10 +88,21 @@ fn whether_an_answer_is_empty_agrees_with_the_answer() {
             Operation::Difference,
             Operation::SymmetricDifference,
         ] {
-            let answer = overlay(operation, &a, &b, BOUNDARIES, Snapping::within(0.0));
+            let answer = overlay(
+                operation,
+                &a,
+                &b,
+                BOUNDARIES,
+                Snapping::within(0.0),
+                &|_| true,
+            );
+            let answer = answer.unwrap();
             let has_nothing =
                 answer.points.is_empty() && answer.lines.is_empty() && answer.polygon.is_empty();
-            assert_eq!(is_empty(operation, &a, &b, BOUNDARIES), has_nothing);
+            assert_eq!(
+                is_empty(operation, &a, &b, BOUNDARIES, &|_| true),
+                Ok(has_nothing)
+            );
         }
     }
 }
@@ -199,4 +218,67 @@ fn a_point_is_compared_with_few_edges_of_a_polygon() {
     let steps = super::steps_done() - before;
     assert!((200..800).contains(&inside), "{inside}");
     assert!(steps < 100 * 1000, "{steps}");
+}
+
+/// The ring around a square, as seen from its middle.
+fn square(longitude: f64, latitude: f64, half: f64) -> Loop {
+    let corner = |x: f64, y: f64| Point::from_degrees(longitude + x * half, latitude + y * half);
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    Loop::new(corners.map(|(x, y)| corner(x, y)).to_vec())
+}
+
+#[test]
+fn many_loops_nest_as_they_contain_each_other() {
+    let mut loops = Vec::new();
+    for x in [10.0, 20.0, 30.0] {
+        for y in [30.0, 40.0, 50.0] {
+            // The last one of the smaller squares shares a corner with the one around it.
+            loops.extend([
+                square(x + 1.0, y, 0.5),
+                square(x, y, 3.0),
+                square(x + 1.0, y, 0.2),
+                square(x - 1.0, y, 0.5),
+                square(x + 2.0, y + 2.0, 1.0),
+            ]);
+        }
+    }
+    let depths = loops.iter().map(|inner| {
+        let around = loops.iter().filter(|outer| outer.contains_nested(inner));
+        around.count() as u32 - 1
+    });
+    let depths: Vec<u32> = depths.collect();
+    let polygon = Polygon::from_nested(loops.clone());
+    assert_eq!(polygon.loops().len(), loops.len());
+    assert_eq!(depths.iter().max(), Some(&2));
+    for nested in polygon.loops() {
+        let at = loops
+            .iter()
+            .position(|each| each.vertices() == nested.vertices());
+        assert_eq!(at.map(|at| depths[at]), Some(nested.depth()));
+    }
+}
+
+#[test]
+fn a_loop_is_nested_without_a_look_at_all_the_others() {
+    const HOLES: u32 = 2000;
+
+    let mut loops: Vec<Loop> = (0..HOLES)
+        .map(|at| {
+            square(
+                f64::from(at % 50) * 0.1 - 2.5,
+                f64::from(at / 50) * 0.1 - 2.0,
+                0.02,
+            )
+        })
+        .collect();
+    let around = (0..HOLES).map(|at| {
+        let angle = f64::from(at) / f64::from(HOLES) * std::f64::consts::TAU;
+        Point::from_degrees(5.0 * angle.cos(), 5.0 * angle.sin())
+    });
+    loops.push(Loop::new(around.collect()));
+    let before = super::steps_done();
+    let polygon = Polygon::from_nested(loops);
+    let steps = super::steps_done() - before;
+    assert!(polygon.loops()[1..].iter().all(|hole| hole.depth() == 1));
+    assert!(steps < 200 * u64::from(HOLES), "{steps} steps");
 }

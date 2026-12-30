@@ -75,10 +75,11 @@ pub(super) fn cut(geography: &Geography) -> Option<Geography> {
     };
     let without_gap = |region: &Region| {
         let snapping = Snapping::within(0.0);
-        overlay(Operation::Difference, region, &gap, boundaries, snapping)
+        let operation = Operation::Difference;
+        overlay(operation, region, &gap, boundaries, snapping, &|_| true).ok()
     };
-    let lines = without_gap(&Region::new(&[], &geography.lines, Polygon::default())).lines;
-    let areas = without_gap(&Region::new(&[], &[], geography.polygon.clone()));
+    let lines = without_gap(&Region::new(&[], &geography.lines, Polygon::default()))?.lines;
+    let areas = without_gap(&Region::new(&[], &[], geography.polygon.clone()))?;
     let mut rings = areas.polygon.loops().iter().map(|ring| {
         let mut vertices: Vec<Point> = ring.oriented_vertices().collect();
         vertices.extend_from_within(..2);

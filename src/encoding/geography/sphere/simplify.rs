@@ -20,6 +20,7 @@ use super::angles::Angles;
 use super::builder::{Snapper, Snapping};
 use super::distance::ChordAngle;
 use super::graph::{Incidence, InputSet, InputSets, Link, reversed};
+use super::limits::{GoesOn, Unfinished};
 use super::predicates::{ordered_ccw, sign};
 use super::{Edge, Point};
 use crate::hash::HashSet;
@@ -36,12 +37,13 @@ pub(super) fn simplify(
     dimensions: &[usize],
     radius: f64,
     sets: &mut InputSets,
-) -> (Vec<Point>, [Links; 3]) {
-    let snapper = Snapper::snapped(edges, Snapping::within(radius));
+    goes_on: GoesOn<'_>,
+) -> Result<(Vec<Point>, [Links; 3]), Unfinished> {
+    let snapper = Snapper::snapped(edges, Snapping::within(radius), goes_on)?;
     let mut pieces = Vec::new();
     let mut vertices_of_sites = vec![Vec::new(); snapper.sites.len()];
     for (input, edge) in edges.iter().enumerate() {
-        let chain = snapper.chain(input);
+        let chain = snapper.chain(input)?;
         let dimension = dimensions[input];
         let mut add = |link| {
             pieces.push(Piece {
@@ -76,7 +78,7 @@ pub(super) fn simplify(
     let mut simplifier = Simplifier::new(&snapper, &pieces, vertices_of_sites, dimensions, sets);
     simplifier.run();
     let links = simplifier.links;
-    (snapper.sites, links)
+    Ok((snapper.sites, links))
 }
 
 /// An edge from one site to another.

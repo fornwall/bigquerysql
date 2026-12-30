@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use super::sphere::limits::{GoesOn, Unfinished};
 use super::sphere::overlay::{
     Boundaries, LineModel, Operation, Overlay, PolygonModel, Region, Snapping, enclosed, overlay,
     snap_edges,
@@ -114,12 +115,12 @@ impl Shapes {
                 .map_err(|error| error.at(several_points, format_args!("point {}", at + 1)))
         };
         let points = self.points.into_iter().enumerate().map(to_point);
-        let points: Vec<Point> = points.collect::<Result<_, _>>()?;
+        let points: Vec<Point> = points.collect::<Result<_, Error>>()?;
         let lines = self.lines.into_iter().map(|(place, vertices)| {
             let vertices = to_points(&vertices, planar).map_err(in_line(place))?;
             Ok((place, vertices))
         });
-        let lines: Vec<(usize, Vec<Point>)> = lines.collect::<Result<_, _>>()?;
+        let lines: Vec<(usize, Vec<Point>)> = lines.collect::<Result<_, Error>>()?;
         let polygons = self.polygons.into_iter().map(|(place, mut rings)| {
             if make_valid {
                 rings.iter_mut().for_each(close);
@@ -132,11 +133,11 @@ impl Shapes {
             let rings = rings.collect::<Result<_, _>>().map_err(in_polygon(place))?;
             Ok((place, Rings { rings, clockwise }))
         });
-        let polygons: Vec<(usize, Rings)> = polygons.collect::<Result<_, _>>()?;
+        let polygons: Vec<(usize, Rings)> = polygons.collect::<Result<_, Error>>()?;
         let lines = lines
             .into_iter()
             .map(|(place, vertices)| line(vertices).map_err(in_line(place)));
-        let lines: Vec<Vec<Point>> = lines.collect::<Result<_, _>>()?;
+        let lines: Vec<Vec<Point>> = lines.collect::<Result<_, Error>>()?;
         let polygons = polygons
             .into_iter()
             .map(|(place, Rings { rings, clockwise })| {
@@ -150,11 +151,11 @@ impl Shapes {
                     .or_else(|error| to_repair.as_deref().and_then(repaired).ok_or(error))
                     .map_err(in_polygon(place))
             });
-        let polygons: Vec<Polygon> = polygons.collect::<Result<_, _>>()?;
+        let polygons: Vec<Polygon> = polygons.collect::<Result<_, Error>>()?;
         if self.is_full {
             return Ok(Geography::full());
         }
-        Ok(union(points, lines, polygons))
+        Ok(union(points, lines, polygons, &|_| true)?)
     }
 }
 
@@ -179,7 +180,7 @@ fn close(ring: &mut Vec<Degrees>) {
 /// follow the straight line between two.
 fn to_points(vertices: &[Degrees], planar: bool) -> Result<Vec<Point>, Error> {
     let points = vertices.iter().map(|&vertex| point(vertex, ""));
-    let points: Vec<Point> = points.collect::<Result<_, _>>()?;
+    let points: Vec<Point> = points.collect::<Result<_, Error>>()?;
     if !planar {
         return Ok(points);
     }
@@ -340,7 +341,7 @@ fn polygon_with(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Result<Polygon, E
         .map(|(at, vertices)| {
             ring(vertices).map_err(|error| error.at(several, format_args!("loop {}", at + 1)))
         })
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, Error>>()?;
     if rings.len() == 1 {
         return Ok(build(rings, inside));
     }
@@ -349,7 +350,7 @@ fn polygon_with(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Result<Polygon, E
     };
     // Rings may touch at a vertex of one of them, which rounding can put on the wrong side of the
     // other. Snapping makes it a vertex of both.
-    let snapped = snap_rings(&rings);
+    let snapped = snap_rings(&rings)?;
     if nesting_error(&snapped, inside).is_none() {
         return Ok(build(snapped, inside));
     }
@@ -370,7 +371,7 @@ fn repaired(rings: &[Vec<Point>]) -> Option<Polygon> {
         let ring = split_long_edges(ring.clone());
         edges.extend(ring.windows(2).map(|ends| [ends[0], ends[1]]));
     }
-    Some(enclosed(&edges, Snapping::within(SNAP_RADIUS)))
+    enclosed(&edges, Snapping::within(SNAP_RADIUS), &|_| true).ok()
 }
 
 fn build(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Polygon {
@@ -383,9 +384,9 @@ fn build(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Polygon {
 }
 
 /// Moves vertices of one ring onto the others where they are nearly there.
-fn snap_rings(rings: &[Vec<Point>]) -> Vec<Vec<Point>> {
+fn snap_rings(rings: &[Vec<Point>]) -> Result<Vec<Vec<Point>>, Unfinished> {
     let edges: Vec<Edge> = rings.iter().flat_map(|ring| closed_edges(ring)).collect();
-    let mut chains = snap_edges(&edges, Snapping::within(SNAP_RADIUS)).into_iter();
+    let mut chains = snap_edges(&edges, Snapping::within(SNAP_RADIUS), &|_| true)?.into_iter();
     let snapped = rings.iter().map(|ring| {
         let mut vertices: Vec<Point> = Vec::with_capacity(ring.len());
         for chain in chains.by_ref().take(ring.len()) {
@@ -394,16 +395,14 @@ fn snap_rings(rings: &[Vec<Point>]) -> Vec<Vec<Point>> {
         vertices
     });
     // A ring that collapses is left as it was, so that its error stays.
-    snapped
-        .zip(rings)
-        .map(|(snapped, ring)| {
-            if snapped.len() < 3 {
-                ring.clone()
-            } else {
-                snapped
-            }
-        })
-        .collect()
+    let snapped = snapped.zip(rings).map(|(snapped, ring)| {
+        if snapped.len() < 3 {
+            ring.clone()
+        } else {
+            snapped
+        }
+    });
+    Ok(snapped.collect())
 }
 
 fn closed_edges(ring: &[Point]) -> impl Iterator<Item = Edge> + '_ {
@@ -513,28 +512,42 @@ fn ring(mut vertices: Vec<Point>) -> Result<Vec<Point>, Error> {
 
 /// The union of points, lines and polygons, each of which has passed the checks of [`line()`] or
 /// [`polygon`].
-pub fn union(points: Vec<Point>, lines: Vec<Vec<Point>>, polygons: Vec<Polygon>) -> Geography {
+///
+/// # Errors
+///
+/// [`Unfinished`] if edges cross too often or `goes_on` says no.
+pub fn union(
+    points: Vec<Point>,
+    lines: Vec<Vec<Point>>,
+    polygons: Vec<Polygon>,
+    goes_on: GoesOn<'_>,
+) -> Result<Geography, Unfinished> {
     if lines.is_empty() && polygons.is_empty() && points.len() < 2 {
-        return Geography::from_normal(points, lines, Polygon::default());
+        let polygon = Polygon::default();
+        return Ok(Geography::from_normal(points, lines, polygon));
     }
     let of_lines = (!lines.is_empty()).then(|| Region::new(&[], &lines, Polygon::default()));
     let of_points = (!points.is_empty()).then(|| Region::new(&points, &[], Polygon::default()));
-    let of_polygons = union_of_polygons(polygons).map(|polygon| Region::new(&[], &[], polygon));
+    let of_polygons =
+        union_of_polygons(polygons, goes_on)?.map(|polygon| Region::new(&[], &[], polygon));
     // The order decides which vertices lines have where they pass points, and so the order of
     // their parts.
     let mut regions = of_lines.into_iter().chain(of_polygons).chain(of_points);
     let first = regions.next().unwrap_or_default();
     let second = regions.next().unwrap_or_default();
-    regions
-        .fold(union_of_two(&first, &second), |union, region| {
-            union_of_two(&Geography::from(union).region(), &region)
-        })
-        .into()
+    let mut union: Geography = union_of_two(&first, &second, goes_on)?.into();
+    for region in regions {
+        union = union_of_two(&union.region(), &region, goes_on)?.into();
+    }
+    Ok(union)
 }
 
 /// Takes the two polygons with the fewest vertices together until one is left, which decides
 /// where its rings start.
-fn union_of_polygons(polygons: Vec<Polygon>) -> Option<Polygon> {
+fn union_of_polygons(
+    polygons: Vec<Polygon>,
+    goes_on: GoesOn<'_>,
+) -> Result<Option<Polygon>, Unfinished> {
     let count = |polygon: &Polygon| -> usize {
         let loops = polygon.loops().iter();
         loops.map(|each| each.vertices().len()).sum()
@@ -546,18 +559,20 @@ fn union_of_polygons(polygons: Vec<Polygon>) -> Option<Polygon> {
         .collect();
     let mut next = queue.len();
     loop {
-        let (_, first) = queue.pop_first()?;
+        let Some((_, first)) = queue.pop_first() else {
+            return Ok(None);
+        };
         let Some((_, second)) = queue.pop_first() else {
-            return Some(first);
+            return Ok(Some(first));
         };
         let [first, second] = [first, second].map(|polygon| Region::new(&[], &[], polygon));
-        let polygon = union_of_two(&first, &second).polygon;
+        let polygon = union_of_two(&first, &second, goes_on)?.polygon;
         queue.insert((count(&polygon), next), polygon);
         next += 1;
     }
 }
 
-fn union_of_two(a: &Region, b: &Region) -> Overlay {
+fn union_of_two(a: &Region, b: &Region, goes_on: GoesOn<'_>) -> Result<Overlay, Unfinished> {
     let boundaries = Boundaries {
         polygons: PolygonModel::SemiOpen,
         lines: LineModel::Closed,
@@ -568,5 +583,6 @@ fn union_of_two(a: &Region, b: &Region) -> Overlay {
         b,
         boundaries,
         Snapping::within(SNAP_RADIUS),
+        goes_on,
     )
 }

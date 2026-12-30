@@ -175,6 +175,7 @@ impl ChordAngle {
 fn interior_distance(
     x: Point,
     [a, b]: Edge,
+    a_cross_b: impl FnOnce() -> Point,
     (xa2, xb2): (f64, f64),
     limit: Option<ChordAngle>,
 ) -> Option<ChordAngle> {
@@ -183,7 +184,7 @@ fn interior_distance(
     if (xa2 - xb2).abs() >= ab2 + error {
         return None;
     }
-    let c = robust_cross(a, b);
+    let c = a_cross_b();
     let c2 = c.norm2();
     let x_dot_c = x.dot(c);
     let x_dot_c2 = x_dot_c * x_dot_c;
@@ -204,8 +205,17 @@ fn interior_distance(
 
 /// The distance from a point to an edge.
 pub fn distance_to_edge(x: Point, edge: Edge) -> ChordAngle {
+    distance_with_cross(x, edge, || robust_cross(edge[0], edge[1]))
+}
+
+/// [`distance_to_edge`] with the vector product of the ends of the edge.
+pub(super) fn distance_with_cross(
+    x: Point,
+    edge: Edge,
+    a_cross_b: impl FnOnce() -> Point,
+) -> ChordAngle {
     let ends = ((x - edge[0]).norm2(), (x - edge[1]).norm2());
-    interior_distance(x, edge, ends, None)
+    interior_distance(x, edge, a_cross_b, ends, None)
         .unwrap_or_else(|| ChordAngle::from_length2(ends.0.min(ends.1)))
 }
 
@@ -214,7 +224,13 @@ pub fn distance_to_edge(x: Point, edge: Edge) -> ChordAngle {
 pub fn update_min_distance(x: Point, edge: Edge, least: &mut ChordAngle) -> bool {
     count_step();
     let ends = ((x - edge[0]).norm2(), (x - edge[1]).norm2());
-    if let Some(distance) = interior_distance(x, edge, ends, Some(*least)) {
+    if let Some(distance) = interior_distance(
+        x,
+        edge,
+        || robust_cross(edge[0], edge[1]),
+        ends,
+        Some(*least),
+    ) {
         *least = distance;
         return true;
     }

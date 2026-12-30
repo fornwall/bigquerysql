@@ -18,12 +18,15 @@ use std::f64::consts::FRAC_1_SQRT_2;
 
 use super::cell::CellId;
 use super::crossing::{INTERSECTION_ERROR, intersection, robust_cross};
-use super::distance::{ChordAngle, distance_to_edge, is_edge_near, project, project_with_cross};
+use super::distance::{
+    ChordAngle, distance_to_edge, distance_with_cross, is_edge_near, project, project_with_cross,
+};
+use super::limits::{GoesOn, MOST_CROSSINGS, Unfinished, count};
 use super::predicates::{
     Excluded, compare_distance, compare_distances, compare_edge_directions, compare_edge_distance,
     edge_circumcenter_sign, sign, voronoi_site_exclusion,
 };
-use super::tree::{Bounds, Tree, visit_crossings};
+use super::tree::{Bounds, Crossings, Tree};
 use super::{Edge, Point, compare};
 use crate::hash::HashMap;
 use crate::stable_sort::sort_by;
@@ -101,35 +104,50 @@ pub(super) struct Snapped {
 
 /// Snaps edges to each other and to `crossings`, the points where some of them cross. Edges that
 /// cross get a vertex where they do.
-pub(super) fn snap(edges: &[Edge], crossings: &[Point], snapping: Snapping) -> Snapped {
-    let mut snapper = Snapper::new(edges, snapping);
+pub(super) fn snap(
+    edges: &[Edge],
+    crossings: &[Point],
+    snapping: Snapping,
+    goes_on: GoesOn<'_>,
+) -> Result<Snapped, Unfinished> {
+    let mut snapper = Snapper::new(edges, snapping, goes_on);
     let mut vertices: Vec<Point> = edges.iter().flatten().chain(crossings).copied().collect();
-    visit_crossings(edges.len(), &|at| edges[at], &mut |a, b, is_crossing| {
-        if is_crossing {
-            vertices.push(intersection(edges[a], edges[b]));
+    let edge_at = |at: usize| edges[at];
+    let crossed = Crossings::new(edges.len(), &edge_at);
+    for (at, &edge) in edges.iter().enumerate() {
+        let steps = crossed.after(at, &mut |other, is_crossing| {
+            if is_crossing {
+                vertices.push(intersection(edge, edges[other]));
+            }
+        });
+        count(goes_on, 32 * steps)?;
+        if vertices.len() - 2 * edges.len() > MOST_CROSSINGS {
+            return Err(Unfinished::Exhausted);
         }
-    });
+    }
     let has_crossings = vertices.len() > 2 * edges.len();
-    let have_moved = snapper.choose_sites(&vertices);
-    snapper.collect_edge_sites();
+    let have_moved = snapper.choose_sites(&vertices)?;
+    snapper.collect_edge_sites()?;
     // Edges that keep half the radius from every vertex can be what an earlier snapping gave.
     // They stay as they are unless something else has to move.
     let chains = if has_crossings || have_moved || snapper.has_edges_near_sites() {
-        snapper.add_extra_sites();
-        (0..edges.len()).map(|edge| snapper.chain(edge)).collect()
+        snapper.add_extra_sites()?;
+        let chains = (0..edges.len()).map(|edge| snapper.chain(edge));
+        chains.collect::<Result<_, _>>()?
     } else {
         (0..edges.len()).map(|edge| snapper.ends(edge)).collect()
     };
-    Snapped {
+    Ok(Snapped {
         vertices: snapper.sites,
         chains,
-    }
+    })
 }
 
 /// The places that vertices move to are called sites. Each edge passes the sites whose Voronoi
 /// regions it goes through, as far as they are within the snap radius.
 pub(super) struct Snapper<'a> {
     snapping: Snapping,
+    goes_on: GoesOn<'a>,
     edges: &'a [Edge],
     edge_tree: Tree,
     pub(super) sites: Vec<Point>,
@@ -142,6 +160,7 @@ pub(super) struct Snapper<'a> {
     snap_radius_sin2: f64,
     /// How far from a site an edge can be and still be affected by it.
     query_radius: f64,
+    query_limit: ChordAngle,
     max_adjacent_separation: ChordAngle,
     /// How far a snapped edge can be from the original one.
     max_deviation: f64,
@@ -156,15 +175,18 @@ fn rounded_up(radians: f64) -> ChordAngle {
 }
 
 impl<'a> Snapper<'a> {
-    fn new(edges: &'a [Edge], snapping: Snapping) -> Snapper<'a> {
+    fn new(edges: &'a [Edge], snapping: Snapping, goes_on: GoesOn<'a>) -> Snapper<'a> {
         // A vertex can be as far from an edge as rounding puts the crossing of two edges.
         let radius = snapping.radius + INTERSECTION_ERROR;
         let max_deviation = 1.1 * radius;
         let min_edge_separation = snapping.edge_separation;
         let d = radius.sin();
         let max_adjacent_separation = rounded_up(2.0 * radius);
+        let query_radius = max_deviation + min_edge_separation;
+        let query_limit = ChordAngle::from_radians(query_radius);
         Snapper {
             snapping,
+            goes_on,
             edges,
             edge_tree: Tree::new(edges.iter().copied()),
             sites: Vec::new(),
@@ -174,7 +196,8 @@ impl<'a> Snapper<'a> {
             snap_radius: rounded_up(radius),
             snap_radius_sin2: d * d
                 + ((9.5 * d + 2.5 + 2.0 * 3f64.sqrt()) * d + 9.0 * f64::EPSILON) * f64::EPSILON,
-            query_radius: max_deviation + min_edge_separation,
+            query_radius,
+            query_limit: query_limit.plus_error(query_limit.edge_error()),
             max_adjacent_separation: max_adjacent_separation
                 .plus_error(max_adjacent_separation.point_error()),
             max_deviation,
@@ -186,17 +209,21 @@ impl<'a> Snapper<'a> {
     }
 
     /// Chooses the sites for edges that do not cross.
-    pub(super) fn snapped(edges: &'a [Edge], snapping: Snapping) -> Snapper<'a> {
-        let mut snapper = Snapper::new(edges, snapping);
-        snapper.choose_sites(edges.as_flattened());
-        snapper.collect_edge_sites();
-        snapper.add_extra_sites();
-        snapper
+    pub(super) fn snapped(
+        edges: &'a [Edge],
+        snapping: Snapping,
+        goes_on: GoesOn<'a>,
+    ) -> Result<Snapper<'a>, Unfinished> {
+        let mut snapper = Snapper::new(edges, snapping, goes_on);
+        snapper.choose_sites(edges.as_flattened())?;
+        snapper.collect_edge_sites()?;
+        snapper.add_extra_sites()?;
+        Ok(snapper)
     }
 
     /// Makes sites of the places of vertices, except where they are too near to another site, and
     /// says whether a vertex has to move.
-    fn choose_sites(&mut self, vertices: &[Point]) -> bool {
+    fn choose_sites(&mut self, vertices: &[Point]) -> Result<bool, Unfinished> {
         let mut sorted: Vec<(CellId, Point)> = vertices
             .iter()
             .map(|&vertex| (CellId::of_point(vertex), vertex))
@@ -211,6 +238,7 @@ impl<'a> Snapper<'a> {
         let mut grid: HashMap<[i64; 3], Vec<u32>> = HashMap::default();
         let mut have_moved = false;
         for (_, vertex) in sorted {
+            count(self.goes_on, 64)?;
             let place = self.snapping.place(vertex);
             have_moved |= place != vertex;
             let vertex = place;
@@ -236,7 +264,7 @@ impl<'a> Snapper<'a> {
                 self.sites.push(vertex);
             }
         }
-        have_moved
+        Ok(have_moved)
     }
 
     /// Whether an edge is nearer to a site than the snapping of edges leaves it.
@@ -262,28 +290,25 @@ impl<'a> Snapper<'a> {
         ends
     }
 
-    fn is_within_query_radius(&self, site: Point, edge: Edge) -> bool {
-        let limit = ChordAngle::from_radians(self.query_radius);
-        distance_to_edge(site, edge) <= limit.plus_error(limit.edge_error())
-    }
-
     /// Finds the sites near each edge.
-    fn collect_edge_sites(&mut self) {
+    fn collect_edge_sites(&mut self) -> Result<(), Unfinished> {
         let tree = Tree::new(self.sites.iter().map(|&site| [site, site]));
         self.edge_sites = Vec::with_capacity(self.edges.len());
         for &edge in self.edges {
             let mut near = Vec::new();
-            let bounds = Bounds::of_edge(edge).expanded(self.query_radius);
-            tree.visit(&bounds, &mut |site| {
-                if self.is_within_query_radius(self.sites[site], edge) {
+            let cross = robust_cross(edge[0], edge[1]);
+            tree.visit_along(edge, self.query_radius, &mut |site| {
+                if distance_with_cross(self.sites[site], edge, || cross) <= self.query_limit {
                     near.push(site as u32);
                 }
             });
+            count(self.goes_on, 64 * (1 + near.len()))?;
             sort_by(&mut near, |&a, &b| {
                 self.compare_sites(edge[0], a, b).cmp(&0)
             });
             self.edge_sites.push(near);
         }
+        Ok(())
     }
 
     /// Compares the distances of two sites from `x`.
@@ -293,17 +318,17 @@ impl<'a> Snapper<'a> {
 
     /// Adds sites where a snapped edge would otherwise be too far from the original one or too
     /// near to a site that it does not pass, until no more are needed.
-    fn add_extra_sites(&mut self) {
+    fn add_extra_sites(&mut self) -> Result<(), Unfinished> {
         let mut changed = vec![true; self.edges.len()];
         loop {
             let edges: Vec<usize> = (0..self.edges.len()).filter(|&at| changed[at]).collect();
             if edges.is_empty() {
-                return;
+                return Ok(());
             }
             // In the first round, edges that a new site is near to are looked at again anyway.
             changed.fill(false);
             for edge in edges {
-                let chain = self.chain(edge);
+                let chain = self.chain(edge)?;
                 changed[edge] = false;
                 self.add_extra_sites_of_edge(edge, &chain, &mut changed);
             }
@@ -370,7 +395,7 @@ impl<'a> Snapper<'a> {
         let mut near = Vec::new();
         let bounds = Bounds::of_edge([site, site]).expanded(self.query_radius);
         self.edge_tree.visit(&bounds, &mut |edge| {
-            if self.is_within_query_radius(site, self.edges[edge]) {
+            if distance_to_edge(site, self.edges[edge]) <= self.query_limit {
                 near.push(edge);
             }
         });
@@ -413,10 +438,11 @@ impl<'a> Snapper<'a> {
     }
 
     /// The sites that an edge passes.
-    pub(super) fn chain(&self, edge: usize) -> Vec<u32> {
+    pub(super) fn chain(&self, edge: usize) -> Result<Vec<u32>, Unfinished> {
         let [x, y] = self.edges[edge];
         let site_at = |site: u32| self.sites[site as usize];
         let mut chain: Vec<u32> = Vec::new();
+        count(self.goes_on, 32 * (1 + self.edge_sites[edge].len()))?;
         for &site in &self.edge_sites[edge] {
             let c = site_at(site);
             if compare_edge_distance(c, [x, y], self.snap_radius) > 0 {
@@ -457,6 +483,6 @@ impl<'a> Snapper<'a> {
                 chain.push(site);
             }
         }
-        chain
+        Ok(chain)
     }
 }

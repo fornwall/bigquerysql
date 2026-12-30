@@ -140,10 +140,41 @@ impl Incidence {
     }
 }
 
+/// The numbers of the edges by the first vertex of their `key`, then by the second one, then by
+/// their own number.
 fn sorted_edges(edges: &[Link], key: impl Fn(Link) -> Link) -> Vec<u32> {
-    let mut order: Vec<u32> = (0..edges.len() as u32).collect();
-    sort_by_key(&mut order, |&edge| key(edges[edge as usize]));
+    let vertices = edges.iter().map(|&(from, to)| from.max(to) as usize + 1);
+    let mut order = by_vertex(0..edges.len() as u32, vertices.clone().max(), |edge| {
+        key(edges[edge as usize]).1
+    });
+    order = by_vertex(order.into_iter(), vertices.max(), |edge| {
+        key(edges[edge as usize]).0
+    });
     order
+}
+
+/// Edges by the number of a vertex, which is less than `vertices`; the order of those with the same
+/// one stays.
+fn by_vertex(
+    edges: impl ExactSizeIterator<Item = u32> + Clone,
+    vertices: Option<usize>,
+    vertex_of: impl Fn(u32) -> u32,
+) -> Vec<u32> {
+    // Where the next edge of each vertex goes.
+    let mut next = vec![0; vertices.unwrap_or(0) + 1];
+    for edge in edges.clone() {
+        next[vertex_of(edge) as usize + 1] += 1;
+    }
+    for vertex in 1..next.len() {
+        next[vertex] += next[vertex - 1];
+    }
+    let mut sorted = vec![0; edges.len()];
+    for edge in edges {
+        let place = &mut next[vertex_of(edge) as usize];
+        sorted[*place as usize] = edge;
+        *place += 1;
+    }
+    sorted
 }
 
 impl Graph {

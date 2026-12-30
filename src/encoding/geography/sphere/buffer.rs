@@ -19,6 +19,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use super::builder::Snapping;
 use super::crossing::{Crosser, angle_contains_vertex, robust_cross};
 use super::distance::{ChordAngle, point_on_ray_by_chord};
+use super::limits::{GoesOn, Unfinished};
 use super::overlay::Region;
 use super::polygon::{ORIGIN, Polygon};
 use super::predicates::sign;
@@ -62,14 +63,23 @@ impl BufferShape {
 }
 
 /// The points at most as far from a region as `shape` says. They are a polygon.
-pub fn buffer(region: &Region, shape: BufferShape, snapping: Snapping) -> Polygon {
+///
+/// # Errors
+///
+/// [`Unfinished`] if the edges at that distance cross too often or `goes_on` says no.
+pub fn buffer(
+    region: &Region,
+    shape: BufferShape,
+    snapping: Snapping,
+    goes_on: GoesOn<'_>,
+) -> Result<Polygon, Unfinished> {
     let error = shape.error.clamp(BufferShape::LEAST_ERROR, 1.0);
     let radius = shape.radius.abs();
     let error = (2.0 * ROUNDING).max(error * radius);
     // What the position of a point at a distance from another one can be off by.
     let most_error = ((4.0 + 2.0 / 3f64.sqrt()) + 6.0 + 3.0) * ROUNDING + error;
     if radius <= most_error {
-        return region.polygon().clone();
+        return Ok(region.polygon().clone());
     }
     // Any other point can be the reference if a path comes too near to the first one.
     let others = (1..).map(|at| Point::from_degrees(f64::from(at) * 17.0, 3.0));
@@ -78,9 +88,10 @@ pub fn buffer(region: &Region, shape: BufferShape, snapping: Snapping) -> Polygo
         let mut outline = Outline::new(shape, radius, error, most_error, reference);
         outline.winding = i32::from(is_inside);
         outline.add(region);
-        wound_around(&outline.paths, (reference, outline.winding), snapping)
+        let around = (reference, outline.winding);
+        wound_around(&outline.paths, around, snapping, goes_on).transpose()
     });
-    polygon.unwrap_or_default()
+    polygon.unwrap_or_else(|| Ok(Polygon::default()))
 }
 
 /// The largest angle between two points on a circle for which the edge between them is not nearer

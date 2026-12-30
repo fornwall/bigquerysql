@@ -1,6 +1,6 @@
 //! Finds edges by where they are.
 
-use super::crossing::crossing_sign;
+use super::crossing::{Crosser, crossing_sign};
 use super::distance::{ChordAngle, update_edge_pair_min_distance, update_min_distance};
 use super::{Edge, Point, count_step};
 
@@ -30,6 +30,25 @@ impl Bounds {
         let half_chord2 = 0.25 * (a - b).norm2();
         let bulge = 1.0 - (1.0 - half_chord2).max(0.0).sqrt() + 1e-15;
         Bounds::of_points(a, b).expanded(bulge)
+    }
+
+    /// A box around a part of the sphere that has vertices, at least one, with edges in the box
+    /// `edges`; `contains` tells whether a point is in it.
+    pub(super) fn of_inside(
+        edges: Bounds,
+        vertices: impl Iterator<Item = Point> + Clone,
+        contains: impl Fn(Point) -> bool,
+    ) -> Bounds {
+        let sum = (vertices.clone()).fold(Point::default(), |sum, vertex| sum + vertex);
+        let center = sum.normalize();
+        let least = vertices.fold(1.0, |least, vertex| center.dot(vertex).min(least));
+        if least <= 0.01 || contains(-center) {
+            return Bounds::SPHERE;
+        }
+        // It is in the cap around the center that has all of the vertices. So each point of it is
+        // above a mean of vertices, which is in their box and at least as far from the center of
+        // the sphere as the edge of the cap is along the axis.
+        edges.expanded(1.0 - least + 1e-14)
     }
 
     fn of_points(a: Point, b: Point) -> Bounds {
@@ -92,47 +111,42 @@ impl Bounds {
     }
 }
 
-/// The arc between two points, which tells quickly from most boxes that it is not in them.
+/// What is within a distance of the arc between two points. It tells quickly from most boxes that
+/// they are farther away.
 struct Arc {
-    /// At a right angle to all of the arc.
+    bounds: Bounds,
+    /// At a right angle to all of the arc, and how far that way anything near it lies.
     across: Point,
-    /// The direction of its middle, and how far all of it lies that way.
-    along: Point,
-    least: f64,
+    reach: f64,
 }
 
 impl Arc {
-    /// Coordinates and products of points are off by less.
-    const MARGIN: f64 = 1e-14;
+    fn new([a, b]: Edge, margin: f64) -> Arc {
+        // Coordinates and products of points are off by less.
+        const ERROR: f64 = 1e-14;
 
-    fn new([a, b]: Edge) -> Arc {
-        let along = a + b;
+        let across = a.cross(b);
         Arc {
-            across: a.cross(b),
-            along,
-            least: along.dot(a).min(along.dot(b)) - Arc::MARGIN,
+            bounds: Bounds::of_edge([a, b]).expanded(margin),
+            across,
+            reach: across.norm2().sqrt() * margin + ERROR,
         }
     }
 
     #[inline]
     fn may_meet(&self, bounds: &Bounds) -> bool {
-        // The products of a direction with the points of the box go from `middle` - `reach` to
-        // `middle` + `reach`, both doubled.
-        let range = |direction: Point| {
-            let (mut middle, mut reach) = (0.0, 0.0);
-            for axis in 0..3 {
-                let part = direction.0[axis];
-                middle += part * (bounds.high[axis] + bounds.low[axis]);
-                reach += part.abs() * (bounds.high[axis] - bounds.low[axis]);
-            }
-            (middle, reach)
-        };
-        let (middle, reach) = range(self.across);
-        if middle.abs() > reach + 2.0 * Arc::MARGIN {
+        if !bounds.intersects(&self.bounds) {
             return false;
         }
-        let (middle, reach) = range(self.along);
-        middle + reach >= 2.0 * self.least
+        // The products of `across` with the points of the box go from `middle` - `reach` to
+        // `middle` + `reach`, all doubled.
+        let (mut middle, mut reach) = (0.0, 2.0 * self.reach);
+        for axis in 0..3 {
+            let part = self.across.0[axis];
+            middle += part * (bounds.high[axis] + bounds.low[axis]);
+            reach += part.abs() * (bounds.high[axis] - bounds.low[axis]);
+        }
+        middle.abs() <= reach
     }
 }
 
@@ -217,11 +231,30 @@ impl Tree {
         self.visit_where(|item| item.intersects(bounds), visit);
     }
 
-    /// Calls `visit` with the number of every edge that the arc between two points may meet, in no
-    /// particular order.
-    pub fn visit_along(&self, arc: Edge, visit: &mut dyn FnMut(usize)) {
-        let arc = Arc::new(arc);
+    /// Calls `visit` with the number of every edge that may come nearer than `margin` to the arc
+    /// between two points, in no particular order.
+    pub fn visit_along(&self, arc: Edge, margin: f64, visit: &mut dyn FnMut(usize)) {
+        let arc = Arc::new(arc, margin);
         self.visit_where(|item| arc.may_meet(item), visit);
+    }
+
+    /// Whether a way crosses an odd number of edges, where the ones that end at the end of the way
+    /// count as in [`Crosser::edge_or_vertex_crossing`]. `edge_at` gives the edge with a number,
+    /// or `None` if it does not count.
+    pub(super) fn is_crossed_oddly(
+        &self,
+        way: Edge,
+        edge_at: impl Fn(usize) -> Option<Edge>,
+    ) -> bool {
+        let mut is_odd = false;
+        let mut crosser = Crosser::new(way, way[1]);
+        self.visit_along(way, 0.0, &mut |number| {
+            if let Some([from, to]) = edge_at(number) {
+                crosser.move_to(from);
+                is_odd ^= crosser.edge_or_vertex_crossing(to);
+            }
+        });
+        is_odd
     }
 
     fn visit_where(&self, is_near: impl Fn(&Bounds) -> bool, visit: &mut dyn FnMut(usize)) {
@@ -328,25 +361,37 @@ impl Tree {
     }
 }
 
-/// Calls `visit` with the numbers of every two edges, the lower one first, that cross or share a
-/// vertex, and with whether they cross.
-pub(super) fn visit_crossings(
-    count: usize,
-    edge_at: &dyn Fn(usize) -> Edge,
-    visit: &mut dyn FnMut(usize, usize, bool),
-) {
-    let tree = Tree::new((0..count).map(edge_at));
-    for a in 0..count {
-        let edge = edge_at(a);
-        tree.visit(&Bounds::of_edge(edge), &mut |b| {
-            if b <= a {
+/// Finds which of some edges cross each other or share a vertex.
+pub(super) struct Crossings<'a> {
+    edge_at: &'a dyn Fn(usize) -> Edge,
+    tree: Tree,
+}
+
+impl<'a> Crossings<'a> {
+    /// `edge_at` gives the edge with a number below `count`.
+    pub(super) fn new(count: usize, edge_at: &'a dyn Fn(usize) -> Edge) -> Crossings<'a> {
+        Crossings {
+            edge_at,
+            tree: Tree::new((0..count).map(edge_at)),
+        }
+    }
+
+    /// Calls `visit` with the number of each edge after `edge` that crosses it or shares a vertex
+    /// with it, and with whether it crosses. Returns how many edges were looked at.
+    pub(super) fn after(&self, edge: usize, visit: &mut dyn FnMut(usize, bool)) -> usize {
+        let ends = (self.edge_at)(edge);
+        let mut steps = 1;
+        self.tree.visit_along(ends, 0.0, &mut |other| {
+            steps += 1;
+            if other <= edge {
                 return;
             }
-            match crossing_sign(edge, edge_at(b)) {
-                1 => visit(a, b, true),
-                0 => visit(a, b, false),
+            match crossing_sign(ends, (self.edge_at)(other)) {
+                1 => visit(other, true),
+                0 => visit(other, false),
                 _ => {}
             }
         });
+        steps
     }
 }

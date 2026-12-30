@@ -13,11 +13,13 @@
 // limitations under the License.
 //! Loops, and polygons made of nested loops.
 
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 
 use super::crossing::{Crosser, angle_contains_vertex, robust_cross};
 use super::predicates::{ordered_ccw, sign};
+use super::tree::{Bounds, Crossings, Tree};
 use super::{Edge, Point, compare, count_step};
 use crate::hash::HashSet;
 
@@ -139,14 +141,59 @@ impl Loop {
         if self.vertices.is_empty() || other.vertices.is_empty() {
             return self.vertices.is_empty();
         }
-        let [b0, vertex, b2] = [0, 1, 2].map(|at| other.vertices[at]);
-        let count = self.vertices.len();
+        let vertex = other.vertices[1];
         // From the second vertex on, and the first one last.
-        let Some(at) = (1..=count).find(|&at| self.vertices[at % count] == vertex) else {
-            return self.contains(vertex);
-        };
-        let (a0, a2) = (self.vertices[at - 1], self.vertices[(at + 1) % count]);
+        let mut at = (1..self.vertices.len()).chain([0]);
+        match at.find(|&at| self.vertices[at] == vertex) {
+            Some(at) => self.contains_corner(at, other),
+            None => self.contains(vertex),
+        }
+    }
+
+    /// [`Self::contains_nested`] for many others, if `edges` has the edges of this loop.
+    fn contains_nested_by(&self, edges: &Tree, other: &Loop) -> bool {
+        let vertex = other.vertices[1];
+        let mut shared = None;
+        edges.visit(&Bounds::of_edge([vertex; 2]), &mut |at| {
+            if self.vertices[at] == vertex {
+                shared = Some(at);
+            }
+        });
+        match shared {
+            Some(at) => self.contains_corner(at, other),
+            None => {
+                let edge_at = |at| Some([self.vertices[at], self.vertex_after(at)]);
+                self.contains_origin != edges.is_crossed_oddly([ORIGIN, vertex], edge_at)
+            }
+        }
+    }
+
+    /// [`Self::contains_nested`] for a loop whose second vertex is the one at `at` here.
+    fn contains_corner(&self, at: usize, other: &Loop) -> bool {
+        let count = self.vertices.len();
+        let (a0, a2) = (
+            self.vertices[(at + count - 1) % count],
+            self.vertex_after(at),
+        );
+        let [b0, vertex, b2] = [0, 1, 2].map(|at| other.vertices[at]);
         ordered_ccw(a2, b2, b0, vertex) && ordered_ccw(b0, a0, a2, vertex)
+    }
+
+    fn vertex_after(&self, at: usize) -> Point {
+        self.vertices[(at + 1) % self.vertices.len()]
+    }
+
+    /// A box around all of the loop, with its inside.
+    fn bounds(&self) -> Bounds {
+        if self.vertices.is_empty() {
+            return Bounds::SPHERE;
+        }
+        let mut edges = Bounds::EMPTY;
+        for edge in self.oriented_edges() {
+            edges.add(&Bounds::of_edge(edge));
+        }
+        let vertices = self.vertices.iter().copied();
+        Bounds::of_inside(edges, vertices, |point| self.contains(point))
     }
 
     fn invert(&mut self) {
@@ -218,13 +265,17 @@ impl Loop {
     pub fn error(vertices: &[Point]) -> Option<String> {
         let count = vertices.len();
         let edge = |at: usize| [vertices[at], vertices[(at + 1) % count]];
-        let mut found = None;
-        super::tree::visit_crossings(count, &edge, &mut |a, b, is_crossing| {
-            if found.is_none_or(|(least, _)| (a, b) < least)
-                && (is_crossing || edge(a)[1] == edge(b)[1])
-            {
-                found = Some(((a, b), is_crossing));
-            }
+        let crossings = Crossings::new(count, &edge);
+        let found = (0..count).find_map(|a| {
+            let mut found: Option<(usize, bool)> = None;
+            crossings.after(a, &mut |b, is_crossing| {
+                if found.is_none_or(|(least, _)| b < least)
+                    && (is_crossing || edge(a)[1] == edge(b)[1])
+                {
+                    found = Some((b, is_crossing));
+                }
+            });
+            found.map(|(b, is_crossing)| ((a, b), is_crossing))
         });
         found.map(|((a, b), is_crossing)| {
             if is_crossing {
@@ -596,24 +647,53 @@ fn nesting(loops: &[Loop]) -> Vec<(usize, u32)> {
     if loops.len() == 1 {
         return vec![(0, 0)];
     }
-    // The loops in each loop, and at the end those in none.
+    /// With fewer it takes longer to make trees of the edges.
+    const LEAST_LOOPS: usize = 16;
+
+    let mut trees: Vec<OnceCell<Tree>> = Vec::new();
+    trees.resize_with(loops.len(), OnceCell::new);
+    let contains = |outer: usize, inner: usize| {
+        let [outer_loop, inner_loop] = [outer, inner].map(|at| &loops[at]);
+        if loops.len() < LEAST_LOOPS
+            || outer_loop.vertices.is_empty()
+            || inner_loop.vertices.is_empty()
+        {
+            return outer_loop.contains_nested(inner_loop);
+        }
+        let count = outer_loop.vertices.len();
+        let edges = (0..count).map(|at| [outer_loop.vertices[at], outer_loop.vertex_after(at)]);
+        let edges = trees[outer].get_or_init(|| Tree::new(edges));
+        outer_loop.contains_nested_by(edges, inner_loop)
+    };
+    let boxes: Vec<Bounds> = loops.iter().map(Loop::bounds).collect();
+    let tree = Tree::of_boxes(boxes.iter().copied());
     let outermost = loops.len();
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); loops.len() + 1];
-    for (new, new_loop) in loops.iter().enumerate() {
+    // The smallest loop around each one, of those before `new`.
+    let mut parents: Vec<usize> = Vec::with_capacity(loops.len());
+    let mut near = Vec::new();
+    for (new, bounds) in boxes.iter().enumerate() {
+        near.clear();
+        tree.visit(bounds, &mut |other| near.push(other));
+        near.retain(|&other| other < new);
+        near.sort_unstable();
         let mut parent = outermost;
-        while let Some(&child) = children[parent]
+        while let Some(&child) = near
             .iter()
-            .find(|&&child| loops[child].contains_nested(new_loop))
+            .find(|&&child| parents[child] == parent && contains(child, new))
         {
             parent = child;
         }
-        let siblings = std::mem::take(&mut children[parent]);
-        let (inside, mut beside): (Vec<usize>, Vec<usize>) = siblings
-            .into_iter()
-            .partition(|&child| new_loop.contains_nested(&loops[child]));
-        beside.push(new);
-        children[new] = inside;
-        children[parent] = beside;
+        for &sibling in &near {
+            if parents[sibling] == parent && contains(new, sibling) {
+                parents[sibling] = new;
+            }
+        }
+        parents.push(parent);
+    }
+    // The loops in each loop, and at the end those in none.
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); loops.len() + 1];
+    for (child, &parent) in parents.iter().enumerate() {
+        children[parent].push(child);
     }
     let mut order = Vec::with_capacity(loops.len());
     let mut pending: Vec<(usize, u32)> = Vec::new();
@@ -665,13 +745,17 @@ pub fn crossing_error(rings: &[Vec<Point>]) -> Option<String> {
             return Some("One or more duplicate polygon edges detected".to_owned());
         }
     }
-    let mut crossing: Option<(usize, usize)> = None;
-    super::tree::visit_crossings(edges.len(), &|at| edges[at].2, &mut |a, b, is_crossing| {
-        if is_crossing && crossing.is_none_or(|least| (a, b) < least) {
-            crossing = Some((a, b));
-        }
-    });
-    let (a, b) = crossing?;
+    let edge = |at: usize| edges[at].2;
+    let crossings = Crossings::new(edges.len(), &edge);
+    let (a, b) = (0..edges.len()).find_map(|a| {
+        let mut crossed: Option<usize> = None;
+        crossings.after(a, &mut |b, is_crossing| {
+            if is_crossing && crossed.is_none_or(|least| b < least) {
+                crossed = Some(b);
+            }
+        });
+        crossed.map(|b| (a, b))
+    })?;
     if has_inside_on_the_right(rings) {
         return Some(INSIDE_ON_THE_RIGHT.to_owned());
     }

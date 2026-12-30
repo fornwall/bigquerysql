@@ -17,10 +17,11 @@ use std::sync::OnceLock;
 
 pub use super::builder::Snapping;
 use super::builder::snap;
-use super::crossing::{Crosser, crossing_sign, intersection, vertex_crossing};
+use super::crossing::{crossing_sign, intersection, vertex_crossing};
 use super::graph::{
     BEFORE_REDUCTION, Graph, InputSet, InputSets, Link, UNDIRECTED_POLYGON_EDGES, reduce,
 };
+use super::limits::{GoesOn, MOST_CROSSINGS, Unfinished, count};
 use super::polygon::{ORIGIN, Polygon, turn_angle};
 use super::predicates::{ordered_ccw, sign};
 use super::simplify::simplify;
@@ -88,19 +89,10 @@ impl Region {
     /// Whether a point is in the polygon, as [`Polygon::contains`] has it. Only edges that the way
     /// there from [`ORIGIN`] may cross are looked at.
     pub fn contains(&self, point: Point) -> bool {
-        let mut inside = self.contains_origin;
-        if self.edges.len() > self.first_side {
-            let way = [ORIGIN, point];
-            let mut crosser = Crosser::new(way, point);
-            self.tree.visit_along(way, &mut |number| {
-                if number >= self.first_side {
-                    let [from, to] = self.edges[number];
-                    crosser.move_to(from);
-                    inside ^= crosser.edge_or_vertex_crossing(to);
-                }
-            });
-        }
-        inside
+        let side_at = |number| (number >= self.first_side).then(|| self.edges[number]);
+        self.contains_origin
+            != (self.edges.len() > self.first_side
+                && self.tree.is_crossed_oddly([ORIGIN, point], side_at))
     }
 
     /// The area of the polygon, on a sphere with the radius 1.
@@ -115,17 +107,8 @@ impl Region {
             if self.polygon.is_empty() {
                 return edges;
             }
-            let vertices = || self.edges[self.first_side..].iter().map(|edge| edge[0]);
-            let sum = vertices().fold(Point::default(), |sum, vertex| sum + vertex);
-            let center = sum.normalize();
-            let least = vertices().fold(1.0, |least, vertex| center.dot(vertex).min(least));
-            if least <= 0.01 || self.contains(-center) {
-                return Bounds::SPHERE;
-            }
-            // The polygon is in the cap around the center that has all of its vertices. So each
-            // point of it is above a mean of vertices, which is in their box and at least as far
-            // from the center of the sphere as the edge of the cap is along the axis.
-            edges.expanded(1.0 - least + 1e-14)
+            let vertices = self.edges[self.first_side..].iter().map(|edge| edge[0]);
+            Bounds::of_inside(edges, vertices, |point| self.contains(point))
         })
     }
 
@@ -278,51 +261,75 @@ pub struct Overlay {
 }
 
 /// Combines two regions. Lines get a vertex wherever they cross.
+///
+/// # Errors
+///
+/// [`Unfinished`] if edges cross too often or `goes_on` says no.
 pub fn overlay(
     operation: Operation,
     a: &Region,
     b: &Region,
     boundaries: Boundaries,
     snapping: Snapping,
-) -> Overlay {
+    goes_on: GoesOn<'_>,
+) -> Result<Overlay, Unfinished> {
     let mut output = ClippedEdges::default();
-    Combination::new(a, b, boundaries, Some(&mut output)).run(operation);
-    let snapped = snap(&output.edges, &output.intersections, snapping);
+    Combination::new(a, b, boundaries, Some(&mut output)).run(operation, goes_on)?;
+    let snapped = snap(&output.edges, &output.intersections, snapping, goes_on)?;
     let vertices = &snapped.vertices;
     let clipped = Clipper::new(vertices, &snapped.chains, &output).run();
+    count(goes_on, 256 * vertices.len())?;
     let mut sets = InputSets::default();
     let mut dimension = 0;
     let graphs = clipped.map(|(edges, inputs)| {
         dimension += 1;
         Graph::new(edges, inputs, BEFORE_REDUCTION[dimension - 1], &mut sets)
     });
-    assemble(graphs, vertices, &|| is_full(operation, a, b), &mut sets)
+    count(goes_on, 256 * vertices.len())?;
+    let is_full = || is_full(operation, a, b);
+    Ok(assemble(graphs, vertices, &is_full, &mut sets))
 }
 
 /// Leaves out the vertices of a region that an edge can pass within `radius`, in radians, of. The
 /// parts of a region stay on the same sides of each other, but those nearer than `radius` can
 /// become one.
-pub fn simplified(region: &Region, radius: f64) -> Overlay {
+///
+/// # Errors
+///
+/// [`Unfinished`] if `goes_on` says no.
+pub fn simplified(
+    region: &Region,
+    radius: f64,
+    goes_on: GoesOn<'_>,
+) -> Result<Overlay, Unfinished> {
     let dimensions: Vec<usize> = region
         .chains
         .iter()
         .flat_map(|chain| (chain.start..chain.end).map(|_| chain.dimension))
         .collect();
     let mut sets = InputSets::default();
-    let (vertices, links) = simplify(&region.edges, &dimensions, radius, &mut sets);
+    let (vertices, links) = simplify(&region.edges, &dimensions, radius, &mut sets, goes_on)?;
     let mut options = BEFORE_REDUCTION.into_iter();
     let graphs = links.map(|(edges, inputs)| match options.next() {
         Some(options) => Graph::with_all_edges(&edges, &inputs, options, &mut sets),
         None => Graph::default(),
     });
     let is_full = || is_full(Operation::Union, region, &Region::default());
-    assemble(graphs, &vertices, &is_full, &mut sets)
+    Ok(assemble(graphs, &vertices, &is_full, &mut sets))
 }
 
 /// The polygon with the places that rings go around an odd number of times. The rings may cross
 /// themselves and each other.
-pub fn enclosed(edges: &[Edge], snapping: Snapping) -> Polygon {
-    let snapped = snap(edges, &[], snapping);
+///
+/// # Errors
+///
+/// [`Unfinished`] if edges cross too often or `goes_on` says no.
+pub fn enclosed(
+    edges: &[Edge],
+    snapping: Snapping,
+    goes_on: GoesOn<'_>,
+) -> Result<Polygon, Unfinished> {
+    let snapped = snap(edges, &[], snapping, goes_on)?;
     let mut links = Vec::new();
     let mut inputs = Vec::new();
     for (chain, input) in snapped.chains.iter().zip(0..) {
@@ -331,7 +338,7 @@ pub fn enclosed(edges: &[Edge], snapping: Snapping) -> Polygon {
     }
     let mut sets = InputSets::default();
     let graph = Graph::new(links, inputs, UNDIRECTED_POLYGON_EDGES, &mut sets);
-    graph.nested_polygon(&snapped.vertices, &sets)
+    Ok(graph.nested_polygon(&snapped.vertices, &sets))
 }
 
 fn assemble(
@@ -354,19 +361,38 @@ fn assemble(
 
 /// Snaps edges as [`overlay`] does and returns the vertices that each of them then passes; only
 /// one if it has shrunk to a point.
-pub fn snap_edges(edges: &[Edge], snapping: Snapping) -> Vec<Vec<Point>> {
-    let snapped = snap(edges, &[], snapping);
+///
+/// # Errors
+///
+/// [`Unfinished`] if edges cross too often or `goes_on` says no.
+pub fn snap_edges(
+    edges: &[Edge],
+    snapping: Snapping,
+    goes_on: GoesOn<'_>,
+) -> Result<Vec<Vec<Point>>, Unfinished> {
+    let snapped = snap(edges, &[], snapping, goes_on)?;
     let points = |chain: Vec<u32>| {
         let points = chain.into_iter().map(|at| snapped.vertices[at as usize]);
         points.collect()
     };
-    snapped.chains.into_iter().map(points).collect()
+    Ok(snapped.chains.into_iter().map(points).collect())
 }
 
 /// Whether nothing is left of the combination of two regions, without the snapping that
 /// [`overlay`] does.
-pub fn is_empty(operation: Operation, a: &Region, b: &Region, boundaries: Boundaries) -> bool {
-    Combination::new(a, b, boundaries, None).run(operation) && !is_full(operation, a, b)
+///
+/// # Errors
+///
+/// [`Unfinished`] if `goes_on` says no.
+pub fn is_empty(
+    operation: Operation,
+    a: &Region,
+    b: &Region,
+    boundaries: Boundaries,
+    goes_on: GoesOn<'_>,
+) -> Result<bool, Unfinished> {
+    let has_no_edges = Combination::new(a, b, boundaries, None).run(operation, goes_on)?;
+    Ok(has_no_edges && !is_full(operation, a, b))
 }
 
 /// Whether a combination without any edges is the whole sphere. The regions' areas tell, as it
@@ -548,7 +574,7 @@ impl<'a> Combination<'a> {
     }
 
     /// Puts the edges in the output; without one, returns whether there are none.
-    fn run(&mut self, operation: Operation) -> bool {
+    fn run(&mut self, operation: Operation, goes_on: GoesOn<'_>) -> Result<bool, Unfinished> {
         let inversions = match operation {
             Operation::Union => &[(true, true, true)][..],
             Operation::Intersection => &[(false, false, false)],
@@ -560,12 +586,12 @@ impl<'a> Combination<'a> {
             Operation::Difference | Operation::SymmetricDifference
         );
         if is_difference && self.a.edges == self.b.edges && self.a.chains == self.b.chains {
-            return true;
+            return Ok(true);
         }
-        self.find_crossings();
-        inversions
+        self.find_crossings(goes_on)?;
+        Ok(inversions
             .iter()
-            .all(|&(a, b, result)| self.add_boundaries(a, b, result).is_ok())
+            .all(|&(a, b, result)| self.add_boundaries(a, b, result).is_ok()))
     }
 
     fn region(&self, side: Side) -> &'a Region {
@@ -575,7 +601,7 @@ impl<'a> Combination<'a> {
         }
     }
 
-    fn find_crossings(&mut self) {
+    fn find_crossings(&mut self, goes_on: GoesOn<'_>) -> Result<(), Unfinished> {
         let (a, b) = (self.a, self.b);
         let mut near = Vec::new();
         a.tree
@@ -583,7 +609,8 @@ impl<'a> Combination<'a> {
         near.sort_unstable();
         for number in near {
             let edge = a.edges[number];
-            b.tree.visit(&Bounds::of_edge(edge), &mut |other| {
+            let before = self.crossings.len();
+            b.tree.visit_along(edge, 0.0, &mut |other| {
                 let other_edge = b.edges[other];
                 let crossing = crossing_sign(edge, other_edge);
                 if crossing < 0 {
@@ -597,7 +624,14 @@ impl<'a> Combination<'a> {
                     output.intersections.push(intersection(edge, other_edge));
                 }
             });
+            count(goes_on, 32 * (1 + self.crossings.len() - before))?;
+            if (self.output.as_ref())
+                .is_some_and(|output| output.intersections.len() > MOST_CROSSINGS)
+            {
+                return Err(Unfinished::Exhausted);
+            }
         }
+        Ok(())
     }
 
     fn add_boundaries(&mut self, a: bool, b: bool, result: bool) -> Result<(), NotEmpty> {
