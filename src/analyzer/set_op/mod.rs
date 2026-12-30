@@ -245,22 +245,18 @@ impl Analyzer<'_> {
         let column_list: Vec<r::ResolvedColumn> = columns_of(&namelist);
         self.recorded_column_access.extend(&column_list);
 
-        // Every branch is cast before one is padded, which the column ids show.
         let mut items = Vec::with_capacity(branches.len());
-        for (index, branch) in branches.iter_mut().enumerate() {
-            items.push(self.cast_branch(branch, &column_list, (producer, index))?);
-        }
-        for (item, branch) in items.iter_mut().zip(&branches) {
-            self.pad_and_reorder(item, branch, &column_list);
+        for (index, branch) in branches.into_iter().enumerate() {
+            items.push(self.item_of_branch(branch, &column_list, (producer, index))?);
         }
         Ok((items, column_list, namelist))
     }
 
-    /// Casts the columns `branch` gives the set operation to the types of `column_list`, keeping
-    /// the others. The item takes the branch's scan and has the branch's own columns.
-    fn cast_branch(
+    /// Casts the columns `branch` gives the set operation to the types of `column_list` and, if it
+    /// matches by name, pads and reorders them.
+    fn item_of_branch(
         &mut self,
-        branch: &mut Branch,
+        branch: Branch,
         column_list: &[r::ResolvedColumn],
         producer: (&str, usize),
     ) -> Result<r::SetOperationItem> {
@@ -272,25 +268,15 @@ impl Analyzer<'_> {
         }
         let (exprs, columns) =
             self.cast_columns(&branch.scan, &branch.namelist, &targets, producer)?;
-        let mut scan = std::mem::replace(&mut branch.scan, r::Scan::SingleRow);
+        let mut scan = branch.scan;
         if !exprs.is_empty() {
             scan = project_scan(scan, exprs, columns.clone());
         }
-        Ok(r::SetOperationItem {
-            scan: r::Spine::new(scan),
-            output_column_list: columns,
-        })
-    }
-
-    /// Pads and reorders the columns of the `item` cast from `branch`, if it matches by name.
-    fn pad_and_reorder(
-        &mut self,
-        item: &mut r::SetOperationItem,
-        branch: &Branch,
-        column_list: &[r::ResolvedColumn],
-    ) {
         let Some(positions) = &branch.positions else {
-            return;
+            return Ok(r::SetOperationItem {
+                scan: r::Spine::new(scan),
+                output_column_list: columns,
+            });
         };
         let mut exprs = Vec::new();
         let output_column_list: Vec<r::ResolvedColumn> = column_list
@@ -298,7 +284,7 @@ impl Analyzer<'_> {
             .zip(positions)
             .map(|(column, at)| {
                 if let Some(at) = *at {
-                    return item.output_column_list[at].clone();
+                    return columns[at].clone();
                 }
                 let null = r::Expr::literal(r::Value::Null, column.ty.clone());
                 let name = column.name.clone();
@@ -309,19 +295,19 @@ impl Analyzer<'_> {
                 column
             })
             .collect();
-        item.output_column_list.clone_from(&output_column_list);
-        if output_column_list == item.scan.column_list() {
-            debug_assert!(exprs.is_empty(), "a padded branch cannot already match");
-            return;
+        if output_column_list != scan.column_list() {
+            scan = r::Scan::Project(r::ProjectScan {
+                hint_list: Vec::new(),
+                input: r::Spine::new(scan),
+                exprs,
+                column_list: output_column_list.clone(),
+                node_source: Some(r::NodeSource::SetOperationCorresponding),
+            });
         }
-        let input = std::mem::replace(&mut *item.scan, r::Scan::SingleRow);
-        *item.scan = r::Scan::Project(r::ProjectScan {
-            hint_list: Vec::new(),
-            input: r::Spine::new(input),
-            exprs,
-            column_list: output_column_list,
-            node_source: Some(r::NodeSource::SetOperationCorresponding),
-        });
+        Ok(r::SetOperationItem {
+            scan: r::Spine::new(scan),
+            output_column_list,
+        })
     }
 
     /// Computes a cast for each of a branch's columns that is not of its target type, returning

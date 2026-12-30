@@ -71,7 +71,7 @@ impl Analyzer<'_> {
         let mut path_names = Vec::new();
         let mut selected = Vec::new();
         for path in &pattern.paths {
-            let (scan, mut names) = self.resolve_top_level_graph_path(context, path)?;
+            let (scan, mut names) = self.resolve_graph_path(context, path)?;
             if let Some(prefix) = scan.search_prefix {
                 let ends = [&scan.head.name, &scan.tail.name];
                 selected.extend(names.iter().filter_map(|named| {
@@ -119,19 +119,6 @@ impl Analyzer<'_> {
             }),
             names,
         ))
-    }
-
-    fn resolve_top_level_graph_path(
-        &mut self,
-        context: PatternContext<'_>,
-        path: &ast::GraphPathPattern,
-    ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
-        let resolved = self.resolve_graph_path(context, path)?;
-        if resolved.0.cost_supertype.is_none() {
-            return Ok(resolved);
-        }
-        // GoogleSQL resolves a path with edge costs again, which its column ids show.
-        self.resolve_graph_path(context, path)
     }
 
     fn resolve_graph_path(

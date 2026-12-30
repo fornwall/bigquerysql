@@ -87,8 +87,7 @@ impl Analyzer<'_> {
         self.recorded_column_access
             .extend(branch.namelist.iter().map(|named| &named.column));
         let producer = (syntax.op_type.producer(), seed_count);
-        let mut recursive_term = self.cast_branch(&mut branch, &column_list, producer)?;
-        self.pad_and_reorder(&mut recursive_term, &branch, &column_list);
+        let recursive_term = self.item_of_branch(branch, &column_list, producer)?;
         check_recursive_scan_collations(
             syntax.span,
             at,

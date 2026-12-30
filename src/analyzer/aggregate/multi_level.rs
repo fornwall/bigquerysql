@@ -95,8 +95,8 @@ impl Analyzer<'_> {
         let inherited: Vec<r::Expr> = outer
             .filter(|agg| agg.grouping_set_list.is_empty())
             .map_or_default(|agg| {
-                let keys = agg.group_by_list.iter();
-                keys.map(|key| key.expr.clone()).collect()
+                let keys = agg.group_by_list.iter().map(|key| &key.expr);
+                keys.filter(|key| is_local_path(key)).cloned().collect()
             });
         let local = Aggregation {
             is_multi_level: true,
@@ -107,11 +107,7 @@ impl Analyzer<'_> {
         };
         let enclosing = self.block.aggregation.replace(Box::new(local));
         for expr in inherited {
-            if is_local_path(&expr) {
-                self.add_aggregate_group_key(expr);
-            } else {
-                self.new_column_id();
-            }
+            self.add_aggregate_group_key(expr);
         }
         enclosing
     }

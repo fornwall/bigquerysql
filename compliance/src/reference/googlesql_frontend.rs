@@ -241,12 +241,12 @@ pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str 
     }
 }
 
-/// `tree` with its columns, unnamed subqueries and unnamed arrays numbered in the order they
-/// appear. GoogleSQL numbers them as it makes them, and makes those of a select list again when it
-/// resolves the list again after a GROUP BY or for window functions, which bigquerysql does not.
+/// `tree` with its columns and unnamed subqueries, arrays and graph elements numbered in the order
+/// they appear. GoogleSQL numbers them as it makes them, and makes them again when it resolves a
+/// part again, as it does a select list with aggregation, which bigquerysql does not.
 pub fn renumbered(tree: &str) -> String {
     let mut out = tree.to_owned();
-    for prefix in ["#", "$subquery", "$unnest"] {
+    for prefix in ["#", "$subquery", "$unnest", "$element"] {
         let mut numbers = BTreeMap::new();
         let mut parts = out.split(prefix);
         let mut renumbered = parts.next().unwrap_or_default().to_owned();

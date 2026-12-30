@@ -301,7 +301,7 @@ SELECT COALESCE()
 
 # In subquery casts only between unequal equivalent types
 SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS b))
-  tree: column=$in_subquery_cast.$col1#3 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
+  tree: column=$in_subquery_cast.$col1#2 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
 # A literal takes the type of the subquery's column.
 SELECT 1.5 IN (SELECT NUMERIC '1')
   tree: in_expr=Literal(Decimal("1.5"), NUMERIC)

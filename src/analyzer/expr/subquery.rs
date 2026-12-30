@@ -252,7 +252,6 @@ impl Analyzer<'_> {
         if target == *column_ty {
             return Ok((lhs, subquery));
         }
-        let _template = self.new_column_id();
         let assignment = AssignedColumn {
             source: column,
             ty: &target,
