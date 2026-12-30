@@ -26,6 +26,7 @@ mod grant;
 mod group_by;
 mod hint;
 mod join;
+mod known_null_for_null;
 mod labels;
 mod match_recognize;
 mod materialized_view_layout;
