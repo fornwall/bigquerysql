@@ -1,11 +1,5 @@
-use super::{Analyzer, PrivacyMode, Scope, types};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::bigquery::deferred_errors::Before;
+use super::*;
 use crate::bigquery::privacy_option;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
 
 #[inline(never)]
 pub(super) fn reject_privacy_query_without_grouping(

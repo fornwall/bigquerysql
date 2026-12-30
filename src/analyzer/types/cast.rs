@@ -1,5 +1,5 @@
-use crate::error::Error;
-use crate::types::{Type, VisitedStructs};
+use super::*;
+use crate::types::VisitedStructs;
 
 /// Whether `CAST` converts `from` to `to`, which may be the same type.
 pub(crate) fn explicit_cast_allowed(from: &Type, to: &Type) -> bool {

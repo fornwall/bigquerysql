@@ -1,17 +1,7 @@
+use super::*;
 use crate::analyzer::index::Names;
-use crate::analyzer::{
-    Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
-    is_internal_alias, numbered_name,
-};
-use crate::ascii::{AsciiCase as _, CaseInsensitiveName};
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::hash::HashMap;
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::types::{StructField, Type};
+use crate::ascii::CaseInsensitiveName;
 use std::cell::Cell;
-use std::sync::Arc;
 
 /// The names that the validated EXCEPT and REPLACE lists of a star hold: none for a name of EXCEPT,
 /// and for one of REPLACE the item for the only column of that name.

@@ -4,18 +4,8 @@ use super::expr::name::implicit_field_name;
 use super::functions::{ResolvedCall, qualified_name};
 use super::index::Names;
 use super::limit::is_int64_literal_or_parameter;
-use super::prune::ColumnIdSet;
-use super::scope::{Lookup, RangeVariable, no_columns};
-use super::{Analyzer, ExprContext, NamedColumn, Scope, Stage, numbered_name, shared_names};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Function};
-use crate::resolved as r;
-use crate::types::Type;
-use std::rc::Rc;
-use std::sync::Arc;
+use super::*;
+use crate::function::Function;
 
 const MATCH_RECOGNIZE_PRODUCER: &str = "$match_recognize";
 

@@ -1,9 +1,6 @@
-use super::properties::range_of;
-use crate::ast;
+use super::*;
 use crate::bigquery::type_name::{self, TypeNames};
-use crate::error::{Error, Result, Span};
-use crate::types::{AnalyzedType, Collation, StructField, Type, TypeParameterTree, TypeParameters};
-use std::sync::Arc;
+use crate::types::{AnalyzedType, TypeParameterTree, TypeParameters};
 
 pub(crate) fn array_of(element: Type, at: Span) -> Result<Type> {
     if matches!(element, Type::Array(_)) {

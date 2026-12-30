@@ -1,6 +1,4 @@
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 pub(crate) fn is_untyped_null(e: &r::Expr) -> bool {
     matches!(

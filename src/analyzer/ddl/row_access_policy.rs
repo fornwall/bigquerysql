@@ -1,9 +1,5 @@
-use super::{create_mode_of, identifier_vector};
-use crate::analyzer::Analyzer;
-use crate::ast;
+use super::*;
 use crate::ast::unparse::expression_sql;
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_create_row_access_policy(

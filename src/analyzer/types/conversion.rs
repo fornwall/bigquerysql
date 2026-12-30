@@ -1,14 +1,8 @@
 use super::coercion::is_literal_only_coercion;
-use super::literal::{
-    collapse_explicit_literal_struct, is_error_call, is_untyped_null, retype_error_call,
-};
+use super::*;
 use crate::analyzer::value::{
     CastFailure, FoldEnv, cast_needs_zone_offsets, decimal_value, fold_cast, literal_debug_string,
 };
-use crate::ascii::AsciiCase as _;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::resolved as r;
-use crate::types::{EnumType, Type};
 use std::fmt::Write as _;
 
 pub(crate) fn add_cast_or_convert_literal(

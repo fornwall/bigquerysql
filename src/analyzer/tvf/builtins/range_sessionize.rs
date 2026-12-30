@@ -1,11 +1,5 @@
-use super::{Call, Identity};
-use crate::analyzer::types;
-use crate::ascii::AsciiCase as _;
+use super::*;
 use crate::bigquery::table_function::OVERLAPS;
-use crate::catalog::Column;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
 
 pub(super) fn resolve(call: Call<'_>) -> Result<(Identity, Vec<Column>)> {
     for (index, argument) in call.arguments.iter().enumerate() {

@@ -1,16 +1,9 @@
 use super::aggregate::GROUP_BY_PRODUCER;
-use super::prune::{ColumnIdSet, referenced_column_ids};
-use super::scope::NamedColumn;
 use super::select::star::unpack_is_not_supported;
-use super::{Analyzer, Scope, functions, shared_names, types};
-use crate::ast;
+use super::*;
 use crate::encoding::civil::civil_from_days;
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
 use crate::resolved::visit::Node;
-use crate::types::Type;
 use std::fmt::Write as _;
-use std::sync::Arc;
 
 const PIVOT_PRODUCER: &str = "$pivot";
 const UNPIVOT_PRODUCER: &str = "$unpivot";

@@ -1,10 +1,5 @@
-use crate::analyzer::{Analyzer, Scope, column_default, types};
-use crate::ascii::NameSet;
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::{CollationName, Type};
+use super::*;
+use crate::types::CollationName;
 use std::mem::discriminant;
 
 impl Analyzer<'_> {

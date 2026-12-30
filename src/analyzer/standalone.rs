@@ -1,11 +1,6 @@
+use super::*;
 use crate::analysis::ExpressionAnalysis;
-use crate::ast;
 use crate::bigquery::post_resolver::AnalysisRoot;
-use crate::catalog::Catalog;
-use crate::error::Result;
-use crate::options::AnalyzeOptions;
-use crate::resolved as r;
-use crate::types::Type;
 
 /// Analyzes an expression on its own, or one of a script if there is a `fold`, which returns whether
 /// it has evaluated the resolved expression.

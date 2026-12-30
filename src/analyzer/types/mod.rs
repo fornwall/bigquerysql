@@ -36,6 +36,7 @@ pub(super) use type_syntax::{
 };
 pub(crate) use type_syntax::{resolve_standalone_type, resolve_variable_type};
 
+use super::*;
 use crate::column_schema::RoundingMode;
 use crate::types::EnumType;
 

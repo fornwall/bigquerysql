@@ -1,7 +1,5 @@
-use crate::analyzer::select::ResolutionTrace;
-use crate::analyzer::*;
+use super::*;
 use std::cell::Cell;
-use std::ops::Range;
 
 /// A struct whose fields a dot-star selects.
 pub(crate) struct DotStarSource<'a> {

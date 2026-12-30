@@ -24,9 +24,7 @@ pub(super) use model::reject_malformed_model;
 pub(crate) use partitioning::is_constant_expression;
 pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryProducer};
 
-use crate::ast;
-use crate::error::{Result, Span};
-use crate::resolved as r;
+use super::*;
 
 /// The create mode of a statement node, called for example `CREATE TABLE` in errors.
 macro_rules! create_mode_of {

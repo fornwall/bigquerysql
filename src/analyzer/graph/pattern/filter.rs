@@ -1,17 +1,5 @@
-use crate::ascii::AsciiCase as _;
-use std::rc::Rc;
-
+use super::*;
 use crate::analyzer::functions::ArgumentSpans;
-use crate::ast;
-use crate::error::{Result, Span};
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::Type;
-
-use super::super::super::{
-    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope, shared_names,
-};
-use super::ELEMENT_PRODUCER;
 
 impl Analyzer<'_> {
     pub(super) fn graph_pattern_filter_scope(

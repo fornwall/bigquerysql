@@ -1,8 +1,5 @@
-use crate::analyzer::{Analyzer, POSITIONAL_PARAMETERS};
-use crate::ascii::AsciiCase as _;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::resolved::{self as r, ParameterBinding};
-use crate::types::Type;
+use super::*;
+use crate::resolved::ParameterBinding;
 
 impl Analyzer<'_> {
     /// Resolves a parameter, whose name `written` holds as the query writes it.

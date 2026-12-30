@@ -1,16 +1,9 @@
-use std::sync::Arc;
-
-use super::super::{Analyzer, Scope};
 use super::pattern::element::label_expr;
+use super::*;
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::expr::call::UnresolvedCall;
-use crate::ast;
-use crate::bigquery::deferred_errors::Before;
-use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Function};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::types::{GraphElementKind, GraphElementType, GraphPathType, Type};
+use crate::function::Function;
+use crate::types::{GraphElementKind, GraphPathType};
 
 /// The result type of a graph function whose signature computes it from its arguments: the
 /// path functions read their path's node and edge types, and `PATH` builds its path type from

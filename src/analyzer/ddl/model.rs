@@ -1,25 +1,12 @@
 use super::columns::{column_definitions, reject_generated_columns};
-use super::{
-    CREATE_AS_PRODUCER, QueryProducer, create_mode_of, identifier_vector, is_temp,
-    reject_malformed_created_name,
-};
+use super::*;
 use crate::analyzer::hint_or_option::{
     OPTION_CLAUSE, option_entries, reject_unpositioned_option_names,
 };
-use crate::analyzer::scope::{NamedColumn, shared_names};
-use crate::analyzer::select::{SelectInput, SelectKind};
-use crate::analyzer::{Analyzer, Scope, query_stmt};
-use crate::ast;
 use crate::ast::visit::Node;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::model::{self, Hyperparameter};
 use crate::bigquery::model_training::Training;
 use crate::bigquery::tables_before_analysis::TableLookup;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::{StructField, Type};
-use std::sync::Arc;
 
 const THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT: &str =
     "The AS SELECT clause cannot be used with INPUT and OUTPUT";

@@ -1,15 +1,7 @@
 use super::by_name::{BranchNames, names_from_branches, reject_value_tables};
-use super::{
-    Branch, Inputs, SetOperationSyntax, check_column_count, computed_exprs, merge_collation,
-    pipe_input_span, set_operation_scan, validate_operators, value_of,
-};
+use super::*;
 use crate::analyzer::types::implicitly_coerces_to;
-use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryState, WithClauses};
-use crate::analyzer::{Analyzer, NameList, SharedNames, functions, no_columns};
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
+use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryState};
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_recursive_query(

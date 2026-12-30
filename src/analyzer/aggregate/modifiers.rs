@@ -1,7 +1,4 @@
 use super::*;
-use crate::analyzer::{
-    OrderByOrdinals, SortKey, classify_sort_key, order_by_item, reject_order_by_collate,
-};
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_aggregate_where_modifier(

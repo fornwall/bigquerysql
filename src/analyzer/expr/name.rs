@@ -1,15 +1,8 @@
+use super::*;
 use crate::analyzer::aggregate::Rows;
 use crate::analyzer::expr::flatten::FlattenedArrays;
 use crate::analyzer::expr::suggestion::closest_name;
-use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::types::Type;
 use std::fmt::Write as _;
-use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(crate) fn column_ref(&self, column: &r::ResolvedColumn) -> r::Expr {

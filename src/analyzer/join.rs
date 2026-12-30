@@ -1,15 +1,8 @@
+use super::*;
 use crate::analyzer::array::{ArrayInput, ArraySource};
 use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::index::Names;
-use crate::analyzer::scope::{self, no_columns, shared_names};
-use crate::analyzer::{Analyzer, NamedColumn, Scope};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::function::BuiltinFunction;
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::{Span, ast::JoinType as AstJoinType};
+use crate::ast::JoinType as AstJoinType;
 
 const JOIN_ON_CLAUSE: &str = "JOIN ON clause";
 

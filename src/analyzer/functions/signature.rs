@@ -1,15 +1,10 @@
-use crate::analyzer::types::is_string_literal;
-use crate::ascii::AsciiCase as _;
-use crate::error::plural;
-use crate::function::{ArgumentCardinality, FunctionKind};
-use crate::resolved as r;
-use crate::types::Type;
-
 use super::argument_type::{BuiltinArgumentType, Templated};
 use super::constraint::ArgConstraint;
-use super::named::{ArgumentName, position_of_name};
-use std::borrow::Cow;
-use std::fmt::Write as _;
+use super::*;
+use crate::analyzer::types::is_string_literal;
+use crate::error::plural;
+use crate::function::{ArgumentCardinality, FunctionKind};
+use std::result::Result;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Explain {

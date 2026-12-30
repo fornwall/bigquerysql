@@ -1,14 +1,7 @@
-use super::{create_mode_of, identifier_vector};
+use super::*;
 use crate::analyzer::alter::{action_name, unsupported_action_error};
 use crate::analyzer::hint_or_option::{option_entries, reject_unpositioned_option_names};
-use crate::analyzer::scope::Scope;
-use crate::analyzer::{Analyzer, ColumnIdSet};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::catalog::TableKind;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::resolved as r;
 
 /// The types of vector index, each with the option that only it has.
 const VECTOR_INDEX_TYPES: [(&str, &str); 2] =

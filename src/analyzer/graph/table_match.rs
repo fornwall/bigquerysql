@@ -1,16 +1,4 @@
-use std::sync::Arc;
-
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
-
-use super::super::{
-    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, SharedNames, columns_of,
-    names_itself, output_name, shared_names, unnamed_column,
-};
-use super::GRAPH_TABLE_PRODUCER;
-use super::operator::check_unambiguous;
+use super::*;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_table_match(

@@ -1,9 +1,5 @@
-use super::{Call, column_named};
-use crate::ascii::AsciiCase as _;
-use crate::catalog::{Column, TableKind};
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::{StructField, Type};
+use super::*;
+use crate::catalog::TableKind;
 
 const QUERY_COLUMN: &str = "query_column_to_search";
 const LEXICAL_COLUMNS: &str = "lexical_search_columns";

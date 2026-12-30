@@ -1,16 +1,11 @@
-use super::Call;
 use super::gap_fill::{interval_literal, interval_of_parts};
-use crate::AnalyzeOptions;
-use crate::analyzer::known_value;
+use super::*;
 use crate::analyzer::value::{FoldEnv, fold_cast};
-use crate::catalog::{Column, TableKind};
+use crate::catalog::TableKind;
 use crate::encoding::project::numbered_table;
 use crate::encoding::{interval, temporal};
-use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction as F;
-use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
-use crate::types::Type;
 
 pub(super) fn resolve(call: Call<'_>) -> Result<Vec<Column>> {
     let relation = call.relation();

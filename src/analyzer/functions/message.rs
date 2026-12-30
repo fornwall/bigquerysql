@@ -1,18 +1,9 @@
+use super::signature::{CALL, NoMatch, Render, Signature, extract_argument_text};
+use super::*;
 use crate::analyzer::types::{
-    Arg, Untyped, ValueSource, is_literal, is_untyped, is_untyped_empty_array,
-    is_untyped_null_argument,
+    Arg, Untyped, ValueSource, is_untyped, is_untyped_empty_array, is_untyped_null_argument,
 };
-use crate::ascii::AsciiCase as _;
-use crate::error::{Error, Span};
-use crate::resolved as r;
 use crate::stable_sort;
-use crate::types::Type;
-
-use super::signature::{
-    CALL, CallInput, NoMatch, Render, Signature, SpecialArgument, extract_argument_text,
-};
-use crate::function::{BuiltinFunction, UserDefinedFunction};
-use std::fmt::Write as _;
 
 fn untyped_argument_name(e: &r::Expr) -> Option<&'static str> {
     if is_untyped_null_argument(e) {

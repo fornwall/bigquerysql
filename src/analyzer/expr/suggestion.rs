@@ -1,4 +1,4 @@
-use crate::analyzer::is_internal_alias;
+use super::*;
 
 const MAX_THRESHOLD_LENGTH: usize = 300;
 

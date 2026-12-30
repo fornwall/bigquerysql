@@ -1,15 +1,5 @@
-use std::rc::Rc;
-use std::sync::Arc;
-
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
-
-use super::super::GRAPH_TABLE_PRODUCER;
-use super::{WorkingTable, check_unambiguous};
+use super::*;
 use crate::analyzer::set_op::{Branch, column_names_to_string, column_supertypes, operation_type};
-use crate::analyzer::{Analyzer, NamedColumn, shared_names};
 
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_for(

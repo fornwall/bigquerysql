@@ -1,11 +1,5 @@
-use super::{create_mode_of, identifier_vector, is_temp};
-use crate::analyzer::Analyzer;
-use crate::analyzer::scope::Scope;
-use crate::ast;
+use super::*;
 use crate::bigquery::entity::{AlterActions, Entity};
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
 
 fn entity_of(entity_type: &ast::Identifier) -> &'static Entity {
     Entity::of(&entity_type.name).expect("the parser accepts only the names of known entities")

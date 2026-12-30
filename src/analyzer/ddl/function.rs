@@ -1,14 +1,7 @@
-use super::{AssignedColumn, create_mode_of, identifier_vector, is_temp};
+use super::*;
 use crate::analyzer::table_prefetch::sort_in_path_order;
-use crate::analyzer::{
-    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, query_stmt, types,
-};
-use crate::ascii::{AsciiCase as _, NameSet};
-use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::clauses::is_python;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::post_resolver::TemporaryObjects;
 use crate::bigquery::routine_language::{REMOTE, SQL, UNDECLARED};
 use crate::bigquery::type_name::TypeNames;
@@ -16,9 +9,6 @@ use crate::catalog::{
     Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionSignature,
 };
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
-use crate::types::{Collation, Type};
 
 const ANY_STRING_ARGUMENT: &str = "Templated arguments with ANY STRING are not supported";
 

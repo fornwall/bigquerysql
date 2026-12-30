@@ -1,5 +1,4 @@
 use super::*;
-use crate::analyzer::expr::call::UnresolvedCall;
 
 impl Analyzer<'_> {
     pub(super) fn validate_aggregate_group_by(

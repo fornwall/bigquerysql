@@ -1,18 +1,9 @@
 mod columns;
 
 use super::ddl::{ColumnIndex, identifier_vector, resolve_default_collation};
-use super::{Analyzer, NamedColumn};
-use crate::ascii::AsciiCase as _;
-use crate::ascii::NameSet;
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
+use super::*;
 use crate::bigquery::field_name::stored_field_name_error;
 use crate::bigquery::option_setting::{option_of_another_entity, option_of_unpartitioned_table};
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::resolved as r;
-use std::borrow::Cow;
-use std::sync::Arc;
 
 type CatalogTable = Arc<dyn crate::catalog::Table>;
 

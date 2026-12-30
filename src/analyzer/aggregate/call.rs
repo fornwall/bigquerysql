@@ -1,6 +1,5 @@
 use super::*;
 use crate::analyzer::expr::CallArguments;
-use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::expr::special_args;
 
 impl Analyzer<'_> {

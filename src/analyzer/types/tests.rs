@@ -2,10 +2,7 @@ use super::coercion::kind_cost;
 use super::properties::{KeyUse, no_key_type};
 use super::supertype::Fields;
 use super::*;
-use crate::resolved as r;
 use crate::types::sharing_tests::{DEEP, dag};
-use crate::types::{StructField, Type};
-use std::sync::Arc;
 
 #[test]
 fn property_queries_do_not_repeat_the_parts_a_type_shares() {

@@ -1,6 +1,5 @@
 use super::group_key::{GroupKeyMismatch, compare_for_group_by};
 use super::*;
-use crate::analyzer::scope::NamedColumn;
 
 const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND operator to pre-compute these expressions and assign names, and \
      then reference those columns by name here";

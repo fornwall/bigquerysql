@@ -1,4 +1,3 @@
-use crate::ascii::AsciiCase as _;
 pub(crate) mod ai;
 mod argument_check;
 mod argument_type;
@@ -31,20 +30,17 @@ pub(crate) use named::{
 pub(crate) use signature::{CallInput, SpecialArgument, accepts_at_most, requires_at_least};
 pub(crate) const SAFE_PREFIX: &str = "SAFE";
 
+use super::types::is_literal;
+use super::*;
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::expr::suggestion::{closest_function_name, closest_name};
 use crate::analyzer::value::FoldEnv;
-use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Function};
+use crate::function::Function;
 use crate::lexer::keyword::to_path_literal;
-use crate::resolved as r;
-use crate::types::Type;
-
 use argument_check::Arguments;
 use collation::resolve_call_collations;
 use matcher::{Matched, apply, find_signature};
 use message::no_matching_signature;
-use std::borrow::Cow;
 use std::fmt::Write as _;
 
 fn names_of_builtins(

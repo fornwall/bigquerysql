@@ -1,15 +1,10 @@
 //! The array an operator reads, `x IN UNNEST(arr.f)`: there, and in a call of FLATTEN, a field access
 //! reaches through an array, and `arr.f` holds the `f` of every element of `arr`.
 
+use super::*;
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::expr::subquery::mark_parameter_references_correlated;
-use crate::analyzer::functions::{argument_value, misplaced_argument};
-use crate::analyzer::{Analyzer, Scope, project_scan};
-use crate::ast;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
-use std::sync::Arc;
+use crate::analyzer::functions::misplaced_argument;
 
 const PRODUCER: &str = "$flatten";
 

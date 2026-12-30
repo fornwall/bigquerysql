@@ -1,11 +1,5 @@
-use super::{Branch, SetOperationSyntax, is_by_name, propagation_mode, propagation_mode_name};
-use crate::analyzer::select::star::listed_identifier;
-use crate::analyzer::{NameList, is_internal_alias};
-use crate::ascii::NameSet;
-use crate::ast;
+use super::*;
 use crate::ast::ColumnPropagationMode as P;
-use crate::error::{Error, Result};
-use std::sync::Arc;
 
 /// The columns a branch gives a set operation, found by name.
 pub(super) struct BranchNames<'a> {

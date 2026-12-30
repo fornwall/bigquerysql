@@ -1,9 +1,4 @@
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::catalog::PropertyGraph;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::GraphElementKind;
+use super::*;
 
 /// The label expression of each named element: all of those that the elements of its name have,
 /// joined path by path.

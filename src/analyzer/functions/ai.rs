@@ -1,19 +1,10 @@
 //! The checks and result types of the `AI.` functions.
 
-use std::sync::Arc;
-
-use super::argument_check::Arguments;
 use super::argument_type::BuiltinArgumentType as A;
-use super::named::{argument_name, argument_value};
-use crate::analyzer::types::is_literal;
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Result, Span};
-use crate::function::BuiltinFunction;
+use super::named::argument_name;
+use super::*;
 use crate::hash::HashSet;
-use crate::resolved as r;
 use crate::stable_sort;
-use crate::types::{StructField, Type};
 
 /// Whether `ty` is an `ObjectRef`, by the names and types of its fields.
 fn is_object_ref(ty: &Type) -> bool {

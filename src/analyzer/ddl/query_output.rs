@@ -1,14 +1,4 @@
-use crate::analyzer::{
-    Analyzer, columns_of, is_internal_alias, produces_untyped_literal, query_stmt, types,
-};
-use crate::ascii::NameSet;
-use crate::ast;
-use crate::bigquery::deferred_errors::Before;
-use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::types::{Collation, Type};
-use std::sync::Arc;
+use super::*;
 
 pub(crate) const CREATE_AS_PRODUCER: &str = "$create_as";
 

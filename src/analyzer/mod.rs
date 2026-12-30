@@ -1,12 +1,17 @@
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
-use crate::bigquery::deferred_errors;
+use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::{self, Before};
 use crate::bigquery::post_resolver::StatementUses;
 use crate::catalog::{Catalog, CatalogError, UserDefinedFunction, path_segments};
-use crate::error::{Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::hash::HashMap;
+use crate::lexer::keyword::to_identifier_literal;
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
-use crate::types::{Collation, Type};
+use crate::types::{Collation, StructField, Type};
+use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -78,8 +83,8 @@ use scope::{
 use select::dot_star::DotStarSource;
 use select::star::StarNames;
 use select::{
-    CallKinds, SelectInput, SelectItem, SelectItemKind, SelectKind, group_by_modifier_calls,
-    names_itself, output_name, unnamed_column,
+    CallKinds, SelectInput, SelectItem, SelectItemKind, SelectKind, names_itself, output_name,
+    unnamed_column,
 };
 pub(crate) use statement::analyze;
 use with::WithClauses;

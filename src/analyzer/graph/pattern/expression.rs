@@ -1,9 +1,4 @@
-use crate::analyzer::Analyzer;
-use crate::catalog::PropertyGraph;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::resolved as r;
-use crate::types::{GraphElementType, Type};
-use std::sync::Arc;
+use super::*;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_graph_element_property_access(

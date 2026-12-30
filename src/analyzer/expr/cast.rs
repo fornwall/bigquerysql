@@ -1,15 +1,9 @@
-use super::literal;
+use super::*;
 use crate::analyzer::types::{
     cast_resolution_error, collapse_explicit_literal_struct, explicit_cast_allowed, is_error_call,
-    is_untyped_empty_array, is_untyped_null, resolve_cast_type, retype_error_call,
+    is_untyped_empty_array, resolve_cast_type, retype_error_call,
 };
-use crate::analyzer::value::{self, CastFailure};
-use crate::analyzer::{Analyzer, Scope};
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::{StructField, Type};
-use std::sync::Arc;
+use crate::analyzer::value::CastFailure;
 
 pub(super) fn cast_operators_are_not_supported(span: crate::Span) -> Error {
     invalid!(span, "CAST operators are not supported")

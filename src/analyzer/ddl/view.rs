@@ -1,15 +1,7 @@
 use super::partitioning::layout_scope;
 use super::query_output::duplicate_column;
-use super::{QueryProducer, create_mode_of, identifier_vector, is_temp};
+use super::*;
 use crate::analyzer::with::reads_table;
-use crate::analyzer::{Analyzer, is_internal_alias};
-use crate::ascii::NameSet;
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
-use crate::error::Result;
-use crate::resolved as r;
-use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_create_view(

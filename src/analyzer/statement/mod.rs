@@ -1,16 +1,12 @@
 use super::ddl::{entity, row_access_policy};
 use super::prune::prune;
-use super::{Analyzer, QUERY_PRODUCER, Request, Scope, query_stmt};
+use super::*;
 use crate::analysis::Analysis;
+use crate::ast::StatementKind as S;
 use crate::ast::visit::Node;
-use crate::ast::{self, StatementKind as S};
 use crate::bigquery::clauses::{clause_error, connection_found_before_analysis};
 use crate::bigquery::object_name::target_error;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
-use crate::catalog::Catalog;
-use crate::error::{Error, Result};
-use crate::options::AnalyzeOptions;
-use crate::resolved as r;
 use std::mem::ManuallyDrop;
 
 mod grant;

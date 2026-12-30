@@ -1,16 +1,6 @@
-use super::{Alter, CatalogTable, column_action_name, column_named};
+use super::*;
 use crate::analyzer::ddl::column_attributes;
-use crate::analyzer::{Analyzer, NamedColumn, Scope, column_default, range_variable_name, types};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::field_name::reserved_column_name_error;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::resolved as r;
-use crate::types::Type;
-use std::rc::Rc;
-use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_add_column(

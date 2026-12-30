@@ -1,20 +1,13 @@
-use super::{Call, Identity};
-use crate::analyzer::Analyzer;
+use super::*;
 use crate::analyzer::aggregate::measured_field;
-use crate::ascii::AsciiCase as _;
-use crate::ast;
 use crate::catalog::{
-    Column, GraphEdgeTable, GraphElementTable, GraphNodeTableReference, GraphPropertyDefinition,
-    GraphPropertyValue, PropertyGraph,
+    GraphEdgeTable, GraphElementTable, GraphNodeTableReference, GraphPropertyDefinition,
+    GraphPropertyValue,
 };
-use crate::error::{Error, Result};
-use crate::function::{BuiltinFunction, Function};
-use crate::resolved as r;
+use crate::function::Function;
 use crate::resolved::visit::{NodeMut, Visitable as _, VisitableMut as _};
 use crate::stable_sort;
-use crate::types::{MeasureDefinition, MeasureType, StructField, Type};
-use std::borrow::Cow;
-use std::sync::Arc;
+use crate::types::{MeasureDefinition, MeasureType};
 
 /// How many node tables a graph may have, and how many edge tables that can be followed.
 const MAX_TABLES: usize = 10;

@@ -1,14 +1,9 @@
-use crate::analyzer::{Analyzer, NamedColumn, Scope, SharedNames, shared_names, wrap_in_with};
+use super::*;
 use crate::ascii;
-use crate::ascii::AsciiCase as _;
-use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::with_recursive::top_level_query;
-use crate::error::Result;
-use crate::hash::{HashMap, HashSet};
-use crate::resolved as r;
+use crate::hash::HashSet;
 use crate::resolved::visit::{NodeMut, VisitableMut as _};
-use std::sync::Arc;
 
 /// A WITH entry, or the view that a recursive query defines.
 pub(super) struct NamedSubquery {

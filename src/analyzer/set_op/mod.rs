@@ -2,21 +2,9 @@ mod by_name;
 pub(super) use by_name::column_names_to_string;
 mod recursive;
 
+use super::*;
 use crate::analyzer::select::star::listed_identifier;
-use crate::analyzer::types::{
-    add_cast_or_convert_literal, is_untyped_null, set_operation_column_supertype,
-};
-use crate::analyzer::{
-    Analyzer, NameList, NamedColumn, Scope, SharedNames, columns_of, functions, is_internal_alias,
-    numbered_name, project_scan, shared_names,
-};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::hash::HashMap;
-use crate::resolved as r;
-use crate::types::{Collation, Type};
-use std::borrow::Cow;
+use crate::analyzer::types::{add_cast_or_convert_literal, set_operation_column_supertype};
 
 /// A set operation in standard or pipe syntax.
 struct SetOperationSyntax<'a> {

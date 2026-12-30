@@ -1,11 +1,6 @@
 //! The STRUCT of settings that a table function may take.
 
-use super::{Call, column_named, columns};
-use crate::ascii::AsciiCase as _;
-use crate::bigquery::table_function;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::{StructField, Type};
+use super::*;
 
 impl<'a> Call<'a> {
     fn settings(self) -> Option<(&'a r::Expr, &'a [StructField])> {

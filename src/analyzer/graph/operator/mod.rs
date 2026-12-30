@@ -1,24 +1,7 @@
-use std::rc::Rc;
-use std::sync::Arc;
-
-use crate::ascii::{AsciiCase as _, NameSet};
-use crate::ast;
-use crate::error::Result;
-use crate::resolved as r;
-
-use super::super::{
-    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope, SelectInput,
-    SelectKind, SharedNames, columns_of,
-    index::Names,
-    no_columns, project_scan,
-    scope::{RangeVariable, is_internal_alias},
-    select::hinted_scan,
-    wrap_in_filter,
-};
+use super::super::{index::Names, select::hinted_scan};
+use super::*;
 
 mod extended;
-
-use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
 #[derive(Clone)]
 pub(crate) struct WorkingTable {

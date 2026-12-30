@@ -1,12 +1,6 @@
-use super::cast::cast_operators_are_not_supported;
-use crate::analyzer::expr::CallArguments;
-use crate::analyzer::types::is_untyped_null;
-use crate::analyzer::{Analyzer, Scope};
-use crate::ast::{self, BinaryOp, UnaryOp};
-use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Function};
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
+use crate::ast::{BinaryOp, UnaryOp};
+use crate::function::Function;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_unary_expr(

@@ -1,10 +1,6 @@
+use super::*;
 use crate::analyzer::ddl::identifier_vector;
-use crate::analyzer::{Analyzer, Scope};
-use crate::ast;
 use crate::bigquery::statement_type::granted_object;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_grant_or_revoke(

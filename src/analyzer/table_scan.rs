@@ -1,20 +1,11 @@
-use super::array::{self, path_starts_from_preceding_scan};
+use super::array::path_starts_from_preceding_scan;
 use super::select::EarlierItem;
 use super::time_travel::AcceptedSnapshot;
-use super::{
-    Analyzer, EnclosingQuery, NamedColumn, Scope, TableNames, catalog_hit, ddl, no_columns,
-    range_variable_name, shared_names,
-};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
+use super::*;
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::unsupported_table;
-use crate::catalog::{CatalogError, Table, TableValuedFunctionArgumentKind};
-use crate::error::{AnalysisKind, Error, Result};
-use crate::resolved as r;
+use crate::catalog::{Table, TableValuedFunctionArgumentKind};
 use std::fmt::Write as _;
-use std::rc::Rc;
-use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_table_path(

@@ -1,20 +1,5 @@
 use super::index::Names;
-use super::scope::{
-    Lookup, NameList, NamedColumn, RangeVariable, Scope, columns_of, is_internal_alias, no_columns,
-    shared_names,
-};
-use super::{
-    Analyzer, ExprContext, SelectInput, SelectItem, SelectKind, order_by_item, wrap_in_filter,
-    wrap_in_order_by, wrap_in_project, wrap_in_with,
-};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::hash::HashMap;
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use std::rc::Rc;
-use std::sync::Arc;
+use super::*;
 
 const PIPE_SET_PRODUCER: &str = "$pipe_set";
 const PIPE_DISTINCT_PRODUCER: &str = "$pipe_distinct";

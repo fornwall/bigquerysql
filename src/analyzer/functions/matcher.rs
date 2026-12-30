@@ -1,21 +1,13 @@
-use std::sync::Arc;
-
+use super::argument_type::{ArgumentKind, BuiltinArgumentType, Templated};
+use super::named::undeclared_name;
+use super::signature::{ArgumentLayout, Explain, Param, Signature, concat_coerces_from};
+use super::*;
 use crate::analyzer::types::{
     Arg, Operand, Untyped, add_cast_or_convert_literal, coerces_by_value, coerces_implicitly,
-    coercion_cost, implicitly_coerces_to, is_literal, is_untyped, is_untyped_argument,
-    is_untyped_empty_array, unify_args,
+    coercion_cost, implicitly_coerces_to, is_untyped, is_untyped_argument, is_untyped_empty_array,
+    unify_args,
 };
-use crate::analyzer::value::FoldEnv;
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
-use crate::types::Type;
-
-use super::argument_check::Arguments;
-use super::argument_type::{ArgumentKind, BuiltinArgumentType, Templated};
-use super::message::{argument_type_set, argument_user_facing_name};
-use super::named::undeclared_name;
-use super::signature::{ArgumentLayout, CallInput, Explain, Param, Signature, concat_coerces_from};
-use crate::function::{ArgumentCardinality, BuiltinFunction};
+use crate::function::ArgumentCardinality;
 
 const NULL_LITERAL_COERCION_COST: u32 = 1;
 
@@ -526,7 +518,6 @@ pub(super) fn result_type(matched: &Matched, call: &Arguments<'_>) -> Result<Typ
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::StructField;
 
     #[test]
     fn templated_graph_supertypes_keep_every_element_table() {

@@ -1,6 +1,5 @@
 use super::*;
 use crate::analyzer::functions::{accepts_at_most, requires_at_least};
-use crate::analyzer::is_internal_alias;
 use crate::catalog::TableValuedFunctionArgumentKind as Kind;
 
 fn relation_argument_types(columns: &[NamedColumn]) -> String {

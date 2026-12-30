@@ -1,13 +1,6 @@
 use super::range_sessionize::column_index;
-use super::{Call, Identity};
-use crate::analyzer::types;
-use crate::ascii::NameSet;
-use crate::catalog::Column;
+use super::*;
 use crate::encoding::interval;
-use crate::error::Result;
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::Type;
 
 const PARTITIONING_COLUMNS: &str = "partitioning_columns";
 

@@ -1,16 +1,8 @@
-use super::{Analyzer, POSITIONAL_PARAMETERS, Scope, types};
-use crate::AnalyzeOptions;
-use crate::ascii::AsciiCase as _;
-use crate::ast;
+use super::*;
 use crate::ast::visit::Node;
-use crate::bigquery::ddl_option::{DdlOption, OptionTarget, lookup};
-use crate::bigquery::deferred_errors::Before;
+use crate::bigquery::ddl_option::{DdlOption, lookup};
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
-use crate::error::{AnalysisKind, Error, Result};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::types::Type;
 
 const HINT_CLAUSE: &str = "hint";
 const NUM_SHARDS: &str = "num_shards";

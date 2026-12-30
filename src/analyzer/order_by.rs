@@ -1,8 +1,5 @@
-use super::{Analyzer, Scope, SharedNames, aggregate, numbered_name, types, wrap_in_project};
-use crate::ast;
-use crate::error::Result;
+use super::*;
 use crate::hash::HashIndex;
-use crate::resolved as r;
 
 pub(super) struct OrderByPlan {
     pub(super) hints: Vec<r::ResolvedOption>,

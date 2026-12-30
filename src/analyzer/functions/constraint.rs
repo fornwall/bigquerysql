@@ -1,9 +1,6 @@
+use super::*;
+use crate::analyzer::value::{UnfoldableCast, unfoldable_cast_over_literal};
 use std::cmp::Ordering;
-
-use crate::analyzer::value::{FoldEnv, UnfoldableCast, unfoldable_cast_over_literal};
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
-use crate::types::Type;
 
 /// What a signature requires of an argument besides its type.
 #[derive(Clone, Copy)]

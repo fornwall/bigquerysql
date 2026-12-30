@@ -1,16 +1,8 @@
-use super::Analyzer;
 use super::index::{Named, Names};
 use super::match_recognize::MatchList;
-use super::prune::ColumnIdSet;
-use crate::ascii::AsciiCase as _;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
-use std::borrow::Cow;
+use super::*;
 use std::fmt::NumBuffer;
 use std::ops::Deref;
-use std::rc::Rc;
-use std::sync::Arc;
 
 thread_local! {
     static EMPTY: Scope = Scope {
@@ -638,7 +630,6 @@ impl Scope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyzer::select::star::StarNames;
 
     #[test]
     fn value_table_field_visibility_is_independent_of_star_expansion_and_column_replacement() {

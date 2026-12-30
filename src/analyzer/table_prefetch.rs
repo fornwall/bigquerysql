@@ -1,15 +1,10 @@
-use super::Analyzer;
-use crate::ascii::AsciiCase as _;
-use crate::ast;
+use super::*;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::path::path_pieces;
 use crate::bigquery::tables_before_analysis::TableLookup;
 use crate::catalog::{StoredBodyRead, Table};
-use crate::error::{AnalysisKind, Error, Result};
-use crate::function::BuiltinFunction;
 use crate::stable_sort;
-use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(super) fn look_up_tables(&mut self, reads: &TableLookup<'_>) -> Result<()> {

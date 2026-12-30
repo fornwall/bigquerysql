@@ -1,9 +1,5 @@
-use super::identifier_vector;
-use crate::analyzer::Analyzer;
-use crate::ast;
+use super::*;
 use crate::bigquery::statement_type::StatementType;
-use crate::error::Result;
-use crate::resolved as r;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_drop(&self, stmt: &ast::DropStatement) -> Result<r::Statement> {

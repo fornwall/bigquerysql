@@ -1,12 +1,5 @@
-use super::coercion::{coerces_by_value, coerces_implicitly};
-use super::literal::{is_untyped_empty_array, is_untyped_null_argument, is_untyped_parameter};
-use super::properties::ungroupable_description;
-use crate::error::{Error, Result, Span};
-use crate::hash::HashMap;
-use crate::resolved as r;
-use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, StructField, Type};
-use std::borrow::Cow;
-use std::sync::Arc;
+use super::*;
+use crate::types::{GraphElementType, GraphPathType, GraphPropertyType};
 
 pub(crate) fn common_supertype(a: &Type, b: &Type) -> Option<Type> {
     unify_args([a, b].map(|ty| Arg::Typed(Operand::plain(ty))).into())

@@ -1,10 +1,4 @@
-use crate::analyzer::scope::{NamedColumn, SharedNames, shared_names};
-use crate::analyzer::{Analyzer, is_internal_alias, project_scan, types};
-use crate::ast;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::{StructField, Type};
-use std::sync::Arc;
+use super::*;
 
 const MAKE_STRUCT_PRODUCER: &str = "$make_struct";
 const STRUCT_COLUMN: &str = "$struct";

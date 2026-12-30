@@ -1,22 +1,9 @@
-use crate::ascii::AsciiCase as _;
-use crate::stable_sort;
-use std::sync::Arc;
-
-use crate::analyzer::functions::ArgumentSpans;
-use crate::ast;
-use crate::catalog::{
-    GraphElementLabel, GraphElementTable, GraphPropertyDeclaration, PropertyGraph,
-};
-use crate::error::Result;
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
-
-use super::super::super::{
-    Analyzer, HorizontalAggregationContext, NamedColumn, Scope, numbered_name,
-};
 use super::expression::property_access;
-use super::{ELEMENT_PRODUCER, PatternContext};
+use super::*;
+use crate::analyzer::functions::ArgumentSpans;
+use crate::catalog::{GraphElementLabel, GraphElementTable, GraphPropertyDeclaration};
+use crate::stable_sort;
+use crate::types::GraphPropertyType;
 
 pub(super) struct BoundElement {
     pub(super) scan: r::Scan,

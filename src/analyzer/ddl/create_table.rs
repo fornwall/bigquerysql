@@ -1,27 +1,16 @@
 use super::clone_or_copy::reject_conflicting_sources;
-use super::columns::{
-    column_attributes, column_definitions, reject_generated_columns, resolve_default_collation,
-    table_constraints,
-};
-use super::keys::ColumnIndex;
+use super::columns::{column_definitions, reject_generated_columns, table_constraints};
 use super::partitioning::layout_scope;
-use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryProducer};
-use super::{create_mode_of, identifier_vector, is_temp};
-use crate::analyzer::Analyzer;
+use super::query_output::DeclaredColumns;
+use super::*;
 use crate::analyzer::hint_or_option::option_entries;
-use crate::ast;
 use crate::bigquery::clauses::missing_connection;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::option_setting::option_of_unpartitioned_table;
 use crate::bigquery::path::{
     SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
 };
-use crate::error::{Result, Span};
 use crate::lexer::keyword::to_path_literal;
-use crate::resolved as r;
-use crate::types::{Collation, CollationName, Type};
-use std::sync::Arc;
+use crate::types::CollationName;
 
 const CREATE_EXTERNAL_TABLE: &str = "CREATE EXTERNAL TABLE";
 

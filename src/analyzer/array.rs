@@ -1,11 +1,5 @@
+use super::*;
 use crate::analyzer::join::UsingRight;
-use crate::analyzer::{Analyzer, Lookup, NamedColumn, RangeVariable, Scope};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
-use crate::types::Type;
-use std::rc::Rc;
 
 /// What an array is scanned after.
 #[derive(Default)]

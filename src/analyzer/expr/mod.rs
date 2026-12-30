@@ -1,4 +1,3 @@
-use crate::ascii::AsciiCase as _;
 pub(crate) mod call;
 mod cast;
 mod composite;
@@ -19,15 +18,12 @@ pub(crate) mod with_expression;
 
 pub(crate) use call::{CallArguments, call_error_span};
 
+use super::types::add_cast_or_convert_literal;
+use super::*;
 use crate::analyzer::functions::{ArgumentSpans, argument_value};
 use crate::analyzer::select::star::unpack_is_not_supported;
 use crate::analyzer::types::resolve_constructor_type;
-use crate::analyzer::{Analyzer, Scope, functions};
-use crate::ast;
 use crate::bigquery::type_name::TypeNames;
-use crate::error::{Error, Result};
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
 use cast::cast_operators_are_not_supported;
 
 impl Analyzer<'_> {

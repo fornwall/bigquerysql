@@ -1,15 +1,9 @@
 //! `REGEXP_EXTRACT_GROUPS`, whose result has a field for each capturing group of its pattern.
 
-use std::borrow::Cow;
-
-use super::argument_check::Arguments;
+use super::*;
 use crate::analyzer::types::explicit_cast_allowed;
-use crate::ascii::NameSet;
 use crate::bigquery::type_name::{self, TypeNames};
 use crate::encoding::literal::c_escaped;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::{StructField, Type};
 
 /// The STRUCT with a field for each group of the pattern. The type of a field is that of the text,
 /// or the one that the name of its group ends in, as in `n__INT64`.

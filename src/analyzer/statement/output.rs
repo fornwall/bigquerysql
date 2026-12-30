@@ -1,6 +1,4 @@
-use crate::error::{Result, Span};
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 pub(super) fn reject_unreturnable_types(statement: &r::Statement, span: Span) -> Result<()> {
     if let r::Statement::CreateFunction(create) = statement {

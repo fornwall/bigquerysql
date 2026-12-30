@@ -1,18 +1,13 @@
-use super::Analyzer;
 use super::ddl::{CreateTableClauses, StorageClauses, identifier_vector};
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
-use super::query_stmt;
-use crate::ast;
+use super::*;
 use crate::ast::visit::Node;
-use crate::bigquery::ddl_option::{OptionTarget, lookup, set_before_analysis};
+use crate::bigquery::ddl_option::{lookup, set_before_analysis};
 use crate::bigquery::export_service::format_of_service;
 use crate::bigquery::file_options::FileOptions;
 use crate::bigquery::file_uri::{load_data_error, load_data_path_error};
 use crate::bigquery::option_setting::{OptionValues, unevaluated_option};
 use crate::bigquery::tables_before_analysis::TableLookup;
-use crate::error::{AnalysisKind, Error, Result};
-use crate::resolved as r;
-use std::borrow::Cow;
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
 

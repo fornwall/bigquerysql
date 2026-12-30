@@ -1,9 +1,5 @@
+use super::*;
 use crate::analyzer::time_travel::{AcceptedSnapshot, check_snapshot_type};
-use crate::analyzer::{Analyzer, range_variable_name};
-use crate::ast;
-use crate::bigquery::deferred_errors::Before;
-use crate::error::Result;
-use crate::resolved as r;
 
 impl Analyzer<'_> {
     pub(super) fn source_snapshot(

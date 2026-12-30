@@ -1,8 +1,4 @@
-use super::matcher::Matched;
-use crate::error::{Error, Result, Span};
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::{Collation, Type};
+use super::*;
 use CollationUse::*;
 
 /// What a function does with the collations of its arguments.

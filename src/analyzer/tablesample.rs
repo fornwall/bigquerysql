@@ -1,9 +1,4 @@
-use super::{Analyzer, Scope};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 const WEIGHT_PRODUCER: &str = "$sample_weight";
 const WEIGHT_ALIAS: &str = "weight";

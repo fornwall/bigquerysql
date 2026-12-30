@@ -1,9 +1,6 @@
 use super::*;
 use crate::analyzer::expr::subquery::{for_each_column_reference, parameter_list, sort_parameters};
-use crate::analyzer::prune::referenced_column_ids;
-use crate::analyzer::scope::{RangeVariable, shared_names};
 use crate::analyzer::select::ResolutionTrace;
-use crate::analyzer::{NamedColumn, SelectKind};
 use crate::ast::visit::Node;
 use crate::resolved::visit::{NodeMut, Visitable as _, VisitableMut as _};
 use std::ops::Range;

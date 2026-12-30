@@ -1,5 +1,5 @@
+use super::*;
 use crate::bigquery::post_resolver::Contents;
-use crate::resolved as r;
 use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
 
 /// A set of column ids, which are dense since a statement numbers its columns from one: a bit each.

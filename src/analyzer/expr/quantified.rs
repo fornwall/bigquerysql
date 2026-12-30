@@ -1,10 +1,4 @@
-use crate::analyzer::expr::CallArguments;
-use crate::analyzer::{Analyzer, Scope, functions};
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_quantified(

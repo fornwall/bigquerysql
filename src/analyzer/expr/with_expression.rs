@@ -1,9 +1,4 @@
-use crate::analyzer::scope::{NamedColumn, Scope, no_columns};
-use crate::analyzer::{Analyzer, ExprContext};
-use crate::ast;
-use crate::error::Result;
-use crate::resolved as r;
-use std::rc::Rc;
+use super::*;
 
 const WITH_EXPR_TABLE: &str = "$with_expr";
 

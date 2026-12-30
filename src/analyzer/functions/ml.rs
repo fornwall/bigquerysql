@@ -1,14 +1,10 @@
 //! The checks and result types of the `ML.` functions.
 
-use super::argument_check::{Arguments, string};
+use super::argument_check::string;
 use super::argument_type::BuiltinArgumentType as A;
 use super::matcher::input_argument_type;
-use crate::analyzer::types::{is_literal, is_untyped_empty_array, is_untyped_null};
-use crate::ascii::{AsciiCase as _, NameSet};
-use crate::error::Result;
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::{StructField, Type};
+use super::*;
+use crate::analyzer::types::is_untyped_empty_array;
 
 fn name(call: &Arguments<'_>) -> String {
     call.function.name().to_upper()

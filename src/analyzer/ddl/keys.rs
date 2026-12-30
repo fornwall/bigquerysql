@@ -1,13 +1,5 @@
-use super::columns::column_attributes;
-use crate::analyzer::{Analyzer, types};
-use crate::ascii::AsciiCase as _;
-use crate::ascii::NameSet;
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::Before;
-use crate::error::{AnalysisKind, Error, Result, Span, plural};
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
+use crate::error::plural;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_primary_key(

@@ -2,16 +2,15 @@
 
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::table_prefetch::sort_in_path_order;
-use super::{Analyzer, known_value, statement};
+use super::*;
 use crate::analysis::Analysis;
-use crate::ascii::AsciiCase as _;
+use crate::ast::StatementKind as S;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
-use crate::ast::{self, StatementKind as S};
 use crate::bigquery::clauses::{
     clause_error, connection_found_before_analysis, missing_connection, unnamed_connection,
 };
-use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
+use crate::bigquery::ddl_option::set_before_analysis;
 use crate::bigquery::object_name::name_error;
 use crate::bigquery::option_setting::failed_to_set;
 use crate::bigquery::post_resolver::AnalysisRoot;
@@ -19,10 +18,7 @@ use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::tables_before_analysis::{
     TableLookup, invalid_location, kms_keys_read_before_analysis, tables_looked_up_before_analysis,
 };
-use crate::catalog::{Catalog, evaluated_request_option};
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::options::AnalyzeOptions;
-use crate::resolved as r;
+use crate::catalog::evaluated_request_option;
 
 /// A statement to analyze for a request.
 ///

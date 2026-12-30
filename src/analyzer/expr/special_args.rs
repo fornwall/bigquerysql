@@ -1,14 +1,7 @@
-use crate::analyzer::expr::CallArguments;
+use super::*;
 use crate::analyzer::expr::call::UnresolvedCall;
-use crate::analyzer::functions::{self, ArgumentSpans, SpecialArgument, argument_value};
-use crate::analyzer::types::{NORMALIZE_MODE, add_cast_or_convert_literal, implicitly_coerces_to};
-use crate::analyzer::{Analyzer, Scope};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::Type;
+use crate::analyzer::functions::SpecialArgument;
+use crate::analyzer::types::{NORMALIZE_MODE, implicitly_coerces_to};
 
 /// Whether `call`, of `function`, is `COUNT(*)`, which takes no DISTINCT.
 pub(super) fn is_count_star(function: BuiltinFunction, call: &UnresolvedCall<'_>) -> Result<bool> {

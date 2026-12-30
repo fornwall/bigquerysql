@@ -1,18 +1,9 @@
+use super::*;
 use crate::analyzer::expr::name::implicit_field_name;
-use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::types::{
-    Arg, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
-    no_supertype_of_measures, resolve_constructor_array_type, resolve_constructor_struct_type,
-    unify_args,
+    Arg, implicitly_coerces_to, no_supertype_of_measures, resolve_constructor_array_type,
+    resolve_constructor_struct_type, unify_args,
 };
-use crate::analyzer::{Analyzer, Scope, functions};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::Type;
-use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_array_element_expr(

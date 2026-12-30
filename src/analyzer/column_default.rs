@@ -1,9 +1,4 @@
-use super::{Analyzer, Scope};
-use crate::ast;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
-use std::rc::Rc;
+use super::*;
 
 pub(super) const CLAUSE: &str = "a column default expression";
 

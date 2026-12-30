@@ -1,8 +1,6 @@
-use super::conversion::add_cast_or_convert_literal;
-use super::supertype::{Arg, Fields, Operand, ValueSource, supertypes};
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
-use crate::types::{Type, VisitedStructs};
+use super::supertype::{Fields, supertypes};
+use super::*;
+use crate::types::VisitedStructs;
 
 pub(crate) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
     from.equals(to)

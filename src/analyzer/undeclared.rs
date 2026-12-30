@@ -1,9 +1,6 @@
+use super::*;
 use crate::analysis::UndeclaredParameter;
-use crate::error::{Error, Result, Span};
-use crate::hash::HashMap;
-use crate::resolved as r;
 use crate::stable_sort;
-use crate::types::Type;
 use std::cell::RefCell;
 
 #[derive(Debug, Default)]

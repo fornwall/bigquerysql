@@ -1,8 +1,5 @@
-use super::Analyzer;
-use crate::ascii::AsciiCase as _;
-use crate::ast;
+use super::*;
 use crate::bigquery::clauses::connection_name;
-use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::lexer::keyword::to_path_literal;
 
 impl Analyzer<'_> {

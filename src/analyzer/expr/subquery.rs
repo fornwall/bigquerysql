@@ -1,19 +1,8 @@
+use super::*;
 use crate::analyzer::ddl::AssignedColumn;
-use crate::analyzer::scope::CorrelationScope;
-use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
-use crate::analyzer::{
-    Analyzer, ColumnIdSet, EnclosingQuery, ExprContext, Lookup, NamedColumn, Scope, SharedNames,
-    functions, project_scan,
-};
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
+use crate::analyzer::types::{Arg, Operand};
 use crate::resolved::visit::{Node, NodeMut, Visitable as _, VisitableMut as _};
 use crate::stable_sort;
-use crate::types::Type;
-use std::rc::Rc;
-use std::sync::Arc;
 
 const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 

@@ -1,14 +1,9 @@
 //! The results of BigQuery's own table functions, such as `GAP_FILL` and `ML.PREDICT`, and what
 //! they refuse.
 
-use super::{ResolvedTvfCall, invalid_tvf};
-use crate::analyzer::{Analyzer, Scope, SharedNames};
-use crate::ascii::{AsciiCase as _, NameSet};
-use crate::ast;
-use crate::bigquery::table_function::{self, columns};
-use crate::catalog::{Column, PropertyGraph, TableValuedFunctionArgument};
-use crate::error::{Error, Result};
-use crate::resolved as r;
+use super::*;
+use crate::bigquery::table_function::columns;
+use crate::catalog::PropertyGraph;
 use crate::resolved::TableValuedFunctionIdentity as Identity;
 
 mod external_object_transform;

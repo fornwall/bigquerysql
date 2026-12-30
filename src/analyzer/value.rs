@@ -1,14 +1,12 @@
-use crate::ascii::AsciiCase as _;
+use super::*;
 use crate::encoding::literal::start_escaped;
 use crate::encoding::temporal::{
     self, MICROS, MICROS_IN_DAY, MICROS_IN_SECOND, civil_seconds, normalized_zone_offset,
     render_date, render_datetime, render_time, render_timestamp,
 };
 use crate::encoding::{decimal, double, int64, interval, range};
-use crate::error::Error;
-use crate::resolved as r;
 use crate::resolved::Value as V;
-use crate::types::Type;
+use std::result::Result;
 
 pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
     match value {

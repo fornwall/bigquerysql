@@ -1,13 +1,8 @@
-use super::{Analyzer, Scope, catalog_hit, types, value};
-use crate::ast;
+use super::*;
 use crate::ast::visit::Visitable;
 use crate::bigquery::tables_before_analysis::unsupported_version;
 use crate::bigquery::time_travel;
-use crate::catalog::{CatalogError, Table, TableSnapshot};
-use crate::error::{Error, Result, Span};
-use crate::resolved as r;
-use crate::types::Type;
-use std::sync::Arc;
+use crate::catalog::{Table, TableSnapshot};
 
 /// A `FOR SYSTEM_TIME AS OF` expression that the catalog has accepted for its table.
 pub(super) struct AcceptedSnapshot {

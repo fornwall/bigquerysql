@@ -1,8 +1,4 @@
-use super::Call;
-use crate::analyzer::Analyzer;
-use crate::ast;
-use crate::catalog::Column;
-use crate::error::{Error, Result};
+use super::*;
 
 /// Checks the connection's name, where analysis knows it, before any argument is resolved.
 pub(super) fn check_connection(analyzer: &Analyzer<'_>, tvf: &ast::Tvf) -> Result<()> {

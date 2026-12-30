@@ -1,11 +1,6 @@
-use super::{create_mode_of, identifier_vector, is_temp, resolve_default_collation};
+use super::*;
 use crate::analyzer::time_travel::check_snapshot_type;
-use crate::analyzer::{Analyzer, Scope};
-use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::tables_before_analysis::unsupported_version;
-use crate::error::Result;
-use crate::resolved as r;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_create_schema(

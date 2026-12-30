@@ -1,21 +1,13 @@
 use super::composite::{element_function, is_map_accessor};
-use super::special_args;
-use crate::analyzer::aggregate::{PrivacyMode, differential_privacy_form};
+use super::*;
+use crate::analyzer::aggregate::differential_privacy_form;
 use crate::analyzer::functions::named::argument_name;
 use crate::analyzer::functions::{ArgumentName, CallInput};
-use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
-use crate::analyzer::{Analyzer, Navigation, Scope, functions};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
+use crate::analyzer::types::implicitly_coerces_to;
 use crate::ast::visit::Node;
 use crate::bigquery::table_function;
-use crate::encoding::literal::to_identifier_literal;
-use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
+use crate::function::{Function, FunctionKind};
 use crate::lexer::keyword::to_path_literal;
-use crate::resolved as r;
-use std::borrow::Cow;
-use std::sync::Arc;
 
 /// The arguments of a call, or the operands of an operator, as the SQL gives them: the input of a
 /// chained call, or the operand before a list, comes first.

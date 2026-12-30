@@ -1,17 +1,5 @@
-use std::rc::Rc;
-use std::sync::Arc;
-
-use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::types::Type;
-
 use super::super::expr::subquery::sort_parameters;
-use super::super::scope::{CorrelationScope, Lookup};
-use super::super::{Analyzer, NamedColumn, Scope, project_scan, shared_names};
-use super::operator::{WorkingTable, check_unambiguous};
-use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
+use super::*;
 
 impl Analyzer<'_> {
     pub(crate) fn resolve_graph_pattern_exists_subquery(

@@ -1,9 +1,4 @@
-use crate::analyzer::scope::shared_names;
-use crate::analyzer::{Analyzer, NamedColumn, Scope, types};
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 const CLUSTER_BY: &str = "CLUSTER BY";
 

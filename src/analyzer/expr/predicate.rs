@@ -1,13 +1,6 @@
 use super::quantified::validate_unnest_single_expression;
-use crate::analyzer::expr::CallArguments;
-use crate::analyzer::functions::{self, ArgumentSpans};
+use super::*;
 use crate::analyzer::types::{is_untyped_parameter, supports_equality};
-use crate::analyzer::{Analyzer, Scope};
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::function::BuiltinFunction;
-use crate::resolved as r;
-use crate::types::Type;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_between_expr(

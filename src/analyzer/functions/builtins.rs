@@ -1,25 +1,22 @@
-use std::cmp::Ordering;
-use std::sync::LazyLock;
-
-use crate::ascii::AsciiCase as _;
-use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
-use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
-use crate::stable_sort;
-
 use super::argument_check::{self as check, ArgumentCheck, DatePartUse::*};
 use super::argument_type::BuiltinArgumentType;
 use super::collation::CollationUse::{self, *};
 use super::constraint::{ArgConstraint, ArgForm};
 use super::signature::{
     BIGQUERY_CALL, CALL, DIFFERENTIAL_PRIVACY, DREMEL_CALL, DefaultArgument, INFIX, NoMatch,
-    OPERATOR, Param, Render, Signature, SpecialArgument, Sql, named_opt, opt, pos_named,
-    pos_or_named, rep, req, signatures,
+    OPERATOR, Param, Render, Signature, Sql, named_opt, opt, pos_named, pos_or_named, rep, req,
+    signatures,
 };
-use super::{ai, ml};
+use super::*;
 use crate::analyzer::types::{supports_equality, supports_grouping, supports_ordering};
+use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
+use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
+use crate::stable_sort;
 use NullForNull::{Known, KnownByOwnName, KnownOverJson, Unknown};
 use SafeErrorMode::{Allowed, RejectedByResolver};
 use ScriptEvaluation::{Deferred, Fold, Unsupported};
+use std::cmp::Ordering;
+use std::sync::LazyLock;
 
 /// Whether a builtin accepts the `SAFE.` prefix, and where a rejection is reported.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -362,8 +359,6 @@ impl BuiltinFunction {
     }
 
     pub(crate) fn script_evaluation(self, args: &[crate::resolved::Expr]) -> ScriptEvaluation {
-        use crate::Type;
-
         let definition = self.definition();
         if let Some(evaluation) = definition.script_evaluation {
             return evaluation;

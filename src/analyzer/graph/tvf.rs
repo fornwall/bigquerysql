@@ -1,19 +1,7 @@
-use crate::ascii::AsciiCase as _;
-use std::rc::Rc;
-
-use crate::analyzer::ColumnIdSet;
-use crate::ascii::NameSet;
-use crate::ast;
-use crate::error::{Error, Result};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
-use crate::resolved::visit::Node;
-
-use super::super::expr::subquery::{free_columns, mark_parameter_references_correlated};
-use super::super::{Analyzer, NamedColumn, Scope, SharedNames, shared_names};
-use super::operator::WorkingTable;
-use super::operator::check_unambiguous;
+use super::super::expr::subquery::mark_parameter_references_correlated;
 use super::subquery::graph_call_scan;
+use super::*;
+use crate::resolved::visit::Node;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_named_call(

@@ -1,7 +1,6 @@
+use super::*;
 use crate::analyzer::expr::literal::int_literal;
-use crate::ast;
-use crate::error::{Result, Span};
-use crate::types::{Type, TypeParameters};
+use crate::types::TypeParameters;
 
 #[derive(Clone, Copy)]
 enum Parameter {

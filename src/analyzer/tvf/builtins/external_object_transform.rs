@@ -1,8 +1,4 @@
-use super::Call;
-use crate::catalog::Column;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 pub(super) fn resolve(call: Call<'_>) -> Result<Vec<Column>> {
     let types = match call.literal(1) {

@@ -1,21 +1,15 @@
-use std::sync::Arc;
-
 use super::ddl::function::FunctionArgument;
 use super::expr::call::{UnresolvedCall, user_defined_call};
-use super::{Analyzer, functions};
-use crate::ascii::NameSet;
+use super::*;
+use crate::ascii;
 use crate::ast::visit::Node;
-use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::post_resolver;
 use crate::bigquery::routine_language::SQL;
 use crate::catalog::{
     Column, SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
     TableValuedFunctionArgumentKind, TableValuedFunctionSignature, TemplatedFunctionBody,
 };
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::{ResolvedFunctionBody, SimpleFunction, UserDefinedFunction};
-use crate::resolved as r;
-use crate::{ascii, ast};
+use crate::function::{ResolvedFunctionBody, SimpleFunction};
 
 /// The SQL function templates an analyzer resolves through.
 #[derive(Default)]

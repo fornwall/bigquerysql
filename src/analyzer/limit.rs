@@ -1,8 +1,4 @@
-use super::{Analyzer, Scope, no_columns};
-use crate::ast;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_limit_offset_scan(

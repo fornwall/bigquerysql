@@ -1,12 +1,7 @@
-use super::{Analyzer, NamedColumn, Scope};
-use crate::ascii::AsciiCase as _;
-use crate::ast;
+use super::*;
 use crate::catalog::PropertyGraph;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::resolved as r;
 use crate::types::GraphElementType;
-use operator::WorkingTable;
-use std::sync::Arc;
+use operator::{WorkingTable, check_unambiguous};
 
 pub(super) const GRAPH_TABLE_PRODUCER: &str = "$graph_table";
 

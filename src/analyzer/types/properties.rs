@@ -1,6 +1,4 @@
-use crate::error::{Error, Result, Span};
-use crate::types::Type;
-use std::sync::Arc;
+use super::*;
 
 /// How the values of a type compare.
 #[derive(PartialEq)]

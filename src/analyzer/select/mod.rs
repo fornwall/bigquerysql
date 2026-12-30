@@ -2,28 +2,15 @@ pub(super) mod dot_star;
 pub(super) mod select_as;
 pub(super) mod star;
 
-use super::aggregate::PrivacyMode;
 use super::expr::name::implicit_field_name;
 use super::index::Named;
-use super::order_by::{OrderByOrdinals, OrderByPlan};
+use super::order_by::OrderByPlan;
 use super::pipe::pipe_aggregate_ordering;
 use super::privacy::{privacy_mode_of, reject_privacy_query_without_grouping};
-use super::{
-    Analyzer, ColumnIdSet, DotStarSource, ExprContext, NamedColumn, QueryBlock, Scope, SharedNames,
-    Stage, columns_of, is_internal_alias, no_columns, numbered_name, project_scan, shared_names,
-    types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
-};
-use crate::ascii::NameSet;
-use crate::ast;
+use super::*;
 use crate::ast::visit::{Node, Visitable};
-use crate::error::{Error, Result, Span};
-use crate::hash::HashMap;
-use crate::resolved as r;
 use crate::stable_sort;
-use crate::types::Type;
 use std::ops::Range;
-use std::rc::Rc;
-use std::sync::Arc;
 
 /// What a select list and the clauses after it resolve over.
 pub(super) struct SelectInput<'a> {

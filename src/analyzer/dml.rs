@@ -1,15 +1,7 @@
 use super::aggregate::same_field_path;
-use super::{Analyzer, NamedColumn, Scope, columns_of, shared_names};
-use crate::ascii::AsciiCase as _;
-use crate::ascii::NameSet;
-use crate::ast;
-use crate::bigquery::deferred_errors::Before;
+use super::*;
 use crate::catalog::Column;
-use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
 use crate::resolved::visit::Node;
-use crate::types::Type;
 
 const INSERT_PRODUCER: &str = "$insert";
 const INSERT_CAST_PRODUCER: &str = "$insert_cast";

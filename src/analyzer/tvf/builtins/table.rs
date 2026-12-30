@@ -1,8 +1,4 @@
-use super::{Call, column_named, time_series, unsupported};
-use crate::catalog::Column;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::Type;
+use super::*;
 
 pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
     let name = call.name;

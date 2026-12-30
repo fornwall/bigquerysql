@@ -1,14 +1,5 @@
-use std::sync::Arc;
-
-use crate::ast;
-use crate::bigquery::deferred_errors::Before;
-use crate::catalog::PropertyGraph;
-use crate::error::Result;
-use crate::resolved as r;
-use crate::types::{GraphElementKind, GraphElementType, GraphPathType, Type};
-
-use super::super::super::{Analyzer, NamedColumn};
-use super::super::GRAPH_TABLE_PRODUCER;
+use super::*;
+use crate::types::GraphPathType;
 
 impl Analyzer<'_> {
     pub(super) fn bind_named_graph_path(

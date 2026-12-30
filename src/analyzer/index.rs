@@ -1,6 +1,7 @@
 //! Finds the entries of a list by name.
 
-use crate::ascii::{AsciiCase as _, CaseInsensitiveName};
+use super::*;
+use crate::ascii::CaseInsensitiveName;
 use crate::hash::{HashIndex, hash_of};
 use std::cell::OnceCell;
 use std::ops::Deref;

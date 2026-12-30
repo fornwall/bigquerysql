@@ -1,12 +1,10 @@
 //! `AGG`, which computes the aggregate calls of a measure's definition over its values.
 
+use super::*;
 use crate::analyzer::functions::ResolvedCall;
-use crate::analyzer::project_scan;
-use crate::ascii::AsciiCase as _;
-use crate::function::{BuiltinFunction, Function};
 use crate::resolved::visit::{NodeMut, VisitableMut as _};
-use crate::resolved::{self as r, Expr, ResolvedColumn};
-use crate::types::{MeasureDefinition, StructField, Type};
+use crate::resolved::{Expr, ResolvedColumn};
+use crate::types::MeasureDefinition;
 
 /// The position of the property `name` among the `fields` of a measure's value, whose first
 /// `key_len` are the key.

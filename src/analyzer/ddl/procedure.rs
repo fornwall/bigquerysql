@@ -1,13 +1,10 @@
 use super::function::{DeclarationKind, reject_query_parameter_in_body};
-use super::{create_mode_of, identifier_vector, is_temp};
-use crate::analyzer::Analyzer;
+use super::*;
 use crate::analyzer::expr::{
     binary_operator_function, quantified_like_function, unary_operator_function,
 };
 use crate::analyzer::hint_or_option::{OPTION_CLAUSE, option_entries, unknown_option_message};
-use crate::ascii::{AsciiCase as _, NameSet};
-use crate::ast;
-use crate::bigquery::ddl_option::{self, OptionTarget};
+use crate::bigquery::ddl_option;
 use crate::bigquery::object_name::{
     ObjectKind, created_routine_error, qualifier_error, undivided_path_error,
 };
@@ -18,10 +15,6 @@ use crate::bigquery::routine_language::{self, SQL, is_spark_language};
 use crate::catalog::{
     ConstantEvaluation, ConstantEvaluator, ProcedureBody, checked, evaluated_constant,
 };
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::BuiltinFunction;
-use crate::lexer::keyword::to_identifier_literal;
-use crate::resolved as r;
 use crate::script::{
     analysis::check_procedure_body, check_declarations_in_procedure, validate_procedure_body,
 };

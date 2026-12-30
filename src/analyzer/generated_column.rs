@@ -1,13 +1,8 @@
 //! Generated columns: identity columns, and those with an expression. BigQuery resolves the
 //! expression, and then supports only a call of `AI.EMBED`.
 
-use super::{Analyzer, NamedColumn, Scope};
-use crate::ast::{self, visit::Visitable as _};
-use crate::bigquery::ddl_option::OptionTarget;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
-use std::rc::Rc;
+use super::*;
+use crate::ast::visit::Visitable as _;
 
 const CLAUSE: &str = "computed column expression";
 

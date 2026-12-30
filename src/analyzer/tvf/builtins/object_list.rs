@@ -1,7 +1,6 @@
 //! The arguments of `OBJ.LIST`: the path of files, and a connection to read them with.
 
-use super::Call;
-use crate::error::Result;
+use super::*;
 use crate::resolved::Value;
 
 pub(super) fn check(call: Call<'_>) -> Result<()> {

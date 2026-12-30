@@ -1,5 +1,4 @@
 use super::*;
-use crate::analyzer::expr::call::UnresolvedCall;
 
 pub(crate) struct HorizontalAggregateInput {
     array: r::Expr,
