@@ -69,14 +69,11 @@ pub(super) fn altered_schema(
     actions: &[r::AlterAction],
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    for action in actions {
-        if let r::AlterAction::SetCollate { collation_name } = action {
-            super::collation::supported(collation_name)?;
-        }
-    }
     // `alter::action_after_set_options` allows one SET OPTIONS action at most.
     if let Some(options) = actions.iter().find_map(set_options_list) {
-        expiration_labels_then_time_travel(options, values)?;
+        super::labels::label_values(options, OptionTarget::Schema, values)?;
+        time_travel(options)?;
+        shortest_table_expiration(options)?;
     }
     for action in actions {
         if let r::AlterAction::AddReplica { option_list, .. } = action {
@@ -107,17 +104,17 @@ fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<
     Ok(())
 }
 
-pub(super) fn expiration_labels_then_time_travel(
-    options: &[r::ResolvedOption],
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
+pub(super) fn shortest_table_expiration(options: &[r::ResolvedOption]) -> Result<()> {
     if let Some(days) = named_option(options, EXPIRATIONS[0])
         && let Some(r::Value::Float64(days)) = days.value.as_literal()
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
         reject!("Table expiration is less than 3600000ms");
     }
-    super::labels::label_values(options, OptionTarget::Schema, values)?;
+    Ok(())
+}
+
+pub(super) fn time_travel(options: &[r::ResolvedOption]) -> Result<()> {
     let Some(hours) = named_option(options, "max_time_travel_hours") else {
         return Ok(());
     };
