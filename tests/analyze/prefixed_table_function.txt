@@ -213,6 +213,53 @@ SELECT * FROM OBJ.LIST()
     Signature: OBJ.LIST(STRING, [STRING])
       Signature requires at least 1 argument, found 0 arguments at [1:15]
 
+# The path of OBJ.LIST names a bucket and files in it, or a folder with a star
+SELECT 1 FROM OBJ.LIST('gs://a.-_9/a b/*c') LIMIT 0
+SELECT 1 FROM OBJ.LIST('GS://bucket/x')
+  Invalid GCS path: GS://bucket/x. Expected a path starting with 'gs://' (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://bk')
+  Invalid GCS path: gs://bk. Bucket names must contain only lowercase letters, numbers, dashes, underscores, and dots (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://Bucket/x')
+  Invalid GCS path: gs://Bucket/x. Bucket names must contain only lowercase letters, numbers, dashes, underscores, and dots (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://-bucket/x')
+  Invalid GCS path: gs://-bucket/x. Bucket names must contain only lowercase letters, numbers, dashes, underscores, and dots (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://bucket./x')
+  Invalid GCS path: gs://bucket./x. Bucket names must contain only lowercase letters, numbers, dashes, underscores, and dots (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://bucket')
+  Invalid GCS path: gs://bucket. Bucket paths must end with '/*' (trailing slash and wildcard). Did you mean 'gs://bucket/*'?
+SELECT 1 FROM OBJ.LIST('gs://bucket//x')
+  Invalid GCS path: gs://bucket//x. Object paths cannot contain multiple wildcards '*', leading slashes, or consecutive slashes (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://bucket/a//b')
+  Invalid GCS path: gs://bucket/a//b. Object paths cannot contain multiple wildcards '*', leading slashes, or consecutive slashes (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://bucket/*/*')
+  Invalid GCS path: gs://bucket/*/*. Object paths cannot contain multiple wildcards '*', leading slashes, or consecutive slashes (e.g., 'gs://bucket/path/*').
+SELECT 1 FROM OBJ.LIST('gs://bucket/')
+  Invalid GCS path: gs://bucket/. GCS paths cannot end with a slash '/'. Did you mean 'gs://bucket/*'?
+SELECT 1 FROM OBJ.LIST('gs://bucket/a*/')
+  Invalid GCS path: gs://bucket/a*/. GCS paths cannot end with a slash '/'. Did you mean 'gs://bucket/a*'?
+# The connection is checked first, and NULL before both.
+SELECT 1 FROM OBJ.LIST('x', '')
+  Connection name cannot be empty
+SELECT 1 FROM OBJ.LIST('x', '..')
+  Connection name cannot be empty
+SELECT 1 FROM OBJ.LIST('x', 'c')
+  Connection id c is not in the expected format. Supported formats are projects/{project}/locations/{location}/connections/{connection} or {project}.{location}.{connection} or {location}.{connection}
+SELECT 1 FROM OBJ.LIST('x', 'us.')
+  Connection id us. is not in the expected format. Supported formats are projects/{project}/locations/{location}/connections/{connection} or {project}.{location}.{connection} or {location}.{connection}
+SELECT 1 FROM OBJ.LIST('x', '.c')
+  Connection id .c is not in the expected format. Supported formats are projects/{project}/locations/{location}/connections/{connection} or {project}.{location}.{connection} or {location}.{connection}
+SELECT 1 FROM OBJ.LIST('x', 'p.us.c.d')
+  Connection id p.us.c.d is not in the expected format. Supported formats are projects/{project}/locations/{location}/connections/{connection} or {project}.{location}.{connection} or {location}.{connection}
+SELECT 1 FROM OBJ.LIST('x', 'projects/p/locations/us/connections/')
+  Connection id projects/p/locations/us/connections/ is not in the expected format. Supported formats are projects/{project}/locations/{location}/connections/{connection} or {project}.{location}.{connection} or {location}.{connection}
+SELECT 1 FROM OBJ.LIST('gs://bucket/x', 'projects/p/locations/us/connections/c'), OBJ.LIST('gs://bucket/x', 'p..c')
+SELECT 1 FROM OBJ.LIST(NULL, 'c')
+  Invalid TVF input argument, expecting a literal string but got STRING.
+SELECT 1 FROM OBJ.LIST('x', NULL)
+  Invalid TVF input argument, expecting a literal string but got STRING.
+WITH w AS (SELECT * FROM OBJ.LIST('x')) SELECT 1
+  Invalid GCS path: x. Expected a path starting with 'gs://' (e.g., 'gs://bucket/path/*').
+
 SELECT nope FROM VECTOR_INDEX.STATISTICS((SELECT 1 AS x))
   Unrecognized name: nope at [1:8]
 SELECT * FROM VECTOR_INDEX.STATISTICS((SELECT 1 AS x))

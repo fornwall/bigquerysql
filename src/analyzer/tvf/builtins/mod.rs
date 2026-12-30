@@ -17,6 +17,7 @@ mod gap_fill;
 mod graph_expand;
 mod history;
 mod model;
+mod object_list;
 mod range_sessionize;
 mod settings;
 mod table;
@@ -107,6 +108,7 @@ pub(crate) fn check_planned_builtin_tvf(
         (_, Identity::GapFill(columns)) => gap_fill::check(columns, call),
         ("APPENDS" | "CHANGES", _) => history::check(call, options),
         ("EXTERNAL_OBJECT_TRANSFORM", _) => external_object_transform::check(call),
+        ("OBJ.LIST", _) => object_list::check(call),
         ("VECTOR_SEARCH", _) => vector_search::check(call),
         _ => table::check_planned(call),
     }

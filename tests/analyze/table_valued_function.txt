@@ -162,6 +162,8 @@ SELECT 1 + AI.FORECAST()
   Table-valued function is not expected here: AI.FORECAST at [1:12]
 SELECT OBJ.LIST()
   Table-valued function is not expected here: OBJ.LIST at [1:8]
+# The body of a stored function is checked where it is called.
+CREATE TABLE FUNCTION d.f() AS SELECT uri FROM OBJ.LIST('x')
 SELECT VECTOR_INDEX.STATISTICS()
   Table-valued function is not expected here: VECTOR_INDEX.STATISTICS at [1:8]
 SELECT AI.RANK()
