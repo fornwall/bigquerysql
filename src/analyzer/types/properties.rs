@@ -2,12 +2,12 @@ use crate::error::{Error, Result, Span};
 use crate::types::Type;
 use std::sync::Arc;
 
-/// What the values of a type can be used for, each use including the ones before it.
-#[derive(PartialEq, PartialOrd)]
+/// How the values of a type compare.
+#[derive(PartialEq)]
 enum Comparison {
     Unsupported,
+    /// For equality, and so in a `GROUP BY`.
     Equality,
-    Grouping,
     Ordering,
 }
 
@@ -29,7 +29,7 @@ fn comparison(ty: &Type) -> Comparison {
         | Type::BigNumeric
         | Type::Interval
         | Type::Range(_) => Comparison::Ordering,
-        Type::GraphElement(_) | Type::GraphPath(_) => Comparison::Grouping,
+        Type::GraphElement(_) | Type::GraphPath(_) => Comparison::Equality,
         Type::Array(_) | Type::Struct(_) | Type::Json | Type::Geography | Type::Measure(_) => {
             Comparison::Unsupported
         }
@@ -54,7 +54,7 @@ pub(crate) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
 }
 
 pub(crate) fn supports_equality(ty: &Type) -> bool {
-    ty.find_leaf(false, &mut |ty| comparison(ty) < Comparison::Equality)
+    ty.find_leaf(false, &mut |ty| comparison(ty) == Comparison::Unsupported)
         .is_none()
 }
 
@@ -67,7 +67,7 @@ pub(super) enum KeyUse {
 pub(super) fn no_key_type(ty: &Type, use_: KeyUse) -> Option<&Type> {
     ty.find_leaf(true, &mut |ty| {
         (use_ == KeyUse::Partitioning && *ty == Type::Float64)
-            || comparison(ty) < Comparison::Grouping
+            || comparison(ty) == Comparison::Unsupported
     })
 }
 
