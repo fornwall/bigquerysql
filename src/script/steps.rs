@@ -43,6 +43,10 @@ pub trait StepAnalyzer: StepEvaluator {
         statement: &ast::Statement,
         answer: &mut Option<Self::Answer>,
     ) -> Result<(), Self::Error>;
+
+    /// Is called if the check ends and leaves out steps that a run may come to. BigQuery then calls
+    /// the bytes of the script a `LOWER_BOUND`.
+    fn ends_early(&mut self) {}
 }
 
 /// Where the steps are that [`analyze_steps`] goes through.
@@ -174,7 +178,7 @@ pub(super) fn check_type(ty: &Type, at: Span) -> crate::Result<()> {
 
 /// Analyzes the steps of a script or of the body of a procedure as BigQuery's dry run does, which
 /// ends before a step that depends on what a run does. Returns what `analyzer` tells of the
-/// statement whose result the steps return, if the check has come to the last one.
+/// statement whose result the steps return, if no step is left out and none runs other statements.
 ///
 /// The steps have passed [`validate`](super::validate).
 pub fn analyze_steps<A: StepAnalyzer>(
@@ -190,8 +194,8 @@ pub fn analyze_steps<A: StepAnalyzer>(
         answer: None,
         ends_at_next_step: false,
     };
-    let is_complete = check.steps(steps)?;
-    Ok(check.answer.filter(|_| is_complete))
+    check.steps(steps)?;
+    Ok(check.answer)
 }
 
 /// Analyzes the steps in the body of a procedure that is created in strict mode, which read its
@@ -230,11 +234,20 @@ impl<A: StepAnalyzer> Check<'_, A> {
     /// Returns whether the check goes on after the steps.
     fn steps(&mut self, steps: &ast::StatementList) -> Result<bool, A::Error> {
         for step in steps {
-            if self.ends_at_next_step || !self.step(step)? {
+            if self.ends_at_next_step {
+                return Ok(self.end_early());
+            }
+            if !self.step(step)? {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    fn end_early(&mut self) -> bool {
+        self.answer = None;
+        self.analyzer.ends_early();
+        false
     }
 
     fn step(&mut self, step: &ast::Statement) -> Result<bool, A::Error> {
@@ -258,13 +271,22 @@ impl<A: StepAnalyzer> Check<'_, A> {
                 }
                 Ok(false)
             }
+            S::Return(_) => Ok(false),
             S::ExecuteImmediate(execute) => {
                 dynamic_statement(execute, Some(self.context), self.analyzer)?;
-                Ok(false)
+                self.answer = None;
+                self.ends_at_next_step = true;
+                Ok(true)
             }
-            S::Call(_) | S::SystemVariableAssignment(_) => {
+            S::Call(_) => {
                 (self.analyzer).statement(step, &mut self.answer)?;
-                Ok(false)
+                self.answer = None;
+                self.ends_at_next_step = true;
+                Ok(true)
+            }
+            S::SystemVariableAssignment(_) => {
+                (self.analyzer).statement(step, &mut self.answer)?;
+                Ok(self.end_early())
             }
             _ => {
                 let check = if drops_temporary_function(step, self.context.in_session) {
@@ -273,7 +295,7 @@ impl<A: StepAnalyzer> Check<'_, A> {
                     statement_check(step)
                 };
                 if check == StatementCheck::Skip {
-                    return Ok(false);
+                    return Ok(self.end_early());
                 }
                 self.ends_at_next_step = check == StatementCheck::Stop;
                 self.follow_transaction(step)?;
