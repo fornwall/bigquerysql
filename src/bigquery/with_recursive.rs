@@ -72,10 +72,11 @@ pub(crate) fn check_placement(
 }
 
 fn mentions_recursive(sql: &str) -> bool {
+    let is_v = |byte: &u8| byte | 0x20 == b'v';
     // Without an early exit, the search for a rare letter is compiled to vector instructions.
-    let has_v = (sql.bytes()).fold(false, |found, byte| found | (byte | 0x20 == b'v'));
-    let mut words = sql.as_bytes().array_windows();
-    has_v && words.any(|word: &[u8; 9]| word.eq_ignore_ascii_case(b"recursive"))
+    let has_v = (sql.as_bytes().iter()).fold(false, |found, byte| found | is_v(byte));
+    let is_start = |start: &[u8; 7]| start.eq_ignore_ascii_case(b"recursi");
+    has_v && (sql.as_bytes().split(is_v)).any(|part| part.last_chunk().is_some_and(is_start))
 }
 
 /// The query whose rows `statement` returns or stores.
