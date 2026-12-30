@@ -307,8 +307,9 @@ impl Analyzer<'_> {
         let aggregation = self.open_aggregation();
         let measure = self.graph_measure.as_ref();
         ResolvedCallCounts {
-            aggregates: aggregation.map_or(0, |agg| agg.aggregate_list.len())
-                + measure.map_or(0, |measure| measure.aggregates),
+            aggregates: aggregation.map_or(0, |agg| {
+                agg.aggregate_list.len() + agg.grouping_call_list.len()
+            }) + measure.map_or(0, |measure| measure.aggregates),
             analytic: self.num_analytic_functions(),
         }
     }

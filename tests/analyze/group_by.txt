@@ -577,3 +577,12 @@ SELECT ARRAY_AGG(t.b ORDER BY t.b), t.b FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) 
 SELECT ARRAY_AGG(b ORDER BY b), b FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY b
 SELECT ARRAY_AGG(t.b ORDER BY t.b) FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY t.b ORDER BY t.b
 SELECT ARRAY_AGG(t.b ORDER BY t.a), t.b FROM UNNEST([STRUCT('a' AS b, 1 AS a)]) AS t GROUP BY t.b
+
+# A GROUPING call is an aggregate, which another one takes only with a GROUP BY of its own
+SELECT x FROM (SELECT 1 AS x) GROUP BY x ORDER BY SUM(GROUPING(x))
+  Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. at [1:51]
+SELECT x FROM (SELECT 1 AS x) GROUP BY ALL HAVING SUM(GROUPING(x)) = 1
+  Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. at [1:51]
+SELECT x FROM (SELECT 1 AS x) GROUP BY x ORDER BY ARRAY_AGG(x ORDER BY GROUPING(x))[OFFSET(0)]
+  Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. at [1:51]
+SELECT x FROM (SELECT 1 AS x) GROUP BY ROLLUP(x) HAVING GROUPING(x) + COUNT(*) = 0 ORDER BY COUNT(*) + GROUPING(x)
