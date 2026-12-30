@@ -270,3 +270,9 @@ CREATE MATERIALIZED VIEW mv AS SELECT x FROM t WHERE AI.TRANSLATE('a', 'fr') = '
   Non-deterministic functions are not supported in incremental materialized views.
 CREATE MATERIALIZED VIEW mv AS SELECT CONCAT(AI.AGG('a', 'b')) AS s, ARRAY_AGG(DISTINCT x) AS a FROM t LIMIT 1
   Non-deterministic functions are not supported in incremental materialized views.
+
+# An error names a reference of a recursive view to itself as one to a view
+CREATE RECURSIVE VIEW sq_scratch.zz_rv AS SELECT 1 AS a UNION ALL SELECT x.a FROM sq_scratch.zz_rv AS x, sq_scratch.zz_rv AS y
+  Multiple recursive references to view 'sq_scratch.zz_rv' are not allowed at [1:106]
+CREATE RECURSIVE VIEW sq_scratch.zz_rv AS (SELECT 1 AS n UNION ALL (WITH r AS (SELECT 3 FROM sq_scratch.zz_rv) SELECT * FROM r))
+  View 'sq_scratch.zz_rv' must not be recursively referenced from inside an inner recursive query at [1:94]

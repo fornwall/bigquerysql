@@ -1,7 +1,7 @@
 use super::partitioning::layout_scope;
 use super::{QueryOutput, QueryProducer, create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
-use crate::analyzer::with::{SubqueryName, reads_table};
+use crate::analyzer::with::reads_table;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
@@ -83,8 +83,8 @@ impl Analyzer<'_> {
         let Some(query) = &stmt.query else {
             return Ok(base);
         };
-        let self_reference = (stmt.recursive && reads_table(query, &stmt.name))
-            .then(|| SubqueryName::path(base.name_path.clone(), table_name.clone()));
+        let self_reference =
+            (stmt.recursive && reads_table(query, &stmt.name)).then(|| base.name_path.clone());
         let (
             QueryOutput {
                 scan,
@@ -102,7 +102,7 @@ impl Analyzer<'_> {
                     query,
                     object_type,
                     match self_reference {
-                        Some(name) => QueryProducer::RecursiveView(name),
+                        Some(path) => QueryProducer::RecursiveView(path),
                         None => QueryProducer::Named("$view"),
                     },
                     stmt.columns.as_ref(),

@@ -4,7 +4,7 @@ use super::{
     pipe_input_span, set_operation_scan, validate_operators, value_of,
 };
 use crate::analyzer::types::implicitly_coerces_to;
-use crate::analyzer::with::{NamedSubquery, SubqueryName, SubqueryState, WithClauses};
+use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryState, WithClauses};
 use crate::analyzer::{Analyzer, NameList, SharedNames, functions, no_columns};
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -14,14 +14,16 @@ use crate::resolved as r;
 impl Analyzer<'_> {
     pub(crate) fn resolve_recursive_query(
         &mut self,
-        name: SubqueryName,
+        path: Vec<String>,
         query: &ast::Query,
         unique_alias: String,
+        is_view: bool,
     ) -> Result<(r::Scan, SharedNames)> {
         let syntax = recursive_union(query)?;
         let own = self.with_clauses.subqueries.len();
         self.with_clauses.subqueries.push(NamedSubquery {
-            name,
+            path,
+            is_view,
             unique_alias,
             column_list: Vec::new(),
             namelist: no_columns(),
@@ -247,12 +249,14 @@ enum RecursionBarrier {
 }
 
 impl RecursionBarrier {
-    fn message(self, table: &str) -> String {
+    fn message(self, reference: &RecursiveRefInfo, is_view: bool) -> String {
         let message = match self {
             Self::NestedWithEntry => {
                 return format!(
-                    "Table '{table}' must not be recursively referenced from inside an inner \
-                     recursive query"
+                    "{} '{}' must not be recursively referenced from inside an inner recursive \
+                     query",
+                    if is_view { "View" } else { "Table" },
+                    reference.path,
                 );
             }
             Self::SubqueryExpr => {
@@ -312,13 +316,17 @@ fn validate_recursive_term(
                     .iter()
                     .find(|info| info.first_column_id == first_column_id)
                     .expect("every RecursiveRefScan has analyzer source information");
-                let table = &with.subqueries[info.subquery].name.sql;
+                let is_view = with.subqueries[info.subquery].is_view;
                 let message = if info.subquery != own {
-                    RecursionBarrier::NestedWithEntry.message(table)
+                    RecursionBarrier::NestedWithEntry.message(info, is_view)
                 } else if seen_recursive_reference {
-                    format!("Multiple recursive references to table '{table}' are not allowed")
+                    format!(
+                        "Multiple recursive references to {} '{}' are not allowed",
+                        if is_view { "view" } else { "table" },
+                        info.path,
+                    )
                 } else if let Some(barrier) = passed {
-                    barrier.message(table)
+                    barrier.message(info, is_view)
                 } else {
                     seen_recursive_reference = true;
                     continue;

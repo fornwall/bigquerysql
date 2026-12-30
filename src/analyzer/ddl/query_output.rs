@@ -1,4 +1,3 @@
-use crate::analyzer::with::SubqueryName;
 use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, output_columns, types};
 use crate::ascii::NameSet;
 use crate::ast;
@@ -35,7 +34,9 @@ impl Analyzer<'_> {
         table_name: Option<&str>,
     ) -> Result<(QueryOutput, Vec<r::ColumnDefinition>)> {
         let (scan, namelist) = match producer {
-            QueryProducer::RecursiveView(name) => self.resolve_recursive_view_query(name, query)?,
+            QueryProducer::RecursiveView(path) => {
+                self.resolve_recursive_query(path, query, "$view".to_owned(), true)?
+            }
             QueryProducer::Named(producer) => {
                 let (scan, scope) = self.resolve_query(query, producer)?;
                 (scan, scope.columns)
@@ -301,7 +302,8 @@ pub(super) enum DeclaredColumns<'a> {
 
 pub(crate) enum QueryProducer<'a> {
     Named(&'a str),
-    RecursiveView(SubqueryName),
+    /// The path of the view.
+    RecursiveView(Vec<String>),
 }
 
 pub(crate) struct QueryOutput {

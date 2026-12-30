@@ -72,7 +72,7 @@ impl Analyzer<'_> {
                     "FOR SYSTEM_TIME AS OF cannot be used with tables defined in WITH clause"
                 );
             }
-            self.with_ref_scan(index, range_var, path.span)?
+            self.with_ref_scan(index, range_var, path)?
         } else {
             if let Some(clause) = self.enclosing.partitioning {
                 reject!(path.span, "{clause} expression cannot contain a table scan");

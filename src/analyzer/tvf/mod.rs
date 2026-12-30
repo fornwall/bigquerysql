@@ -318,7 +318,7 @@ impl Analyzer<'_> {
             ast::TableClauseSource::Path(path) => {
                 if let Some(index) = self.find_named_subquery(&path.names) {
                     let range_var = range_variable_name(None, path);
-                    let (scan, scope) = self.with_ref_scan(index, range_var, path.span)?;
+                    let (scan, scope) = self.with_ref_scan(index, range_var, path)?;
                     (scan, scope.columns)
                 } else if let Some((scan, names)) = self.scan_relation_argument(&path.names) {
                     (scan, names.columns)

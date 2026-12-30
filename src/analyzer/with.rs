@@ -9,25 +9,10 @@ use crate::hash::{HashMap, HashSet};
 use crate::resolved as r;
 use std::sync::Arc;
 
-/// The path a WITH entry or recursive view is read by.
-#[derive(Clone)]
-pub(super) struct SubqueryName {
-    path: Vec<String>,
-    pub(super) sql: String,
-}
-
-impl SubqueryName {
-    pub(super) fn single(alias: &str) -> Self {
-        Self::path(vec![alias.to_string()], alias.to_string())
-    }
-
-    pub(super) fn path(path: Vec<String>, sql: String) -> Self {
-        SubqueryName { path, sql }
-    }
-}
-
+/// A WITH entry, or the view that a recursive query defines.
 pub(super) struct NamedSubquery {
-    pub(super) name: SubqueryName,
+    pub(super) path: Vec<String>,
+    pub(super) is_view: bool,
     pub(super) unique_alias: String,
     pub(super) column_list: Vec<r::ResolvedColumn>,
     pub(super) namelist: SharedNames,
@@ -66,6 +51,7 @@ impl WithClauses {
 pub(super) struct RecursiveRefInfo {
     pub(super) first_column_id: usize,
     pub(super) span: crate::Span,
+    pub(super) path: String,
     /// The place in [`WithClauses::subqueries`] of the query referred to.
     pub(super) subquery: usize,
 }
@@ -158,9 +144,10 @@ impl Analyzer<'_> {
                 let outer_count = self.with_clauses.subqueries.len();
                 let inner_entries = self.resolve_with_clause(inner)?;
                 let (scan, namelist) = self.resolve_recursive_query(
-                    SubqueryName::single(&entry.name.name),
+                    vec![entry.name.name.to_string()],
                     &entry.query,
                     unique_alias.clone(),
+                    false,
                 )?;
                 self.with_clauses.subqueries.truncate(outer_count);
                 (wrap_in_with(scan, inner, inner_entries), namelist)
@@ -171,7 +158,8 @@ impl Analyzer<'_> {
             let column_list = scan.column_list().to_vec();
             self.recorded_column_access.extend(&column_list);
             self.with_clauses.subqueries.push(NamedSubquery {
-                name: SubqueryName::single(&entry.name.name),
+                path: vec![entry.name.name.to_string()],
+                is_view: false,
                 unique_alias: unique_alias.clone(),
                 column_list,
                 namelist,
@@ -192,16 +180,7 @@ impl Analyzer<'_> {
         self.with_clauses
             .subqueries
             .iter()
-            .rposition(|entry| ascii::same_names(&entry.name.path, names))
-    }
-
-    pub(super) fn resolve_recursive_view_query(
-        &mut self,
-        name: SubqueryName,
-        query: &ast::Query,
-    ) -> Result<(r::Scan, SharedNames)> {
-        let unique_alias = self.with_clauses.unique_alias("$view");
-        self.resolve_recursive_query(name, query, unique_alias)
+            .rposition(|entry| ascii::same_names(&entry.path, names))
     }
 
     pub(super) fn starts_from_named_subquery(&self, names: &[impl AsRef<str>]) -> bool {
@@ -212,12 +191,12 @@ impl Analyzer<'_> {
         &mut self,
         index: usize,
         range_var: Arc<str>,
-        span: crate::Span,
+        path: &ast::PathExpression,
     ) -> Result<(r::Scan, Scope)> {
         let subquery = &self.with_clauses.subqueries[index];
         if subquery.state == SubqueryState::NonRecursiveTerm {
             reject!(
-                span,
+                path.span,
                 "Recursive reference is not allowed in non-recursive UNION term"
             );
         }
@@ -255,7 +234,8 @@ impl Analyzer<'_> {
                 .id;
             self.with_clauses.recursive_refs.push(RecursiveRefInfo {
                 first_column_id,
-                span,
+                span: path.span,
+                path: path.to_sql(),
                 subquery: index,
             });
             r::Scan::RecursiveRef(r::RecursiveRefScan {
