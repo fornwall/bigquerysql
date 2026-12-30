@@ -1,5 +1,7 @@
 //! `AGG`, which computes the aggregate calls of a measure's definition over its values.
 
+use crate::analyzer::functions::ResolvedCall;
+use crate::analyzer::project_scan;
 use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved::visit::{NodeMut, VisitableMut as _};
@@ -23,38 +25,14 @@ pub(crate) fn measured_field(fields: &[StructField], key_len: usize, name: &str)
 pub(crate) fn aggregate_measures(stmt: &mut r::Statement, next_column_id: usize) {
     let mut columns = NewColumns(next_column_id);
     stmt.for_each_node_mut(|node| {
-        if let NodeMut::Scan(scan) = node
-            && let r::Scan::Aggregate(aggregate) = &mut **scan
-        {
-            let computed = columns.expand_calls(&mut aggregate.base);
-            if !computed.is_empty() {
-                compute_above(scan, computed);
-            }
+        if let NodeMut::Scan(scan) = node {
+            columns.expand_calls(scan);
         }
     });
 }
 
-/// Computes `exprs`, whose columns `scan` had, from the columns that it has now.
-fn compute_above(scan: &mut r::Scan, exprs: Vec<r::ComputedColumn>) {
-    let r::Scan::Aggregate(aggregate) = scan else {
-        unreachable!("the caller matched an aggregate scan")
-    };
-    let base = &mut aggregate.base;
-    let is_above = |column: &ResolvedColumn| exprs.iter().any(|above| above.column.id == column.id);
-    let kept = base.column_list.iter().filter(|column| !is_above(column));
-    let mut below: Vec<ResolvedColumn> = kept.cloned().collect();
-    for call in &base.aggregate_list {
-        if !below.iter().any(|column| column.id == call.column.id) {
-            below.push(call.column.clone());
-        }
-    }
-    let column_list = std::mem::replace(&mut base.column_list, below);
-    let input = std::mem::replace(scan, r::Scan::SingleRow);
-    *scan = super::super::project_scan(input, exprs, column_list);
-}
-
 /// The definition and the argument of a call of `AGG`.
-fn defined_measure(expr: &Expr) -> Option<(MeasureDefinition, Expr)> {
+fn defined_measure(expr: &Expr) -> Option<(&MeasureDefinition, &Expr)> {
     let call = expr.as_aggregate_call()?;
     if call.function != Function::Builtin(BuiltinFunction::Agg) {
         return None;
@@ -63,7 +41,7 @@ fn defined_measure(expr: &Expr) -> Option<(MeasureDefinition, Expr)> {
     let Type::Measure(measure) = value.ty() else {
         return None;
     };
-    Some((measure.definition()?.clone(), value.clone()))
+    Some((measure.definition()?, value))
 }
 
 struct NewColumns(usize);
@@ -74,10 +52,14 @@ impl NewColumns {
         ResolvedColumn::new(self.0 - 1, producer, name, ty)
     }
 
-    /// Expands the calls of `AGG`, and returns the columns that take more than one aggregate call
-    /// to compute.
-    fn expand_calls(&mut self, base: &mut r::AggregateBase) -> Vec<r::ComputedColumn> {
-        let mut computed_above = Vec::new();
+    /// Expands the calls of `AGG` that `scan` computes, those that take more than one aggregate
+    /// call in a scan above it.
+    fn expand_calls(&mut self, scan: &mut r::Scan) {
+        let r::Scan::Aggregate(aggregate) = scan else {
+            return;
+        };
+        let base = &mut aggregate.base;
+        let mut above = Vec::new();
         for mut computed in std::mem::take(&mut base.aggregate_list) {
             let Some((definition, value)) = defined_measure(&computed.expr) else {
                 base.aggregate_list.push(computed);
@@ -85,7 +67,7 @@ impl NewColumns {
             };
             let mut expr = definition.expr.clone();
             if let Expr::AggregateFunctionCall(call) = &mut expr {
-                self.count_elements_once(call, &definition, &value);
+                self.count_elements_once(call, definition, value);
                 computed.expr = expr;
                 base.aggregate_list.push(computed);
                 continue;
@@ -94,17 +76,34 @@ impl NewColumns {
                 if let NodeMut::Expr(expr) = node
                     && let Expr::AggregateFunctionCall(call) = &mut **expr
                 {
-                    self.count_elements_once(call, &definition, &value);
+                    self.count_elements_once(call, definition, value);
                     let column = self.next("$aggregate", "$agg", call.ty.clone());
-                    let read = column_ref(column.clone());
+                    let read = Expr::local_column_ref(column.clone());
                     let expr = std::mem::replace(&mut **expr, read);
                     base.aggregate_list.push(r::ComputedColumn { column, expr });
                 }
             });
             computed.expr = expr;
-            computed_above.push(computed);
+            above.push(computed);
         }
-        computed_above
+        if above.is_empty() {
+            return;
+        }
+        let column_list = base.column_list.clone();
+        let is_above =
+            |column: &ResolvedColumn| above.iter().any(|expr| expr.column.id == column.id);
+        base.column_list.retain(|column| !is_above(column));
+        for call in &base.aggregate_list {
+            if !base
+                .column_list
+                .iter()
+                .any(|column| column.id == call.column.id)
+            {
+                base.column_list.push(call.column.clone());
+            }
+        }
+        let input = std::mem::replace(scan, r::Scan::SingleRow);
+        *scan = project_scan(input, above, column_list);
     }
 
     /// Makes `call`, of a measure's definition, one over the fields of `value`.
@@ -122,8 +121,7 @@ impl NewColumns {
         };
         let mut any_values = Vec::with_capacity(call.args.len());
         for arg in &mut call.args {
-            let mut input = std::mem::replace(arg, Expr::literal(r::Value::Null, Type::Int64));
-            input.for_each_node_mut(|node| {
+            arg.for_each_node_mut(|node| {
                 if let NodeMut::Expr(expr) = node
                     && let Expr::CatalogColumnRef { name, .. } = &**expr
                     && let Some(index) = measured_field(fields, definition.key_len, name)
@@ -131,8 +129,8 @@ impl NewColumns {
                     **expr = field(index);
                 }
             });
-            let column = self.next("$aggregate", "$agg", input.ty().clone());
-            *arg = column_ref(column.clone());
+            let column = self.next("$aggregate", "$agg", arg.ty().clone());
+            let input = std::mem::replace(arg, Expr::local_column_ref(column.clone()));
             let expr = any_value(null_with(value, input));
             any_values.push(r::ComputedColumn { column, expr });
         }
@@ -146,64 +144,28 @@ impl NewColumns {
             aggregate_list: any_values,
             having_expr: None,
         }));
-        call.signature = exact_signature();
+        call.signature = r::CallSignature::each_argument_required();
     }
-}
-
-/// The signature of a call whose parameters have the types of its arguments.
-fn exact_signature() -> r::CallSignature {
-    r::CallSignature::of(Vec::new(), &[])
 }
 
 /// `input`, or NULL where `value` is NULL. The calls that a measure may have leave a NULL out.
 fn null_with(value: &Expr, input: Expr) -> Expr {
     let ty = input.ty().clone();
-    let is_null = scalar_call(
-        BuiltinFunction::InternalIsNull,
-        vec![value.clone()],
-        Type::Bool,
-    );
+    let is_null = Function::Builtin(BuiltinFunction::InternalIsNull);
+    let is_null = Expr::call(is_null, vec![value.clone()], Type::Bool);
     let null = Expr::literal(r::Value::Null, ty.clone());
-    scalar_call(BuiltinFunction::If, vec![is_null, null, input], ty)
-}
-
-fn column_ref(column: ResolvedColumn) -> Expr {
-    Expr::ColumnRef {
-        column,
-        is_correlated: false,
-    }
-}
-
-fn scalar_call(function: BuiltinFunction, args: Vec<Expr>, ty: Type) -> Expr {
-    Expr::FunctionCall {
-        hint_list: Vec::new(),
-        function: Function::Builtin(function),
-        alias: None,
-        args,
-        ty,
-        error_mode: r::ErrorMode::DefaultErrorMode,
-        signature: exact_signature(),
-        collation_list: r::OperationCollation::default(),
-    }
+    let args = vec![is_null, null, input];
+    Expr::call(Function::Builtin(BuiltinFunction::If), args, ty)
 }
 
 fn any_value(input: Expr) -> Expr {
-    let ty = input.ty().clone();
-    Expr::AggregateFunctionCall(Box::new(r::AggregateCall {
-        hint_list: Vec::new(),
+    let call = ResolvedCall {
         function: Function::Builtin(BuiltinFunction::AnyValue),
         alias: None,
+        ty: input.ty().clone(),
         args: vec![input],
-        distinct: false,
-        null_handling: r::NullHandlingModifier::DefaultNullHandling,
-        where_expr: None,
-        having_modifier: None,
-        multi_level: None,
-        order_by_item_list: Vec::new(),
-        limit: None,
-        ty,
-        error_mode: r::ErrorMode::DefaultErrorMode,
-        signature: exact_signature(),
+        signature: r::CallSignature::each_argument_required(),
         collation_list: r::OperationCollation::default(),
-    }))
+    };
+    Expr::AggregateFunctionCall(call.into_aggregate(false, r::ErrorMode::DefaultErrorMode))
 }
