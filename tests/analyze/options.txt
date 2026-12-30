@@ -41,7 +41,7 @@ CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<x STRING(MAX)> OPTIONS(asynchrono
 # FALSE stands for a generated embedding column (measured 2026-10-24)
 CREATE TABLE sq_scratch.opt_probe_zz (a STRING OPTIONS(asynchronous = NULL))
 CREATE TABLE sq_scratch.opt_probe_zz (a STRING OPTIONS(asynchronous = (1 = 2)))
-  unsupported: a column's `asynchronous` option whose value the catalog did not evaluate
+  BigQuery: Field a is specified as a generated embedding column, but only RECORD type is allowed.
 CREATE TABLE sq_scratch.opt_probe_zz (a ARRAY<STRING> OPTIONS(asynchronous = false)) OPTIONS(labels = [('A', 'b')])
   InvalidValue: Field a is specified as a generated embedding column, but only RECORD type is allowed.
 CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<x STRING OPTIONS(asynchronous = false)> OPTIONS(asynchronous = false))

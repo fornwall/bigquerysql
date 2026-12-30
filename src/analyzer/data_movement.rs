@@ -4,13 +4,15 @@ use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ast;
 use crate::ast::visit::Node;
-use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
+use crate::bigquery::ddl_option::{OptionTarget, lookup, set_before_analysis};
 use crate::bigquery::export_service::format_of_service;
 use crate::bigquery::file_options::FileOptions;
 use crate::bigquery::file_uri::{load_data_error, load_data_path_error};
+use crate::bigquery::option_setting::{OptionValues, unevaluated_option};
 use crate::bigquery::tables_before_analysis::TableLookup;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
+use std::borrow::Cow;
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
 
@@ -114,13 +116,19 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let from_files = &stmt.from_files.options;
         reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
-        let mut files = FileOptions::new(OptionTarget::LoadDataFromFiles);
+        let mut options = OptionValues::default();
         let from_files_option_list =
             self.resolve_options_list(Some(from_files), OptionTarget::LoadDataFromFiles)?;
         for option in &from_files_option_list {
             let value = self.evaluated_option(&option.name, &option.value)?;
-            files.push(&option.name, value);
+            let declared = lookup(OptionTarget::LoadDataFromFiles, &option.name)
+                .expect("the names are those of declared options");
+            options.push(declared.name, value.map(Cow::Owned));
         }
+        let files = FileOptions {
+            options,
+            is_loaded: true,
+        };
         if stmt.is_temp && !self.analyze_options.in_script_or_session {
             reject!("Use of LOAD DATA statement with TEMP TABLE requires a script or session");
         }
@@ -128,12 +136,20 @@ impl Analyzer<'_> {
         if let Some(error) = uris.iter().find_map(|uri| load_data_path_error(uri)) {
             reject!("{error}");
         }
-        files.check(
-            stmt.elements.is_some(),
-            stmt.with_partition_columns.is_some(),
-            self.analyze_options.time_zone_offsets.as_deref(),
-            self.catalog,
-        )?;
+        files
+            .check(
+                stmt.elements.is_some(),
+                stmt.with_partition_columns.is_some(),
+                self.analyze_options.time_zone_offsets.as_deref(),
+                self.catalog,
+            )
+            .map_err(|error| {
+                if files.options.all_are_known() {
+                    error
+                } else {
+                    unevaluated_option()
+                }
+            })?;
         if let Some(error) = load_data_error(&uris, stmt.with_connection.is_some()) {
             reject!("{error}");
         }

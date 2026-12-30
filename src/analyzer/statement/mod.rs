@@ -69,7 +69,7 @@ pub(super) fn finish_analysis(
         contents,
         hints: &analyzer.statement_hints,
     };
-    post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
+    post_resolver::validate(&resolved, context, analyzer.deferred_errors)
         .map_err(|e| e.with_source(src))?;
     if aggregates_measures {
         super::aggregate::aggregate_measures(&mut resolved, next_column_id);

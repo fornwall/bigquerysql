@@ -29,8 +29,10 @@ pub(super) fn created_index(
              double when creating a vector index"
         );
     }
-    values.check_plain_options(&create.option_list, OptionTarget::VectorIndex)?;
-    vector_index_partitioning(create, values)?;
+    let target = OptionTarget::VectorIndex;
+    let options = values.check_options(&create.option_list, &target.into())?;
+    let is_ivf = (options.string("index_type")).is_some_and(|ty| ty.eq_ignore_case("IVF"));
+    vector_index_partitioning(create, is_ivf, values)?;
     let mut stored = create.storing_expression_list.iter();
     if !stored.all(|stored| matches!(stored, r::Expr::ColumnRef { .. })) {
         reject!("Storing expression supports top level column names only.");
@@ -65,18 +67,14 @@ fn ai_index(create: &r::CreateIndexStmt) -> Result<()> {
 
 fn vector_index_partitioning(
     create: &r::CreateIndexStmt,
+    is_ivf: bool,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let entries = &create.partition_by_list;
     if entries.is_empty() {
         return Ok(());
     }
-    if let Some(option) = named_option(&create.option_list, "index_type")
-        && let Some(r::Value::String(ty)) = values
-            .value(option, &OptionTarget::VectorIndex.into())?
-            .as_deref()
-        && ty.eq_ignore_case("IVF")
-    {
+    if is_ivf {
         reject!("Partition by clause is not supported for IVF index type.");
     }
     let [entry] = &entries[..] else {
@@ -103,28 +101,20 @@ fn search_index_options(
     target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<Option<Vec<Type>>> {
-    let mut types = Some(Vec::new());
-    values.check_options(options, &target.into(), &mut |name, value| {
-        match (name, value.as_deref()) {
-            ("data_types", None) => types = None,
-            ("data_types", Some(r::Value::Array(names))) => types = Some(indexed_types(names)?),
-            _ => {}
-        }
-        Ok(())
-    })?;
-    Ok(types)
+    let options = values.check_options(options, &target.into())?;
+    if options.is_given("data_types") && options.value("data_types").is_none() {
+        return Ok(None);
+    }
+    indexed_types(&options.strings("data_types")).map(Some)
 }
 
-fn indexed_types(names: &[r::Value]) -> Result<Vec<Type>> {
+fn indexed_types(names: &[&str]) -> Result<Vec<Type>> {
     // BigQuery calls the list of a column the same.
     let list = OptionTarget::SearchIndex.list_name();
     let mut types = Vec::with_capacity(names.len());
     let mut seen = crate::ascii::NameSet::default();
     let mut unsupported = None;
     for name in names {
-        let r::Value::String(name) = name else {
-            continue;
-        };
         if !seen.insert(name) {
             reject!("'data_types' contains duplicates; failed to set 'data_types' in {list}.");
         }

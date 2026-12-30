@@ -752,6 +752,13 @@ pub enum Value {
 }
 
 impl Value {
+    pub(crate) fn as_string(&self) -> Option<&str> {
+        match self {
+            Value::String(text) => Some(text),
+            _ => None,
+        }
+    }
+
     pub(crate) fn has_type(&self, ty: &Type) -> bool {
         let mut pending = vec![(self, ty)];
         while let Some((value, ty)) = pending.pop() {

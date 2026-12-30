@@ -615,10 +615,10 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE JS OPTIONS(library = 1) A
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = 'gs://a/b.js', Library = ['gs://a/c.js']) AS 'return 1'
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL, library = ['a']) AS ('x')
   Invalid library option for language SQL
+# A value that the catalog does not evaluate passes
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = IF(true, NULL, 'x')) AS ('x')
-  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = CONCAT('a', 'b')) AS ('x')
-  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
+  BigQuery: Invalid library option for language SQL
 
 # A js or python library is typed while the options resolve
 # A mistyped library is rejected at its name before any other option is coerced or counted.
@@ -876,6 +876,8 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python OPTIONS(entry_poin
   "runtime_version" function OPTIONS has unsupported value "python-3.9" for python functions. Supported values are: "python-3.11"
 CREATE FUNCTION sq_scratch.f() RETURNS INT64 DETERMINISTIC LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11', library = ['gs://bucket/x.py', 'zz']) AS 'x'
   Invalid library: "zz". Expected format is 'gs://<bucket_name>/<optional_path>/<library>.py'
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11', library = ['gs://a/b.py'], library = ['gs://a/b.txt']) AS 'x'
+  Invalid library: "gs://a/b.txt". Expected format is 'gs://<bucket_name>/<optional_path>/<library>.py'
 CREATE FUNCTION `sq_scratch.a$b`() RETURNS INT64 DETERMINISTIC LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
   determinism specifier is not enabled for python UDFs
 CREATE FUNCTION `sq_scratch.a$b`() RETURNS GEOGRAPHY LANGUAGE python OPTIONS(entry_point = 'x', runtime_version = 'python-3.11') AS 'x'
@@ -958,7 +960,6 @@ CREATE FUNCTION `sq_scratch.a$b`(x INT64) RETURNS INT64 IMMUTABLE OPTIONS(data_g
 CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING', entry_point = 'x') AS (REVERSE(x))
   Invalid entry_point option for language SQL
 CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = CONCAT('NOT_', 'MASKING')) AS (x)
-  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
   BigQuery: 'NOT_MASKING' is not a valid value; failed to set 'data_governance_type' in function OPTIONS
 CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(entry_point = 'x', data_governance_type = 'x') AS (REVERSE(x))
   'x' is not a valid value; failed to set 'data_governance_type' in function OPTIONS

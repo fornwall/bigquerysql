@@ -20,21 +20,16 @@ pub(super) fn unsupported_clause(create: &r::CreateExternalTableStmt) -> Result<
 }
 
 /// The values of the options, then their rules against each other and the statement's clauses.
-pub(super) fn options(
-    create: &r::CreateExternalTableStmt,
+pub(super) fn options<'a>(
+    create: &'a r::CreateExternalTableStmt,
     values: &mut OptionValueChecker<'_>,
     context: &Context<'_>,
-) -> Result<FileOptions> {
-    let mut files = FileOptions::new(OptionTarget::ExternalTable);
-    let options = &create.base.option_list;
-    values.check_options(
-        options,
-        &OptionTarget::ExternalTable.into(),
-        &mut |name, value| {
-            files.push(name, value.map(Cow::into_owned));
-            Ok(())
-        },
-    )?;
+) -> Result<FileOptions<'a>> {
+    let target = OptionTarget::ExternalTable;
+    let files = FileOptions {
+        options: values.check_options(&create.base.option_list, &target.into())?,
+        is_loaded: false,
+    };
     files.check(
         !create.base.column_definition_list.is_empty(),
         create.with_partition_columns.is_some(),
@@ -45,7 +40,10 @@ pub(super) fn options(
 }
 
 /// The files, which BigQuery reads once the annotations and names of the columns are valid.
-pub(super) fn source_uris(create: &r::CreateExternalTableStmt, files: &FileOptions) -> Result<()> {
+pub(super) fn source_uris(
+    create: &r::CreateExternalTableStmt,
+    files: &FileOptions<'_>,
+) -> Result<()> {
     let format = files.format().unwrap_or_default();
     let has_connection = create.base.connection.is_some();
     reject_if(external_table_error(&files.uris(), format, has_connection))
@@ -55,7 +53,7 @@ pub(super) fn source_uris(create: &r::CreateExternalTableStmt, files: &FileOptio
 /// first identity column or collated field, a reserved name and a default value.
 pub(super) fn declared_schema(
     create: &r::CreateExternalTableStmt,
-    files: &FileOptions,
+    files: &FileOptions<'_>,
 ) -> Result<()> {
     let columns = &create.base.column_definition_list;
     let format = match files.format() {

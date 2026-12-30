@@ -244,7 +244,8 @@ pub trait Catalog {
 
     /// Evaluates a constant expression whose value a rule of analysis depends on: the value of
     /// an option, or a key argument of `KEYS.NEW_WRAPPED_KEYSET`. The default leaves it
-    /// unevaluated, which makes analysis report a value it cannot do without as unsupported.
+    /// unevaluated, as a script's dry run does with a variable. An option then passes whatever its
+    /// value, and a value that analysis cannot do without is unsupported.
     fn evaluate_constant(
         &self,
         _value: &Expr,

@@ -1,8 +1,9 @@
 use super::*;
 use crate::bigquery::ddl_option::lookup;
 use crate::bigquery::option_setting::{
-    PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set, not_constant,
-    options_for_field, specified_more_than_once, unevaluated_option,
+    OptionValues, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, PARTITION_OPTIONS,
+    failed_to_evaluate, failed_to_set, not_constant, options_for_field, specified_more_than_once,
+    unevaluated_option,
 };
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::routine_language::{JAVASCRIPT, SQL};
@@ -39,15 +40,14 @@ impl<'c> OptionValueChecker<'c> {
         self.evaluated(&option.value, || list.error_suffix(&option.name))
     }
 
-    /// Checks the options of `list` one after the other, and passes the name and the value of each
-    /// that it declares to `check`. BigQuery takes any library of a temporary SQL function, which it
-    /// does not read.
+    /// Checks the options of `list` one after the other, and returns the values of those that it
+    /// declares. BigQuery takes any library of a temporary SQL function, which it does not read.
     pub(super) fn check_options<'o>(
         &mut self,
         options: &'o [r::ResolvedOption],
         list: &OptionsClause<'_>,
-        check: &mut dyn FnMut(&'static str, Option<Cow<'o, r::Value>>) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<OptionValues<'o>> {
+        let mut values = OptionValues::default();
         let mut seen = Vec::new();
         for option in options {
             let Some(declared) = lookup(list.target, &option.name) else {
@@ -79,9 +79,12 @@ impl<'c> OptionValueChecker<'c> {
             let error = (value.as_deref())
                 .and_then(|value| declared.value_error(value, &option.name, &list.name));
             reject_if(error)?;
-            check(name, value)?;
+            values.push(name, value);
+            if list.language == SQL && values.value("library").is_some() {
+                reject!("Invalid library option for language SQL");
+            }
         }
-        Ok(())
+        Ok(values)
     }
 
     /// Checks the options of a list that has no rules of its own.
@@ -92,7 +95,7 @@ impl<'c> OptionValueChecker<'c> {
     ) -> Result<()> {
         // No later rule reads these values, so none becomes uncertain where one is not evaluated.
         let skipped_a_value = self.skipped_a_value;
-        self.check_options(options, &target.into(), &mut |_, _| Ok(()))?;
+        self.check_options(options, &target.into())?;
         self.skipped_a_value = skipped_a_value;
         Ok(())
     }
@@ -133,15 +136,15 @@ impl<'c> OptionValueChecker<'c> {
     }
 }
 
-fn positive_partition_expiration(days: &r::Value) -> Result<()> {
-    if is_no_positive_float(days) {
+fn positive_partition_expiration(options: &OptionValues<'_>) -> Result<()> {
+    if is_no_positive_float(options.value("partition_expiration_days")) {
         reject!("{PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE}");
     }
     Ok(())
 }
 
-pub(super) fn is_no_positive_float(value: &r::Value) -> bool {
-    matches!(value, r::Value::Float64(number) if number.is_nan() || *number <= 0.0)
+pub(super) fn is_no_positive_float(value: Option<&r::Value>) -> bool {
+    matches!(value, Some(r::Value::Float64(number)) if number.is_nan() || *number <= 0.0)
 }
 
 pub(super) fn table_option_values(
@@ -150,13 +153,20 @@ pub(super) fn table_option_values(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let (target, _) = created.option_targets();
-    let Some(days) = table_options(&table.option_list, &target.into(), values)? else {
-        return Ok(());
-    };
+    let options = values.check_options(&table.option_list, &target.into())?;
     if created.partition_by_list.is_empty() && !created.is_clone_or_copy() {
-        return Ok(());
+        let like = table.like_table.as_ref();
+        if like.is_some_and(|like| like.table.partitioning.is_some()) {
+            return Ok(());
+        }
+        return reject_if(options.first_of(&PARTITION_OPTIONS).map(|name| {
+            format!(
+                "{name} value in table OPTIONS is only supported for a CREATE TABLE statement with \
+                 a PARTITION BY clause"
+            )
+        }));
     }
-    if days != r::Value::Null
+    if options.value("partition_expiration_days").is_some()
         && partition_by::partitions_by_integer_range(created.partition_by_list)
     {
         reject!(
@@ -164,23 +174,7 @@ pub(super) fn table_option_values(
              tables."
         );
     }
-    positive_partition_expiration(&days)
-}
-
-/// Checks the options of a table, and returns the value of `partition_expiration_days`.
-fn table_options(
-    options: &[r::ResolvedOption],
-    list: &OptionsClause<'_>,
-    values: &mut OptionValueChecker<'_>,
-) -> Result<Option<r::Value>> {
-    let mut expiration_days = None;
-    values.check_options(options, list, &mut |name, value| {
-        if name == "partition_expiration_days" {
-            expiration_days = value.map(Cow::into_owned);
-        }
-        Ok(())
-    })?;
-    Ok(expiration_days)
+    positive_partition_expiration(&options)
 }
 
 /// Checks the form of the key that is to encrypt a created table or materialized view, which BigQuery
@@ -220,32 +214,18 @@ pub(super) fn property_graph_option_values(
     Ok(())
 }
 
-/// Checks the options of a function or table function in `language` one by one, and returns those
-/// that are neither `NULL` nor an empty array.
+/// Checks the options of a function or table function in `language` one by one.
 pub(super) fn routine_options<'o>(
     language: &str,
     options: &'o [r::ResolvedOption],
     target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
-) -> Result<routine::GivenOptions<'o>> {
+) -> Result<OptionValues<'o>> {
     let list = OptionsClause {
         language,
         ..target.into()
     };
-    let mut given = Vec::new();
-    values.check_options(options, &list, &mut |name, value| {
-        let is_empty = match value.as_deref() {
-            Some(r::Value::Null) => true,
-            Some(r::Value::Array(elements)) => elements.is_empty(),
-            _ => false,
-        };
-        if !is_empty {
-            routine::option_value(language, name, value.is_some())?;
-            given.push((name, value));
-        }
-        Ok(())
-    })?;
-    Ok(routine::GivenOptions(given))
+    values.check_options(options, &list)
 }
 
 /// Checks the options of a materialized view, among them one that BigQuery declares only to refuse.
@@ -353,7 +333,7 @@ impl OptionsClause<'_> {
 /// The options of each action up to the first `SET OPTIONS`, after which
 /// `alter::action_after_set_options` allows no other.
 pub(super) fn altered_option_values(
-    alter: &mut r::AlterObjectStmt,
+    alter: &r::AlterObjectStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     if alter.object == ast::AlterObject::Schema {
@@ -370,21 +350,21 @@ pub(super) fn altered_option_values(
         }
     }
     let object = alter.object;
-    for at in 0..alter.alter_action_list.len() {
+    for (at, action) in alter.alter_action_list.iter().enumerate() {
         super::alter::repeated_column_action(alter, at)?;
-        match &mut alter.alter_action_list[at] {
+        match action {
             r::AlterAction::SetOptions { option_list } => {
                 return altered_options(option_list, OptionTarget::altered(object), values);
             }
             r::AlterAction::AlterColumn(altered) => {
-                let r::ColumnChange::SetOptions { option_list } = &mut altered.change else {
+                let r::ColumnChange::SetOptions { option_list } = &altered.change else {
                     continue;
                 };
                 let target = match object {
                     ast::AlterObject::View => OptionTarget::ViewColumn,
                     _ => OptionTarget::Column,
                 };
-                table_options(option_list, &target.into(), values)?;
+                values.check_options(option_list, &target.into())?;
                 if has_option(option_list, "asynchronous") {
                     reject!(
                         "ALTER COLUMN SET OPTIONS does not support the asynchronous option. The \
@@ -400,21 +380,20 @@ pub(super) fn altered_option_values(
 }
 
 pub(super) fn altered_options(
-    options: &mut [r::ResolvedOption],
+    options: &[r::ResolvedOption],
     target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     match target {
         OptionTarget::AlterTableSetOptions => {
-            let expiration_days = table_options(options, &target.into(), values)?;
-            expiration_days.map_or(Ok(()), |days| positive_partition_expiration(&days))
+            positive_partition_expiration(&values.check_options(options, &target.into())?)
         }
         OptionTarget::Schema => {
-            schema_options::evaluate_options(options, values)?;
+            let set = values.check_options(options, &target.into())?;
             if has_option(options, "replica_kms_key") {
                 reject!("Unknown option: replica_kms_key");
             }
-            schema_options::expirations_are_positive(options)
+            schema_options::expirations_are_positive(&set)
         }
         _ => values.check_plain_options(options, target),
     }

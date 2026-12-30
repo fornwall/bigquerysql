@@ -258,8 +258,7 @@ fn an_evaluated_option_must_keep_its_composite_type() {
             Ok(ConstantEvaluation::Evaluated(self.0.clone()))
         }
     }
-    let sql =
-        "CREATE MATERIALIZED VIEW d.mv OPTIONS(labels=[('key', 'value')]) AS SELECT x FROM source";
+    let sql = "CREATE MATERIALIZED VIEW d.mv OPTIONS(labels=IF(TRUE, [('key', 'value')], NULL)) AS SELECT x FROM source";
     for value in [
         r::Value::String("wrong".to_owned()),
         r::Value::Array(vec![r::Value::Struct(vec![r::Value::String(

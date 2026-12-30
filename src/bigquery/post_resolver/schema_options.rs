@@ -1,5 +1,5 @@
 use super::*;
-use crate::bigquery::option_setting::unevaluated_option;
+use crate::bigquery::option_setting::OptionValues;
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
@@ -7,50 +7,31 @@ pub(super) const TIME_TRAVEL_HOURS: std::ops::RangeInclusive<i64> = 48..=168;
 pub(super) const TIME_TRAVEL_HOURS_STEP: i64 = 24;
 const UNSUPPORTED_CREATE_OPTIONS: [&str; 3] =
     ["primary_replica", "replica_kms_key", "failover_reservation"];
-/// The options whose value decides whether BigQuery accepts the statement.
-const VALUES_WITH_RULES: [&str; 4] = [
-    "default_table_expiration_days",
-    "default_partition_expiration_days",
-    "max_time_travel_hours",
-    "storage_billing_model",
-];
-
-/// Evaluates and judges the options of a dataset one after the other, and puts the values in the
-/// place of their expressions for the rules that follow.
-pub(super) fn evaluate_options(
-    options: &mut [r::ResolvedOption],
+pub(super) fn created_schema(
+    schema: &r::CreateSchemaStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let mut evaluated = Vec::new();
-    values.check_options(options, &OptionTarget::Schema.into(), &mut |name, value| {
-        match value {
-            Some(Cow::Owned(value)) => evaluated.push((name, value)),
-            None if VALUES_WITH_RULES.contains(&name) => return Err(unevaluated_option()),
-            Some(Cow::Borrowed(_)) | None => {}
-        }
-        Ok(())
-    })?;
-    for (name, value) in evaluated {
-        let mut options = options.iter_mut();
-        if let Some(option) = options.find(|option| option.name.eq_ignore_case(name)) {
-            option.set_evaluated_value(value);
-        }
-    }
-    Ok(())
+    let options = values.check_options(&schema.option_list, &OptionTarget::Schema.into())?;
+    not_for_a_new_schema(&schema.option_list)?;
+    expirations_are_positive(&options)?;
+    collation::supported(&schema.collation_name)?;
+    shortest_table_expiration(&options)?;
+    labels::valid_labels(options.value("labels"))?;
+    time_travel(&options)
 }
 
-pub(super) fn not_for_a_new_schema(options: &[r::ResolvedOption]) -> Result<()> {
+fn not_for_a_new_schema(options: &[r::ResolvedOption]) -> Result<()> {
     let mut unsupported = UNSUPPORTED_CREATE_OPTIONS.iter();
     let unsupported = unsupported.find(|name| has_option(options, name));
     reject_if(unsupported.map(|name| format!("CREATE SCHEMA does not support the option: {name}")))
 }
 
-pub(super) fn expirations_are_positive(options: &[r::ResolvedOption]) -> Result<()> {
+pub(super) fn expirations_are_positive(options: &OptionValues<'_>) -> Result<()> {
     for name in [
         "default_table_expiration_days",
         "default_partition_expiration_days",
     ] {
-        if named_literal(options, name).is_some_and(option_values::is_no_positive_float) {
+        if option_values::is_no_positive_float(options.value(name)) {
             reject!("default_partition_expiration_days value in OPTIONS must be positive");
         }
     }
@@ -63,9 +44,10 @@ pub(super) fn altered_schema(
 ) -> Result<()> {
     // `alter::action_after_set_options` allows one SET OPTIONS action at most.
     if let Some(options) = actions.iter().find_map(set_options_list) {
-        super::labels::label_values(options, OptionTarget::Schema, values)?;
-        time_travel(options)?;
-        shortest_table_expiration(options)?;
+        let options = values.check_options(options, &OptionTarget::Schema.into())?;
+        labels::valid_labels(options.value("labels"))?;
+        time_travel(&options)?;
+        shortest_table_expiration(&options)?;
     }
     for action in actions {
         if let r::AlterAction::AddReplica { option_list, .. } = action {
@@ -80,22 +62,15 @@ fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<
         reject!("Invalid REPLICA location ''");
     }
     let target = OptionTarget::Replica;
-    values.check_plain_options(options, target)?;
-    let is_empty = match named_option(options, "location") {
-        Some(location) => match values.value(location, &target.into())?.as_deref() {
-            Some(r::Value::String(location)) => location.is_empty(),
-            value => value == Some(&r::Value::Null),
-        },
-        None => true,
-    };
-    if is_empty {
+    let options = values.check_options(options, &target.into())?;
+    if !options.is_given("location") || options.string("location") == Some("") {
         reject!("REPLICA OPTION 'location' cannot be set to NULL or empty.");
     }
     Ok(())
 }
 
-pub(super) fn shortest_table_expiration(options: &[r::ResolvedOption]) -> Result<()> {
-    if let Some(r::Value::Float64(days)) = named_literal(options, "default_table_expiration_days")
+fn shortest_table_expiration(options: &OptionValues<'_>) -> Result<()> {
+    if let Some(r::Value::Float64(days)) = options.value("default_table_expiration_days")
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
         reject!("Table expiration is less than 3600000ms");
@@ -103,8 +78,8 @@ pub(super) fn shortest_table_expiration(options: &[r::ResolvedOption]) -> Result
     Ok(())
 }
 
-pub(super) fn time_travel(options: &[r::ResolvedOption]) -> Result<()> {
-    let Some(r::Value::Int64(hours)) = named_literal(options, "max_time_travel_hours") else {
+fn time_travel(options: &OptionValues<'_>) -> Result<()> {
+    let Some(r::Value::Int64(hours)) = options.value("max_time_travel_hours") else {
         return Ok(());
     };
     if !TIME_TRAVEL_HOURS.contains(hours) {
@@ -123,8 +98,4 @@ pub(super) fn time_travel(options: &[r::ResolvedOption]) -> Result<()> {
         );
     }
     Ok(())
-}
-
-fn named_literal<'o>(options: &'o [r::ResolvedOption], name: &str) -> Option<&'o r::Value> {
-    named_option(options, name)?.value.as_literal()
 }

@@ -9,36 +9,16 @@ pub(super) fn formats_and_uris(
     let S::ExportData(export) = stmt else {
         return Ok(());
     };
-    let mut format = None;
-    let mut compression = None;
-    let mut uri = None;
-    let mut given = Vec::new();
-    let target = OptionTarget::ExportData;
-    values.check_options(&export.option_list, &target.into(), &mut |name, value| {
-        let Some(value) = value.filter(|value| **value != r::Value::Null) else {
-            return Ok(());
-        };
-        given.push(name.to_owned());
-        match (name, value.as_ref()) {
-            ("format", r::Value::String(text)) => format = Some(text.to_ascii_lowercase()),
-            ("compression", r::Value::String(text)) if !text.eq_ignore_case("none") => {
-                compression = Some(text.to_ascii_lowercase());
-            }
-            ("uri", _) => uri = Some(value),
-            _ => {}
-        }
-        Ok(())
-    })?;
+    let options = values.check_options(&export.option_list, &OptionTarget::ExportData.into())?;
     if values.skipped_a_value {
         return Ok(());
     }
-    let Some(format) = format else {
+    let Some(format) = options.string("format").map(str::to_ascii_lowercase) else {
         reject!("Option 'format' is missing or empty.");
     };
-    let Some(r::Value::String(uri)) = uri.as_deref() else {
+    let Some(uri) = options.string("uri") else {
         return Ok(());
     };
-    let given = |option: &str| given.iter().any(|name| name == option);
     let service = format_of_service(uri);
     if service.is_some_and(|service| service != format) {
         reject!("Invalid value for option 'uri'. uri must start with a valid prefix.");
@@ -56,11 +36,11 @@ pub(super) fn formats_and_uris(
         _ => options_of_services.len(),
     };
     for (option, only_format) in options_of_services.into_iter().take(checked) {
-        if given(option) && format != only_format {
+        if options.is_given(option) && format != only_format {
             reject!("Option '{option}' is only supported for '{only_format}' format'");
         }
     }
-    if format == "alloydb" && given("overwrite") {
+    if format == "alloydb" && options.is_given("overwrite") {
         reject!("Option 'overwrite' is not supported for 'alloydb' format");
     }
     if service.is_none() {
@@ -87,7 +67,8 @@ pub(super) fn formats_and_uris(
         }
         Some(_) => {}
     }
-    if let Some(codec) = compression
+    if let Some(codec) = options.string("compression").map(str::to_ascii_lowercase)
+        && codec != "none"
         && !codecs.contains(&&*codec)
     {
         reject!(
@@ -103,7 +84,7 @@ pub(super) fn formats_and_uris(
             "use_avro_logical_types flag",
         ),
     ] {
-        if given(option) && format != only_format {
+        if options.is_given(option) && format != only_format {
             reject!("{noun} cannot be specified for format '{format}'.");
         }
     }

@@ -4,6 +4,7 @@ use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
 use crate::resolved as r;
 use crate::types::Collation;
+use std::borrow::Cow;
 
 /// How an option value's constant expression treats a call to the builtin.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,64 @@ pub(crate) enum OptionConstantExpressionSupport {
     ArrayLiteralOnly,
 }
 
+/// The options that a list sets, by their declared names. `NULL` and an empty array leave an option
+/// unset.
+#[derive(Default)]
+pub(crate) struct OptionValues<'o>(Vec<(&'static str, Option<Cow<'o, r::Value>>)>);
+
+impl<'o> OptionValues<'o> {
+    /// Adds the value of the option `name`, or `None` if the catalog did not evaluate it.
+    pub(crate) fn push(&mut self, name: &'static str, value: Option<Cow<'o, r::Value>>) {
+        let is_unset = match value.as_deref() {
+            Some(r::Value::Null) => true,
+            Some(r::Value::Array(elements)) => elements.is_empty(),
+            _ => false,
+        };
+        if !is_unset {
+            self.0.push((name, value));
+        }
+    }
+
+    /// The first of the options `names` that the list sets.
+    pub(crate) fn first_of(&self, names: &[&str]) -> Option<&'static str> {
+        let mut given = self.0.iter().map(|(given, _)| *given);
+        given.find(|given| names.contains(given))
+    }
+
+    /// Whether the list sets the option `name`, perhaps to a value that is not known.
+    pub(crate) fn is_given(&self, name: &str) -> bool {
+        self.first_of(&[name]).is_some()
+    }
+
+    /// The known values of the option `name`, each of which counts for a list of files.
+    fn values(&self, name: &str) -> impl DoubleEndedIterator<Item = &r::Value> {
+        let given = self.0.iter().filter(move |(given, _)| *given == name);
+        given.filter_map(|(_, value)| value.as_deref())
+    }
+
+    /// The value of the option `name`, which is the last one set, if it is known.
+    pub(crate) fn value(&self, name: &str) -> Option<&r::Value> {
+        self.values(name).next_back()
+    }
+
+    pub(crate) fn string(&self, name: &str) -> Option<&str> {
+        self.value(name)?.as_string()
+    }
+
+    /// The strings that the option `name` lists.
+    pub(crate) fn strings(&self, name: &str) -> Vec<&str> {
+        let values = self.values(name).flat_map(|value| match value {
+            r::Value::Array(elements) => &elements[..],
+            _ => std::slice::from_ref(value),
+        });
+        values.filter_map(r::Value::as_string).collect()
+    }
+
+    pub(crate) fn all_are_known(&self) -> bool {
+        self.0.iter().all(|(_, value)| value.is_some())
+    }
+}
+
 /// A skipped value may change the first error BigQuery reports.
 pub(crate) fn unevaluated_option() -> Error {
     Error::unsupported(
@@ -39,23 +98,18 @@ pub(crate) fn unevaluated_option() -> Error {
 pub(crate) const PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE: &str =
     "partition_expiration_days value in table OPTIONS must be positive";
 
-/// The options that only a partitioned table takes, each with its name in lower case.
-pub(crate) fn partition_options<'o>(
-    options: impl IntoIterator<Item = &'o r::ResolvedOption>,
-) -> impl Iterator<Item = (&'o r::ResolvedOption, &'static str)> {
-    const NAMES: [&str; 2] = ["require_partition_filter", "partition_expiration_days"];
-    options.into_iter().filter_map(|option| {
-        let mut names = NAMES.into_iter();
-        Some((option, names.find(|name| option.name.eq_ignore_case(name))?))
-    })
-}
+/// The options that only a partitioned table takes.
+pub(crate) const PARTITION_OPTIONS: [&str; 2] =
+    ["require_partition_filter", "partition_expiration_days"];
 
 /// The error of the first of `options` that `table`, which is not partitioned, does not take.
 pub(crate) fn option_of_unpartitioned_table<'o>(
     options: impl IntoIterator<Item = &'o r::ResolvedOption>,
     table: &str,
 ) -> Option<Error> {
-    let (_, name) = partition_options(options).next()?;
+    let names = PARTITION_OPTIONS.iter();
+    let name = (options.into_iter())
+        .find_map(|option| names.clone().find(|name| option.name.eq_ignore_case(name)))?;
     Some(Error::analysis(
         AnalysisKind::InvalidValue,
         format!("Cannot set the {name} option for table {table}, which is not partitioned"),

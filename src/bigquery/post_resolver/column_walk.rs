@@ -144,25 +144,12 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
 
     /// Checks the options of a field, and returns whether `asynchronous` is `TRUE` among them.
     fn field_options(&mut self, path: &str, options: &[r::ResolvedOption]) -> Result<bool> {
-        let mut is_asynchronous = false;
         if options.is_empty() {
-            return Ok(is_asynchronous);
+            return Ok(false);
         }
         let list = OptionsClause::of_field(self.target, path);
-        self.values
-            .check_options(options, &list, &mut |name, value| {
-                match (name, value.as_deref()) {
-                    ("asynchronous", None) => Err(Error::unsupported(
-                        "a column's `asynchronous` option whose value the catalog did not evaluate",
-                    )),
-                    // `embedding_column` checks FALSE.
-                    ("asynchronous", Some(value)) => {
-                        is_asynchronous = *value == r::Value::Bool(true);
-                        Ok(())
-                    }
-                    _ => Ok(()),
-                }
-            })?;
-        Ok(is_asynchronous)
+        let options = self.values.check_options(options, &list)?;
+        // `embedding_column` checks FALSE.
+        Ok(options.value("asynchronous") == Some(&r::Value::Bool(true)))
     }
 }

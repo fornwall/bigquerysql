@@ -101,7 +101,7 @@ pub(crate) struct Context<'a> {
 }
 
 pub(crate) fn validate(
-    stmt: &mut r::Statement,
+    stmt: &r::Statement,
     context: Context<'_>,
     mut deferred: DeferredErrors,
 ) -> Result<()> {
@@ -110,7 +110,7 @@ pub(crate) fn validate(
 }
 
 fn rules(
-    stmt: &mut r::Statement,
+    stmt: &r::Statement,
     context: Context<'_>,
     deferred: &mut DeferredErrors,
     values: &mut OptionValueChecker<'_>,
@@ -175,13 +175,9 @@ fn rules(
         }
         S::CreateMaterializedView(view) => {
             option_values::materialized_view_options(view, values)?;
-            if let Some(catalog) = context.request_catalog {
-                materialized_view::evaluate_options(view, catalog)?;
-            }
         }
         _ => {}
     }
-    let stmt = &*stmt;
     let columns = declared_columns(stmt).filter(|_| !matches!(stmt, S::CreateExternalTable(_)));
     graph_measure::definitions(stmt)?;
     if contents.pivot {
@@ -288,7 +284,7 @@ fn rules(
 
 /// The rules on what each kind of statement declares, which precede most of those on its query.
 fn declaration(
-    stmt: &mut r::Statement,
+    stmt: &r::Statement,
     context: Context<'_>,
     deferred: &mut DeferredErrors,
     values: &mut OptionValueChecker<'_>,
@@ -311,15 +307,7 @@ fn declaration(
         S::CreatePropertyGraph(create) => {
             option_values::property_graph_option_values(create, values)
         }
-        S::CreateSchema(schema) => {
-            schema_options::evaluate_options(&mut schema.option_list, values)?;
-            schema_options::not_for_a_new_schema(&schema.option_list)?;
-            schema_options::expirations_are_positive(&schema.option_list)?;
-            collation::supported(&schema.collation_name)?;
-            schema_options::shortest_table_expiration(&schema.option_list)?;
-            labels::label_values(&schema.option_list, OptionTarget::Schema, values)?;
-            schema_options::time_travel(&schema.option_list)
-        }
+        S::CreateSchema(schema) => schema_options::created_schema(schema, values),
         S::CreateFunction(function) => {
             deferred.report(Before::Declaration)?;
             routine::temporary_or_aggregate_language(function)?;
@@ -387,7 +375,6 @@ fn declaration(
                 collation::supported(&table.collation_name)?;
             }
             option_values::table_option_values(created, table, values)?;
-            partition_by::partition_only_table_options(created, table, values)?;
             if table.connection.is_none() && !matches!(stmt, S::LoadData(_)) {
                 unsupported_format_option(&table.option_list)?;
             }
@@ -405,7 +392,7 @@ fn declaration(
 }
 
 fn altered_object(
-    alter: &mut r::AlterObjectStmt,
+    alter: &r::AlterObjectStmt,
     deferred: &mut DeferredErrors,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {

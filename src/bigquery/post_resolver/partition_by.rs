@@ -2,7 +2,7 @@ use super::cluster_by::column_entry;
 use super::*;
 use crate::Catalog;
 use crate::analyzer::is_constant_expression;
-use crate::bigquery::option_setting::{option_of_unpartitioned_table, partition_options};
+use crate::bigquery::option_setting::option_of_unpartitioned_table;
 use crate::column_schema::PartitionKind;
 use crate::types::DateTimestampPart;
 
@@ -222,30 +222,6 @@ pub(super) fn date_part(expr: &r::Expr) -> Option<DateTimestampPart> {
         Some(r::Value::DatePart(part)) => Some(*part),
         _ => None,
     }
-}
-
-/// Refuses the options that only a partitioned table takes on one that is not.
-pub(super) fn partition_only_table_options(
-    created: Created<'_>,
-    table: &r::CreateTableBase,
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
-    let like = table.like_table.as_ref();
-    if !created.partition_by_list.is_empty()
-        || like.is_some_and(|like| like.table.partitioning.is_some())
-        || created.is_clone_or_copy()
-    {
-        return Ok(());
-    }
-    for (option, name) in partition_options(&table.option_list) {
-        if values.constant(&option.value)?.as_deref() != Some(&r::Value::Null) {
-            reject!(
-                "{name} value in table OPTIONS is only supported for a CREATE TABLE statement with \
-                 a PARTITION BY clause"
-            );
-        }
-    }
-    Ok(())
 }
 
 /// Refuses the filter of a `CLONE` or `COPY`, which is to choose the partitions of `source`.

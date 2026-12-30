@@ -27,25 +27,18 @@ pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -
             _ => return Ok(()),
         },
     };
-    label_values(options, target, values)
-}
-
-/// Checks the `labels` option among `options` as BigQuery checks a resource's labels, after
-/// evaluating it. A `NULL` array or element sets no label, and a `NULL` key or value is empty.
-/// A computed value the catalog does not evaluate passes, as `values` records. BigQuery
-/// reports a rejected label as an invalid value, as it does for labels its API sets.
-pub(super) fn label_values(
-    options: &[r::ResolvedOption],
-    target: OptionTarget,
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
-    let Some(option) = named_option(options, "labels") else {
-        return Ok(());
-    };
-    match values.value(option, &target.into())? {
-        Some(value) => validate_labels(string_pairs(&value)).or_else(reject_value),
+    match named_option(options, "labels") {
+        Some(option) => valid_labels(values.value(option, &target.into())?.as_deref()),
         None => Ok(()),
     }
+}
+
+/// Checks the value of a `labels` option as BigQuery checks a resource's labels. A `NULL` array or
+/// element sets no label, and a `NULL` key or value is empty. BigQuery reports a rejected label as
+/// an invalid value, as it does for labels its API sets.
+pub(super) fn valid_labels(labels: Option<&r::Value>) -> Result<()> {
+    let labels = labels.map_or_default(string_pairs);
+    validate_labels(labels).or_else(reject_value)
 }
 
 /// The pairs in the value of an option such as `labels`.

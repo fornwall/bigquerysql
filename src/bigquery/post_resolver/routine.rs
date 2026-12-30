@@ -4,7 +4,7 @@ use super::labels::string_pairs;
 use super::*;
 use crate::ascii::{NameSet, has_identifier_spelling};
 use crate::bigquery::nesting_depth::routine_error;
-use crate::bigquery::option_setting::unevaluated_option;
+use crate::bigquery::option_setting::OptionValues;
 use crate::bigquery::routine_language::{
     JAVASCRIPT, PYTHON, REMOTE, SQL, unsupported_aggregate_language, unsupported_language,
 };
@@ -98,37 +98,6 @@ pub(super) fn templated_aggregate_argument(function: &r::CreateFunctionStmt) -> 
     reject!("ANY TYPE arguments are not supported for aggregate functions")
 }
 
-/// The options of a function that are neither `NULL` nor an empty array, each with its value, or
-/// `None` if that is an expression which the catalog did not evaluate.
-pub(super) struct GivenOptions<'o>(pub(super) Vec<(&'static str, Option<Cow<'o, r::Value>>)>);
-
-impl GivenOptions<'_> {
-    fn value(&self, name: &str) -> Option<Option<&r::Value>> {
-        let mut options = self.0.iter();
-        let (_, value) = options.find(|(given, _)| *given == name)?;
-        Some(value.as_deref())
-    }
-
-    /// Rejects the option `name` with `message` if it is given.
-    fn refuse(&self, name: &str, message: impl FnOnce() -> String) -> Result<()> {
-        match self.value(name) {
-            None => Ok(()),
-            Some(Some(_)) => reject!("{}", message()),
-            Some(None) => Err(unevaluated_option()),
-        }
-    }
-}
-
-/// Checks the option `name`, whose value is not `NULL` but may not have been evaluated.
-pub(super) fn option_value(language: &str, name: &str, is_evaluated: bool) -> Result<()> {
-    match name {
-        "library" if language != SQL => Ok(()),
-        "library" | "data_governance_type" | "engine" if !is_evaluated => Err(unevaluated_option()),
-        "library" => reject!("Invalid library option for language SQL"),
-        _ => Ok(()),
-    }
-}
-
 /// The options that only a function in a language other than SQL and JavaScript takes, in the
 /// order in which BigQuery reads them.
 const LANGUAGE_OPTIONS: [&str; 6] = [
@@ -147,13 +116,10 @@ fn first_option<'n>(options: &[r::ResolvedOption], names: &[&'n str]) -> Option<
 
 /// The options that a stored function needs or may not have because of its language, which
 /// BigQuery checks after the value of each option.
-pub(super) fn language_options(language: &str, options: &GivenOptions<'_>) -> Result<()> {
+pub(super) fn language_options(language: &str, options: &OptionValues<'_>) -> Result<()> {
     let refuse_all = |names: &[&str], language: &str| {
-        names.iter().try_for_each(|name| {
-            options.refuse(name, || {
-                format!("Invalid {name} option for language {language}")
-            })
-        })
+        let refused = names.iter().find(|name| options.is_given(name));
+        reject_if(refused.map(|name| format!("Invalid {name} option for language {language}")))
     };
     match language {
         PYTHON => python_options(options)?,
@@ -161,31 +127,32 @@ pub(super) fn language_options(language: &str, options: &GivenOptions<'_>) -> Re
             let language = "LANGUAGE_UNSPECIFIED";
             refuse_all(&["library"], language)?;
             refuse_all(&LANGUAGE_OPTIONS, language)?;
-            if options.value("endpoint").is_none() {
+            if !options.is_given("endpoint") {
                 reject!("\"endpoint\" function OPTIONS is required for remote functions");
             }
             return repeated_context_key(options);
         }
         _ => {
             refuse_all(&LANGUAGE_OPTIONS, language)?;
-            options.refuse("max_batching_rows", || {
-                "\"max_batching_rows\" function OPTIONS is allowed only for remote or python \
-                 functions"
-                    .to_string()
-            })?;
+            if options.is_given("max_batching_rows") {
+                reject!(
+                    "\"max_batching_rows\" function OPTIONS is allowed only for remote or python \
+                     functions"
+                );
+            }
         }
     }
-    ["endpoint", "user_defined_context"]
-        .iter()
-        .try_for_each(|name| {
-            options.refuse(name, || {
-                format!("\"{name}\" function OPTIONS is allowed only for remote functions")
-            })
-        })
+    let mut remote_only = ["endpoint", "user_defined_context"].iter();
+    let refused = remote_only.find(|name| options.is_given(name));
+    reject_if(
+        refused.map(|name| {
+            format!("\"{name}\" function OPTIONS is allowed only for remote functions")
+        }),
+    )
 }
 
-fn repeated_context_key(options: &GivenOptions<'_>) -> Result<()> {
-    let Some(Some(context)) = options.value("user_defined_context") else {
+fn repeated_context_key(options: &OptionValues<'_>) -> Result<()> {
+    let Some(context) = options.value("user_defined_context") else {
         return Ok(());
     };
     let mut keys = Vec::new();
@@ -205,29 +172,22 @@ pub(super) fn remote_connection(function: &r::CreateFunctionStmt) -> Result<()> 
     Ok(())
 }
 
-fn python_options(options: &GivenOptions<'_>) -> Result<()> {
-    let is_empty =
-        |value: Option<&r::Value>| matches!(value, Some(r::Value::String(text)) if text.is_empty());
-    if options.value("entry_point").is_none_or(is_empty) {
+fn python_options(options: &OptionValues<'_>) -> Result<()> {
+    if !options.is_given("entry_point") || options.string("entry_point") == Some("") {
         reject!("Non empty \"entry_point\" function OPTIONS is required for python functions");
     }
-    match options.value("runtime_version") {
-        None => reject!("\"runtime_version\" function OPTIONS is required for python functions"),
-        Some(Some(r::Value::String(version))) if version != "python-3.11" => reject!(
+    if !options.is_given("runtime_version") {
+        reject!("\"runtime_version\" function OPTIONS is required for python functions");
+    }
+    if let Some(version) = options.string("runtime_version")
+        && version != "python-3.11"
+    {
+        reject!(
             "\"runtime_version\" function OPTIONS has unsupported value \"{version}\" for python \
              functions. Supported values are: \"python-3.11\""
-        ),
-        Some(_) => {}
+        );
     }
-    let libraries = match options.value("library").flatten() {
-        Some(r::Value::Array(libraries)) => libraries.as_slice(),
-        Some(library) => std::slice::from_ref(library),
-        None => &[],
-    };
-    let mut paths = libraries.iter().filter_map(|library| match library {
-        r::Value::String(path) => Some(path),
-        _ => None,
-    });
+    let mut paths = options.strings("library").into_iter();
     reject_if(paths.find(|path| !path.ends_with(".py")).map(|path| {
         format!(
             "Invalid library: \"{path}\". Expected format is \
@@ -239,9 +199,9 @@ fn python_options(options: &GivenOptions<'_>) -> Result<()> {
 /// What BigQuery asks of a function that its options declare a custom masking routine.
 pub(super) fn data_masking(
     function: &r::CreateFunctionStmt,
-    options: &GivenOptions<'_>,
+    options: &OptionValues<'_>,
 ) -> Result<()> {
-    if options.value("data_governance_type").is_none() {
+    if !options.is_given("data_governance_type") {
         return Ok(());
     }
     let arguments = &function.signature.arguments;

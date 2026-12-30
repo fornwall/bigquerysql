@@ -3,26 +3,10 @@ mod plan;
 
 use super::*;
 use crate::bigquery::materialized_view_sources::read_resolved;
-use crate::bigquery::option_setting::failed_to_evaluate;
 use crate::encoding::interval::Interval;
 use crate::function::UserDefinedFunction;
 use crate::stable_sort;
 use plan::{Plan, Step};
-
-pub(super) fn evaluate_options(
-    view: &mut r::CreateMaterializedViewStmt,
-    catalog: &dyn crate::Catalog,
-) -> Result<()> {
-    for option in &mut view.base.option_list {
-        if option.name.eq_ignore_case("kms_key_name") {
-            continue;
-        }
-        let failed = failed_to_evaluate(&option.name, "materialized view OPTIONS");
-        let value = crate::catalog::evaluated_request_option(catalog, &option.value, &failed)?;
-        option.set_evaluated_value(value);
-    }
-    Ok(())
-}
 
 /// The rules on how often a materialized view is refreshed and how old its data may be.
 pub(super) fn refresh_options(
@@ -73,7 +57,7 @@ pub(super) fn refresh_options(
                 );
             }
         }
-        Some(_) if allows_non_incremental(options)? => {
+        Some(_) if allows_non_incremental(options, values)? => {
             reject!("The max_staleness must be set for non-incremental materialized views.")
         }
         _ => {}
@@ -91,7 +75,7 @@ pub(super) fn query(
     let Some(query) = &view.base.query else {
         return Ok(());
     };
-    let non_incremental = allows_non_incremental(&view.base.option_list)?;
+    let non_incremental = allows_non_incremental(&view.base.option_list, values)?;
     if non_incremental && ordered_output(query) {
         reject!(
             "Materialized views do not support ordered output and may not have a top-level ORDER \
@@ -432,11 +416,15 @@ fn unsupported_aggregation(call: &r::AggregateCall) -> Option<Refusal> {
     }
 }
 
-fn allows_non_incremental(options: &[r::ResolvedOption]) -> Result<bool> {
+fn allows_non_incremental(
+    options: &[r::ResolvedOption],
+    values: &mut OptionValueChecker<'_>,
+) -> Result<bool> {
     let Some(option) = named_option(options, "allow_non_incremental_definition") else {
         return Ok(false);
     };
-    match option.value.as_literal() {
+    let value = values.value(option, &OptionTarget::MaterializedView.into())?;
+    match value.as_deref() {
         Some(r::Value::Bool(value)) => Ok(*value),
         Some(r::Value::Null) => Ok(false),
         _ => Err(Error::unsupported(
