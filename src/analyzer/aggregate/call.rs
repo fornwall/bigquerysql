@@ -372,13 +372,9 @@ impl Analyzer<'_> {
     }
 
     /// Makes the GROUPING calls that resolved before the GROUP BY did name its keys. One that names
-    /// none stays as it is, as do all where there is no GROUP BY.
+    /// none stays as it is.
     pub(crate) fn finish_provisional_grouping_calls(&mut self) {
-        let agg = self.aggregation_mut();
-        if !agg.has_group_by {
-            return;
-        }
-        let calls = std::mem::take(&mut agg.provisional_grouping_calls);
+        let calls = std::mem::take(&mut self.aggregation_mut().provisional_grouping_calls);
         for (id, span) in calls {
             let agg = self.aggregation();
             let mut aggregates = agg.aggregate_list.iter();

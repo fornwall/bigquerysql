@@ -20,3 +20,25 @@ SELECT arr.* FROM (SELECT [1,2] AS arr)
   Dot-star is not supported for type ARRAY<INT64> at [1:8]
 SELECT STRUCT(8 AS a).* EXCEPT (a)
   SELECT .* expands to zero columns after applying EXCEPT at [1:8]
+
+# The struct of a dot-star resolves over the groups before its fields do, unless one of them is a key
+SELECT st.* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY a
+  SELECT list expression references column st which is neither grouped nor aggregated at [1:8]
+SELECT st.* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY st.p, st.q
+  SELECT list expression references column st which is neither grouped nor aggregated at [1:8]
+SELECT st.* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY st
+  Star expansion expression references column p which is neither grouped nor aggregated at [1:8]
+SELECT STRUCT(a AS m, s AS n).* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY a
+  SELECT list expression references column s which is neither grouped nor aggregated at [1:23]
+SELECT STRUCT(a AS m, s AS n).* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY a, s
+  Star expansion expression references column m which is neither grouped nor aggregated at [1:8]
+SELECT STRUCT(a AS m, s AS n).* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY 2
+  Star expansion expression references column m which is neither grouped nor aggregated at [1:8]
+SELECT STRUCT(a AS m, s AS n).* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY a, m
+  Star expansion expression references column n which is neither grouped nor aggregated at [1:8]
+SELECT (SELECT AS STRUCT a AS x, s AS y).* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY a
+  SELECT without FROM clause expression references column s which is neither grouped nor aggregated at [1:34]
+SELECT st.* REPLACE (s AS q) FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) GROUP BY s
+  SELECT list expression references column st which is neither grouped nor aggregated at [1:8]
+SELECT COUNT(*), STRUCT(a AS m).* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st)
+  SELECT list expression references column a which is neither grouped nor aggregated at [1:25]

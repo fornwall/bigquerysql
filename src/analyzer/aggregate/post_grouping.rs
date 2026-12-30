@@ -33,9 +33,7 @@ pub(crate) enum Rows<'a> {
 impl Aggregation {
     fn has_key_for(&self, read: &RowRead) -> bool {
         read.column.is_some_and(|id| {
-            self.grouped.contains_key(&id)
-                || self.grouped_path_prefix(id, &read.fields).is_some()
-                || !self.has_group_by && self.produces(id)
+            self.grouped.contains_key(&id) || self.grouped_path_prefix(id, &read.fields).is_some()
         })
     }
 
@@ -181,12 +179,23 @@ impl Analyzer<'_> {
         if let Some(key) = grouping.select_item_keys.get(&index) {
             return Ok(r::Expr::local_column_ref(key.clone()));
         }
+        let context = || ExprContext {
+            clause: kind.clause_after_grouping(),
+            ..kind.expr_context()
+        };
         let Some((written, trace)) = item.written() else {
             let (column, name) = match &item.resolved {
                 r::Expr::ColumnRef { column, .. } => (Some(column), &column.name),
                 _ => (None, &item.name),
             };
             let Some(key) = column.and_then(|column| grouping.grouped.get(&column.id)) else {
+                let is_a_key = |at| grouping.select_item_keys.contains_key(&at);
+                if let Some(source) = item.dot_star_source()
+                    && !self.reads_only_keys(&source.trace)
+                    && !source.items.clone().any(is_a_key)
+                {
+                    return Err(self.refused_read_error(context(), source.ast, scope));
+                }
                 reject!(
                     item.span(),
                     "Star expansion expression references column {name} which is neither grouped \
@@ -201,11 +210,7 @@ impl Analyzer<'_> {
             if let Some(key) = grouping.expression_key(&item.resolved) {
                 return Ok(r::Expr::local_column_ref(key.clone()));
             }
-            let context = ExprContext {
-                clause: kind.clause_after_grouping(),
-                ..kind.expr_context()
-            };
-            return Err(self.refused_read_error(context, written, scope));
+            return Err(self.refused_read_error(context(), written, scope));
         }
         let mut expr = match grouping.precomputed_definition(&item.resolved) {
             Some(definition) => {
@@ -235,6 +240,10 @@ impl Analyzer<'_> {
     ) -> Error {
         context.stage = self.stage_after_select_list();
         self.reset_analytic();
+        if let Some(aggregation) = &mut self.block.aggregation {
+            // A GROUPING call that found no key among those of the GROUP BY is an error at once.
+            aggregation.has_group_by = true;
+        }
         // `expect_err` would link the `Debug` of the resolved tree.
         let Err(error) = self.resolve_expr_in(context, expr, scope) else {
             panic!("a read that was refused is an error");

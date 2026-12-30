@@ -222,7 +222,7 @@ pub(super) enum SelectItemKind<'a> {
     Star {
         span: crate::Span,
         is_explicit: bool,
-        /// The struct whose field it is, if that calls an aggregate or a window function.
+        /// The struct whose field it is.
         dot_star_source: Option<Rc<DotStarSource<'a>>>,
     },
 }
@@ -251,15 +251,23 @@ impl<'a> SelectItem<'a> {
         }
     }
 
-    /// The expression that decides whether the item can follow a grouping; `None` for one that a
-    /// star expands to.
-    pub(super) fn written(&self) -> Option<(&'a ast::Expr, &ResolutionTrace)> {
+    pub(super) fn dot_star_source(&self) -> Option<&DotStarSource<'a>> {
         match &self.kind {
-            SelectItemKind::Expr { ast, trace, .. } => Some((ast, trace)),
+            SelectItemKind::Expr { .. } => None,
             SelectItemKind::Star {
                 dot_star_source, ..
-            } => (dot_star_source.as_deref()).map(|source| (source.ast, &source.trace)),
+            } => dot_star_source.as_deref(),
         }
+    }
+
+    /// The expression that decides whether the item can follow a grouping; `None` for one that a
+    /// star expands to, but for the fields of a struct that the groups compute.
+    pub(super) fn written(&self) -> Option<(&'a ast::Expr, &ResolutionTrace)> {
+        if let SelectItemKind::Expr { ast, trace, .. } = &self.kind {
+            return Some((ast, trace));
+        }
+        let source = self.dot_star_source().filter(|source| source.calls.any());
+        source.map(|source| (source.ast, &source.trace))
     }
 
     pub(super) fn take_resolved(&mut self) -> r::Expr {
@@ -902,6 +910,13 @@ impl Analyzer<'_> {
         if let (Some(qualify), Some(select_list)) = (&select.qualify, before_qualify) {
             over_rows = Some(self.resolve_qualify_over_rows(qualify, &over_list())?);
             select_list?;
+        }
+        if (select.having.is_some() || order_by.is_some())
+            && !self.aggregates()
+            && let Some(aggregation) = &mut self.block.aggregation
+        {
+            // That an aggregate call may not be here is an error after those of its arguments.
+            aggregation.pre_scope = over_list();
         }
         let having = match &select.having {
             Some(having) => Some(self.resolve_having(having, &over_list())?),

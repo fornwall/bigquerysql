@@ -1,13 +1,16 @@
 use crate::analyzer::select::ResolutionTrace;
 use crate::analyzer::*;
 use std::cell::Cell;
+use std::ops::Range;
 
-/// A struct whose fields a dot-star selects and that calls an aggregate or a window function.
+/// A struct whose fields a dot-star selects.
 pub(crate) struct DotStarSource<'a> {
     pub(crate) ast: &'a ast::Expr,
     pub(crate) trace: ResolutionTrace,
-    calls: CallKinds,
-    /// What computes it, until the first item that reads it takes this.
+    pub(crate) calls: CallKinds,
+    /// Where the fields are in the select list.
+    pub(crate) items: Range<usize>,
+    /// What computes it after the calls in it, until the first item that reads it takes this.
     computed: Cell<Option<r::ComputedColumn>>,
 }
 
@@ -71,24 +74,16 @@ impl Analyzer<'_> {
             r::visit::Node::Expr(&resolved),
             &mut self.recorded_column_access,
         );
-        let (column, computed) =
+        let (column, mut computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct".into());
         let modifiers = star.modifiers.as_ref();
         let names = || StarNames::of_fields(&fields);
         let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         self.note_column_calls(&column, calls);
-        let source = if calls.any() {
-            Some(Rc::new(DotStarSource {
-                ast: expr,
-                trace,
-                calls,
-                computed: Cell::new(computed),
-            }))
-        } else {
+        if !calls.any() {
             self.recorded_column_access.insert(column.id);
-            self.block.before_aggregation.extend(computed);
-            None
-        };
+            self.block.before_aggregation.extend(computed.take());
+        }
         let before = items.len();
         replacements.expand_struct_fields(
             span,
@@ -106,12 +101,19 @@ impl Analyzer<'_> {
         if items[before..].iter().all(|item| item.ast().is_some()) {
             self.forget_analytic_calls_since(calls_before);
         }
+        let source = Rc::new(DotStarSource {
+            ast: expr,
+            trace,
+            calls,
+            items: before..items.len(),
+            computed: Cell::new(computed),
+        });
         for item in &mut items[before..] {
             if let SelectItemKind::Star {
                 dot_star_source, ..
             } = &mut item.kind
             {
-                dot_star_source.clone_from(&source);
+                *dot_star_source = Some(Rc::clone(&source));
             }
         }
         Ok(())
@@ -119,11 +121,7 @@ impl Analyzer<'_> {
 
     /// Computes the struct that `item` is a field of, where the calls in it are computed.
     pub(crate) fn compute_dot_star_source(&mut self, item: &SelectItem<'_>) {
-        if let SelectItemKind::Star {
-            dot_star_source: Some(source),
-            ..
-        } = &item.kind
-        {
+        if let Some(source) = item.dot_star_source() {
             let after_calls = if source.calls.analytic {
                 &mut self.block.after_analytic
             } else {

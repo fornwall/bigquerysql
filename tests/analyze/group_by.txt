@@ -662,3 +662,26 @@ SELECT (SELECT MAX((SELECT (SELECT MAX(t.v) FROM UNNEST([1, 2])))) FROM UNNEST([
         group_by_list: column=$groupby.v#7 INT64 expr=GetStructField(ColumnRef($array.t#1 STRUCT<v INT64>), 0, INT64)
         input: ArrayScan array_expr=Literal(Array([Struct([Int64(5)])]), ARRAY<STRUCT<v INT64>>) element_column=$array.t#1 STRUCT<v INT64> column_list=[$array.t#1]
 SELECT (SELECT (SELECT MAX((SELECT MAX(u) OVER (PARTITION BY s.g) FROM UNNEST([1]))) FROM UNNEST([1])) FROM UNNEST([1]) AS u) AS o FROM (SELECT * FROM UNNEST([STRUCT(STRUCT(1 AS g, 2 AS f) AS s)])) GROUP BY s.f, s.g
+
+# Without a GROUP BY too, GROUPING has its error among those of the select list
+SELECT GROUPING(a), s FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st)
+  GROUPING must have an argument that exists within the group-by expression list. at [1:8]
+SELECT s, GROUPING(a) FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st)
+  SELECT list expression references column s which is neither grouped nor aggregated at [1:8]
+SELECT GROUPING(a), nosuch FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st)
+  Unrecognized name: nosuch at [1:21]
+SELECT GROUPING(a) FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) HAVING nosuch
+  GROUPING must have an argument that exists within the group-by expression list. at [1:8]
+SELECT STRUCT(GROUPING(a) AS m, s AS n).* FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st)
+  GROUPING must have an argument that exists within the group-by expression list. at [1:15]
+
+# An aggregate that HAVING or ORDER BY may not call reads the aliases of the select list
+SELECT a AS k FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) HAVING SUM(k) = 1
+  The HAVING clause only allows aggregation if GROUP BY or SELECT list aggregation is present at [1:85]
+SELECT a + 1 AS k FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) HAVING LOGICAL_AND(k = 'y')
+  No matching signature for operator = for argument types: INT64, STRING
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRING} at [1:101]
+SELECT a + 1 AS k FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) ORDER BY SUM(k)
+  The ORDER BY clause only allows aggregation if GROUP BY or SELECT list aggregation is present at [1:82]

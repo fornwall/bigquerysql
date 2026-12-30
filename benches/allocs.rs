@@ -68,7 +68,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("star_200_array", 242),
     ("star_200_struct", 442),
     ("star_modifiers_200", 389),
-    ("dot_star_modifiers_200", 592),
+    ("dot_star_modifiers_200", 593),
     ("project_200_cols", 255),
     ("where_200_refs", 858),
     ("where_200_refs_w4000", 4_662),
@@ -90,7 +90,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("window_w50_computed", 369),
     ("subquery_nest_10", 342),
     ("correlated_last_refs_w4000", 4_519),
-    ("pipe_300_call_tvf", 1_863),
+    ("pipe_300_call_tvf", 1_862),
     ("err_unresolved_name", 27),
     ("err_no_matching_signature", 65),
 ];

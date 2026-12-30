@@ -12878,8 +12878,8 @@ having.test :: select array_agg(id) as xs, sum(id) as xs\nfrom (select 1 id unio
 having.test :: select array_agg(id) as xs, sum(id) as xs\nfrom (select 1 id union all select 2 id) messages\nhaving count(array(select x from unnest(xs) as x)) >= 3;\n	passing	
 having.test :: select array_agg(id) as xs\nfrom (select 1 id union all select 2 id) messages\nhaving count((select xs)) >= 3;\n	passing	
 having.test :: select array_agg(id) as xs\nfrom (select 1 id union all select 2 id) messages\nhaving count(array(select x from unnest(xs) as x)) >= 3;\n	passing	
-having.test :: select array_agg(id) over () as xs\nfrom (select 1 id union all select 2 id) messages\nhaving count((select xs)) >= 3;\n	failing	wrong error message (position matches): got ERROR: Unrecognized name: xs [at 3:22] (want ERROR: Analytic functions cannot be arguments to aggregate functions [at 3:22])
-having.test :: select array_agg(id) over() as xs\nfrom (select 1 id union all select 2 id) messages\nhaving count(array(select x from unnest(xs) as x)) >= 3;\n	failing	wrong error message (position matches): got ERROR: Unrecognized name: xs [at 3:41] (want ERROR: Analytic functions cannot be arguments to aggregate functions [at 3:41])
+having.test :: select array_agg(id) over () as xs\nfrom (select 1 id union all select 2 id) messages\nhaving count((select xs)) >= 3;\n	failing	wrong error message (position matches): got ERROR: Column xs contains an analytic function, which is computed after this subquery [at 3:22] (want ERROR: Analytic functions cannot be arguments to aggre…
+having.test :: select array_agg(id) over() as xs\nfrom (select 1 id union all select 2 id) messages\nhaving count(array(select x from unnest(xs) as x)) >= 3;\n	failing	wrong error message (position matches): got ERROR: Column xs contains an analytic function, which is computed after this subquery [at 3:41] (want ERROR: Analytic functions cannot be arguments to aggre…
 having.test :: select count(`int32`), sum(`int64`)\nfrom SimpleTypes\nhaving sum(`int64`) > 5;\n	passing	
 having.test :: select count(`int32`)\nfrom SimpleTypes\nhaving sum(`int64`) > 5;\n	passing	
 having.test :: select count(key) as b, key as b\nfrom keyvalue\ngroup by key\nhaving sum(b) > 5;\n	passing	
@@ -12899,7 +12899,7 @@ having.test :: select sum(key) as b\nfrom keyvalue\nhaving b > 5;\n	passing
 having.test :: select sum(key) as b\nfrom keyvalue\nhaving sum(b) > 5;\n	passing	
 having.test :: select sum(key) as key\nfrom keyvalue\nhaving sum(key) > 0;\n	passing	
 having.test :: select sum(key) over () as b\nfrom keyvalue\nhaving b > 5;\n	passing	
-having.test :: select sum(key) over() as b\nfrom keyvalue\nhaving sum(b) > 5;\n	failing	wrong error message (position matches): got ERROR: Unrecognized name: b [at 3:12] (want ERROR: Analytic functions cannot be arguments to aggregate functions [at 3:12])
+having.test :: select sum(key) over() as b\nfrom keyvalue\nhaving sum(b) > 5;\n	failing	wrong error message (position matches): got ERROR: Column b contains an analytic function, which is not allowed in HAVING clause [at 3:12] (want ERROR: Analytic functions cannot be arguments to aggreg…
 having.test :: select sum(key)\nfrom KeyValue\nhaving sum(key) > 5;\n	passing	
 having.test :: select sum(key)\nfrom KeyValue\nwhere key > 5\ngroup by key\nhaving sum(key) > 5 and key < 10;\n	passing	
 having.test :: select sum(key)\nfrom keyvalue\nhaving NULL\n	passing	
@@ -16357,7 +16357,7 @@ orderby.test :: select key + 1\nfrom keyvalue\norder by key + 1\n	passing
 orderby.test :: select key + 2 as foo from KeyValue\norder by key + foo;\n	passing	
 orderby.test :: select key as foo from KeyValue\ngroup by key\norder by sum(foo);\n	passing	
 orderby.test :: select key as foo from KeyValue\norder by foo + 2;\n	passing	
-orderby.test :: select key as foo from KeyValue\norder by sum(foo);\n	failing	wrong error (message and position): got ERROR: Unrecognized name: foo [at 2:14] (want ERROR: The ORDER BY clause only allows aggregation if GROUP BY or SELECT list aggregation is present [at 2:1])
+orderby.test :: select key as foo from KeyValue\norder by sum(foo);\n	passing	
 orderby.test :: select key as foo from TestTable\norder by foo;\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 orderby.test :: select key as foo from TestTable\norder by key;\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 orderby.test :: select key as foo, value as value from KeyValue\ngroup by foo, 2\norder by foo, key, 1, 2, value, foo, foo, key, 2, keyvalue.key, keyvalue.value;\n	passing	
@@ -24364,7 +24364,7 @@ value_tables.test :: SELECT *\nFROM StructWithOneFieldValueTable AS t\nGROUP BY 
 value_tables.test :: SELECT *\nFROM StructWithOneFieldValueTable AS t\nGROUP BY t.x\n :: {{t.x}}	passing	
 value_tables.test :: SELECT *\nFROM StructWithOneFieldValueTable AS t\nGROUP BY x\n :: {{x}}	passing	
 value_tables.test :: SELECT t.*\nFROM StructWithOneFieldValueTable AS t\nGROUP BY 1\n :: {{t.,1}}	passing	
-value_tables.test :: SELECT t.*\nFROM StructWithOneFieldValueTable AS t\nGROUP BY t.x\n :: {{t.,t.x}}	failing	wrong error message (position matches): got ERROR: Star expansion expression references column x which is neither grouped nor aggregated [at 1:8] (want ERROR: SELECT list expression references table a…
+value_tables.test :: SELECT t.*\nFROM StructWithOneFieldValueTable AS t\nGROUP BY t.x\n :: {{t.,t.x}}	passing	
 value_tables.test :: SELECT t.*\nFROM StructWithOneFieldValueTable AS t\nGROUP BY x\n :: {{t.,x}}	passing	
 value_tables.test :: TABLE TestExtraValueTable\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestExtraValueTable
 value_tables.test :: select * from EmptyMessageValueTable e\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EmptyMessageValueTable
