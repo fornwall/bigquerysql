@@ -67,16 +67,14 @@ enum Location {
     Statement,
     GraphTable,
     CalledBody,
-    ColumnDefault,
     /// A script expression that folds to a constant, whose calls the script checks.
     FoldedScript,
 }
 
 impl Location {
-    /// Whether the rules on what BigQuery implements hold here. A script and a column default have
-    /// rules of their own.
+    /// Whether the rules on what BigQuery implements hold here. A script has rules of its own.
     fn is_planned(self) -> bool {
-        !matches!(self, Location::ColumnDefault | Location::FoldedScript)
+        self != Location::FoldedScript
     }
 }
 
@@ -184,9 +182,18 @@ impl<'a> Walk<'a, '_> {
                 ..visit
             });
         }
-        // no rule reads an option or hint, or another operand without inputs of its own
+        let creates_a_table = matches!(
+            visit.node,
+            Node::CreateTableStmt(_)
+                | Node::CreateTableAsSelectStmt(_)
+                | Node::CreateMaterializedViewStmt(_)
+        );
+        // No rule reads an option or hint, or another operand without inputs of its own. BigQuery
+        // evaluates the default of a column and the key of a table that it creates as constants,
+        // which are no part of a query.
         let is_read = |child: Node<'_>| match child {
-            Node::ResolvedOption(_) => false,
+            Node::ResolvedOption(_) | Node::ColumnDefaultValue(_) => false,
+            Node::Expr(_) if creates_a_table => false,
             Node::Expr(r::Expr::Literal { value, .. }) => matches!(value, r::Value::Json(_)),
             Node::Expr(r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }) => false,
             _ => true,
@@ -200,7 +207,6 @@ impl<'a> Walk<'a, '_> {
                 if keys.as_ptr_range().contains(&std::ptr::from_ref(column)));
             let location = match (visit.location, child) {
                 (Location::Statement, Node::Scan(r::Scan::GraphTable(_))) => Location::GraphTable,
-                (_, Node::ColumnDefaultValue(_)) => Location::ColumnDefault,
                 (location, _) => location,
             };
             self.stack.push(Visit {
@@ -215,10 +221,7 @@ impl<'a> Walk<'a, '_> {
         match visit.node {
             Node::Expr(expr) => {
                 self.after_arguments(visit, expr)?;
-                // A column default may not call a function that has a body.
-                if visit.location != Location::ColumnDefault
-                    && let Some(body) = called_body(expr, &mut self.functions)
-                {
+                if let Some(body) = called_body(expr, &mut self.functions) {
                     let location = match visit.location {
                         Location::FoldedScript => Location::FoldedScript,
                         _ => Location::CalledBody,
