@@ -143,6 +143,16 @@ LOAD DATA INTO TEMP TABLE t FROM FILES(uris = ['gs://bucket/x.csv'], format = 'C
 # Load data resolves a column list and a partitioning clause
 LOAD DATA INTO ds.t (name STRING, post_abbr STRING) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
 LOAD DATA OVERWRITE ds.t (a STRING) PARTITION BY DATE(_PARTITIONTIME) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+LOAD DATA INTO ds.t (a STRING) PARTITION BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  Unrecognized name: d at [1:45]
+
+# The columns that load data takes from the files are unknown
+# BigQuery reads the files before it resolves these names.
+LOAD DATA OVERWRITE ds.t PARTITION BY d FROM FILES(uris = ['gs://bucket/x.avro'], format = 'AVRO')
+  unsupported: LOAD DATA that partitions or clusters by a column of the files, without a list of the columns
+LOAD DATA INTO ds.t CLUSTER BY d FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
+  unsupported: LOAD DATA that partitions or clusters by a column of the files, without a list of the columns
+LOAD DATA INTO ds.t PARTITION BY DATE(_PARTITIONTIME) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')
 
 # Load data partitions and partition columns are unsupported
 LOAD DATA INTO ds.t PARTITIONS(x = 1) FROM FILES(uris = ['gs://bucket/x.csv'], format = 'CSV')

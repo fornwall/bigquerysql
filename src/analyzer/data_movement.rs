@@ -8,7 +8,7 @@ use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
 use crate::bigquery::file_options::FileOptions;
 use crate::bigquery::file_uri::{load_data_error, load_data_path_error};
 use crate::bigquery::tables_before_analysis::TableLookup;
-use crate::error::{Error, Result};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
@@ -144,25 +144,46 @@ impl Analyzer<'_> {
             partition_by_list,
             cluster_by_list,
             ..
-        } = self.resolve_create_table_base(CreateTableClauses {
-            statement: "LOAD DATA",
-            option_target: OptionTarget::LoadDataTable,
-            column_option_target: OptionTarget::LoadDataColumn,
-            span: stmt.span,
-            name: &stmt.name,
-            elements: stmt.elements.as_ref(),
-            options: stmt.options.as_ref(),
-            collate: stmt.collate.as_ref(),
-            partition_by: stmt.partition_by.as_ref(),
-            cluster_by: stmt.cluster_by.as_ref(),
-            with_partition_columns: None,
-            with_connection: stmt.with_connection.as_ref(),
-            scope: ast::CreateScope::Default,
-            is_or_replace: false,
-            is_if_not_exists: false,
-            query: None,
-            like_path: None,
-        })?;
+        } = self
+            .resolve_create_table_base(CreateTableClauses {
+                statement: "LOAD DATA",
+                option_target: OptionTarget::LoadDataTable,
+                column_option_target: OptionTarget::LoadDataColumn,
+                span: stmt.span,
+                name: &stmt.name,
+                elements: stmt.elements.as_ref(),
+                options: stmt.options.as_ref(),
+                collate: stmt.collate.as_ref(),
+                partition_by: stmt.partition_by.as_ref(),
+                cluster_by: stmt.cluster_by.as_ref(),
+                with_partition_columns: None,
+                with_connection: stmt.with_connection.as_ref(),
+                scope: ast::CreateScope::Default,
+                is_or_replace: false,
+                is_if_not_exists: false,
+                query: None,
+                like_path: None,
+            })
+            .map_err(|error| {
+                let names_a_column = error.analysis_kind() == Some(AnalysisKind::NameNotFound)
+                    && error.span().is_some_and(|name| {
+                        let mut clauses = [
+                            stmt.partition_by.as_ref().map(|clause| clause.span),
+                            stmt.cluster_by.as_ref().map(|clause| clause.span),
+                        ]
+                        .into_iter()
+                        .flatten();
+                        clauses.any(|clause| clause.start <= name.start && name.end <= clause.end)
+                    });
+                if names_a_column && stmt.elements.is_none() {
+                    Error::unsupported(
+                        "LOAD DATA that partitions or clusters by a column of the files, without a \
+                     list of the columns",
+                    )
+                } else {
+                    error
+                }
+            })?;
 
         Ok(r::Statement::LoadData(r::LoadDataStmt {
             insertion_mode: stmt.insertion_mode,
