@@ -191,10 +191,7 @@ fn resolve_type(t: &ast::Type, src: &str, context: &TypeContext<'_>) -> Result<A
         Some(collate) => context.collation(collate, &ty)?,
         None => Collation::nested(collations),
     };
-    if children
-        .iter()
-        .all(|child| child == &TypeParameterTree::default())
-    {
+    if children.iter().all(TypeParameterTree::is_unparameterized) {
         children.clear();
     }
     Ok(AnalyzedType {

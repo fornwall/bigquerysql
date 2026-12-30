@@ -4,10 +4,9 @@ use super::argument_check::{Arguments, literal, string};
 use super::argument_type::BuiltinArgumentType as A;
 use super::matcher::input_argument_type;
 use crate::analyzer::types::is_literal;
-use crate::ascii::AsciiCase as _;
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
-use crate::hash::HashSet;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
@@ -203,15 +202,16 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
         };
         reject!(span, "{message}");
     }
-    let mut names = HashSet::default();
+    let mut names = Vec::with_capacity(fields.len());
+    let mut seen = NameSet::default();
     for (index, field) in fields.iter().enumerate() {
-        if field.name.as_deref().unwrap_or("").is_empty() {
+        let Some(field_name) = field.name.as_deref().filter(|name| !name.is_empty()) else {
             reject!(
                 span,
                 "Field {index} in the argument 1 STRUCT to {name} should be explicitly assigned a \
                  name"
             );
-        }
+        };
         if cross
             && !matches!(
                 field.ty,
@@ -233,13 +233,13 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
                  numerical type"
             );
         }
-        if !names.insert(field.name.as_deref().unwrap_or("").to_lower()) {
+        if !seen.insert(field_name) {
             reject!(
                 span,
-                "Duplicate field '{}' is not allowed in the argument 1 STRUCT to {name}",
-                field.name.as_deref().unwrap_or("")
+                "Duplicate field '{field_name}' is not allowed in the argument 1 STRUCT to {name}"
             );
         }
+        names.push(field_name);
     }
     let degree = match args.get(1) {
         None => 2,
@@ -256,16 +256,16 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
         (2..=4).contains(&degree),
         "degree constraints run before result construction"
     );
-    fn visit(
-        fields: &[StructField],
+    fn visit<'a>(
+        names: &[&'a str],
         cross: bool,
         degree: usize,
         start: usize,
-        path: &mut Vec<String>,
+        path: &mut Vec<&'a str>,
         out: &mut Vec<StructField>,
     ) {
-        for index in start..fields.len() {
-            path.push(fields[index].name.clone().expect("validated field name"));
+        for index in start..names.len() {
+            path.push(names[index]);
             if !cross || path.len() > 1 {
                 out.push(StructField::named(
                     path.join("_"),
@@ -273,14 +273,14 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
                 ));
             }
             if path.len() < degree {
-                visit(fields, cross, degree, index + usize::from(cross), path, out);
+                visit(names, cross, degree, index + usize::from(cross), path, out);
             }
             path.pop();
         }
     }
     let mut output = Vec::new();
     visit(
-        fields,
+        &names,
         cross,
         degree as usize,
         0,
