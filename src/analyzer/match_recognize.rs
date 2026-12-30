@@ -245,20 +245,14 @@ impl Analyzer<'_> {
             if !key.is_correlated && !input_columns.contains(key.column.id) {
                 continue;
             }
-            let replacement = self.new_column_with_collation(
-                PARTITION_BY_PRODUCER,
-                Arc::clone(&key.column.name),
-                key.column.ty.clone(),
-                key.column.collation.clone(),
-            );
-            computed.push(r::ComputedColumn {
-                column: replacement.clone(),
-                expr: r::Expr::ColumnRef {
-                    column: key.column.clone(),
-                    is_correlated: key.is_correlated,
-                },
-            });
-            *key = r::KeyColumnRef::local(replacement);
+            let read = r::Expr::ColumnRef {
+                column: key.column.clone(),
+                is_correlated: key.is_correlated,
+            };
+            let name = Arc::clone(&key.column.name);
+            let replacement = self.compute_column(PARTITION_BY_PRODUCER, name, read);
+            *key = r::KeyColumnRef::local(replacement.column.clone());
+            computed.push(replacement);
         }
         let input = if computed.is_empty() {
             input

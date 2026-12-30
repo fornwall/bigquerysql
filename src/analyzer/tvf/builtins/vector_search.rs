@@ -20,33 +20,25 @@ const MAX_DISTANCE: usize = 9;
 const OPTIONS: usize = 10;
 
 pub(super) fn declared() -> Vec<Argument> {
+    let query_column = Argument::scalar("query_column_to_search", Type::String);
+    let query_value = Argument::new(Kind::AnyScalar).with_name("query_value");
+    let named = |name, ty, default| {
+        let argument = Argument::scalar(name, ty).optional(Some(default));
+        argument.named_only()
+    };
+    let strings = Type::Array(Type::String.into());
     vec![
         Argument::new(Kind::AnyRelation),
         Argument::scalar("column_to_search", Type::String).positional_only(),
         Argument::new(Kind::AnyRelation).optional(None),
-        Argument::scalar("query_column_to_search", Type::String).optional(Some(r::Value::Null)),
-        Argument::new(Kind::AnyScalar)
-            .with_name("query_value")
-            .optional(None)
-            .named_only(),
-        Argument::scalar("lexical_search_columns", Type::Array(Type::String.into()))
-            .optional(Some(r::Value::Null))
-            .named_only(),
-        Argument::scalar("lexical_search_query_value", Type::String)
-            .optional(Some(r::Value::Null))
-            .named_only(),
-        Argument::scalar("top_k", Type::Int64)
-            .optional(Some(r::Value::Int64(10)))
-            .named_only(),
-        Argument::scalar("distance_type", Type::String)
-            .optional(Some(r::Value::Null))
-            .named_only(),
-        Argument::scalar("max_distance", Type::Float64)
-            .optional(Some(r::Value::Null))
-            .named_only(),
-        Argument::scalar("options", Type::String)
-            .optional(Some(r::Value::Null))
-            .named_only(),
+        query_column.optional(Some(r::Value::Null)),
+        query_value.optional(None).named_only(),
+        named("lexical_search_columns", strings, r::Value::Null),
+        named("lexical_search_query_value", Type::String, r::Value::Null),
+        named("top_k", Type::Int64, r::Value::Int64(10)),
+        named("distance_type", Type::String, r::Value::Null),
+        named("max_distance", Type::Float64, r::Value::Null),
+        named("options", Type::String, r::Value::Null),
     ]
 }
 

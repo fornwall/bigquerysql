@@ -49,37 +49,33 @@ pub(super) fn check_arguments(
 ) -> Result<Vec<Option<Vec<RelationColumnMatch>>>> {
     let mut matches = Vec::with_capacity(arguments.len());
     for (index, (argument, expected)) in arguments.iter().zip(call.declared).enumerate() {
-        let reason = match (&argument.value, &expected.kind) {
+        let columns = match (&argument.value, &expected.kind) {
             (PassedValue::Omitted, _)
             | (PassedValue::Expr(_), Kind::AnyScalar)
-            | (PassedValue::Relation(..), Kind::AnyRelation) => {
-                matches.push(None);
-                continue;
-            }
+            | (PassedValue::Relation(..), Kind::AnyRelation) => Ok(None),
             (PassedValue::Expr(expr), Kind::Scalar(ty)) => {
                 if types::implicitly_coerces_to(expr, ty) {
-                    matches.push(None);
-                    continue;
+                    Ok(None)
+                } else {
+                    let found = argument_user_facing_name(expr);
+                    Err(unable_to_coerce(&found, &ty.short_type_name()))
                 }
-                unable_to_coerce(&argument_user_facing_name(expr), &ty.short_type_name())
             }
-            (PassedValue::Relation(_, names), Kind::RelationWithSchema(columns)) => {
-                let columns = match_relation_schema(call, names, argument.span, columns, index)?;
-                matches.push(Some(columns));
-                continue;
-            }
-            (value, kind) => {
-                format!("expected {}, found {}", kind_name(kind), value_name(value))
-            }
+            (PassedValue::Relation(_, names), Kind::RelationWithSchema(columns)) => Ok(Some(
+                match_relation_schema(call, names, argument.span, columns, index)?,
+            )),
+            (value, kind) => Err(format!(
+                "expected {}, found {}",
+                kind_name(kind),
+                value_name(value)
+            )),
         };
-        let named = call
-            .slots
-            .iter()
-            .zip(call.names)
-            .any(|(slot, name)| *slot == index && name.is_some());
-        let name = named.then_some(expected.name.as_deref()).flatten();
-        let reason = at_argument(name, index, &reason);
-        return Err(tvf_signature_error(call, &reason, arguments));
+        matches.push(columns.map_err(|reason| {
+            let mut names = call.slots.iter().zip(call.names);
+            let named = names.any(|(slot, name)| *slot == index && name.is_some());
+            let name = expected.name.as_deref().filter(|_| named);
+            tvf_signature_error(call, &at_argument(name, index, &reason), arguments)
+        })?);
     }
     Ok(matches)
 }

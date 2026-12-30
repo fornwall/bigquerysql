@@ -378,11 +378,9 @@ impl Analyzer<'_> {
             let mut column = source.column.clone();
             if let Some(ty) = cast_to {
                 let cast = r::Expr::cast(r::Expr::local_column_ref(column), ty.clone());
-                column = self.new_column(producer.as_str(), Arc::clone(&name), ty.clone());
-                exprs.push(r::ComputedColumn {
-                    column: column.clone(),
-                    expr: cast,
-                });
+                let computed = self.compute_column(&producer, Arc::clone(&name), cast);
+                column = computed.column.clone();
+                exprs.push(computed);
             }
             names.push(NamedColumn::explicit(name, column));
         }

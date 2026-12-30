@@ -300,17 +300,13 @@ impl Analyzer<'_> {
                 if let Some(at) = *at {
                     return item.output_column_list[at].clone();
                 }
-                let null = self.new_column(
-                    "$null_column_for_outer_set_op",
-                    column.name.clone(),
-                    column.ty.clone(),
-                );
-                self.recorded_column_access.insert(null.id);
-                exprs.push(r::ComputedColumn {
-                    column: null.clone(),
-                    expr: r::Expr::literal(r::Value::Null, column.ty.clone()),
-                });
-                null
+                let null = r::Expr::literal(r::Value::Null, column.ty.clone());
+                let name = column.name.clone();
+                let null = self.compute_column("$null_column_for_outer_set_op", name, null);
+                self.recorded_column_access.insert(null.column.id);
+                let column = null.column.clone();
+                exprs.push(null);
+                column
             })
             .collect();
         item.output_column_list.clone_from(&output_column_list);

@@ -86,22 +86,16 @@ impl Analyzer<'_> {
         written: usize,
     ) -> Result<(Call, Vec<Column>)> {
         Ok(match builtin {
-            B::RangeSessionize => {
-                let (call, result) = range::resolve(arguments)?;
-                (Call::RangeSessionize(call), result)
-            }
-            B::GapFill => {
-                let (call, result) = gap_fill::resolve(arguments)?;
-                (Call::GapFill(call), result)
-            }
-            B::VectorSearch => {
-                let result = vector_search::resolve(arguments, written)?;
-                (Call::VectorSearch, result)
-            }
-            B::ExternalObjectTransform => {
-                let result = external_object_transform::resolve(arguments)?;
-                (Call::ExternalObjectTransform, result)
-            }
+            B::RangeSessionize => range::resolve(arguments)?,
+            B::GapFill => gap_fill::resolve(arguments)?,
+            B::VectorSearch => (
+                Call::VectorSearch,
+                vector_search::resolve(arguments, written)?,
+            ),
+            B::ExternalObjectTransform => (
+                Call::ExternalObjectTransform,
+                external_object_transform::resolve(arguments)?,
+            ),
             B::Appends => (Call::Appends, history::resolve(self, builtin, arguments)?),
             B::Changes => (Call::Changes, history::resolve(self, builtin, arguments)?),
             B::ExternalQuery => (

@@ -38,17 +38,16 @@ impl Analyzer<'_> {
 
     fn finish_exists_graph_scan(&mut self, input: r::Scan) -> (r::Scan, Scope) {
         let name: Arc<str> = "literal_true".into();
-        let column = self.new_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), Type::Bool);
+        let literal = r::Expr::literal(r::Value::Bool(true), Type::Bool);
+        let computed = self.compute_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), literal);
+        let column = computed.column.clone();
         self.recorded_column_access.insert(column.id);
 
         let project = project_scan(
             r::Scan::GraphRef(r::GraphRefScan {
                 column_list: input.column_list().to_vec(),
             }),
-            vec![r::ComputedColumn {
-                column: column.clone(),
-                expr: r::Expr::literal(r::Value::Bool(true), Type::Bool),
-            }],
+            vec![computed],
             vec![column.clone()],
         );
         let inner = match input {

@@ -993,16 +993,10 @@ impl Analyzer<'_> {
                 ));
             }
             let output = by_input.get_or_insert_with(named.column.id, || {
-                let column = self.new_column_with_collation(
-                    producer,
-                    Arc::clone(&named.column.name),
-                    named.column.ty.clone(),
-                    named.column.collation.clone(),
-                );
-                group_by_list.push(r::ComputedColumn {
-                    column: column.clone(),
-                    expr: r::Expr::local_column_ref(named.column.clone()),
-                });
+                let read = r::Expr::local_column_ref(named.column.clone());
+                let key = self.compute_column(producer, Arc::clone(&named.column.name), read);
+                let column = key.column.clone();
+                group_by_list.push(key);
                 column
             });
             remapped.push(named.with_column(output.clone()));
