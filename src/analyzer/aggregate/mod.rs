@@ -102,7 +102,7 @@ pub(super) struct Aggregation {
     aggregate_list: Vec<r::ComputedColumn>,
     grouping_call_list: Vec<r::GroupingCall>,
     grouping_set_list: Vec<r::GroupingSet>,
-    /// The columns of the three lists: keys, aggregates and GROUPING calls.
+    /// The columns of the three lists, or the partitioning columns of MATCH_RECOGNIZE.
     column_ids: ColumnIdSet,
     resolved_calls: HashMap<Span, r::ResolvedColumn>,
     grouped: HashMap<usize, r::ResolvedColumn>,
@@ -373,9 +373,7 @@ impl Analyzer<'_> {
     ) {
         let aggregation = self.aggregation_mut();
         for column in columns {
-            aggregation
-                .grouped
-                .get_or_insert_with(column.id, || column.clone());
+            aggregation.column_ids.insert(column.id);
             let source = super::column_producing_expr_through_projects(input, column);
             if let Some(source) = source.filter(|source| !reads_correlated_column(source)) {
                 aggregation.record_grouped_path(source, column.clone());

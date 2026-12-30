@@ -25,6 +25,12 @@ SELECT m FROM (SELECT 1 AS x, STRUCT(STRUCT(2 AS g) AS f) AS y) MATCH_RECOGNIZE(
 SELECT m FROM (SELECT 1 AS x, 2 AS z) MATCH_RECOGNIZE(PARTITION BY z + 1 ORDER BY x MEASURES z + 1 AS m PATTERN (a) DEFINE a AS TRUE)
   MATCH_RECOGNIZE MEASURES clause expression references column z which is neither grouped nor aggregated at [1:94]
 
+# A subquery of a measure reads the partitioning columns from outside
+SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)
+  tree: parameter_list=[($partitionby.y#3 INT64)]
+  tree: ColumnRef($partitionby.y#3 INT64, is_correlated)
+SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.f IN (SELECT (SELECT y.f)) AS m PATTERN (a) DEFINE a AS TRUE)
+
 # Match recognize rejects array scans and bad options
 SELECT m FROM UNNEST([1]) x MATCH_RECOGNIZE(⏎             ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true)
   MATCH_RECOGNIZE is not allowed with array scans at [1:29]
