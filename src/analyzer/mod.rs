@@ -181,6 +181,9 @@ struct Analyzer<'a> {
     num_subquery_producers: usize,
     num_unnest_aliases: usize,
     recorded_column_access: prune::ColumnIdSet,
+    /// The columns of which an expression such as `(s).a` reads a field. In a subquery that is no
+    /// grouping key, as the path `s.a` is.
+    fields_read_from_an_expression: ColumnIdSet,
     with_clauses: WithClauses,
     recursion: Recursion,
     expr_context: ExprContext,
@@ -231,6 +234,7 @@ impl<'a> Analyzer<'a> {
             num_subquery_producers: 0,
             num_unnest_aliases: 0,
             recorded_column_access: prune::ColumnIdSet::default(),
+            fields_read_from_an_expression: ColumnIdSet::default(),
             with_clauses: WithClauses::default(),
             recursion: Recursion::on_this_thread(),
             expr_context: ExprContext::default(),

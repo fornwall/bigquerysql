@@ -31,7 +31,8 @@ mod post_grouping;
 pub(super) use call::{
     ModifiedAggregate, counted_aggregate, differential_privacy_form, differential_privacy_function,
 };
-use group_key::{field_path, field_path_root};
+use group_key::field_path;
+pub(crate) use group_key::field_path_root;
 pub(super) use group_key::{group_key_hash, same_expression_for_group_by, same_field_path};
 pub(super) use horizontal::HorizontalAggregateInput;
 use modifiers::grouping_or_filter_modifier;
@@ -202,6 +203,19 @@ impl Aggregation {
     /// The grouping key that takes the place of the column `id`.
     pub(super) fn grouped_column(&self, id: usize) -> Option<&r::ResolvedColumn> {
         self.grouped.get(&id)
+    }
+
+    /// Whether a field of the column `id` is a grouping key.
+    pub(super) fn groups_by_field_of(&self, id: usize) -> bool {
+        self.grouped_paths.iter().any(|(base, ..)| *base == id)
+    }
+
+    /// The grouping key that takes the place of `expr`, a field of a column.
+    pub(super) fn grouped_field(&self, expr: &r::Expr) -> Option<&r::ResolvedColumn> {
+        let (column, names) = field_path(expr)?;
+        let mut paths = self.grouped_paths.iter();
+        let (.., key) = paths.find(|(base, path, _)| *base == column.id && *path == names)?;
+        Some(key)
     }
 
     fn grouped_path_prefix(

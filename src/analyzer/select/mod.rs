@@ -752,7 +752,8 @@ impl Analyzer<'_> {
                 .flat_map(super::aggregate::Aggregation::retained_expressions)
                 .chain(computed.map(|computed| &computed.expr));
             let grouping = grouping.filter(|_| aggregating);
-            self.block.subqueries.replay(retained, grouping);
+            let subqueries = &mut self.block.subqueries;
+            subqueries.replay(retained, grouping, &self.fields_read_from_an_expression);
         }
         columns.reserve_exact(items.len());
         let mut computed = Vec::with_capacity(items.len());

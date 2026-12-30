@@ -127,7 +127,7 @@ pub(crate) fn same_field_path(a: &r::Expr, b: &r::Expr) -> bool {
 }
 
 /// The column or argument a field path starts from; `None` for another expression.
-pub(super) fn field_path_root(mut expr: &r::Expr) -> Option<&r::Expr> {
+pub(crate) fn field_path_root(mut expr: &r::Expr) -> Option<&r::Expr> {
     loop {
         expr = match field_path_step(expr) {
             FieldPathStep::Column(_) | FieldPathStep::Argument(..) => return Some(expr),

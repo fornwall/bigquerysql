@@ -49,3 +49,6 @@
 38 SELECT «CASE WHEN TRUE THEN »1« END»
 38 SELECT «CAST(»1« AS INT64)»
 1000 SELECT TRUE« AND TRUE»
+
+# A subquery of a query that groups by a field resolves once however deep it nests
+30 SELECT «(SELECT s.a + »1« FROM UNNEST([STRUCT(s.a AS a)]) AS s GROUP BY s.a)» x FROM (SELECT STRUCT(1 AS a) AS s) GROUP BY s.a

@@ -1,4 +1,4 @@
-use crate::analyzer::aggregate::Aggregation;
+use crate::analyzer::aggregate::{Aggregation, field_path_root};
 use crate::analyzer::ddl::AssignedColumn;
 use crate::analyzer::prune::referenced_column_ids;
 use crate::analyzer::scope::CorrelationScope;
@@ -26,7 +26,7 @@ const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 /// Resolving them again would make the work exponential in how deeply such SELECTs nest. An
 /// analytic second pass resolves in the first pass's scope and reuses them all. An aggregating
 /// one resolves a subquery again if it reads a column of the SELECT itself that is not a grouping
-/// key, and, for GoogleSQL's column numbers, a correlated one that is cheap to resolve. Where
+/// key, or no field of it that is one, and, for GoogleSQL's column numbers, a correlated one that is cheap to resolve. Where
 /// a reused subquery reads a variable, that has the column of the first pass. A subquery and the
 /// value of a variable are known by their addresses: the analyzer neither builds nor copies parse
 /// nodes, so both passes resolve nodes of the borrowed parse tree, where each keeps one address.
@@ -64,21 +64,32 @@ impl ResolvedSubquery {
         twice.nth(1).is_some()
     }
 
-    /// Makes the subquery read the columns of `grouping` instead of those that they replace, or
-    /// returns `false` if it reads another column of the SELECT that is not in `variables`.
-    fn read_grouped(&mut self, variables: &ColumnIdSet, grouping: &Aggregation) -> bool {
+    /// Makes the subquery read the columns of `grouping` instead of what they replace, or returns
+    /// `false` if it reads another column or field of the SELECT that is not in `variables`.
+    fn read_grouped(
+        &mut self,
+        variables: &ColumnIdSet,
+        grouping: &Aggregation,
+        fields_read_from_an_expression: &ColumnIdSet,
+    ) -> bool {
         let mut replaced = Vec::new();
+        let mut with_fields = Vec::new();
         for id in &mut self.reads {
             if variables.contains(*id) {
                 continue;
             }
-            let Some(grouped) = grouping.grouped_column(*id) else {
+            if let Some(grouped) = grouping.grouped_column(*id) {
+                replaced.push((*id, grouped));
+                *id = grouped.id;
+            } else if grouping.groups_by_field_of(*id)
+                && !fields_read_from_an_expression.contains(*id)
+            {
+                with_fields.push(*id);
+            } else {
                 return false;
-            };
-            replaced.push((*id, grouped));
-            *id = grouped.id;
+            }
         }
-        if replaced.is_empty() {
+        if replaced.is_empty() && with_fields.is_empty() {
             return true;
         }
         for_each_column_reference(&mut self.scan, &mut |column, _| {
@@ -86,17 +97,63 @@ impl ResolvedSubquery {
                 column.clone_from(grouped);
             }
         });
-        self.scan.for_each_node_mut(|node| match node {
-            NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
-                sort_parameters(&mut nested.parameter_list);
+        let mut fields = Vec::new();
+        if !with_fields.is_empty() {
+            fields = read_grouped_fields(&mut self.scan, grouping);
+            self.reads.retain(|id| !with_fields.contains(id));
+            self.reads.extend(&fields);
+        }
+        self.scan.for_each_node_mut(|node| {
+            let (parameters, subquery) = match node {
+                NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
+                    (&mut nested.parameter_list, &nested.subquery)
+                }
+                NodeMut::Scan(r::Scan::GraphCall(call)) => {
+                    (&mut call.parameter_list, &call.subquery)
+                }
+                _ => return,
+            };
+            let has_fields = |read: &r::KeyColumnRef| with_fields.contains(&read.column.id);
+            if let Some(at) = parameters.iter().position(has_fields) {
+                let is_correlated = parameters[at].is_correlated;
+                parameters.retain(|read| !has_fields(read));
+                let read = free_columns(subquery.as_node()).into_iter();
+                let read = read.filter(|column| fields.contains(&column.id)).cloned();
+                parameters.extend(read.map(|column| r::KeyColumnRef {
+                    column,
+                    is_correlated,
+                }));
             }
-            NodeMut::Scan(r::Scan::GraphCall(call)) => sort_parameters(&mut call.parameter_list),
-            _ => {}
+            sort_parameters(parameters);
         });
         let mut read = ColumnIdSet::default();
         referenced_column_ids(self.scan.as_node(), &mut read);
-        !replaced.iter().any(|(id, _)| read.contains(*id))
+        let mut replaced = replaced.iter().map(|(id, _)| id).chain(&with_fields);
+        !replaced.any(|id| read.contains(*id))
     }
+}
+
+/// Makes `scan` read the columns of `grouping` instead of the fields that they replace, and
+/// returns those that it reads now.
+fn read_grouped_fields(scan: &mut r::Scan, grouping: &Aggregation) -> Vec<usize> {
+    let mut read = Vec::new();
+    // `s.a.b` comes before the `s.a` in it, so that the longest path is replaced.
+    scan.for_each_node_mut(|node| {
+        if let NodeMut::Expr(expr) = node
+            && let Some(key) = grouping.grouped_field(expr)
+            && let Some(&r::Expr::ColumnRef { is_correlated, .. }) = field_path_root(expr)
+        {
+            if !read.contains(&key.id) {
+                read.push(key.id);
+            }
+            let column = key.clone();
+            **expr = r::Expr::ColumnRef {
+                column,
+                is_correlated,
+            };
+        }
+    });
+    read
 }
 
 impl SelectSubqueries {
@@ -118,6 +175,7 @@ impl SelectSubqueries {
         &mut self,
         retained: impl Iterator<Item = &'a r::Expr>,
         grouping: Option<&Aggregation>,
+        fields_read_from_an_expression: &ColumnIdSet,
     ) {
         if self.queries.is_empty() {
             return;
@@ -149,7 +207,12 @@ impl SelectSubqueries {
                 columns.any(|column| produced.contains(column.id))
                     || resolved.correlated
                         && grouping.is_some_and(|grouping| {
-                            !resolved.is_costly() || !resolved.read_grouped(&variables, grouping)
+                            !resolved.is_costly()
+                                || !resolved.read_grouped(
+                                    &variables,
+                                    grouping,
+                                    fields_read_from_an_expression,
+                                )
                         })
             });
         }

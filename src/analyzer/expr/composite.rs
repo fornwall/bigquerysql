@@ -1,3 +1,4 @@
+use crate::analyzer::aggregate::field_path_root;
 use crate::analyzer::expr::name::implicit_field_name;
 use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::types::{
@@ -33,6 +34,9 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let base = self.resolve_expr(expr, scope)?;
+        if let Some(r::Expr::ColumnRef { column, .. }) = field_path_root(&base) {
+            self.fields_read_from_an_expression.insert(column.id);
+        }
         self.resolve_field_access(base, name)
     }
 
