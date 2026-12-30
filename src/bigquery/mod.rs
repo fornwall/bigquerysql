@@ -33,22 +33,9 @@ use crate::ascii::AsciiCase as _;
 use crate::ast::NotSupportedStatement;
 use crate::error::Error;
 use crate::function::BuiltinFunction;
-use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
 
-/// Whether BigQuery reserves `lower`, a lower-case keyword that GoogleSQL leaves to
-/// each product to reserve: BigQuery reserves `GRAPH_TABLE`, `MATCH_RECOGNIZE` and
-/// `QUALIFY`.
-pub const fn reserves_keyword(lower: &str) -> bool {
-    keyword::str_eq(lower, "graph_table")
-        || keyword::str_eq(lower, "match_recognize")
-        || keyword::str_eq(lower, "qualify")
-}
-
-/// The lower-case keywords GoogleSQL lets a product choose to reserve; see
-/// [`reserves_keyword`] for BigQuery's choice.
-pub fn reservable_keyword_names() -> &'static [&'static str] {
-    RESERVABLE_KEYWORDS
-}
+/// The keywords that BigQuery reserves of those that GoogleSQL leaves to each product to reserve.
+pub const RESERVED_KEYWORDS: &[&str] = &["GRAPH_TABLE", "MATCH_RECOGNIZE", "QUALIFY"];
 
 /// The error, without a position, for a call to a builtin function BigQuery names but has not
 /// implemented.
@@ -110,14 +97,3 @@ pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::ENTITY_TYPES;
 /// The nested object types BigQuery accepts in the `ADD`, `ALTER` and `DROP` actions
 /// of an `ALTER` statement on a generic object.
 pub const GENERIC_SUB_ENTITY_TYPES: &[&str] = &["REPLICA"];
-
-/// Whether `name` is one of [`GENERIC_ENTITY_TYPES`], ignoring case.
-pub(crate) fn supports_generic_entity_type(name: &str) -> bool {
-    entity::Entity::of(name).is_some()
-}
-
-pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
-    GENERIC_SUB_ENTITY_TYPES
-        .iter()
-        .any(|known| name.eq_ignore_case(known))
-}

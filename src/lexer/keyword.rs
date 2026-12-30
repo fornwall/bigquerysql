@@ -1,4 +1,5 @@
 use crate::ascii::{AsciiCase as _, has_identifier_spelling};
+use crate::bigquery::RESERVED_KEYWORDS;
 use crate::encoding::literal::escape_backquoted;
 
 macro_rules! keywords {
@@ -59,8 +60,7 @@ keywords! {
 pub(crate) use Keyword as kw;
 
 /// The keywords GoogleSQL lets a product choose to reserve.
-pub(crate) const RESERVABLE_KEYWORDS: &[&str] =
-    &["align", "graph_table", "match_recognize", "per", "qualify"];
+const RESERVABLE_KEYWORDS: &[&str] = &["align", "graph_table", "match_recognize", "per", "qualify"];
 
 const RESERVED: [bool; Keyword::EVERY.len()] = {
     let mut reserved = [false; Keyword::EVERY.len()];
@@ -68,10 +68,8 @@ const RESERVED: [bool; Keyword::EVERY.len()] = {
     while i < reserved.len() {
         reserved[i] = i < Keyword::RESERVED_COUNT;
         let mut choice = 0;
-        while choice < RESERVABLE_KEYWORDS.len() {
-            let name = RESERVABLE_KEYWORDS[choice];
-            reserved[i] |= Keyword::NAMES[i].eq_ignore_ascii_case(name)
-                && crate::bigquery::reserves_keyword(name);
+        while choice < RESERVED_KEYWORDS.len() {
+            reserved[i] |= str_eq(Keyword::NAMES[i], RESERVED_KEYWORDS[choice]);
             choice += 1;
         }
         i += 1;

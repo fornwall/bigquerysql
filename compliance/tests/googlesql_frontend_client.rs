@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use bigquerysql::dialect::{reservable_keyword_names, reserves_keyword};
+use bigquerysql::dialect::RESERVED_KEYWORDS;
 use bigquerysql_compliance::corpus::format::Expected;
 use bigquerysql_compliance::parser::corpus::Root;
 use bigquerysql_compliance::reference::googlesql_frontend::Client;
@@ -131,14 +131,12 @@ fn a_request_has_the_language_options_of_bigquery() {
         assert!(matches!(answer, Expected::Tree(_)), "{answer:?}");
     }
 
-    let reserved = reservable_keyword_names().iter();
-    let reserved: Vec<_> = reserved.filter(|name| reserves_keyword(name)).collect();
-    assert_eq!(reserved, [&"graph_table", &"match_recognize", &"qualify"]);
-    let keywords = reservable_keyword_names().iter().map(|keyword| {
-        let error = reserves_keyword(keyword).then(|| {
-            let keyword = keyword.to_uppercase();
-            format!("ERROR: Syntax error: Unexpected keyword {keyword} [at 1:13]")
-        });
+    // The keywords that GoogleSQL lets a product choose to reserve.
+    let reservable = ["ALIGN", "GRAPH_TABLE", "MATCH_RECOGNIZE", "PER", "QUALIFY"];
+    let keywords = reservable.into_iter().map(|keyword| {
+        let error = RESERVED_KEYWORDS
+            .contains(&keyword)
+            .then(|| format!("ERROR: Syntax error: Unexpected keyword {keyword} [at 1:13]"));
         (format!("select 1 as {keyword}"), error)
     });
     // SUPPORTED_ENTITY and CHILD_OF_REPLICA are names of the corpus.

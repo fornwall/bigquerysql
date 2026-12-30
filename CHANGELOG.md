@@ -22,6 +22,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `QueryParameters` holds a `QueryParameter`, a type and a value, for each parameter, or infers all
   of them, which `undeclared_parameters()` then lists.
 - `TimeZone` is an enum, and `TimeZoneOffsets` returns seconds, or `None` for an unknown zone.
+- `dialect::RESERVED_KEYWORDS` replaces `reservable_keyword_names()` and `reserves_keyword()`.
 - `UserDefinedFunction::window` replaces `catalog_function_options`.
 - `ResolvedFunctionBody::nodes()` yields the aggregates of a body before its expression.
 - `encoding::decimal::numeric_coefficient_from_double` returns `None` in place of an error.

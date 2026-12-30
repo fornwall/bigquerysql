@@ -175,13 +175,8 @@ impl Drop for Client {
 /// The fields of `LanguageOptionsProto` that are lists, apart from the features.
 fn language_options() -> [(&'static str, Vec<String>); 3] {
     let names = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect();
-    let reserved = dialect::reservable_keyword_names().iter();
-    let reserved = reserved.filter(|name| dialect::reserves_keyword(name));
     [
-        (
-            "reservedKeywords",
-            reserved.map(|name| name.to_ascii_uppercase()).collect(),
-        ),
+        ("reservedKeywords", names(dialect::RESERVED_KEYWORDS)),
         (
             "supportedGenericEntityTypes",
             names(dialect::GENERIC_ENTITY_TYPES),

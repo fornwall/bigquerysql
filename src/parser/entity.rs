@@ -2,6 +2,7 @@ use super::Parser;
 use super::create::CreateHead;
 use crate::ascii::AsciiCase as _;
 use crate::ast::*;
+use crate::bigquery::entity::Entity;
 use crate::error::Span;
 use crate::lexer::keyword::{Keyword, kw, to_identifier_literal};
 use crate::lexer::token::TokenKind;
@@ -22,7 +23,7 @@ impl Parser<'_> {
     fn parse_generic_entity_type(&mut self) -> Identifier {
         let span = self.span();
         let name = self.text(span);
-        if !crate::bigquery::supports_generic_entity_type(name) {
+        if Entity::of(name).is_none() {
             let message = format!("{name} is not a supported object type");
             self.fail_unprefixed(span, message);
         }
@@ -36,7 +37,7 @@ impl Parser<'_> {
     fn parse_generic_sub_entity_type(&mut self) -> Identifier {
         let span = self.span();
         let name = self.text(span);
-        if !crate::bigquery::supports_generic_sub_entity_type(name) {
+        if !self.at(kw::REPLICA) {
             let quoted = to_identifier_literal(name);
             let message = format!("{quoted} is not a supported nested object type");
             self.fail_unprefixed(span, message);

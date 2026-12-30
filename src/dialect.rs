@@ -6,6 +6,4 @@
 //! Parsing and analysis apply the restrictions already; ordinary callers need none of these
 //! items.
 
-pub use crate::bigquery::{
-    GENERIC_ENTITY_TYPES, GENERIC_SUB_ENTITY_TYPES, reservable_keyword_names, reserves_keyword,
-};
+pub use crate::bigquery::{GENERIC_ENTITY_TYPES, GENERIC_SUB_ENTITY_TYPES, RESERVED_KEYWORDS};
