@@ -1,6 +1,8 @@
 use super::{catalog, resolved};
-use bigquerysql::ErrorKind;
-use bigquerysql::analyze;
+use bigquerysql::catalog::{CatalogError, Table};
+use bigquerysql::{Catalog, ErrorKind, analyze};
+use std::cell::Cell;
+use std::sync::Arc;
 
 #[test]
 fn a_parenthesized_query_resolves_as_the_query_inside_it() {
@@ -66,4 +68,77 @@ fn a_json_literal_nests_at_most_500_deep_in_a_query() {
         "Invalid JSON literal: syntax error while parsing value - invalid literal; last read: \
          'tru' at [1:1019]"
     );
+}
+
+/// GoogleSQL resolves some clauses twice, which doubles its work with each level.
+#[test]
+fn nested_queries_look_up_the_innermost_table_a_bounded_number_of_times() {
+    const LEVELS: usize = 14;
+    // `{k}` is a column of the level and `{outer}` one of the level around it.
+    let lists = [
+        "{} + {outer} + ROW_NUMBER() OVER () FROM UNNEST([0]) AS {k}",
+        "IF({k} IN ({}), 1, 0) + ROW_NUMBER() OVER () FROM UNNEST([0]) AS {k}",
+        "ROW_NUMBER() OVER (ORDER BY {}) FROM UNNEST([0]) AS {k}",
+        "ROW_NUMBER() OVER (ORDER BY {}) FROM UNNEST([0]) AS {k} GROUP BY {k}",
+        "WITH(v AS {k}, (SELECT MAX({k} + v) FROM (SELECT {} AS {k}))) + SUM({k}) OVER () \
+         FROM UNNEST([0]) AS {k}",
+        "COUNT(*) + {} FROM UNNEST([0]) AS {k}",
+        "WITH(v AS MAX({k}), (SELECT v + {})) FROM UNNEST([0]) AS {k}",
+        "MAX({k}) + {k} + {outer} + {} FROM UNNEST([0]) AS {k} GROUP BY {k}",
+        "WITH(v AS MAX({k}) + {k}, (SELECT v + {outer} + {})) FROM UNNEST([0]) AS {k} GROUP BY {k}",
+        "{k} + SUM(MAX({k}) GROUP BY {k}) + {} FROM UNNEST([0]) AS {k} GROUP BY {k}",
+        "a FROM (SELECT (SELECT AS STRUCT {} AS a).*, ROW_NUMBER() OVER () FROM UNNEST([0]))",
+    ];
+    let clauses = [
+        "1 FROM UNNEST([0]) AS {k} QUALIFY ROW_NUMBER() OVER (ORDER BY {}) = 1",
+        "1 FROM UNNEST([0]) AS {k} QUALIFY ROW_NUMBER() OVER () = (SELECT {k} + {outer} + {})",
+        "{k} + 1 AS a FROM UNNEST([0]) AS {k} QUALIFY ROW_NUMBER() OVER () = (SELECT a + {})",
+        "ROW_NUMBER() OVER () AS a FROM UNNEST([0]) QUALIFY a = (SELECT a + {})",
+        "1 FROM UNNEST([0]) AS {k} QUALIFY SUM((SELECT {k} + {})) = ROW_NUMBER() OVER ()",
+        "1 AS a FROM UNNEST([0]) AS {k} QUALIFY SUM({k}) = ROW_NUMBER() OVER (ORDER BY (SELECT a + {}))",
+    ];
+    let failing = [
+        "{k} FROM UNNEST([0]) AS {k} ORDER BY {}",
+        "MAX({k}) FROM UNNEST([0]) AS {k} ORDER BY (SELECT {})",
+    ];
+    super::stack_budget::on_the_parser_stack_budget(move || {
+        let valid = lists.iter().chain(&clauses);
+        let valid = valid.map(|select| (select, "(SELECT x FROM t)", true));
+        let failing = failing.iter();
+        let failing = failing.map(|select| (select, "(SELECT missing FROM t)", false));
+        for (select, innermost, is_valid) in valid.chain(failing) {
+            let sql = (1..LEVELS)
+                .rev()
+                .fold(innermost.to_owned(), |inner, level| {
+                    let select = (select.replace("{k}", &format!("k{level}")))
+                        .replace("{outer}", &format!("k{}", level - 1))
+                        .replace("{}", &inner);
+                    format!("(SELECT {select})")
+                });
+            let sql = format!("SELECT {sql} FROM UNNEST([0]) AS k0");
+            let (is_accepted, lookups) = table_lookups(&sql);
+            assert_eq!(is_accepted, is_valid, "{select}");
+            assert!(lookups <= 4, "{lookups} lookups: {select}");
+        }
+    });
+}
+
+/// Whether `sql` resolves, to a well-formed tree, and how often it looks up a table.
+fn table_lookups(sql: &str) -> (bool, usize) {
+    struct CountingCatalog(Cell<usize>);
+
+    impl Catalog for CountingCatalog {
+        fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+            assert_eq!(path, ["t"]);
+            self.0.set(self.0.get() + 1);
+            Ok(Arc::new(super::schema::table("t", "x INT64")))
+        }
+    }
+
+    let catalog = CountingCatalog(Cell::new(0));
+    let analysis = analyze(sql, &catalog);
+    if let Ok(statement) = &analysis {
+        super::assert_well_formed(sql, statement.statement());
+    }
+    (analysis.is_ok(), catalog.0.get())
 }

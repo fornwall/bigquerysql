@@ -68,6 +68,28 @@ struct SelectOutput<'a> {
     distinct_sources: Vec<r::Expr>,
 }
 
+/// What the pass over QUALIFY ahead of the select list's second one leaves for the pass after it.
+struct QualifyPrePass {
+    subqueries: SelectSubqueries,
+    /// The items whose alias stood for another column in this pass, and the ids of these columns.
+    provisional: Vec<(usize, usize)>,
+}
+
+impl QualifyPrePass {
+    /// The subqueries to reuse where the items of the select list have become `columns`.
+    fn replay(self, columns: &[NamedColumn]) -> SelectSubqueries {
+        let provisional = self.provisional.iter();
+        let replaced = provisional.map(|&(at, id)| (id, columns[at].column.clone()));
+        let replaced: Vec<_> = replaced.collect();
+        let mut subqueries = self.subqueries;
+        subqueries.replay(std::iter::empty(), &mut |subquery, variables| {
+            subquery.read_selected(variables, &replaced);
+            true
+        });
+        subqueries
+    }
+}
+
 /// The query or operator a select list belongs to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectKind {
@@ -679,11 +701,12 @@ impl Analyzer<'_> {
             force_output_columns,
             ..
         } = input;
-        if let Some(qualify) = &select.qualify
-            && !(select.group_by.is_some() || self.aggregates())
-        {
-            self.qualify_pre_pass(qualify, scope, &items, query_alias)?;
-        }
+        let pre_pass = match &select.qualify {
+            Some(qualify) if select.group_by.is_none() && !self.aggregates() => {
+                Some(self.qualify_pre_pass(qualify, scope, &items, query_alias)?)
+            }
+            _ => None,
+        };
 
         let distinct_sources = if select.distinct && order_by.is_some() {
             items.iter().map(|item| item.resolved.clone()).collect()
@@ -715,7 +738,9 @@ impl Analyzer<'_> {
             } = item.kind
             {
                 let context = kind.item_context(&item.name, Some(ast));
+                self.block.subqueries.resume();
                 item.resolved = self.resolve_expr_in(context, ast, scope)?;
+                self.block.subqueries.pause();
             }
         }
 
@@ -724,15 +749,20 @@ impl Analyzer<'_> {
         if resolve_again {
             // As in GoogleSQL, the analytic scan computes the calls of the second pass.
             self.reset_analytic();
-            let grouping = self.block.aggregation.as_deref();
+            // Without a grouping, the second pass also resolves again what the scan below computes.
+            let grouping = self.block.aggregation.as_deref().filter(|_| aggregating);
+            let computed = grouping.map(|_| &self.block.before_aggregation);
+            let computed = computed
+                .into_iter()
+                .flatten()
+                .map(|computed| &computed.expr);
             let retained = grouping.into_iter();
-            let computed = self.block.before_aggregation.iter();
-            let retained = retained
-                .flat_map(super::aggregate::Aggregation::retained_expressions)
-                .chain(computed.map(|computed| &computed.expr));
-            let grouping = grouping.filter(|_| aggregating);
+            let retained = retained.flat_map(super::aggregate::Aggregation::retained_expressions);
+            let fields = &self.fields_read_from_an_expression;
             let subqueries = &mut self.block.subqueries;
-            subqueries.replay(retained, grouping, &self.fields_read_from_an_expression);
+            subqueries.replay(retained.chain(computed), &mut |subquery, variables| {
+                grouping.is_none_or(|grouping| subquery.read_grouped(variables, grouping, fields))
+            });
         }
         columns.reserve_exact(items.len());
         let mut computed = Vec::with_capacity(items.len());
@@ -762,7 +792,9 @@ impl Analyzer<'_> {
             self.retain_select_analytics(&columns, &computed);
         }
         self.reject_window_without_surviving_calls(kind)?;
-        self.block.subqueries = SelectSubqueries::default();
+        self.block.subqueries = pre_pass.map_or_else(SelectSubqueries::default, |pre_pass| {
+            pre_pass.replay(&columns[columns.len() - items.len()..])
+        });
         Ok(SelectOutput {
             items,
             columns,
@@ -791,23 +823,36 @@ impl Analyzer<'_> {
         }
     }
 
+    /// Resolves QUALIFY ahead of the select list's second pass, only to learn whether it
+    /// aggregates.
     fn qualify_pre_pass(
         &mut self,
         qualify: &ast::Qualify,
         scope: &Scope,
         items: &[SelectItem<'_>],
         query_alias: &str,
-    ) -> Result<()> {
+    ) -> Result<Box<QualifyPrePass>> {
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
-        for item in items {
+        let mut provisional = Vec::new();
+        for (at, item) in items.iter().enumerate() {
             if is_internal_alias(&item.name) {
                 continue;
             }
             let name = Arc::clone(&item.name);
-            let column = match &item.resolved {
-                r::Expr::ColumnRef { column, .. } => column.clone(),
-                expr => self.new_column(query_alias, Arc::clone(&name), expr.ty().clone()),
+            let (column, is_provisional) = match &item.resolved {
+                r::Expr::ColumnRef { column, .. } => {
+                    (column.clone(), self.column_calls(column).analytic)
+                }
+                expr => {
+                    let (ty, collation) = (expr.ty().clone(), expr.value_collation());
+                    let name = Arc::clone(&name);
+                    let column = self.new_column_with_collation(query_alias, name, ty, collation);
+                    (column, true)
+                }
             };
+            if is_provisional {
+                provisional.push((at, column.id));
+            }
             aliases.push(NamedColumn::explicit(name, column));
         }
         let qualify_scope = scope.with_select_aliases(&shared_names(aliases));
@@ -819,11 +864,17 @@ impl Analyzer<'_> {
         };
         let analytic = self.block.analytic.clone();
         let analytic_columns = std::mem::take(&mut self.block.analytic_columns);
-        let resolved = self.resolve_expr_in(context, &qualify.expr, &qualify_scope);
+        let recording = SelectSubqueries::recording();
+        let of_the_list = std::mem::replace(&mut self.block.subqueries, recording);
+        self.resolve_expr_in(context, &qualify.expr, &qualify_scope)?;
+        let subqueries = std::mem::replace(&mut self.block.subqueries, of_the_list);
         self.block.analytic = analytic;
         self.block.analytic_columns = analytic_columns;
         self.clear_after_qualify_pre_pass();
-        resolved.map(|_| ())
+        Ok(Box::new(QualifyPrePass {
+            subqueries,
+            provisional,
+        }))
     }
 
     /// Adds the scans of the clauses after the select list, which resolved to `output`.

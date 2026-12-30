@@ -1,6 +1,7 @@
 use super::*;
 use crate::analyzer::NamedColumn;
 use crate::analyzer::scope::{RangeVariable, shared_names};
+use crate::ast::visit::Node;
 
 impl Analyzer<'_> {
     pub(crate) fn select_item_calls(&self, item: &SelectItem<'_>) -> CallKinds {
@@ -121,7 +122,12 @@ impl Analyzer<'_> {
             Ok(resolved) => return Ok(resolved),
             Err(error) => error,
         };
-        if self.expr_context.stage == Stage::AfterDistinct {
+        // Another try for an expression with a query would double the work at each level of
+        // nesting, and no key equals such an expression.
+        let mut nodes = Node::Expr(expr).descendants();
+        if self.expr_context.stage == Stage::AfterDistinct
+            || nodes.any(|node| matches!(node, Node::Query(_)))
+        {
             return Err(error);
         }
         let Some(pre_scope) = self.open_aggregation().map(|agg| agg.pre_scope.clone()) else {

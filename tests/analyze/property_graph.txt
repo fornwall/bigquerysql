@@ -697,19 +697,19 @@ GRAPH g LET k = 1 WITH k, SUM(k) + 1 AS total GROUP BY k RETURN total
 # Sql subquery aggregates keep their own producer inside a graph return
 GRAPH g LET k = 1 RETURN SUM(k) + (SELECT SUM(x) FROM UNNEST([1,2]) AS x) AS total
   tree: QueryStmt
-    output_columns: name=total column=$graph_table.total#5 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.total#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.total#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.total#5]
+    output_columns: name=total column=$graph_table.total#7 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.total#7]
+      input_scan: GraphLinearScan column_list=[$graph_table.total#7]
+        scan_list: GraphLinearScan column_list=[$graph_table.total#7]
           scan_list: ProjectScan column_list=[$graph_table.k#1]
             exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.total#5]
-            exprs: column=$graph_table.total#5 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), SubqueryExpr(Scalar, INT64)], INT64)
-              subquery: ProjectScan column_list=[$aggregate.$agg1#4]
-                input: AggregateScan column_list=[$aggregate.$agg1#4]
-                  aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#3 INT64)], INT64)
-                  input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#3 INT64 column_list=[$array.x#3]
+          scan_list: ProjectScan column_list=[$graph_table.total#7]
+            exprs: column=$graph_table.total#7 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), SubqueryExpr(Scalar, INT64)], INT64)
+              subquery: ProjectScan column_list=[$aggregate.$agg1#6]
+                input: AggregateScan column_list=[$aggregate.$agg1#6]
+                  aggregate_list: column=$aggregate.$agg1#6 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#5 INT64)], INT64)
+                  input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#5 INT64 column_list=[$array.x#5]
             input: AggregateScan column_list=[$graph_table.$agg1#2]
               aggregate_list: column=$graph_table.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64)
               input: GraphRefScan column_list=[$graph_table.k#1]

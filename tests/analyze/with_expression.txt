@@ -97,30 +97,30 @@ SELECT DISTINCT x + 1 AS q FROM (SELECT 1 AS x) AS t ORDER BY WITH(z AS 1, x)
 # A list with a window call keeps the variables that its subqueries read
 SELECT WITH(v AS x, (SELECT MAX(q) FROM UNNEST([1]) AS q WHERE q < v)) AS m, SUM(x) OVER () AS s FROM UNNEST([1, 5]) AS x
   tree: QueryStmt
-    output_columns: name=m column=$query.m#6 INT64
-    output_columns: name=s column=$analytic.s#7 INT64
-    query: ProjectScan column_list=[$query.m#6, $analytic.s#7]
-      input: AnalyticScan column_list=[$array.x#1, $query.m#6, $analytic.s#7]
+    output_columns: name=m column=$query.m#9 INT64
+    output_columns: name=s column=$analytic.s#10 INT64
+    query: ProjectScan column_list=[$query.m#9, $analytic.s#10]
+      input: AnalyticScan column_list=[$array.x#1, $query.m#9, $analytic.s#10]
         function_group_list:
-          analytic_function_list: column=$analytic.s#7 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
-        input: ProjectScan column_list=[$array.x#1, $query.m#6]
-          exprs: column=$query.m#6 INT64 expr=WithExpr(assignment_list=[($with_expr.v#2 INT64, ColumnRef($array.x#1 INT64))], SubqueryExpr(Scalar, parameter_list=[($with_expr.v#2 INT64)], INT64), INT64)
-            subquery: ProjectScan column_list=[$aggregate.$agg1#4]
-              input: AggregateScan column_list=[$aggregate.$agg1#4]
-                aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($array.q#3 INT64)], INT64)
-                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef($array.q#3 INT64), ColumnRef($with_expr.v#2 INT64, is_correlated)], BOOL) column_list=[$array.q#3]
-                  input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.q#3 INT64 column_list=[$array.q#3]
+          analytic_function_list: column=$analytic.s#10 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+        input: ProjectScan column_list=[$array.x#1, $query.m#9]
+          exprs: column=$query.m#9 INT64 expr=WithExpr(assignment_list=[($with_expr.v#6 INT64, ColumnRef($array.x#1 INT64))], SubqueryExpr(Scalar, parameter_list=[($with_expr.v#6 INT64)], INT64), INT64)
+            subquery: ProjectScan column_list=[$aggregate.$agg1#8]
+              input: AggregateScan column_list=[$aggregate.$agg1#8]
+                aggregate_list: column=$aggregate.$agg1#8 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($array.q#7 INT64)], INT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef($array.q#7 INT64), ColumnRef($with_expr.v#6 INT64, is_correlated)], BOOL) column_list=[$array.q#7]
+                  input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.q#7 INT64 column_list=[$array.q#7]
           input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(5)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 SELECT WITH(v AS SUM(x) OVER (), w AS WITH(u AS v + 1, (SELECT u + v)), EXISTS (SELECT v = w)) AS m FROM UNNEST([1, 5]) AS x
   tree: QueryStmt
-    output_columns: name=m column=$query.m#9 BOOL
-    query: ProjectScan column_list=[$query.m#9]
-      exprs: column=$query.m#9 BOOL expr=WithExpr(assignment_list=[($with_expr.v#3 INT64, ColumnRef($analytic.$analytic1#8 INT64)), ($with_expr.w#6 INT64, WithExpr(assignment_list=[($with_expr.u#4 INT64, FunctionCall($add, args=[ColumnRef($with_expr.v#3 INT64), Literal(Int64(1), INT64)], INT64))], SubqueryExpr(Scalar, parameter_list=[($with_expr.v#3 INT64), ($with_expr.u#4 INT64)], INT64), INT64))], SubqueryExpr(Exists, parameter_list=[($with_expr.v#3 INT64), ($with_expr.w#6 INT64)], BOOL), BOOL)
-        subquery: ProjectScan column_list=[$expr_subquery.$col1#5]
-          exprs: column=$expr_subquery.$col1#5 INT64 expr=FunctionCall($add, args=[ColumnRef($with_expr.u#4 INT64, is_correlated), ColumnRef($with_expr.v#3 INT64, is_correlated)], INT64)
+    output_columns: name=m column=$query.m#14 BOOL
+    query: ProjectScan column_list=[$query.m#14]
+      exprs: column=$query.m#14 BOOL expr=WithExpr(assignment_list=[($with_expr.v#9 INT64, ColumnRef($analytic.$analytic1#8 INT64)), ($with_expr.w#12 INT64, WithExpr(assignment_list=[($with_expr.u#10 INT64, FunctionCall($add, args=[ColumnRef($with_expr.v#9 INT64), Literal(Int64(1), INT64)], INT64))], SubqueryExpr(Scalar, parameter_list=[($with_expr.v#9 INT64), ($with_expr.u#10 INT64)], INT64), INT64))], SubqueryExpr(Exists, parameter_list=[($with_expr.v#9 INT64), ($with_expr.w#12 INT64)], BOOL), BOOL)
+        subquery: ProjectScan column_list=[$expr_subquery.$col1#11]
+          exprs: column=$expr_subquery.$col1#11 INT64 expr=FunctionCall($add, args=[ColumnRef($with_expr.u#10 INT64, is_correlated), ColumnRef($with_expr.v#9 INT64, is_correlated)], INT64)
           input: SingleRowScan
-        subquery: ProjectScan column_list=[$expr_subquery.$col1#7]
-          exprs: column=$expr_subquery.$col1#7 BOOL expr=FunctionCall($equal, args=[ColumnRef($with_expr.v#3 INT64, is_correlated), ColumnRef($with_expr.w#6 INT64, is_correlated)], BOOL)
+        subquery: ProjectScan column_list=[$expr_subquery.$col1#13]
+          exprs: column=$expr_subquery.$col1#13 BOOL expr=FunctionCall($equal, args=[ColumnRef($with_expr.v#9 INT64, is_correlated), ColumnRef($with_expr.w#12 INT64, is_correlated)], BOOL)
           input: SingleRowScan
       input: AnalyticScan column_list=[$array.x#1, $analytic.$analytic1#8]
         function_group_list:

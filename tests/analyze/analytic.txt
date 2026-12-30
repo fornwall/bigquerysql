@@ -1082,3 +1082,17 @@ SELECT ML.MAX_ABS_SCALER(x) OVER (PARTITION BY 1) AS c FROM UNNEST([2.5]) AS x
   non-empty OVER() clause is disallowed for function 'ml.max_abs_scaler'
 SELECT ML.LABEL_ENCODER(s) OVER w AS c FROM UNNEST(['a']) AS s WINDOW w AS (PARTITION BY s)
   non-empty OVER() clause is disallowed for function 'ml.label_encoder'
+
+# QUALIFY resolves twice, and a subquery with several lists of that kind keeps its first tree only
+# if it reads the same columns
+SELECT x + 1 AS k, ROW_NUMBER() OVER () AS r FROM UNNEST([1]) AS x QUALIFY r = (SELECT k + r + x + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))
+  tree: parameter_list=[($array.x#1 INT64), ($query.k#8 INT64), ($analytic.r#9 INT64)]
+SELECT x + 1 AS k FROM UNNEST([1]) AS x QUALIFY 1 = (SELECT MAX(q) FROM UNNEST([1]) AS q WHERE EXISTS(SELECT k + q) QUALIFY ROW_NUMBER() OVER () = 1) AND ROW_NUMBER() OVER () = 1
+  tree: SubqueryExpr(Exists, parameter_list=[($array.q#3 INT64), ($query.k#8 INT64, is_correlated)], BOOL)
+SELECT 1 FROM (SELECT 1 AS x, 3 AS y) QUALIFY SUM(3) = (SELECT 5 AS y FROM UNNEST([1, 2]) AS x QUALIFY MAX(y) = y AND ROW_NUMBER() OVER () = 1) AND ROW_NUMBER() OVER () = 1
+SELECT 5 AS x FROM UNNEST([1]) AS x QUALIFY SUM((SELECT x + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))) = 1 AND ROW_NUMBER() OVER () = 1
+  tree: AggregateFunctionCall(sum, args=[SubqueryExpr(Scalar, parameter_list=[($pre_groupby.x#9 INT64)], INT64)], INT64)
+SELECT 1 AS k FROM UNNEST([1]) AS x QUALIFY SUM(x) = (SELECT x + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1)) AND ROW_NUMBER() OVER () = 1
+  SELECT without FROM clause expression references table alias x which is neither grouped nor aggregated at [1:62]
+SELECT ROW_NUMBER() OVER () AS k FROM UNNEST([1]) AS x QUALIFY SUM((SELECT k + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))) OVER () = 1
+  Column k contains an analytic function, which is computed after this subquery at [1:76]

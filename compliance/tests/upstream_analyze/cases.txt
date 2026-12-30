@@ -496,7 +496,13 @@ SELECT Key, 1 + (SELECT Key) FROM KeyValue kv GROUP BY Key
 SELECT Key FROM KeyValue kv WHERE (SELECT kv.Value) = 'x' GROUP BY Key
 SELECT Key FROM KeyValue kv GROUP BY Key HAVING (SELECT Key) > 0
 SELECT Key FROM KeyValue kv GROUP BY Key ORDER BY (SELECT Key)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves three unused column ids before a scalar subquery in an aggregating select list, likely a discarded first resolution of the subquery, and bigquerysql does not; allocating its columns that way clears this row: SELECT SUM(Key), (SELECT COUNT(*) FROM KeyValue) FROM KeyValue
+SELECT SUM(Key), (SELECT COUNT(*) FROM KeyValue) FROM KeyValue
+# A cheap subquery resolves again with its list or QUALIFY, which its column ids show:
+SELECT ROW_NUMBER() OVER (ORDER BY (SELECT 1)), (SELECT Key) FROM KeyValue
+SELECT Key, WITH(a AS 1, b AS a + 1, (SELECT b)) FROM KeyValue GROUP BY Key
+SELECT Key, SUM(MAX(Key) GROUP BY Value) + (SELECT Key) FROM KeyValue GROUP BY Key
+SELECT Key + 1 AS k FROM KeyValue kv QUALIFY RANK() OVER (ORDER BY (SELECT 1)) = (SELECT COUNT(*) FROM KeyValue2 k2 WHERE k2.Key = k)
+SELECT 1 AS one FROM KeyValue QUALIFY SUM(SUM(Key)) OVER (ORDER BY (SELECT 1)) > (SELECT one)
 SELECT Key, EXISTS(SELECT 1 FROM KeyValue2 k2 WHERE k2.Key = kv.Key) FROM KeyValue kv GROUP BY Key
 SELECT Key, ARRAY(SELECT Key) FROM KeyValue kv GROUP BY Key
 SELECT Key, (SELECT (SELECT Key)) FROM KeyValue kv GROUP BY Key

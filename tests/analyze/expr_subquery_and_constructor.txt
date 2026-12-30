@@ -426,13 +426,13 @@ SELECT Key, (SELECT Key) FROM KeyValue kv GROUP BY Key
 SELECT SUM(x), (SELECT COUNT(*) FROM UNNEST([1, 2])) FROM UNNEST([1, 2]) AS x
   tree: QueryStmt
     output_columns: name=$col1 column=$aggregate.$agg1#2 INT64
-    output_columns: name=$col2 column=$query.$col2#5 INT64
-    query: ProjectScan column_list=[$aggregate.$agg1#2, $query.$col2#5]
-      exprs: column=$query.$col2#5 INT64 expr=SubqueryExpr(Scalar, INT64)
-        subquery: ProjectScan column_list=[$aggregate.$agg1#4]
-          input: AggregateScan column_list=[$aggregate.$agg1#4]
-            aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall($count_star, INT64)
-            input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest1#3 INT64
+    output_columns: name=$col2 column=$query.$col2#7 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#2, $query.$col2#7]
+      exprs: column=$query.$col2#7 INT64 expr=SubqueryExpr(Scalar, INT64)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#6]
+          input: AggregateScan column_list=[$aggregate.$agg1#6]
+            aggregate_list: column=$aggregate.$agg1#6 INT64 expr=AggregateFunctionCall($count_star, INT64)
+            input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest2#5 INT64
       input: AggregateScan column_list=[$aggregate.$agg1#2]
         aggregate_list: column=$aggregate.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)
         input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]

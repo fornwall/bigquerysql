@@ -5,8 +5,9 @@ use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
     AnalyticContext, Analyzer, ColumnIdSet, EnclosingQuery, ExprContext, Lookup, NamedColumn,
-    Scope, SharedNames, functions, project_scan,
+    Scope, SharedNames, Stage, functions, project_scan,
 };
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::hash::HashMap;
@@ -20,16 +21,16 @@ use std::sync::Arc;
 
 const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 
-/// The expression subqueries that the first pass over a SELECT list resolved, for the second
-/// pass to reuse, and the columns of the WITH expression variables that they may read.
+/// The expression subqueries that the first pass over a SELECT list or QUALIFY resolved, for the
+/// second pass to reuse, and the columns of the WITH expression variables that they may read.
 ///
-/// Resolving them again would make the work exponential in how deeply such SELECTs nest. An
-/// analytic second pass resolves in the first pass's scope and reuses them all. An aggregating
-/// one resolves a subquery again if it reads a column of the SELECT itself that is not a grouping
-/// key, or no field of it that is one, and, for GoogleSQL's column numbers, a correlated one that is cheap to resolve. Where
-/// a reused subquery reads a variable, that has the column of the first pass. A subquery and the
-/// value of a variable are known by their addresses: the analyzer neither builds nor copies parse
-/// nodes, so both passes resolve nodes of the borrowed parse tree, where each keeps one address.
+/// Resolving them again would make the work exponential in how deeply such SELECTs nest. Only one
+/// that is cheap to resolve is resolved again, which gives its columns GoogleSQL's numbers, and
+/// one that reads something else in the second pass: a column of the SELECT itself that is not a
+/// grouping key, or no field of it that is one. Where a reused subquery reads a variable, that has
+/// the column of the first pass. A subquery and the value of a variable are known by their
+/// addresses: the analyzer neither builds nor copies parse nodes, so both passes resolve nodes of
+/// the borrowed parse tree, where each keeps one address.
 #[derive(Default)]
 pub(crate) struct SelectSubqueries {
     reuse: Reuse,
@@ -46,13 +47,14 @@ enum Reuse {
     Replaying,
 }
 
-struct ResolvedSubquery {
+pub(crate) struct ResolvedSubquery {
     span: crate::Span,
     scan: r::Scan,
     names: SharedNames,
-    correlated: bool,
     /// The columns of the SELECT, WITH expression variables among them, that the subquery reads.
     reads: Vec<usize>,
+    /// Whether it reads the rows of the FROM clause in QUALIFY.
+    reads_rows: bool,
 }
 
 impl ResolvedSubquery {
@@ -66,7 +68,7 @@ impl ResolvedSubquery {
 
     /// Makes the subquery read the columns of `grouping` instead of what they replace, or returns
     /// `false` if it reads another column or field of the SELECT that is not in `variables`.
-    fn read_grouped(
+    pub(crate) fn read_grouped(
         &mut self,
         variables: &ColumnIdSet,
         grouping: &Aggregation,
@@ -74,45 +76,28 @@ impl ResolvedSubquery {
     ) -> bool {
         let mut replaced = Vec::new();
         let mut with_fields = Vec::new();
-        for id in &mut self.reads {
-            if variables.contains(*id) {
+        for &id in &self.reads {
+            if variables.contains(id) {
                 continue;
             }
-            if let Some(grouped) = grouping.grouped_column(*id) {
-                replaced.push((*id, grouped));
-                *id = grouped.id;
-            } else if grouping.groups_by_field_of(*id)
-                && !fields_read_from_an_expression.contains(*id)
+            if let Some(grouped) = grouping.grouped_column(id) {
+                replaced.push((id, grouped.clone()));
+            } else if grouping.groups_by_field_of(id)
+                && !fields_read_from_an_expression.contains(id)
             {
-                with_fields.push(*id);
+                with_fields.push(id);
             } else {
                 return false;
             }
         }
-        if replaced.is_empty() && with_fields.is_empty() {
+        self.read_instead(&replaced);
+        if with_fields.is_empty() {
             return true;
         }
-        for_each_column_reference(&mut self.scan, &mut |column, _| {
-            if let Some((_, grouped)) = replaced.iter().find(|(id, _)| *id == column.id) {
-                column.clone_from(grouped);
-            }
-        });
-        let mut fields = Vec::new();
-        if !with_fields.is_empty() {
-            fields = read_grouped_fields(&mut self.scan, grouping);
-            self.reads.retain(|id| !with_fields.contains(id));
-            self.reads.extend(fields.iter().map(|field| field.id));
-        }
-        self.scan.for_each_node_mut(|node| {
-            let (parameters, subquery) = match node {
-                NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
-                    (&mut nested.parameter_list, &nested.subquery)
-                }
-                NodeMut::Scan(r::Scan::GraphCall(call)) => {
-                    (&mut call.parameter_list, &call.subquery)
-                }
-                _ => return,
-            };
+        let fields = read_grouped_fields(&mut self.scan, grouping);
+        self.reads.retain(|id| !with_fields.contains(id));
+        self.reads.extend(fields.iter().map(|field| field.id));
+        for_each_parameter_list(&mut self.scan, &mut |parameters, subquery| {
             let has_fields = |read: &r::KeyColumnRef| with_fields.contains(&read.column.id);
             if let Some(at) = parameters.iter().position(has_fields) {
                 let is_correlated = parameters[at].is_correlated;
@@ -126,13 +111,63 @@ impl ResolvedSubquery {
                     is_correlated,
                 }));
             }
-            sort_parameters(parameters);
         });
         let mut read = ColumnIdSet::default();
         referenced_column_ids(self.scan.as_node(), &mut read);
-        let mut replaced = replaced.iter().map(|(id, _)| id).chain(&with_fields);
-        !replaced.any(|id| read.contains(*id))
+        !with_fields.iter().any(|id| read.contains(*id))
     }
+
+    /// Makes a subquery of QUALIFY read the columns that take the place of the `provisional` ones.
+    pub(crate) fn read_selected(
+        &mut self,
+        variables: &ColumnIdSet,
+        provisional: &[(usize, r::ResolvedColumn)],
+    ) {
+        let is_provisional = |id| provisional.iter().any(|(old, _)| *old == id);
+        let mut reads = self.reads.iter();
+        self.reads_rows = reads.any(|&id| !variables.contains(id) && !is_provisional(id));
+        self.read_instead(provisional);
+    }
+
+    /// Makes the subquery read the second column of each pair of `replaced` instead of the first.
+    fn read_instead(&mut self, replaced: &[(usize, r::ResolvedColumn)]) {
+        let replacement = |id: usize| replaced.iter().find(|(old, _)| *old == id);
+        let mut reads_one = false;
+        for id in &mut self.reads {
+            if let Some((_, column)) = replacement(*id) {
+                *id = column.id;
+                reads_one = true;
+            }
+        }
+        if !reads_one {
+            return;
+        }
+        for_each_column_reference(&mut self.scan, &mut |column, _| {
+            if let Some((_, replacement)) = replacement(column.id) {
+                column.clone_from(replacement);
+            }
+        });
+        for_each_parameter_list(&mut self.scan, &mut |_, _| {});
+    }
+}
+
+/// Calls `change` with what each subquery and inline graph call in `scan` reads from outside, and
+/// its query, and sorts the changed list.
+fn for_each_parameter_list(
+    scan: &mut r::Scan,
+    change: &mut dyn FnMut(&mut Vec<r::KeyColumnRef>, &r::Scan),
+) {
+    scan.for_each_node_mut(|node| {
+        let (parameters, subquery) = match node {
+            NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
+                (&mut nested.parameter_list, &nested.subquery)
+            }
+            NodeMut::Scan(r::Scan::GraphCall(call)) => (&mut call.parameter_list, &call.subquery),
+            _ => return,
+        };
+        change(parameters, subquery);
+        sort_parameters(parameters);
+    });
 }
 
 /// Makes `scan` read the columns of `grouping` instead of the fields that they replace, and
@@ -170,14 +205,17 @@ impl SelectSubqueries {
         self.reuse = Reuse::Off;
     }
 
-    /// Starts reusing the recorded subqueries and variables, except those `retained` first-pass
-    /// expressions still hold and, if the second pass resolves after a `grouping`, subqueries
-    /// that read more of the SELECT than those variables and the grouping keys.
+    pub(crate) fn resume(&mut self) {
+        self.reuse = Reuse::Recording;
+    }
+
+    /// Starts reusing the costly ones of the recorded subqueries that `keeps` returns `true` for,
+    /// given the ids of the recorded variables, and the variables that they read. What the
+    /// `retained` expressions of the first pass hold is not reused.
     pub(crate) fn replay<'a>(
         &mut self,
         retained: impl Iterator<Item = &'a r::Expr>,
-        grouping: Option<&Aggregation>,
-        fields_read_from_an_expression: &ColumnIdSet,
+        keeps: &mut dyn FnMut(&mut ResolvedSubquery, &ColumnIdSet) -> bool,
     ) {
         if self.queries.is_empty() {
             return;
@@ -196,33 +234,22 @@ impl SelectSubqueries {
                 }
             }
         }
-        if grouping.is_some() {
-            for variable in self.variables.values_mut() {
-                variable.take_if(|column| produced.contains(column.id));
-            }
+        for variable in self.variables.values_mut() {
+            variable.take_if(|column| produced.contains(column.id));
         }
         let variables: ColumnIdSet = self.variables.values().flatten().collect();
         for query in self.queries.values_mut() {
             query.take_if(|resolved| {
                 let mut columns = resolved.scan.column_list().iter();
                 columns.any(|column| produced.contains(column.id))
-                    || resolved.correlated
-                        && grouping.is_some_and(|grouping| {
-                            !resolved.is_costly()
-                                || !resolved.read_grouped(
-                                    &variables,
-                                    grouping,
-                                    fields_read_from_an_expression,
-                                )
-                        })
+                    || !resolved.is_costly()
+                    || !keeps(resolved, &variables)
             });
         }
-        if grouping.is_some() {
-            let queries = self.queries.values().flatten();
-            let read: ColumnIdSet = queries.flat_map(|query| &query.reads).copied().collect();
-            for variable in self.variables.values_mut() {
-                variable.take_if(|column| !read.contains(column.id));
-            }
+        let queries = self.queries.values().flatten();
+        let read: ColumnIdSet = queries.flat_map(|query| &query.reads).copied().collect();
+        for variable in self.variables.values_mut() {
+            variable.take_if(|column| !read.contains(column.id));
         }
         self.reuse = Reuse::Replaying;
     }
@@ -370,7 +397,9 @@ impl Analyzer<'_> {
         query: &ast::Query,
         scope: &Scope,
     ) -> Result<(r::Scan, SharedNames)> {
-        if let Some(resolved) = self.block.subqueries.take(query) {
+        if let Some(resolved) = self.block.subqueries.take(query)
+            && self.still_reads(&resolved, query, scope)
+        {
             self.recorded_column_access.extend(resolved.reads);
             return Ok((resolved.scan, resolved.names));
         }
@@ -388,6 +417,33 @@ impl Analyzer<'_> {
         resolved
     }
 
+    /// Whether `query` names in the second pass what `resolved` reads. That can differ in QUALIFY
+    /// for the alias of an item that calls a window function, and if only QUALIFY aggregates, which
+    /// its first pass has yet to find out.
+    fn still_reads(&self, resolved: &ResolvedSubquery, query: &ast::Query, scope: &Scope) -> bool {
+        let analytic = &self.block.analytic_columns;
+        if self.expr_context.analytic != AnalyticContext::Allowed
+            && resolved.reads.iter().any(|id| analytic.contains(*id))
+        {
+            return false;
+        }
+        if !self.aggregates() {
+            return true;
+        }
+        if self.expr_context.stage != Stage::BeforeGrouping {
+            return !resolved.reads_rows;
+        }
+        let is_alias = |name: &str| {
+            let mut errors = scope.name_errors.iter();
+            !matches!(scope.select_aliases.lookup(name), Lookup::NotFound)
+                || errors.any(|(unreadable, _)| unreadable.eq_ignore_case(name))
+        };
+        let mut nodes = ast::visit::Node::Query(query).descendants();
+        !nodes.any(|node| {
+            matches!(node, ast::visit::Node::PathExpression(path) if is_alias(&path.names[0].name))
+        })
+    }
+
     // Out of line, as are the two after it, to keep what they hold off the recursion.
     fn record_subquery(&mut self, query: &ast::Query, scan: &r::Scan, names: &SharedNames) {
         let free = free_columns(scan.as_node());
@@ -396,8 +452,8 @@ impl Analyzer<'_> {
             span: query.span,
             scan: scan.clone(),
             names: Rc::clone(names),
-            correlated: !free.is_empty(),
             reads: own.map(|column| column.id).collect(),
+            reads_rows: false,
         };
         let queries = &mut self.block.subqueries.queries;
         queries.insert(std::ptr::from_ref(query).addr(), Some(recorded));

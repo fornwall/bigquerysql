@@ -1,6 +1,5 @@
 mod aggregate_user_defined_call;
 mod alter_table;
-mod analytic;
 mod analyze_entry_points;
 mod builtin_signatures;
 mod called_body;
