@@ -16,11 +16,15 @@ use std::rc::Rc;
 const INSERT_PRODUCER: &str = "$insert";
 const INSERT_CAST_PRODUCER: &str = "$insert_cast";
 
-fn is_unwritable_partition_date(column: &Column) -> bool {
+fn is_unwritable_partition_column(column: &Column) -> bool {
     column.is_pseudo
         && !column.is_writable
-        && column.name.eq_ignore_case("_PARTITIONDATE")
-        && column.ty == Type::Date
+        && [
+            ("_PARTITIONDATE", Type::Date),
+            ("_PARTITION_LOAD_TIME", Type::Timestamp),
+        ]
+        .iter()
+        .any(|(name, ty)| column.name.eq_ignore_case(name) && column.ty == *ty)
 }
 
 fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
@@ -72,7 +76,7 @@ impl Analyzer<'_> {
 
         let insert_column_list = insert_columns(stmt, path, &table_scan, &names)?;
         self.reject_version("INSERT", stmt.span, &stmt.version_aware)?;
-        self.defer_inserted_partition_date(&table_scan, &insert_column_list, "statement");
+        self.defer_inserted_partition_column(&table_scan, &insert_column_list, "statement");
 
         if stmt.insert_mode != ast::InsertMode::Default {
             self.deferred_errors.defer(
@@ -325,7 +329,7 @@ impl Analyzer<'_> {
                 && let Some(column) = catalog_column(table_scan, column)
             {
                 verify_writable(column, "UPDATE", set.target.span())?;
-                if is_unwritable_partition_date(column) {
+                if is_unwritable_partition_column(column) {
                     self.deferred_errors.defer(
                         Before::Declaration,
                         invalid!("Unsupported column in UPDATE statement."),
@@ -476,7 +480,11 @@ impl Analyzer<'_> {
                             &target_scope.pseudo_columns,
                         )?,
                     };
-                    self.defer_inserted_partition_date(&table_scan, &insert_column_list, "clause");
+                    self.defer_inserted_partition_column(
+                        &table_scan,
+                        &insert_column_list,
+                        "clause",
+                    );
                     let row =
                         self.resolve_merge_insert_row(row, &insert_column_list, &source_scope)?;
                     self.defer_correlated_subquery(Node::InsertRow(&row), "INSERT");
@@ -504,17 +512,17 @@ impl Analyzer<'_> {
         }))
     }
 
-    fn defer_inserted_partition_date(
+    fn defer_inserted_partition_column(
         &mut self,
         scan: &r::TableScan,
         columns: &[r::ResolvedColumn],
         clause: &str,
     ) {
         let mut columns = columns.iter().map(|column| insert_column(scan, column));
-        if columns.any(is_unwritable_partition_date) {
+        if let Some(column) = columns.find(|column| is_unwritable_partition_column(column)) {
             self.deferred_errors.defer(
                 Before::Declaration,
-                invalid!("Unsupported column '_PARTITIONDATE' in INSERT {clause}."),
+                invalid!("Unsupported column '{}' in INSERT {clause}.", column.name),
             );
         }
     }
@@ -831,7 +839,7 @@ fn generalized_path_string(path: &ast::Expr) -> String {
 }
 
 fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<()> {
-    if column.is_writable || is_unwritable_partition_date(column) {
+    if column.is_writable || is_unwritable_partition_column(column) {
         return Ok(());
     }
     Err(invalid!(
