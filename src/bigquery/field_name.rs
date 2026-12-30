@@ -162,11 +162,13 @@ pub(crate) fn too_long_nested_name_error(ty: &Type) -> Option<String> {
     })
 }
 
-pub(crate) fn renamed_column_error(new_name: &str) -> Option<String> {
-    if !flexible_field_characters(new_name) {
-        return Some(invalid_query_field_name(new_name));
+/// The error BigQuery reports for a name that a table cannot have for a column or a field, whether
+/// a schema of the REST API gives it or `ALTER TABLE RENAME COLUMN`; `None` for an allowed name.
+pub fn stored_field_name_error(name: &str) -> Option<String> {
+    if !flexible_field_characters(name) {
+        return Some(invalid_query_field_name(name));
     }
-    too_long_name_error(new_name).or_else(|| reserved_field_name_error(new_name))
+    too_long_name_error(name).or_else(|| reserved_field_name_error(name))
 }
 
 #[cfg(test)]

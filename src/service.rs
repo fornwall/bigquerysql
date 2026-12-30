@@ -234,7 +234,7 @@ pub mod system_variable {
 pub mod resource {
     pub use crate::bigquery::field_name::{
         name_with_slash, published_column_name, published_field_names, reserved_column_name_error,
-        reserved_field_name_error,
+        reserved_field_name_error, stored_field_name_error,
     };
     pub use crate::bigquery::path::{
         SESSION_NOT_ALLOWED, SessionPath, session_path, temporary_table_name,
