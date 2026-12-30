@@ -1,18 +1,18 @@
 use super::fields::field_name_of;
 use super::*;
+use crate::ascii::NameSet;
 use crate::bigquery::table_schema::schema_type_name;
 use std::mem::discriminant;
 
-/// Checks that every `SET DATA TYPE` keeps the values of its column.
+/// Checks that every `SET DATA TYPE` is the only one of its column, which no action drops, and keeps
+/// its values.
 ///
 /// BigQuery names a renamed field before a collation or a type parameter that an earlier action
 /// changes, but not before an earlier change of a column with fields that it does not allow.
 pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> {
     let mut first_failure = Ok(());
-    for action in &alter.alter_action_list {
-        let r::AlterAction::AlterColumn(altered) = action else {
-            continue;
-        };
+    let mut retyped = NameSet::default();
+    for altered in altered_columns(&alter.alter_action_list) {
         let r::ColumnChange::SetDataType {
             existing: Some(existing),
             updated,
@@ -22,6 +22,17 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
         };
         let column = &altered.column;
         reject_if(renamed_field(column, column, &existing.ty, &updated.ty))?;
+        let is_dropped = alter.alter_action_list.iter().any(|action| {
+            matches!(action, r::AlterAction::DropColumn { name, .. } if name.eq_ignore_case(column))
+        });
+        if is_dropped && !altered.is_if_exists {
+            return reject_value(format!("Cannot update dropped column `{column}`."));
+        }
+        if !retyped.insert(column) {
+            return reject_value(format!(
+                "Cannot set column `{column}` data type multiple times."
+            ));
+        }
         let compatibility = column_compatibility(alter, existing, updated);
         let is_refused_record = compatibility.is_err() && existing.ty.nests_fields();
         first_failure = first_failure.and(compatibility);
@@ -199,24 +210,20 @@ pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
     )
 }
 
-/// The error for the action at `at` where an earlier one does the same to the same column.
+/// The error for the action at `at` where an earlier one does the same to the same column, but for
+/// [`SET DATA TYPE`](data_type_compatibility).
 pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> Result<()> {
     let action = &alter.alter_action_list[at];
     let r::AlterAction::AlterColumn(altered) = action else {
         return Ok(());
     };
-    let column = &altered.column;
-    let sets_type = matches!(altered.change, r::ColumnChange::SetDataType { .. });
-    if !altered_columns(&alter.alter_action_list[..at]).any(|earlier| {
-        discriminant(&earlier.change) == discriminant(&altered.change)
-            && (earlier.column == *column || sets_type && earlier.column.eq_ignore_case(column))
-    }) {
+    if matches!(altered.change, r::ColumnChange::SetDataType { .. })
+        || !altered_columns(&alter.alter_action_list[..at]).any(|earlier| {
+            discriminant(&earlier.change) == discriminant(&altered.change)
+                && earlier.column == altered.column
+        })
+    {
         return Ok(());
-    }
-    if sets_type {
-        return reject_value(format!(
-            "Cannot set column `{column}` data type multiple times."
-        ));
     }
     let name = action.sql();
     reject!(
