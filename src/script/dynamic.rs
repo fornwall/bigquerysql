@@ -9,7 +9,7 @@ use crate::types::Type;
 /// `USING` clause. Returns the text and the statement in it.
 ///
 /// `check` is the context of a check of the script, and `None` for a run. A check may not know the
-/// text, for which this returns `None`.
+/// text, for which this returns `None` and leaves the rest unchecked, as BigQuery does.
 pub fn dynamic_statement<E: StepEvaluator>(
     execute: &ast::ExecuteImmediateStatement,
     check: Option<StepContext>,
@@ -21,11 +21,10 @@ pub fn dynamic_statement<E: StepEvaluator>(
         type_of(target, evaluator.variables())?;
     }
     let (_, text) = evaluator.expression(&execute.sql, Some(&Type::String))?;
-    let text = text.filter(|text| check.is_none() || *text != Value::Null);
-    let in_procedure = check.is_some_and(|check| check.is_procedure_body);
-    if text.is_none() && in_procedure {
+    let Some(text) = text.filter(|text| check.is_none() || *text != Value::Null) else {
         return Ok(None);
-    }
+    };
+    let in_procedure = check.is_some_and(|check| check.is_procedure_body);
     let using = execute.using_clause.as_ref();
     let using = using.map_or_default(|using| &using.args[..]);
     for (index, argument) in using.iter().enumerate() {
@@ -41,8 +40,7 @@ pub fn dynamic_statement<E: StepEvaluator>(
             "EXECUTE IMMEDIATE with INTO clause cannot assign to the same variable multiple times";
         return Err(invalid!(target.span, "{message}").into());
     }
-    let parsed = text.map(|text| parse(text, execute.sql.span()));
-    Ok(parsed.transpose()?)
+    Ok(Some(parse(text, execute.sql.span())?))
 }
 
 /// Parses the text of a dynamic statement, the value of an expression at `at`.

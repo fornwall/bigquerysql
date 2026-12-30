@@ -137,6 +137,14 @@ EXECUTE IMMEDIATE 'SELECT nosuchfunc(1)'
   tree: -
 EXECUTE IMMEDIATE NULL
 EXECUTE IMMEDIATE (SELECT 'SELCT 1')
+# Of a text that only a run knows, the rest is left unchecked but for the names in INTO
+EXECUTE IMMEDIATE NULL USING nosuch
+EXECUTE IMMEDIATE (SELECT 'SELECT 1') USING nosuch
+DECLARE x INT64; EXECUTE IMMEDIATE (SELECT 'SELECT 1') INTO x, x USING 1 AS a, 2
+EXECUTE IMMEDIATE (SELECT 'SELECT 1') INTO nosuch
+  Undeclared variable: nosuch at [1:44]
+EXECUTE IMMEDIATE '' USING nosuch
+  Query error: Unrecognized name: nosuch at [1:28]
 EXECUTE IMMEDIATE 1
   Query error: Cannot coerce expression 1 to type STRING at [1:19]
 EXECUTE IMMEDIATE '  '
