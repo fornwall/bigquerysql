@@ -140,7 +140,7 @@ impl<'a> Plan<'a> {
                                 place.level -= 1;
                             } else if place.level == 1 {
                                 place.read_by = Reader::Output;
-                            } else {
+                            } else if !place.in_subquery {
                                 place.read_by = place.read_by.max(Reader::Projection);
                             }
                         }

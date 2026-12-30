@@ -141,6 +141,10 @@ CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT DISTINCT c_int64 FROM sq_scratch
   Incremental materialized view query contains unsupported feature.
 CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_string FROM (SELECT c_int64, c_string FROM sq_scratch.sweep UNION DISTINCT SELECT id, s FROM sq_scratch.lcc_src)
   Grouping key 1 of 2 is not an output column.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64, (SELECT x + 1 FROM (SELECT 1 AS x UNION DISTINCT SELECT 2)) AS n FROM sq_scratch.sweep
+  The query contains an feature that is not supported in incremental materialized views (possibly a subquery or UDF).
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64 FROM sq_scratch.sweep WHERE EXISTS (SELECT MAX(x) + 1 FROM (SELECT 1 AS x))
+  Incremental materialized views do not support the Limit operation.
 
 # That a view reads no table is told after what is wrong with its aggregation, and before the rest
 # (dry runs of 2026-12-30)
