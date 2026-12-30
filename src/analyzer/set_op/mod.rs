@@ -201,7 +201,7 @@ impl Analyzer<'_> {
     )> {
         for branch in &branches {
             self.recorded_column_access
-                .extend(branch.namelist.iter().map(|nc| nc.column.id));
+                .extend(branch.namelist.iter().map(|named| &named.column));
         }
         let by_name = syntax.first().column_match.is_some();
         let names = if by_name {
@@ -245,8 +245,7 @@ impl Analyzer<'_> {
             }
         }));
         let column_list: Vec<r::ResolvedColumn> = columns_of(&namelist);
-        self.recorded_column_access
-            .extend(column_list.iter().map(|c| c.id));
+        self.recorded_column_access.extend(&column_list);
 
         // Every branch is cast before one is padded, which the column ids show.
         let mut items = Vec::with_capacity(branches.len());

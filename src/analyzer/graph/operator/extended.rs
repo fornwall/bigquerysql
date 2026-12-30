@@ -116,7 +116,7 @@ impl Analyzer<'_> {
         for branch in &set_op.inputs {
             let resolved = self.resolve_graph_operator_list(branch, input.clone())?;
             self.recorded_column_access
-                .extend(resolved.names.iter().map(|named| named.column.id));
+                .extend(resolved.names.iter().map(|named| &named.column));
             branches.push(Branch::new((resolved.scan, resolved.names)));
         }
 
@@ -133,8 +133,7 @@ impl Analyzer<'_> {
             .zip(&supertypes)
             .map(|(name, ty)| self.new_column("$graph_set_op", name, ty.clone()))
             .collect();
-        self.recorded_column_access
-            .extend(column_list.iter().map(|column| column.id));
+        self.recorded_column_access.extend(&column_list);
         let targets: Vec<&Type> = supertypes.iter().collect();
         let mut input_item_list = Vec::with_capacity(branches.len());
         for (index, mut branch) in branches.into_iter().enumerate() {

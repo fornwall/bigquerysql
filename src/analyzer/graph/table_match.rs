@@ -27,8 +27,7 @@ impl Analyzer<'_> {
             None => (Vec::new(), pattern_names),
         };
         let column_list = columns_of(&names);
-        self.recorded_column_access
-            .extend(column_list.iter().map(|column| column.id));
+        self.recorded_column_access.extend(&column_list);
         Ok((
             r::Scan::GraphTable(r::GraphTableScan {
                 property_graph: self.property_graph(),

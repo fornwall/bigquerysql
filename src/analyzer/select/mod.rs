@@ -865,7 +865,7 @@ impl Analyzer<'_> {
             distinct_sources,
         } = output;
         self.recorded_column_access
-            .extend(columns.iter().map(|named| named.column.id));
+            .extend(columns.iter().map(|named| &named.column));
         let mut columns = shared_names(columns);
 
         let (having, qualify, mut order) = self.resolve_clauses_over_select_list(
@@ -1009,8 +1009,7 @@ impl Analyzer<'_> {
         }
 
         let column_list: Vec<_> = group_by_list.iter().map(|key| key.column.clone()).collect();
-        self.recorded_column_access
-            .extend(column_list.iter().map(|column| column.id));
+        self.recorded_column_access.extend(&column_list);
         Ok((
             r::Scan::Aggregate(Box::new(r::AggregateScan {
                 hint_list: Vec::new(),

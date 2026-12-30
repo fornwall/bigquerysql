@@ -286,8 +286,7 @@ impl Analyzer<'_> {
         clause: &ast::MatchRecognizeClause,
     ) -> Result<(r::Scan, Scope)> {
         let option_list = self.resolve_match_recognize_options(clause.options.as_ref())?;
-        let input_columns: ColumnIdSet =
-            input.column_list().iter().map(|column| column.id).collect();
+        let input_columns: ColumnIdSet = input.column_list().iter().collect();
         let (input, mut window_group) = self.resolve_match_recognize_window(
             input,
             clause.partition_by.as_ref(),
@@ -403,7 +402,7 @@ impl Analyzer<'_> {
         }));
         let mut column_list = partition_columns;
         column_list.extend(measure_columns);
-        (self.recorded_column_access).extend(column_list.iter().map(|column| column.id));
+        self.recorded_column_access.extend(&column_list);
         let output = if measures.is_empty() {
             match_scan
         } else {

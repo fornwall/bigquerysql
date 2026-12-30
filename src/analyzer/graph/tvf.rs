@@ -30,13 +30,12 @@ impl Analyzer<'_> {
 
         let scope = self.graph_scope(&input.names);
         let (mut subquery, tvf_names) = self.resolve_tvf(&call.tvf, &scope, None)?;
-        self.recorded_column_access
-            .extend(subquery.column_list().iter().map(|column| column.id));
+        self.recorded_column_access.extend(subquery.column_list());
         let names = yield_names(call, tvf_names)?;
         self.reject_graph_output_capture_collisions(&names, call.span)?;
         check_unambiguous(&names, call.span)?;
 
-        let input_ids: ColumnIdSet = input.scan.column_list().iter().map(|c| c.id).collect();
+        let input_ids: ColumnIdSet = input.scan.column_list().iter().collect();
         let parameters: Vec<_> = free_columns(Node::Scan(&subquery))
             .into_iter()
             .map(|column| r::KeyColumnRef {
@@ -95,8 +94,7 @@ impl Analyzer<'_> {
         };
         let (scan, names) =
             self.resolve_tvf(&call.tvf, &argument_scope, Some((input.scan, input.names)))?;
-        self.recorded_column_access
-            .extend(scan.column_list().iter().map(|column| column.id));
+        self.recorded_column_access.extend(scan.column_list());
         let names = yield_names(call, names)?;
         let mut seen = NameSet::default();
         for named in names.iter() {

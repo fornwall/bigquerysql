@@ -96,7 +96,7 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let mut referenced: super::prune::ColumnIdSet =
-            columns.iter().map(|named| named.column.id).collect();
+            columns.iter().map(|named| &named.column).collect();
         for computed in computed.iter().chain(&self.block.after_analytic) {
             super::prune::referenced_column_ids(
                 r::visit::Node::Expr(&computed.expr),

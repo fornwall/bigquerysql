@@ -169,8 +169,7 @@ impl Analyzer<'_> {
                 (scan, scope.columns)
             };
             let column_list = scan.column_list().to_vec();
-            self.recorded_column_access
-                .extend(column_list.iter().map(|c| c.id));
+            self.recorded_column_access.extend(&column_list);
             self.with_clauses.subqueries.push(NamedSubquery {
                 name: SubqueryName::single(&entry.name.name),
                 unique_alias: unique_alias.clone(),
@@ -240,8 +239,7 @@ impl Analyzer<'_> {
                 )
             })
             .collect();
-        self.recorded_column_access
-            .extend(columns.iter().map(|c| c.id));
+        self.recorded_column_access.extend(&columns);
         let column_ids = subquery.column_list.iter().map(|old| old.id);
         let renewed: HashMap<usize, &r::ResolvedColumn> = column_ids.zip(&columns).collect();
         let namelist = shared_names(subquery.namelist.iter().map(|named| {

@@ -187,10 +187,10 @@ impl SelectSubqueries {
             for node in expr.descendants() {
                 match node {
                     Node::Scan(scan) => {
-                        produced.extend(scan.column_list().iter().map(|column| column.id));
+                        produced.extend(scan.column_list());
                     }
                     Node::Expr(r::Expr::WithExpr(with)) => {
-                        produced.extend(with.assignment_list.iter().map(|value| value.column.id));
+                        produced.extend(with.assignment_list.iter().map(|value| &value.column));
                     }
                     _ => {}
                 }
@@ -201,8 +201,7 @@ impl SelectSubqueries {
                 variable.take_if(|column| produced.contains(column.id));
             }
         }
-        let variables = self.variables.values().flatten().map(|column| column.id);
-        let variables = variables.collect::<ColumnIdSet>();
+        let variables: ColumnIdSet = self.variables.values().flatten().collect();
         for query in self.queries.values_mut() {
             query.take_if(|resolved| {
                 let mut columns = resolved.scan.column_list().iter();
@@ -484,8 +483,7 @@ impl Analyzer<'_> {
             let input = std::mem::replace(scan, r::Scan::SingleRow);
             *scan = project_scan(input, Vec::new(), keep);
         }
-        self.recorded_column_access
-            .extend(scan.column_list().iter().map(|c| c.id));
+        self.recorded_column_access.extend(scan.column_list());
     }
 
     /// Converts `lhs` or the one column of `subquery` where their types differ. A literal on the
@@ -536,7 +534,7 @@ pub(crate) fn free_columns(root: Node<'_>) -> Vec<&r::ResolvedColumn> {
     while let Some(node) = nodes.pop() {
         node.referenced_columns(&mut read);
         match node {
-            Node::Scan(scan) => produced.extend(scan.column_list().iter().map(|c| c.id)),
+            Node::Scan(scan) => produced.extend(scan.column_list()),
             Node::Expr(r::Expr::ArrayAggregate(array)) => {
                 produced.insert(array.element_column.id);
             }
@@ -571,7 +569,7 @@ pub(crate) fn mark_parameter_references_correlated(
 ) {
     let ids: ColumnIdSet = parameters
         .iter()
-        .map(|parameter| parameter.column.id)
+        .map(|parameter| &parameter.column)
         .collect();
     for_each_column_reference(subquery, &mut |column, is_correlated| {
         *is_correlated |= ids.contains(column.id);

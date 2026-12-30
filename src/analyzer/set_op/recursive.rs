@@ -86,7 +86,7 @@ impl Analyzer<'_> {
         }
         reject_uncoercible_recursive_columns(&branch, &namelist, at)?;
         self.recorded_column_access
-            .extend(branch.namelist.iter().map(|c| c.column.id));
+            .extend(branch.namelist.iter().map(|named| &named.column));
         let producer = (syntax.op_type.producer(), seed_count);
         let mut recursive_term = self.cast_branch(&mut branch, &column_list, producer)?;
         self.pad_and_reorder(&mut recursive_term, &branch, &column_list);
@@ -128,8 +128,7 @@ impl Analyzer<'_> {
                 )
             })
             .collect();
-        self.recorded_column_access
-            .extend(columns.iter().map(|column| column.id));
+        self.recorded_column_access.extend(&columns);
         let scan = set_operation_scan(syntax, Vec::new(), seeds, columns.clone());
         r::SetOperationItem {
             scan: r::Spine::new(scan),

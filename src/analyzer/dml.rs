@@ -149,8 +149,7 @@ impl Analyzer<'_> {
         let (scan, scope) = self.resolve_query(query, INSERT_PRODUCER)?;
         let output = columns_of(&scope.columns);
         check_column_count(query.span, output.len(), insert_columns.len())?;
-        self.recorded_column_access
-            .extend(output.iter().map(|column| column.id));
+        self.recorded_column_access.extend(&output);
         for (i, (from, to)) in output.iter().zip(insert_columns).enumerate() {
             if !from.ty.equals(&to.ty)
                 && !types::type_is_assignable(&from.ty, &to.ty)

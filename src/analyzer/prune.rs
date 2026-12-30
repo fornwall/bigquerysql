@@ -35,10 +35,19 @@ impl Extend<usize> for ColumnIdSet {
     }
 }
 
-impl FromIterator<usize> for ColumnIdSet {
-    fn from_iter<T: IntoIterator<Item = usize>>(ids: T) -> Self {
+impl<'a> Extend<&'a r::ResolvedColumn> for ColumnIdSet {
+    fn extend<T: IntoIterator<Item = &'a r::ResolvedColumn>>(&mut self, columns: T) {
+        self.extend(columns.into_iter().map(|column| column.id));
+    }
+}
+
+impl<T> FromIterator<T> for ColumnIdSet
+where
+    Self: Extend<T>,
+{
+    fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
         let mut set = Self::default();
-        set.extend(ids);
+        set.extend(items);
         set
     }
 }
@@ -54,7 +63,7 @@ pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: C
 }
 
 pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
-    out.extend(root.columns_read().iter().map(|column| column.id));
+    out.extend(root.columns_read());
 }
 
 fn prune_table(table: &mut r::TableScan, referenced: &ColumnIdSet) {

@@ -62,7 +62,7 @@ impl CorrelationScope {
                     .flat_map(|variables| variables.iter()),
             )
             .chain(ranges.flat_map(RangeVariable::all_columns))
-            .map(|named| named.column.id)
+            .map(|named| &named.column)
             .collect();
         Self { scope, column_ids }
     }

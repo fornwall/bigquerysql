@@ -156,11 +156,7 @@ impl Analyzer<'_> {
             );
         }
 
-        let input_ids = input
-            .column_list()
-            .iter()
-            .map(|column| column.id)
-            .collect::<ColumnIdSet>();
+        let input_ids: ColumnIdSet = input.column_list().iter().collect();
         let mut referenced = ColumnIdSet::default();
         let group_width = unpivot.in_items[0].columns.len();
         let mut unpivot_arg_list = Vec::<r::UnpivotArg>::with_capacity(unpivot.in_items.len());
