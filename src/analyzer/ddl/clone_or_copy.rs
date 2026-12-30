@@ -1,7 +1,6 @@
 use crate::analyzer::time_travel::{AcceptedSnapshot, check_snapshot_type};
 use crate::analyzer::{Analyzer, range_variable_name, wrap_in_filter};
 use crate::ast;
-use crate::bigquery::deferred_errors::Before;
 use crate::catalog::SnapshotChecks;
 use crate::error::Result;
 use crate::resolved as r;
@@ -59,15 +58,6 @@ impl Analyzer<'_> {
         source: CloneOrCopySource<'_>,
         snapshot: Option<AcceptedSnapshot>,
     ) -> Result<r::Scan> {
-        if source.where_clause.is_some() {
-            self.deferred_errors.defer(
-                Before::Names,
-                invalid!(
-                    "CREATE TABLE {} from partition not supported",
-                    source.keyword
-                ),
-            );
-        }
         let (mut table_scan, names) = self.scan_table_at(source.path, None, snapshot.as_ref())?;
         self.read_view_body(source.path, &*table_scan.table)?;
         if let Some((for_system_time, snapshot)) = source.for_system_time.zip(snapshot) {

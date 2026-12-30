@@ -110,7 +110,9 @@ pub(super) fn table_option_values(
     let Some(days) = table_options(&table.option_list, &target.into(), values)? else {
         return Ok(());
     };
-    if created.partition_by_list.is_empty() {
+    let is_a_clone_or_copy =
+        matches!(created.stmt, S::CreateTable(create) if is_clone_or_copy(create));
+    if created.partition_by_list.is_empty() && !is_a_clone_or_copy {
         return Ok(());
     }
     if days != r::Value::Null

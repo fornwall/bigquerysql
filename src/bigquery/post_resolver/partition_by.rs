@@ -139,27 +139,13 @@ pub(super) fn date_part(expr: &r::Expr) -> Option<DateTimestampPart> {
 }
 
 /// The table that a clone or copy is made of.
-fn clone_or_copy_source(create: &r::CreateTableStmt) -> Option<&r::TableScan> {
-    let mut scan = create
-        .clone_from
-        .as_deref()
-        .or(create.copy_from.as_deref())?;
-    if let r::Scan::Filter(filter) = scan {
-        scan = &filter.input;
-    }
-    match scan {
-        r::Scan::Table(scan) => Some(scan),
-        _ => None,
-    }
-}
-
 pub(super) fn partition_only_table_options(
     created: Created<'_>,
     table: &r::CreateTableBase,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let is_a_clone_or_copy = matches!(created.stmt, S::CreateTable(create)
-        if clone_or_copy_source(create).is_some());
+    let is_a_clone_or_copy =
+        matches!(created.stmt, S::CreateTable(create) if is_clone_or_copy(create));
     let is_partitioned = !created.partition_by_list.is_empty()
         || table
             .like_table
@@ -179,8 +165,22 @@ pub(super) fn partition_only_table_options(
     Ok(())
 }
 
-pub(super) fn clone_or_copy_partition_options(create: &r::CreateTableStmt) -> Result<()> {
-    let Some(source) = clone_or_copy_source(create) else {
+/// Refuses the filter of a `CLONE` or `COPY`, which is to choose the partitions of `source`.
+pub(super) fn whole_source(source: &r::Scan, clause: &str) -> Result<()> {
+    if matches!(source, r::Scan::Filter(_)) {
+        reject!("CREATE TABLE {clause} from partition not supported");
+    }
+    Ok(())
+}
+
+pub(super) fn clone_or_copy(create: &r::CreateTableStmt) -> Result<()> {
+    let (source, clause) = match (&create.clone_from, &create.copy_from) {
+        (Some(source), _) => (source, "CLONE"),
+        (None, Some(source)) => (source, "COPY"),
+        (None, None) => return Ok(()),
+    };
+    whole_source(source, clause)?;
+    let r::Scan::Table(source) = &**source else {
         return Ok(());
     };
     if source.table.partitioning.is_some() {

@@ -259,9 +259,25 @@ CREATE TABLE d.t2 COPY t
 # A partition option reads the partitioning the derived table inherits
 CREATE TABLE d.t2 COPY t OPTIONS(partition_expiration_days=NULL)
   InvalidValue: Cannot set the partition_expiration_days option for table t, which is not partitioned
+CREATE TABLE d.t2 COPY t OPTIONS(require_partition_filter=true, partition_expiration_days=0)
+  partition_expiration_days value in table OPTIONS must be positive
+
+# A filter of the source is refused after the options of a table and before those of a snapshot
+# Dry runs in bigquerytest-503519 on 2026-12-30.
 CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(require_partition_filter=true)
-  InvalidValue: Cannot set the require_partition_filter option for table t, which is not partitioned
-  BigQuery: CREATE TABLE CLONE from partition not supported
+  CREATE TABLE CLONE from partition not supported
+CREATE TABLE d.t2 COPY t WHERE x = 1 OPTIONS(require_partition_filter=true)
+  CREATE TABLE COPY from partition not supported
+CREATE TABLE d.t2 CLONE t WHERE CAST('a' AS STRING(3)) = 'a'
+  CREATE TABLE CLONE from partition not supported
+CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(kms_key_name='x')
+  CREATE TABLE CLONE from partition not supported
+CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(partition_expiration_days=-1)
+  partition_expiration_days value in table OPTIONS must be positive
+CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(use_longest_match=TRUE)
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(description='a', description='b')
+  'description' is specified more than once in table OPTIONS
 
 # For system time as of resolves onto the clone sources scan
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'
@@ -296,8 +312,13 @@ CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(use_longest_match = TRUE, d
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(description = 'a', DESCRIPTION = 'b')
   'description' is specified more than once in snapshot table OPTIONS
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(use_longest_match = TRUE)
-  Unsupported option 'use_longest_match' in snapshot table OPTIONS
-  BigQuery: CREATE TABLE CLONE from partition not supported
+  CREATE TABLE CLONE from partition not supported
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(description = (SELECT 'x'))
+  CREATE TABLE CLONE from partition not supported
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(description = 'a', description = 'b')
+  CREATE TABLE CLONE from partition not supported
+CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(nope = 1)
+  Unknown option: nope at [1:65]
 
 # Expiration timestamp is set rather than evaluated
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(expiration_timestamp = (SELECT CURRENT_TIMESTAMP()))

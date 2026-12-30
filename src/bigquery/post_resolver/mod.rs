@@ -146,7 +146,7 @@ fn rules(
         unsupported_calls::planned_builtin_table_functions(stmt, context.options)?;
     }
     if let S::CreateTable(create) = stmt {
-        partition_by::clone_or_copy_partition_options(create)?;
+        partition_by::clone_or_copy(create)?;
     }
     if let Some(view) = view_base(stmt) {
         collation::view_columns(view)?;
@@ -333,6 +333,7 @@ fn declaration(
             external_table::declared_schema(create, &files)
         }
         S::CreateSnapshotTable(snapshot) => {
+            partition_by::whole_source(&snapshot.clone_from, "CLONE")?;
             option_values::constant_options(&snapshot.option_list, OptionTarget::SnapshotTable)
         }
         S::CreateView(view) => {
