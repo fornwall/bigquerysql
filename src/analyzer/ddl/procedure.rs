@@ -286,7 +286,9 @@ impl Analyzer<'_> {
             }
             if option.value.as_literal().is_none() {
                 let evaluator = ConstantEvaluator::Statement;
-                let evaluation = match not_constant(&option.value, evaluator) {
+                let problem = not_constant(&option.value, evaluator)
+                    .or_else(|| undeclared_parameter_error(&option.value));
+                let evaluation = match problem {
                     Some(problem) => ConstantEvaluation::EvaluationError(problem),
                     None => evaluated_constant(self.catalog, &option.value, evaluator)?,
                 };
@@ -317,6 +319,22 @@ impl Analyzer<'_> {
             Some(_) => Ok(()),
         }
     }
+}
+
+/// BigQuery's error for evaluating `value`, if that reads a parameter without a value: it names the
+/// first of them by name.
+fn undeclared_parameter_error(value: &r::Expr) -> Option<String> {
+    let nodes = r::visit::Node::Expr(value).descendants();
+    let undeclared = nodes.filter_map(|node| match node.as_expr()? {
+        r::Expr::Parameter {
+            binding: r::ParameterBinding::Name(name),
+            declaration,
+            ..
+        } if *declaration != r::ParameterDeclaration::Declared => Some(name),
+        _ => None,
+    });
+    let name = undeclared.min()?;
+    Some(format!("Incomplete query parameters {name}"))
 }
 
 fn is_set(options: &[r::ResolvedOption], name: &str) -> bool {

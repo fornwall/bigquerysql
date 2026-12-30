@@ -325,3 +325,14 @@ default: SELECT x FROM t WHERE x = ?
     Argument types: INT64, INT64
     Signature: BOOL OR ([BOOL, ...])
       Argument 2: Unable to coerce type INT64 to expected type BOOL at [1:8]
+
+# An option of a procedure that is evaluated has no value for an undeclared parameter
+@…: CREATE PROCEDURE ds.p() OPTIONS(description=@p, strict_mode=false) BEGIN SELECT 1; END
+  Query error: Incomplete query parameters p; failed to evaluate 'description' in procedure OPTIONS at [1:1]
+@…: CREATE PROCEDURE ds.p() OPTIONS(description=CONCAT(@C, @b), strict_mode=false) BEGIN SELECT 1; END
+  Query error: Incomplete query parameters b; failed to evaluate 'description' in procedure OPTIONS at [1:1]
+@…: CREATE PROCEDURE ds.p() OPTIONS(engine=@p) LANGUAGE python AS 'x'
+  Query error: Incomplete query parameters p; failed to evaluate 'engine' in procedure OPTIONS at [1:1]
+@…: CREATE PROCEDURE ds.p() OPTIONS(description=CONCAT(SESSION_USER(), @p), strict_mode=false) BEGIN SELECT 1; END
+  Query error: Found unsupported function call 'SESSION_USER'; failed to evaluate 'description' in procedure OPTIONS at [1:1]
+@p STRING: CREATE PROCEDURE ds.p() OPTIONS(description=@p, strict_mode=false) BEGIN SELECT 1; END
