@@ -1,7 +1,7 @@
 use crate::analyzer::array::{ArrayInput, ArraySource};
 use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::index::Names;
-use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
+use crate::analyzer::scope::{self, no_columns, shared_names};
 use crate::analyzer::{Analyzer, NamedColumn, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -11,7 +11,6 @@ use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::{Span, ast::JoinType as AstJoinType};
 use std::rc::Rc;
-use std::sync::Arc;
 
 const JOIN_ON_CLAUSE: &str = "JOIN ON clause";
 
@@ -119,17 +118,7 @@ impl Analyzer<'_> {
             .clone()
             .unwrap_or_else(|| self.new_subquery_producer().into());
         let (scan, scope) = self.resolve_query(&ts.query, &query_alias)?;
-        self.finish_table_subquery(ts, alias, scan, scope.columns)
-    }
-
-    fn finish_table_subquery(
-        &mut self,
-        ts: &ast::TableSubquery,
-        alias: Option<Arc<str>>,
-        scan: r::Scan,
-        columns: SharedNames,
-    ) -> Result<(r::Scan, Scope)> {
-        let scope = self.operand_scope(alias, columns.into());
+        let scope = self.operand_scope(alias, scope.columns.into());
         self.resolve_postfix_table_operators(ts.pivot.as_deref(), &ts.postfix, scan, scope)
     }
 
