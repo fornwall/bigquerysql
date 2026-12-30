@@ -1,7 +1,9 @@
 //! Relations between answers that hold for all shapes. What the shapes themselves are is
 //! measured in smallquery's spec cases.
 
-use super::overlay::{Boundaries, LineModel, Operation, PolygonModel, Region, is_empty, overlay};
+use super::overlay::{
+    Boundaries, LineModel, Operation, PolygonModel, Region, Snapping, is_empty, overlay,
+};
 use super::polygon::{Loop, Polygon};
 use super::predicates::sign;
 use super::{Point, crossing};
@@ -52,7 +54,11 @@ fn the_areas_of_a_union_and_an_intersection_add_up() {
         let [a, b] = [numbers.triangle(), numbers.triangle()];
         let sum = a.area() + b.area();
         let [a, b] = [Region::new(&[], &[], a), Region::new(&[], &[], b)];
-        let area = |operation| overlay(operation, &a, &b, BOUNDARIES, 0.0).polygon.area();
+        let area = |operation| {
+            overlay(operation, &a, &b, BOUNDARIES, Snapping::within(0.0))
+                .polygon
+                .area()
+        };
         let united = area(Operation::Union);
         let common = area(Operation::Intersection);
         let different = area(Operation::SymmetricDifference);
@@ -73,7 +79,7 @@ fn whether_an_answer_is_empty_agrees_with_the_answer() {
             Operation::Difference,
             Operation::SymmetricDifference,
         ] {
-            let answer = overlay(operation, &a, &b, BOUNDARIES, 0.0);
+            let answer = overlay(operation, &a, &b, BOUNDARIES, Snapping::within(0.0));
             let has_nothing =
                 answer.points.is_empty() && answer.lines.is_empty() && answer.polygon.is_empty();
             assert_eq!(is_empty(operation, &a, &b, BOUNDARIES), has_nothing);

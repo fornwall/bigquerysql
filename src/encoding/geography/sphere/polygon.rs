@@ -23,7 +23,7 @@ use crate::hash::HashSet;
 
 /// The point from which loops are known to have it inside or not. It is in the Arctic Ocean and
 /// on no edge that a person would draw.
-const ORIGIN: Point = Point([
+pub const ORIGIN: Point = Point([
     -0.009_999_466_435_025_02,
     0.002_592_454_260_932_412,
     0.999_946_643_502_502,

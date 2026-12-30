@@ -128,7 +128,7 @@ impl Point {
     }
 
     /// The index of the coordinate with the largest magnitude.
-    pub(crate) fn largest_component(self) -> usize {
+    pub fn largest_component(self) -> usize {
         let [x, y, z] = self.0.map(f64::abs);
         if x > y {
             if x > z { 0 } else { 2 }

@@ -1,8 +1,10 @@
 //! Makes geographies of coordinates: the checks that BigQuery does on each shape, and the union
 //! that puts the shapes in normal form.
 
+use std::collections::BTreeMap;
+
 use super::sphere::overlay::{
-    Boundaries, LineModel, Operation, Overlay, PolygonModel, Region, overlay, snap_edges,
+    Boundaries, LineModel, Operation, Overlay, PolygonModel, Region, Snapping, overlay, snap_edges,
 };
 use super::sphere::polygon::{
     INSIDE_ON_THE_RIGHT, Loop, Polygon, crossing_error, orientation_error,
@@ -340,7 +342,7 @@ fn build(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Polygon {
 /// Moves vertices of one ring onto the others where they are nearly there.
 fn snap_rings(rings: &[Vec<Point>]) -> Vec<Vec<Point>> {
     let edges: Vec<Edge> = rings.iter().flat_map(|ring| closed_edges(ring)).collect();
-    let mut chains = snap_edges(&edges, SNAP_RADIUS).into_iter();
+    let mut chains = snap_edges(&edges, Snapping::within(SNAP_RADIUS)).into_iter();
     let snapped = rings.iter().map(|ring| {
         let mut vertices: Vec<Point> = Vec::with_capacity(ring.len());
         for chain in chains.by_ref().take(ring.len()) {
@@ -472,13 +474,10 @@ pub fn union(points: Vec<Point>, lines: Vec<Vec<Point>>, polygons: Vec<Polygon>)
     }
     let of_lines = (!lines.is_empty()).then(|| Region::new(&[], &lines, Polygon::default()));
     let of_points = (!points.is_empty()).then(|| Region::new(&points, &[], Polygon::default()));
-    let polygons = polygons.into_iter();
+    let of_polygons = union_of_polygons(polygons).map(|polygon| Region::new(&[], &[], polygon));
     // The order decides which vertices lines have where they pass points, and so the order of
     // their parts.
-    let mut regions = of_lines
-        .into_iter()
-        .chain(polygons.map(|polygon| Region::new(&[], &[], polygon)))
-        .chain(of_points);
+    let mut regions = of_lines.into_iter().chain(of_polygons).chain(of_points);
     let first = regions.next().unwrap_or_default();
     let second = regions.next().unwrap_or_default();
     regions
@@ -488,10 +487,41 @@ pub fn union(points: Vec<Point>, lines: Vec<Vec<Point>>, polygons: Vec<Polygon>)
         .into()
 }
 
+/// Takes the two polygons with the fewest vertices together until one is left, which decides
+/// where its rings start.
+fn union_of_polygons(polygons: Vec<Polygon>) -> Option<Polygon> {
+    let count = |polygon: &Polygon| -> usize {
+        let loops = polygon.loops().iter();
+        loops.map(|each| each.vertices().len()).sum()
+    };
+    let mut queue: BTreeMap<(usize, usize), Polygon> = polygons
+        .into_iter()
+        .enumerate()
+        .map(|(at, polygon)| ((count(&polygon), at), polygon))
+        .collect();
+    let mut next = queue.len();
+    loop {
+        let (_, first) = queue.pop_first()?;
+        let Some((_, second)) = queue.pop_first() else {
+            return Some(first);
+        };
+        let [first, second] = [first, second].map(|polygon| Region::new(&[], &[], polygon));
+        let polygon = union_of_two(&first, &second).polygon;
+        queue.insert((count(&polygon), next), polygon);
+        next += 1;
+    }
+}
+
 fn union_of_two(a: &Region, b: &Region) -> Overlay {
     let boundaries = Boundaries {
         polygons: PolygonModel::SemiOpen,
         lines: LineModel::Closed,
     };
-    overlay(Operation::Union, a, b, boundaries, SNAP_RADIUS)
+    overlay(
+        Operation::Union,
+        a,
+        b,
+        boundaries,
+        Snapping::within(SNAP_RADIUS),
+    )
 }

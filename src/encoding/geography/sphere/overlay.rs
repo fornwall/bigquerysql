@@ -13,13 +13,14 @@
 // limitations under the License.
 //! Combines two regions: what is in one of them, in both, or in one but not in the other.
 
+pub use super::builder::Snapping;
 use super::builder::snap;
 use super::crossing::{crossing_sign, intersection, vertex_crossing};
 use super::graph::{BEFORE_REDUCTION, Graph, InputSet, InputSets, Link, reduce};
 use super::polygon::{Polygon, turn_angle};
 use super::predicates::{ordered_ccw, sign};
 use super::tree::{Bounds, Tree};
-use super::{Edge, Point};
+use super::{Edge, Point, compare};
 use crate::stable_sort::sort_by_key;
 
 /// Points, lines and a polygon, ready to be combined with others.
@@ -70,14 +71,73 @@ impl Region {
         }
     }
 
+    /// The ends of the lines after they are cut where other than two of their edges meet. What
+    /// starts and ends at the same point then has no end there.
+    fn line_ends(&self) -> Vec<Point> {
+        let is_line = |chain: &&Chain| chain.dimension == 1;
+        let lines = || self.chains.iter().filter(is_line);
+        let lines = || lines().map(|chain| &self.edges[chain.start..chain.end]);
+        let mut vertices: Vec<Point> = lines().flatten().flatten().copied().collect();
+        vertices.sort_unstable_by(compare);
+        let is_cut = |vertex: Point| {
+            let first = vertices.partition_point(|other| compare(other, &vertex).is_lt());
+            let same = vertices[first..]
+                .iter()
+                .take_while(|&&other| other == vertex);
+            same.count() != 2
+        };
+        let (mut ends, mut rings) = (Vec::new(), Vec::new());
+        for line in lines() {
+            let last = line.len() - 1;
+            let first_cut = if line[0][0] == line[last][1] {
+                line.iter().position(|edge| is_cut(edge[0])).unwrap_or(0)
+            } else {
+                0
+            };
+            let mut start = line[first_cut][0];
+            for (at, edge) in line[first_cut..]
+                .iter()
+                .chain(&line[..first_cut])
+                .enumerate()
+            {
+                if at == last || is_cut(edge[1]) {
+                    if start == edge[1] {
+                        rings.push(start);
+                    } else {
+                        ends.extend([start, edge[1]]);
+                    }
+                    start = edge[1];
+                }
+            }
+        }
+        ends.retain(|end| !rings.contains(end));
+        ends.sort_unstable_by(compare);
+        ends
+    }
+
     /// The edges of all points, lines and loops; a point is an edge that ends where it starts.
     pub fn edges(&self) -> &[Edge] {
         &self.edges
     }
 
+    /// The first vertex of every point, line and loop.
+    pub fn starts(&self) -> impl Iterator<Item = Point> + '_ {
+        self.chains.iter().map(|chain| self.edges[chain.start][0])
+    }
+
+    /// The last vertex of every point, line and loop.
+    pub fn ends(&self) -> impl Iterator<Item = Point> + '_ {
+        self.chains.iter().map(|chain| self.edges[chain.end - 1][1])
+    }
+
     /// The polygon.
     pub fn polygon(&self) -> &Polygon {
         &self.polygon
+    }
+
+    /// Whether there is nothing in the region.
+    pub fn is_empty(&self) -> bool {
+        self.edges.is_empty() && !self.polygon.is_full()
     }
 
     /// Finds the region's edges by where they are.
@@ -113,7 +173,8 @@ pub enum PolygonModel {
 /// Which of its ends belong to a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineModel {
-    /// Neither.
+    /// Neither. A line also ends where other than two edges of the lines of a region meet, but a
+    /// line that ends where it starts has no ends.
     Open,
     /// The start.
     SemiOpen,
@@ -142,18 +203,17 @@ pub struct Overlay {
     pub polygon: Polygon,
 }
 
-/// Combines two regions. Vertices nearer to each other than `snap_radius`, in radians, become
-/// one, and lines get a vertex wherever they cross.
+/// Combines two regions. Lines get a vertex wherever they cross.
 pub fn overlay(
     operation: Operation,
     a: &Region,
     b: &Region,
     boundaries: Boundaries,
-    snap_radius: f64,
+    snapping: Snapping,
 ) -> Overlay {
     let mut output = ClippedEdges::default();
     Combination::new(a, b, boundaries, Some(&mut output)).run(operation);
-    let snapped = snap(&output.edges, &output.intersections, snap_radius);
+    let snapped = snap(&output.edges, &output.intersections, snapping);
     let vertices = &snapped.vertices;
     let clipped = Clipper::new(vertices, &snapped.chains, &output).run();
     let mut sets = InputSets::default();
@@ -177,8 +237,8 @@ pub fn overlay(
 
 /// Snaps edges as [`overlay`] does and returns the vertices that each of them then passes; only
 /// one if it has shrunk to a point.
-pub fn snap_edges(edges: &[Edge], snap_radius: f64) -> Vec<Vec<Point>> {
-    let snapped = snap(edges, &[], snap_radius);
+pub fn snap_edges(edges: &[Edge], snapping: Snapping) -> Vec<Vec<Point>> {
+    let snapped = snap(edges, &[], snapping);
     let points = |chain: Vec<u32>| {
         let points = chain.into_iter().map(|at| snapped.vertices[at as usize]);
         points.collect()
@@ -265,6 +325,15 @@ enum Side {
     B,
 }
 
+impl Side {
+    fn other(self) -> Side {
+        match self {
+            Side::A => Side::B,
+            Side::B => Side::A,
+        }
+    }
+}
+
 /// How a combination is made of an intersection: of the first region or its complement, with the
 /// second or its complement, and then of the result or its complement.
 #[derive(Debug, Clone, Copy)]
@@ -280,6 +349,8 @@ struct Combination<'a> {
     boundaries: Boundaries,
     /// Without it only whether there is any edge matters.
     output: Option<&'a mut ClippedEdges>,
+    /// The ends of the lines of both regions for [`LineModel::Open`].
+    line_ends: [Vec<Point>; 2],
     crossings: Vec<Crossing>,
     /// The number in the output of each edge that others cross.
     numbers: [Vec<(usize, u32)>; 2],
@@ -340,6 +411,10 @@ impl<'a> Combination<'a> {
             b,
             boundaries,
             output,
+            line_ends: match boundaries.lines {
+                LineModel::Open => [a.line_ends(), b.line_ends()],
+                LineModel::SemiOpen | LineModel::Closed => Default::default(),
+            },
             crossings: Vec::new(),
             numbers: [Vec::new(), Vec::new()],
             pending: Vec::new(),
@@ -458,10 +533,7 @@ impl<'a> Combination<'a> {
         mut crossings: &[Crossing],
     ) -> Result<(), NotEmpty> {
         let region = self.region(side);
-        let other = self.region(match side {
-            Side::A => Side::B,
-            Side::B => Side::A,
-        });
+        let other = self.region(side.other());
         self.change(Change::Reverse(invert.this != invert.result));
         self.change(Change::InvertOther(invert.other));
         for &chain in &region.chains {
@@ -532,10 +604,7 @@ impl<'a> Combination<'a> {
         };
         let at = output.edges.len() as u32;
         if interior_crossings > 0 {
-            let other = match walk.side {
-                Side::A => Side::B,
-                Side::B => Side::A,
-            };
+            let other = walk.side.other();
             let crossed = crossed
                 .iter()
                 .map(|&(edge, left_to_right)| (at, other, edge, left_to_right));
@@ -582,15 +651,13 @@ impl<'a> Combination<'a> {
         self.put_point(point, 0)
     }
 
-    fn other(&self, side: Side) -> &'a Region {
-        match side {
-            Side::A => self.b,
-            Side::B => self.a,
-        }
+    fn is_line_end(&self, side: Side, vertex: Point) -> bool {
+        let found = self.line_ends[side as usize].binary_search_by(|end| compare(end, &vertex));
+        found.is_ok()
     }
 
     fn other_chain(&self, side: Side, edge: usize) -> Chain {
-        let chains = &self.other(side).chains;
+        let chains = &self.region(side.other()).chains;
         chains[chains.partition_point(|chain| chain.end <= edge)]
     }
 
@@ -600,15 +667,17 @@ impl<'a> Combination<'a> {
 
     /// Whether the line of an edge of the other region contains one of the edge's ends.
     fn line_contains(&self, side: Side, edge: usize, end: Point, by_point: bool) -> bool {
-        if self.boundaries.lines == LineModel::Closed {
-            return true;
+        let other = self.region(side.other());
+        match self.boundaries.lines {
+            LineModel::Closed => true,
+            LineModel::Open => !self.is_line_end(side.other(), end),
+            LineModel::SemiOpen => {
+                let chain = self.other_chain(side, edge);
+                let [from, to] = other.edges[edge];
+                let is_last = edge + 1 == chain.end && end == to;
+                !(is_last && (by_point || edge > chain.start || end != from))
+            }
         }
-        let chain = self.other_chain(side, edge);
-        let [from, to] = self.other(side).edges[edge];
-        if edge + 1 == chain.end && end == to && (by_point || edge > chain.start || end != from) {
-            return false;
-        }
-        self.boundaries.lines != LineModel::Open || edge > chain.start || end != from
     }
 
     fn matches(&self, walk: &Walk, [a0, a1]: Edge, crossings: &[Crossing]) -> Matches {
@@ -616,7 +685,7 @@ impl<'a> Combination<'a> {
         let dimension = walk.chain.dimension;
         for crossing in crossings {
             let other_dimension = self.other_dimension(walk.side, crossing.b);
-            let [b0, b1] = self.other(walk.side).edges[crossing.b];
+            let [b0, b1] = self.region(walk.side.other()).edges[crossing.b];
             if other_dimension == 0 {
                 continue;
             }
@@ -717,7 +786,7 @@ impl<'a> Combination<'a> {
             walk.inside = !walk.inside;
             matches.crossings_at_end += 1;
         }
-        let has_start = model != LineModel::Open || number > walk.chain.start;
+        let has_start = model != LineModel::Open || !self.is_line_end(walk.side, edge[0]);
         let is_start_isolated = !walk.inside && walk.emitted.is_none_or(|end| end < number);
         if is_start_isolated && !is_point && has_start && start_inside {
             self.put_point(edge[0], 1)?;
