@@ -28,7 +28,6 @@ const ANY_STRING_ARGUMENT: &str = "Templated arguments with ANY STRING are not s
 pub(crate) struct FunctionArgument {
     pub(crate) name: String,
     pub(crate) kind: TableValuedFunctionArgumentKind,
-    pub(crate) mode: ast::ProcedureParameterMode,
     pub(crate) argument_kind: r::ArgumentKind,
 }
 
@@ -134,23 +133,13 @@ fn table_function_language(
 }
 
 impl FunctionArgument {
-    /// The type of a parameter of a scalar function or procedure, which take no table.
+    /// The type of the parameter if it takes values of just one.
     fn signature_type(&self) -> Option<Type> {
         match &self.kind {
             TableValuedFunctionArgumentKind::Scalar(ty) => Some(ty.clone()),
-            TableValuedFunctionArgumentKind::AnyScalar => None,
-            _ => unreachable!("an earlier check rejects a parameter that takes a table"),
+            _ => None,
         }
     }
-}
-
-fn procedure_arguments(arguments: &[FunctionArgument]) -> Vec<r::ProcedureSignatureArgument> {
-    let argument = |argument: &FunctionArgument| r::ProcedureSignatureArgument {
-        name: argument.name.clone(),
-        mode: argument.mode,
-        ty: argument.signature_type(),
-    };
-    arguments.iter().map(argument).collect()
 }
 
 impl Analyzer<'_> {
@@ -405,9 +394,7 @@ impl Analyzer<'_> {
             self.defer_temporary_objects(query.as_node(), "table function");
         }
 
-        let is_value_table = return_schema
-            .as_ref()
-            .is_some_and(|schema| is_value_table_schema(schema));
+        let is_value_table = return_schema.as_deref().is_some_and(is_value_table_schema);
         Ok(r::Statement::CreateTableFunction(
             r::CreateTableFunctionStmt {
                 name_path: identifier_vector(&stmt.declaration.name),
@@ -486,8 +473,8 @@ impl Analyzer<'_> {
         let body_is_value_table = scope.columns.is_value_table();
         let returns_value_table = body_is_value_table
             || declared_schema
-                .as_ref()
-                .is_some_and(|schema| is_value_table_schema(schema));
+                .as_deref()
+                .is_some_and(is_value_table_schema);
         let output_column_list: Vec<r::OutputColumn> = scope
             .columns
             .iter()
@@ -534,8 +521,16 @@ impl Analyzer<'_> {
         }
         let strict_modes = self.resolve_strict_modes(stmt)?;
 
-        let arguments =
-            self.resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?;
+        let arguments: Vec<_> = self
+            .resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?
+            .into_iter()
+            .zip(&stmt.parameters.parameters)
+            .map(|(argument, parameter)| r::ProcedureSignatureArgument {
+                ty: argument.signature_type(),
+                name: argument.name,
+                mode: parameter.mode,
+            })
+            .collect();
 
         if stmt.external_security != ast::SqlSecurity::Unspecified && stmt.body.is_some() {
             reject!(
@@ -596,7 +591,7 @@ impl Analyzer<'_> {
             }
             checked(self.catalog.check_procedure_body(&ProcedureBody {
                 name_path: &stmt.name.name_strs(),
-                arguments: &procedure_arguments(&arguments),
+                arguments: &arguments,
                 span: body.span,
                 sql: self.src,
             }))?;
@@ -606,9 +601,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
             name_path: identifier_vector(&stmt.name),
             create_mode,
-            signature: r::ProcedureSignature {
-                arguments: procedure_arguments(&arguments),
-            },
+            signature: r::ProcedureSignature { arguments },
             option_list,
             procedure_body,
         }))
@@ -745,7 +738,6 @@ impl Analyzer<'_> {
             arguments.push(FunctionArgument {
                 name: name.name.to_string(),
                 kind: argument_kind,
-                mode: parameter.mode,
                 argument_kind: match (is_aggregate, parameter.is_not_aggregate) {
                     (false, _) => r::ArgumentKind::Scalar,
                     (true, false) => r::ArgumentKind::Aggregate,
@@ -790,32 +782,32 @@ impl Analyzer<'_> {
                 }
             );
         }
-        if parameter.is_table() {
-            return Err(Error::unsupported(
-                "a table argument in DROP FUNCTION (BigQuery returns internal error 21631273 for \
-                 both `ANY TABLE` and `TABLE<...>` arguments, so there is no behavior to follow)",
-            ));
-        }
         match &parameter.ty {
             ast::FunctionParameterType::Simple(ty) => {
                 self.resolve_signature_type(ty, "function arguments", TypeNames::WithInt64Aliases)
             }
-            ast::FunctionParameterType::Templated(templated) => Err(invalid!(
-                templated.span,
-                "{}",
-                match templated.kind {
-                    ast::TemplatedTypeKind::AnyString => ANY_STRING_ARGUMENT,
-                    ast::TemplatedTypeKind::AnyType => {
-                        "Templated arguments in DROP FUNCTION are not supported yet"
+            ast::FunctionParameterType::Templated(templated) if !parameter.is_table() => {
+                Err(invalid!(
+                    templated.span,
+                    "{}",
+                    match templated.kind {
+                        ast::TemplatedTypeKind::AnyString => ANY_STRING_ARGUMENT,
+                        ast::TemplatedTypeKind::AnyType => {
+                            "Templated arguments in DROP FUNCTION are not supported yet"
+                        }
+                        _ => {
+                            "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION \
+                             are not supported yet"
+                        }
                     }
-                    _ => {
-                        "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
-                         not supported yet"
-                    }
-                }
-            )),
-            ast::FunctionParameterType::Table(_) => {
-                unreachable!("a table parameter returned above")
+                ))
+            }
+            ast::FunctionParameterType::Templated(_) | ast::FunctionParameterType::Table(_) => {
+                Err(Error::unsupported(
+                    "a table argument in DROP FUNCTION (BigQuery returns internal error 21631273 \
+                     for both `ANY TABLE` and `TABLE<...>` arguments, so there is no behavior to \
+                     follow)",
+                ))
             }
         }
     }

@@ -156,7 +156,6 @@ impl Analyzer<'_> {
                 collate: stmt.collate.as_ref(),
                 partition_by: stmt.partition_by.as_ref(),
                 cluster_by: stmt.cluster_by.as_ref(),
-                with_partition_columns: None,
                 with_connection: stmt.with_connection.as_ref(),
                 scope: ast::CreateScope::Default,
                 is_or_replace: false,

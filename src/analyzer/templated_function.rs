@@ -308,7 +308,6 @@ fn body_argument(name: String, kind: TableValuedFunctionArgumentKind) -> Functio
     FunctionArgument {
         name,
         kind,
-        mode: ast::ProcedureParameterMode::In,
         argument_kind: r::ArgumentKind::Scalar,
     }
 }

@@ -19,6 +19,8 @@ use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
 use std::sync::Arc;
 
+const CREATE_EXTERNAL_TABLE: &str = "CREATE EXTERNAL TABLE";
+
 /// The pseudo-columns of an ingestion-time partitioned table, which `PARTITION BY` can name.
 const PSEUDO_COLUMNS: [(&str, Type); 2] = [
     ("_partitiondate", Type::Date),
@@ -58,7 +60,6 @@ impl Analyzer<'_> {
             partition_by_list,
             cluster_by_list,
             query,
-            ..
         } = self.resolve_create_table_base(CreateTableClauses {
             statement: if stmt.query.is_some() {
                 "CREATE TABLE AS SELECT"
@@ -74,7 +75,6 @@ impl Analyzer<'_> {
             collate: stmt.collate.as_ref(),
             partition_by: stmt.partition_by.as_ref(),
             cluster_by: stmt.cluster_by.as_ref(),
-            with_partition_columns: None,
             with_connection: stmt.with_connection.as_ref(),
             scope: stmt.scope,
             is_or_replace: stmt.is_or_replace,
@@ -147,29 +147,39 @@ impl Analyzer<'_> {
         if let Some(like) = &stmt.like_path {
             reject!(like.span, "CREATE EXTERNAL TABLE LIKE is not supported");
         }
-        let CreateTableParts {
-            base,
-            with_partition_columns,
-            ..
-        } = self.resolve_create_table_base(CreateTableClauses {
-            statement: "CREATE EXTERNAL TABLE",
-            option_target: OptionTarget::ExternalTable,
-            column_option_target: OptionTarget::ExternalTableColumn,
-            span: stmt.span,
-            name: &stmt.name,
-            elements: stmt.elements.as_ref(),
-            options: Some(&stmt.options),
-            collate: stmt.collate.as_ref(),
-            partition_by: None,
-            cluster_by: None,
-            with_partition_columns: stmt.with_partition_columns.as_ref(),
-            with_connection: stmt.with_connection.as_ref(),
-            scope: stmt.scope,
-            is_or_replace: stmt.is_or_replace,
-            is_if_not_exists: stmt.is_if_not_exists,
-            query: None,
-            like_path: None,
-        })?;
+        let mut base = self
+            .resolve_create_table_base(CreateTableClauses {
+                statement: CREATE_EXTERNAL_TABLE,
+                option_target: OptionTarget::ExternalTable,
+                column_option_target: OptionTarget::ExternalTableColumn,
+                span: stmt.span,
+                name: &stmt.name,
+                elements: stmt.elements.as_ref(),
+                options: Some(&stmt.options),
+                collate: stmt.collate.as_ref(),
+                partition_by: None,
+                cluster_by: None,
+                // It follows the partition columns.
+                with_connection: None,
+                scope: stmt.scope,
+                is_or_replace: stmt.is_or_replace,
+                is_if_not_exists: stmt.is_if_not_exists,
+                query: None,
+                like_path: None,
+            })?
+            .base;
+        let with_partition_columns = stmt
+            .with_partition_columns
+            .as_ref()
+            .map(|clause| {
+                self.resolve_with_partition_columns(
+                    clause,
+                    &stmt.name,
+                    &base.column_definition_list,
+                )
+            })
+            .transpose()?;
+        base.connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         Ok(r::Statement::CreateExternalTable(
             r::CreateExternalTableStmt {
                 base,
@@ -295,18 +305,6 @@ impl Analyzer<'_> {
             reject!(check.span, "CHECK constraints are not supported");
         }
 
-        let with_partition_columns = ast
-            .with_partition_columns
-            .map(|clause| {
-                self.resolve_with_partition_columns(
-                    clause,
-                    &table_name,
-                    &ast,
-                    &column_definition_list,
-                )
-            })
-            .transpose()?;
-
         let connection = self.resolve_with_connection_clause(ast.with_connection)?;
 
         let mut pseudo_column_list = Vec::new();
@@ -340,7 +338,6 @@ impl Analyzer<'_> {
             partition_by_list,
             cluster_by_list,
             query,
-            with_partition_columns,
         })
     }
 
@@ -361,14 +358,8 @@ impl Analyzer<'_> {
                     column.collation.clone(),
                 );
                 r::ColumnDefinition {
-                    name: column.name.to_string(),
-                    ty: column.ty.clone(),
                     annotations: annotations_of_copied_collation(&resolved.collation),
-                    column: resolved,
-                    default_value: None,
-                    identity: None,
-                    is_hidden: false,
-                    generation_error: None,
+                    ..r::ColumnDefinition::plain(column.name.to_string(), resolved)
                 }
             })
             .collect()
@@ -377,8 +368,7 @@ impl Analyzer<'_> {
     fn resolve_with_partition_columns(
         &mut self,
         clause: &ast::WithPartitionColumnsClause,
-        table_name: &str,
-        ast: &CreateTableClauses<'_>,
+        table: &ast::PathExpression,
         already_defined: &[r::ColumnDefinition],
     ) -> Result<r::WithPartitionColumns> {
         let elements = clause.elements.as_ref().map_or(&[][..], |list| list);
@@ -411,9 +401,9 @@ impl Analyzer<'_> {
         let columns = column_definitions(elements);
         let column_definition_list = self.resolve_column_definitions(
             &columns,
-            table_name,
-            ast.statement,
-            ast.column_option_target,
+            &table.to_sql(),
+            CREATE_EXTERNAL_TABLE,
+            OptionTarget::ExternalTableColumn,
             already_defined,
         )?;
         reject_generated_columns(&columns, "WITH PARTITION COLUMNS")?;
@@ -460,7 +450,6 @@ pub(crate) struct CreateTableClauses<'a> {
     pub(crate) collate: Option<&'a ast::Collate>,
     pub(crate) partition_by: Option<&'a ast::PartitionBy>,
     pub(crate) cluster_by: Option<&'a ast::ClusterBy>,
-    pub(crate) with_partition_columns: Option<&'a ast::WithPartitionColumnsClause>,
     pub(crate) with_connection: Option<&'a ast::WithConnectionClause>,
     pub(crate) scope: ast::CreateScope,
     pub(crate) is_or_replace: bool,
@@ -474,7 +463,6 @@ pub(crate) struct CreateTableParts {
     pub(crate) partition_by_list: Vec<r::Expr>,
     pub(crate) cluster_by_list: Vec<r::Expr>,
     pub(crate) query: Option<QueryOutput>,
-    pub(crate) with_partition_columns: Option<r::WithPartitionColumns>,
 }
 
 /// The kind of key among the constraints of a statement that defines no columns, a primary key

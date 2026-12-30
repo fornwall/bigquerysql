@@ -121,14 +121,12 @@ impl Analyzer<'_> {
             },
         };
         Ok(r::ColumnDefinition {
-            name: column.name.name.to_string(),
-            ty,
             annotations,
-            column: resolved,
             default_value,
             identity,
             is_hidden,
             generation_error,
+            ..r::ColumnDefinition::plain(column.name.name.to_string(), resolved)
         })
     }
 
@@ -231,23 +229,19 @@ impl Analyzer<'_> {
             .transpose()?
             .unwrap_or_default();
 
-        let annotations = if not_null
+        let is_annotated = not_null
             || !option_list.is_empty()
             || !child_list.is_empty()
             || collation_name.is_specified()
-            || type_parameters.is_specified()
-        {
-            Some(r::ColumnAnnotations {
-                collation_name,
-                not_null,
-                option_list,
-                child_list,
-                type_parameters,
-            })
-        } else {
-            None
+            || type_parameters.is_specified();
+        let annotations = r::ColumnAnnotations {
+            collation_name,
+            not_null,
+            option_list,
+            child_list,
+            type_parameters,
         };
-        Ok((ty, annotations))
+        Ok((ty, is_annotated.then_some(annotations)))
     }
 }
 

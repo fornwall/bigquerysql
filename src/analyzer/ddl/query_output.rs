@@ -119,21 +119,17 @@ impl Analyzer<'_> {
                 .iter()
                 .zip(&output_column_list)
                 .enumerate()
-                .map(|(index, (nc, oc))| r::ColumnDefinition {
-                    name: String::from(&*oc.name),
-                    ty: nc.column.ty.clone(),
-                    annotations: explicit_annotations.get(index).cloned().flatten(),
-                    column: r::ResolvedColumn::new_with_collation(
-                        self.new_column_id(),
+                .map(|(index, (nc, oc))| {
+                    let column = self.new_column_with_collation(
                         table_name,
                         Arc::clone(&nc.name),
                         nc.column.ty.clone(),
                         nc.column.collation.clone(),
-                    ),
-                    default_value: None,
-                    identity: None,
-                    is_hidden: false,
-                    generation_error: None,
+                    );
+                    r::ColumnDefinition {
+                        annotations: explicit_annotations.get(index).cloned().flatten(),
+                        ..r::ColumnDefinition::plain(oc.name.to_string(), column)
+                    }
                 })
                 .collect(),
         };

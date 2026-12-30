@@ -604,6 +604,20 @@ labelled_enum! {
 }
 
 impl ColumnDefinition {
+    /// A definition that says nothing but the name and the type of `column`.
+    pub(crate) fn plain(name: String, column: ResolvedColumn) -> Self {
+        ColumnDefinition {
+            name,
+            ty: column.ty.clone(),
+            annotations: None,
+            column,
+            default_value: None,
+            identity: None,
+            is_hidden: false,
+            generation_error: None,
+        }
+    }
+
     /// The type parameters of the column and of the types nested in it.
     pub fn type_parameter_tree(&self) -> TypeParameterTree {
         ColumnAnnotations::type_parameter_tree(self.annotations.as_ref(), &self.ty)
