@@ -316,7 +316,8 @@ impl Analyzer<'_> {
 }
 
 fn reject_value_table(scope: &Scope, operator: &str, at: Span) -> Result<()> {
-    if (scope.columns.value_tables().next()).is_some() {
+    let is_hidden = |column: &NamedColumn| column.hidden;
+    if !scope.columns.value_tables().all(is_hidden) {
         reject!(at, "{operator} is not allowed on value tables");
     }
     Ok(())

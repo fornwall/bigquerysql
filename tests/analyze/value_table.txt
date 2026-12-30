@@ -53,3 +53,21 @@ CREATE TABLE tt OPTIONS(description='a', description='b') AS SELECT AS STRUCT 1 
 # A value table field repeating in non ascii case is refused
 SELECT AS STRUCT 1 AS `ı`, 2 AS I
   unsupported: a query result whose published names `ı` and `I` repeat each other in another case, which BigQuery answers with an internal error
+
+# The fields of a value table that an alias hides are found again where a join lists its columns
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT p FROM (FROM (SELECT 1 AS b, 'x' AS a) CROSS JOIN UNNEST([STRUCT(1 AS p, 'q' AS a)]) AS u) AS c CROSS JOIN (SELECT 1 AS k)
+  Unrecognized name: p at [1:8]
+SELECT p FROM (SELECT 1 AS k) CROSS JOIN (FROM (SELECT 1 AS b, 'x' AS a) CROSS JOIN UNNEST([STRUCT(1 AS p, 'q' AS a)]) AS u) AS c
+SELECT p FROM (FROM (SELECT 1 AS b, 'x' AS a) CROSS JOIN UNNEST([STRUCT(1 AS p, 'q' AS a)]) AS u) AS c JOIN (SELECT 1 AS b) USING (b)
+SELECT a FROM (FROM (SELECT 1 AS b, 'x' AS a) CROSS JOIN UNNEST([STRUCT(1 AS p, 'q' AS a)]) AS u) AS c JOIN (SELECT 1 AS b) USING (b)
+  Column name a is ambiguous at [1:8]
+UPDATE t SET x = p FROM (FROM (SELECT 1 AS b, 'x' AS a) CROSS JOIN UNNEST([STRUCT(1 AS p, 'q' AS a)]) AS u) AS c WHERE TRUE
+
+# PIVOT refuses a value table whose fields are found, and a set operation by name one alone
+FROM (SELECT 1 AS b, 'x' AS a) CROSS JOIN UNNEST([STRUCT(1 AS p, 'q' AS a)]) AS u |> PIVOT (SUM(b) FOR a IN ('x'))
+  PIVOT is not allowed on value tables at [1:86]
+FROM (SELECT 1 AS b, 'x' AS a) CROSS JOIN UNNEST([STRUCT(1 AS p, 'q' AS a)]) AS u |> AS c |> PIVOT (SUM(b) FOR a IN ('x'))
+FROM UNNEST([STRUCT(1 AS p)]) AS u |> UNION ALL BY NAME (SELECT 2 AS p)
+  Value table type not allowed in set operations when BY NAME is used: pipe input table at [1:39]
+FROM UNNEST([STRUCT(1 AS p)]) AS u |> EXTEND 1 AS k |> UNION ALL BY NAME (SELECT STRUCT(2 AS p) AS u, 2 AS k)

@@ -1,6 +1,6 @@
 use super::aggregate::same_field_path;
 use super::ddl::AssignedColumn;
-use super::{Analyzer, NamedColumn, Scope, columns_of, types};
+use super::{Analyzer, NamedColumn, Scope, columns_of, shared_names, types};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
@@ -247,7 +247,9 @@ impl Analyzer<'_> {
         let (from_scan, update_scope) = match &stmt.from {
             None => (None, target_scope.clone()),
             Some(from) => {
-                let (scan, from_scope) = self.resolve_table_expr(&from.table)?;
+                let (scan, mut from_scope) = self.resolve_table_expr(&from.table)?;
+                let columns = from_scope.columns.iter().map(NamedColumn::listed_anew);
+                from_scope.columns = shared_names(columns);
                 let scope = scope_with_target(
                     from_scope,
                     "FROM clause",

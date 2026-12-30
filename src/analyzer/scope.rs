@@ -362,7 +362,7 @@ fn struct_field_hits(ty: &Type, name: &str) -> usize {
 }
 
 pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[&str]) -> NamedColumn {
-    let mut column = column.clone();
+    let mut column = column.listed_anew();
     if !column.is_value_table_column {
         return column;
     }
@@ -525,7 +525,7 @@ impl Scope {
             return Err(duplicate(&range_var.name));
         }
         Rc::make_mut(&mut self.range_vars).extend(other.range_vars.iter().cloned());
-        Rc::make_mut(&mut self.columns).extend(other.columns.iter().cloned());
+        Rc::make_mut(&mut self.columns).extend(other.columns.iter().map(NamedColumn::listed_anew));
         if !other.pseudo_columns.is_empty() {
             Rc::make_mut(&mut self.pseudo_columns).extend(other.pseudo_columns.iter().cloned());
         }

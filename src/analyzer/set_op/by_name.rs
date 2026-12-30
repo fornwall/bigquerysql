@@ -100,7 +100,7 @@ pub(super) fn reject_value_tables(
     syntax: &SetOperationSyntax<'_>,
     branches: &[BranchNames<'_>],
 ) -> Result<()> {
-    let value_table = |b: &&BranchNames<'_>| b.columns.iter().any(|c| c.is_value_table_column);
+    let value_table = |b: &&BranchNames<'_>| b.columns.is_value_table();
     branches.iter().find(value_table).map_or(Ok(()), |branch| {
         Err(invalid!(
             syntax.first().op.span,
