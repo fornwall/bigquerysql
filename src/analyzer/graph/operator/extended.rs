@@ -1,4 +1,3 @@
-use crate::ascii::AsciiCase as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -29,15 +28,14 @@ impl Analyzer<'_> {
         let element_type = (**element_type).clone();
         self.reject_graph_capture_redeclaration(&for_op.name.name, for_op.name.span)?;
 
-        let element_name = Arc::clone(&for_op.name.name);
         let element = self.new_column_with_collation(
             GRAPH_TABLE_PRODUCER,
-            Arc::clone(&element_name),
+            Arc::clone(&for_op.name.name),
             element_type,
             array.value_collation().child(0).clone(),
         );
         let mut names = input.names;
-        Rc::make_mut(&mut names).push(NamedColumn::explicit(element_name, element.clone()));
+        Rc::make_mut(&mut names).push(NamedColumn::explicit_of(element.clone()));
 
         let offset = if let Some(with_offset) = &for_op.with_offset {
             let (name, span): (&str, crate::Span) = match &with_offset.alias {
@@ -45,9 +43,8 @@ impl Analyzer<'_> {
                 None => ("offset", with_offset.span),
             };
             self.reject_graph_capture_redeclaration(name, span)?;
-            let name: Arc<str> = name.into();
-            let column = self.new_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), Type::Int64);
-            Rc::make_mut(&mut names).push(NamedColumn::explicit(name, column.clone()));
+            let column = self.new_column(GRAPH_TABLE_PRODUCER, name, Type::Int64);
+            Rc::make_mut(&mut names).push(NamedColumn::explicit_of(column.clone()));
             Some(column)
         } else {
             None
@@ -93,10 +90,7 @@ impl Analyzer<'_> {
         set_op: &ast::GqlSetOperation,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
-        let first = set_op
-            .metadata
-            .first()
-            .expect("a graph set operation has metadata");
+        let first = &set_op.metadata[0];
         for metadata in &set_op.metadata {
             if let Some(propagation) = &metadata.column_propagation {
                 reject!(
@@ -128,9 +122,8 @@ impl Analyzer<'_> {
             op_type,
             set_op.inputs[1].span,
         )?;
-        let column_list: Vec<r::ResolvedColumn> = names
-            .into_iter()
-            .zip(&supertypes)
+        let columns = names.into_iter().zip(&supertypes);
+        let column_list: Vec<_> = columns
             .map(|(name, ty)| self.new_column("$graph_set_op", name, ty.clone()))
             .collect();
         self.recorded_column_access.extend(&column_list);
@@ -170,20 +163,12 @@ fn align_graph_set_branches(
     error_location: crate::Span,
 ) -> Result<Vec<Arc<str>>> {
     let names = |branch: &Branch| -> Vec<Arc<str>> {
-        branch
-            .namelist
-            .iter()
-            .map(|c| Arc::clone(&c.name))
-            .collect()
+        let names = branch.namelist.iter();
+        names.map(|named| Arc::clone(&named.name)).collect()
     };
     let first_names = names(&branches[0]);
     for (index, branch) in branches.iter_mut().enumerate().skip(1) {
-        let find = |name: &Arc<str>| {
-            let mut columns = branch.namelist.iter();
-            columns
-                .find(|column| column.name.eq_ignore_case(name))
-                .cloned()
-        };
+        let find = |name: &Arc<str>| branch.namelist.first(name).cloned();
         let aligned: Option<Vec<NamedColumn>> = first_names.iter().map(find).collect();
         match aligned.filter(|_| branch.namelist.len() == first_names.len()) {
             Some(aligned) => branch.namelist = shared_names(aligned),

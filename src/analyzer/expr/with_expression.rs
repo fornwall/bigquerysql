@@ -45,7 +45,7 @@ impl Analyzer<'_> {
                 };
                 let variables = Rc::make_mut(&mut visible.variables);
                 let variables = variables.last_mut().expect("pushed above");
-                Rc::make_mut(variables).push(NamedColumn::explicit(alias, computed.column.clone()));
+                Rc::make_mut(variables).push(NamedColumn::explicit_of(computed.column.clone()));
                 assignment_list.push(computed);
             }
             let expr = analyzer.resolve_expr(output, &visible)?;

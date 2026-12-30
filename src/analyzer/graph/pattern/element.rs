@@ -140,17 +140,15 @@ impl Analyzer<'_> {
         explicit_name: Option<&ast::Identifier>,
         ty: Type,
     ) -> NamedColumn {
-        let id = self.new_column_id();
-        let name: Arc<str> = explicit_name.map_or_else(
-            || {
-                self.graph.anonymous_element_count += 1;
-                Arc::<str>::from(format!("$element{}", self.graph.anonymous_element_count))
-            },
-            |name| Arc::clone(&name.name),
-        );
-        let column = r::ResolvedColumn::new(id, "$element_table", Arc::clone(&name), ty);
+        let name = if let Some(name) = explicit_name {
+            Arc::clone(&name.name)
+        } else {
+            self.graph.anonymous_element_count += 1;
+            format!("$element{}", self.graph.anonymous_element_count).into()
+        };
+        let column = self.new_column("$element_table", name, ty);
         self.recorded_column_access.insert(column.id);
-        NamedColumn::explicit(name, column)
+        NamedColumn::explicit_of(column)
     }
 
     fn resolve_property_specification(

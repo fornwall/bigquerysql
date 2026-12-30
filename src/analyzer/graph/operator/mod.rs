@@ -116,11 +116,9 @@ impl Analyzer<'_> {
             };
         }
 
-        let column_list = scan_list
-            .last()
-            .expect("the grammar has no empty operator list")
-            .column_list()
-            .to_vec();
+        let last = scan_list.last();
+        let last = last.expect("the grammar has no empty operator list");
+        let column_list = last.column_list().to_vec();
         Ok(WorkingTable {
             scan: r::Scan::GraphLinear(r::GraphLinearScan {
                 scan_list,
@@ -255,12 +253,11 @@ impl Analyzer<'_> {
                 let expr = analyzer.resolve_expr(&definition.value, &scope)?;
                 let ast::Identifier { name, span } = &definition.name;
                 analyzer.reject_graph_capture_redeclaration(name, *span)?;
-                let name = Arc::clone(name);
                 let computed =
-                    analyzer.compute_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), expr);
+                    analyzer.compute_column(GRAPH_TABLE_PRODUCER, Arc::clone(name), expr);
                 let column = &computed.column;
                 column_list.push(column.clone());
-                Rc::make_mut(&mut names).push(NamedColumn::explicit(name, column.clone()));
+                Rc::make_mut(&mut names).push(NamedColumn::explicit_of(column.clone()));
                 exprs.push(computed);
             }
             Ok(exprs)

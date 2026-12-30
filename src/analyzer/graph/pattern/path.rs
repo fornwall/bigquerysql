@@ -45,7 +45,7 @@ impl Analyzer<'_> {
                 element: named.column.clone(),
                 array: array.clone(),
             });
-            group_names.push(NamedColumn::explicit(named.name.clone(), array));
+            group_names.push(NamedColumn::explicit_of(array));
         }
         (group_names, variables)
     }
