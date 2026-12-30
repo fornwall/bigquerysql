@@ -302,7 +302,9 @@ fn declaration(
             schema_options::not_for_a_new_schema(&schema.option_list)?;
             schema_options::expirations_are_positive(&schema.option_list)?;
             collation::supported(&schema.collation_name)?;
-            schema_options::expiration_labels_then_time_travel(&schema.option_list, values)
+            schema_options::shortest_table_expiration(&schema.option_list)?;
+            labels::label_values(&schema.option_list, OptionTarget::Schema, values)?;
+            schema_options::time_travel(&schema.option_list)
         }
         S::CreateFunction(function) => {
             deferred.report(Before::Declaration)?;
@@ -357,6 +359,9 @@ fn declaration(
             let Some(created) = Created::of(stmt) else {
                 return deferred.report(Before::Declaration);
             };
+            if created.table.is_none() {
+                deferred.report(Before::Declaration)?;
+            }
             partition_by::partition_by_expression(created)?;
             cluster_by::cluster_by_entries(created)?;
             deferred.report(Before::Declaration)?;
@@ -393,6 +398,11 @@ fn altered_object(
     deferred.report(Before::Declaration)?;
     option_values::altered_option_values(alter, values)?;
     alter::action_after_set_options(alter)?;
+    for action in &alter.alter_action_list {
+        if let r::AlterAction::SetCollate { collation_name } = action {
+            collation::supported(collation_name)?;
+        }
+    }
     if alter.object == ast::AlterObject::Schema {
         return schema_options::altered_schema(&alter.alter_action_list, values);
     }

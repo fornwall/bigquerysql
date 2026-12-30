@@ -108,6 +108,9 @@ pub(super) fn query(
         );
     }
     if let Some(name) = &sources.table_function {
+        if !sources.reads_a_base_table {
+            reject!("{NO_BASE_TABLE}");
+        }
         reject!("Materialized view may not reference TVFs. Referenced '{name}'.");
     }
     let plan = Plan::of(query, &sources, catalog)?;

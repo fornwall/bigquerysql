@@ -64,6 +64,8 @@ pub(crate) struct Sources<'c> {
     catalog: &'c dyn Catalog,
     bodies: Vec<StoredBody>,
     pub(crate) reads_a_snapshot: bool,
+    /// Whether it reads a table that is not a view.
+    pub(crate) reads_a_base_table: bool,
     /// The name of the first table function.
     pub(crate) table_function: Option<String>,
 }
@@ -81,6 +83,7 @@ impl<'c> Sources<'c> {
             catalog,
             bodies: Vec::new(),
             reads_a_snapshot: false,
+            reads_a_base_table: false,
             table_function: None,
         }
     }
@@ -106,10 +109,11 @@ impl<'c> Sources<'c> {
 
     fn read_view(&mut self, table: &dyn Table, written: &str, depth: usize) -> Result<()> {
         self.reads_a_snapshot |= table.kind == TableKind::Snapshot;
-        let name = source_name(self.catalog, table);
         if table.kind != TableKind::View {
+            self.reads_a_base_table = true;
             return Ok(());
         }
+        let name = source_name(self.catalog, table);
         let Some(at) = self.reaches(name, depth)? else {
             return Ok(());
         };

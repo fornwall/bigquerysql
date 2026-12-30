@@ -211,3 +211,9 @@ SELECT * FROM d.kept_text(1)
 CREATE VIEW d.v AS SELECT * FROM d.kept_text(1)
 SELECT 1 FROM d.kept_text(1), d.gone
   Table not found: d.gone at [1:31]
+
+# A materialized view reads a table before it is refused for calling a table function
+CREATE MATERIALIZED VIEW sq_scratch.zz_v AS SELECT * FROM sq_scratch.recursion_probe((SELECT 1 AS a))
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW sq_scratch.zz_v AS SELECT Key FROM sq_scratch.recursion_probe((SELECT Key FROM KeyValue))
+  Materialized view may not reference TVFs. Referenced 'sq_scratch.recursion_probe'.

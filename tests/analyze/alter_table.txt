@@ -32,9 +32,8 @@ ALTER TABLE KeyValue ADD COLUMN c STRING OPTIONS(friendly_name='x')
   Unsupported option 'friendly_name' in OPTIONS for field c
 ALTER TABLE KeyValue ALTER COLUMN Value SET OPTIONS(friendly_name='x')
   Unsupported option 'friendly_name' in ALTER COLUMN options
-# No post-resolver rule raises this error yet.
 ALTER TABLE KeyValue SET DEFAULT COLLATE 'zzz'
-  BigQuery: Collation 'zzz' is unsupported.
+  Collation 'zzz' is unsupported.
 
 # Invalid alter table column actions are rejected
 ALTER TABLE KeyValue ADD COLUMN Key STRING
