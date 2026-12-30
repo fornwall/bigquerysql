@@ -1,7 +1,6 @@
 //! The `CREATE EXTERNAL TABLE` rules beyond the checks every option list and created column
 //! gets: its collation, its file options, and the schema its format allows.
 
-use super::option_values::check_options;
 use super::*;
 use crate::bigquery::field_name::reserved_column_name_error;
 use crate::bigquery::file_options::{FileOptions, OBJECT_TABLE_FORMAT};
@@ -27,12 +26,15 @@ pub(super) fn options(
     context: &Context<'_>,
 ) -> Result<FileOptions> {
     let mut files = FileOptions::new(OptionTarget::ExternalTable);
-    let list = OptionTarget::ExternalTable.into();
-    check_options(&create.base.option_list, &list, &mut |declared, option| {
-        let value = values.valid_value(declared, option, &list)?;
-        files.push(declared.name, value.map(Cow::into_owned));
-        Ok(())
-    })?;
+    let options = &create.base.option_list;
+    values.check_options(
+        options,
+        &OptionTarget::ExternalTable.into(),
+        &mut |name, value| {
+            files.push(name, value.map(Cow::into_owned));
+            Ok(())
+        },
+    )?;
     files.check(
         !create.base.column_definition_list.is_empty(),
         create.with_partition_columns.is_some(),

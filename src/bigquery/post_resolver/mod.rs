@@ -167,7 +167,7 @@ fn rules(
     }
     match stmt {
         S::CreateView(view) => {
-            option_values::plain_options(&view.base.option_list, OptionTarget::View, values)?;
+            values.check_plain_options(&view.base.option_list, OptionTarget::View)?;
         }
         S::CreateMaterializedView(view) => {
             option_values::materialized_view_options(view, values)?;
@@ -355,8 +355,7 @@ fn declaration(
         }
         S::CreateSnapshotTable(snapshot) => {
             partition_by::whole_source(&snapshot.clone_from, "CLONE")?;
-            let target = OptionTarget::SnapshotTable;
-            option_values::plain_options(&snapshot.option_list, target, values)
+            values.check_plain_options(&snapshot.option_list, OptionTarget::SnapshotTable)
         }
         S::CreateView(view) => {
             deferred.report(Before::Declaration)?;

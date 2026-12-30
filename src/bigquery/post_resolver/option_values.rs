@@ -1,5 +1,5 @@
 use super::*;
-use crate::bigquery::ddl_option::{DdlOption, lookup};
+use crate::bigquery::ddl_option::lookup;
 use crate::bigquery::option_setting::{
     PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set, not_constant,
     options_for_field, specified_more_than_once, unevaluated_option,
@@ -39,20 +39,61 @@ impl<'c> OptionValueChecker<'c> {
         self.evaluated(&option.value, || list.error_suffix(&option.name))
     }
 
-    /// As [`Self::value`], for a value that must be one that the option `declared` takes.
-    pub(super) fn valid_value<'v>(
+    /// Checks the options of `list` one after the other, and passes the name and the value of each
+    /// that it declares to `check`. BigQuery takes any library of a temporary SQL function, which it
+    /// does not read.
+    pub(super) fn check_options<'o>(
         &mut self,
-        declared: &DdlOption,
-        option: &'v r::ResolvedOption,
+        options: &'o [r::ResolvedOption],
         list: &OptionsClause<'_>,
-    ) -> Result<Option<Cow<'v, r::Value>>> {
-        let value = self.value(option, list)?;
-        reject_if(
-            value
-                .as_deref()
-                .and_then(|value| declared.value_error(value, &option.name, &list.name)),
-        )?;
-        Ok(value)
+        check: &mut dyn FnMut(&'static str, Option<Cow<'o, r::Value>>) -> Result<()>,
+    ) -> Result<()> {
+        let mut seen = Vec::new();
+        for option in options {
+            let Some(declared) = lookup(list.target, &option.name) else {
+                list.constant_value(option)?;
+                continue;
+            };
+            let name = declared.name;
+            if list.is_unsupported(name) {
+                reject!("Unsupported option '{}' in {}", option.name, list.name);
+            }
+            let is_library = name == "library";
+            if !is_library && list.target != OptionTarget::UndropSchema {
+                if seen.contains(&name) {
+                    reject!("{}", specified_more_than_once(name, &list.name));
+                }
+                seen.push(name);
+            }
+            list.constant_value(option)?;
+            if is_library {
+                if list.target == OptionTarget::TemporaryFunction && list.language == SQL {
+                    continue;
+                }
+                if let Some(error) = library_type_error(&option.value)? {
+                    reject!("{error}; failed to set 'library' in {}", list.name);
+                }
+            }
+            let value = self.value(option, list)?;
+            let error = (value.as_deref())
+                .and_then(|value| declared.value_error(value, &option.name, &list.name));
+            reject_if(error)?;
+            check(name, value)?;
+        }
+        Ok(())
+    }
+
+    /// Checks the options of a list that has no rules of its own.
+    pub(super) fn check_plain_options(
+        &mut self,
+        options: &[r::ResolvedOption],
+        target: OptionTarget,
+    ) -> Result<()> {
+        // No later rule reads these values, so none becomes uncertain where one is not evaluated.
+        let skipped_a_value = self.skipped_a_value;
+        self.check_options(options, &target.into(), &mut |_, _| Ok(()))?;
+        self.skipped_a_value = skipped_a_value;
+        Ok(())
     }
 
     /// The value of a constant, or `None` where the catalog does not evaluate it or it fails.
@@ -132,9 +173,8 @@ fn table_options(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<Option<r::Value>> {
     let mut expiration_days = None;
-    check_options(options, list, &mut |declared, option| {
-        let value = values.valid_value(declared, option, list)?;
-        if declared.name == "partition_expiration_days" {
+    values.check_options(options, list, &mut |name, value| {
+        if name == "partition_expiration_days" {
             expiration_days = value.map(Cow::into_owned);
         }
         Ok(())
@@ -170,18 +210,17 @@ pub(super) fn property_graph_option_values(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     for label in &graph.label_list {
-        plain_options(&label.option_list, OptionTarget::GraphLabel, values)?;
+        values.check_plain_options(&label.option_list, OptionTarget::GraphLabel)?;
     }
     let tables = graph.node_table_list.iter().chain(&graph.edge_table_list);
     for property in tables.flat_map(|table| &table.property_definition_list) {
-        plain_options(&property.option_list, OptionTarget::GraphProperty, values)?;
+        values.check_plain_options(&property.option_list, OptionTarget::GraphProperty)?;
     }
     Ok(())
 }
 
 /// Checks the options of a function or table function in `language` one by one, and returns those
-/// that are neither `NULL` nor an empty array. BigQuery takes any library of a temporary SQL
-/// function, which it does not read.
+/// that are neither `NULL` nor an empty array.
 pub(super) fn routine_options<'o>(
     language: &str,
     options: &'o [r::ResolvedOption],
@@ -193,17 +232,7 @@ pub(super) fn routine_options<'o>(
         ..target.into()
     };
     let mut given = Vec::new();
-    check_options(options, &list, &mut |declared, option| {
-        let name = declared.name;
-        if name == "library" {
-            if target == OptionTarget::TemporaryFunction && language == SQL {
-                return Ok(());
-            }
-            if let Some(error) = library_type_error(&option.value)? {
-                reject!("{error}; failed to set 'library' in {}", list.name);
-            }
-        }
-        let value = values.valid_value(declared, option, &list)?;
+    values.check_options(options, &list, &mut |name, value| {
         let is_empty = match value.as_deref() {
             Some(r::Value::Null) => true,
             Some(r::Value::Array(elements)) => elements.is_empty(),
@@ -227,16 +256,14 @@ pub(super) fn export_data_option_values(
     let S::ExportData(export) = stmt else {
         return Ok(());
     };
-    let list = OptionsClause::from(OptionTarget::ExportData);
     let mut format = None;
     let mut compression = None;
     let mut uri = None;
     let (mut delimiter, mut header, mut logical_types) = (false, false, false);
-    check_options(&export.option_list, &list, &mut |declared, option| {
-        let Some(value) = values.valid_value(declared, option, &list)? else {
-            return Ok(());
-        };
-        match (declared.name, value.as_ref()) {
+    let target = OptionTarget::ExportData;
+    values.check_options(&export.option_list, &target.into(), &mut |name, value| {
+        let Some(value) = value else { return Ok(()) };
+        match (name, value.as_ref()) {
             (_, r::Value::Null) => {}
             ("format", r::Value::String(text)) => format = Some(text.to_ascii_lowercase()),
             ("compression", r::Value::String(text)) if !text.eq_ignore_case("none") => {
@@ -305,7 +332,7 @@ pub(super) fn materialized_view_options(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let (options, target) = (&view.base.option_list, OptionTarget::MaterializedView);
-    plain_options(options, target, values)?;
+    values.check_plain_options(options, target)?;
     let Some(option) = named_option(options, "replication_interval_seconds") else {
         return Ok(());
     };
@@ -411,52 +438,6 @@ impl OptionsClause<'_> {
     }
 }
 
-/// Checks and evaluates the options of a list that has no rules of its own, one after the other.
-pub(super) fn plain_options(
-    options: &[r::ResolvedOption],
-    target: OptionTarget,
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
-    let list = target.into();
-    // No later rule reads these values, so none becomes uncertain where one is not evaluated.
-    let skipped_a_value = values.skipped_a_value;
-    check_options(options, &list, &mut |declared, option| {
-        values.valid_value(declared, option, &list).map(|_| ())
-    })?;
-    values.skipped_a_value = skipped_a_value;
-    Ok(())
-}
-
-/// Checks each option's name and constancy, then passes its declaration and the option itself to
-/// `check_value`.
-pub(super) fn check_options<'o>(
-    options: &'o [r::ResolvedOption],
-    list: &OptionsClause<'_>,
-    check_value: &mut dyn FnMut(&DdlOption, &'o r::ResolvedOption) -> Result<()>,
-) -> Result<()> {
-    let mut seen = Vec::new();
-    for option in options {
-        let Some(declared) = lookup(list.target, &option.name) else {
-            list.constant_value(option)?;
-            continue;
-        };
-        let name = declared.name;
-        if list.is_unsupported(name) {
-            reject!("Unsupported option '{}' in {}", option.name, list.name);
-        }
-        let may_repeat = list.target == OptionTarget::UndropSchema || name == "library";
-        if !may_repeat {
-            if seen.contains(&name) {
-                reject!("{}", specified_more_than_once(name, &list.name));
-            }
-            seen.push(name);
-        }
-        list.constant_value(option)?;
-        check_value(&declared, option)?;
-    }
-    Ok(())
-}
-
 /// The options of each action up to the first `SET OPTIONS`, after which
 /// `alter::action_after_set_options` allows no other.
 pub(super) fn altered_option_values(
@@ -520,6 +501,6 @@ pub(super) fn altered_options(
             }
             schema_options::expirations_are_positive(options)
         }
-        _ => plain_options(options, target, values),
+        _ => values.check_plain_options(options, target),
     }
 }

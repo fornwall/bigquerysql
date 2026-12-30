@@ -1,4 +1,3 @@
-use super::option_values::{OptionsClause, check_options, plain_options};
 use super::partition_by::partition_by;
 use super::*;
 use crate::bigquery::index_columns::{
@@ -30,7 +29,7 @@ pub(super) fn created_index(
              double when creating a vector index"
         );
     }
-    plain_options(&create.option_list, OptionTarget::VectorIndex, values)?;
+    values.check_plain_options(&create.option_list, OptionTarget::VectorIndex)?;
     vector_index_partitioning(create, values)?;
     let mut stored = create.storing_expression_list.iter();
     if !stored.all(|stored| matches!(stored, r::Expr::ColumnRef { .. })) {
@@ -101,16 +100,12 @@ fn search_index_options(
     target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<Option<Vec<Type>>> {
-    let list = OptionsClause::from(target);
     let mut types = Some(Vec::new());
-    check_options(options, &list, &mut |declared, option| {
-        let value = values.valid_value(declared, option, &list)?;
-        if declared.name == "data_types" {
-            match value.as_deref() {
-                None => types = None,
-                Some(r::Value::Array(names)) => types = Some(indexed_types(names)?),
-                Some(_) => {}
-            }
+    values.check_options(options, &target.into(), &mut |name, value| {
+        match (name, value.as_deref()) {
+            ("data_types", None) => types = None,
+            ("data_types", Some(r::Value::Array(names))) => types = Some(indexed_types(names)?),
+            _ => {}
         }
         Ok(())
     })?;

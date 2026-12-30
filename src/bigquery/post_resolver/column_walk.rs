@@ -1,5 +1,5 @@
 use super::column_default::added_column_default;
-use super::option_values::{OptionsClause, check_options};
+use super::option_values::OptionsClause;
 use super::*;
 
 /// A `GENERATED ALWAYS` column that the query or the files of a new table would write.
@@ -126,20 +126,20 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             return Ok(is_asynchronous);
         }
         let list = OptionsClause::of_field(self.target, path);
-        check_options(options, &list, &mut |declared, option| {
-            let value = self.values.valid_value(declared, option, &list)?;
-            match (declared.name, value.as_deref()) {
-                ("asynchronous", None) => Err(Error::unsupported(
-                    "a column's `asynchronous` option whose value the catalog did not evaluate",
-                )),
-                // `embedding_column` checks FALSE.
-                ("asynchronous", Some(value)) => {
-                    is_asynchronous = *value == r::Value::Bool(true);
-                    Ok(())
+        self.values
+            .check_options(options, &list, &mut |name, value| {
+                match (name, value.as_deref()) {
+                    ("asynchronous", None) => Err(Error::unsupported(
+                        "a column's `asynchronous` option whose value the catalog did not evaluate",
+                    )),
+                    // `embedding_column` checks FALSE.
+                    ("asynchronous", Some(value)) => {
+                        is_asynchronous = *value == r::Value::Bool(true);
+                        Ok(())
+                    }
+                    _ => Ok(()),
                 }
-                _ => Ok(()),
-            }
-        })?;
+            })?;
         Ok(is_asynchronous)
     }
 }

@@ -1,4 +1,3 @@
-use super::option_values::plain_options;
 use super::*;
 use crate::bigquery::entity::{AlterActions, Entity};
 
@@ -24,7 +23,7 @@ pub(super) fn generic_statement(
             if entity.has_own_grammar() {
                 reject_if(entity.name_error(name_path))?;
             }
-            plain_options(&create.option_list, entity.create_options, values)?;
+            values.check_plain_options(&create.option_list, entity.create_options)?;
         }
         S::AlterEntity(alter) => {
             if alter.is_if_exists {
@@ -59,7 +58,8 @@ fn altered_entity(
                 entity.sql
             );
         }
-        return options().try_for_each(|list| plain_options(list, entity.alter_options, values));
+        return options()
+            .try_for_each(|list| values.check_plain_options(list, entity.alter_options));
     }
     reject_if(entity.name_error(&alter.name_path))?;
     let (mut sets_options, mut sets_condition) = (false, false);
@@ -75,7 +75,7 @@ fn altered_entity(
             );
         }
         if let Some(list) = set_options_list(action) {
-            plain_options(list, entity.alter_options, values)?;
+            values.check_plain_options(list, entity.alter_options)?;
         }
     }
     Ok(())

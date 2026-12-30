@@ -1,4 +1,3 @@
-use super::option_values::check_options;
 use super::*;
 use crate::bigquery::option_setting::unevaluated_option;
 
@@ -22,12 +21,11 @@ pub(super) fn evaluate_options(
     options: &mut [r::ResolvedOption],
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let list = OptionTarget::Schema.into();
     let mut evaluated = Vec::new();
-    check_options(options, &list, &mut |declared, option| {
-        match values.valid_value(declared, option, &list)? {
-            Some(Cow::Owned(value)) => evaluated.push((declared.name, value)),
-            None if VALUES_WITH_RULES.contains(&declared.name) => return Err(unevaluated_option()),
+    values.check_options(options, &OptionTarget::Schema.into(), &mut |name, value| {
+        match value {
+            Some(Cow::Owned(value)) => evaluated.push((name, value)),
+            None if VALUES_WITH_RULES.contains(&name) => return Err(unevaluated_option()),
             Some(Cow::Borrowed(_)) | None => {}
         }
         Ok(())
@@ -82,7 +80,7 @@ fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<
         reject!("Invalid REPLICA location ''");
     }
     let target = OptionTarget::Replica;
-    option_values::plain_options(options, target, values)?;
+    values.check_plain_options(options, target)?;
     let is_empty = match named_option(options, "location") {
         Some(location) => match values.value(location, &target.into())?.as_deref() {
             Some(r::Value::String(location)) => location.is_empty(),
