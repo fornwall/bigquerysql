@@ -9,6 +9,9 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 - The nodes of the syntax tree are not `Clone`. `ast::Script::parameters` holds a `QueryParameter`
   for each query parameter, and `ast::TransformClause` a `TransformList`.
+- Nodes of the syntax tree that differed in a keyword or a label are one type, which holds it:
+  `Star`, `ExprClause`, `AliasedExpr`, `GraphEdgeHint`, `GrantOrRevokeStatement`, `JumpStatement`
+  and `TableDataSource`. `Limit::count` is a `LimitCount`.
 - `Analysis`, the statements and scans of the resolved tree and the objects of a catalog are not
   `PartialEq`. What a `Type` holds, `TypeParameterTree` and the collations are not `Hash`.
 - `ast::DropStatement` is every `DROP` of a schema object. Of the resolved statements, `Drop` is too,
@@ -57,6 +60,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `encoding::interval::parse_range_from_string` and `encoding::temporal::seconds_of_day`.
 - `encoding::geography`, which analysis did not use. `resolved::Value::Geography` holds the bytes in
   which the caller encodes the value.
+- `ast::visit::Node::as_table_path`: `catalog_paths()` finds the tables.
 
 ## 0.4.0 - 2026-12-29
 
