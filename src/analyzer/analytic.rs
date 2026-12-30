@@ -213,6 +213,15 @@ impl<'a> Analyzer<'a> {
             .map(|(_, window)| window)
     }
 
+    /// The keys of the window `name` of the WINDOW clause, with those that it inherits.
+    pub(super) fn keys_of_named_window(&self, name: &str) -> [Option<Node<'a>>; 2] {
+        let window = self.named_window(name);
+        [
+            window.and_then(|it| it.partition_by).map(Node::PartitionBy),
+            window.and_then(|it| it.order_by).map(Node::OrderBy),
+        ]
+    }
+
     fn flatten_window<'w>(&self, spec: &'w ast::WindowSpecification) -> Result<Window<'w>>
     where
         'a: 'w,

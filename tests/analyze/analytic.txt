@@ -1004,3 +1004,10 @@ SELECT RANK() OVER (ORDER BY a) AS k FROM (SELECT 1 AS a) ORDER BY SUM(k.x) OVER
   Cannot access field x on a value with type INT64 at [1:74]
 SELECT RANK() OVER (ORDER BY a) AS k FROM (SELECT 1 AS a) ORDER BY SUM(k) OVER (ORDER BY zz)
   Analytic function cannot be an argument of another analytic function at [1:68]
+
+# A window that QUALIFY names makes the query aggregate by what its keys call
+SELECT x FROM t QUALIFY COUNT(*) OVER w < 2 WINDOW w AS (PARTITION BY COUNT(x))
+  SELECT list expression references column x which is neither grouped nor aggregated at [1:8]
+SELECT 1 AS y FROM t QUALIFY RANK() OVER v < x WINDOW w AS (ORDER BY COUNT(x)), v AS (w)
+  QUALIFY clause expression references column x which is neither grouped nor aggregated at [1:46]
+SELECT x FROM t QUALIFY COUNT(*) OVER () < 2 WINDOW w AS (PARTITION BY COUNT(x))

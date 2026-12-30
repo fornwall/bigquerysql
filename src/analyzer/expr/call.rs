@@ -7,7 +7,7 @@ use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to}
 use crate::analyzer::{Analyzer, Navigation, Scope, functions};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
-use crate::ast::visit::{Node, Visitable as _};
+use crate::ast::visit::Node;
 use crate::bigquery::table_function;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
@@ -241,12 +241,28 @@ impl Analyzer<'_> {
         .map_err(|error| self.suggest_parentheses_on_safe(call, error))
     }
 
-    /// Whether `expr` calls an aggregate over the rows of its query, read from its syntax.
+    /// Whether `expr` calls an aggregate over the rows of its query, itself or in the keys of a
+    /// window that it names, read from its syntax.
     pub(crate) fn calls_an_aggregate(&mut self, expr: &ast::Expr) -> bool {
-        let mut nodes = expr.descendants();
+        self.finds_aggregate_call(Node::Expr(expr), true)
+    }
+
+    fn finds_aggregate_call(&mut self, root: Node<'_>, follows_windows: bool) -> bool {
+        let mut nodes = root.descendants();
         while let Some(node) = nodes.next() {
             match node {
                 Node::Query(_) => nodes.skip_children(),
+                // No key of a window calls an analytic function, so none names another window.
+                Node::WindowSpecification(ast::WindowSpecification {
+                    name: Some(name), ..
+                }) if follows_windows => {
+                    let keys = self.keys_of_named_window(name.as_str());
+                    if (keys.into_iter().flatten())
+                        .any(|keys| self.finds_aggregate_call(keys, false))
+                    {
+                        return true;
+                    }
+                }
                 Node::Expr(ast::Expr::FunctionCall(call)) => {
                     let is_safe = Self::safe_qualifier(&call.name).is_some();
                     let names = &call.name.name_strs()[usize::from(is_safe)..];
