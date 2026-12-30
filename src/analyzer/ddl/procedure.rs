@@ -8,7 +8,9 @@ use crate::analyzer::hint_or_option::{OPTION_CLAUSE, option_entries, unknown_opt
 use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::{self, OptionTarget};
-use crate::bigquery::object_name::{ObjectKind, created_routine_error, qualifier_error};
+use crate::bigquery::object_name::{
+    ObjectKind, created_routine_error, qualifier_error, undivided_path_error,
+};
 use crate::bigquery::option_setting::{
     failed_to_evaluate, is_unset, not_constant, specified_more_than_once,
 };
@@ -58,6 +60,11 @@ impl Analyzer<'_> {
             );
         }
         if is_sql && !is_nested && !strict_mode_is_off(stmt) {
+            // No step of a script has this error: it has neither their position nor their prefix.
+            if let Some(message) = undivided_path_error(ObjectKind::Routine, &stmt.name.name_strs())
+            {
+                return Err(Error::analysis(AnalysisKind::Invalid, message));
+            }
             self.resolve_procedure(stmt, strict_modes, true)
         } else {
             self.resolve_procedure(stmt, strict_modes, false)

@@ -15,6 +15,17 @@ CREATE PROCEDURE ds.p() BEGIN SELECT * FROM `bad*ds.t`; END
 CREATE PROCEDURE ds.p() BEGIN IF TRUE THEN SELECT nosuch; END IF; END
 CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE) BEGIN SELECT nosuch; END
 
+# A name without the parts of a path comes before the parameters, the options and the body, and one
+# with a wrong dataset after them
+CREATE PROCEDURE `.`() BEGIN SELECT nosuch; END
+  routine name cannot be empty
+CREATE PROCEDURE `zz-proj:ds.p`(x NOPE) OPTIONS(nosuch=1) BEGIN BREAK; END
+  Project name needs to be separated by dot from dataset name, not by colon in routine name "zz-proj:ds.p".
+CREATE PROCEDURE `.`() OPTIONS(strict_mode=1) BEGIN SELECT 1; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:44]
+CREATE PROCEDURE `t*.p`() BEGIN SELECT nosuch; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Query error: Unrecognized name: nosuch at [1:40]
+
 # The body does not see the variables of the script, and the bodies in it are not checked
 DECLARE x INT64; CREATE PROCEDURE ds.p() BEGIN SET x = 1; END
   Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Undeclared variable: x at [1:52]

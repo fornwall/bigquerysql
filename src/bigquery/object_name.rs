@@ -467,26 +467,12 @@ pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
     {
         return None;
     }
-    let segments = path_segments(names);
-    if segments.is_empty() {
-        return Some(format!("{} name cannot be empty", kind.noun()));
+    if let Some(error) = undivided_path_error(kind, names) {
+        return Some(error);
     }
+    let segments = path_segments(names);
     let (project, dataset) = qualifiers(kind, &segments);
     let project = project.join(".");
-    let has_domain = project_domain_and_id(&project).0.contains('.');
-    if dataset.iter().any(|dataset| dataset.contains(':'))
-        || kind == ObjectKind::Dataset && !has_domain
-    {
-        let noun = match kind {
-            ObjectKind::Dataset => "Dataset",
-            _ => kind.noun(),
-        };
-        return Some(format!(
-            "Project name needs to be separated by dot from dataset name, not by colon in {noun} \
-             name \"{}\".",
-            names.join(".")
-        ));
-    }
     if !project.is_empty()
         && let Some(error) = project_id_error(&project)
     {
@@ -497,6 +483,31 @@ pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
             "Invalid dataset ID \"{}\". Dataset IDs must be alphanumeric (plus underscores and \
              dashes) and must be at most 1024 characters long.",
             dataset.join(".")
+        )
+    })
+}
+
+/// BigQuery's error for the path `names` to an object of `kind` in which it finds no project,
+/// dataset and name: for one that is empty or has a colon in the wrong place.
+pub(crate) fn undivided_path_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
+    let segments = path_segments(names);
+    if segments.is_empty() {
+        return Some(format!("{} name cannot be empty", kind.noun()));
+    }
+    let (project, dataset) = qualifiers(kind, &segments);
+    let project = project.join(".");
+    let has_domain = project_domain_and_id(&project).0.contains('.');
+    let has_misplaced_colon = dataset.iter().any(|dataset| dataset.contains(':'))
+        || kind == ObjectKind::Dataset && !has_domain;
+    has_misplaced_colon.then(|| {
+        let noun = match kind {
+            ObjectKind::Dataset => "Dataset",
+            _ => kind.noun(),
+        };
+        format!(
+            "Project name needs to be separated by dot from dataset name, not by colon in {noun} \
+             name \"{}\".",
+            names.join(".")
         )
     })
 }
