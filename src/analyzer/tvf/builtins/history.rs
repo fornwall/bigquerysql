@@ -199,5 +199,5 @@ fn timestamp(mut expr: &r::Expr, options: &AnalyzeOptions) -> Option<KnownTimest
 
 fn interval_micros(width: interval::Interval) -> Option<i64> {
     (width.months() == 0 && width.nanos() % 1000 == 0)
-        .then(|| width.days() * temporal::MICROS_PER_DAY + (width.nanos() / 1000) as i64)
+        .then(|| width.days() * temporal::MICROS_IN_DAY + (width.nanos() / 1000) as i64)
 }

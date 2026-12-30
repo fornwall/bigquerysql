@@ -20,6 +20,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `TableValuedFunctionArgument` has no `default_value`, and `optional()` takes no argument.
 - `Type::debug_string` takes the place of `Type::internal_type_name`.
 - `Model` tells with `enable_global_explain` whether `ML.GLOBAL_EXPLAIN` can read it.
+- The microseconds in a unit of time are constants of `encoding::temporal` only.
 
 ## 0.5.0 - 2026-12-30
 

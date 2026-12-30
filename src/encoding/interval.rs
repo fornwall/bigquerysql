@@ -5,7 +5,10 @@
 //! BigQuery's messages.
 
 use super::int64::parse_base_10;
-use super::temporal::push_fraction;
+use super::temporal::{
+    MICROS_IN_DAY, MICROS_IN_HOUR, MICROS_IN_MILLI, MICROS_IN_MINUTE, MICROS_IN_SECOND,
+    push_fraction,
+};
 use super::{split_sign, take_char, take_digits};
 use crate::ascii::is_space_char;
 use crate::types::DateTimestampPart;
@@ -87,13 +90,6 @@ impl fmt::Display for Interval {
 /// Months in a year.
 pub const MONTHS_IN_YEAR: i64 = 12;
 const DAYS_IN_WEEK: i64 = 7;
-/// Microseconds in a millisecond.
-pub const MICROS_IN_MILLI: i64 = 1000;
-/// Microseconds in a second.
-pub const MICROS_IN_SECOND: i64 = 1_000_000;
-const MICROS_IN_MINUTE: i64 = 60 * MICROS_IN_SECOND;
-/// Microseconds in an hour.
-pub const MICROS_IN_HOUR: i64 = 60 * MICROS_IN_MINUTE;
 /// Nanoseconds in a second.
 pub const NANOS_IN_SECOND: i128 = 1_000_000_000;
 /// Nanoseconds in a minute.
@@ -107,7 +103,7 @@ const MAX_MONTHS: i64 = MONTHS_IN_YEAR * MAX_YEARS;
 /// The largest magnitude of the day part: 10,000 years of 366 days.
 const MAX_DAYS: i64 = 366 * MAX_YEARS;
 /// The largest magnitude of the time part in microseconds: [`MAX_DAYS`] days.
-const MAX_MICROS: i64 = 24 * MICROS_IN_HOUR * MAX_DAYS;
+const MAX_MICROS: i64 = MICROS_IN_DAY * MAX_DAYS;
 /// The largest magnitude of the time part in nanoseconds: [`MAX_DAYS`] days.
 const MAX_NANOS: i128 = 1000 * MAX_MICROS as i128;
 

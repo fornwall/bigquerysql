@@ -1,6 +1,6 @@
 use crate::ascii::AsciiCase as _;
 use crate::encoding::temporal::{
-    self, MICROS, MICROS_PER_DAY, MICROS_PER_SECOND, civil_seconds, normalized_zone_offset,
+    self, MICROS, MICROS_IN_DAY, MICROS_IN_SECOND, civil_seconds, normalized_zone_offset,
     render_date, render_datetime, render_time, render_timestamp,
 };
 use crate::encoding::{decimal, double, int64, interval, range};
@@ -177,7 +177,7 @@ impl<'a> FoldEnv<'a> {
 
     /// The default time zone's offset at a `TIMESTAMP`.
     fn default_offset(self, micros: i64) -> Result<i32, CastFailure> {
-        let seconds = micros.div_euclid(MICROS_PER_SECOND);
+        let seconds = micros.div_euclid(MICROS_IN_SECOND);
         self.offset(self.default_time_zone, Moment::Instant(seconds))
     }
 }
@@ -268,19 +268,19 @@ fn fold_value(
             }
             V::Int64(rounded as i64)
         }
-        (V::Date(days), Type::Datetime) => V::Datetime(i64::from(*days) * MICROS_PER_DAY),
+        (V::Date(days), Type::Datetime) => V::Datetime(i64::from(*days) * MICROS_IN_DAY),
         (V::Date(days), Type::Timestamp) => {
-            civil_to_timestamp(i64::from(*days) * MICROS_PER_DAY, env)?
+            civil_to_timestamp(i64::from(*days) * MICROS_IN_DAY, env)?
         }
         (V::Datetime(micros), Type::Timestamp) => civil_to_timestamp(*micros, env)?,
-        (V::Datetime(micros), Type::Date) => V::Date(micros.div_euclid(MICROS_PER_DAY) as i32),
-        (V::Datetime(micros), Type::Time) => V::Time(micros.rem_euclid(MICROS_PER_DAY)),
+        (V::Datetime(micros), Type::Date) => V::Date(micros.div_euclid(MICROS_IN_DAY) as i32),
+        (V::Datetime(micros), Type::Time) => V::Time(micros.rem_euclid(MICROS_IN_DAY)),
         (V::Timestamp(micros), Type::Date | Type::Datetime | Type::Time) => {
-            let local = micros + i64::from(env.default_offset(*micros)?) * MICROS_PER_SECOND;
+            let local = micros + i64::from(env.default_offset(*micros)?) * MICROS_IN_SECOND;
             match to {
-                Type::Time => V::Time(local.rem_euclid(MICROS_PER_DAY)),
+                Type::Time => V::Time(local.rem_euclid(MICROS_IN_DAY)),
                 _ if !MICROS.contains(&local) => return Err(Invalid),
-                Type::Date => V::Date(local.div_euclid(MICROS_PER_DAY) as i32),
+                Type::Date => V::Date(local.div_euclid(MICROS_IN_DAY) as i32),
                 _ => V::Datetime(local),
             }
         }
@@ -381,9 +381,9 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
 /// The instant of the date and time `civil` microseconds after 1970-01-01 00:00:00 in the
 /// default time zone.
 fn civil_to_timestamp(civil: i64, env: FoldEnv<'_>) -> Result<r::Value, CastFailure> {
-    let seconds = civil.div_euclid(MICROS_PER_SECOND);
+    let seconds = civil.div_euclid(MICROS_IN_SECOND);
     let offset = env.offset(env.default_time_zone, Moment::Civil(seconds))?;
-    let micros = civil - i64::from(offset) * MICROS_PER_SECOND;
+    let micros = civil - i64::from(offset) * MICROS_IN_SECOND;
     if !MICROS.contains(&micros) {
         return Err(CastFailure::Invalid);
     }
@@ -467,7 +467,7 @@ pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<Option<i64
     };
     let civil = civil_seconds(parts.date, parts.time);
     let offset = env.offset(zone, Moment::Civil(civil))?;
-    let micros = (civil - i64::from(offset)) * MICROS_PER_SECOND + parts.time.subsecond_micros;
+    let micros = (civil - i64::from(offset)) * MICROS_IN_SECOND + parts.time.subsecond_micros;
     Ok(MICROS.contains(&micros).then_some(micros))
 }
 
@@ -505,7 +505,7 @@ mod tests {
     use super::*;
     use crate::{TimeZone, TimeZoneOffsets};
 
-    const NEW_YEAR_2020: i64 = 1_577_836_800 * MICROS_PER_SECOND;
+    const NEW_YEAR_2020: i64 = 1_577_836_800 * MICROS_IN_SECOND;
 
     fn zone(text: &str) -> TimeZone {
         TimeZone::parse(text).expect("a legal time zone setting")
@@ -628,7 +628,7 @@ mod tests {
             V::Timestamp(NEW_YEAR_2020)
         );
         assert_eq!(date("2020-01-01"), V::Date(18_262));
-        let time = (12 * 3600 + 34 * 60 + 56) * MICROS_PER_SECOND;
+        let time = (12 * 3600 + 34 * 60 + 56) * MICROS_IN_SECOND;
         assert_eq!(
             datetime("2020-01-01 12:34:56"),
             V::Datetime(NEW_YEAR_2020 + time)
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn each_temporal_type_renders_as_text() {
-        let noon = (12 * 3600 + 34 * 60 + 56) * MICROS_PER_SECOND;
+        let noon = (12 * 3600 + 34 * 60 + 56) * MICROS_IN_SECOND;
         let cases = [
             (V::Date(18_262), "2020-01-01"),
             (V::Date(-719_162), "0001-01-01"),
@@ -684,7 +684,7 @@ mod tests {
             (V::Time(noon + 123_000), "12:34:56.123"),
             (V::Time(noon + 123_456), "12:34:56.123456"),
             (V::Time(0), "00:00:00"),
-            (V::Time(MICROS_PER_DAY - 1), "23:59:59.999999"),
+            (V::Time(MICROS_IN_DAY - 1), "23:59:59.999999"),
             (V::Datetime(NEW_YEAR_2020 + noon), "2020-01-01 12:34:56"),
             (
                 V::Datetime(NEW_YEAR_2020 + noon + 123_000),
@@ -843,7 +843,7 @@ mod tests {
                 "+00",
                 V::Timestamp(-1),
                 Type::Time,
-                V::Time(MICROS_PER_DAY - 1),
+                V::Time(MICROS_IN_DAY - 1),
             ),
             ("+05:30", V::Timestamp(-1), Type::Date, V::Date(0)),
             (

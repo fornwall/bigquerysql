@@ -245,17 +245,21 @@ fn time_fields_in_range(time: TimeParts) -> bool {
         && (0..=60).contains(&time.second)
 }
 
-/// Seconds in a day.
-pub(crate) const SECONDS_PER_DAY: i64 = 86_400;
+const SECONDS_IN_DAY: i64 = 86_400;
+/// Microseconds in a millisecond.
+pub const MICROS_IN_MILLI: i64 = 1000;
 /// Microseconds in a second.
-pub(crate) const MICROS_PER_SECOND: i64 = 1_000_000;
+pub const MICROS_IN_SECOND: i64 = 1_000_000;
+pub(super) const MICROS_IN_MINUTE: i64 = 60 * MICROS_IN_SECOND;
+/// Microseconds in an hour.
+pub const MICROS_IN_HOUR: i64 = 60 * MICROS_IN_MINUTE;
 /// Microseconds in a day.
-pub(crate) const MICROS_PER_DAY: i64 = SECONDS_PER_DAY * MICROS_PER_SECOND;
+pub const MICROS_IN_DAY: i64 = SECONDS_IN_DAY * MICROS_IN_SECOND;
 
 /// The `DATETIME` and `TIMESTAMP` domains in microseconds since 1970-01-01 00:00:00, from
 /// 0001-01-01 00:00:00 to 9999-12-31 23:59:59.999999.
 pub const MICROS: std::ops::RangeInclusive<i64> =
-    MIN_EPOCH_DAY as i64 * MICROS_PER_DAY..=(MAX_EPOCH_DAY as i64 + 1) * MICROS_PER_DAY - 1;
+    MIN_EPOCH_DAY as i64 * MICROS_IN_DAY..=(MAX_EPOCH_DAY as i64 + 1) * MICROS_IN_DAY - 1;
 
 /// Whole seconds since midnight; a leap second counts as the next minute's
 /// first.
@@ -265,7 +269,7 @@ fn seconds_of_day(time: TimeParts) -> i64 {
 
 /// Whole seconds from 1970-01-01T00:00:00 to the civil date and time.
 pub fn civil_seconds(date: DateParts, time: TimeParts) -> i64 {
-    i64::from(days_from_civil(date.year, date.month, date.day)) * SECONDS_PER_DAY
+    i64::from(days_from_civil(date.year, date.month, date.day)) * SECONDS_IN_DAY
         + seconds_of_day(time)
 }
 
@@ -273,7 +277,7 @@ pub fn civil_seconds(date: DateParts, time: TimeParts) -> i64 {
 /// is the next minute's first, and BigQuery drops its fraction.
 pub fn time_micros(text: &str) -> Option<i64> {
     let time = parse_time(text)?;
-    Some(micros(seconds_of_day(time), time).rem_euclid(MICROS_PER_DAY))
+    Some(micros(seconds_of_day(time), time).rem_euclid(MICROS_IN_DAY))
 }
 
 /// The microseconds from 1970-01-01 00:00:00 of `DATETIME` text that [`parse_datetime`]
@@ -290,7 +294,7 @@ fn micros(seconds: i64, time: TimeParts) -> i64 {
     } else {
         time.subsecond_micros
     };
-    seconds * MICROS_PER_SECOND + fraction
+    seconds * MICROS_IN_SECOND + fraction
 }
 
 /// Writes a `fraction` of `width` digits, without its trailing groups of three zeros.
@@ -306,10 +310,10 @@ pub(super) fn push_fraction(out: &mut String, mut fraction: u64, mut width: usiz
 
 /// Writes the time of day `micros` after midnight.
 fn push_time(out: &mut String, micros: i64) {
-    let seconds = micros / MICROS_PER_SECOND;
+    let seconds = micros / MICROS_IN_SECOND;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     let _ = write!(out, "{hours:02}:{minutes:02}:{seconds:02}");
-    push_fraction(out, (micros % MICROS_PER_SECOND) as u64, 6);
+    push_fraction(out, (micros % MICROS_IN_SECOND) as u64, 6);
 }
 
 /// The `YYYY-MM-DD` text of an epoch day.
@@ -327,7 +331,7 @@ fn push_date(out: &mut String, days: i64) {
 /// The `HH:MM:SS[.F]` text of microseconds since midnight, taken modulo a day.
 pub fn render_time(micros: i64) -> String {
     let mut out = String::with_capacity(15);
-    push_time(&mut out, micros.rem_euclid(MICROS_PER_DAY));
+    push_time(&mut out, micros.rem_euclid(MICROS_IN_DAY));
     out
 }
 
@@ -335,9 +339,9 @@ pub fn render_time(micros: i64) -> String {
 /// 1970-01-01 00:00:00.
 pub fn render_datetime(micros: i64, separator: char) -> String {
     let mut out = String::with_capacity(32);
-    push_date(&mut out, micros.div_euclid(MICROS_PER_DAY));
+    push_date(&mut out, micros.div_euclid(MICROS_IN_DAY));
     out.push(separator);
-    push_time(&mut out, micros.rem_euclid(MICROS_PER_DAY));
+    push_time(&mut out, micros.rem_euclid(MICROS_IN_DAY));
     out
 }
 
@@ -365,7 +369,7 @@ pub fn render_timestamp(micros: i64, offset_seconds: i32) -> String {
     // (GetNormalizedTimeZone, date_time_util.cc); shifting the instant by the exact offset
     // while rendering the truncated one would put the civil seconds off.
     let offset = i64::from(normalized_zone_offset(offset_seconds));
-    let mut out = render_datetime(micros + offset * MICROS_PER_SECOND, ' ');
+    let mut out = render_datetime(micros + offset * MICROS_IN_SECOND, ' ');
     let sign = if offset < 0 { '-' } else { '+' };
     let (hours, minutes) = (offset.abs() / 3600, offset.abs() / 60 % 60);
     let _ = write!(out, "{sign}{hours:02}");
