@@ -148,6 +148,11 @@ CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(data_types = ['JSON'])
 
 # A search index covers the columns that hold one of its types, which are [STRING] by default
 CREATE SEARCH INDEX i ON sweep(c_json)
+CREATE SEARCH INDEX i ON sweep(c_json) OPTIONS(data_types = ['TIMESTAMP', 'INT64'])
+CREATE SEARCH INDEX i ON sweep(c_json) OPTIONS(data_types = ['TIMESTAMP'])
+  The data type of column 'c_json' is JSON whose supported data types are STRING and INT64, but got [TIMESTAMP].
+CREATE SEARCH INDEX i ON sweep(c_json OPTIONS(data_types = ['TIMESTAMP']))
+  The column c_json does not contain data types [TIMESTAMP] to index.
 CREATE SEARCH INDEX i ON sweep(c_int64) OPTIONS(data_types = ['STRING', 'int64'])
 CREATE SEARCH INDEX i ON sweep(c_int64) OPTIONS(data_types = [])
   The data type of column 'c_int64' is INTEGER which is not in the list of data types to index [STRING].

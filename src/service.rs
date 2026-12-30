@@ -206,6 +206,14 @@ pub mod object_name {
     };
 }
 
+/// Which columns a search or vector index takes. Analysis checks those of a statement that creates
+/// one; a program that changes a table with an index checks the new columns.
+pub mod index_columns {
+    pub use crate::bigquery::index_columns::{
+        NO_COLUMN_TO_INDEX, holds_a_type_to_index, holds_a_vector, refused_column,
+    };
+}
+
 /// System variables such as `@@time_zone`: their types, which are writable, and how
 /// assignments to them are validated.
 pub mod system_variable {

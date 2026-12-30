@@ -5,6 +5,7 @@ pub(crate) mod entity;
 pub(crate) mod field_name;
 pub(crate) mod file_options;
 pub(crate) mod index;
+pub(crate) mod index_columns;
 pub(crate) mod materialized_view_sources;
 pub(crate) mod model;
 pub(crate) mod nesting_depth;
