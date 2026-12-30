@@ -1,4 +1,4 @@
-use super::{Call, FORECAST_METRICS, column_named, columns, unsupported};
+use super::{Call, column_named, unsupported};
 use crate::ascii::AsciiCase as _;
 use crate::catalog::Column;
 use crate::error::Result;
@@ -24,7 +24,7 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
         reject!("{history} of {name} is expected to be a Bool literal, but BOOL was passed.");
     }
     call.reject_duplicate_columns(name)?;
-    let mut result = id_columns(call, &ids)?;
+    let ids = id_columns(call, &ids)?;
     if MULTIVARIATE
         .iter()
         .any(|name| call.argument(name).is_some())
@@ -33,28 +33,12 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
             "AI.FORECAST with more than one target or covariate",
         ));
     }
-    let (start, end) = match name {
-        "AI.EVALUATE" => (
-            FORECAST_METRICS,
-            "mean_absolute_scaled_error FLOAT64, ai_evaluate_status STRING",
-        ),
-        "AI.DETECT_ANOMALIES" => (
-            "time_series_timestamp TIMESTAMP, time_series_data FLOAT64",
-            "is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, \
-             anomaly_probability FLOAT64, ai_detect_anomalies_status STRING",
-        ),
-        _ => (
-            if has_history == Some(Some(&r::Value::Bool(true))) {
-                "time_series_type STRING, time_series_timestamp TIMESTAMP, time_series_data FLOAT64"
-            } else {
-                "forecast_timestamp TIMESTAMP, forecast_value FLOAT64"
-            },
-            "confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, \
-             prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING",
-        ),
+    let key = match has_history {
+        Some(Some(r::Value::Bool(true))) => "history",
+        _ => "",
     };
-    result.extend(columns(&[start, end]));
-    Ok(result)
+    call.result(key, |_| ids.clone())
+        .ok_or_else(|| unsupported(name))
 }
 
 /// Checks the arguments that are not about the columns of the tables, in BigQuery's order.

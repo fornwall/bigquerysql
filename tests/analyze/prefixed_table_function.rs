@@ -19,7 +19,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let models = [
         Model {
             feature_columns: columns("x INT64, s STRING"),
-            label_columns: columns("predicted_y FLOAT64"),
+            label_columns: columns("predicted_y INT64"),
+            enable_global_explain: true,
             ..model("linear", "LINEAR_REGRESSION")
         },
         Model {
@@ -38,7 +39,18 @@ pub(crate) fn catalog() -> SimpleCatalog {
             label_columns: columns("predicted_label INT64"),
             transform_columns: columns("x2 INT64, z1 FLOAT64, label INT64"),
             class_labels: labels(&["0", "1", "2"]),
+            enable_global_explain: true,
             ..model("multiclass", "LOGISTIC_REGRESSION")
+        },
+        Model {
+            label_columns: columns("predicted_label STRING"),
+            class_labels: labels(&["9e", "a b", "c-d"]),
+            ..model("words", "LOGISTIC_REGRESSION")
+        },
+        Model {
+            feature_columns: columns("userId INT64, movieId INT64"),
+            label_columns: columns("predicted_rating FLOAT64"),
+            ..model("recommender", "MATRIX_FACTORIZATION")
         },
         Model {
             feature_columns: columns("x INT64, s STRING"),

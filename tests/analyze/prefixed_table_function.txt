@@ -431,9 +431,6 @@ SELECT * FROM ML.WEIGHTS(MODEL ds.pca)
   Invalid table-valued function ML.WEIGHTS⏎Model type PCA is not supported in ml.weights. at [1:15]
 
 # Known to BigQuery, and not yet to analysis
-SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.logistic)
-  unsupported: table function ML.CONFUSION_MATRIX
-  BigQuery: accepted
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w), timestamp_col => 'ts', target_cols => ['v'], model => 'TimesFM 3.0')
   unsupported: table function AI.FORECAST with more than one target or covariate
   BigQuery: accepted
@@ -487,3 +484,125 @@ SELECT * FROM ML.VALIDATE_DATA_SKEW(MODEL ds.linear, (SELECT 1 AS s))
   tree: input STRING, metric STRING, threshold FLOAT64, value FLOAT64, is_anomaly BOOL
 FROM (SELECT 1 AS f) |> CALL ML.FORECAST(MODEL ds.arima_xreg, STRUCT(1 AS horizon))
   Table-valued function cannot be called with pipe CALL syntax because it has an optional argument before its first table-typed argument; Supported signature: ML.FORECAST(MODEL, [STRUCT], [TABLE]) at [1:30]
+
+# The model is trained with a label of the type INT64
+SELECT * FROM ML.PREDICT(MODEL ds.linear, (SELECT 1 AS x, 'a' AS s))
+  tree: predicted_y FLOAT64, x INT64, s STRING
+SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.logistic)
+  tree: expected_label STRING, a INT64, b INT64
+SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.logistic, (SELECT 1 AS x, 1 AS y), STRUCT(0.5 AS threshold))
+  tree: expected_label INT64, a INT64, b INT64
+SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.logistic_bool)
+  tree: expected_label STRING, false INT64, true INT64
+SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.logistic_bool, (SELECT 1 AS x, TRUE AS label))
+  tree: expected_label BOOL, FALSE INT64, TRUE INT64
+SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.words)
+  tree: expected_label STRING, _9e INT64, a b INT64, c-d INT64
+SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.linear)
+  Invalid table-valued function ML.CONFUSION_MATRIX⏎CONFUSION_MATRIX only accepts classification models. at [1:15]
+SELECT * FROM ML.EXPLAIN_FORECAST(MODEL ds.arima_xreg, STRUCT(3 AS horizon), (SELECT DATE '2024-02-01' AS t, 1 AS f))
+  tree: time_series_timestamp TIMESTAMP, time_series_type STRING, time_series_data FLOAT64, time_series_adjusted_data FLOAT64, standard_error FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, trend FLOAT64, seasonal_period_yearly FLOAT64, seasonal_period_quarterly FLOAT64, seasonal_period_monthly FLOAT64, seasonal_period_weekly FLOAT64, seasonal_period_daily FLOAT64, holiday_effect FLOAT64, spikes_and_dips FLOAT64, step_changes FLOAT64, residual FLOAT64, attribution_f FLOAT64, attribution___INTERCEPT__ FLOAT64
+SELECT * FROM ML.EXPLAIN_FORECAST(MODEL ds.arima_xreg, STRUCT(3 AS horizon), (SELECT 1 AS f))
+  Invalid table-valued function ML.EXPLAIN_FORECAST⏎Data input to EXPLAIN_FORECAST must include a 't' column. at [1:15]
+SELECT * FROM ML.GLOBAL_EXPLAIN(MODEL ds.linear)
+  tree: feature STRING, attribution FLOAT64
+SELECT * FROM ML.GLOBAL_EXPLAIN(MODEL ds.multiclass, STRUCT(TRUE AS class_level_explain))
+  tree: label STRING, feature STRING, attribution FLOAT64
+SELECT * FROM ML.GLOBAL_EXPLAIN(MODEL ds.linear, STRUCT(TRUE AS class_level_explain))
+  Invalid table-valued function ML.GLOBAL_EXPLAIN⏎Setting field `class_level_explain` only applies to classification models in function GLOBAL_EXPLAIN. at [1:15]
+SELECT * FROM ML.GLOBAL_EXPLAIN(MODEL ds.linear, STRUCT(0 AS top_k_features))
+  Invalid table-valued function ML.GLOBAL_EXPLAIN⏎Setting field `top_k_features` must be a positive number but the value is 0. at [1:15]
+SELECT * FROM ML.GLOBAL_EXPLAIN(MODEL ds.logistic, STRUCT(0 AS top_k_features))
+  Invalid table-valued function ML.GLOBAL_EXPLAIN⏎In function GLOBAL_EXPLAIN, the input model was not explained when it was created. at [1:15]
+SELECT * FROM ML.GLOBAL_EXPLAIN(MODEL ds.kmeans)
+  Invalid table-valued function ML.GLOBAL_EXPLAIN⏎Model type KMEANS is not supported by GLOBAL_EXPLAIN. at [1:15]
+
+# A matrix factorization
+SELECT * FROM ML.RECOMMEND(MODEL ds.recommender)
+  tree: predicted_rating FLOAT64, userId INT64, movieId INT64
+SELECT * FROM ML.RECOMMEND(MODEL ds.recommender, (SELECT 1 AS USERID, 1 AS other))
+  tree: predicted_rating FLOAT64, userId INT64, movieId INT64, other INT64
+SELECT * FROM ML.RECOMMEND(MODEL ds.recommender, (SELECT 1 AS other))
+  Invalid table-valued function ML.RECOMMEND⏎Missing both user and item columns, userId and movieId in input data. at [1:15]
+SELECT * FROM ML.RECOMMEND(MODEL ds.linear)
+  Invalid table-valued function ML.RECOMMEND⏎Model type LINEAR_REG is not supported in recommendations. at [1:15]
+SELECT * FROM ML.PREDICT(MODEL ds.recommender, (SELECT 'a' AS other, 1 AS movieId, 2 AS userId))
+  tree: predicted_rating FLOAT64, other STRING, movieId INT64, userId INT64
+SELECT * FROM ML.PREDICT(MODEL ds.recommender, (SELECT 1 AS movieId))
+  Invalid table-valued function ML.PREDICT⏎Missing user and/or item column, userId or movieId in input data. at [1:15]
+SELECT * FROM ML.PREDICT(MODEL ds.recommender, (SELECT 1 AS movieId, 'a' AS userId))
+  Invalid table-valued function ML.PREDICT⏎Column userId with type STRING cannot be implicitly converted to type INT64 expected by the model according to the coercion rule: https://cloud.google.com/bigquery/docs/reference/standard-sql/conversion_rules. at [1:15]
+SELECT * FROM ML.EVALUATE(MODEL ds.recommender, (SELECT 1 AS userId, 2 AS movieId))
+  Invalid table-valued function ML.EVALUATE⏎Data input to EVALUATE must include a 'rating' column. at [1:15]
+SELECT * FROM ML.WEIGHTS(MODEL ds.recommender)
+  tree: processed_input STRING, feature STRING, factor_weights ARRAY<STRUCT<factor INT64, weight FLOAT64>>, intercept FLOAT64
+SELECT * FROM ML.WEIGHTS(MODEL ds.recommender, STRUCT(TRUE AS standardize))
+  Invalid table-valued function ML.WEIGHTS⏎ML.WEIGHTS for matrix factorization models only expects 1 argument but 2 were passed. at [1:15]
+SELECT * FROM ML.GENERATE_EMBEDDING(MODEL ds.recommender)
+  tree: processed_input STRING, feature STRING, ml_generate_embedding_result ARRAY<FLOAT64>
+SELECT * FROM ML.GENERATE_EMBEDDING(MODEL ds.recommender, (SELECT 1 AS userId))
+  Invalid table-valued function ML.GENERATE_EMBEDDING⏎Function ML.GENERATE_EMBEDDING for MATRIX_FACTORIZATION models only expects 1 argument but 2 were passed. at [1:15]
+SELECT * FROM ML.TRAINING_INFO(MODEL ds.recommender)
+  tree: training_run INT64, iteration INT64, loss FLOAT64, eval_loss FLOAT64, duration_ms INT64
+
+# Settings: their names, then their types, then their values
+SELECT * FROM ML.PREDICT(MODEL ds.logistic, (SELECT 1 AS x), STRUCT(1.5 AS threshold, 1 AS NOPE))
+  Invalid table-valued function ML.PREDICT⏎Found unsupported setting field `nope` in function PREDICT. at [1:15]
+SELECT * FROM ML.PREDICT(MODEL ds.logistic, (SELECT 1 AS x), STRUCT(1.5 AS threshold, 1 AS keep_original_columns))
+  Invalid table-valued function ML.PREDICT⏎Found unsupported type INT64 of setting field `keep_original_columns` in function PREDICT. at [1:15]
+SELECT * FROM ML.PREDICT(MODEL ds.logistic, (SELECT 1 AS x), STRUCT(1.5 AS threshold))
+  Invalid table-valued function ML.PREDICT⏎Setting field `threshold` must be between 0 and 1, but was 1.5 in function PREDICT. at [1:15]
+SELECT * FROM ML.PREDICT(MODEL ds.logistic, (SELECT 1 AS x), STRUCT(1 AS threshold))
+  tree: predicted_y STRING, predicted_y_probs ARRAY<STRUCT<label STRING, prob FLOAT64>>, x INT64
+SELECT * FROM ML.PREDICT(MODEL ds.logistic, (SELECT 1 AS x), STRUCT(1.5 AS threshold, TRUE AS keep_original_columns))
+  Invalid table-valued function ML.PREDICT⏎Setting field `keep_original_columns` only applies to PCA and AUTOENCODER models but got LOGISTIC_REG in function ML.PREDICT. at [1:15]
+SELECT * FROM ML.PREDICT(MODEL ds.linear, (SELECT 1 AS x), STRUCT(0.5 AS threshold))
+  Invalid table-valued function ML.PREDICT⏎Setting field `threshold` only applies to classification models, but was LINEAR_REG in function PREDICT. at [1:15]
+SELECT * FROM ML.PREDICT(MODEL ds.multiclass, (SELECT 1 AS x), STRUCT(0.5 AS threshold))
+  Invalid table-valued function ML.PREDICT⏎Setting field `threshold` does not apply to multiclass models in function PREDICT. at [1:15]
+SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.linear, (SELECT 1 AS x), STRUCT(0 AS top_k_features))
+  Invalid table-valued function ML.EXPLAIN_PREDICT⏎explain_predict setting for 'top_k_features' must be a positive integer, but was 0. at [1:15]
+SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.linear, (SELECT 1 AS x), STRUCT(TRUE AS approx_feature_contrib))
+  Invalid table-valued function ML.EXPLAIN_PREDICT⏎Approximate feature contibution method is not unsupported for 1. at [1:15]
+SELECT * FROM ML.FORECAST(MODEL ds.arima, STRUCT(0 AS horizon, 1 AS confidence_level))
+  Invalid table-valued function ML.FORECAST⏎Setting field `horizon` must be positive, but got 0 in function ML.FORECAST. at [1:15]
+SELECT * FROM ML.FORECAST(MODEL ds.arima, STRUCT(1 AS confidence_level))
+  Invalid table-valued function ML.FORECAST⏎Setting field `confidence_level` must be within [0, 1), but was 1 in function ML.FORECAST. at [1:15]
+SELECT * FROM ML.DETECT_ANOMALIES(MODEL ds.arima, STRUCT(0.1 AS contamination))
+  Invalid table-valued function ML.DETECT_ANOMALIES⏎detect_anomalies settings for 'contamination' does not apply to model type ARIMA_PLUS. at [1:15]
+SELECT * FROM ML.DETECT_ANOMALIES(MODEL ds.arima, STRUCT(1 AS anomaly_prob_threshold))
+  Invalid table-valued function ML.DETECT_ANOMALIES⏎detect_anomalies settings for 'anomaly_prob_threshold' must be within [0, 1), but was 1. at [1:15]
+SELECT * FROM ML.DETECT_ANOMALIES(MODEL ds.kmeans, STRUCT(0.5 AS anomaly_prob_threshold), (SELECT 1 AS x, 'a' AS s))
+  Invalid table-valued function ML.DETECT_ANOMALIES⏎detect_anomalies settings for 'anomaly_prob_threshold' only applies to model type ARIMA_PLUS or ARIMA_PLUS_XREG but got KMEANS. at [1:15]
+SELECT * FROM ML.DETECT_ANOMALIES(MODEL ds.kmeans, STRUCT(0.6 AS contamination), (SELECT 1 AS x, 'a' AS s))
+  Invalid table-valued function ML.DETECT_ANOMALIES⏎detect_anomalies settings for 'contamination' must be within [0, 0.5], but was 0.6. at [1:15]
+SELECT * FROM ML.DETECT_ANOMALIES(MODEL ds.kmeans, STRUCT(0.6 AS contamination), (SELECT 1 AS x))
+  Invalid table-valued function ML.DETECT_ANOMALIES⏎Column s is not found in the input data to the DETECT_ANOMALIES function. at [1:15]
+SELECT * FROM ML.DESCRIBE_DATA((SELECT 1 AS a), STRUCT(10001 AS top_k, 0 AS num_quantiles))
+  Invalid table-valued function ML.DESCRIBE_DATA⏎Setting field 'num_quantiles' of ML.DESCRIBE_DATA must be an integer between [1, 100000], but the value is 0. at [1:15]
+SELECT * FROM ML.DESCRIBE_DATA((SELECT 1 AS a), STRUCT(10001 AS top_k))
+  Invalid table-valued function ML.DESCRIBE_DATA⏎Setting field 'top_k' of ML.DESCRIBE_DATA must be an integer between [1, 10000], but the value is 10001. at [1:15]
+SELECT * FROM ML.TFDV_DESCRIBE((SELECT 1 AS a), STRUCT(1001 AS num_histogram_buckets))
+  Invalid table-valued function ML.TFDV_DESCRIBE⏎Setting field 'num_histogram_buckets' of ML.TFDV_DESCRIBE must be an integer between [1, 1000], but the value is 1001. at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS a), STRUCT('nope' AS categorical_metric_type, 1 AS categorical_default_threshold))
+  Invalid table-valued function ML.VALIDATE_DATA_DRIFT⏎categorical_default_threshold should be in the range of [0, 1), but was given 1 at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS a), STRUCT('nope' AS categorical_metric_type))
+  Invalid table-valued function ML.VALIDATE_DATA_DRIFT⏎Invalid categorical_metric_type: nope. Valid choices are: l_infty, jensen_shannon_divergence at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS a), STRUCT('L_infty' AS numerical_metric_type))
+  Invalid table-valued function ML.VALIDATE_DATA_DRIFT⏎Invalid numerical_metric_type: L_infty. Valid choice is: jensen_shannon_divergence at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS a), STRUCT(1 AS thresholds))
+  Invalid table-valued function ML.VALIDATE_DATA_DRIFT⏎Found field `thresholds` is array but value is not in function VALIDATE_DATA_DRIFT. at [1:15]
+SELECT * FROM ML.VALIDATE_DATA_DRIFT((SELECT 1 AS a), (SELECT 1 AS a), STRUCT([STRUCT('a', 0.5)] AS thresholds))
+  tree: input STRING, metric STRING, threshold FLOAT64, value FLOAT64, is_anomaly BOOL
+SELECT * FROM ML.VALIDATE_DATA_SKEW(MODEL ds.linear, (SELECT 1 AS x, 1 AS x), STRUCT(1.5 AS numerical_default_threshold))
+  Invalid table-valued function ML.VALIDATE_DATA_SKEW⏎Duplicate expanded column 'x' was found in the input data of ML.VALIDATE_DATA_SKEW. at [1:15]
+SELECT * FROM ML.ROC_CURVE(MODEL ds.logistic, (SELECT 1 AS x, 'a' AS y), GENERATE_ARRAY(0.4, 0.6, 0.1))
+  tree: threshold FLOAT64, recall FLOAT64, false_positive_rate FLOAT64, true_positives INT64, false_positives INT64, true_negatives INT64, false_negatives INT64
+SELECT * FROM ML.ROC_CURVE(MODEL ds.kmeans, (SELECT 1 AS x), [1])
+  Invalid table-valued function ML.ROC_CURVE⏎Threshold Array expected to contain Doubles but had INT64. at [1:15]
+SELECT * FROM ML.ROC_CURVE(MODEL ds.logistic, (SELECT 1 AS x), 0.5)
+  Invalid table-valued function ML.ROC_CURVE⏎The third input of ML.ROC_CURVE is invalid. Supported types are array and struct. at [1:15]
+SELECT * FROM ML.ADVANCED_WEIGHTS(MODEL ds.pca)
+  Invalid table-valued function ML.ADVANCED_WEIGHTS⏎ML.ADVANCED_WEIGHTS does not support model type PCA. at [1:15]
+SELECT * FROM ML.RECONSTRUCTION_LOSS(MODEL ds.linear, (SELECT 1 AS x))
+  Invalid table-valued function ML.RECONSTRUCTION_LOSS⏎Unsupported model LINEAR_REG for ML.RECONSTRUCTION(). at [1:15]

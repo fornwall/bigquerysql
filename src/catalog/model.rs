@@ -11,7 +11,8 @@ pub struct Model {
     pub model_type: String,
     /// The columns the model was trained on, before its `TRANSFORM` clause.
     pub feature_columns: Vec<Column>,
-    /// The columns it predicts, by names such as `predicted_label`.
+    /// The columns it predicts, by names such as `predicted_label`. The API leaves out that of a
+    /// matrix factorization, `predicted_rating` for the training option `rating_col='rating'`.
     pub label_columns: Vec<Column>,
     /// The columns its `TRANSFORM` clause computes, by which it may also pass on labels.
     pub transform_columns: Vec<Column>,
@@ -25,4 +26,6 @@ pub struct Model {
     pub time_series_data_column: String,
     /// The number of components of a principal component analysis.
     pub num_principal_components: usize,
+    /// Whether the training explained the whole model, for `ML.GLOBAL_EXPLAIN`.
+    pub enable_global_explain: bool,
 }

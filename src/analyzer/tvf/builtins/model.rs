@@ -1,51 +1,23 @@
-use super::{Call, FORECAST_METRICS, VALIDATION, column_named, columns, unsupported};
+use super::{Call, column_named, unsupported};
 use crate::analyzer::types;
+use crate::bigquery::table_function;
 use crate::catalog::{Column, Model};
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
-const ARIMA_ORDER: &str = "non_seasonal_p INT64, non_seasonal_d INT64, non_seasonal_q INT64, \
-                           has_drift BOOL, log_likelihood FLOAT64, AIC FLOAT64, variance FLOAT64, \
-                           seasonal_periods ARRAY<STRING>, has_holiday_effect BOOL, \
-                           has_spikes_and_dips BOOL, has_step_changes BOOL";
-const COEFFICIENTS: &str = "ar_coefficients ARRAY<FLOAT64>, ma_coefficients ARRAY<FLOAT64>, \
-                            intercept_or_drift FLOAT64";
-const FEATURE_INFO: &str = "input STRING, min FLOAT64, max FLOAT64, mean FLOAT64, \
-                            median FLOAT64, stddev FLOAT64, category_count INT64, \
-                            null_count INT64, dimension INT64";
-const FEATURE_VALUE: &str = "feature STRING, numerical_value FLOAT64, \
-                             categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>";
-const FORECAST: &str = "forecast_timestamp TIMESTAMP, forecast_value FLOAT64";
-const WEIGHTS: &str = "processed_input STRING, weight FLOAT64, \
-                       category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>";
-const PREDICTION_INTERVAL: &str = "standard_error FLOAT64, confidence_level FLOAT64, \
-                                   prediction_interval_lower_bound FLOAT64, \
-                                   prediction_interval_upper_bound FLOAT64";
-
-/// What tells apart the results of the functions over a model.
-#[derive(Clone, Copy, PartialEq)]
-enum Family {
-    Regression,
-    Classification,
-    Kmeans,
-    Pca,
-    TimeSeries,
-    /// It is known to do none of what the others do.
-    Other,
-}
-
-fn family(model: &Model) -> Option<Family> {
-    Some(match &*model.model_type {
-        "LINEAR_REGRESSION" => Family::Regression,
-        "LOGISTIC_REGRESSION" => Family::Classification,
-        "KMEANS" => Family::Kmeans,
-        "PCA" => Family::Pca,
-        "ARIMA_PLUS" | "ARIMA_PLUS_XREG" => Family::TimeSeries,
-        "CONTRIBUTION_ANALYSIS" | "TRANSFORM_ONLY" => Family::Other,
-        _ => return None,
-    })
-}
+/// The types of a model whose functions are known, as errors spell them.
+const TYPES: [&str; 9] = [
+    "ARIMA_PLUS",
+    "ARIMA_PLUS_XREG",
+    "CONTRIBUTION_ANALYSIS",
+    "KMEANS",
+    "LINEAR_REG",
+    "LOGISTIC_REG",
+    "MATRIX_FACTORIZATION",
+    "PCA",
+    "TRANSFORM_ONLY",
+];
 
 /// The type of a model as errors, unlike the API, spell it.
 fn type_name(model: &Model) -> &str {
@@ -57,27 +29,125 @@ fn type_name(model: &Model) -> &str {
 }
 
 pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
-    use Family as F;
-    let unknown = || {
-        Error::unsupported(format!(
-            "table function {} over a model of the type {:?}",
-            call.name, model.model_type
-        ))
-    };
-    let family = family(model).ok_or_else(unknown)?;
+    let (name, ty) = (call.name, type_name(model));
+    let unsupported = |why: String| Error::unsupported(format!("table function {name} over {why}"));
+    if !TYPES.contains(&ty) {
+        return Err(unsupported(format!("a model of the type {ty:?}")));
+    }
     let input = call.tables().next();
-    let has_regressors = model.model_type == "ARIMA_PLUS_XREG";
-    let mut result = match family {
-        F::TimeSeries => model.time_series_id_columns.clone(),
-        _ => Vec::new(),
+    let classes = model.class_labels.len();
+    let is_set = |setting: &str, value| call.setting(setting) == Some(&r::Value::Bool(value));
+    let evaluates_series = name == "ML.EVALUATE" && ty.starts_with("ARIMA");
+    let key = match name {
+        "ML.EVALUATE" if evaluates_series && input.is_some() => match ty {
+            _ if is_set("perform_aggregation", false) => "each_time",
+            "ARIMA_PLUS" => "ARIMA_PLUS+table",
+            _ => "ARIMA_PLUS_XREG+table",
+        },
+        "ML.GLOBAL_EXPLAIN" if is_set("class_level_explain", true) => "each_class",
+        _ => ty,
     };
-    let own: &[&str] = match (call.name, family) {
-        ("ML.EVALUATE", _) => return evaluate(call, model, family),
-        ("ML.PREDICT" | "ML.EXPLAIN_PREDICT", F::Regression | F::Classification)
-        | ("ML.PREDICT", F::Kmeans | F::Pca) => {
-            return predict(call, model, family);
+    let text = table_function::result(name, key);
+    let known_settings = if evaluates_series {
+        "series_settings"
+    } else {
+        "settings"
+    };
+    let check_settings = || call.check_settings(known_settings, ty, classes);
+    let reads_input_first = evaluates_series || name == "ML.DETECT_ANOMALIES";
+
+    check_arguments(call, model, ty)?;
+    if text.is_some() && !reads_input_first
+        || matches!(
+            name,
+            "ML.CENTROIDS" | "ML.GENERATE_EMBEDDING" | "ML.PREDICT" | "ML.RECOMMEND"
+        )
+    {
+        check_settings()?;
+    }
+    let text = text.ok_or_else(|| refusal(name, ty))?;
+    match (name, ty, input) {
+        ("ML.FORECAST" | "ML.EXPLAIN_FORECAST", "ARIMA_PLUS_XREG", None) => {
+            reject!("Model type {ty} requires three parameters in {name}.")
         }
-        ("ML.TRANSFORM", F::Regression | F::Classification | F::Kmeans | F::Pca)
+        ("ML.FORECAST" | "ML.EXPLAIN_FORECAST", "ARIMA_PLUS", Some(_)) => {
+            reject!("Model type {ty} does not support a third parameter in {name}.")
+        }
+        ("ML.VALIDATE_DATA_SKEW", ..) => {}
+        (_, _, Some(input)) => check_input(call, model, ty, input)?,
+        _ => {}
+    }
+    if reads_input_first {
+        check_settings()?;
+    }
+    if name == "ML.ROC_CURVE" && classes > 2 {
+        reject!(
+            "function only accepts Binary Classification models, and specified model has \
+             {classes} unique labels instead of 2."
+        );
+    }
+    let is_told = match &model.label_columns[..] {
+        [label] => classes > 0 || label.ty == Type::Bool || !text.contains("$class"),
+        _ => !["$class", "$estimate", "$predicted"]
+            .iter()
+            .any(|part| text.contains(part)),
+    };
+    if !is_told {
+        return Err(unsupported(
+            "a model whose labels the catalog does not tell".to_owned(),
+        ));
+    }
+    let result = call.result(key, |part| part_columns(part, model, input));
+    let mut result = result.expect("the key has a text");
+    if ty == "PCA" && name == "ML.PREDICT" && !is_set("keep_original_columns", true) {
+        result.retain(|column| column_named(&model.feature_columns, &column.name).is_none());
+    }
+    Ok(result)
+}
+
+/// Checks what the number of arguments and the clauses of the model decide.
+fn check_arguments(call: Call<'_>, model: &Model, ty: &str) -> Result<()> {
+    let (name, passed) = (call.name, call.passed());
+    let has_input = call.tables().next().is_some();
+    match (name, ty) {
+        ("ML.DETECT_ANOMALIES", "KMEANS" | "PCA") if !has_input => reject!(
+            "DETECT_ANOMALIES expects 3 arguments for {ty} models but {passed} were passed."
+        ),
+        ("ML.EVALUATE", "PCA") if has_input => reject!(
+            "ML.EVALUATE for PCA model requires only one input argument (the model), but got \
+             {passed}."
+        ),
+        ("ML.GENERATE_EMBEDDING", "MATRIX_FACTORIZATION") if has_input => reject!(
+            "Function {name} for {ty} models only expects 1 argument but {passed} were passed."
+        ),
+        ("ML.GENERATE_EMBEDDING", _) if !has_input && ty != "MATRIX_FACTORIZATION" => {
+            reject!("Function {name} expects more than 1 argument but 1 were passed.")
+        }
+        ("ML.GLOBAL_EXPLAIN", "LINEAR_REG" | "LOGISTIC_REG") if !model.enable_global_explain => {
+            reject!(
+                "In function GLOBAL_EXPLAIN, the input model was not explained when it was created."
+            )
+        }
+        ("ML.ROC_CURVE", _)
+            if !has_input && (ty != "LOGISTIC_REG" || model.class_labels.len() > 2) =>
+        {
+            reject!(
+                "The ROC curve metrics of the model was not calculated during training. Please \
+                 provide the data to calculate the ROC curve of the model with."
+            )
+        }
+        ("ML.ROC_CURVE", _) => match call.expr(2).map(r::Expr::ty) {
+            None | Some(Type::Struct(_)) => Ok(()),
+            Some(Type::Array(element)) if **element == Type::Float64 => Ok(()),
+            Some(Type::Array(element)) => reject!(
+                "Threshold Array expected to contain Doubles but had {}.",
+                element.short_type_name()
+            ),
+            Some(_) => reject!(
+                "The third input of {name} is invalid. Supported types are array and struct."
+            ),
+        },
+        ("ML.TRANSFORM", "KMEANS" | "LINEAR_REG" | "LOGISTIC_REG" | "PCA")
             if model.transform_columns.is_empty() =>
         {
             reject!(
@@ -85,168 +155,33 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
                  ML.TRANSFORM."
             )
         }
-        ("ML.TRANSFORM", _) if !model.transform_columns.is_empty() => {
-            let input = input.expect("the signature requires a table");
-            check_features(call, model, input)?;
-            let is_label = |column: &Column| {
-                let predicted = format!("predicted_{}", column.name);
-                column_named(&model.label_columns, &predicted).is_some()
-            };
-            let computed = model.transform_columns.iter();
-            let mut result = computed
-                .filter(|column| !is_label(column))
-                .cloned()
-                .collect();
-            add_input(&mut result, input);
-            return Ok(result);
-        }
-        ("ML.TRAINING_INFO", F::Regression | F::Classification) => &[
-            "training_run INT64, iteration INT64, loss FLOAT64, eval_loss FLOAT64, \
-             learning_rate FLOAT64, duration_ms INT64",
-        ],
-        ("ML.TRAINING_INFO", F::Kmeans) => &["training_run INT64, iteration INT64, loss FLOAT64, \
-             cluster_info ARRAY<STRUCT<centroid_id INT64, cluster_radius FLOAT64, \
-             cluster_size INT64>>, duration_ms INT64"],
-        ("ML.TRAINING_INFO", F::Pca | F::TimeSeries) => {
-            result.clear();
-            &["training_run INT64, iteration INT64, duration_ms INT64"]
-        }
-        ("ML.WEIGHTS", F::Regression) => &[WEIGHTS],
-        ("ML.WEIGHTS", F::Classification) => {
-            result.extend(class_label(call, model)?);
-            &[WEIGHTS]
-        }
-        ("ML.FEATURE_INFO", _) => {
-            result.clear();
-            match family {
-                F::Kmeans => &[FEATURE_INFO, "entropy FLOAT64"],
-                _ => &[FEATURE_INFO],
-            }
-        }
-        ("ML.FORECAST" | "ML.EXPLAIN_FORECAST", F::TimeSeries)
-            if has_regressors && input.is_none() =>
+        ("ML.TRANSFORM", _) if model.transform_columns.is_empty() => Err(refusal(name, ty)),
+        ("ML.VALIDATE_DATA_SKEW", _)
+            if model.feature_columns.is_empty() || ty == "MATRIX_FACTORIZATION" =>
         {
             reject!(
-                "Model type ARIMA_PLUS_XREG requires three parameters in {}.",
-                call.name
+                "{name} does not support model type: {ty}. Please provide a BQML trained model \
+                 supporting feature columns."
             )
         }
-        ("ML.FORECAST" | "ML.EXPLAIN_FORECAST", F::TimeSeries)
-            if !has_regressors && input.is_some() =>
-        {
-            reject!(
-                "Model type ARIMA_PLUS does not support a third parameter in {}.",
-                call.name
-            )
-        }
-        ("ML.FORECAST", F::TimeSeries) => {
-            if let Some(input) = input {
-                let time = &*model.time_series_timestamp_column;
-                let Some(column) = column_named(input, time) else {
-                    reject!(
-                        "Column `{time}` is not found in the input data to the {} function.",
-                        call.name
-                    );
-                };
-                check_features(call, model, input)?;
-                check_time(time, &column.ty)?;
-                &[FORECAST, PREDICTION_INTERVAL]
-            } else {
-                let confidence = "confidence_interval_lower_bound FLOAT64, \
-                                  confidence_interval_upper_bound FLOAT64";
-                &[FORECAST, PREDICTION_INTERVAL, confidence]
-            }
-        }
-        ("ML.EXPLAIN_FORECAST", F::TimeSeries) if !has_regressors => &[
-            "time_series_timestamp TIMESTAMP, time_series_type STRING, time_series_data FLOAT64, \
-             time_series_adjusted_data FLOAT64",
-            PREDICTION_INTERVAL,
-            "trend FLOAT64, seasonal_period_yearly FLOAT64, seasonal_period_quarterly FLOAT64, \
-             seasonal_period_monthly FLOAT64, seasonal_period_weekly FLOAT64, \
-             seasonal_period_daily FLOAT64, holiday_effect FLOAT64, spikes_and_dips FLOAT64, \
-             step_changes FLOAT64, residual FLOAT64",
-        ],
-        ("ML.ARIMA_EVALUATE", F::TimeSeries) => &[ARIMA_ORDER, "error_message STRING"],
-        ("ML.ARIMA_COEFFICIENTS", F::TimeSeries) if has_regressors => &[COEFFICIENTS, WEIGHTS],
-        ("ML.ARIMA_COEFFICIENTS", F::TimeSeries) => &[COEFFICIENTS],
-        ("ML.DETECT_ANOMALIES", F::Kmeans | F::Pca | F::TimeSeries) => {
-            return detect_anomalies(call, model, family);
-        }
-        ("ML.CENTROIDS", F::Kmeans) => &["centroid_id INT64", FEATURE_VALUE],
-        ("ML.PRINCIPAL_COMPONENTS", F::Pca) => &["principal_component_id INT64", FEATURE_VALUE],
-        ("ML.PRINCIPAL_COMPONENT_INFO", F::Pca) => &[
-            "principal_component_id INT64, eigenvalue FLOAT64, explained_variance_ratio FLOAT64, \
-             cumulative_explained_variance_ratio FLOAT64",
-        ],
-        ("ML.GENERATE_EMBEDDING", _) => {
-            let Some(input) = input else {
-                reject!(
-                    "Function {} expects more than 1 argument but 1 were passed.",
-                    call.name
-                );
-            };
-            if family != F::Pca {
-                reject!("Unsupported model is found in {}.", call.name);
-            }
-            check_input(call, model, input)?;
-            result.extend(columns(&["ml_generate_embedding_result ARRAY<FLOAT64>"]));
-            add_input(&mut result, input);
-            return Ok(result);
-        }
-        ("ML.ROC_CURVE", _) => {
-            let labels = model.class_labels.len();
-            let is_binary = family == F::Classification && labels <= 2;
-            if !is_binary && input.is_none() {
-                reject!(
-                    "The ROC curve metrics of the model was not calculated during training. \
-                     Please provide the data to calculate the ROC curve of the model with."
-                );
-            }
-            if family != F::Classification {
-                reject!("function only accepts Binary Classification models.");
-            }
-            if let Some(input) = input {
-                check_input(call, model, input)?;
-            }
-            if !is_binary {
-                reject!(
-                    "function only accepts Binary Classification models, and specified model has \
-                     {labels} unique labels instead of 2."
-                );
-            }
-            &[
-                "threshold FLOAT64, recall FLOAT64, false_positive_rate FLOAT64, \
-                 true_positives INT64, false_positives INT64, true_negatives INT64, \
-                 false_negatives INT64",
-            ]
-        }
-        ("ML.VALIDATE_DATA_SKEW", _) => {
-            if model.feature_columns.is_empty() {
-                reject!(
-                    "{} does not support model type: {}. Please provide a BQML trained model \
-                     supporting feature columns.",
-                    call.name,
-                    type_name(model)
-                );
-            }
-            call.reject_duplicate_expanded_columns()?;
-            result.clear();
-            &[VALIDATION]
-        }
-        _ => return Err(refusal(call.name, model)),
-    };
-    result.extend(columns(own));
-    Ok(result)
+        ("ML.VALIDATE_DATA_SKEW", _) => call.reject_duplicate_expanded_columns(),
+        ("ML.WEIGHTS", "MATRIX_FACTORIZATION") if passed > 1 => reject!(
+            "ML.WEIGHTS for matrix factorization models only expects 1 argument but {passed} were \
+             passed."
+        ),
+        _ => Ok(()),
+    }
 }
 
 /// What a function says of a type of model that it is not for.
-fn refusal(function: &str, model: &Model) -> Error {
-    let ty = type_name(model);
+fn refusal(function: &str, ty: &str) -> Error {
+    let is_series = ty.starts_with("ARIMA");
+    let short_name = function.split_once('.').map_or(function, |(_, name)| name);
     match function {
         "ML.PREDICT" if ty == "TRANSFORM_ONLY" => invalid!(
             "transform_only model is unsupported in ml.predict. Please use ml.transform instead."
         ),
-        "ML.PREDICT" if ty.starts_with("ARIMA") => {
+        "ML.PREDICT" if is_series => {
             invalid!("ARIMA model is unsupported in ml.predict. Please use ml.forecast instead.")
         }
         "ML.EXPLAIN_PREDICT" => invalid!("{ty} model is unsupported in ml.explain_predict."),
@@ -261,17 +196,25 @@ fn refusal(function: &str, model: &Model) -> Error {
         | "ML.PRINCIPAL_COMPONENT_INFO" => {
             invalid!("Model type {ty} is not supported in {function}.")
         }
-        "ML.EXPLAIN_FORECAST" if !ty.starts_with("ARIMA") => {
-            invalid!("Model type {ty} is not supported in EXPLAIN_FORECAST.")
+        "ML.DETECT_ANOMALIES" | "ML.EXPLAIN_FORECAST" => {
+            invalid!("Model type {ty} is not supported in {short_name}.")
         }
-        "ML.DETECT_ANOMALIES" => {
-            invalid!("Model type {ty} is not supported in DETECT_ANOMALIES.")
+        "ML.EVALUATE" | "ML.FEATURE_IMPORTANCE" | "ML.GLOBAL_EXPLAIN" => {
+            invalid!("Model type {ty} is not supported by {short_name}.")
         }
+        "ML.RECOMMEND" => invalid!("Model type {ty} is not supported in recommendations."),
         "ML.CENTROIDS" => invalid!("Model type {ty} is not expected to pass to CENTROIDS."),
-        "ML.ARIMA_EVALUATE" => invalid!(
-            "Only model type ARIMA_PLUS and ARIMA_PLUS_XREG are supported in ARIMA_EVALUATE, but \
+        "ML.CONFUSION_MATRIX" => invalid!("CONFUSION_MATRIX only accepts classification models."),
+        "ML.ADVANCED_WEIGHTS" if !matches!(ty, "LINEAR_REG" | "LOGISTIC_REG") => {
+            invalid!("{function} does not support model type {ty}.")
+        }
+        "ML.RECONSTRUCTION_LOSS" => invalid!("Unsupported model {ty} for ML.RECONSTRUCTION()."),
+        "ML.ROC_CURVE" => invalid!("function only accepts Binary Classification models."),
+        "ML.ARIMA_EVALUATE" | "ML.HOLIDAY_INFO" if !is_series => invalid!(
+            "Only model type ARIMA_PLUS and ARIMA_PLUS_XREG are supported in {short_name}, but \
              found {ty}."
         ),
+        "ML.GENERATE_EMBEDDING" => invalid!("Unsupported model is found in {function}."),
         "ML.GENERATE_TABLE" | "ML.GENERATE_TEXT" => {
             invalid!("{function} expects the 1st argument to be a valid remote model.")
         }
@@ -279,207 +222,169 @@ fn refusal(function: &str, model: &Model) -> Error {
     }
 }
 
-fn evaluate(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>> {
-    let input = call.tables().next();
-    let has_each_time = family == Family::TimeSeries
-        && call.setting("perform_aggregation") == Some(&r::Value::Bool(false));
-    let mut result = Vec::new();
-    let metrics: &[&str] = match family {
-        Family::Regression => &["mean_absolute_error FLOAT64, mean_squared_error FLOAT64, \
-             mean_squared_log_error FLOAT64, median_absolute_error FLOAT64, r2_score FLOAT64, \
-             explained_variance FLOAT64"],
-        Family::Classification => &[
-            "precision FLOAT64, recall FLOAT64, accuracy FLOAT64, f1_score FLOAT64, \
-             log_loss FLOAT64, roc_auc FLOAT64",
-        ],
-        Family::Kmeans => &["davies_bouldin_index FLOAT64, mean_squared_distance FLOAT64"],
-        Family::Pca if input.is_some() => reject!(
-            "ML.EVALUATE for PCA model requires only one input argument (the model), but got {}.",
-            call.passed()
-        ),
-        Family::Pca => &["total_explained_variance_ratio FLOAT64"],
-        Family::TimeSeries => {
-            result.clone_from(&model.time_series_id_columns);
-            if input.is_none() {
-                &[ARIMA_ORDER]
-            } else if has_each_time {
-                let data = &*model.time_series_data_column;
-                result.extend(time_and_data(model));
-                result.push(Column::new(format!("forecasted_{data}"), Type::Float64));
-                &[
-                    "lower_bound FLOAT64, upper_bound FLOAT64, absolute_error FLOAT64, \
-                     absolute_percentage_error FLOAT64",
-                ]
-            } else if model.model_type == "ARIMA_PLUS" {
-                &[FORECAST_METRICS, "mean_absolute_scaled_error FLOAT64"]
-            } else {
-                &[FORECAST_METRICS]
+/// The columns that a named part of a result stands for.
+fn part_columns(part: &str, model: &Model, input: Option<&[Column]>) -> Vec<Column> {
+    let float = |name: String| Column::new(name, Type::Float64);
+    let labels = &model.label_columns;
+    let is_boolean = labels.iter().any(|label| label.ty == Type::Bool);
+    match part {
+        "$attributions" => {
+            let features = model.feature_columns.iter();
+            let attribution = |feature: &Column| float(format!("attribution_{}", feature.name));
+            features.map(attribution).collect()
+        }
+        "$class_label" => {
+            // The weights of two classes are those of one of them.
+            let class = labels.first().filter(|_| model.class_labels.len() > 2);
+            let class = class.map(|label| Column::new("class_label", label.ty.clone()));
+            class.into_iter().collect()
+        }
+        "$classes" => {
+            let count = |label: &str| {
+                let is_number = label.starts_with(|first: char| first.is_ascii_digit());
+                let prefix = if is_number { "_" } else { "" };
+                Column::new(format!("{prefix}{label}"), Type::Int64)
+            };
+            match input {
+                Some(_) if is_boolean => ["FALSE", "TRUE"].map(count).into(),
+                None if is_boolean => ["false", "true"].map(count).into(),
+                _ => model
+                    .class_labels
+                    .iter()
+                    .map(|label| count(label))
+                    .collect(),
             }
         }
-        Family::Other => return Err(unsupported(call.name)),
-    };
-    result.extend(columns(metrics));
-    if let Some(input) = input {
-        check_input(call, model, input)?;
-        if has_each_time {
-            add_input(&mut result, input);
+        "$components" => (1..=model.num_principal_components)
+            .map(|number| float(format!("principal_component_{number}")))
+            .collect(),
+        "$estimate" => labels
+            .iter()
+            .map(|label| float(label.name.to_string()))
+            .collect(),
+        "$expected_label" => {
+            let label = labels
+                .first()
+                .and_then(|label| label.name.strip_prefix("predicted_"));
+            let given = input
+                .zip(label)
+                .and_then(|(input, name)| column_named(input, name));
+            let ty = given.map_or(Type::String, |column| column.ty.clone());
+            vec![Column::new("expected_label", ty)]
         }
+        "$features" => model.feature_columns.clone(),
+        "$forecasted" => vec![float(format!(
+            "forecasted_{}",
+            model.time_series_data_column
+        ))],
+        "$ids" => model.time_series_id_columns.clone(),
+        "$predicted" => labels.clone(),
+        "$probabilities" => labels.iter().map(probabilities).collect(),
+        "$time_and_data" => vec![
+            Column::new(&*model.time_series_timestamp_column, Type::Timestamp),
+            float(model.time_series_data_column.clone()),
+        ],
+        "$transformed" => {
+            let is_label = |column: &Column| {
+                column_named(labels, &format!("predicted_{}", column.name)).is_some()
+            };
+            let computed = model.transform_columns.iter();
+            computed
+                .filter(|column| !is_label(column))
+                .cloned()
+                .collect()
+        }
+        _ => unreachable!("no part of a result is called {part}"),
     }
-    Ok(result)
 }
 
-fn predict(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>> {
-    let input = call.table();
-    check_features(call, model, input)?;
-    let is_explained = call.name == "ML.EXPLAIN_PREDICT";
-    let mut result = Vec::new();
-    for label in &model.label_columns {
-        result.push(label.clone());
-        if family == Family::Classification && !is_explained {
-            result.push(probabilities(&label.name, &label.ty));
+/// Checks that `input` has what the model was trained on, and what it predicts if the function
+/// compares with that.
+fn check_input(call: Call<'_>, model: &Model, ty: &str, input: &[Column]) -> Result<()> {
+    let (name, function) = (call.name, call.short_name());
+    let is_series = ty.starts_with("ARIMA");
+    match name {
+        "ML.DETECT_ANOMALIES" | "ML.EVALUATE" | "ML.EXPLAIN_FORECAST" if is_series => {
+            check_series(call, model, input)?;
         }
-    }
-    match family {
-        Family::Kmeans => result.extend(columns(&[
-            "CENTROID_ID INT64, NEAREST_CENTROIDS_DISTANCE ARRAY<STRUCT<CENTROID_ID INT64, \
-             DISTANCE FLOAT64>>",
-        ])),
-        Family::Pca => {
-            for number in 1..=model.num_principal_components {
-                let name = format!("principal_component_{number}");
-                result.push(Column::new(name, Type::Float64));
+        "ML.CONFUSION_MATRIX" | "ML.EVALUATE" | "ML.ROC_CURVE" => {
+            for label in &model.label_columns {
+                let Some(name) = label.name.strip_prefix("predicted_") else {
+                    continue;
+                };
+                let (found, expected) = (&required_column(function, input, name)?.ty, &label.ty);
+                let is_comparable = function == "CONFUSION_MATRIX"
+                    || types::coerces_implicitly(found, expected)
+                    || found.is_numeric() && expected.is_numeric();
+                if !is_comparable {
+                    reject!(
+                        "{function} expects that column '{name}' is a {}, but type was {}.",
+                        expected.short_type_name(),
+                        found.short_type_name()
+                    );
+                }
             }
-            if call.setting("keep_original_columns") != Some(&r::Value::Bool(true)) {
-                let is_feature =
-                    |column: &Column| column_named(&model.feature_columns, &column.name).is_some();
-                let others = input.iter().filter(|column| !is_feature(column));
-                result.extend(others.cloned());
-                return Ok(result);
-            }
-        }
-        Family::Classification if is_explained => {
-            result.push(Column::new("probability", Type::Float64));
         }
         _ => {}
     }
-    if is_explained {
-        result.extend(columns(&[
-            "top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, \
-             baseline_prediction_value FLOAT64, prediction_value FLOAT64, \
-             approximation_error FLOAT64",
-        ]));
-    }
-    add_input(&mut result, input);
-    Ok(result)
-}
-
-fn detect_anomalies(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>> {
-    let input = call.tables().next();
-    let mut result = match family {
-        Family::TimeSeries => {
-            let mut result = model.time_series_id_columns.clone();
-            result.extend(time_and_data(model));
-            result.extend(columns(&[
-                "is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, \
-                 anomaly_probability FLOAT64",
-            ]));
-            result
-        }
-        _ if input.is_none() => reject!(
-            "DETECT_ANOMALIES expects 3 arguments for {} models but {} were passed.",
-            type_name(model),
-            call.passed()
-        ),
-        Family::Kmeans => {
-            columns(&["is_anomaly BOOL, normalized_distance FLOAT64, CENTROID_ID INT64"])
-        }
-        _ => columns(&["is_anomaly BOOL, mean_squared_error FLOAT64"]),
-    };
-    if let Some(input) = input {
-        check_input(call, model, input)?;
-        add_input(&mut result, input);
-    }
-    Ok(result)
-}
-
-fn time_and_data(model: &Model) -> [Column; 2] {
-    [
-        Column::new(&*model.time_series_timestamp_column, Type::Timestamp),
-        Column::new(&*model.time_series_data_column, Type::Float64),
-    ]
-}
-
-/// The column by which the weights of more than two classes are told apart.
-fn class_label(call: Call<'_>, model: &Model) -> Result<Option<Column>> {
-    let [label] = &model.label_columns[..] else {
-        return Err(unsupported(call.name));
-    };
-    match model.class_labels.len() {
-        _ if label.ty == Type::Bool => Ok(None),
-        0 => Err(Error::unsupported(format!(
-            "table function {} over a model whose class labels the catalog does not tell",
-            call.name
-        ))),
-        1 | 2 => Ok(None),
-        _ => Ok(Some(Column::new("class_label", label.ty.clone()))),
-    }
-}
-
-/// Checks that `input` has what the model was trained on, and what it predicts.
-fn check_input(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
-    let function = call.short_name();
-    let column = |name: &str| {
-        column_named(input, name)
-            .ok_or_else(|| invalid!("Data input to {function} must include a '{name}' column."))
-    };
-    if !model.time_series_timestamp_column.is_empty() {
-        let (time, data) = (
-            &model.time_series_timestamp_column,
-            &model.time_series_data_column,
-        );
-        check_time(time, &column(time)?.ty)?;
-        let ty = &column(data)?.ty;
-        if !ty.is_numeric() {
-            reject!(
-                "Column {data} can only be numerical type but found {}.",
-                ty.short_type_name()
-            );
-        }
-        let mut missing = Vec::new();
-        for id in &model.time_series_id_columns {
-            match column_named(input, &id.name) {
-                None => missing.push(&*id.name),
-                Some(column) if column.ty != id.ty => reject!(
-                    "Column {} with type {} in the data input does not match the one with type {} \
-                     in the model input.",
-                    id.name,
-                    column.ty.short_type_name(),
-                    id.ty.short_type_name()
-                ),
-                Some(_) => {}
+    let time = &*model.time_series_timestamp_column;
+    let forecast_time = match name {
+        "ML.FORECAST" => match column_named(input, time) {
+            None => {
+                reject!("Column `{time}` is not found in the input data to the {name} function.")
             }
-        }
-        if !missing.is_empty() {
-            let missing = missing.join(", ");
-            reject!("Data input to {function} must include '{missing}' columns.");
+            column => column,
+        },
+        _ => None,
+    };
+    if ty == "MATRIX_FACTORIZATION" {
+        check_user_and_item(call, model, input)?;
+    } else {
+        check_features(call, model, input)?;
+    }
+    forecast_time.map_or(Ok(()), |column| check_time(time, &column.ty))
+}
+
+fn required_column<'a>(function: &str, input: &'a [Column], name: &str) -> Result<&'a Column> {
+    column_named(input, name)
+        .ok_or_else(|| invalid!("Data input to {function} must include a '{name}' column."))
+}
+
+/// Checks that `input` has the columns of the time series that the model was trained on.
+fn check_series(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
+    let function = call.short_name();
+    let time = &model.time_series_timestamp_column;
+    check_time(time, &required_column(function, input, time)?.ty)?;
+    if call.name == "ML.EXPLAIN_FORECAST" {
+        return Ok(());
+    }
+    let data = &model.time_series_data_column;
+    let ty = &required_column(function, input, data)?.ty;
+    if !ty.is_numeric() {
+        reject!(
+            "Column {data} can only be numerical type but found {}.",
+            ty.short_type_name()
+        );
+    }
+    let mut missing = Vec::new();
+    for id in &model.time_series_id_columns {
+        match column_named(input, &id.name) {
+            None => missing.push(&*id.name),
+            Some(column) if column.ty != id.ty => reject!(
+                "Column {} with type {} in the data input does not match the one with type {} in \
+                 the model input.",
+                id.name,
+                column.ty.short_type_name(),
+                id.ty.short_type_name()
+            ),
+            Some(_) => {}
         }
     }
-    for label in &model.label_columns {
-        let Some(name) = label.name.strip_prefix("predicted_") else {
-            continue;
-        };
-        let (found, expected) = (&column(name)?.ty, &label.ty);
-        let is_comparable = types::coerces_implicitly(found, expected)
-            || found.is_numeric() && expected.is_numeric();
-        if !is_comparable {
-            reject!(
-                "{function} expects that column '{name}' is a {}, but type was {}.",
-                expected.short_type_name(),
-                found.short_type_name()
-            );
-        }
+    if !missing.is_empty() {
+        let missing = missing.join(", ");
+        reject!("Data input to {function} must include '{missing}' columns.");
     }
-    check_features(call, model, input)
+    Ok(())
 }
 
 fn check_time(name: &str, ty: &Type) -> Result<()> {
@@ -490,6 +395,46 @@ fn check_time(name: &str, ty: &Type) -> Result<()> {
         "Column {name} can only be Timestamp, Date or DateTime type but found {}.",
         ty.short_type_name()
     ))
+}
+
+/// Checks the columns by which a matrix factorization tells apart who rates and what.
+fn check_user_and_item(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
+    call.reject_duplicate_columns(call.short_name())?;
+    let features = &model.feature_columns;
+    let given = features.iter().filter_map(|feature| {
+        let column = column_named(input, &feature.name)?;
+        Some((feature, column))
+    });
+    let names = || {
+        features
+            .iter()
+            .map(|feature| &*feature.name)
+            .collect::<Vec<_>>()
+    };
+    match given.clone().count() {
+        0 if call.name == "ML.RECOMMEND" => reject!(
+            "Missing both user and item columns, {} in input data.",
+            names().join(" and ")
+        ),
+        count if count < features.len() && call.name != "ML.RECOMMEND" => reject!(
+            "Missing user and/or item column, {} in input data.",
+            names().join(" or ")
+        ),
+        _ => {}
+    }
+    for (feature, column) in given {
+        if !types::coerces_implicitly(&column.ty, &feature.ty) {
+            reject!(
+                "Column {} with type {} cannot be implicitly converted to type {} expected by the \
+                 model according to the coercion rule: \
+                 https://cloud.google.com/bigquery/docs/reference/standard-sql/conversion_rules.",
+                feature.name,
+                column.ty.short_type_name(),
+                feature.ty.short_type_name()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Checks that `input` has what the model was trained on, if that is more than a time series.
@@ -534,21 +479,14 @@ fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()>
     Ok(())
 }
 
-/// Adds the columns of `input` that no column of `result` hides.
-fn add_input(result: &mut Vec<Column>, input: &[Column]) {
-    let own = result.len();
-    for column in input {
-        if column_named(&result[..own], &column.name).is_none() {
-            result.push(column.clone());
-        }
-    }
-}
-
-fn probabilities(name: &str, label: &Type) -> Column {
+fn probabilities(label: &Column) -> Column {
     let fields = vec![
-        StructField::named("label", label.clone()),
+        StructField::named("label", label.ty.clone()),
         StructField::named("prob", Type::Float64),
     ];
     let probability = Type::Struct(fields.into());
-    Column::new(format!("{name}_probs"), Type::Array(probability.into()))
+    Column::new(
+        format!("{}_probs", label.name),
+        Type::Array(probability.into()),
+    )
 }

@@ -8,9 +8,12 @@ use crate::catalog::{
 use crate::parser::parse_type;
 use crate::types::{EnumType, Type};
 
-/// The signatures as BigQuery writes them where a call does not match. One without arguments
-/// stands for a function that has two, which is not supported.
-const SIGNATURES: &str = include_str!("table_function.txt");
+/// Each signature as BigQuery writes it where a call does not match, with what results have in
+/// the lines below: the types of a model or another key, and then columns, or parts such as
+/// `$input` for the code to fill in. The settings that a STRUCT argument may have are listed in
+/// the order in which BigQuery checks their values. A signature without arguments stands for a
+/// function that has two, which is not supported.
+const FUNCTIONS: &str = include_str!("table_function.txt");
 
 static SESSIONIZE_MODE: EnumType = EnumType {
     name: "RANGE_SESSIONIZE_MODE",
@@ -21,8 +24,28 @@ pub(crate) const OVERLAPS: i32 = 1;
 
 /// The signature of the function with this name, which its prefix is a part of.
 pub(crate) fn signature(function: &str) -> Option<&'static str> {
-    let mut signatures = SIGNATURES.lines();
-    signatures.find(|signature| name(signature).eq_ignore_case(function))
+    const PREFIXES: [&str; 4] = ["AI", "ML", "OBJ", "VECTOR_INDEX"];
+    match function.split_once('.') {
+        Some((prefix, _)) if !PREFIXES.iter().any(|own| own.eq_ignore_case(prefix)) => None,
+        _ => lines_from(function).next(),
+    }
+}
+
+/// The text for `key` below the signature of `function`, or the one for any key.
+pub(crate) fn result(function: &str, key: &str) -> Option<&'static str> {
+    lines_from(function)
+        .skip(1)
+        .map_while(|line| line.strip_prefix("  ")?.split_once(": "))
+        .find(|(keys, _)| *keys == "*" || keys.split(' ').any(|known| known == key))
+        .map(|(_, text)| text)
+}
+
+fn lines_from(function: &str) -> impl Iterator<Item = &'static str> {
+    FUNCTIONS.lines().skip_while(move |line| {
+        let is_signature = line.as_bytes().get(function.len()) == Some(&b'(')
+            && line[..function.len()].eq_ignore_case(function);
+        !is_signature
+    })
 }
 
 pub(crate) fn name(signature: &'static str) -> &'static str {
@@ -69,9 +92,9 @@ pub(crate) fn declared(signature: &str) -> Vec<Argument> {
         .collect()
 }
 
-/// The columns that `lists` name one after the other, like the fields of a STRUCT type.
-pub(crate) fn columns(lists: &[&str]) -> Vec<Column> {
-    let Type::Struct(fields) = standard_type(&format!("STRUCT<{}>", lists.join(", "))) else {
+/// The columns that `list` names, like the fields of a STRUCT type.
+pub(crate) fn columns(list: &str) -> Vec<Column> {
+    let Type::Struct(fields) = standard_type(&format!("STRUCT<{list}>")) else {
         unreachable!("a STRUCT type")
     };
     let column = |field: &crate::types::StructField| {

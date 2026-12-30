@@ -10,7 +10,6 @@ use crate::catalog::{Column, PropertyGraph, TableValuedFunctionArgument};
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::resolved::TableValuedFunctionIdentity as Identity;
-use crate::types::{StructField, Type};
 
 mod external_object_transform;
 mod external_query;
@@ -19,17 +18,10 @@ mod graph_expand;
 mod history;
 mod model;
 mod range_sessionize;
+mod settings;
 mod table;
 mod time_series;
 mod vector_search;
-
-const FORECAST_METRICS: &str = "mean_absolute_error FLOAT64, mean_squared_error FLOAT64, \
-                                root_mean_squared_error FLOAT64, \
-                                mean_absolute_percentage_error FLOAT64, \
-                                symmetric_mean_absolute_percentage_error FLOAT64";
-
-const VALIDATION: &str = "input STRING, metric STRING, threshold FLOAT64, value FLOAT64, \
-                          is_anomaly BOOL";
 
 /// A call whose arguments match those that its function declares.
 #[derive(Clone, Copy)]
@@ -87,13 +79,10 @@ impl Analyzer<'_> {
             "GRAPH_EXPAND" => return graph_expand::resolve(call, graph),
             "RANGE_SESSIONIZE" => return range_sessionize::resolve(call),
             "VECTOR_SEARCH" => vector_search::resolve(call)?,
-            _ => {
-                call.check_settings()?;
-                match call.arguments.first() {
-                    Some(r::TvfArgument::Model(model)) => model::result(call, model)?,
-                    _ => table::result(call)?,
-                }
-            }
+            _ => match call.arguments.first() {
+                Some(r::TvfArgument::Model(model)) => model::result(call, model)?,
+                _ => table::result(call)?,
+            },
         };
         Ok((Identity::Builtin(call.name), columns))
     }
@@ -128,87 +117,6 @@ fn unsupported(name: &str) -> Error {
 }
 
 impl<'a> Call<'a> {
-    /// The STRUCT of settings that the call passes, and its fields.
-    fn settings(self) -> Option<(&'a r::Expr, &'a [StructField])> {
-        self.arguments.iter().find_map(|argument| {
-            let settings = argument.as_expr()?;
-            match settings.ty() {
-                Type::Struct(fields) => Some((settings, &fields[..])),
-                _ => None,
-            }
-        })
-    }
-
-    fn check_settings(self) -> Result<()> {
-        let Some((settings, fields)) = self.settings() else {
-            return Ok(());
-        };
-        let is_constant = |setting: &r::Expr| {
-            let value = setting.as_literal();
-            value.is_some_and(|value| *value != r::Value::Null)
-        };
-        let are_constant = match settings {
-            r::Expr::MakeStruct { fields, .. } => fields.iter().all(is_constant),
-            _ => match settings.as_literal() {
-                Some(r::Value::Struct(values)) => !values.contains(&r::Value::Null),
-                _ => false,
-            },
-        };
-        if !are_constant {
-            reject!(
-                "Table Valued Function expects the settings struct to have literal constant values"
-            );
-        }
-        let known = match self.name {
-            "ML.ARIMA_EVALUATE" => "show_all_candidate_models",
-            "ML.CENTROIDS" | "ML.WEIGHTS" => "standardize",
-            "ML.DESCRIBE_DATA" => "num_quantiles num_array_length_quantiles top_k",
-            "ML.DETECT_ANOMALIES" => "contamination anomaly_prob_threshold",
-            "ML.EVALUATE" => "threshold trial_id perform_aggregation horizon confidence_level",
-            "ML.EXPLAIN_FORECAST" | "ML.FORECAST" => "horizon confidence_level",
-            "ML.EXPLAIN_PREDICT" => "threshold trial_id top_k_features approx_feature_contrib",
-            "ML.GENERATE_EMBEDDING" | "ML.ROC_CURVE" => "trial_id",
-            "ML.PREDICT" => "threshold keep_original_columns trial_id",
-            "ML.TFDV_DESCRIBE" => {
-                "num_histogram_buckets num_quantiles_histogram_buckets \
-                 num_values_histogram_buckets num_rank_histogram_buckets"
-            }
-            "ML.VALIDATE_DATA_DRIFT" | "ML.VALIDATE_DATA_SKEW" => {
-                "numerical_default_threshold categorical_default_threshold numerical_metric_type \
-                 categorical_metric_type thresholds enable_visualization_link"
-            }
-            _ => return Ok(()),
-        };
-        let function = match self.name {
-            "ML.CENTROIDS" => "WEIGHTS",
-            "ML.EXPLAIN_FORECAST" | "ML.FORECAST" => self.name,
-            _ => self.short_name(),
-        };
-        for (index, field) in fields.iter().enumerate() {
-            let name = field.name.as_deref().unwrap_or_default();
-            if !known.split(' ').any(|known| known.eq_ignore_case(name)) {
-                reject!("Found unsupported setting field `{name}` in function {function}.");
-            }
-            if setting_named(&fields[..index], name).is_some() {
-                reject!("Found duplicated setting field `{name}` in function {function}.");
-            }
-        }
-        Ok(())
-    }
-
-    /// The value of a field of the settings.
-    fn setting(self, name: &str) -> Option<&'a r::Value> {
-        let (settings, fields) = self.settings()?;
-        let index = setting_named(fields, name)?;
-        match settings {
-            r::Expr::MakeStruct { fields, .. } => fields[index].as_literal(),
-            _ => match settings.as_literal()? {
-                r::Value::Struct(values) => values.get(index),
-                _ => None,
-            },
-        }
-    }
-
     /// The argument with this name, unless the call leaves it out or passes NULL.
     fn argument(self, name: &str) -> Option<&'a r::Expr> {
         let is_named =
@@ -261,6 +169,29 @@ impl<'a> Call<'a> {
         &self.relation().schema
     }
 
+    /// The columns that a result has below `key`, with those that `named` gives for a part such as
+    /// `$ids`. The part `$input` stands for the columns of the first table that no column before it
+    /// hides.
+    fn result(self, key: &str, named: impl Fn(&str) -> Vec<Column>) -> Option<Vec<Column>> {
+        let text = table_function::result(self.name, key)?;
+        let mut result = Vec::new();
+        for part in text.split("; ") {
+            if part == "$input" {
+                let own = result.len();
+                for column in self.tables().next().into_iter().flatten() {
+                    if column_named(&result[..own], &column.name).is_none() {
+                        result.push(column.clone());
+                    }
+                }
+            } else if part.starts_with('$') {
+                result.extend(named(part));
+            } else {
+                result.extend(columns(part));
+            }
+        }
+        Some(result)
+    }
+
     /// The number of arguments that the call has.
     fn passed(self) -> usize {
         let arguments = self.arguments.iter();
@@ -295,14 +226,6 @@ impl<'a> Call<'a> {
             )
         })
     }
-}
-
-fn setting_named(fields: &[StructField], name: &str) -> Option<usize> {
-    let is_named = |field: &StructField| {
-        let known = field.name.as_deref();
-        known.is_some_and(|known| known.eq_ignore_case(name))
-    };
-    fields.iter().position(is_named)
 }
 
 fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {

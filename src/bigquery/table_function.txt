@@ -1,8 +1,12 @@
 AI.CAUSAL_EFFECT(TABLE, data_col => STRING, timestamp_col => STRING, intervention_timestamp => TIMESTAMP, [id_cols => ARRAY<STRING>], [confidence_level => FLOAT64], [output_time_series => BOOL], [num_post_intervention_points => INT64])
 AI.CHUNK_DOCUMENT()
 AI.DETECT_ANOMALIES(TABLE, [TABLE], [timestamp_col => STRING], [data_col => STRING], [id_cols => ARRAY<STRING>], [model => STRING], [context_window => INT64], [anomaly_prob_threshold => FLOAT64], [target_start_timestamp => TIMESTAMP], [target_last_n_points => INT64], [continuous_query_window_size => INTERVAL], [continuous_query_detection_interval => INTERVAL], [full_table_detection_mode => BOOL])
+  *: $ids; time_series_timestamp TIMESTAMP, time_series_data FLOAT64, is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, anomaly_probability FLOAT64, ai_detect_anomalies_status STRING
 AI.EVALUATE(TABLE, TABLE, [timestamp_col => STRING], [data_col => STRING], [id_cols => ARRAY<STRING>], [model => STRING], [context_window => INT64], [horizon => INT64], [label_col => STRING], [n_ensembles => INT64])
+  *: $ids; mean_absolute_error FLOAT64, mean_squared_error FLOAT64, root_mean_squared_error FLOAT64, mean_absolute_percentage_error FLOAT64, symmetric_mean_absolute_percentage_error FLOAT64, mean_absolute_scaled_error FLOAT64, ai_evaluate_status STRING
 AI.FORECAST(TABLE, timestamp_col => STRING, [data_col => STRING], [id_cols => ARRAY<STRING>], [output_historical_time_series => BOOL], [model => STRING], [context_window => INT64], [horizon => INT64], [confidence_level => FLOAT64], [forecast_end_timestamp => TIMESTAMP], [target_cols => ARRAY<STRING>], [past_covariate_cols => ARRAY<STRING>], [future_covariate_cols => ARRAY<STRING>])
+  history: $ids; time_series_type STRING, time_series_timestamp TIMESTAMP, time_series_data FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
+  *: $ids; forecast_timestamp TIMESTAMP, forecast_value FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
 AI.GENERATE_EMBEDDING(MODEL, [TABLE], [STRUCT])
 AI.GENERATE_TABLE(MODEL, TABLE, [STRUCT])
 AI.GENERATE_TEXT(MODEL, TABLE, [STRUCT])
@@ -20,49 +24,120 @@ GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])
 ML.ADVANCED_WEIGHTS(MODEL, [STRUCT])
 ML.ANNOTATE_IMAGE(MODEL, TABLE, [STRUCT])
 ML.ARIMA_COEFFICIENTS(MODEL)
+  ARIMA_PLUS: $ids; ar_coefficients ARRAY<FLOAT64>, ma_coefficients ARRAY<FLOAT64>, intercept_or_drift FLOAT64
+  ARIMA_PLUS_XREG: $ids; ar_coefficients ARRAY<FLOAT64>, ma_coefficients ARRAY<FLOAT64>, intercept_or_drift FLOAT64, processed_input STRING, weight FLOAT64, category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>
 ML.ARIMA_EVALUATE(MODEL, [STRUCT])
+  settings: show_all_candidate_models BOOL
+  ARIMA_PLUS ARIMA_PLUS_XREG: $ids; non_seasonal_p INT64, non_seasonal_d INT64, non_seasonal_q INT64, has_drift BOOL, log_likelihood FLOAT64, AIC FLOAT64, variance FLOAT64, seasonal_periods ARRAY<STRING>, has_holiday_effect BOOL, has_spikes_and_dips BOOL, has_step_changes BOOL, error_message STRING
 ML.CENTROIDS(MODEL, [STRUCT])
+  settings: standardize BOOL
+  KMEANS: centroid_id INT64, feature STRING, numerical_value FLOAT64, categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>
 ML.CONFUSION_MATRIX(MODEL, [TABLE], [STRUCT])
+  settings: threshold FLOAT64, trial_id INT64
+  LOGISTIC_REG: $expected_label; $classes
 ML.CORRELATION(TABLE, target_col => STRING, target_correlation_cols => ANY, [dimension_cols => ANY], [method => STRING])
 ML.DESCRIBE_DATA(TABLE, [STRUCT])
+  settings: num_quantiles INT64, num_array_length_quantiles INT64, top_k INT64
+  *: name STRING, num_rows INT64, num_nulls INT64, num_zeros INT64, min STRING, max STRING, mean FLOAT64, stddev FLOAT64, median FLOAT64, quantiles ARRAY<FLOAT64>, unique INT64, avg_string_length FLOAT64, num_values INT64, top_values ARRAY<STRUCT<value STRING, count INT64>>, min_array_length INT64, max_array_length INT64, avg_array_length FLOAT64, total_array_length INT64, array_length_quantiles ARRAY<INT64>, dimension INT64
 ML.DETECT_ANOMALIES(MODEL, [STRUCT], [TABLE])
+  settings: anomaly_prob_threshold FLOAT64, contamination FLOAT64
+  KMEANS: is_anomaly BOOL, normalized_distance FLOAT64, CENTROID_ID INT64; $input
+  PCA: is_anomaly BOOL, mean_squared_error FLOAT64; $input
+  ARIMA_PLUS ARIMA_PLUS_XREG: $ids; $time_and_data; is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, anomaly_probability FLOAT64; $input
 ML.DETECT_CHANGE_POINTS(TABLE, timestamp_col => STRING, data_col => STRING, [id_cols => ARRAY<STRING>])
 ML.ENTITY_FEATURES_AT_TIME(TABLE, TABLE, [num_rows => INT64], [ignore_feature_nulls => BOOL])
+  *: $input
 ML.EVALUATE(MODEL, [TABLE], [STRUCT])
+  settings: threshold FLOAT64, trial_id INT64
+  series_settings: perform_aggregation BOOL, horizon INT64, confidence_level FLOAT64
+  LINEAR_REG MATRIX_FACTORIZATION: mean_absolute_error FLOAT64, mean_squared_error FLOAT64, mean_squared_log_error FLOAT64, median_absolute_error FLOAT64, r2_score FLOAT64, explained_variance FLOAT64
+  LOGISTIC_REG: precision FLOAT64, recall FLOAT64, accuracy FLOAT64, f1_score FLOAT64, log_loss FLOAT64, roc_auc FLOAT64
+  KMEANS: davies_bouldin_index FLOAT64, mean_squared_distance FLOAT64
+  PCA: total_explained_variance_ratio FLOAT64
+  ARIMA_PLUS ARIMA_PLUS_XREG: $ids; non_seasonal_p INT64, non_seasonal_d INT64, non_seasonal_q INT64, has_drift BOOL, log_likelihood FLOAT64, AIC FLOAT64, variance FLOAT64, seasonal_periods ARRAY<STRING>, has_holiday_effect BOOL, has_spikes_and_dips BOOL, has_step_changes BOOL
+  ARIMA_PLUS+table: $ids; mean_absolute_error FLOAT64, mean_squared_error FLOAT64, root_mean_squared_error FLOAT64, mean_absolute_percentage_error FLOAT64, symmetric_mean_absolute_percentage_error FLOAT64, mean_absolute_scaled_error FLOAT64
+  ARIMA_PLUS_XREG+table: $ids; mean_absolute_error FLOAT64, mean_squared_error FLOAT64, root_mean_squared_error FLOAT64, mean_absolute_percentage_error FLOAT64, symmetric_mean_absolute_percentage_error FLOAT64
+  each_time: $ids; $time_and_data; $forecasted; lower_bound FLOAT64, upper_bound FLOAT64, absolute_error FLOAT64, absolute_percentage_error FLOAT64; $input
 ML.EXPLAIN_FORECAST(MODEL, [STRUCT], [TABLE])
+  settings: horizon INT64, confidence_level FLOAT64
+  ARIMA_PLUS: $ids; time_series_timestamp TIMESTAMP, time_series_type STRING, time_series_data FLOAT64, time_series_adjusted_data FLOAT64, standard_error FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, trend FLOAT64, seasonal_period_yearly FLOAT64, seasonal_period_quarterly FLOAT64, seasonal_period_monthly FLOAT64, seasonal_period_weekly FLOAT64, seasonal_period_daily FLOAT64, holiday_effect FLOAT64, spikes_and_dips FLOAT64, step_changes FLOAT64, residual FLOAT64
+  ARIMA_PLUS_XREG: $ids; time_series_timestamp TIMESTAMP, time_series_type STRING, time_series_data FLOAT64, time_series_adjusted_data FLOAT64, standard_error FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, trend FLOAT64, seasonal_period_yearly FLOAT64, seasonal_period_quarterly FLOAT64, seasonal_period_monthly FLOAT64, seasonal_period_weekly FLOAT64, seasonal_period_daily FLOAT64, holiday_effect FLOAT64, spikes_and_dips FLOAT64, step_changes FLOAT64, residual FLOAT64; $attributions; attribution___INTERCEPT__ FLOAT64
 ML.EXPLAIN_PREDICT(MODEL, TABLE, [STRUCT])
+  settings: top_k_features INT64, threshold FLOAT64, approx_feature_contrib BOOL, trial_id INT64
+  LINEAR_REG: $estimate; top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, baseline_prediction_value FLOAT64, prediction_value FLOAT64, approximation_error FLOAT64; $input
+  LOGISTIC_REG: $predicted; probability FLOAT64, top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, baseline_prediction_value FLOAT64, prediction_value FLOAT64, approximation_error FLOAT64; $input
 ML.FEATURES_AT_TIME(TABLE, [time => TIMESTAMP], [num_rows => INT64], [ignore_feature_nulls => BOOL])
+  *: $input
 ML.FEATURE_IMPORTANCE(MODEL)
 ML.FEATURE_INFO(MODEL)
+  KMEANS: input STRING, min FLOAT64, max FLOAT64, mean FLOAT64, median FLOAT64, stddev FLOAT64, category_count INT64, null_count INT64, dimension INT64, entropy FLOAT64
+  *: input STRING, min FLOAT64, max FLOAT64, mean FLOAT64, median FLOAT64, stddev FLOAT64, category_count INT64, null_count INT64, dimension INT64
 ML.FORECAST(MODEL, [STRUCT], [TABLE])
+  settings: horizon INT64, confidence_level FLOAT64
+  ARIMA_PLUS: $ids; forecast_timestamp TIMESTAMP, forecast_value FLOAT64, standard_error FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, confidence_interval_lower_bound FLOAT64, confidence_interval_upper_bound FLOAT64
+  ARIMA_PLUS_XREG: $ids; forecast_timestamp TIMESTAMP, forecast_value FLOAT64, standard_error FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64
 ML.GENERATE_EMBEDDING(MODEL, [TABLE], [STRUCT])
+  settings: trial_id INT64
+  PCA: ml_generate_embedding_result ARRAY<FLOAT64>; $input
+  MATRIX_FACTORIZATION: processed_input STRING, feature STRING, ml_generate_embedding_result ARRAY<FLOAT64>
 ML.GENERATE_TABLE(MODEL, TABLE, [STRUCT])
 ML.GENERATE_TEXT(MODEL, TABLE, [STRUCT])
 ML.GENERATE_TEXT_EMBEDDING(MODEL, TABLE, [STRUCT])
 ML.GET_INSIGHTS(MODEL)
 ML.GLOBAL_EXPLAIN(MODEL, [STRUCT])
+  settings: class_level_explain BOOL, top_k_features INT64
+  LINEAR_REG LOGISTIC_REG: feature STRING, attribution FLOAT64
+  each_class: label STRING, feature STRING, attribution FLOAT64
 ML.HOLIDAY_INFO(MODEL)
 ML.METRICS(TABLE, predicted_col => STRING, actual_col => STRING, task_type => STRING)
 ML.PREDICT(MODEL, TABLE, [STRUCT])
+  settings: keep_original_columns BOOL, threshold FLOAT64, trial_id INT64
+  LINEAR_REG MATRIX_FACTORIZATION: $estimate; $input
+  LOGISTIC_REG: $predicted; $probabilities; $input
+  KMEANS: CENTROID_ID INT64, NEAREST_CENTROIDS_DISTANCE ARRAY<STRUCT<CENTROID_ID INT64, DISTANCE FLOAT64>>; $input
+  PCA: $components; $input
 ML.PRINCIPAL_COMPONENTS(MODEL)
+  PCA: principal_component_id INT64, feature STRING, numerical_value FLOAT64, categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>
 ML.PRINCIPAL_COMPONENT_INFO(MODEL)
+  PCA: principal_component_id INT64, eigenvalue FLOAT64, explained_variance_ratio FLOAT64, cumulative_explained_variance_ratio FLOAT64
 ML.PROCESS_DOCUMENT(MODEL, TABLE, [process_options => JSON])
 ML.RECOMMEND(MODEL, [TABLE], [STRUCT])
+  settings: trial_id INT64
+  MATRIX_FACTORIZATION: $estimate; $features; $input
 ML.RECONSTRUCTION_LOSS(MODEL, TABLE, [STRUCT])
 ML.ROC_CURVE(MODEL, [TABLE], [T1], [STRUCT])
+  settings: trial_id INT64
+  LOGISTIC_REG: threshold FLOAT64, recall FLOAT64, false_positive_rate FLOAT64, true_positives INT64, false_positives INT64, true_negatives INT64, false_negatives INT64
 ML.SEASONALITY(TABLE, timestamp_col => STRING, data_col => STRING, [id_cols => ARRAY<STRING>], [SEASONALITIES => ARRAY<STRING>], [horizon => INT64])
 ML.TFDV_DESCRIBE(TABLE, [STRUCT])
+  settings: num_histogram_buckets INT64, num_quantiles_histogram_buckets INT64, num_values_histogram_buckets INT64, num_rank_histogram_buckets INT64
+  *: dataset_feature_statistics_list JSON
 ML.TRAINING_INFO(MODEL)
+  LINEAR_REG LOGISTIC_REG: training_run INT64, iteration INT64, loss FLOAT64, eval_loss FLOAT64, learning_rate FLOAT64, duration_ms INT64
+  MATRIX_FACTORIZATION: training_run INT64, iteration INT64, loss FLOAT64, eval_loss FLOAT64, duration_ms INT64
+  KMEANS: training_run INT64, iteration INT64, loss FLOAT64, cluster_info ARRAY<STRUCT<centroid_id INT64, cluster_radius FLOAT64, cluster_size INT64>>, duration_ms INT64
+  PCA ARIMA_PLUS ARIMA_PLUS_XREG: training_run INT64, iteration INT64, duration_ms INT64
 ML.TRANSCRIBE(MODEL, TABLE, [recognition_config => JSON])
 ML.TRANSFORM(MODEL, TABLE)
+  *: $transformed; $input
 ML.TRANSLATE(MODEL, TABLE, [STRUCT])
 ML.TREND(TABLE, timestamp_col => STRING, data_col => STRING, [id_cols => ARRAY<STRING>], [horizon => INT64], [smoothing_window_size => INT64], [adjust_step_changes => BOOL])
 ML.TRIAL_INFO(MODEL)
 ML.UNDERSTAND_TEXT(MODEL, TABLE, [STRUCT])
 ML.VALIDATE_DATA_DRIFT(TABLE, TABLE, [STRUCT], [MODEL])
+  settings: categorical_default_threshold FLOAT64, categorical_metric_type STRING, numerical_default_threshold FLOAT64, numerical_metric_type STRING, thresholds ARRAY<STRUCT<STRING, FLOAT64>>, enable_visualization_link BOOL
+  *: input STRING, metric STRING, threshold FLOAT64, value FLOAT64, is_anomaly BOOL
 ML.VALIDATE_DATA_SKEW(MODEL, TABLE, [STRUCT])
+  settings: categorical_default_threshold FLOAT64, categorical_metric_type STRING, numerical_default_threshold FLOAT64, numerical_metric_type STRING, thresholds ARRAY<STRUCT<STRING, FLOAT64>>, enable_visualization_link BOOL
+  *: input STRING, metric STRING, threshold FLOAT64, value FLOAT64, is_anomaly BOOL
 ML.WEIGHTS(MODEL, [STRUCT])
+  settings: standardize BOOL
+  LINEAR_REG: processed_input STRING, weight FLOAT64, category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>
+  LOGISTIC_REG: $class_label; processed_input STRING, weight FLOAT64, category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>
+  MATRIX_FACTORIZATION: processed_input STRING, feature STRING, factor_weights ARRAY<STRUCT<factor INT64, weight FLOAT64>>, intercept FLOAT64
 OBJ.LIST(STRING, [STRING])
+  *: uri STRING, generation INT64, content_type STRING, size INT64, md5_hash STRING, updated TIMESTAMP, metadata ARRAY<STRUCT<name STRING, value STRING>>, ref STRUCT<uri STRING, version STRING, authorizer STRING, details JSON>
 RANGE_SESSIONIZE(TABLE, STRING, ARRAY<STRING>, [RANGE_SESSIONIZE_MODE])
 VECTOR_INDEX.STATISTICS(TABLE)
+  *: tfdv_drift FLOAT64
 VECTOR_SEARCH(TABLE, column_to_search => STRING, [TABLE], [query_column_to_search => STRING], [query_value => T1], [lexical_search_columns => ARRAY<STRING>], [lexical_search_query_value => STRING], [top_k => INT64], [distance_type => STRING], [max_distance => FLOAT64], [options => STRING])
