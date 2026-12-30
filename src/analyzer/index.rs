@@ -66,10 +66,6 @@ impl<T: Named, L: Deref<Target = [T]>> Names<L> {
     pub(super) fn first(&self, name: &str) -> Option<&T> {
         self.position(name).map(|at| &self.list[at])
     }
-
-    pub(super) fn into_list(self) -> L {
-        self.list
-    }
 }
 
 impl<T: Named> Names<Vec<T>> {

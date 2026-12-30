@@ -10,7 +10,6 @@ use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::{Span, ast::JoinType as AstJoinType};
-use std::rc::Rc;
 
 const JOIN_ON_CLAUSE: &str = "JOIN ON clause";
 
@@ -164,7 +163,7 @@ impl Analyzer<'_> {
                 right_scan = super::wrap_in_project(right_scan, using.right_fields);
                 (using.scope, Some(using.join_expr), using.full_join_columns)
             } else {
-                let scope = merge_scopes(left_scope, right_scope, alias_location(&join.right))?;
+                let scope = merge_scopes(left_scope, &right_scope, alias_location(&join.right))?;
                 let expr = match &join.condition {
                     Some(ast::JoinCondition::On { expr, span }) => {
                         self.resolve_on_condition(expr, *span, &kind, &scope)?
@@ -518,27 +517,14 @@ fn finish_using_scope(
     let right = right.with_columns_shadowing(seen, no_columns());
     Ok(Scope {
         columns: shared_names(output),
-        ..merge_scopes(left, right, using_at)?
+        ..merge_scopes(left, &right, using_at)?
     })
 }
 
-fn merge_scopes(left: Scope, right: Scope, at: Span) -> Result<Scope> {
-    let mut scope = left;
-    for range_var in Rc::unwrap_or_clone(right.range_vars).into_list() {
-        if scope.range_vars.first(&range_var.name).is_some() {
-            reject!(
-                at,
-                "Duplicate table alias {} in the same FROM clause",
-                range_var.name
-            );
-        }
-        Rc::make_mut(&mut scope.range_vars).push(range_var);
-    }
-    Rc::make_mut(&mut scope.columns).extend(right.columns.iter().cloned());
-    if !right.pseudo_columns.is_empty() {
-        Rc::make_mut(&mut scope.pseudo_columns).extend(right.pseudo_columns.iter().cloned());
-    }
-    Ok(scope)
+fn merge_scopes(left: Scope, right: &Scope, at: Span) -> Result<Scope> {
+    left.append(right, |alias| {
+        invalid!(at, "Duplicate table alias {alias} in the same FROM clause")
+    })
 }
 
 fn alias_location(te: &ast::TableExpr) -> Span {

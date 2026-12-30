@@ -11,7 +11,6 @@ use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::resolved::visit::Node;
 use crate::types::Type;
-use std::rc::Rc;
 
 const INSERT_PRODUCER: &str = "$insert";
 const INSERT_CAST_PRODUCER: &str = "$insert_cast";
@@ -856,23 +855,17 @@ fn check_column_count(span: Span, has: usize, expected: usize) -> Result<()> {
 
 /// The names of `scope`, the `source` of a `statement`, followed by those of its target.
 fn scope_with_target(
-    mut scope: Scope,
+    scope: Scope,
     source: &str,
     at: Span,
     statement: &str,
     target: &Scope,
 ) -> Result<Scope> {
-    for range_var in target.range_vars.iter() {
-        if scope.range_vars.first(&range_var.name).is_some() {
-            reject!(
-                at,
-                "Alias {} in the {source} was already defined as the {statement} target",
-                to_identifier_literal(&range_var.name)
-            );
-        }
-    }
-    Rc::make_mut(&mut scope.range_vars).extend(target.range_vars.iter().cloned());
-    Rc::make_mut(&mut scope.columns).extend(target.columns.iter().cloned());
-    Rc::make_mut(&mut scope.pseudo_columns).extend(target.pseudo_columns.iter().cloned());
-    Ok(scope)
+    scope.append(target, |alias| {
+        invalid!(
+            at,
+            "Alias {} in the {source} was already defined as the {statement} target",
+            to_identifier_literal(alias)
+        )
+    })
 }

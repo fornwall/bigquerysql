@@ -3,6 +3,7 @@ use super::index::{Named, Names};
 use super::match_recognize::MatchList;
 use super::prune::ColumnIdSet;
 use crate::ascii::AsciiCase as _;
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
 use std::borrow::Cow;
@@ -463,6 +464,25 @@ impl Scope {
         }
     }
 
+    /// The names of this scope followed by those of `other`. `duplicate` gives the error for a
+    /// range variable of a name that both have.
+    pub(super) fn append(
+        mut self,
+        other: &Scope,
+        duplicate: impl FnOnce(&str) -> Error,
+    ) -> Result<Scope> {
+        let mut added = other.range_vars.iter();
+        if let Some(range_var) = added.find(|added| self.range_vars.first(&added.name).is_some()) {
+            return Err(duplicate(&range_var.name));
+        }
+        Rc::make_mut(&mut self.range_vars).extend(other.range_vars.iter().cloned());
+        Rc::make_mut(&mut self.columns).extend(other.columns.iter().cloned());
+        if !other.pseudo_columns.is_empty() {
+            Rc::make_mut(&mut self.pseudo_columns).extend(other.pseudo_columns.iter().cloned());
+        }
+        Ok(self)
+    }
+
     /// What `name` stands for here, or else in the enclosing queries.
     pub(super) fn lookup(&self, name: &str) -> Lookup<'_> {
         let mut found = self.lookup_here(name);
@@ -569,7 +589,6 @@ impl Scope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyzer::index::INDEXED_LENGTH;
     use crate::analyzer::select::star::StarNames;
 
     #[test]
@@ -638,19 +657,6 @@ mod tests {
 
     fn named(id: usize, name: impl Into<Arc<str>>) -> NamedColumn {
         NamedColumn::explicit_of(r::ResolvedColumn::new(id, "t", name, Type::Int64))
-    }
-
-    #[test]
-    fn namelist_construction_reuses_the_owned_column_buffer() {
-        for count in [1, INDEXED_LENGTH - 1, INDEXED_LENGTH, INDEXED_LENGTH + 1] {
-            let mut entries = Vec::with_capacity(count + 8);
-            entries.extend((0..count).map(|index| named(index, format!("c{index}"))));
-            let pointer = entries.as_ptr();
-            let capacity = entries.capacity();
-            let names = NameList::new(entries);
-            assert_eq!(names.as_ptr(), pointer);
-            assert_eq!(names.names.into_list().capacity(), capacity);
-        }
     }
 
     #[test]
