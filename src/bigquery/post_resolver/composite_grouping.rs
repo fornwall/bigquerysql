@@ -41,13 +41,10 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
         | r::SetOperationType::IntersectAll
         | r::SetOperationType::ExceptAll => return Ok(()),
     };
-    let composite = scan.column_list.iter().find(|c| c.ty.is_composite());
-    reject_if(composite.map(|column| {
-        format!(
-            "Type {} is not supported in {operation} operation",
-            column.ty.external_name()
-        )
-    }))
+    match composite(scan.column_list.iter().map(|column| &column.ty)) {
+        Some(ty) => reject!("Type {ty} is not supported in {operation} operation"),
+        None => Ok(()),
+    }
 }
 
 /// `IS [NOT] DISTINCT FROM` between composite values, which BigQuery rejects once it has read
@@ -71,13 +68,10 @@ pub(super) fn pivot_by_composite(pivot: &r::PivotScan) -> Result<()> {
 }
 
 fn compared_composite(operator: &str, args: &[r::Expr]) -> Result<()> {
-    let mut types = args.iter().map(r::Expr::ty);
-    reject_if(types.find(|ty| ty.is_composite()).map(|ty| {
-        format!(
-            "{operator} can't be used with arguments of type {}",
-            ty.external_name()
-        )
-    }))
+    match composite(args.iter().map(r::Expr::ty)) {
+        Some(ty) => reject!("{operator} can't be used with arguments of type {ty}"),
+        None => Ok(()),
+    }
 }
 
 /// A window partitioned by a composite value, which BigQuery rejects before reading the
@@ -86,11 +80,15 @@ pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result
     let Some(partitioning) = &group.partition_by else {
         return Ok(());
     };
-    let mut types = (partitioning.partition_by_list.iter()).map(|key| &key.column.ty);
-    reject_if(types.find(|ty| ty.is_composite()).map(|ty| {
-        format!(
-            "Partitioning by expressions of type {} is unsupported",
-            ty.external_name()
-        )
-    }))
+    let keys = partitioning.partition_by_list.iter();
+    match composite(keys.map(|key| &key.column.ty)) {
+        Some(ty) => reject!("Partitioning by expressions of type {ty} is unsupported"),
+        None => Ok(()),
+    }
+}
+
+/// The name of the first type whose values have parts.
+fn composite<'a>(mut types: impl Iterator<Item = &'a Type>) -> Option<&'static str> {
+    let ty = types.find(|ty| ty.is_composite())?;
+    Some(ty.external_name())
 }

@@ -16,6 +16,7 @@
 
 use super::walk::{CalledFunctions, called_body};
 use super::*;
+use crate::bigquery::privacy_option::{option_value_error, reads_privacy_policy, unset_option};
 use crate::encoding::json;
 
 /// What the walk found for checks BigQuery makes after its join predicates and samples.
@@ -158,7 +159,7 @@ impl<'a> Walk<'a, '_> {
                 self.groups.push(group);
             }
             Node::Scan(r::Scan::SetOperation(scan)) => {
-                set_operation::all_quantifier(scan)?;
+                all_quantifier(scan)?;
             }
             Node::Scan(r::Scan::Sample(sample)) => {
                 tablesample::sample_clause(sample)?;
@@ -166,7 +167,7 @@ impl<'a> Walk<'a, '_> {
             Node::Scan(r::Scan::PrivacyAggregate(scan))
                 if scan.mode == r::PrivacyMode::DifferentialPrivacy =>
             {
-                differential_privacy::option_values(self.stmt, scan)?;
+                privacy_options(self.stmt, scan)?;
             }
             Node::ComputedColumn(key) if visit.is_grouping_key => {
                 composite_grouping::made_struct_key(&key.expr)?;
@@ -330,4 +331,44 @@ impl<'a> Walk<'a, '_> {
                 (later.keyset_argument).or_else(|| encryption::keyset_argument(builtin, args));
         }
     }
+}
+
+/// INTERSECT ALL or EXCEPT ALL, in a query or a graph query, which BigQuery rejects once the
+/// whole statement resolves, when its query walk reaches the operation.
+fn all_quantifier(scan: &r::SetOperationScan) -> Result<()> {
+    let (all, distinct) = match scan.op_type {
+        r::SetOperationType::IntersectAll => ("INTERSECT ALL", "INTERSECT DISTINCT"),
+        r::SetOperationType::ExceptAll => ("EXCEPT ALL", "EXCEPT DISTINCT"),
+        r::SetOperationType::UnionAll
+        | r::SetOperationType::UnionDistinct
+        | r::SetOperationType::IntersectDistinct
+        | r::SetOperationType::ExceptDistinct => return Ok(()),
+    };
+    reject!("{all} is not supported. Only {distinct} is supported.")
+}
+
+/// Checks the options of one of the statement's differential privacy queries that BigQuery reads
+/// only to run it.
+fn privacy_options(stmt: &r::Statement, scan: &r::PrivacyAggregateScan) -> Result<()> {
+    let options = &scan.option_list;
+    reject_if(options.iter().find_map(option_value_error))?;
+    let is_unset = |name: &&str| !has_option(options, name);
+    match ["EPSILON", "DELTA"].into_iter().find(is_unset) {
+        Some(name) if !reads_privacy_policy(&scan.input, &privacy_policy_entries(stmt)) => {
+            reject!("{}", unset_option(name))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn privacy_policy_entries(stmt: &r::Statement) -> Vec<&str> {
+    let mut entries = Vec::new();
+    for (node, _) in nodes_through_called_bodies(Node::Statement(stmt)) {
+        if let Node::WithEntry(entry) = node
+            && reads_privacy_policy(&entry.subquery, &entries)
+        {
+            entries.push(entry.name.as_str());
+        }
+    }
+    entries
 }
