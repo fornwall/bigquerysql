@@ -27,15 +27,20 @@ pub(crate) fn catalog() -> SimpleCatalog {
         "ds.as_date(x DATE) DATE",
         "ds.as_numeric(x NUMERIC) NUMERIC",
         "ds.pair(x INT64, y INT64) INT64",
-        "ds.other_language(x STRING) STRING",
         "MiXeD(x INT64, y INT64) BOOL",
     ] {
         catalog = catalog.with_function(function(declaration));
     }
-    catalog.with_function(StubFunction {
-        group: Some("js"),
-        ..function("sq_scratch.js_group(a STRING, b STRING) STRING")
-    })
+    for declaration in [
+        "ds.other_language(x STRING) STRING",
+        "sq_scratch.js_group(a STRING, b STRING) STRING",
+    ] {
+        catalog = catalog.with_function(StubFunction {
+            group: Some("js"),
+            ..function(declaration)
+        });
+    }
+    catalog
 }
 
 #[test]

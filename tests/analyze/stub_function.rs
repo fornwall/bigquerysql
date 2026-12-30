@@ -15,7 +15,6 @@ pub(crate) struct StubFunction {
     pub(crate) signature: FunctionSignature,
     pub(crate) window: Option<WindowSupport>,
     pub(crate) group: Option<&'static str>,
-    pub(crate) is_sql: bool,
     pub(crate) is_temporary: bool,
     /// The body with the aggregate calls it reads.
     pub(crate) body: OnceLock<(Expr, Vec<ComputedColumn>)>,
@@ -43,7 +42,6 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
         },
         window: None,
         group: None,
-        is_sql: false,
         is_temporary: false,
         body: OnceLock::new(),
         template: None,
@@ -78,10 +76,6 @@ impl UserDefinedFunction for StubFunction {
 
     fn group(&self) -> Option<&str> {
         self.group
-    }
-
-    fn is_sql_function(&self) -> bool {
-        self.is_sql || self.body.get().is_some() || self.template.is_some()
     }
 
     fn is_temporary(&self) -> bool {

@@ -204,9 +204,10 @@ pub(super) fn grouping_or_filter_modifier(modifiers: &ast::CallModifiers) -> Opt
 }
 
 impl ModifiedAggregate<'_> {
-    /// Whether the function is a routine, whose calls BigQuery inlines.
-    pub(super) fn is_routine(&self) -> bool {
-        matches!(self.function, Function::UserDefined(function) if function.window().is_none())
+    /// Whether BigQuery inlines the call, as it does for a routine written in SQL.
+    pub(super) fn is_inlined(&self) -> bool {
+        matches!(self.function, Function::UserDefined(function)
+            if function.window().is_none() && function.group().is_none())
     }
 
     pub(super) fn supports_order_by_arguments(&self) -> bool {
@@ -216,6 +217,7 @@ impl ModifiedAggregate<'_> {
     pub(super) fn supports_null_handling(&self) -> bool {
         let window = match self.function {
             Function::Builtin(function) => function.window(),
+            Function::UserDefined(function) if function.group().is_some() => return true,
             Function::UserDefined(function) => function.window(),
         };
         window.is_some_and(|window| window.null_handling)

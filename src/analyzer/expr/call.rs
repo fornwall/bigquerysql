@@ -136,18 +136,10 @@ fn misplaced_user_defined_argument(
     name: &str,
     misplaced: &functions::Misplaced<'_>,
 ) -> Error {
-    let group = if let Some(group) = function.group() {
-        group
-    } else if function.templated_body().is_some() {
-        "Templated_SQL_Function"
-    } else if function.is_sql_function() {
-        "Lazy_resolution_function"
-    } else {
-        return Error::unsupported(format!(
-            "a repeated name or a positional argument after a named one in a call to `{name}`: \
-             BigQuery's error names the routine's function group, which the catalog does not \
-             expose"
-        ));
+    let group = match function.group() {
+        Some(group) => group,
+        None if function.templated_body().is_some() => "Templated_SQL_Function",
+        None => "Lazy_resolution_function",
     };
     misplaced.error(&format!("{group}:{name}"))
 }
@@ -654,7 +646,7 @@ impl Analyzer<'_> {
                     call.name
                 );
             }
-            if function.is_sql_function() {
+            if function.group().is_none() {
                 functions::reject_sql_argument_annotations(arg, &parameter.name, at)?;
             }
         }

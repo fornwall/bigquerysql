@@ -99,10 +99,8 @@ impl<'a> ResolvedFunctionBody<'a> {
 /// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
 /// [`window`](Self::window) says otherwise.
 pub trait UserDefinedFunction: std::any::Any + Send + Sync {
-    /// The group that BigQuery writes before the function's name in an error about a repeated or
-    /// misplaced named argument, as in `js:dataset.f` for a JavaScript function. Analysis knows
-    /// that of a SQL function; for any other function without one, which is the default, it
-    /// reports such a call as unsupported.
+    /// `None`, the default, for a function written in SQL. For any other, the group that BigQuery
+    /// writes before its name in some errors, as in `js:dataset.f`.
     fn group(&self) -> Option<&str> {
         None
     }
@@ -141,13 +139,6 @@ pub trait UserDefinedFunction: std::any::Any + Send + Sync {
     /// catalog does not have it.
     fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {
         None
-    }
-
-    /// Whether the function is written in SQL, even when the catalog has no body for it. The
-    /// default is whether it has a [`resolved_body`](Self::resolved_body) or a
-    /// [`templated_body`](Self::templated_body).
-    fn is_sql_function(&self) -> bool {
-        self.resolved_body().is_some() || self.templated_body().is_some()
     }
 
     /// Whether the function was made by `CREATE TEMP FUNCTION`; `false` is the default. No view and

@@ -89,14 +89,11 @@ SELECT (1).(ds.pair)(2, 3)
 SELECT ds.pair(1, 2) OVER () FROM t
   Function ds.pair does not support an OVER clause at [1:8]
 
-# An error about the order of the arguments names the group of the function, which analysis
-# knows for a SQL function only
+# An error about the order of the arguments names the group of the function
 SELECT ds.sql(s => 'a', s => 'b')
   Duplicate named argument s found in call to function Lazy_resolution_function:ds.sql at [1:25]
 SELECT ds.sql(s => 'a', NULL)
   Call to function Lazy_resolution_function:ds.sql must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:15]
-SELECT ds.pair(x => 1, 2)
-  unsupported: …names the routine's function group…
 
 # Errors write a function's name as it is declared, and the group before it for misplaced names
 SELECT MiXeD(1, 2)
@@ -106,7 +103,7 @@ SELECT mixed('bad', 2)
     Signature: MiXeD(INT64, INT64)
       Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
 SELECT MiXeD(x => 1, X => 2)
-  unsupported: …names the routine's function group…
+  Duplicate named argument X found in call to function Lazy_resolution_function:MiXeD at [1:22]
 SELECT sq_scratch.js_group(a => 'x', a => 'y')
   Duplicate named argument a found in call to function js:sq_scratch.js_group at [1:38]
 SELECT sq_scratch.js_group(a => 'x', 'y')

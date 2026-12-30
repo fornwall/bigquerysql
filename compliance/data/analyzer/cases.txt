@@ -462,7 +462,7 @@ aggregation.test :: select min() from KeyValue;\n :: {{min}}	passing
 aggregation.test :: select min(KitchenSink) from TestTable;\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 aggregation.test :: select s.x + 1, string_agg(s.y)\nfrom (select struct<x int64, y string>(1, "foo") s)\ngroup by s.x+1\n	passing	
 aggregation.test :: select sort_count(distinct) as c from TestTable;\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
-aggregation.test :: select sort_count(having max value)\nfrom KeyValue\n	failing	tree expected, we errored: got ERROR: SQL function inliner cannot inline aggregate function sort_count with HAVING modifier [at 1:8] (want QueryStmt ⏎ +-output_column_list= ⏎ | +-$aggregate.$agg1#3 AS…
+aggregation.test :: select sort_count(having max value)\nfrom KeyValue\n	passing(override)	
 aggregation.test :: select sq.a.nested_value.nested_int64\nfrom (select as struct KitchenSink as a from TestTable) as sq\ngroup by sq.a.nested_value.nested_int64\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 aggregation.test :: select sq.a\nfrom (select as struct 1 as a, 2 as b) as sq\ngroup by sq.a\n	passing	
 aggregation.test :: select sq.a\nfrom (select as struct key as a, value as b from KeyValue) as sq\ngroup by sq.a\n	passing	

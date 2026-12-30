@@ -28,6 +28,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `canonical_table_name`, `canonical_table_function_name` and `numbered_table_name` of `Catalog` gave.
 - `Catalog::materialized_view_predicate` is gone: analysis asks `evaluate_constant` for the
   value of a filter that reads no column.
+- `UserDefinedFunction::is_sql_function` is gone: `group` is `None` for a function in SQL only.
 
 ## 0.5.0 - 2026-12-30
 

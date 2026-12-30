@@ -162,7 +162,7 @@ pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
 
 pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<String> {
     let Function::Builtin(builtin) = call.function else {
-        return None;
+        return Some(call.function.name().to_upper());
     };
     let name = match builtin {
         B::MaxBy | B::MinBy => "ANY_VALUE".to_owned(),

@@ -91,7 +91,7 @@ impl Analyzer<'_> {
             self.reject_nested_grouping(call.span)?;
         }
         let mut resolved = self.match_aggregate(&aggregate, args)?;
-        if aggregate.is_routine() {
+        if aggregate.is_inlined() {
             resolved.where_expr = self.resolve_inlined_aggregate_modifiers(&aggregate)?;
         } else {
             self.resolve_aggregate_modifiers(&aggregate, &mut resolved)?;

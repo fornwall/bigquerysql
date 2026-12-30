@@ -105,3 +105,20 @@ SELECT ('a').sql_text('b') FROM t
 GRAPH graph LET x=[1,2,3] LET z=f(x) RETURN z
   tree: exprs: column=$graph_table.z#3 INT64 expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(f, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], INT64))
   tree: query: GraphTableScan property_graph=graph column_list=[$graph_table.z#4]
+
+# BigQuery does not inline an aggregate in JavaScript, which so takes other modifiers
+SELECT js(DISTINCT x IGNORE NULLS) FROM t
+SELECT js(x RESPECT NULLS) FROM t
+  tree: AggregateFunctionCall(js, args=[ColumnRef(t.x#1 INT64)], null_handling=RespectNulls, INT64)
+SELECT js(DISTINCT x WHERE x > 0) FROM t
+  WHERE clause not supported in JS
+SELECT js(x IGNORE NULLS HAVING MAX x) FROM t
+  Unsupported having modifier in the aggregate function js.
+SELECT js(x HAVING MAX x), nosuch FROM t
+  Unrecognized name: nosuch at [1:28]
+SELECT js(DISTINCT x ORDER BY x) FROM t
+  Aggregate function js does not support ORDER BY in arguments at [1:22]
+SELECT SAFE.js(x) FROM t
+  SAFE is unsupported with aggregate function js
+SELECT js(x) OVER () FROM t
+  Aggregate function js does not support an OVER clause at [1:8]

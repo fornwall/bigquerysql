@@ -445,7 +445,7 @@ impl SampleFunction {
 
 impl UserDefinedFunction for SampleFunction {
     fn group(&self) -> Option<&str> {
-        Some(self.group())
+        (!self.description.starts_with("sql ")).then_some("sample_functions")
     }
 
     fn window(&self) -> Option<WindowSupport> {
@@ -461,10 +461,6 @@ impl UserDefinedFunction for SampleFunction {
             framing,
             null_handling: false,
         })
-    }
-
-    fn is_sql_function(&self) -> bool {
-        self.description == "sql aggregate function"
     }
 
     fn name_path(&self) -> &[String] {
