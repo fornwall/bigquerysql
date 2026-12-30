@@ -97,6 +97,7 @@ pub(super) fn wrap_in_order_by(
 }
 
 impl Analyzer<'_> {
+    /// Resolves ORDER BY in `scope`, with ordinals that count the `select_columns`.
     pub(super) fn resolve_order_by(
         &mut self,
         order_by: &ast::OrderBy,
@@ -104,7 +105,7 @@ impl Analyzer<'_> {
         select_columns: &SharedNames,
         ordinals: OrderByOrdinals,
     ) -> Result<OrderByPlan> {
-        let keys = self.resolve_order_by_keys(order_by, scope, select_columns, ordinals)?;
+        let keys = self.resolve_order_by_keys(order_by, scope, ordinals)?;
         self.finish_order_by(order_by, select_columns, keys)
     }
 
@@ -112,13 +113,11 @@ impl Analyzer<'_> {
         &mut self,
         order_by: &ast::OrderBy,
         scope: &Scope,
-        select_columns: &SharedNames,
         ordinals: OrderByOrdinals,
     ) -> Result<Vec<SortKey>> {
-        let ob_scope = scope.with_select_aliases(select_columns);
         let mut keys = Vec::with_capacity(order_by.items.len());
         for item in &order_by.items {
-            let expr = self.resolve_ordering_expr(&item.expr, &ob_scope)?;
+            let expr = self.resolve_ordering_expr(&item.expr, scope)?;
             keys.push(classify_sort_key(expr, item.span, ordinals)?);
         }
         Ok(keys)

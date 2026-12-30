@@ -257,3 +257,11 @@ SELECT 1 AS x, 2 AS x FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id FULL JOIN sq_scratch.gt_person c ON EXISTS(SELECT 1)
   EXISTS subquery is not supported inside join predicate.
+
+# In USING the alias of an array's elements hides a column of its name, which that of a table may not
+SELECT 1 FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS t, UNNEST(t.arr) AS a JOIN (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS j USING (a)
+FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS t, UNNEST(t.arr) AS a |> JOIN (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS j USING (a) |> SELECT a
+SELECT 1 FROM (SELECT 1 AS a, [STRUCT(1 AS b)] AS arr) AS t, UNNEST(t.arr) AS a JOIN (SELECT 1 AS a) AS j USING (a)
+  Column 'a' in USING has incompatible types that cannot be directly compared using equality on either side of the join: STRUCT<b INT64> and INT64 at [1:114]
+SELECT 1 FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS a JOIN (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS j USING (a)
+  Name a in USING clause is a table alias, not a column name, on left side of join at [1:113]

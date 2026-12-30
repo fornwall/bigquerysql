@@ -294,8 +294,9 @@ impl Analyzer<'_> {
         ordinals: crate::analyzer::OrderByOrdinals,
     ) -> Result<crate::analyzer::order_by::OrderByPlan> {
         assert_eq!(sources.len(), columns.len());
+        let scope = scope.with_select_aliases(columns);
         let mut distinct = Aggregation {
-            pre_scope: scope.with_select_aliases(columns),
+            pre_scope: scope.clone(),
             ..Aggregation::default()
         };
         for (expr, named) in sources.into_iter().zip(columns.iter()) {
@@ -309,7 +310,7 @@ impl Analyzer<'_> {
             ..ExprContext::default()
         };
         let result = self.in_context(context, |analyzer| {
-            analyzer.resolve_order_by(order_by, scope, columns, ordinals)
+            analyzer.resolve_order_by(order_by, &scope, columns, ordinals)
         });
         self.block.aggregation = saved;
         result

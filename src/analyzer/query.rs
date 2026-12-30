@@ -93,7 +93,7 @@ impl Analyzer<'_> {
             let context = ExprContext::with_inline_windows("ORDER BY clause after set operation");
             let (names, ordinals) = (&scope.columns, super::OrderByOrdinals::Allowed);
             let keys = self.in_context(context, |a| {
-                a.resolve_order_by_keys(order_by, scope, names, ordinals)
+                a.resolve_order_by_keys(order_by, scope, ordinals)
             })?;
             // As in GoogleSQL, the columns of the window keys come before those of the sort keys.
             scan = self.finish_analytic(scan)?;

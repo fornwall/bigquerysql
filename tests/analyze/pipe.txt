@@ -546,3 +546,16 @@ WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL BY NAME (SELECT
 WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL STRICT CORRESPONDING (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
   tree: recursive_term: output_column_list=[$union_all1.n#8, $union_all1.label#7]
   tree: ProjectScan column_list=[$union_all1.n#8, $union_all1.label#7] node_source=SetOperationCorresponding
+
+# In ORDER BY a table alias hides a column of its name, as in the other operators
+FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS a |> ORDER BY a.s
+FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS a |> ORDER BY a
+  ORDER BY does not support expressions of type STRUCT<a INT64, s STRING, arr ARRAY<INT64>> at [1:61]
+FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS t |> EXTEND 1 AS t |> ORDER BY t.a
+FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS t, UNNEST(t.arr) AS a |> ORDER BY a
+SELECT * FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS s |> ORDER BY s.a
+  Cannot access field a on a value with type STRING at [1:72]
+
+# A table alias still reads a column that an operator replaced or dropped
+FROM (SELECT 1 AS v, 2 AS w) AS p |> DROP v |> EXTEND w + p.v AS y |> WHERE TRUE |> EXTEND p.v AS x
+FROM (SELECT 1 AS v) AS p |> SET v = p.v + 1 |> WINDOW SUM(v) OVER () + 1 AS y |> SELECT p.v

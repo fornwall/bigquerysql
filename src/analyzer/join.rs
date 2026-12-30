@@ -314,19 +314,19 @@ impl Analyzer<'_> {
         name: &ast::Identifier,
         side: &'static str,
     ) -> Result<(r::ResolvedColumn, Option<r::ComputedColumn>)> {
-        if scope
-            .range_vars
-            .first(&name.name)
-            .is_some_and(|range| range.value_table().is_none())
-        {
-            reject!(
-                name.span,
-                "Name {} in USING clause is a table alias, not a column name, on {side} side of \
-                 join",
-                name.name
-            );
-        }
-        match scope.lookup_column(&name.name) {
+        let found = match scope.range_vars.first(&name.name) {
+            Some(range) => match range.value_table() {
+                Some(element) => scope::Lookup::Column(element),
+                None => reject!(
+                    name.span,
+                    "Name {} in USING clause is a table alias, not a column name, on {side} side \
+                     of join",
+                    name.name
+                ),
+            },
+            None => scope.lookup_column(&name.name),
+        };
+        match found {
             scope::Lookup::Column(named) => Ok((named.column.clone(), None)),
             scope::Lookup::FieldOf(base) => {
                 let expr = super::expr::name::get_struct_field(

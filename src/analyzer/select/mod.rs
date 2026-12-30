@@ -9,9 +9,9 @@ use super::order_by::{OrderByOrdinals, OrderByPlan};
 use super::pipe::pipe_aggregate_ordering;
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
-    AnalyticContext, Analyzer, DotStarSource, ExprContext, NamedColumn, QueryBlock, Scope,
-    SharedNames, Stage, columns_of, is_internal_alias, no_columns, numbered_name, project_scan,
-    shared_names, types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
+    AnalyticContext, Analyzer, ColumnIdSet, DotStarSource, ExprContext, NamedColumn, QueryBlock,
+    Scope, SharedNames, Stage, columns_of, is_internal_alias, no_columns, numbered_name,
+    project_scan, shared_names, types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
 };
 use crate::ascii::NameSet;
 use crate::ast;
@@ -815,6 +815,14 @@ impl Analyzer<'_> {
         } = output;
         self.recorded_column_access
             .extend(columns.iter().map(|named| &named.column));
+        // A table alias may still read an input column that a pipe operator hid.
+        let mut hidden = Vec::new();
+        if kind.keeps_input_columns() {
+            let mut listed: ColumnIdSet = columns.iter().map(|named| &named.column).collect();
+            let ranges = scope.range_vars.iter();
+            let read = ranges.flat_map(|range| range.all_columns().map(|named| &named.column));
+            hidden.extend(read.filter(|column| listed.insert(column.id)).cloned());
+        }
         let mut columns = shared_names(columns);
 
         let (having, qualify, mut order) = self.resolve_clauses_over_select_list(
@@ -867,7 +875,11 @@ impl Analyzer<'_> {
         let mut scan = match order {
             Some(plan) => wrap_in_order_by(wrap_in_project(scan, exprs), plan, column_list()),
             None if select.distinct || exprs.is_empty() && kind.keeps_input_scan() => scan,
-            None => project_scan(scan, exprs, column_list()),
+            None => {
+                let mut column_list = column_list();
+                column_list.append(&mut hidden);
+                project_scan(scan, exprs, column_list)
+            }
         };
         if kind == SelectKind::PipeAggregate {
             scan = pipe_aggregate_ordering(select, scan, &columns, &items)?;
@@ -909,7 +921,7 @@ impl Analyzer<'_> {
             ..ExprContext::with_inline_windows("ORDER BY clause")
         };
         let plan = self.in_context(context, |a| {
-            a.resolve_order_by(order_by, scope, columns, kind.ordinals())
+            a.resolve_order_by(order_by, &over_list(), columns, kind.ordinals())
         })?;
         if !aggregating && self.aggregates() {
             reject!(
