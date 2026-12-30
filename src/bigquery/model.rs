@@ -90,7 +90,7 @@ pub(crate) fn unknown_syntax(stmt: &ast::CreateModelStatement) -> Option<Error> 
                 clause.span.start,
                 "Syntax error: Expected end of input but got \"(\"",
             ),
-            Node::GraphTableQuery(graph) => (
+            Node::GraphTableQuery(graph) if graph.graph.is_some() => (
                 false,
                 graph.span.start,
                 "Syntax error: Expected \")\" but got keyword MATCH",

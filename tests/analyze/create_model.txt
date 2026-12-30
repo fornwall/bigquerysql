@@ -478,6 +478,8 @@ CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT b AS a, 2 AS label FRO
   Syntax error: Expected end of input but got "("
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT * FROM GRAPH_TABLE(g MATCH (a) COLUMNS (1 AS x, 2 AS label))
   Syntax error: Expected ")" but got keyword MATCH
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT ARRAY { MATCH (a) RETURN 1 AS x } AS x, 2 AS label
+  No graph reference found in the current context of graph subquery. Try starting the graph subquery with the GRAPH clause at [1:65]
 # What it cannot parse comes first, then the first that it does not support.
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT (FROM UNNEST([1])) AS a, 2 AS label FROM t QUALIFY TRUE
   Syntax error: Unexpected FROM
