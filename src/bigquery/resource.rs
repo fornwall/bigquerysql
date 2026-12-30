@@ -56,15 +56,11 @@ pub(crate) fn crypto_key_location(name: &str) -> Option<&str> {
     location.filter(|_| parts.next().is_none())
 }
 
-fn names_a_crypto_key(name: &str) -> bool {
-    crypto_key_location(name).is_some()
-}
-
 /// Checks that the `default_kms_key_name` of a dataset is empty or has the form
 /// `projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]`. `Err` holds
 /// BigQuery's error message.
 pub fn validate_default_kms_key_name(name: &str) -> Result<(), String> {
-    if name.is_empty() || names_a_crypto_key(name) {
+    if name.is_empty() || crypto_key_location(name).is_some() {
         return Ok(());
     }
     Err(format!(
@@ -75,7 +71,7 @@ pub fn validate_default_kms_key_name(name: &str) -> Result<(), String> {
 /// As [`validate_default_kms_key_name`] for the key of a table, which may name a version.
 pub(crate) fn validate_kms_key_name(name: &str) -> Result<(), String> {
     let names_a_version = |(key, version): (&str, &str)| {
-        names_a_crypto_key(key) && !version.is_empty() && !version.contains('/')
+        crypto_key_location(key).is_some() && !version.is_empty() && !version.contains('/')
     };
     if (name.rsplit_once("/cryptoKeyVersions/")).is_some_and(names_a_version) {
         return Ok(());
@@ -89,62 +85,25 @@ pub(crate) fn validate_kms_key_name(name: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// Dry runs of `CREATE TABLE .. OPTIONS(labels=[('{key}','{value}')])`, 2026-10-14.
     #[test]
     fn a_label_letter_is_general_category_ll_or_lo_and_a_key_starts_with_one() {
-        for (key, value, expected) in [
-            ("é", "x", Ok(())),
-            ("ω", "x", Ok(())),
-            ("中", "x", Ok(())),
-            ("aº", "x", Ok(())),
-            ("a٣", "x", Ok(())),
-            ("a²", "x", Ok(())),
-            ("aⅻ", "x", Ok(())),
-            ("k", "ω", Ok(())),
-            ("k", "", Ok(())),
-            ("É", "x", Err("Label key \"É\" has invalid characters.")),
-            ("Ω", "x", Err("Label key \"Ω\" has invalid characters.")),
-            ("aΩ", "x", Err("Label key \"aΩ\" has invalid characters.")),
-            ("Ⅻ", "x", Err("Label key \"Ⅻ\" has invalid characters.")),
-            ("ⅻ", "x", Err("Label key \"ⅻ\" has invalid characters.")),
-            ("k", "É", Err("Label value \"É\" has invalid characters.")),
-            ("k", "Ω", Err("Label value \"Ω\" has invalid characters.")),
-            ("ǆ", "x", Ok(())),
-            ("k", "ǆ", Ok(())),
-            ("aⅫ", "x", Ok(())),
-            ("a〇", "x", Ok(())),
-            ("Ǆ", "x", Err("Label key \"Ǆ\" has invalid characters.")),
-            ("ǅ", "x", Err("Label key \"ǅ\" has invalid characters.")),
-            ("aǅ", "x", Err("Label key \"aǅ\" has invalid characters.")),
-            ("k", "xǅ", Err("Label value \"xǅ\" has invalid characters.")),
-            ("aʰ", "x", Err("Label key \"aʰ\" has invalid characters.")),
-            ("k", "ʰ", Err("Label value \"ʰ\" has invalid characters.")),
-            ("a々", "x", Err("Label key \"a々\" has invalid characters.")),
-            ("aー", "x", Err("Label key \"aー\" has invalid characters.")),
-            (
-                "a\u{345}",
-                "x",
-                Err("Label key \"a\u{345}\" has invalid characters."),
-            ),
-            (
-                "a\u{301}",
-                "x",
-                Err("Label key \"a\u{301}\" has invalid characters."),
-            ),
-            ("कु", "x", Err("Label key \"कु\" has invalid characters.")),
-            ("का", "x", Err("Label key \"का\" has invalid characters.")),
-            ("k", "कु", Err("Label value \"कु\" has invalid characters.")),
-            ("aⓐ", "x", Err("Label key \"aⓐ\" has invalid characters.")),
-            ("ⓐ", "x", Err("Label key \"ⓐ\" has invalid characters.")),
-            ("〇", "x", Err("Label key \"〇\" has invalid characters.")),
-            ("½", "x", Err("Label key \"½\" has invalid characters.")),
-            ("٣", "x", Err("Label key \"٣\" has invalid characters.")),
+        for key in ["é", "ω", "中", "aº", "a٣", "a²", "aⅻ", "ǆ", "aⅫ", "a〇"] {
+            assert_eq!(validate_labels([(key, "x")]), Ok(()));
+        }
+        for value in ["ω", "", "ǆ"] {
+            assert_eq!(validate_labels([("k", value)]), Ok(()));
+        }
+        for key in [
+            "É", "Ω", "aΩ", "Ⅻ", "ⅻ", "Ǆ", "ǅ", "aǅ", "aʰ", "a々", "aー", "a\u{345}", "a\u{301}",
+            "कु", "का", "aⓐ", "ⓐ", "〇", "½", "٣",
         ] {
-            assert_eq!(
-                validate_labels([(key, value)]),
-                expected.map_err(str::to_owned),
-                "real_bigquery dry runs 2026-10-14 of `CREATE TABLE sq_scratch.zz_label_probe \
-                 (a INT64) OPTIONS(labels=[('{key}','{value}')])` against bigquerytest-503519",
-            );
+            let message = format!("Label key \"{key}\" has invalid characters.");
+            assert_eq!(validate_labels([(key, "x")]), Err(message));
+        }
+        for value in ["É", "Ω", "xǅ", "ʰ", "कु"] {
+            let message = format!("Label value \"{value}\" has invalid characters.");
+            assert_eq!(validate_labels([("k", value)]), Err(message));
         }
     }
 }

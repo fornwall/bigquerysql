@@ -135,27 +135,19 @@ fn changed_collation(
 }
 
 fn type_change_allowed(from: &Type, to: &Type) -> bool {
-    if from.equals(to) || allowed_scalar_widening(from, to) {
-        return true;
+    use Type::{BigNumeric, Float64, Int64, Numeric, Struct};
+    match (from, to) {
+        _ if from.equals(to) => true,
+        (Int64, Numeric | BigNumeric | Float64) | (Numeric, BigNumeric | Float64) => true,
+        (Struct(from), Struct(to)) => {
+            from.len() == to.len()
+                && from.iter().zip(&**to).all(|(from, to)| {
+                    field_name_of(from).eq_ignore_case(field_name_of(to))
+                        && type_change_allowed(&from.ty, &to.ty)
+                })
+        }
+        _ => false,
     }
-    let (Type::Struct(from_fields), Type::Struct(to_fields)) = (from, to) else {
-        return false;
-    };
-    from_fields.len() == to_fields.len()
-        && from_fields.iter().zip(&**to_fields).all(|(from, to)| {
-            field_name_of(from).eq_ignore_case(field_name_of(to))
-                && type_change_allowed(&from.ty, &to.ty)
-        })
-}
-
-fn allowed_scalar_widening(from: &Type, to: &Type) -> bool {
-    matches!(
-        (from, to),
-        (
-            Type::Int64,
-            Type::Numeric | Type::BigNumeric | Type::Float64
-        ) | (Type::Numeric, Type::BigNumeric | Type::Float64)
-    )
 }
 
 /// Whether a type with parameters `to` holds every value of one with `from`, where
@@ -179,20 +171,17 @@ fn parameters_widen(from: &TypeParameterTree, to: &TypeParameterTree) -> bool {
 }
 
 pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
-    match alter.object {
-        ast::AlterObject::Table | ast::AlterObject::View | ast::AlterObject::MaterializedView => {}
-        ast::AlterObject::Connection
-            if !matches!(
-                alter.alter_action_list[..],
-                [r::AlterAction::SetOptions { .. }]
-            ) =>
-        {
-            reject!(
-                "ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain \
-                 multiple option assignments"
-            );
-        }
-        _ => return Ok(()),
+    use ast::AlterObject as O;
+    use r::AlterAction::SetOptions;
+    let sets_options_once = matches!(alter.alter_action_list[..], [SetOptions { .. }]);
+    if alter.object == O::Connection && !sets_options_once {
+        reject!(
+            "ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple \
+             option assignments"
+        );
+    }
+    if !matches!(alter.object, O::Table | O::View | O::MaterializedView) {
+        return Ok(());
     }
     let mut groups: Vec<&str> = Vec::new();
     for group in alter.alter_action_list.iter().map(action_group) {
