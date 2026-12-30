@@ -313,3 +313,34 @@ ALTER DATA_POLICY `p.region-us.x` SET OPTIONS (use_longest_match=TRUE), SET OPTI
   Unsupported option 'use_longest_match' in ALTER DATA_POLICY OPTIONS
 ALTER RESERVATION `p.region-us.r` SET OPTIONS (use_longest_match=TRUE), SET OPTIONS ()
   ALTER RESERVATION supports only one SET OPTIONS() clause, which can contain multiple option assignments
+
+# The options that name a value take it in any case
+CREATE RESERVATION `p.region-us.r` OPTIONS(edition='enterprise_plus', scaling_mode='all_slots')
+CREATE RESERVATION `p.region-us.r` OPTIONS(Edition='EDITION_UNSPECIFIED')
+  'EDITION_UNSPECIFIED' is not a valid value; failed to set 'Edition' in Create Reservation OPTIONS
+ALTER RESERVATION `p.region-us.r` SET OPTIONS(scaling_mode='nope')
+  'nope' is not a valid value; failed to set 'scaling_mode' in Alter Reservation OPTIONS
+ALTER RESERVATION `p.region-us.r` SET OPTIONS(failover_mode='nope')
+  'nope' is not a valid value; failed to set 'failover_mode' in Alter Reservation OPTIONS
+CREATE CAPACITY `p.region-us.c` OPTIONS(edition='nope', slot_count=100, plan='ANNUAL')
+  'nope' is not a valid value; failed to set 'edition' in Create Capacity OPTIONS
+CREATE CAPACITY `p.region-us.c` OPTIONS(plan='FLEX_FLAT_RATE')
+ALTER CAPACITY `p.region-us.c` SET OPTIONS(renewal_plan='nope')
+  'nope' is not a valid value; failed to set 'renewal_plan' in Alter Capacity OPTIONS
+CREATE ASSIGNMENT `p.region-us.r.a` OPTIONS(job_type='SPARK')
+CREATE ASSIGNMENT `p.region-us.r.a` OPTIONS(job_type='ALL')
+  'ALL' is not a valid value; failed to set 'job_type' in Create Assignment OPTIONS
+CREATE DATA_POLICY `p.region-us.d` OPTIONS(data_policy_type='nope')
+  'nope' is not a valid value; failed to set 'data_policy_type' in CREATE DATA_POLICY OPTIONS
+
+# Most options of a reservation, a capacity and an assignment may not be NULL
+CREATE RESERVATION `p.region-us.r` OPTIONS(Edition=NULL)
+  NULL is not allowed for edition; failed to set 'Edition' in Create Reservation OPTIONS
+ALTER RESERVATION `p.region-us.r` SET OPTIONS(max_slots=NULL)
+  NULL is not allowed for max_slots; failed to set 'max_slots' in Alter Reservation OPTIONS
+ALTER RESERVATION `p.region-us.r` SET OPTIONS(scheduling_policy_max_slots=NULL, labels=NULL)
+CREATE ASSIGNMENT `p.region-us.r.a` OPTIONS(principal=NULL, precedence=NULL, condition=NULL, assignee=NULL)
+  NULL is not allowed for assignee; failed to set 'assignee' in Create Assignment OPTIONS
+ALTER BI_CAPACITY `p.region-us.default` SET OPTIONS(preferred_tables=NULL)
+ALTER BI_CAPACITY `p.region-us.default` SET OPTIONS(size_gb=NULL)
+  NULL is not allowed for size_gb; failed to set 'size_gb' in BI_CAPACITY OPTIONS

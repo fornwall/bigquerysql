@@ -272,6 +272,12 @@ impl DdlOption {
     /// What is wrong with `value`, whatever the other options are. The error calls the option
     /// `written` and the options it is set in `list`.
     pub(crate) fn value_error(&self, value: &Value, written: &str, list: &str) -> Option<String> {
+        if *value == Value::Null && is_one_of(NOT_NULL, self.name) {
+            return Some(format!(
+                "NULL is not allowed for {}; failed to set '{written}' in {list}",
+                self.name
+            ));
+        }
         let elements = match value {
             Value::Array(elements) => &elements[..],
             _ => std::slice::from_ref(value),
@@ -747,23 +753,33 @@ const RESERVATION: Options = &[
         "autoscale_max_slots max_slots scheduling_policy_concurrency scheduling_policy_max_slots \
          slot_capacity target_job_concurrency",
     ),
+    (T::Name("HARD SOFT"), "failover_mode"),
     (
-        T::String,
-        "failover_mode reservation_group scaling_mode secondary_location",
+        T::Name("ALL_SLOTS AUTOSCALE_ONLY IDLE_SLOTS_ONLY"),
+        "scaling_mode",
     ),
+    (T::String, "reservation_group secondary_location"),
     (T::StringPairArray, "labels"),
 ];
 
-const CREATE_RESERVATION: Options = &[(T::String, "edition")];
+const CREATE_RESERVATION: Options = &[(T::Name(EDITIONS), "edition")];
+
+const EDITIONS: Names = "ENTERPRISE ENTERPRISE_PLUS STANDARD";
 
 const RESERVATION_GROUP: Options = &[(T::Bool, "use_longest_match"), (T::String, "parent_group")];
 
 const CAPACITY: Options = &[
     (T::Bool, "use_longest_match"),
-    (T::String, "plan renewal_plan"),
+    (
+        T::Name(
+            "ANNUAL ANNUAL_FLAT_RATE FLEX FLEX_FLAT_RATE MONTHLY MONTHLY_FLAT_RATE NONE \
+             THREE_YEAR TRIAL",
+        ),
+        "plan renewal_plan",
+    ),
 ];
 
-const CREATE_CAPACITY: Options = &[(T::Int64, "slot_count"), (T::String, "edition")];
+const CREATE_CAPACITY: Options = &[(T::Int64, "slot_count"), (T::Name(EDITIONS), "edition")];
 
 const ASSIGNMENT: Options = &[
     (T::Bool, "use_longest_match"),
@@ -775,11 +791,24 @@ const ASSIGNMENT: Options = &[
     (T::Json, "condition"),
 ];
 
-const CREATE_ASSIGNMENT: Options = &[(T::String, "assignee job_type principal")];
+const CREATE_ASSIGNMENT: Options = &[
+    (T::String, "assignee principal"),
+    (
+        T::Name(
+            "BACKGROUND BACKGROUND_CHANGE_DATA_CAPTURE BACKGROUND_COLUMN_METADATA_INDEX \
+             BACKGROUND_SEARCH_INDEX_REFRESH CONTINUOUS ML_EXTERNAL PIPELINE QUERY SPARK",
+        ),
+        "job_type",
+    ),
+];
 
 const DATA_POLICY: Options = &[
     (T::Bool, "use_longest_match"),
-    (T::String, "data_policy_type masking_expression"),
+    (
+        T::Name("COLUMN_LEVEL_SECURITY_POLICY DATA_MASKING_POLICY RAW_DATA_ACCESS_POLICY"),
+        "data_policy_type",
+    ),
+    (T::String, "masking_expression"),
 ];
 
 const BI_CAPACITY: Options = &[
@@ -787,6 +816,11 @@ const BI_CAPACITY: Options = &[
     (T::Int64, "size_gb"),
     (T::StringArray, "preferred_tables"),
 ];
+
+/// Those of the above that may not be `NULL`.
+const NOT_NULL: Names = "assignee autoscale_max_slots edition failover_mode ignore_idle_slots \
+     is_primary job_type max_slots plan priority renewal_plan reservation_group scaling_mode \
+     secondary_location size_gb slot_capacity slot_count target_job_concurrency";
 
 #[cfg(test)]
 mod tests {
