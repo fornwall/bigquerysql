@@ -339,25 +339,25 @@ impl Analyzer<'_> {
     /// The scope of the aggregate arguments in the clauses after the select list, which may read
     /// its aliases.
     pub(crate) fn aggregate_argument_scope(&self, items: &[SelectItem<'_>]) -> Scope {
-        let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
+        let mut aliases = Vec::with_capacity(items.len());
         let mut name_errors = Vec::new();
         let names = Names::new(items);
-        for (at, item) in items.iter().enumerate() {
+        for item in items {
             let name = &item.name;
             if let r::Expr::ColumnRef { column, .. } = &item.resolved {
                 aliases.push(NamedColumn::explicit(Arc::clone(name), column.clone()));
             }
             let calls = self.select_item_calls(item);
-            let message = if calls.aggregate {
-                "Aggregations of aggregations are not allowed"
-            } else if calls.analytic {
-                "Analytic functions cannot be arguments to aggregate functions"
-            } else {
+            let message = if !calls.any() {
                 continue;
+            } else if names.positions(name).nth(1).is_some() {
+                format!("Column name {name} is ambiguous").into()
+            } else if calls.aggregate {
+                "Aggregations of aggregations are not allowed".into()
+            } else {
+                "Analytic functions cannot be arguments to aggregate functions".into()
             };
-            if names.positions(name).eq([at]) {
-                name_errors.push((name.to_string(), message.into()));
-            }
+            name_errors.push((name.to_string(), message));
         }
         Scope {
             select_aliases: shared_names(aliases),

@@ -215,3 +215,11 @@ SELECT EXISTS(SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1, 2]) x)
 SELECT APPROX_TOP_SUM(DISTINCT x, x, 1) FROM UNNEST([1, 2]) AS x
   DISTINCT aggregator 'approx_top_sum' with 3 arguments is not supported.
 SELECT APPROX_TOP_COUNT(DISTINCT x, 1) FROM UNNEST([1, 2]) AS x
+
+# An aggregate in HAVING or ORDER BY reads no name that two items have, whatever the items compute
+SELECT MAX(a) + 1 AS a, b AS a FROM (SELECT 1 AS a, 2 AS b) GROUP BY b HAVING SUM(a) > 1
+  Column name a is ambiguous at [1:83]
+SELECT MAX(a) + 1 AS k, MAX(b) AS k FROM (SELECT 1 AS a, 2 AS b) HAVING SUM(k) > 1
+  Column name k is ambiguous at [1:77]
+SELECT RANK() OVER (ORDER BY MAX(a)) + 1 AS k, 1 AS k FROM (SELECT 1 AS a, 2 AS b) ORDER BY SUM(k)
+  Column name k is ambiguous at [1:97]
