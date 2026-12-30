@@ -77,8 +77,9 @@ pub(super) fn encoder(call: &Arguments<'_>) -> Result<()> {
 
 pub(super) fn one_hot_encoder(call: &Arguments<'_>) -> Result<()> {
     encoder(call)?;
-    match call.args.get(1).and_then(string) {
-        Some(drop) if !matches!(drop, "none" | "most_frequent") => Err(invalid!(
+    let dropped = call.args.get(1).and_then(string);
+    match dropped.map(str::to_ascii_lowercase) {
+        Some(drop) if !matches!(&*drop, "none" | "most_frequent") => Err(invalid!(
             call.span,
             "ML.ONE_HOT_ENCODER's 2nd argument can only be 'none' or 'most_frequent', but is {drop}"
         )),
@@ -115,7 +116,8 @@ pub(super) fn robust_scaler(call: &Arguments<'_>) -> Result<()> {
 
 pub(super) fn imputer(call: &Arguments<'_>) -> Result<()> {
     not_constant(call, "1st argument")?;
-    match string(&call.args[1]) {
+    let strategy = string(&call.args[1]).map(str::to_ascii_lowercase);
+    match strategy.as_deref() {
         Some("mean" | "median") if *call.args[0].ty() == Type::String => Err(invalid!(
             call.span,
             "The 'mean' and 'median' of ML.IMPUTER can only be used with numerical input, but is \

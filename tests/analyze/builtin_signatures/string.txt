@@ -383,3 +383,11 @@ SELECT ML.ONE_HOT_ENCODER(w, 'nosuch', 0) OVER () FROM (SELECT 'a' AS w)
   Argument 3 to BIGQUERYGOOGLESQL:ML.ONE_HOT_ENCODER must be between 1 and 1048576 at [1:40]
 SELECT ML.ONE_HOT_ENCODER(w, 'none', 1, -1) OVER () FROM (SELECT 'a' AS w)
   Argument 4 to BIGQUERYGOOGLESQL:ML.ONE_HOT_ENCODER must be at least 0 at [1:41]
+SELECT ML.ONE_HOT_ENCODER(w, 'NoSuch') OVER () FROM (SELECT 'a' AS w)
+  ML.ONE_HOT_ENCODER's 2nd argument can only be 'none' or 'most_frequent', but is nosuch at [1:8]
+SELECT ML.ONE_HOT_ENCODER(w, 'Most_Frequent') OVER () FROM (SELECT 'a' AS w)
+  tree: ml.one_hot_encoder(STRING, STRING) -> ARRAY<STRUCT<index INT64, value FLOAT64>>
+SELECT ML.IMPUTER(w, 'NoSuch') OVER () FROM (SELECT 'a' AS w)
+  The strategy of ML.IMPUTER should be among 'mean', 'median' and 'most_frequent', but is nosuch at [1:8]
+SELECT ML.IMPUTER(w, 'Mean') OVER () FROM (SELECT 'a' AS w)
+  The 'mean' and 'median' of ML.IMPUTER can only be used with numerical input, but is used with STRING at [1:8]
