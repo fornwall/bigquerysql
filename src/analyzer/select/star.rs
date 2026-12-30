@@ -144,6 +144,7 @@ impl Analyzer<'_> {
         let names = || StarNames::of_columns(columns);
         let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         let before = items.len();
+        items.reserve(columns.len());
         for nc in columns.iter() {
             if nc.is_value_table_column {
                 self.recorded_column_access.insert(nc.column.id);
