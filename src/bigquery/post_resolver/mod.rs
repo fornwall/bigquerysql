@@ -1,7 +1,6 @@
 mod aggregate;
 mod alter;
 mod analytic;
-mod body_variable;
 mod cluster_by;
 mod collation;
 mod column_default;
@@ -40,14 +39,12 @@ mod set_operation;
 mod simplified;
 mod stored_body;
 mod tablesample;
-mod temporary_object;
 mod unsupported_calls;
-mod value_table;
 mod walk;
 mod with_recursive;
 
 pub(crate) use fields::result_name_with_slash;
-pub(crate) use temporary_object::TemporaryObjects;
+pub(crate) use stored_body::TemporaryObjects;
 pub(crate) use walk::Contents;
 
 use std::borrow::Cow;
@@ -132,7 +129,7 @@ fn rules(
     }
     let is_view = view_base(stmt).is_some();
     if is_view {
-        temporary_object::stored_body(stmt)?;
+        stored_body::temporary_objects(stmt)?;
     }
     if let S::CreateFunction(function) = stmt {
         if function.is_temp {
@@ -141,18 +138,18 @@ fn rules(
         routine::temporary_function(function)?;
     }
     if context.uses.stored_body && checks_body {
-        stored_body::read_stored_bodies(stmt, context.catalog)?;
+        stored_body::read(stmt, context.catalog)?;
     }
     if !context.hints.is_empty() {
         hints::ddl_statement_hint(stmt)?;
     }
-    body_variable::stored_body_variable(stmt)?;
+    stored_body::variable(stmt)?;
     if context.uses.measure_aggregate {
         measure_rewriter::unsupported_measure_use(stmt)?;
     }
     declaration(stmt, context, deferred, values)?;
     if !is_view {
-        temporary_object::stored_body(stmt)?;
+        stored_body::temporary_objects(stmt)?;
     }
     if (contents.builtin_table_function || contents.user_defined_call) && checks_body {
         unsupported_calls::planned_builtin_table_functions(stmt, context.options)?;
@@ -234,7 +231,7 @@ fn rules(
         embedding_column::added_embedding_columns(alter, values)?;
     }
     let is_queried = context.root == AnalysisRoot::Statement || contents.subquery;
-    after_filters(value_table::value_table_of_a_non_struct(stmt))?;
+    after_filters(fields::value_table_of_a_non_struct(stmt))?;
     after_filters(fields::query_output_schema(stmt, is_queried))?;
     after_filters(fields::published_names_repeating_in_another_case(stmt))?;
     after_filters(labels::labels(stmt, values))?;

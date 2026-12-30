@@ -111,10 +111,34 @@ fn upper_case(name: &str) -> String {
     name.chars().flat_map(char::to_uppercase).collect()
 }
 
+/// The result columns of a query, or of the query whose result EXPORT DATA writes, and whether
+/// they are a value table.
+pub(super) fn result_columns(stmt: &r::Statement) -> Option<(&[r::OutputColumn], bool)> {
+    match stmt {
+        S::Query(query) => Some((&query.output_columns, query.is_value_table)),
+        S::ExportData(export) => Some((&export.output_column_list, export.is_value_table)),
+        _ => None,
+    }
+}
+
+/// The message for a query is that of its execution: a dry run answers it as EXPORT DATA.
+pub(super) fn value_table_of_a_non_struct(stmt: &r::Statement) -> Result<()> {
+    let ty = match result_columns(stmt) {
+        Some(([output], true)) if !matches!(output.column.ty, Type::Struct(_)) => {
+            output.column.ty.short_type_name()
+        }
+        _ => return Ok(()),
+    };
+    if matches!(stmt, S::ExportData(_)) {
+        reject!("No support for value tables that are not of type struct. Type is {ty}");
+    }
+    reject!("Only value tables of type struct are supported but result type is {ty}")
+}
+
 /// Checks the names of the columns that a query returns and, unless a script computes the value
 /// without a query, the depth of their types.
 pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Result<()> {
-    let Some((columns, is_value_table)) = value_table::result_columns(stmt) else {
+    let Some((columns, is_value_table)) = result_columns(stmt) else {
         return Ok(());
     };
     let fields = match columns {
@@ -164,7 +188,7 @@ pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Resu
 
 /// The error of a dry run for the first result column or field with a slash in its name.
 pub(crate) fn result_name_with_slash(stmt: &r::Statement) -> Result<()> {
-    let (columns, _) = value_table::result_columns(stmt).unwrap_or_default();
+    let (columns, _) = result_columns(stmt).unwrap_or_default();
     let name = (columns.iter()).find_map(|output| name_with_slash(&output.name, &output.column.ty));
     reject_value_if(name.map(invalid_query_field_name))
 }
