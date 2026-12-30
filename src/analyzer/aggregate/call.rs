@@ -58,11 +58,9 @@ impl Analyzer<'_> {
         let counted = counted_aggregate(builtin, call.args);
         self.validate_aggregate_group_by(group_by, &call, counted)?;
         let enclosing = self.enter_multi_level_aggregation(scope);
-        if let Err(error) = self.resolve_aggregate_group_by(group_by) {
-            self.restore_enclosing_aggregation(enclosing);
-            return Err(error);
-        }
-        let call = self.resolve_aggregate_call_unhoisted(function, call, scope);
+        let grouped = self.resolve_aggregate_group_by(group_by);
+        let call =
+            grouped.and_then(|()| self.resolve_aggregate_call_unhoisted(function, call, scope));
         self.leave_multi_level_aggregation(enclosing, call)
     }
 
@@ -117,12 +115,7 @@ impl Analyzer<'_> {
                         "GROUPING function is not supported in a MEASURE expression"
                     );
                 }
-                if self
-                    .block
-                    .aggregation
-                    .as_ref()
-                    .is_some_and(|agg| agg.has_group_by)
-                {
+                if self.open_aggregation().is_some_and(|agg| agg.has_group_by) {
                     return self.finish_grouping_call(call.span, grouping_argument(*resolved));
                 }
             }
@@ -322,16 +315,11 @@ impl Analyzer<'_> {
     }
 
     fn resolved_call_counts(&self) -> ResolvedCallCounts {
+        let aggregation = self.open_aggregation();
+        let measure = self.graph_measure.as_ref();
         ResolvedCallCounts {
-            aggregates: self
-                .block
-                .aggregation
-                .as_ref()
-                .map_or(0, |agg| agg.aggregate_list.len())
-                + self
-                    .graph_measure
-                    .as_ref()
-                    .map_or(0, |measure| measure.aggregates),
+            aggregates: aggregation.map_or(0, |agg| agg.aggregate_list.len())
+                + measure.map_or(0, |measure| measure.aggregates),
             analytic: self.num_analytic_functions(),
         }
     }
@@ -345,7 +333,7 @@ impl Analyzer<'_> {
             context.aggregates += 1;
             return Ok(call);
         }
-        let Some(agg) = &self.block.aggregation else {
+        let Some(agg) = self.open_aggregation() else {
             return Err(Error::unsupported(
                 "aggregate function call outside a SELECT (no aggregation context)",
             ));
@@ -424,7 +412,7 @@ impl Analyzer<'_> {
 
     /// The scope for the arguments of an aggregate call in `scope`.
     pub(super) fn aggregate_arguments_scope(&self, scope: &Scope) -> Scope {
-        let ungrouped = self.block.aggregation.as_ref().map(|agg| &agg.pre_scope);
+        let ungrouped = self.open_aggregation().map(|agg| &agg.pre_scope);
         scope.arguments_scope(ungrouped)
     }
 

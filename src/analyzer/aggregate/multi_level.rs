@@ -91,14 +91,12 @@ impl Analyzer<'_> {
         &mut self,
         scope: &Scope,
     ) -> Option<Box<Aggregation>> {
-        let outer = self.block.aggregation.as_ref();
+        let outer = self.open_aggregation();
         let inherited: Vec<r::Expr> = outer
             .filter(|agg| agg.grouping_set_list.is_empty())
             .map_or_default(|agg| {
-                agg.group_by_list
-                    .iter()
-                    .map(|key| key.expr.clone())
-                    .collect()
+                let keys = agg.group_by_list.iter();
+                keys.map(|key| key.expr.clone()).collect()
             });
         let local = Aggregation {
             is_multi_level: true,
@@ -127,34 +125,22 @@ impl Analyzer<'_> {
         enclosing: Option<Box<Aggregation>>,
         call: Result<r::Expr>,
     ) -> Result<r::Expr> {
-        let local = self
-            .restore_enclosing_aggregation(enclosing)
-            .expect("multi-level aggregate state");
+        let local = std::mem::replace(&mut self.block.aggregation, enclosing);
+        let local = local.expect("multi-level aggregate state");
         let mut call = call?;
         let r::Expr::AggregateFunctionCall(aggregate) = &mut call else {
             unreachable!("multi-level GROUPING is rejected before resolving arguments");
         };
-        let grouping = aggregate
-            .multi_level
-            .as_mut()
-            .expect("multi-level aggregate grouping");
+        let grouping = aggregate.multi_level.as_mut();
+        let grouping = grouping.expect("multi-level aggregate grouping");
         grouping.group_by_list = local.group_by_list;
         grouping.hint_list = local.hints;
         grouping.aggregate_list = local.aggregate_list;
-        if let Some(parent) = self.block.aggregation.as_mut() {
+        if let Some(parent) = &mut self.block.aggregation {
             parent.pre_aggregate_list.extend(local.pre_aggregate_list);
             parent.row_range = local.row_range;
         }
         Ok(call)
-    }
-
-    /// Puts back what entering a multi-level aggregation replaced and returns
-    /// the aggregation in its place.
-    pub(super) fn restore_enclosing_aggregation(
-        &mut self,
-        enclosing: Option<Box<Aggregation>>,
-    ) -> Option<Box<Aggregation>> {
-        std::mem::replace(&mut self.block.aggregation, enclosing)
     }
 
     /// Resolves a multi-level aggregate's GROUP BY modifier into the keys of
@@ -262,7 +248,7 @@ impl Analyzer<'_> {
 
     /// The multi-level aggregation past whose GROUP BY the expression being resolved is.
     pub(crate) fn own_multi_level_grouping(&self) -> Option<&Aggregation> {
-        let local = self.block.aggregation.as_deref();
+        let local = self.open_aggregation();
         local.filter(|agg| self.expr_context.stage != Stage::BeforeGrouping && agg.is_multi_level)
     }
 

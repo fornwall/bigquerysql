@@ -304,29 +304,25 @@ impl Aggregation {
 impl Analyzer<'_> {
     /// The state of the aggregation being resolved, for callers that only run within one.
     fn aggregation(&self) -> &Aggregation {
-        self.block
-            .aggregation
-            .as_ref()
-            .expect("an open aggregation")
+        self.open_aggregation().expect("an open aggregation")
     }
 
     pub(super) fn aggregation_mut(&mut self) -> &mut Aggregation {
-        self.block
-            .aggregation
-            .as_mut()
-            .expect("an open aggregation")
+        let aggregation = self.block.aggregation.as_mut();
+        aggregation.expect("an open aggregation")
+    }
+
+    fn open_aggregation(&self) -> Option<&Aggregation> {
+        self.block.aggregation.as_deref()
     }
 
     pub(super) fn privacy_mode(&self) -> Option<PrivacyMode> {
-        self.block
-            .aggregation
-            .as_ref()
-            .and_then(|aggregation| aggregation.privacy_mode)
+        self.open_aggregation()?.privacy_mode
     }
 
     /// The name of the GQL operator that aggregates, if one does.
     fn aggregating_graph_operator(&self) -> Option<&'static str> {
-        self.block.aggregation.as_ref()?.graph_operator
+        self.open_aggregation()?.graph_operator
     }
 
     pub(super) fn begin_aggregation(
@@ -382,10 +378,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn aggregates(&self) -> bool {
-        self.block
-            .aggregation
-            .as_ref()
-            .is_some_and(|aggregation| aggregation.aggregates())
+        self.open_aggregation().is_some_and(Aggregation::aggregates)
     }
 
     /// The stage of the clauses that are computed after the select list.
@@ -398,19 +391,17 @@ impl Analyzer<'_> {
     }
 
     fn has_grouping_call(&self) -> bool {
-        self.block
-            .aggregation
-            .as_ref()
-            .is_some_and(|agg| !agg.grouping_call_list.is_empty())
+        let aggregation = self.open_aggregation();
+        aggregation.is_some_and(|agg| !agg.grouping_call_list.is_empty())
     }
 
     fn already_hoisted_call(&self, span: Span) -> Option<r::Expr> {
-        let column = self.block.aggregation.as_ref()?.resolved_calls.get(&span)?;
+        let column = self.open_aggregation()?.resolved_calls.get(&span)?;
         Some(r::Expr::local_column_ref(column.clone()))
     }
 
     pub(super) fn mark_deferred_aggregation(&mut self) {
-        if let Some(agg) = self.block.aggregation.as_mut() {
+        if let Some(agg) = &mut self.block.aggregation {
             agg.has_aggregation = true;
         }
     }

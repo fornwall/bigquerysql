@@ -96,13 +96,9 @@ impl Analyzer<'_> {
                 None => not_grouped(&column.name),
             };
         };
-        let Some(key) = self
-            .block
-            .aggregation
-            .as_ref()
-            .and_then(|agg| agg.expression_key(&item.resolved))
-            .cloned()
-        else {
+        let aggregation = self.open_aggregation();
+        let key = aggregation.and_then(|agg| agg.expression_key(&item.resolved));
+        let Some(key) = key.cloned() else {
             return self.resolve_expr(ast, scope);
         };
         // The column of the GROUP BY expression stands in for an item that does not resolve on
@@ -125,19 +121,14 @@ impl Analyzer<'_> {
         if self.expr_context.stage == Stage::AfterDistinct {
             return Err(error);
         }
-        let Some(pre_scope) = self.block.aggregation.as_ref().map(|a| a.pre_scope.clone()) else {
+        let Some(pre_scope) = self.open_aggregation().map(|agg| agg.pre_scope.clone()) else {
             return Err(error);
         };
         let Ok(pre) = self.resolve_expr_in("ORDER BY", expr, &pre_scope) else {
             return Err(error);
         };
-        self.block
-            .aggregation
-            .as_ref()
-            .and_then(|agg| agg.definition_key(&pre))
-            .cloned()
-            .map(r::Expr::local_column_ref)
-            .ok_or(error)
+        let key = self.aggregation().definition_key(&pre).cloned();
+        key.map(r::Expr::local_column_ref).ok_or(error)
     }
 
     pub(crate) fn resolve_order_by_after_distinct(
@@ -254,10 +245,8 @@ impl Analyzer<'_> {
         if self.is_correlated_column(column) {
             return self.enclosing_grouping_rewrite_of(column);
         }
-        if self.expr_context.stage == Stage::BeforeGrouping {
-            return None;
-        }
-        self.block.aggregation.as_deref()
+        let aggregation = self.open_aggregation();
+        aggregation.filter(|_| self.expr_context.stage != Stage::BeforeGrouping)
     }
 
     /// Whether `range_var` is a table alias whose columns a grouping replaced.
