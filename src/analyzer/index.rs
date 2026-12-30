@@ -103,8 +103,9 @@ fn index_of(names: &mut dyn Iterator<Item = &str>) -> HashIndex {
     index
 }
 
+/// The last byte of `name`, the same for both cases of a letter.
 fn last_letter(name: &str) -> Option<u8> {
-    name.as_bytes().last().map(u8::to_ascii_lowercase)
+    name.as_bytes().last().map(|byte| byte | 0x20)
 }
 
 fn name_hash(name: &str) -> u64 {
