@@ -377,9 +377,10 @@ pub(super) fn is_internal_alias(name: &str) -> bool {
 
 /// The name GoogleSQL makes from `prefix` and `number` for what a query does not name.
 pub(super) fn numbered_name(prefix: &str, number: usize) -> Arc<str> {
-    [prefix, number.format_into(&mut NumBuffer::new())]
-        .concat()
-        .into()
+    let mut name = String::with_capacity(32);
+    name.push_str(prefix);
+    name.push_str(number.format_into(&mut NumBuffer::new()));
+    name.into()
 }
 
 pub(super) fn no_columns() -> SharedNames {
