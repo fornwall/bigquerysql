@@ -2,7 +2,12 @@ use super::fields::field_name_of;
 use super::*;
 use crate::bigquery::table_schema::schema_type_name;
 
+/// Checks that every `SET DATA TYPE` keeps the values of its column.
+///
+/// BigQuery names a renamed field before a collation or a type parameter that an earlier action
+/// changes, but not before an earlier change of a column with fields that it does not allow.
 pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> {
+    let mut first_failure = Ok(());
     for action in &alter.alter_action_list {
         let r::AlterAction::AlterColumnSetDataType(set) = action else {
             continue;
@@ -10,36 +15,77 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
         let Some(existing_type) = &set.existing_type else {
             continue;
         };
-        reject_if(changed_collation(
+        reject_if(renamed_field(
+            &set.column,
             &set.column,
             existing_type,
-            Some(&set.existing_collation_names),
-            set.updated_annotations.as_ref(),
-            false,
+            &set.updated_type,
         ))?;
-        let is_compatible = type_change_allowed(existing_type, &set.updated_type);
-        let (existing, updated) = (
-            &set.existing_type_parameters,
-            &set.updated_type_parameter_tree,
-        );
-        if is_compatible && parameters_widen(existing, updated) {
-            continue;
+        let compatibility = column_compatibility(alter, set, existing_type);
+        let is_refused_record = compatibility.is_err() && existing_type.nests_fields();
+        first_failure = first_failure.and(compatibility);
+        if is_refused_record {
+            break;
         }
-        let problem = if existing_type.nests_fields() {
-            invalid!("Incompatible field change within RECORD column")
-        } else if is_compatible {
-            invalid!("Narrowing type parameters is not compatible")
-        } else {
-            invalid!(
-                "Field {} has changed type from {} to {}",
-                set.column,
-                schema_type_name(existing_type),
-                schema_type_name(&set.updated_type)
-            )
-        };
-        return Err(problem.with_object_path(alter.name_path.iter().map(String::as_str)));
     }
-    Ok(())
+    first_failure
+}
+
+fn column_compatibility(
+    alter: &r::AlterObjectStmt,
+    set: &r::AlterColumnSetDataTypeAction,
+    existing_type: &Type,
+) -> Result<()> {
+    reject_if(changed_collation(
+        &set.column,
+        existing_type,
+        Some(&set.existing_collation_names),
+        set.updated_annotations.as_ref(),
+        false,
+    ))?;
+    let is_compatible = type_change_allowed(existing_type, &set.updated_type);
+    let (existing, updated) = (
+        &set.existing_type_parameters,
+        &set.updated_type_parameter_tree,
+    );
+    if is_compatible && parameters_widen(existing, updated) {
+        return Ok(());
+    }
+    let problem = if existing_type.nests_fields() {
+        invalid!("Incompatible field change within RECORD column")
+    } else if is_compatible {
+        invalid!("Narrowing type parameters is not compatible")
+    } else {
+        invalid!(
+            "Field {} has changed type from {} to {}",
+            set.column,
+            schema_type_name(existing_type),
+            schema_type_name(&set.updated_type)
+        )
+    };
+    Err(problem.with_object_path(alter.name_path.iter().map(String::as_str)))
+}
+
+/// The error for the first field of a `STRUCT` that has another name in a type with as many
+/// fields.
+fn renamed_field(path: &str, updated_path: &str, from: &Type, to: &Type) -> Option<String> {
+    let (Type::Struct(from), Type::Struct(to)) = (from, to) else {
+        return None;
+    };
+    if from.len() != to.len() {
+        return None;
+    }
+    from.iter().zip(&**to).find_map(|(field, updated)| {
+        let (name, updated_name) = (field_name_of(field), field_name_of(updated));
+        let path = format!("{path}.{name}");
+        let updated_path = format!("{updated_path}.{updated_name}");
+        if name.eq_ignore_case(updated_name) {
+            return renamed_field(&path, &updated_path, &field.ty, &updated.ty);
+        }
+        Some(format!(
+            "Field `{path}` cannot be renamed to `{updated_path}` via SET DATA TYPE."
+        ))
+    })
 }
 
 fn changed_collation(

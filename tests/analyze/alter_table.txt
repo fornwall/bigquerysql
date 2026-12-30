@@ -503,11 +503,27 @@ ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>
 ALTER TABLE parameterized ALTER COLUMN ar SET DATA TYPE ARRAY<STRUCT<b STRING(4)>>
   Incompatible field change within RECORD column
 ALTER TABLE parameterized ALTER COLUMN deep SET DATA TYPE STRUCT<deep STRUCT<x NUMERIC>>
-  Incompatible field change within RECORD column
+  Field `deep.deep.i` cannot be renamed to `deep.deep.x` via SET DATA TYPE.
 ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(MAX)>
   Field 's.b' has unsupported type parameter MAX
 ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(MAX)>
   Field 'a' has unsupported type parameter MAX
+
+# A renamed field answers before an earlier narrowing, and an earlier changed RECORD before it.
+ALTER TABLE types ALTER COLUMN t SET DATA TYPE STRING(5), ALTER COLUMN s SET DATA TYPE STRUCT<b INT64>
+  Field `s.a` cannot be renamed to `s.b` via SET DATA TYPE.
+ALTER TABLE types ALTER COLUMN u SET DATA TYPE STRING, ALTER COLUMN s SET DATA TYPE STRUCT<b INT64>
+  Field `s.a` cannot be renamed to `s.b` via SET DATA TYPE.
+ALTER TABLE types ALTER COLUMN s SET DATA TYPE STRUCT<b INT64>, ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>
+  Field `s.a` cannot be renamed to `s.b` via SET DATA TYPE.
+ALTER TABLE types ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>, ALTER COLUMN s SET DATA TYPE STRUCT<b INT64>
+  Incompatible field change within RECORD column
+ALTER TABLE types ALTER COLUMN t SET DATA TYPE STRING(5), ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>
+  Narrowing type parameters is not compatible
+ALTER TABLE types ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>, ALTER COLUMN t SET DATA TYPE STRING(5)
+  Incompatible field change within RECORD column
+ALTER TABLE types ALTER COLUMN u SET DATA TYPE STRING, ALTER COLUMN r SET DATA TYPE STRUCT<a STRING(5)>
+  Column `u` cannot change collation from 'und:ci' to NULL via SET DATA TYPE.
 
 # Set data type admits only bigquerys widenings fieldwise
 ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC
@@ -517,7 +533,7 @@ ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC
 ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64
 ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>
 ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>
-  Incompatible field change within RECORD column
+  Field `s.i` cannot be renamed to `s.x` via SET DATA TYPE.
 ALTER TABLE widen ALTER COLUMN bn SET DATA TYPE FLOAT64
   Field bn has changed type from BIGNUMERIC to FLOAT
 ALTER TABLE widen ALTER COLUMN d SET DATA TYPE DATETIME

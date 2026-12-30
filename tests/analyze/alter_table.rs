@@ -9,11 +9,14 @@ pub(crate) fn catalog_with_parameterized_columns() -> SimpleCatalog {
                          deep STRUCT<deep STRUCT<i INT64>>, ar ARRAY<STRUCT<b STRING(5)>>";
     let widen = "i INT64, n NUMERIC, bn BIGNUMERIC, d DATE, a ARRAY<INT64>, \
                  s STRUCT<i INT64, n NUMERIC>";
+    let types = "t STRING(10), s STRUCT<a INT64>, r STRUCT<a STRING(10)>, \
+                 u STRING COLLATE 'und:ci'";
     let params = "s STRING(10), b BYTES(10), n NUMERIC(10, 6), un NUMERIC";
     catalog()
         .with_table(table("parameterized", parameterized))
         .with_table(table("widen", widen))
         .with_table(table("params", params))
+        .with_table(table("types", types))
 }
 
 #[test]
