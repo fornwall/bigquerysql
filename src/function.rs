@@ -229,19 +229,12 @@ impl PartialEq for Function {
 
 impl Eq for Function {}
 
+/// Hashes a catalog function by its name alone.
 impl Hash for Function {
     fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
-            Function::Builtin(function) => {
-                0_u8.hash(state);
-                function.hash(state);
-            }
-            Function::UserDefined(function) => {
-                1_u8.hash(state);
-                std::ptr::from_ref(Arc::as_ref(function))
-                    .cast::<()>()
-                    .hash(state);
-            }
+            Function::Builtin(function) => function.hash(state),
+            Function::UserDefined(function) => function.name_path().hash(state),
         }
     }
 }
