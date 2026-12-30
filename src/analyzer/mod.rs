@@ -6,7 +6,7 @@ use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
-use crate::types::Type;
+use crate::types::{Collation, Type};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -177,6 +177,8 @@ struct Analyzer<'a> {
     /// The default time zone of the expression being resolved, if it is not that of the options.
     request_time_zone: Option<crate::TimeZone>,
     next_column_id: usize,
+    /// The producer of the last column made, which the next one mostly has too.
+    last_producer: Arc<str>,
     num_subquery_producers: usize,
     num_unnest_aliases: usize,
     recorded_column_access: prune::ColumnIdSet,
@@ -230,6 +232,7 @@ impl<'a> Analyzer<'a> {
             hidden_tables: std::cell::OnceCell::new(),
             request_time_zone: None,
             next_column_id: 1,
+            last_producer: Arc::default(),
             num_subquery_producers: 0,
             num_unnest_aliases: 0,
             recorded_column_access: prune::ColumnIdSet::default(),
@@ -440,20 +443,24 @@ impl Analyzer<'_> {
 
     fn new_column(
         &mut self,
-        producer: impl Into<Arc<str>>,
+        producer: &str,
         name: impl Into<Arc<str>>,
         ty: Type,
     ) -> r::ResolvedColumn {
-        r::ResolvedColumn::new(self.new_column_id(), producer, name, ty)
+        self.new_column_with_collation(producer, name.into(), ty, Collation::Unspecified)
     }
 
     fn new_column_with_collation(
         &mut self,
-        producer: impl Into<Arc<str>>,
-        name: impl Into<Arc<str>>,
+        producer: &str,
+        name: Arc<str>,
         ty: Type,
-        collation: crate::types::Collation,
+        collation: Collation,
     ) -> r::ResolvedColumn {
+        if *self.last_producer != *producer {
+            self.last_producer = producer.into();
+        }
+        let producer = Arc::clone(&self.last_producer);
         r::ResolvedColumn::new_with_collation(self.new_column_id(), producer, name, ty, collation)
     }
 

@@ -271,7 +271,7 @@ impl Analyzer<'_> {
         }
 
         let name = &action.name.name;
-        let column = self.new_column(table.to_sql(), Arc::clone(name), updated_type);
+        let column = self.new_column(&table.to_sql(), Arc::clone(name), updated_type);
         Ok(r::ColumnChange::SetDataType {
             existing: existing.cloned(),
             updated: Box::new(r::ColumnDefinition {

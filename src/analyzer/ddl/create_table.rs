@@ -320,10 +320,10 @@ impl Analyzer<'_> {
     ) -> Result<(Vec<r::Expr>, Vec<r::Expr>)> {
         table.connection = self.resolve_with_connection_clause(with_connection)?;
         if !has_query && (partition_by.is_some() || cluster_by.is_some()) {
-            let producer: Arc<str> = to_path_literal(&table.name_path).into();
+            let producer = to_path_literal(&table.name_path);
             table.pseudo_column_list = PSEUDO_COLUMNS
                 .into_iter()
-                .map(|(name, ty)| self.new_column(Arc::clone(&producer), name, ty))
+                .map(|(name, ty)| self.new_column(&producer, name, ty))
                 .collect();
         }
         self.resolve_partition_and_cluster(
@@ -339,13 +339,12 @@ impl Analyzer<'_> {
         table: &Arc<dyn crate::catalog::Table>,
         table_name: &str,
     ) -> Vec<r::ColumnDefinition> {
-        let producer: Arc<str> = table_name.into();
         table
             .columns
             .iter()
             .map(|column| {
                 let resolved = self.new_column_with_collation(
-                    Arc::clone(&producer),
+                    table_name,
                     column.name.clone(),
                     column.ty.clone(),
                     column.collation.clone(),

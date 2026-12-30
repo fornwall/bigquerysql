@@ -99,7 +99,7 @@ impl Analyzer<'_> {
         };
         let element = self.new_column_with_collation(
             PRODUCER,
-            "element",
+            "element".into(),
             Type::clone(element),
             expr.value_collation().child(0).clone(),
         );

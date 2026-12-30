@@ -226,17 +226,16 @@ impl Analyzer<'_> {
             unreachable!("relation_argument returns only a relation-typed argument")
         };
         let is_value_table = ddl::function::is_value_table_schema(columns);
-        let producer: Arc<str> = argument.name.as_str().into();
         let mut resolved = Vec::with_capacity(columns.len());
         let mut names = Vec::with_capacity(columns.len());
         for (index, column) in columns.iter().enumerate() {
-            let name: &str = if is_value_table && index == 0 {
-                "$value_column"
+            let name = if is_value_table && index == 0 {
+                "$value_column".into()
             } else {
-                &column.name
+                Arc::clone(&column.name)
             };
             let column = self.new_column_with_collation(
-                Arc::clone(&producer),
+                &argument.name,
                 name,
                 column.ty.clone(),
                 column.collation.clone(),

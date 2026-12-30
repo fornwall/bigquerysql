@@ -225,6 +225,7 @@ impl Analyzer<'_> {
         for named in subquery.namelist.iter() {
             names.get_or_insert_with(named.column.id, || &named.name);
         }
+        let producer: Arc<str> = subquery.unique_alias.as_str().into();
         let first_id = self.next_column_id;
         self.next_column_id += subquery.column_list.len();
         let columns: Vec<r::ResolvedColumn> = (first_id..)
@@ -232,7 +233,7 @@ impl Analyzer<'_> {
             .map(|(id, old)| {
                 r::ResolvedColumn::new_with_collation(
                     id,
-                    subquery.unique_alias.as_str(),
+                    Arc::clone(&producer),
                     (*names.get(&old.id).unwrap_or(&&old.name)).clone(),
                     old.ty.clone(),
                     old.collation.clone(),

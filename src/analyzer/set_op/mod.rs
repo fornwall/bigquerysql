@@ -16,7 +16,6 @@ use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 use std::borrow::Cow;
-use std::sync::Arc;
 
 /// A set operation in standard or pipe syntax.
 struct SetOperationSyntax<'a> {
@@ -342,7 +341,7 @@ impl Analyzer<'_> {
         let mut columns: Vec<_> = columns_of(namelist);
         let mut casts = Vec::new();
         let mut computed = None;
-        let mut cast_producer: Option<Arc<str>> = None;
+        let mut cast_producer = None;
         for (column, target) in columns.iter_mut().zip(targets) {
             if column.ty.equals(target) {
                 continue;
@@ -362,9 +361,9 @@ impl Analyzer<'_> {
                 add_cast_or_convert_literal(source, target, self.fold_env(), literal_at)?
             };
             let cast_producer =
-                cast_producer.get_or_insert_with(|| format!("{producer}{}_cast", index + 1).into());
+                cast_producer.get_or_insert_with(|| format!("{producer}{}_cast", index + 1));
             let cast = self.new_column_with_collation(
-                Arc::clone(cast_producer),
+                cast_producer,
                 column.name.clone(),
                 (*target).clone(),
                 column.collation.clone(),
