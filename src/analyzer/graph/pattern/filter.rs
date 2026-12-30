@@ -78,7 +78,7 @@ impl Analyzer<'_> {
         declared.extend(working_names.iter().rev().cloned());
         let (mut names, filter) = self.resolve_multiply_declared_graph_names(
             &declared,
-            self.graph.call_captures.len(),
+            Some(self.graph.call_captures.len()),
             span,
             "GraphPattern",
         )?;
@@ -86,17 +86,20 @@ impl Analyzer<'_> {
         Ok((names, filter))
     }
 
+    /// Leaves one of the columns of each name, and gives the condition that they are equal.
+    /// `captured` is `None` for the names of one MATCH, and otherwise how many of `names`, the
+    /// first, come from outside of a CALL.
     pub(super) fn resolve_multiply_declared_graph_names(
         &self,
         names: &[NamedColumn],
-        correlated: usize,
+        captured: Option<usize>,
         span: Span,
         ast_node_name: &str,
     ) -> Result<(Vec<NamedColumn>, Option<r::Expr>)> {
         let mut unique = Vec::<(&NamedColumn, bool)>::new();
         let mut equalities = Vec::new();
         for (index, named) in names.iter().enumerate() {
-            let is_correlated = index < correlated;
+            let is_correlated = captured.is_some_and(|captured| index < captured);
             let Some(&(first, first_is_correlated)) = unique
                 .iter()
                 .find(|(existing, _)| existing.name.eq_ignore_case(&named.name))
@@ -122,7 +125,7 @@ impl Analyzer<'_> {
                     named.name
                 );
             };
-            if first_type.kind != next_type.kind {
+            if captured.is_some() && first_type.kind != next_type.kind {
                 reject!(
                     span,
                     "Cannot multiply declare an element as both a node and an edge pattern: `{}`",

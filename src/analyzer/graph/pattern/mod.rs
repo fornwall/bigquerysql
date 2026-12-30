@@ -1,5 +1,6 @@
-use crate::ascii::AsciiCase as _;
+use std::sync::Arc;
 
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{Result, Span};
@@ -68,18 +69,29 @@ impl Analyzer<'_> {
         };
         let mut input_scan_list = Vec::with_capacity(pattern.paths.len());
         let mut path_names = Vec::new();
+        let mut selected = Vec::new();
         for path in &pattern.paths {
             let (scan, mut names) = self.resolve_top_level_graph_path(context, path)?;
+            if let Some(prefix) = scan.search_prefix {
+                let ends = [&scan.head.name, &scan.tail.name];
+                selected.extend(names.iter().filter_map(|named| {
+                    let is_inside = matches!(named.column.ty, Type::GraphElement(_))
+                        && !ends.contains(&&named.name);
+                    is_inside.then(|| (named.name.clone(), prefix, path.span))
+                }));
+            }
             path_names.append(&mut names);
             input_scan_list.push(r::Scan::GraphPath(scan));
         }
 
-        let (path_names, path_filter) = self.resolve_multiply_declared_graph_names(
+        let (declared_names, path_filter) = self.resolve_multiply_declared_graph_names(
             &path_names,
-            0,
+            None,
             pattern.span,
             "GraphPattern",
         )?;
+        reject_redeclared_selected_variable(&path_names, &selected)?;
+        let path_names = declared_names;
         reject_redeclared_group_variable(working_names, &path_names, pattern.span)?;
         let (names, working_filter) =
             self.merge_reversed_multiply_declared_names(path_names, working_names, pattern.span)?;
@@ -186,8 +198,12 @@ impl Analyzer<'_> {
             names.push(named.clone());
             named.column
         });
-        let (mut names, multiply_declared_filter) =
-            self.resolve_multiply_declared_graph_names(&names, 0, path.span, "GraphPathPattern")?;
+        let (mut names, multiply_declared_filter) = self.resolve_multiply_declared_graph_names(
+            &names,
+            None,
+            path.span,
+            "GraphPathPattern",
+        )?;
         let where_filter = self.resolve_graph_where_clause(
             path.where_clause.as_deref(),
             &self.graph_pattern_filter_scope(&names, context.working_names),
@@ -356,6 +372,32 @@ impl Analyzer<'_> {
         }
         Ok(())
     }
+}
+
+/// Rejects a variable of `names`, the variables of each path of a pattern, that is in `selected`,
+/// between the ends of a path with a search prefix, and that another path declares too.
+fn reject_redeclared_selected_variable(
+    names: &[NamedColumn],
+    selected: &[(Arc<str>, r::GraphPathSearchPrefix, Span)],
+) -> Result<()> {
+    for (index, named) in names.iter().enumerate() {
+        let is_the_name = |name: &str| name.eq_ignore_case(&named.name);
+        if let Some((name, prefix, path_span)) =
+            selected.iter().find(|(name, ..)| is_the_name(name))
+            && names[..index]
+                .iter()
+                .any(|earlier| is_the_name(&earlier.name))
+        {
+            reject!(
+                *path_span,
+                "Variable `{name}` is inside a path under a selection prefix (`{}`). It cannot be \
+                 reused in other paths within the same MATCH statement, unless it is the endpoint \
+                 node of such paths. Maybe use separated MATCHes for each path?",
+                prefix.label()
+            );
+        }
+    }
+    Ok(())
 }
 
 fn reject_redeclared_group_variable(

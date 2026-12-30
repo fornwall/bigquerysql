@@ -409,7 +409,30 @@ GRAPH g MATCH (a:Person), (a:Person) RETURN 1 AS x
 GRAPH g MATCH (a:Person) MATCH (a:Person)-[e:Knows]->(b:Person) RETURN e.since
   tree: filter_expr=FunctionCall($equal, args=[ColumnRef($element_table.a#2 GRAPH_NODE(g)<id INT64>), ColumnRef($element_table.a#1 GRAPH_NODE(g)<id INT64>)], BOOL)
 GRAPH g MATCH (a:Person)-[a:Knows]->(b:Person) RETURN 1 AS x
-  Cannot multiply declare an element as both a node and an edge pattern: `a` at [1:15]
+  No matching signature for operator = for argument types: GRAPH_NODE(g)<>, GRAPH_EDGE(g)<>
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {GRAPH_EDGE(g)<>, GRAPH_NODE(g)<>} at [1:15]
+GRAPH g MATCH (a:Person) MATCH (b:Person)-[a:Knows]->() RETURN 1 AS x
+  Cannot multiply declare an element as both a node and an edge pattern: `a` at [1:32]
+GRAPH g MATCH (a) CALL (a) { MATCH ()-[a]->() RETURN 1 AS y } RETURN 1 AS x
+  Cannot multiply declare an element as both a node and an edge pattern: `a` at [1:36]
+
+# A variable between the ends of a path with a search prefix is of no other path of the MATCH
+# Dry runs in smallquery-billing on 2026-12-30.
+GRAPH g MATCH ANY (a)->(m)->(b), (p)->(m) WHERE nope RETURN 1 AS x
+  Variable `m` is inside a path under a selection prefix (`ANY`). It cannot be reused in other paths within the same MATCH statement, unless it is the endpoint node of such paths. Maybe use separated MATCHes for each path? at [1:15]
+GRAPH g MATCH (p)->(M), ANY SHORTEST (a)->(m)->(b) RETURN 1 AS x
+  Variable `m` is inside a path under a selection prefix (`SHORTEST`). It cannot be reused in other paths within the same MATCH statement, unless it is the endpoint node of such paths. Maybe use separated MATCHes for each path? at [1:25]
+GRAPH g MATCH ANY (a)-[e]->(b), ANY (a)-[e]->(b) RETURN 1 AS x
+  Variable `e` is inside a path under a selection prefix (`ANY`). It cannot be reused in other paths within the same MATCH statement, unless it is the endpoint node of such paths. Maybe use separated MATCHes for each path? at [1:15]
+GRAPH g MATCH ANY (x)->(a)->(A), (p)->(a) RETURN 1 AS x
+  Variable `a` is inside a path under a selection prefix (`ANY`). It cannot be reused in other paths within the same MATCH statement, unless it is the endpoint node of such paths. Maybe use separated MATCHes for each path? at [1:15]
+GRAPH g MATCH ANY (a)->((m)->(b)){1, 2}, (p)->(m) RETURN 1 AS x
+  `m` is not a graph element column and cannot be redeclared at [1:15]
+GRAPH g MATCH ANY (x)->(a)->(b)->(a), (p)->(a)->(x) RETURN 1 AS x
+GRAPH g MATCH ALL (a)->(m)->(b), (p)->(m) RETURN 1 AS x
+GRAPH g MATCH ANY (a)->(m)->(b) MATCH (p)->(m) RETURN 1 AS x
 
 # IS SOURCE OF and IS DESTINATION OF take a node and an edge
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN a IS SOURCE OF e AS s, b IS NOT DESTINATION e AS d
