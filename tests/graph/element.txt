@@ -95,6 +95,21 @@ GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a, NULL, b)) AS
       Argument 2: expected GRAPH_EDGE, found NULL at [1:61]
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(SAFE.PATH(a)) AS s
   Function PATH does not support SAFE error mode at [1:61]
+GRAPH g MATCH p=(a:Person)-[e]->(b:Person), q=(b)-[f]->(c:Person) RETURN PATH_LENGTH(p || q || PATH(c)) AS n
+  tree: FunctionCall($path_concat, args=[ColumnRef($graph_table.p#4
+GRAPH g MATCH p=(a:Person)-[e]->(b:Person) RETURN p || PATH(b) AS n
+  Returning expressions of type GRAPH_PATH is not allowed at [1:1]
+GRAPH g MATCH p=(a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(p || NULL) AS n
+  No matching signature for operator ||
+    Argument types: PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>, NULL
+    Signature: STRING || ([STRING, ...])
+      Argument 1: Unable to coerce type PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>> to expected type STRING
+    Signature: BYTES || ([BYTES, ...])
+      Argument 1: Unable to coerce type PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>> to expected type BYTES
+    Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])
+      Argument 1: expected array type but found PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>
+    Signature: GRAPH_PATH || ([GRAPH_PATH, ...])
+      Argument 2: expected GRAPH_PATH, found NULL at [1:63]
 GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN LABELS(1) AS s
   No matching signature for function LABELS
     Argument types: INT64

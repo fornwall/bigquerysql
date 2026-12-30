@@ -206,10 +206,10 @@ impl Analyzer<'_> {
         let r::Expr::FunctionCall { function, ty, .. } = &mut call else {
             unreachable!("`resolve_operator` builds a FunctionCall");
         };
-        *function = Function::Builtin(if matches!(ty, Type::Array(_)) {
-            BuiltinFunction::ArrayConcat
-        } else {
-            BuiltinFunction::Concat
+        *function = Function::Builtin(match ty {
+            Type::Array(_) => BuiltinFunction::ArrayConcat,
+            Type::GraphPath(_) => BuiltinFunction::InternalPathConcat,
+            _ => BuiltinFunction::Concat,
         });
         Ok(call)
     }

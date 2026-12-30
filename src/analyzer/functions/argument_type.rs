@@ -8,7 +8,7 @@ use crate::analyzer::types::{
     BITWISE_AGG_MODE, DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY,
     NORMALIZE_MODE, ROUNDING_MODE,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::types::{GraphElementKind, StructField, Type};
 use crate::{analyze_type, parse_type};
 use ArgumentKind::Computed;
@@ -137,9 +137,9 @@ builtin_argument_types! {
         GraphElement = Templated::GraphElement(None);
         GraphNode = Templated::GraphElement(Some(GraphElementKind::Node));
         GraphEdge = Templated::GraphElement(Some(GraphElementKind::Edge));
+        GraphPath = Templated::GraphPath;
     }
     others {
-        GraphPath => ArgumentKind::GraphPath;
         StructAny => ArgumentKind::StructAny;
         Arbitrary => ArgumentKind::Arbitrary;
         LambdaAny1ToBool => ArgumentKind::Lambda("FUNCTION<T1->BOOL>");
@@ -149,11 +149,6 @@ builtin_argument_types! {
         NearestNeighbors => Computed(|call| Ok(pairs(call, "neighbor", "distance", &Type::Float64)));
         /// What a graph function reads from the path or the elements that it takes.
         GraphResult => Computed(|call| Ok(graph::result_type(call.function, call.args)));
-        // BigQuery resolves a path concatenation, rejecting some by the paths' element properties,
-        // and then rejects every one as not yet implemented.
-        ConcatenatedPath => Computed(|_| {
-            Err(Error::unsupported("graph path concatenation (`||` on GRAPH_PATH arguments)"))
-        });
         RegexpGroups => Computed(super::regexp_groups::result);
         MlExpansion => Computed(ml::expansion);
         MlNormalized => Computed(ml::normalized);
@@ -181,7 +176,6 @@ pub(super) enum ArgumentKind {
     Computed(fn(&Arguments<'_>) -> Result<Type>),
     Arbitrary,
     StructAny,
-    GraphPath,
     /// A lambda, which no argument matches, with its text in a signature.
     Lambda(&'static str),
 }
@@ -225,7 +219,6 @@ impl BuiltinArgumentType {
             ArgumentKind::Templated(kind) => kind.user_facing_name(),
             ArgumentKind::Lambda(text) => text.to_string(),
             ArgumentKind::StructAny => "STRUCT".to_string(),
-            ArgumentKind::GraphPath => "GRAPH_PATH".to_string(),
             ArgumentKind::Arbitrary | ArgumentKind::Computed(_) => "ANY".to_string(),
         }
     }
@@ -243,11 +236,12 @@ pub(super) enum Templated {
     /// A measure of `T1`.
     Measure,
     GraphElement(Option<GraphElementKind>),
+    GraphPath,
 }
 
 impl Templated {
     /// Every kind, each after the element it is built from.
-    pub(super) const ALL: [Self; 13] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::Any(1),
         Self::Any(2),
         Self::Any(3),
@@ -256,6 +250,7 @@ impl Templated {
         Self::GraphElement(None),
         Self::GraphElement(Some(GraphElementKind::Node)),
         Self::GraphElement(Some(GraphElementKind::Edge)),
+        Self::GraphPath,
         Self::Array(1),
         Self::Array(2),
         Self::Array(3),
@@ -272,6 +267,7 @@ impl Templated {
             Self::GraphElement(None) => 11,
             Self::GraphElement(Some(GraphElementKind::Node)) => 12,
             Self::GraphElement(Some(GraphElementKind::Edge)) => 13,
+            Self::GraphPath => 14,
         }
     }
 
@@ -280,7 +276,7 @@ impl Templated {
         match self {
             Self::Array(n) => Some(Self::Any(n)),
             Self::Range | Self::Measure => Some(Self::Any(1)),
-            Self::Any(_) | Self::GraphElement(_) => None,
+            Self::Any(_) | Self::GraphElement(_) | Self::GraphPath => None,
         }
     }
 
@@ -303,6 +299,7 @@ impl Templated {
             Self::GraphElement(None) => "<graph_element>".to_string(),
             Self::GraphElement(Some(GraphElementKind::Node)) => "<graph_node>".to_string(),
             Self::GraphElement(Some(GraphElementKind::Edge)) => "<graph_edge>".to_string(),
+            Self::GraphPath => "<graph_path>".to_string(),
         }
     }
 }

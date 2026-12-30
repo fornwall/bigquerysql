@@ -181,7 +181,6 @@ fn fits(param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
         ArgumentKind::Concrete(expected) => expected,
         ArgumentKind::Arbitrary => return true,
         ArgumentKind::StructAny => return !untyped && matches!(actual, Type::Struct(_)),
-        ArgumentKind::GraphPath => return matches!(actual, Type::GraphPath(_)),
         ArgumentKind::Lambda(_) => return false,
         ArgumentKind::Templated(kind) => {
             return match kind {
@@ -191,6 +190,7 @@ fn fits(param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
                 Templated::Measure => matches!(actual, Type::Measure(_)),
                 Templated::GraphElement(kind) => matches!(actual, Type::GraphElement(element)
                     if kind.is_none_or(|kind| element.kind == kind)),
+                Templated::GraphPath => matches!(actual, Type::GraphPath(_)),
             };
         }
         ArgumentKind::Computed(_) => unreachable!("only a result is computed"),
@@ -361,7 +361,7 @@ impl TemplatedTypes {
                     Templated::Any(_) => Some(Type::Int64),
                     Templated::Array(_) => Some(Type::Array(element())),
                     Templated::Range => Some(Type::Range(element())),
-                    Templated::Measure | Templated::GraphElement(_) => None,
+                    Templated::Measure | Templated::GraphElement(_) | Templated::GraphPath => None,
                 };
                 types.0.extend(ty.map(|ty| (kind, ty)));
             }
@@ -519,10 +519,9 @@ pub(super) fn result_type(matched: &Matched, call: &Arguments<'_>) -> Result<Typ
             Ok(inferred.expect("inference decides the result type").clone())
         }
         ArgumentKind::Computed(result) => result(call),
-        ArgumentKind::Arbitrary
-        | ArgumentKind::StructAny
-        | ArgumentKind::GraphPath
-        | ArgumentKind::Lambda(_) => unreachable!("only a parameter is of this kind"),
+        ArgumentKind::Arbitrary | ArgumentKind::StructAny | ArgumentKind::Lambda(_) => {
+            unreachable!("only a parameter is of this kind")
+        }
     }
 }
 

@@ -2102,7 +2102,7 @@ builtin_functions! {
         [req(String).concat_coercible(), rep(String).concat_coercible()] -> String;
         [Bytes, rep(Bytes)] -> Bytes;
         [ArrayAny1, rep(ArrayAny1)] -> ArrayAny1;
-        [GraphPath, rep(GraphPath)] -> ConcatenatedPath
+        [GraphPath, rep(GraphPath)] -> GraphPath
     ) { sql: Some(&INFIX.named("||")), argument_check: Some(check::path_concatenation) },
     InternalCountStar => "$count_star" = AGGREGATE([] -> Int64) { sql: Some(&CALL.named("count(*)")) },
     InternalDifferentialPrivacyApproxCountDistinct => "$differential_privacy_approx_count_distinct" = PRIVATE_AGGREGATE([
@@ -2293,6 +2293,9 @@ builtin_functions! {
         sql: Some(&OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST")))),
     },
     InternalOr => "$or" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: Some(&INFIX) },
+    InternalPathConcat => "$path_concat" = GRAPH_SCALAR([GraphPath, rep(GraphPath)] -> GraphPath) {
+        sql: Some(&INFIX.named("||")),
+    },
     InternalSafeArrayAtOffset => "$safe_array_at_offset" = SCALAR() {
         sql: Some(&CALL.named("array[safe_offset()]")),
     },
