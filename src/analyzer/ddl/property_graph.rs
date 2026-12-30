@@ -165,7 +165,11 @@ impl Analyzer<'_> {
         let alias = alias.name.to_string();
 
         let key_list = match (&ast_table.key, &input_scan.table.primary_key[..]) {
-            (Some(key), _) => named_columns(key, &input_scan)?,
+            (Some(key), _) => {
+                let columns = named_columns(key, &input_scan)?;
+                reject_repeated_column(key)?;
+                columns
+            }
             (None, offsets @ [_, ..]) => offsets
                 .iter()
                 .map(|offset| input_scan.column_list[*offset].clone())
@@ -566,6 +570,14 @@ fn resolve_node_table_reference(
         None => node_table.key_list.clone(),
     };
     let edge_columns = named_columns(&reference.edge_columns, input_scan)?;
+    // BigQuery finds the columns of both lists before it looks for a repeated one.
+    for columns in reference
+        .node_columns
+        .iter()
+        .chain([&reference.edge_columns])
+    {
+        reject_repeated_column(columns)?;
+    }
     if edge_columns.len() != node_columns.len() {
         reject!(
             reference.span,
@@ -690,15 +702,19 @@ fn find_column<'s>(scan: &'s r::TableScan, name: &str) -> Option<&'s r::Resolved
     (scan.column_list.iter()).find(|column| column.name.eq_ignore_case(name))
 }
 
-fn named_columns(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::ResolvedColumn>> {
+fn reject_repeated_column(columns: &ast::ColumnList) -> Result<()> {
     let mut seen = NameSet::default();
-    if let Some(name) = columns.iter().find(|name| !seen.insert(&name.name)) {
-        reject!(
-            name.span,
+    match columns.iter().find(|name| !seen.insert(&name.name)) {
+        None => Ok(()),
+        Some(repeated) => Err(invalid!(
+            repeated.span,
             "Duplicate column '{}' in the referenced column list",
-            name.name
-        );
+            repeated.name
+        )),
     }
+}
+
+fn named_columns(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::ResolvedColumn>> {
     columns
         .iter()
         .map(|name| {

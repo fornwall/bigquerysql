@@ -102,6 +102,14 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (i
   Data types and/or annotations of the referencing columns in the edge table do not match those of the referenced columns in the node table at [1:129]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES gt_person(id, id) DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))
   Duplicate column 'id' in the referenced column list at [1:169]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (nope) REFERENCES gt_person(id, id) DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))
+  Column 'nope' not found in table 'sq_scratch.pk_two' at [1:141]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a, a, nope) REFERENCES gt_person(id, id, nope2) DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))
+  Column 'nope2' not found in table 'gt_person' at [1:182]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a, a) REFERENCES gt_person(id, id) DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))
+  Duplicate column 'id' in the referenced column list at [1:172]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a, a) REFERENCES gt_person(id) DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))
+  Duplicate column 'a' in the referenced column list at [1:144]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id), `sq_scratch.pk_one` KEY (k) SOURCE KEY (k) REFERENCES gt_person LABEL Q PROPERTIES (k))
   Node table cannot have source or destination references at [1:85]
 # A lone DESTINATION reference is reported as the missing one.
