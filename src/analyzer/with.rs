@@ -7,6 +7,7 @@ use crate::bigquery::with_recursive::top_level_query;
 use crate::error::Result;
 use crate::hash::{HashMap, HashSet};
 use crate::resolved as r;
+use crate::resolved::visit::{NodeMut, VisitableMut as _};
 use std::sync::Arc;
 
 /// A WITH entry, or the view that a recursive query defines.
@@ -45,6 +46,29 @@ impl WithClauses {
             candidate = format!("{candidate}_{}", self.unique_aliases.len());
         }
         candidate
+    }
+
+    /// Gives the entries in `copy`, which is that of an expression in the statement, names that the
+    /// statement does not have.
+    pub(super) fn rename_entries(&mut self, copy: &mut r::Expr) {
+        if self.unique_aliases.len() == 0 {
+            return;
+        }
+        let mut renamed: Vec<(String, String)> = Vec::new();
+        // A scan of an entry comes after the entry.
+        copy.for_each_node_mut(|node| match node {
+            NodeMut::WithEntry(entry) => {
+                let name = self.unique_alias(&entry.name);
+                renamed.push((std::mem::replace(&mut entry.name, name.clone()), name));
+            }
+            NodeMut::Scan(r::Scan::WithRef(scan)) => {
+                let entry = renamed.iter().find(|(old, _)| *old == scan.with_query_name);
+                if let Some((_, name)) = entry {
+                    scan.with_query_name.clone_from(name);
+                }
+            }
+            _ => {}
+        });
     }
 }
 

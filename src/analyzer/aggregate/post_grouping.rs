@@ -243,7 +243,8 @@ impl Analyzer<'_> {
         error
     }
 
-    /// `copy` of an expression that made the columns `ids`, with new ones in their place.
+    /// `copy` of an expression that made the columns `ids`, with new ones in their place, and new
+    /// names for its WITH entries.
     fn with_columns_of_its_own(&mut self, mut copy: r::Expr, ids: Range<usize>) -> r::Expr {
         if ids.is_empty() {
             return copy;
@@ -256,6 +257,7 @@ impl Analyzer<'_> {
             }
         }
         copy.map_column_ids(|id| if ids.contains(&id) { id + offset } else { id });
+        self.with_clauses.rename_entries(&mut copy);
         copy
     }
 

@@ -248,3 +248,10 @@ WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) S
   Column p in SELECT * EXCEPT list does not exist at [1:97]
 WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) FROM w |> DROP s |> SELECT p
   Unrecognized name: p at [1:107]
+
+# An item computed before the grouping and after it has WITH entries of different names
+SELECT MAX(x) AS a, (WITH v AS (SELECT 1 AS y), w AS (SELECT * FROM v) SELECT y FROM w) AS b FROM t HAVING TRUE
+  tree: entries: name=v
+  tree: WithRefScan with_query_name=v
+  tree: entries: name=v_2
+  tree: WithRefScan with_query_name=v_2
