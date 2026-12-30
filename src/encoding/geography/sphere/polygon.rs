@@ -214,18 +214,9 @@ impl Loop {
         sum
     }
 
-    /// Why the vertices do not make a loop, in the words of S2.
+    /// Why vertices, each with an edge to the next, do not make a loop, in the words of S2.
     pub fn error(vertices: &[Point]) -> Option<String> {
         let count = vertices.len();
-        for (at, &vertex) in vertices.iter().enumerate() {
-            let next = (at + 1) % count;
-            if vertex == vertices[next] {
-                return Some(format!("Edge {at} is degenerate (duplicate vertex)"));
-            }
-            if vertex == -vertices[next] {
-                return Some(format!("Vertices {at} and {next} are antipodal"));
-            }
-        }
         let edge = |at: usize| [vertices[at], vertices[(at + 1) % count]];
         let mut found = None;
         super::tree::visit_crossings(count, &edge, &mut |a, b, is_crossing| {

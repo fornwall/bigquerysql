@@ -13,12 +13,13 @@ mod wkt;
 
 pub use geojson::from_geojson;
 pub use shapes::{Options, SNAP_RADIUS, line, polygon, union};
-pub use wkb::{from_wkb, from_wkb_hex};
+pub use wkb::from_wkb;
 pub use wkt::from_text;
 
 use sphere::Point;
 use sphere::overlay::{Overlay, Region};
 use sphere::polygon::{Loop, Polygon};
+use wkb::from_wkb_hex;
 
 /// A `GEOGRAPHY` value in its normal form: no point is on a line or in the polygon, lines meet
 /// only at their vertices and do not enter the polygon, and vertices are not nearer to each other
@@ -80,7 +81,7 @@ pub fn from_any_text(text: &str) -> Result<Geography, Error> {
         return Err(missing());
     }
     if text.starts_with('{') {
-        return from_geojson(text);
+        return from_geojson(text, false);
     }
     // The order of the bytes is first. Fewer digits are no object.
     let is_wkb = (text.starts_with("00") || text.starts_with("01")) && text.len() > 4;
@@ -88,7 +89,7 @@ pub fn from_any_text(text: &str) -> Result<Geography, Error> {
         if text.len() % 2 == 1 {
             return Err(Error("Invalid hex encoding of WKB.".to_owned()));
         }
-        return from_wkb_hex(text, Options::default());
+        return from_wkb_hex(text);
     }
     from_text(text, Options::default())
 }

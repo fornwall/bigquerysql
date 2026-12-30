@@ -12,11 +12,13 @@ use crate::encoding::double;
 
 /// Parses one GeoJSON geometry as `ST_GEOGFROMGEOJSON` does.
 ///
+/// `make_valid` is that of [`Options`].
+///
 /// # Errors
 ///
 /// [`Error`] if the text is not JSON or not a geometry, or a shape in it does not pass the
 /// checks of [`line`](super::line()) or [`polygon`](super::polygon).
-pub fn from_geojson(text: &str) -> Result<Geography, Error> {
+pub fn from_geojson(text: &str, make_valid: bool) -> Result<Geography, Error> {
     let values = Parser {
         text: text.as_bytes(),
         at: 0,
@@ -24,6 +26,7 @@ pub fn from_geojson(text: &str) -> Result<Geography, Error> {
     .parse()?;
     let options = Options {
         planar: true,
+        make_valid,
         ..Options::default()
     };
     shapes(&values)?.union(options)

@@ -16,7 +16,9 @@
 pub use super::builder::Snapping;
 use super::builder::snap;
 use super::crossing::{crossing_sign, intersection, vertex_crossing};
-use super::graph::{BEFORE_REDUCTION, Graph, InputSet, InputSets, Link, reduce};
+use super::graph::{
+    BEFORE_REDUCTION, Graph, InputSet, InputSets, Link, UNDIRECTED_POLYGON_EDGES, reduce,
+};
 use super::polygon::{Polygon, turn_angle};
 use super::predicates::{ordered_ccw, sign};
 use super::simplify::simplify;
@@ -256,6 +258,21 @@ pub fn simplified(region: &Region, radius: f64) -> Overlay {
     });
     let is_full = || is_full(Operation::Union, region, &Region::default());
     assemble(graphs, &vertices, &is_full, &mut sets)
+}
+
+/// The polygon with the places that rings go around an odd number of times. The rings may cross
+/// themselves and each other.
+pub fn enclosed(edges: &[Edge], snapping: Snapping) -> Polygon {
+    let snapped = snap(edges, &[], snapping);
+    let mut links = Vec::new();
+    let mut inputs = Vec::new();
+    for (chain, input) in snapped.chains.iter().zip(0..) {
+        links.extend(chain.windows(2).map(|ends| (ends[0], ends[1])));
+        inputs.resize(links.len(), InputSet::One(input));
+    }
+    let mut sets = InputSets::default();
+    let graph = Graph::new(links, inputs, UNDIRECTED_POLYGON_EDGES, &mut sets);
+    graph.nested_polygon(&snapped.vertices, &sets)
 }
 
 fn assemble(

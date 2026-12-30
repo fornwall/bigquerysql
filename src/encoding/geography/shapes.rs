@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use super::sphere::overlay::{
-    Boundaries, LineModel, Operation, Overlay, PolygonModel, Region, Snapping, overlay, snap_edges,
+    Boundaries, LineModel, Operation, Overlay, PolygonModel, Region, Snapping, enclosed, overlay,
+    snap_edges,
 };
 use super::sphere::polygon::{
     INSIDE_ON_THE_RIGHT, Loop, Polygon, crossing_error, orientation_error,
@@ -31,6 +32,9 @@ pub struct Options {
     /// Whether edges are straight on a map of longitudes and latitudes, instead of the shortest on
     /// the sphere.
     pub planar: bool,
+    /// Whether rings that no polygon can have, as they cross for example, stand for the places
+    /// that they go around an odd number of times.
+    pub make_valid: bool,
 }
 
 impl Options {
@@ -39,6 +43,7 @@ impl Options {
     pub const VALUE: Options = Options {
         oriented: true,
         planar: false,
+        make_valid: false,
     };
 }
 
@@ -75,7 +80,16 @@ impl Shapes {
 
     /// The union of the shapes.
     pub(super) fn union(self, options: Options) -> Result<Geography, Error> {
-        let Options { oriented, planar } = options;
+        let Options {
+            oriented,
+            planar,
+            make_valid,
+        } = options;
+        if make_valid && oriented {
+            return Err(Error(
+                "Options make_valid and oriented are not compatible.".to_owned(),
+            ));
+        }
         if planar && oriented {
             return Err(Error(
                 "Options planar and oriented are not compatible.".to_owned(),
@@ -106,7 +120,10 @@ impl Shapes {
             Ok((place, vertices))
         });
         let lines: Vec<(usize, Vec<Point>)> = lines.collect::<Result<_, _>>()?;
-        let polygons = self.polygons.into_iter().map(|(place, rings)| {
+        let polygons = self.polygons.into_iter().map(|(place, mut rings)| {
+            if make_valid {
+                rings.iter_mut().for_each(close);
+            }
             let clockwise = planar.then(|| {
                 let rings = rings.iter().filter(|ring| !ring.is_empty());
                 rings.map(|ring| is_clockwise(ring)).collect()
@@ -128,7 +145,10 @@ impl Shapes {
                     None if oriented => Inside::Left,
                     None => Inside::Smaller,
                 };
-                polygon_with(rings, inside).map_err(in_polygon(place))
+                let to_repair = make_valid.then(|| rings.clone());
+                polygon_with(rings, inside)
+                    .or_else(|error| to_repair.as_deref().and_then(repaired).ok_or(error))
+                    .map_err(in_polygon(place))
             });
         let polygons: Vec<Polygon> = polygons.collect::<Result<_, _>>()?;
         if self.is_full {
@@ -146,6 +166,12 @@ impl Error {
         } else {
             self
         }
+    }
+}
+
+fn close(ring: &mut Vec<Degrees>) {
+    if ring.first() != ring.last() {
+        ring.extend(ring.first().copied());
     }
 }
 
@@ -211,8 +237,10 @@ pub(super) fn check_place([longitude, latitude]: Degrees, hint: &str) -> Result<
     Ok(())
 }
 
-fn is_antipodal([a, b]: [Point; 2]) -> bool {
-    a.angle(-b) <= SNAP_RADIUS
+/// The first edge between consecutive vertices that has no single shortest way.
+fn antipodal_edge(vertices: &[Point]) -> Option<usize> {
+    let mut edges = vertices.windows(2);
+    edges.position(|edge| edge[0].angle(-edge[1]) <= SNAP_RADIUS)
 }
 
 /// Checks the vertices of a line and adds one in the middle of each edge that is too long.
@@ -228,13 +256,11 @@ pub fn line(vertices: Vec<Point>) -> Result<Vec<Point>, Error> {
             if vertices.is_empty() { "s" } else { "" }
         )));
     }
-    for (at, edge) in vertices.windows(2).enumerate() {
-        if is_antipodal([edge[0], edge[1]]) {
-            return Err(Error(format!(
-                "Invalid linestring: Vertices {at} and {} are antipodal",
-                at + 1
-            )));
-        }
+    if let Some(at) = antipodal_edge(&vertices) {
+        return Err(Error(format!(
+            "Invalid linestring: Vertices {at} and {} are antipodal",
+            at + 1
+        )));
     }
     Ok(split_long_edges(vertices))
 }
@@ -328,6 +354,23 @@ fn polygon_with(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Result<Polygon, E
         return Ok(build(snapped, inside));
     }
     Err(Error(error))
+}
+
+/// The polygon with the places that closed rings go around an odd number of times. There is none if
+/// the outer ring is empty or an edge has no single shortest way.
+fn repaired(rings: &[Vec<Point>]) -> Option<Polygon> {
+    if rings.first().is_none_or(Vec::is_empty) {
+        return None;
+    }
+    let mut edges: Vec<Edge> = Vec::new();
+    for ring in rings {
+        if antipodal_edge(ring).is_some() {
+            return None;
+        }
+        let ring = split_long_edges(ring.clone());
+        edges.extend(ring.windows(2).map(|ends| [ends[0], ends[1]]));
+    }
+    Some(enclosed(&edges, Snapping::within(SNAP_RADIUS)))
 }
 
 fn build(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Polygon {
@@ -445,6 +488,12 @@ fn ring(mut vertices: Vec<Point>) -> Result<Vec<Point>, Error> {
             "Polygon loop should be a closed ring (last point the same as first)".to_owned(),
         ));
     }
+    if let Some(at) = antipodal_edge(&vertices) {
+        return Err(Error(format!(
+            "Invalid polygon loop: Vertices {at} and {} are antipodal",
+            at + 1
+        )));
+    }
     vertices.dedup();
     let unique = (vertices.len() - 1).max(1);
     if unique < 3 {
@@ -453,11 +502,7 @@ fn ring(mut vertices: Vec<Point>) -> Result<Vec<Point>, Error> {
         )));
     }
     vertices.pop();
-    let antipodal = (0..unique)
-        .map(|at| (at, (at + 1) % unique))
-        .find(|&(at, next)| is_antipodal([vertices[at], vertices[next]]))
-        .map(|(at, next)| format!("Vertices {at} and {next} are antipodal"));
-    if let Some(error) = antipodal.or_else(|| Loop::error(&vertices)) {
+    if let Some(error) = Loop::error(&vertices) {
         return Err(Error(format!("Invalid polygon loop: {error}")));
     }
     vertices.push(vertices[0]);

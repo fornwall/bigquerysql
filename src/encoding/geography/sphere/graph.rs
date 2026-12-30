@@ -221,6 +221,9 @@ impl Graph {
                 }
             } else {
                 match options.opposite {
+                    // Going to and fro along an undirected edge is no way around anything.
+                    Opposite::Discard if options.undirected && out_count % 2 == 0 => continue,
+                    Opposite::Discard if options.undirected => 1,
                     Opposite::Create => 1,
                     Opposite::Keep if options.merge_duplicates && out_count > 1 => 1,
                     Opposite::Keep => {
@@ -267,30 +270,53 @@ impl Graph {
     /// many edges going out as coming in. At a vertex that is visited more than once, a loop
     /// turns left as far as possible. Loops come in the order of the first input edges.
     fn loops(&self, vertices: &[Point], sets: &InputSets) -> Vec<Vec<u32>> {
-        let mut next = self.left_turns(vertices);
-        let least_inputs = self.least_inputs(sets);
-        let mut position: Vec<Option<usize>> = vec![None; vertices.len()];
+        let mut finder = LoopFinder::new(self, vertices, sets);
         let mut loops = Vec::new();
-        for start in 0..self.edges.len() {
-            let mut path: Vec<u32> = Vec::new();
-            let mut edge = start;
-            while let Some(following) = next[edge].take() {
-                let (from, to) = self.edges[edge];
-                position[from as usize] = Some(path.len());
-                path.push(edge as u32);
-                if let Some(first) = position[to as usize] {
-                    let mut found = path.split_off(first);
-                    for &edge in &found {
-                        position[self.edges[edge as usize].0 as usize] = None;
-                    }
-                    start_after_last_input(&least_inputs, &mut found);
-                    loops.push(found);
-                }
-                edge = following as usize;
+        for start in 0..self.edges.len() as u32 {
+            finder.follow(start, &mut loops);
+        }
+        sort_by_first_input(&finder.least_inputs, &mut loops);
+        loops
+    }
+
+    /// The simple loops that the edges of an undirected graph form. Each edge is in one of them,
+    /// in the direction in which more of the input goes.
+    fn undirected_loops(&self, vertices: &[Point], sets: &InputSets) -> Vec<Vec<u32>> {
+        debug_assert!(self.undirected);
+        let opposite = self.incoming();
+        let mut finder = LoopFinder::new(self, vertices, sets);
+        let mut parts: Vec<Vec<Vec<u32>>> = Vec::new();
+        for start in 0..self.edges.len() as u32 {
+            // The loops of connected edges in the one direction, and in the other.
+            let mut directions = [Vec::new(), Vec::new()];
+            let mut to_follow = vec![(start, 0)];
+            while let Some((edge, direction)) = to_follow.pop() {
+                let followed = finder.follow(edge, &mut directions[direction]);
+                to_follow.extend(followed.into_iter().filter_map(|edge| {
+                    let edge = opposite[edge as usize];
+                    finder.is_left(edge).then_some((edge, 1 - direction))
+                }));
+            }
+            for loops in &mut directions {
+                sort_by_first_input(&finder.least_inputs, loops);
+            }
+            let first_input = |loops: &Vec<Vec<u32>>| {
+                let first = loops.first().map(|edges| edges[0] as usize);
+                first.map_or(NO_INPUT, |edge| finder.least_inputs[edge])
+            };
+            let [loops, reversed] = directions;
+            if !loops.is_empty() {
+                parts.push(if first_input(&loops) > first_input(&reversed) {
+                    reversed
+                } else {
+                    loops
+                });
             }
         }
-        sort_by_first_input(&least_inputs, &mut loops);
-        loops
+        sort_by_key(&mut parts, |loops| {
+            finder.least_inputs[loops[0][0] as usize]
+        });
+        parts.into_iter().flatten().collect()
     }
 
     /// For each edge, the one that a loop goes on with.
@@ -406,11 +432,26 @@ impl Graph {
                 Polygon::default()
             };
         }
-        let loops = self.loops(vertices, sets).into_iter().map(|edges| {
+        let loops = self.loops(vertices, sets);
+        Polygon::from_oriented(self.to_loops(loops, vertices).collect())
+    }
+
+    /// The polygon with the places that an odd number of the loops of an undirected graph have on
+    /// their smaller sides.
+    pub(super) fn nested_polygon(&self, vertices: &[Point], sets: &InputSets) -> Polygon {
+        let loops = self.undirected_loops(vertices, sets);
+        Polygon::from_nested(
+            self.to_loops(loops, vertices)
+                .map(Loop::normalized)
+                .collect(),
+        )
+    }
+
+    fn to_loops(&self, loops: Vec<Vec<u32>>, vertices: &[Point]) -> impl Iterator<Item = Loop> {
+        loops.into_iter().map(|edges| {
             let from = |edge: u32| vertices[self.edges[edge as usize].0 as usize];
             Loop::new(edges.into_iter().map(from).collect())
-        });
-        Polygon::from_oriented(loops.collect())
+        })
     }
 
     /// The fewest lines that together have each edge of an undirected graph once, by the input
@@ -438,6 +479,56 @@ impl Graph {
                 .collect()
         };
         lines.iter().map(line).collect()
+    }
+}
+
+/// Finds simple loops in a graph.
+struct LoopFinder<'a> {
+    graph: &'a Graph,
+    /// What follows each edge that is in no loop yet.
+    next: Vec<Option<u32>>,
+    least_inputs: Vec<u32>,
+    /// Where each vertex is on the current path.
+    position: Vec<Option<usize>>,
+}
+
+impl<'a> LoopFinder<'a> {
+    fn new(graph: &'a Graph, vertices: &[Point], sets: &InputSets) -> LoopFinder<'a> {
+        LoopFinder {
+            graph,
+            next: graph.left_turns(vertices),
+            least_inputs: graph.least_inputs(sets),
+            position: vec![None; vertices.len()],
+        }
+    }
+
+    fn is_left(&self, edge: u32) -> bool {
+        self.next[edge as usize].is_some()
+    }
+
+    /// Goes from an edge on until it has been everywhere on its way, adds the loops there, and
+    /// returns their edges in the order of the way.
+    fn follow(&mut self, start: u32, loops: &mut Vec<Vec<u32>>) -> Vec<u32> {
+        let mut followed = Vec::new();
+        let mut path: Vec<u32> = Vec::new();
+        let mut edge = start;
+        while let Some(following) = self.next[edge as usize].take() {
+            let (from, to) = self.graph.edges[edge as usize];
+            self.position[from as usize] = Some(path.len());
+            path.push(edge);
+            followed.push(edge);
+            if let Some(first) = self.position[to as usize] {
+                let mut found = path.split_off(first);
+                for &edge in &found {
+                    let from = self.graph.edges[edge as usize].0;
+                    self.position[from as usize] = None;
+                }
+                start_after_last_input(&self.least_inputs, &mut found);
+                loops.push(found);
+            }
+            edge = following;
+        }
+        followed
     }
 }
 
@@ -625,6 +716,12 @@ const REDUCED: [GraphOptions; 3] = [
     },
     POLYGON_EDGES,
 ];
+
+/// The edges that [`Graph::nested_polygon`] takes.
+pub(super) const UNDIRECTED_POLYGON_EDGES: GraphOptions = GraphOptions {
+    undirected: true,
+    ..POLYGON_EDGES
+};
 
 /// Makes points of lines without length and lines of polygons without area, and removes the
 /// points and lines that are on longer lines or on the edges of polygons with an area.

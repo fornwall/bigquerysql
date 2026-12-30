@@ -61,18 +61,15 @@ pub fn from_wkb(bytes: &[u8], options: Options) -> Result<Geography, Error> {
             "Extra bytes left in input after WKB parsing".to_owned(),
         ));
     }
+    let edges = if options.planar { "planar " } else { "" };
     shapes
         .union(options)
-        .map_err(|Error(error)| Error(format!("{error}; in WKB geography")))
+        .map_err(|Error(error)| Error(format!("{error}; in {edges}WKB geography")))
 }
 
 /// Parses WKB that is written as hexadecimal digits. Of an odd number of them, the first one is a
 /// byte of its own.
-///
-/// # Errors
-///
-/// [`Error`] as for [`from_wkb`], or if there is another character than a digit.
-pub fn from_wkb_hex(text: &str, options: Options) -> Result<Geography, Error> {
+pub(super) fn from_wkb_hex(text: &str) -> Result<Geography, Error> {
     let mut bytes = Vec::with_capacity(text.len().div_ceil(2));
     let mut high = (text.len() % 2 == 1).then_some(0);
     for (at, character) in text.char_indices() {
@@ -87,7 +84,7 @@ pub fn from_wkb_hex(text: &str, options: Options) -> Result<Geography, Error> {
             None => high = Some(digit),
         }
     }
-    from_wkb(&bytes, options)
+    from_wkb(&bytes, Options::default())
 }
 
 struct Reader<'a> {
