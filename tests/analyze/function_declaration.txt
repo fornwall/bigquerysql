@@ -1112,3 +1112,12 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1 IS NOT NULL) BEGIN E
   Function not found: `$is_null` at [1:59]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = TRUE OR FALSE) BEGIN END
   Function not found: `$or` at [1:59]
+
+# Each declared column of a table function takes the value of a body that has one without a name
+CREATE TABLE FUNCTION sq_scratch.nw() RETURNS TABLE<a FLOAT64, b INT64> AS SELECT AS VALUE 1
+  tree: query: ProjectScan column_list=[$return_schema.$col1#2, $query.$col1#1]
+CREATE TABLE FUNCTION sq_scratch.nw() RETURNS TABLE<a STRUCT<b INT64>> AS SELECT AS STRUCT 1 AS a
+CREATE TABLE FUNCTION sq_scratch.nw() RETURNS TABLE<a INT64, b STRING> AS SELECT AS VALUE 1
+  Column b for the output table of a CREATE TABLE FUNCTION statement has type STRING, but the SQL body provides incompatible type INT64 for this column at [1:1]
+CREATE TABLE FUNCTION sq_scratch.nw() RETURNS TABLE<a STRING> AS SELECT AS VALUE COLLATE('a', 'und:ci')
+  Collation "und:ci" on output column a is not allowed when an explicit result schema is present at [1:1]

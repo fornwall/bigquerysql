@@ -733,11 +733,10 @@ impl Analyzer<'_> {
     ) -> Result<r::QueryStmt> {
         let required_is_value_table = is_value_table_schema(required);
         let provided = &query.output_columns;
-        let provided_is_value_table = matches!(&provided[..], [only] if &*only.name == "$value");
 
         let mut chosen = Vec::with_capacity(required.len());
         for column in required {
-            let index = if required_is_value_table || provided_is_value_table {
+            let index = if required_is_value_table || query.is_value_table {
                 0
             } else {
                 let mut matches = provided
