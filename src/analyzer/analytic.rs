@@ -508,7 +508,8 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<usize> {
         let ast::PartitionBy { hint, exprs, span } = partition_by;
-        self.resolve_window_clause(*span, hint.as_ref(), exprs, |analyzer, expr| {
+        self.resolve_window_clause(*span, hint.as_ref(), exprs.len(), &|analyzer, at| {
+            let expr = &exprs[at];
             let key = analyzer.resolve_window_key(expr, clause, allow_ordinals, scope)?;
             match types::unpartitionable_description(key.expr.ty()) {
                 None => Ok(key),
@@ -529,7 +530,8 @@ impl<'a> Analyzer<'a> {
     ) -> Result<usize> {
         let ast::OrderBy { hint, items, span } = order_by;
         let resolved =
-            self.resolve_window_clause(*span, hint.as_ref(), items, |analyzer, item| {
+            self.resolve_window_clause(*span, hint.as_ref(), items.len(), &|analyzer, at| {
+                let item = &items[at];
                 let key = analyzer.resolve_window_key(&item.expr, clause, allow_ordinals, scope)?;
                 if !types::supports_ordering(key.expr.ty()) {
                     return Err(Error::type_mismatch(
@@ -550,28 +552,28 @@ impl<'a> Analyzer<'a> {
         Ok(resolved)
     }
 
-    /// Resolves the clause at `span` with its `keys`, unless an earlier call over it did.
-    fn resolve_window_clause<K>(
+    /// Resolves the clause at `span`, of `len` keys, unless an earlier call over it did.
+    fn resolve_window_clause(
         &mut self,
         span: Span,
         hint: Option<&ast::Hint>,
-        keys: &[K],
-        resolve_key: impl Fn(&mut Self, &K) -> Result<WindowKey>,
+        len: usize,
+        resolve_key: &dyn Fn(&mut Self, usize) -> Result<WindowKey>,
     ) -> Result<usize> {
         let clauses = &self.block.analytic.clauses;
         if let Some(resolved) = clauses.iter().position(|clause| clause.span == span) {
             return Ok(resolved);
         }
         let hints = self.resolve_hint(hint)?;
-        let mut resolved = Vec::with_capacity(keys.len());
-        for key in keys {
-            resolved.push(resolve_key(self, key)?);
+        let mut keys = Vec::with_capacity(len);
+        for at in 0..len {
+            keys.push(resolve_key(self, at)?);
         }
         let clauses = &mut self.block.analytic.clauses;
         clauses.push(WindowClause {
             span,
             hints,
-            keys: resolved,
+            keys,
             items: Vec::new(),
         });
         Ok(clauses.len() - 1)
