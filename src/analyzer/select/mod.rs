@@ -723,7 +723,7 @@ impl Analyzer<'_> {
             let pipe_aggregate = kind == SelectKind::PipeAggregate;
             columns = self.resolve_group_by(group_by, scope, &items, pipe_aggregate)?;
         } else if kind.is_graph() && self.aggregates() {
-            self.group_by_items_of_graph_select(&items)?;
+            self.group_by_items_of_graph_select(&items, scope)?;
         } else if kind.keeps_input_columns() {
             columns = scope.columns.to_vec();
         }

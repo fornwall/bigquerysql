@@ -22,7 +22,7 @@ impl Analyzer<'_> {
         aggregation.has_group_by = true;
         let items = match &group_by.kind {
             ast::GroupByKind::All(_) => {
-                self.resolve_group_by_all(select_columns)?;
+                self.resolve_group_by_all(select_columns, scope)?;
                 return Ok(Vec::new());
             }
             ast::GroupByKind::Items(items) => items,
@@ -184,12 +184,20 @@ impl Analyzer<'_> {
     pub(crate) fn group_by_items_of_graph_select(
         &mut self,
         items: &[SelectItem<'_>],
+        scope: &Scope,
     ) -> Result<()> {
         self.aggregation_mut().has_group_by = true;
-        self.resolve_group_by_all(items)
+        self.resolve_group_by_all(items, scope)
     }
 
-    fn resolve_group_by_all(&mut self, select_columns: &[SelectItem<'_>]) -> Result<()> {
+    fn resolve_group_by_all(
+        &mut self,
+        select_columns: &[SelectItem<'_>],
+        scope: &Scope,
+    ) -> Result<()> {
+        let mut rows = scope.column_ids();
+        let computed = self.block.before_aggregation.iter();
+        rows.extend(computed.map(|computed| &computed.column));
         let mut paths_of = Vec::with_capacity(select_columns.len());
         // The items that are themselves a path.
         let mut path_items = Vec::new();
@@ -200,8 +208,8 @@ impl Analyzer<'_> {
                     .aggregation()
                     .precomputed_definition(&item.resolved)
                     .unwrap_or(&item.resolved);
-                collect_field_paths(expr, &mut paths);
-                paths.retain(|(column, _)| !self.is_correlated_column(column));
+                paths = field_paths(expr);
+                paths.retain(|(column, _)| rows.contains(*column));
                 if !paths.is_empty() && field_path(expr).is_some() {
                     path_items.push(index);
                 }
@@ -213,11 +221,11 @@ impl Analyzer<'_> {
             // An item adds a key unless the paths among the other items hold all that it reads.
             // Of two equal paths, the first adds the key.
             let is_path = path_items.contains(&index);
-            let is_held = |(column, names): &(r::ResolvedColumn, Vec<String>)| {
+            let is_held = |(column, names): &(usize, Vec<String>)| {
                 path_items.iter().any(|&other| {
                     let (base, prefix) = &paths_of[other][0];
                     other != index
-                        && base.id == column.id
+                        && base == column
                         && starts_with_names(names, prefix)
                         && (!is_path || prefix.len() < names.len() || other < index)
                 })
@@ -477,60 +485,24 @@ fn aliased_item(select_list: &SelectList<'_>, alias: &str, at: Span) -> Result<O
     Ok(found)
 }
 
-fn collect_scan_field_paths(scan: &r::Scan, out: &mut Vec<(r::ResolvedColumn, Vec<String>)>) {
-    let mut nodes = r::visit::Node::Scan(scan).descendants();
+/// The paths that `expr` reads: the ID of the column that each starts from, and the names of its
+/// fields.
+fn field_paths(expr: &r::Expr) -> Vec<(usize, Vec<String>)> {
+    let mut paths = Vec::new();
+    let mut nodes = r::visit::Node::Expr(expr).descendants();
     while let Some(node) = nodes.next() {
         if let Some(expr) = node.as_expr() {
-            nodes.skip_children();
-            collect_field_paths(expr, out);
-        }
-    }
-}
-
-fn collect_field_paths(expr: &r::Expr, out: &mut Vec<(r::ResolvedColumn, Vec<String>)>) {
-    if let Some((column, names)) = field_path(expr) {
-        out.push((column.clone(), names));
-        return;
-    }
-    match expr {
-        r::Expr::ArrayAggregate(array) => {
-            collect_field_paths(&array.array, out);
-            let start = out.len();
-            for cc in &array.pre_aggregate_computed_column_list {
-                collect_field_paths(&cc.expr, out);
+            if let Some((column, names)) = field_path(expr) {
+                nodes.skip_children();
+                paths.push((column.id, names));
             }
-            collect_field_paths(&array.aggregate, out);
-            let mut inside = out.split_off(start);
-            inside.retain(|(column, _)| {
-                column.id != array.element_column.id
-                    && !array
-                        .pre_aggregate_computed_column_list
-                        .iter()
-                        .any(|cc| cc.column.id == column.id)
-            });
-            out.append(&mut inside);
-        }
-        r::Expr::SubqueryExpr(subquery) => {
-            if let Some(in_expr) = &subquery.in_expr {
-                collect_field_paths(in_expr, out);
-            }
-            let mut inside = Vec::new();
-            collect_scan_field_paths(&subquery.subquery, &mut inside);
-            inside.retain(|(column, _)| {
-                subquery
-                    .parameter_list
-                    .iter()
-                    .any(|parameter| parameter.column.id == column.id)
-            });
-            out.append(&mut inside);
-        }
-        _ => {
-            any_operand(expr, &mut |operand| {
-                collect_field_paths(operand, out);
-                false
-            });
+        } else {
+            let mut keys = Vec::new();
+            node.referenced_columns(&mut keys);
+            paths.extend(keys.into_iter().map(|column| (column.id, Vec::new())));
         }
     }
+    paths
 }
 
 fn contains_volatile_function(expr: &r::Expr) -> bool {

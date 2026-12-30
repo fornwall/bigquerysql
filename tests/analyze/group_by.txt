@@ -555,3 +555,10 @@ SELECT a + 1 AS k FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st)
         Input types for <T1>: {INT64, STRING} at [1:101]
 SELECT a + 1 AS k FROM (SELECT 1 AS a, 'x' AS s, STRUCT(1 AS p, 'q' AS q) AS st) ORDER BY SUM(k)
   The ORDER BY clause only allows aggregation if GROUP BY or SELECT list aggregation is present at [1:82]
+
+# GROUP BY ALL groups by what a subquery reads of the rows in a HAVING MAX and in a window too,
+# and not by the variables of a WITH expression.
+SELECT (SELECT ANY_VALUE(z HAVING MAX t.a) FROM UNNEST([1]) AS z) FROM (SELECT 1 AS a) AS t GROUP BY ALL
+SELECT (SELECT SUM(z) OVER (PARTITION BY t.a ORDER BY t.s) FROM UNNEST([1]) AS z) FROM (SELECT 1 AS a, 'x' AS s) AS t GROUP BY ALL
+SELECT a, WITH(z AS a, z + RAND()) FROM (SELECT 1 AS a) GROUP BY ALL
+SELECT WITH(z AS ST_GEOGPOINT(1, 1), z) FROM (SELECT 1 AS a) GROUP BY ALL

@@ -53,20 +53,10 @@ pub(super) struct CorrelationScope {
 
 impl CorrelationScope {
     pub(super) fn new(scope: Scope) -> Self {
-        let ranges = scope.range_vars.iter();
-        let column_ids = (scope.columns.iter())
-            .chain(scope.pseudo_columns.iter())
-            .chain(scope.select_aliases.iter())
-            .chain(
-                scope
-                    .variables
-                    .iter()
-                    .flat_map(|variables| variables.iter()),
-            )
-            .chain(ranges.flat_map(RangeVariable::all_columns))
-            .map(|named| &named.column)
-            .collect();
-        Self { scope, column_ids }
+        Self {
+            column_ids: scope.column_ids(),
+            scope,
+        }
     }
 
     pub(super) fn holds(&self, column: &r::ResolvedColumn) -> bool {
@@ -436,6 +426,18 @@ impl Analyzer<'_> {
 }
 
 impl Scope {
+    pub(super) fn column_ids(&self) -> ColumnIdSet {
+        let ranges = self.range_vars.iter();
+        let variables = self.variables.iter();
+        (self.columns.iter())
+            .chain(self.pseudo_columns.iter())
+            .chain(self.select_aliases.iter())
+            .chain(variables.flat_map(|variables| variables.iter()))
+            .chain(ranges.flat_map(RangeVariable::all_columns))
+            .map(|named| &named.column)
+            .collect()
+    }
+
     /// This scope with `columns` as its columns, without the range variables and
     /// pseudo-columns that one of `names` shadows.
     pub(super) fn with_columns_shadowing(
