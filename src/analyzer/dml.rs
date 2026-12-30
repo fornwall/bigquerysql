@@ -331,7 +331,7 @@ impl Analyzer<'_> {
                 verify_writable(column, "UPDATE", set.target.span())?;
                 if is_unwritable_partition_column(column) {
                     self.deferred_errors.defer(
-                        Before::Declaration,
+                        Before::Query,
                         invalid!("Unsupported column in UPDATE statement."),
                     );
                 }
@@ -480,11 +480,6 @@ impl Analyzer<'_> {
                             &target_scope.pseudo_columns,
                         )?,
                     };
-                    self.defer_inserted_partition_column(
-                        &table_scan,
-                        &insert_column_list,
-                        "clause",
-                    );
                     let row =
                         self.resolve_merge_insert_row(row, &insert_column_list, &source_scope)?;
                     self.defer_correlated_subquery(Node::InsertRow(&row), "INSERT");
@@ -504,6 +499,10 @@ impl Analyzer<'_> {
             });
         }
 
+        // BigQuery reads the columns that the clauses update before those that they insert.
+        for clause in &when_clause_list {
+            self.defer_inserted_partition_column(&table_scan, &clause.insert_column_list, "clause");
+        }
         Ok(r::Statement::Merge(r::MergeStmt {
             table_scan,
             from_scan,
@@ -521,7 +520,7 @@ impl Analyzer<'_> {
         let mut columns = columns.iter().map(|column| insert_column(scan, column));
         if let Some(column) = columns.find(|column| is_unwritable_partition_column(column)) {
             self.deferred_errors.defer(
-                Before::Declaration,
+                Before::Query,
                 invalid!("Unsupported column '{}' in INSERT {clause}.", column.name),
             );
         }
