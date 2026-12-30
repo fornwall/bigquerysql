@@ -9,53 +9,6 @@ const WEIGHT_PRODUCER: &str = "$sample_weight";
 const WEIGHT_ALIAS: &str = "weight";
 
 impl Analyzer<'_> {
-    pub(super) fn check_postfix_table_operators(
-        &self,
-        has_pivot_or_unpivot: bool,
-        postfix: &[ast::PostfixTableOperator],
-    ) -> Result<()> {
-        let invalid = match postfix.first() {
-            Some(ast::PostfixTableOperator::MatchRecognize(_)) if has_pivot_or_unpivot => {
-                postfix.first()
-            }
-            _ => postfix.get(1),
-        };
-        if let Some(invalid) = invalid {
-            reject!(
-                invalid.span(),
-                "Unsupported combination of table operators. The only allowed combination is \
-                 PIVOT/UNPIVOT followed by TABLESAMPLE. "
-            );
-        }
-        Ok(())
-    }
-
-    /// Applies the operators written after a table, of which PIVOT and UNPIVOT come first.
-    pub(super) fn resolve_postfix_table_operators(
-        &mut self,
-        pivot: Option<&ast::PivotOrUnpivot>,
-        postfix: &[ast::PostfixTableOperator],
-        scan: r::Scan,
-        scope: Scope,
-    ) -> Result<(r::Scan, Scope)> {
-        let (scan, scope) = match pivot {
-            Some(ast::PivotOrUnpivot::Pivot(pivot)) => self.resolve_pivot(scan, scope, pivot)?,
-            Some(ast::PivotOrUnpivot::Unpivot(unpivot)) => {
-                self.resolve_unpivot(scan, scope, unpivot)?
-            }
-            None => (scan, scope),
-        };
-        match postfix.first() {
-            None => Ok((scan, scope)),
-            Some(ast::PostfixTableOperator::Sample(sample)) => {
-                self.resolve_tablesample(sample, scan, scope)
-            }
-            Some(ast::PostfixTableOperator::MatchRecognize(clause)) => {
-                self.resolve_match_recognize(scan, scope, clause)
-            }
-        }
-    }
-
     pub(crate) fn resolve_tablesample(
         &mut self,
         sample: &ast::SampleClause,

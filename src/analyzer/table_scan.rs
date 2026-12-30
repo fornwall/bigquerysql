@@ -21,7 +21,6 @@ impl Analyzer<'_> {
         &mut self,
         tp: &ast::TablePathExpression,
     ) -> Result<(r::Scan, Scope)> {
-        self.check_postfix_table_operators(tp.pivot.is_some(), &tp.postfix)?;
         if let Some(error) = unsupported_table(Node::TablePathExpression(tp)) {
             return Err(error);
         }
@@ -94,7 +93,7 @@ impl Analyzer<'_> {
             (scan, self.operand_scope(Some(range_var), names))
         };
         scan.set_hint_list(hints);
-        self.resolve_postfix_table_operators(tp.pivot.as_deref(), &tp.postfix, scan, scope)
+        Ok((scan, scope))
     }
 
     /// Finds the present definition of the table at `path`.

@@ -37,6 +37,22 @@ impl JoinKind {
     }
 }
 
+/// PIVOT or UNPIVOT and the other operators written after a table.
+fn operators_of(
+    table: &ast::TableExpr,
+) -> (Option<&ast::PivotOrUnpivot>, &[ast::PostfixTableOperator]) {
+    match table {
+        ast::TableExpr::Path(path) => (path.pivot.as_deref(), &path.postfix),
+        ast::TableExpr::Subquery(subquery) => (subquery.pivot.as_deref(), &subquery.postfix),
+        ast::TableExpr::Tvf(tvf) => (tvf.pivot.as_deref(), &tvf.postfix),
+        ast::TableExpr::ParenthesizedJoin(join) => (None, &join.postfix),
+        ast::TableExpr::GraphTable(graph) => (None, &graph.postfix),
+        ast::TableExpr::GroupRows(_)
+        | ast::TableExpr::Join(_)
+        | ast::TableExpr::PipeJoinLhsPlaceholder { .. } => (None, &[]),
+    }
+}
+
 impl Analyzer<'_> {
     fn resolve_join_hints(&mut self, join: &ast::Join) -> Result<Vec<r::ResolvedOption>> {
         let mut hints = Vec::new();
@@ -59,27 +75,57 @@ impl Analyzer<'_> {
         if is_lateral(te) {
             reject!(te.span(), "LATERAL join is not supported");
         }
-        match te {
-            ast::TableExpr::Path(tp) => self.resolve_table_path(tp),
+        let (pivot, operators) = operators_of(te);
+        let unsupported = match operators {
+            [ast::PostfixTableOperator::MatchRecognize(_), ..] if pivot.is_some() => {
+                operators.first()
+            }
+            _ => operators.get(1),
+        };
+        if let Some(operator) = unsupported {
+            reject!(
+                operator.span(),
+                "Unsupported combination of table operators. The only allowed combination is \
+                 PIVOT/UNPIVOT followed by TABLESAMPLE. "
+            );
+        }
+        let operand = match te {
+            ast::TableExpr::Path(path) => self.resolve_table_path(path),
             ast::TableExpr::Join(join) => self.resolve_join(join),
-            ast::TableExpr::ParenthesizedJoin(pj) => self.resolve_parenthesized_join(pj),
-            ast::TableExpr::Subquery(ts) => self.resolve_table_subquery(ts),
+            ast::TableExpr::ParenthesizedJoin(join) => self.resolve_table_expr(&join.join),
+            ast::TableExpr::Subquery(subquery) => self.resolve_table_subquery(subquery),
             ast::TableExpr::Tvf(tvf) => self.resolve_tvf_operand(tvf),
             ast::TableExpr::GraphTable(graph) => self.resolve_graph_table_operand(graph),
-            ast::TableExpr::GroupRows(gr) => reject!(gr.span, "GROUP ROWS is not supported"),
+            ast::TableExpr::GroupRows(rows) => reject!(rows.span, "GROUP ROWS is not supported"),
             ast::TableExpr::PipeJoinLhsPlaceholder { .. } => {
                 unreachable!("a pipe join's left is the pipe input, not a table expression")
             }
-        }
+        }?;
+        self.resolve_table_operators(pivot, operators.first(), operand)
     }
 
-    fn resolve_parenthesized_join(
+    fn resolve_table_operators(
         &mut self,
-        join: &ast::ParenthesizedJoin,
+        pivot: Option<&ast::PivotOrUnpivot>,
+        operator: Option<&ast::PostfixTableOperator>,
+        (scan, scope): (r::Scan, Scope),
     ) -> Result<(r::Scan, Scope)> {
-        self.check_postfix_table_operators(false, &join.postfix)?;
-        let (scan, scope) = self.resolve_table_expr(&join.join)?;
-        self.resolve_postfix_table_operators(None, &join.postfix, scan, scope)
+        let (scan, scope) = match pivot {
+            Some(ast::PivotOrUnpivot::Pivot(pivot)) => self.resolve_pivot(scan, scope, pivot),
+            Some(ast::PivotOrUnpivot::Unpivot(unpivot)) => {
+                self.resolve_unpivot(scan, scope, unpivot)
+            }
+            None => Ok((scan, scope)),
+        }?;
+        match operator {
+            Some(ast::PostfixTableOperator::Sample(sample)) => {
+                self.resolve_tablesample(sample, scan, scope)
+            }
+            Some(ast::PostfixTableOperator::MatchRecognize(clause)) => {
+                self.resolve_match_recognize(scan, scope, clause)
+            }
+            None => Ok((scan, scope)),
+        }
     }
 
     fn resolve_tvf_operand(&mut self, tvf: &ast::Tvf) -> Result<(r::Scan, Scope)> {
@@ -95,30 +141,25 @@ impl Analyzer<'_> {
             );
         }
         let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
-        let scope = self.operand_scope(alias, names.into());
-        self.resolve_postfix_table_operators(tvf.pivot.as_deref(), &tvf.postfix, scan, scope)
+        Ok((scan, self.operand_scope(alias, names.into())))
     }
 
     fn resolve_graph_table_operand(
         &mut self,
         graph: &ast::GraphTableQuery,
     ) -> Result<(r::Scan, Scope)> {
-        self.check_postfix_table_operators(false, &graph.postfix)?;
         let alias = graph.alias.as_ref().map(|alias| alias.name.name.clone());
         let (scan, scope) = self.resolve_graph_table(graph)?;
-        let scope = self.operand_scope(alias, scope.columns.into());
-        self.resolve_postfix_table_operators(None, &graph.postfix, scan, scope)
+        Ok((scan, self.operand_scope(alias, scope.columns.into())))
     }
 
     fn resolve_table_subquery(&mut self, ts: &ast::TableSubquery) -> Result<(r::Scan, Scope)> {
-        self.check_postfix_table_operators(ts.pivot.is_some(), &ts.postfix)?;
         let alias = ts.alias.as_ref().map(|a| a.name.name.clone());
         let query_alias = alias
             .clone()
             .unwrap_or_else(|| self.new_subquery_producer());
         let (scan, scope) = self.resolve_query(&ts.query, &query_alias)?;
-        let scope = self.operand_scope(alias, scope.columns.into());
-        self.resolve_postfix_table_operators(ts.pivot.as_deref(), &ts.postfix, scan, scope)
+        Ok((scan, self.operand_scope(alias, scope.columns.into())))
     }
 
     fn resolve_join(&mut self, join: &ast::Join) -> Result<(r::Scan, Scope)> {

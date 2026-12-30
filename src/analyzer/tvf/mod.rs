@@ -82,7 +82,6 @@ impl Analyzer<'_> {
         scope: &Scope,
         input: Option<(r::Scan, SharedNames)>,
     ) -> Result<(r::Scan, SharedNames)> {
-        self.check_postfix_table_operators(tvf.pivot.is_some(), &tvf.postfix)?;
         let hint_list = self.resolve_hint(tvf.hint.as_deref())?;
         if self.enclosing.evaluated_before_analysis {
             return Err(table_function_not_found(&tvf.name));
