@@ -9,7 +9,7 @@
 
 use crate::ascii::AsciiCase as _;
 use crate::column_schema::PartitionKind;
-use crate::resolved::{Expr, ProcedureSignature, ProcedureSignatureArgument, Value};
+use crate::resolved::{Expr, ProcedureSignatureArgument, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use crate::{AnalysisKind, Error, Span};
 use std::any::Any;
@@ -172,8 +172,12 @@ pub trait Catalog {
         Err(CatalogError::NotFound)
     }
 
-    /// Looks up a stored procedure by its identifier path.
-    fn find_procedure(&self, _path: &[&str]) -> Result<Procedure, CatalogError> {
+    /// Looks up a stored procedure by its identifier path, and returns the parameters that a
+    /// `CALL` must supply, with their modes and types.
+    fn find_procedure(
+        &self,
+        _path: &[&str],
+    ) -> Result<Vec<ProcedureSignatureArgument>, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
@@ -553,15 +557,6 @@ pub struct Constant {
     pub ty: Type,
     /// The value, or `None` when it is unknown during analysis.
     pub value: Option<Value>,
-}
-
-/// A stored procedure that a `CALL` statement invokes.
-#[derive(Debug, Clone)]
-pub struct Procedure {
-    /// The procedure's full identifier path.
-    pub name_path: Vec<String>,
-    /// The parameters a `CALL` must supply, with their modes and types.
-    pub signature: ProcedureSignature,
 }
 
 /// A column of a [`SimpleTable`].

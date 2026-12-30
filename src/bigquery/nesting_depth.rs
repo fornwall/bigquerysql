@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::resolved::ProcedureSignature;
+use crate::resolved::ProcedureSignatureArgument;
 use crate::types::{StructField, Type};
 
 const DEEPEST: usize = 15;
@@ -55,9 +55,10 @@ pub fn variable_type_error(ty: &Type) -> Option<String> {
 /// The error for a stored procedure with a parameter whose type nests too deeply. BigQuery reports
 /// it after the errors in the procedure's body, which it checks in strict mode, and after that for
 /// a missing dataset, so analysis leaves it to whoever makes those checks.
-pub fn procedure_type_error(signature: &ProcedureSignature) -> Option<String> {
-    let mut parameters = signature.arguments.iter();
-    parameters.find_map(|parameter| routine_error("argument", parameter.ty.as_ref()?))
+pub fn procedure_type_error(parameters: &[ProcedureSignatureArgument]) -> Option<String> {
+    parameters
+        .iter()
+        .find_map(|parameter| routine_error("argument", parameter.ty.as_ref()?))
 }
 
 /// The error for a stored routine whose `part` has the type `ty`. Unlike in a schema, an `ARRAY`

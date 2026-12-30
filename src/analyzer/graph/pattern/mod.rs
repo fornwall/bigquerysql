@@ -127,7 +127,7 @@ impl Analyzer<'_> {
         path: &ast::GraphPathPattern,
     ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
         let resolved = self.resolve_graph_path(context, path)?;
-        if resolved.0.path_cost.is_none() {
+        if resolved.0.cost_supertype.is_none() {
             return Ok(resolved);
         }
         // GoogleSQL resolves a path with edge costs again, which its column ids show.
@@ -212,7 +212,7 @@ impl Analyzer<'_> {
         let filters = [multiply_declared_filter, where_filter];
         let filters = filters.into_iter().flatten().collect();
         let filter_expr = self.conjunction(filters, path.span)?;
-        let path_cost = self.normalize_graph_path_costs(&mut input_scan_list)?;
+        let cost_supertype = self.normalize_graph_path_costs(&mut input_scan_list)?;
         let mut column_list = element_columns;
         let mut group_variable_list = Vec::new();
         let quantifier = match path.quantifier.as_deref() {
@@ -248,7 +248,7 @@ impl Analyzer<'_> {
                 group_variable_list,
                 path_mode,
                 search_prefix,
-                path_cost,
+                cost_supertype,
                 column_list,
             }),
             names,

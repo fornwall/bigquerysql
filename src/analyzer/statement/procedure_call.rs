@@ -14,7 +14,7 @@ impl Analyzer<'_> {
         if let Some(procedure) = r::SystemProcedure::from_path(&path) {
             return self.resolve_system_call(ast, procedure);
         }
-        let Some(procedure) =
+        let Some(parameter_list) =
             crate::analyzer::catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
         else {
             if is_empty_path(&ast.name) {
@@ -25,12 +25,11 @@ impl Analyzer<'_> {
                 format!("Procedure is not found: {}", ast.name.to_sql()),
             ));
         };
-        let signature = procedure.signature;
-        let expected = signature.arguments.len();
+        let expected = parameter_list.len();
         if ast.args.len() != expected {
             return Err(argument_count_error(ast, &expected));
         }
-        let arguments = bind_arguments(&ast.args, &signature.arguments)?;
+        let arguments = bind_arguments(&ast.args, &parameter_list)?;
         for argument in &arguments {
             self.read_stored_bodies(
                 Vec::new(),
@@ -41,8 +40,7 @@ impl Analyzer<'_> {
         let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {
             system_procedure: None,
-            procedure_name_path: procedure.name_path,
-            signature,
+            parameter_list,
             argument_list,
         }))
     }
@@ -52,19 +50,14 @@ impl Analyzer<'_> {
         ast: &ast::CallStatement,
         procedure: r::SystemProcedure,
     ) -> Result<r::Statement> {
-        let Some(signature) = procedure.signature(ast.args.len()) else {
+        let Some(parameter_list) = procedure.parameters(ast.args.len()) else {
             return Err(argument_count_error(ast, &procedure.expected_arity()));
         };
-        let arguments = bind_arguments(&ast.args, &signature.arguments)?;
+        let arguments = bind_arguments(&ast.args, &parameter_list)?;
         let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {
             system_procedure: Some(procedure),
-            procedure_name_path: procedure
-                .name_path()
-                .iter()
-                .map(|part| (*part).to_owned())
-                .collect(),
-            signature,
+            parameter_list,
             argument_list,
         }))
     }

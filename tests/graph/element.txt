@@ -215,7 +215,7 @@ CREATE VIEW v AS GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.k
         scan_list: GraphLinearScan column_list=[$graph_table.x#8]
           scan_list: GraphPatternScan column_list=[$element_table.a#4, $element_table.e#5, $element_table.b#6, $element_table.c#7]
             hint_list: name=key value=Literal(String("match"), STRING)
-            input_scan_list: GraphPathScan head=$element_table.a#4 GRAPH_NODE(g)<id INT64> tail=$element_table.b#6 GRAPH_NODE(g)<id INT64> path_cost=INT64 column_list=[$element_table.a#4, $element_table.e#5, $element_table.b#6]
+            input_scan_list: GraphPathScan head=$element_table.a#4 GRAPH_NODE(g)<id INT64> tail=$element_table.b#6 GRAPH_NODE(g)<id INT64> cost_supertype=INT64 column_list=[$element_table.a#4, $element_table.e#5, $element_table.b#6]
               input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[59-65] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#4]
                 hint_list: name=key value=Literal(String("node"), STRING)
               input_scan_list: GraphEdgeScan label_expr=Label label=Knows parse_location=[110-115] target_element_table_list=[g.KnowsTable] orientation=Right cost_expr=Literal(Int64(7), INT64) column_list=[$element_table.e#5]

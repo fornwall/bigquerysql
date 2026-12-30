@@ -300,7 +300,7 @@ impl Analyzer<'_> {
         &self,
         stmt: &ast::CreateFunctionStatement,
         language: &str,
-    ) -> Result<Option<r::Connection>> {
+    ) -> Result<Option<String>> {
         if stmt.is_remote
             && let Some(language) = &stmt.language
         {

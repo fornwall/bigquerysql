@@ -259,7 +259,6 @@ leaves! {
         ParameterBinding::Position(position) => format!("?{position}"),
     });
     ParameterDeclaration, unless Self::Declared => |declaration| ("{declaration:?}");
-    GraphPathCost => |cost| ("{}", cost.cost_supertype);
     Arc<dyn catalog::Table> => |table| ("{}", Quoted(&table.name));
     Arc<catalog::Model> => |model| ("{}", Quoted(&model.full_name));
     Arc<catalog::Constant> => |constant| ("{}", constant.name);

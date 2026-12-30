@@ -115,7 +115,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
             name_path: identifier_vector(&stmt.name),
             create_mode,
-            signature: r::ProcedureSignature { arguments },
+            arguments,
             option_list,
             procedure_body,
         }))

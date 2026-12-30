@@ -169,21 +169,16 @@ tree_types! {
         /// The input columns not referenced by the pivot, which group the output rows.
         pub group_by_list: Vec<ComputedColumn>,
         pub pivot_expr_list: Vec<PivotExpr>,
-        pub for_expr: PivotForExpr,
+        /// The `FOR` expression, compared with each `IN` value.
+        pub for_expr: PivotExpr,
         /// The values of the `IN` list.
         pub pivot_value_list: Vec<Expr>,
         pub pivot_column_list: Vec<PivotColumn>,
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// An aggregate expression of a `PIVOT` clause.
+    /// An aggregate or the `FOR` expression of a `PIVOT` clause.
     pub struct PivotExpr {
-        pub expr: Expr,
-        pub parse_location: Span,
-    }
-
-    /// The `FOR` expression of a `PIVOT` clause, compared with each `IN` value.
-    pub struct PivotForExpr {
         pub expr: Expr,
         pub parse_location: Span,
     }

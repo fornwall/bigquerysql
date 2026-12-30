@@ -167,7 +167,7 @@ macro_rules! nodes {
 nodes! {
     AlterAction, AlterEntityStmt, AlterIndexStmt, AlterObjectStmt, AnalyticFunctionGroup,
     AssertStmt, CallArgument, CallStmt, ColumnAnnotations, ColumnDefaultValue, ColumnDefinition,
-    ComputedColumn, Connection, CreateConnectionStmt, CreateEntityStmt, CreateExternalSchemaStmt,
+    ComputedColumn, CreateConnectionStmt, CreateEntityStmt, CreateExternalSchemaStmt,
     CreateExternalTableStmt, CreateFunctionStmt, CreateIndexStmt, CreateMaterializedViewStmt,
     CreateModelAliasedQuery, CreateModelStmt, CreateProcedureStmt, CreatePropertyGraphStmt,
     CreateRowAccessPolicyStmt, CreateSchemaStmt, CreateSnapshotTableStmt, CreateTableAsSelectStmt,
@@ -223,7 +223,7 @@ node_parts! {
     GraphMakeArrayVariable, GraphNodeScan, GraphPathPatternQuantifier, GraphPathScan,
     GraphPatternScan, GraphRefScan, GraphTableScan, IdentityColumn, InsertSource, JoinScan,
     KeyColumnRef, LikeTable, LimitOffsetScan, LoadedPartitions, MatchRecognizeScan, OrderByScan, PivotExpr,
-    PivotForExpr, PivotScan, PrivacyAggregateScan, ProcedureSignature, ProcedureSignatureArgument,
+    PivotScan, PrivacyAggregateScan, ProcedureSignatureArgument,
     ProjectScan, RecursiveRefScan, RecursiveScan, RelationArgument, RelationArgumentScan,
     SampleScan, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
     WindowFrame, WindowFrameExpr, WindowOrdering, WindowPartitioning, WithExpr, WithRefScan,

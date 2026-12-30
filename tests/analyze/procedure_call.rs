@@ -3,10 +3,10 @@
 
 use super::{assert_cases, tree};
 use bigquerysql::ast::ProcedureParameterMode::{self, In, InOut, Out};
-use bigquerysql::resolved::{ProcedureSignature, ProcedureSignatureArgument};
+use bigquerysql::resolved::ProcedureSignatureArgument;
 use bigquerysql::{
     Catalog, Type,
-    catalog::{CatalogError, Constant, Procedure},
+    catalog::{CatalogError, Constant},
 };
 use std::sync::Arc;
 
@@ -33,7 +33,10 @@ impl Catalog for Script {
         }))
     }
 
-    fn find_procedure(&self, path: &[&str]) -> Result<Procedure, CatalogError> {
+    fn find_procedure(
+        &self,
+        path: &[&str],
+    ) -> Result<Vec<ProcedureSignatureArgument>, CatalogError> {
         let parameters: &[(&str, ProcedureParameterMode)] = match path {
             ["out_x"] => &[("x", Out)],
             ["inout_x"] => &[("x", InOut)],
@@ -41,7 +44,7 @@ impl Catalog for Script {
             ["pair"] => &[("a", In), ("b", In)],
             _ => return Err(CatalogError::NotFound),
         };
-        let arguments = parameters
+        Ok(parameters
             .iter()
             .map(|(name, mode)| ProcedureSignatureArgument {
                 name: (*name).to_owned(),
@@ -52,11 +55,7 @@ impl Catalog for Script {
                     Type::Int64
                 }),
             })
-            .collect();
-        Ok(Procedure {
-            name_path: path.iter().map(|part| (*part).to_owned()).collect(),
-            signature: ProcedureSignature { arguments },
-        })
+            .collect())
     }
 }
 

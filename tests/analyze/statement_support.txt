@@ -134,16 +134,16 @@ CREATE PROPERTY GRAPH TYPE g NODE TYPES ()
 
 # Abort session abort current
 CALL BQ.ABORT_SESSION()
-  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION]
+  tree: CallStmt system_procedure=AbortSession
 
 # Abort session abort named
 CALL bq.abort_session(session_id => 'id')
-  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION] arguments=[(name=session_id, mode=In, ty=STRING)]
+  tree: CallStmt system_procedure=AbortSession parameter_list=[(name=session_id, mode=In, ty=STRING)]
     argument_list: expr=Literal(String("id"), STRING) mode=In
 
 # Abort session quoted path
 CALL `BQ.ABORT_SESSION`()
-  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION]
+  tree: CallStmt system_procedure=AbortSession
 
 # Abort session arity
 CALL BQ.ABORT_SESSION('a', 'b')
@@ -159,7 +159,7 @@ CALL BQ.ABORT_SESSION(foo => NULL)
 
 # A job is cancelled by a name of three parts, however they are quoted
 CALL BQ.JOBS.CANCEL('job')
-  tree: CallStmt system_procedure=CancelJob procedure_name_path=[BQ, JOBS, CANCEL] arguments=[(name=job_id, mode=In, ty=STRING)]
+  tree: CallStmt system_procedure=CancelJob parameter_list=[(name=job_id, mode=In, ty=STRING)]
     argument_list: expr=Literal(String("job"), STRING) mode=In
 CALL `BQ.JOBS.CANCEL`(job_id => 'job')
 CALL bq.`jobs.cancel`((SELECT 'job'))

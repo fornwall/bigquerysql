@@ -1,6 +1,6 @@
 use crate::Type;
 use crate::ast::ProcedureParameterMode::{self, In, Out};
-use crate::resolved::{ProcedureSignature, ProcedureSignatureArgument};
+use crate::resolved::ProcedureSignatureArgument;
 
 /// A BigQuery system procedure a `CALL` statement can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,9 +66,9 @@ impl SystemProcedure {
         }
     }
 
-    /// The signature a call with `count` arguments resolves to, or `None` if the procedure does
-    /// not accept that many.
-    pub fn signature(self, count: usize) -> Option<ProcedureSignature> {
+    /// The parameters of a call with `count` arguments, or `None` if the procedure does not accept
+    /// that many.
+    pub fn parameters(self, count: usize) -> Option<Vec<ProcedureSignatureArgument>> {
         let arguments: Vec<Argument> = match (self, count) {
             (Self::AbortSession, 0) => Vec::new(),
             (Self::AbortSession, 1) => vec![("session_id", In, Type::String)],
@@ -100,15 +100,12 @@ impl SystemProcedure {
             }
             _ => return None,
         };
-        Some(ProcedureSignature {
-            arguments: arguments
-                .into_iter()
-                .map(|(name, mode, ty)| ProcedureSignatureArgument {
-                    name: name.to_owned(),
-                    mode,
-                    ty: Some(ty),
-                })
-                .collect(),
-        })
+        let parameters = arguments.into_iter();
+        let parameters = parameters.map(|(name, mode, ty)| ProcedureSignatureArgument {
+            name: name.to_owned(),
+            mode,
+            ty: Some(ty),
+        });
+        Some(parameters.collect())
     }
 }

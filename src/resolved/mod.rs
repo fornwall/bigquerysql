@@ -81,8 +81,8 @@ pub use ddl::*;
 pub use expressions::*;
 pub use graph::{
     GraphCallScan, GraphEdgeScan, GraphGetElementProperty, GraphLabelExpr, GraphLinearScan,
-    GraphMakeArrayVariable, GraphNodeScan, GraphPathCost, GraphPathPatternQuantifier,
-    GraphPathScan, GraphPathSearchPrefix, GraphPatternScan, GraphRefScan, GraphTableScan,
+    GraphMakeArrayVariable, GraphNodeScan, GraphPathPatternQuantifier, GraphPathScan,
+    GraphPathSearchPrefix, GraphPatternScan, GraphRefScan, GraphTableScan,
 };
 pub use scans::*;
 pub use statements::*;

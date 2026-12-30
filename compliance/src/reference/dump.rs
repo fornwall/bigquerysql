@@ -490,7 +490,7 @@ impl Tree for r::Statement {
                 input_column_definition_list,
                 output_column_definition_list,
                 is_remote?,
-                connection_list = &s.connection,
+                connection_list = connection_list(&s.connection),
             ),
             r::Statement::CreateView(s) => create_view_base(node, &s.base),
             r::Statement::CreateMaterializedView(s) => fields!(
@@ -515,7 +515,7 @@ impl Tree for r::Statement {
                     option_list,
                     sql_security?,
                     determinism_level?,
-                    connection,
+                    connection = connection_list(&s.connection),
                 )
             }
             r::Statement::CreatePropertyGraph(s) => fields!(
@@ -525,7 +525,7 @@ impl Tree for r::Statement {
                 label_list,
                 property_declaration_list,
                 option_list,
-                connection_list = &s.connection,
+                connection_list = connection_list(&s.connection),
             ),
             r::Statement::CreateTableFunction(s) => fields!(
                 create_header(node, &s.name_path, false, s.create_mode), s;
@@ -542,11 +542,11 @@ impl Tree for r::Statement {
                 sql_security?,
             ),
             r::Statement::CreateProcedure(s) => {
-                let arguments = s.signature.arguments.iter().map(|a| a.name.clone());
+                let arguments = s.arguments.iter().map(|a| a.name.clone());
                 fields!(
                     create_header(node, &s.name_path, false, s.create_mode), s;
                     argument_name_list = Text(identifier_list(&arguments.collect::<Vec<_>>())),
-                    signature = Text(procedure_signature_string(&s.signature)),
+                    signature = Text(procedure_signature_string(&s.arguments)),
                     option_list,
                     procedure_body?,
                 )
@@ -640,7 +640,7 @@ impl Tree for r::Statement {
                 index_auto_columns?,
                 index_item_list,
                 storing_expression_list,
-                connection?,
+                connection = connection_list(&s.connection),
                 option_list,
             ),
             r::Statement::AlterIndex(s) => fields!(
@@ -664,7 +664,7 @@ impl Tree for r::Statement {
             }
             r::Statement::CreateExternalSchema(s) => fields!(
                 create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
-                option_list, connection_list = &s.connection,
+                option_list, connection_list = connection_list(&s.connection),
             ),
             r::Statement::Undrop(s) => fields!(
                 node, s;
@@ -709,7 +709,7 @@ fn create_table_base(node: Node, base: &r::CreateTableBase) -> Node {
         foreign_key_list,
         like_table = base.like_table.as_ref().map(|like| text(&like.table.name)),
         collation_name,
-        connection_list = &base.connection,
+        connection_list = connection_list(&base.connection),
     )
 }
 
@@ -730,9 +730,6 @@ trees! {
     CreateModelAliasedQuery("CreateModelAliasedQuery") |query| { alias, query, output_column_list }
     WithPartitionColumns("WithPartitionColumns") |with| { column_definition_list }
     LoadedPartitions("AuxLoadDataPartitionFilter") |partitions| { filter, is_overwrite? }
-    Connection("ConnectionList") |connection| {
-        connection = connection_node(&connection.connection)
-    }
     ColumnDefinition("ColumnDefinition") |definition| {
         name, type = &definition.ty, annotations, column, default_value,
         generated_column_info = definition.identity.as_ref().map(identity_node),
@@ -815,7 +812,6 @@ trees! {
         lower_bound, upper_bound
     }
     GraphMakeArrayVariable("GraphMakeArrayVariable") |variable| { element, array }
-    GraphPathCost("GraphPathCost") |cost| { cost_supertype }
     AnalyticFunctionGroup("AnalyticFunctionGroup") |group| {
         partition_by, order_by, analytic_function_list
     }
@@ -924,6 +920,11 @@ fn identity_node(identity: &r::IdentityColumn) -> Node {
 /// The last name of the path `full_name`.
 fn object_name(full_name: &str) -> Text {
     text(full_name.rsplit('.').next().unwrap_or_default())
+}
+
+fn connection_list(full_name: &Option<String>) -> Option<Node> {
+    let connection = connection_node(full_name.as_ref()?);
+    Some(node!("ConnectionList"; connection = connection))
 }
 
 fn connection_node(full_name: &str) -> Node {
@@ -1167,7 +1168,7 @@ impl Tree for r::Scan {
                 path_mode = s.path_mode.map(|mode| node!("GraphPathMode"; path_mode = &mode)),
                 search_prefix =
                     s.search_prefix.map(|prefix| node!("GraphPathSearchPrefix"; type = &prefix)),
-                path_cost,
+                path_cost = s.cost_supertype.as_ref().map(|ty| node!("GraphPathCost"; cost_supertype = ty)),
             ),
             r::Scan::GraphLinear(s) => fields!(node("GraphLinearScan"), s; scan_list),
             r::Scan::GraphTable(s) => fields!(
@@ -1661,8 +1662,8 @@ fn scalar_signature_string(signature: &r::FunctionSignature) -> String {
     )
 }
 
-fn procedure_signature_string(signature: &r::ProcedureSignature) -> String {
-    let arguments = joined(", ", &signature.arguments, |argument| {
+fn procedure_signature_string(arguments: &[r::ProcedureSignatureArgument]) -> String {
+    let arguments = joined(", ", arguments, |argument| {
         let ty = signature_type_string(argument.ty.as_ref());
         let mode = argument.mode.label();
         let mode = mode.map(|mode| format!("{{procedure_argument_mode: {mode}}} "));

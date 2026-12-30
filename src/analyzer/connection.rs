@@ -4,7 +4,6 @@ use crate::ast;
 use crate::bigquery::clauses::connection_name;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::lexer::keyword::to_path_literal;
-use crate::resolved as r;
 
 impl Analyzer<'_> {
     /// Finds the connection of a `WITH CONNECTION` clause, or takes the default one, which
@@ -12,12 +11,10 @@ impl Analyzer<'_> {
     pub(super) fn resolve_with_connection_clause(
         &self,
         clause: Option<&ast::WithConnectionClause>,
-    ) -> Result<Option<r::Connection>> {
+    ) -> Result<Option<String>> {
         clause
             .map(|clause| match connection_name(&clause.connection)? {
-                ast::Expr::DefaultLiteral { .. } => Ok(r::Connection {
-                    connection: DEFAULT_CONNECTION_NAME.to_owned(),
-                }),
+                ast::Expr::DefaultLiteral { .. } => Ok(DEFAULT_CONNECTION_NAME.to_owned()),
                 _ => self.resolve_named_connection(clause),
             })
             .transpose()
@@ -27,9 +24,8 @@ impl Analyzer<'_> {
     pub(super) fn resolve_named_connection(
         &self,
         clause: &ast::WithConnectionClause,
-    ) -> Result<r::Connection> {
-        let connection = self.find_connection(connection_name(&clause.connection)?)?;
-        Ok(r::Connection { connection })
+    ) -> Result<String> {
+        self.find_connection(connection_name(&clause.connection)?)
     }
 
     /// Finds the connection of a clause that BigQuery reads before it analyzes the statement,

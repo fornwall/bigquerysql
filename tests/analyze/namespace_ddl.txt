@@ -395,8 +395,7 @@ CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'google-cloudspanner:/projec
   tree: CreateExternalSchemaStmt name_path=[es]
     option_list: name=external_source value=Literal(String("google-cloudspanner:/projects/p/instances/i/databases/d"), STRING)
 CREATE EXTERNAL SCHEMA IF NOT EXISTS es WITH CONNECTION sq_scratch.conn OPTIONS(external_source = 'x', location = 'US', labels = [('a', 'b')])
-  tree: CreateExternalSchemaStmt name_path=[es] create_mode=CreateIfNotExists
-    connection: connection=sq_scratch.conn
+  tree: CreateExternalSchemaStmt name_path=[es] create_mode=CreateIfNotExists connection=sq_scratch.conn
     option_list: name=external_source value=Literal(String("x"), STRING)
     option_list: name=location value=Literal(String("US"), STRING)
     option_list: name=labels value=Literal(Array([Struct([String("a"), String("b")])]), ARRAY<STRUCT<STRING, STRING>>)

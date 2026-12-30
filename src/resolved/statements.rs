@@ -132,8 +132,7 @@ tree_types! {
         /// The system procedure called, such as `BQ.ABORT_SESSION`; `None` for a
         /// catalog procedure.
         pub system_procedure: Option<super::SystemProcedure>,
-        pub procedure_name_path: Vec<String>,
-        pub signature: ProcedureSignature,
+        pub parameter_list: Vec<ProcedureSignatureArgument>,
         pub argument_list: Vec<CallArgument>,
     }
 
@@ -160,7 +159,7 @@ tree_types! {
 
     /// An `EXPORT DATA` statement.
     pub struct ExportDataStmt {
-        pub connection: Option<Connection>,
+        pub connection: Option<String>,
         pub option_list: Vec<ResolvedOption>,
         pub output_column_list: Vec<OutputColumn>,
         pub is_value_table: bool,

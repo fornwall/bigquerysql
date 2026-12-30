@@ -1,5 +1,5 @@
 use super::tree_types::tree_types;
-use super::{Connection, CreateMode, Expr, ResolvedOption, TableScan};
+use super::{CreateMode, Expr, ResolvedOption, TableScan};
 use crate::types::Type;
 
 tree_types! {
@@ -13,7 +13,7 @@ tree_types! {
         pub label_list: Vec<GraphElementLabel>,
         pub property_declaration_list: Vec<GraphPropertyDeclaration>,
         pub option_list: Vec<ResolvedOption>,
-        pub connection: Option<Connection>,
+        pub connection: Option<String>,
     }
 
     /// A node or edge table of a property graph definition.

@@ -613,8 +613,7 @@ CREATE AGGREGATE FUNCTION sq_scratch.agg(x STRING) RETURNS BYTES LANGUAGE java A
 # A remote function needs an endpoint and a connection
 # `REMOTE` and `LANGUAGE remote` are the same, but only the latter names a language.
 CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION sq_scratch.conn OPTIONS(endpoint = 'https://a.b', max_batching_rows = 5, user_defined_context = [('mode', 'x')])
-  tree: CreateFunctionStmt name_path=[sq_scratch, f] has_explicit_return_type arguments=[(name=x, ty=INT64)] result=INT64 language=REMOTE
-    connection: connection=sq_scratch.conn
+  tree: CreateFunctionStmt name_path=[sq_scratch, f] has_explicit_return_type arguments=[(name=x, ty=INT64)] result=INT64 language=REMOTE connection=sq_scratch.conn
     option_list: name=endpoint value=Literal(String("https://a.b"), STRING)
     option_list: name=max_batching_rows value=Literal(Int64(5), INT64)
     option_list: name=user_defined_context value=Literal(Array([Struct([String("mode"), String("x")])]), ARRAY<STRUCT<STRING, STRING>>)
@@ -663,7 +662,7 @@ CREATE FUNCTION sq_scratch.f(x NOPE) RETURNS INT64 REMOTE WITH CONNECTION DEFAUL
 CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION DEFAULT
   CONNECTION DEFAULT is not supported at [1:76]
 CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 LANGUAGE python WITH CONNECTION sq_scratch.conn OPTIONS(entry_point = 'f', runtime_version = 'python-3.11') AS 'def f(x): return x'
-  tree: connection: connection=sq_scratch.conn
+  tree: language=python connection=sq_scratch.conn
 CREATE TABLE FUNCTION sq_scratch.f(x NOPE) RETURNS TABLE<a INT64> LANGUAGE python WITH CONNECTION us.nosuch AS 'x'
   ConnectionNotFound: Not found: Connection nosuch
 CREATE TABLE FUNCTION sq_scratch.f(x INT64) WITH CONNECTION us.nosuch AS SELECT x AS a

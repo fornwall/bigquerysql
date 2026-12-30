@@ -94,8 +94,9 @@ tree_types! {
         pub pseudo_column_list: Vec<ResolvedColumn>,
         pub primary_key: Option<PrimaryKey>,
         pub foreign_key_list: Vec<ForeignKey>,
-        /// The `WITH CONNECTION` clause.
-        pub connection: Option<Connection>,
+        /// The connection that `WITH CONNECTION` names: the full name the catalog gives it, or
+        /// `$connection_default`.
+        pub connection: Option<String>,
         /// The `LIKE` table whose schema the new table copies.
         pub like_table: Option<LikeTable>,
     }
@@ -105,12 +106,6 @@ tree_types! {
         pub table: Arc<dyn crate::catalog::Table>,
         /// The table's path in the statement, unquoted.
         pub path: Box<str>,
-    }
-
-    /// A catalog connection a statement names with `WITH CONNECTION` or `REMOTE WITH CONNECTION`.
-    pub struct Connection {
-        /// The full name the catalog gives it, or `$connection_default`.
-        pub connection: String,
     }
 
     /// The `WITH PARTITION COLUMNS` clause of `CREATE EXTERNAL TABLE` or `LOAD DATA`.
@@ -164,7 +159,7 @@ tree_types! {
         pub output_column_definition_list: Vec<ColumnDefinition>,
         /// Whether the model was declared `REMOTE`.
         pub is_remote: bool,
-        pub connection: Option<Connection>,
+        pub connection: Option<String>,
     }
 
     /// One named training query of a `CREATE MODEL`.
@@ -237,7 +232,7 @@ tree_types! {
         /// `SQL` for a SQL body, `REMOTE` for a remote function, otherwise the written `LANGUAGE`,
         /// such as `js`.
         pub language: String,
-        pub connection: Option<Connection>,
+        pub connection: Option<String>,
         /// The body text: the SQL expression or the other language's code.
         pub code: String,
         /// The aggregate calls of an aggregate SQL function's body.
@@ -274,7 +269,7 @@ tree_types! {
     pub struct CreateProcedureStmt {
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
-        pub signature: ProcedureSignature,
+        pub arguments: Vec<ProcedureSignatureArgument>,
         pub option_list: Vec<ResolvedOption>,
         /// The `BEGIN ... END` body text.
         pub procedure_body: String,
@@ -367,7 +362,7 @@ tree_types! {
         /// The `STORING(...)` columns.
         pub storing_expression_list: Vec<Expr>,
         pub partition_by_list: Vec<Expr>,
-        pub connection: Option<Connection>,
+        pub connection: Option<String>,
         pub option_list: Vec<ResolvedOption>,
     }
 
@@ -407,7 +402,7 @@ tree_types! {
         pub name_path: Vec<String>,
         pub is_temp: bool,
         pub create_mode: CreateMode,
-        pub connection: Option<Connection>,
+        pub connection: Option<String>,
         pub option_list: Vec<ResolvedOption>,
     }
 
@@ -557,10 +552,6 @@ tree_types! {
         pub ty: Option<Type>,
     }
 
-    /// The parameters of a procedure.
-    pub struct ProcedureSignature {
-        pub arguments: Vec<ProcedureSignatureArgument>,
-    }
 }
 
 labelled_enum! {

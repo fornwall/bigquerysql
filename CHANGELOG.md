@@ -3,6 +3,15 @@
 The crate is experimental: any release may change its API. This lists what a caller has to change
 and what is new. How each answer moved closer to BigQuery's is in the history of the repository.
 
+## Unreleased
+
+### Changed
+
+- `Catalog::find_procedure` returns the parameters of a procedure, which `CallStmt::parameter_list`
+  and `CreateProcedureStmt::arguments` hold; `Procedure` and `ProcedureSignature` are gone.
+- In the resolved tree a connection is its name in place of a `Connection`, `PivotScan::for_expr` is
+  a `PivotExpr`, and `GraphPathScan::cost_supertype` replaces `path_cost`.
+
 ## 0.5.0 - 2026-12-30
 
 ### Changed

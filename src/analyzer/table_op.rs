@@ -47,7 +47,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let for_expr = r::PivotForExpr {
+        let for_expr = r::PivotExpr {
             expr: for_expr,
             parse_location: pivot.for_expr.span(),
         };

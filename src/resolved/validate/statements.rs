@@ -184,8 +184,7 @@ impl Validator<'_> {
             | Node::ObjectUnit(_)
             | Node::GraphElementLabel(_)
             | Node::GraphPropertyDeclaration(_)
-            | Node::WithPartitionColumns(_)
-            | Node::Connection(_) => {}
+            | Node::WithPartitionColumns(_) => {}
         }
         IdSet::default()
     }

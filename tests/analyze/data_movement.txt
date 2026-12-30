@@ -457,8 +457,7 @@ LOAD DATA INTO ds.t (d DATE) PARTITION BY d CLUSTER BY d FROM FILES(uris=['gs://
 
 # A load resolves the connection the exports refuse
 LOAD DATA INTO ds.t FROM FILES(uris=['gs://bucket/x.csv'], format='CSV') WITH CONNECTION sq_scratch.conn
-  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t]
-    connection: connection=sq_scratch.conn
+  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t] connection=sq_scratch.conn
     from_files_option_list: name=uris value=Literal(Array([String("gs://bucket/x.csv")]), ARRAY<STRING>)
     from_files_option_list: name=format value=Literal(String("CSV"), STRING)
 LOAD DATA INTO ds.t FROM FILES(uris=['gs://bucket/x.csv'], format='CSV') WITH CONNECTION us.nosuch
@@ -710,8 +709,7 @@ LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://Bucket_x-y.z/a b/é
 EXPORT DATA OPTIONS(uri='https://spanner.googleapis.com/projects/p/instances/i/databases/d', format='CLOUD_SPANNER', spanner_options='{"table": "t"}') AS SELECT 1 AS x
   BigQuery: Exporting to Cloud Spanner requires a reservation with ENTERPRISE edition or higher. See https://cloud.google.com/bigquery/docs/editions-intro for more information.
 EXPORT DATA WITH CONNECTION DEFAULT OPTIONS(uri='https://alloydb.googleapis.com/projects/p/locations/us/clusters/c/instances/i', format='ALLOYDB', alloydb_options='{}') AS SELECT 1 AS x
-  tree: ExportDataStmt
-    connection: connection=$connection_default
+  tree: ExportDataStmt connection=$connection_default
     option_list: name=uri value=Literal(String("https://alloydb.googleapis.com/projects/p/locations/us/clusters/c/instances/i"), STRING)
     option_list: name=format value=Literal(String("ALLOYDB"), STRING)
     option_list: name=alloydb_options value=Literal(String("{}"), STRING)

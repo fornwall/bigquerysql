@@ -82,7 +82,8 @@ tree_types! {
         pub group_variable_list: Vec<GraphMakeArrayVariable>,
         pub path_mode: Option<GraphPathModeKind>,
         pub search_prefix: Option<GraphPathSearchPrefix>,
-        pub path_cost: Option<GraphPathCost>,
+        /// The common type of the edge costs of a cheapest-path search.
+        pub cost_supertype: Option<Type>,
         pub column_list: Vec<ResolvedColumn>,
     }
 
@@ -147,13 +148,6 @@ impl GraphLabelExpr {
             | Self::Nary { parse_location, .. } => *parse_location,
         }
     }
-}
-
-/// The common type of the edge costs of a cheapest-path search.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct GraphPathCost {
-    pub cost_supertype: Type,
 }
 
 labelled_enum! {
