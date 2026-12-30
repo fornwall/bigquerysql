@@ -124,22 +124,50 @@ fn a_property_graph_read_back_keeps_an_edge_whose_key_type_changed() {
     tree_with(&catalog, &as_read, sql).unwrap();
 }
 
-// BigQuery refuses a view as a history TABLE argument, at the view's creation too, and
-// answers a pipe CALL over a view with an internal error.
+// BigQuery refuses a view as a history TABLE argument, at the creation of a view too, and answers a
+// pipe CALL over a view with an internal error.
 #[test]
-fn a_history_call_over_a_view_is_unsupported() {
+fn a_history_call_over_a_view_is_refused() {
     let catalog = FailingView::default();
-    for sql in [
-        "SELECT a FROM APPENDS(TABLE v, NULL, NULL)",
-        "CREATE VIEW w AS SELECT a FROM APPENDS(TABLE v, NULL, NULL)",
-        "FROM v |> CALL APPENDS(NULL, NULL) |> SELECT a",
-        "CREATE VIEW w AS FROM v |> CALL APPENDS(NULL, NULL) |> SELECT a",
-    ] {
-        let error = tree(&catalog, sql).unwrap_err();
-        assert_eq!(
-            error.kind(),
+    for (kind, body) in [
+        (
+            ErrorKind::Analysis(AnalysisKind::InvalidValue),
+            "SELECT a FROM APPENDS(TABLE v, NULL, NULL)",
+        ),
+        (
             ErrorKind::Unsupported,
-            "for `{sql}`: {error:?}"
-        );
+            "FROM v |> CALL APPENDS(NULL, NULL) |> SELECT a",
+        ),
+    ] {
+        for sql in [body.to_owned(), format!("CREATE VIEW w AS {body}")] {
+            let error = tree(&catalog, &sql).unwrap_err();
+            assert_eq!(error.kind(), kind, "for `{sql}`: {error:?}");
+        }
+    }
+}
+
+#[test]
+fn a_snapshot_has_a_history_as_the_input_of_a_pipe_alone() {
+    let named = |name: &str, kind| SimpleTable {
+        kind,
+        change_history_enabled: true,
+        ..table(name, "a INT64")
+    };
+    let catalog = SimpleCatalog::new()
+        .with_table(named("s", TableKind::Snapshot))
+        .with_table(named("m", TableKind::MaterializedView));
+    for function in ["APPENDS", "CHANGES"] {
+        for (name, is_answered) in [("s", true), ("m", false)] {
+            let error = tree(&catalog, &format!("SELECT x FROM {function}(TABLE {name})"));
+            assert_eq!(
+                error.unwrap_err().message(),
+                format!("Change history are not supported on {name}")
+            );
+            let piped = tree(
+                &catalog,
+                &format!("FROM {name} |> CALL {function}(NULL, NULL)"),
+            );
+            assert_eq!(piped.is_ok(), is_answered, "{function} of {name}");
+        }
     }
 }

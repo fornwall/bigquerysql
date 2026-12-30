@@ -34,15 +34,21 @@ pub(super) fn resolve(
     let mut columns = match base_table(&relation.scan) {
         Some(scan) => {
             match scan.table.kind {
+                TableKind::View | TableKind::MaterializedView | TableKind::Snapshot
+                    if is_table_clause =>
+                {
+                    let name = analyzer.catalog.canonical_table_name(&*scan.table);
+                    let name = name.unwrap_or_else(|| scan.path.to_string());
+                    return Err(Error::analysis(
+                        AnalysisKind::InvalidValue,
+                        format!("Change history are not supported on {name}"),
+                    ));
+                }
                 TableKind::View | TableKind::MaterializedView => {
-                    return Err(Error::unsupported(if is_table_clause {
-                        "a history TVF whose TABLE argument names a view, which BigQuery rejects, \
-                         in a stored body too, as `Change history are not supported on \
-                         <project>:<dataset>.<view>`"
-                    } else {
+                    return Err(Error::unsupported(
                         "a history TVF over a read of a view, which BigQuery answers with an \
-                         internal error"
-                    }));
+                         internal error",
+                    ));
                 }
                 TableKind::External => {
                     return Err(Error::unsupported("change history of external tables"));
@@ -98,7 +104,7 @@ fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<
     let numbered = analyzer.catalog.numbered_table_name(&*scan.table);
     let table = numbered.unwrap_or_else(|| scan.path.to_string());
     Err(Error::analysis(
-        AnalysisKind::CatalogFailure,
+        AnalysisKind::InvalidValue,
         format!(
             "Change history is not enabled for table {table}. Please refer to \
              https://cloud.google.com/bigquery/docs/change-history#change_history_functions \

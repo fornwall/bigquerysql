@@ -197,9 +197,9 @@ pub enum AnalysisKind {
     TypeMismatch,
     /// The input exceeds a nesting or size limit.
     ResourceExhausted,
-    /// An invalid option value, column default, clustering, key or connection, or an invalid name
-    /// of a field or of an object, which BigQuery reports as an invalid value rather than an
-    /// invalid query.
+    /// An invalid option value, column default, clustering, key or connection, an invalid name of
+    /// a field or of an object, or a table without a change history that is asked for one, which
+    /// BigQuery reports as an invalid value rather than an invalid query.
     InvalidValue,
     /// A primary key added to a table that has one, which BigQuery reports as a duplicate.
     AlreadyExists,
