@@ -587,7 +587,7 @@ impl Analyzer<'_> {
         if select_may_resolve_twice(select, input.kind) {
             self.block.subqueries = SelectSubqueries::recording();
         }
-        let mut items = Vec::new();
+        let mut items = Vec::with_capacity(select.select_list.len());
         // The items before the last one that may hold a subquery.
         let earlier_columns = match input.kind {
             SelectKind::Query | SelectKind::QueryWithoutFrom => {
