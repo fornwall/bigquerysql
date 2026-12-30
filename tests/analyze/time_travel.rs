@@ -111,7 +111,7 @@ fn a_table_with_a_snapshot_has_the_columns_of_that_time() {
         CREATE TABLE d.n COPY t FOR SYSTEM_TIME AS OF '2026-01-01'
           tree: copy_from: TableScan table=t_then path=t
         CREATE SNAPSHOT TABLE d.n CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'
-          tree: clone_from: TableScan table=t_then path=t
+          tree: clone_from: table=t_then path=t
         ",
     );
 }

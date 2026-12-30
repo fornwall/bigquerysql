@@ -231,10 +231,10 @@ CREATE TABLE d.t2 LIKE t CLUSTER BY label OPTIONS(description='d')
 # Create table clone and copy resolve the source into a scan
 CREATE TABLE d.t2 CLONE t
   tree: CreateTableStmt name_path=[d, t2]
-    clone_from: TableScan table=t path=t
+    clone_from: table=t path=t
 CREATE TABLE d.t2 COPY t
   tree: CreateTableStmt name_path=[d, t2]
-    copy_from: TableScan table=t path=t
+    copy_from: table=t path=t
 
 # A partition option reads the partitioning the derived table inherits
 CREATE TABLE d.t2 COPY t OPTIONS(partition_expiration_days=NULL)
@@ -262,15 +262,15 @@ CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(description='a', description='b')
 # For system time as of resolves onto the clone sources scan
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'
   tree: CreateTableStmt name_path=[d, t2]
-    clone_from: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1767225600000000), TIMESTAMP, has_explicit_type)
+    clone_from: table=t path=t for_system_time_expr=Literal(Timestamp(1767225600000000), TIMESTAMP, has_explicit_type)
 
 # A snapshot clones a table scan and keeps its own options
 CREATE SNAPSHOT TABLE IF NOT EXISTS ds.snap CLONE KeyValue FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() OPTIONS(description = 'd', expiration_timestamp = '2030-01-01', labels = [('a', 'b')])
   tree: CreateSnapshotTableStmt name_path=[ds, snap] create_mode=CreateIfNotExists
+    clone_from: table=KeyValue path=KeyValue for_system_time_expr=FunctionCall(current_timestamp, TIMESTAMP)
     option_list: name=description value=Literal(String("d"), STRING)
     option_list: name=expiration_timestamp value=Literal(Timestamp(1893456000000000), TIMESTAMP)
     option_list: name=labels value=Literal(Array([Struct([String("a"), String("b")])]), ARRAY<STRUCT<STRING, STRING>>)
-    clone_from: TableScan table=KeyValue path=KeyValue for_system_time_expr=FunctionCall(current_timestamp, TIMESTAMP)
 
 # Or replace is refused before anything else is read
 CREATE OR REPLACE SNAPSHOT TABLE ds.snap CLONE no_such_table FOR SYSTEM_TIME AS OF no_such_name OPTIONS(zz_not_an_option = 1)

@@ -12,6 +12,8 @@ use crate::analyzer::hint_or_option::option_entries;
 use crate::ast;
 use crate::bigquery::clauses::missing_connection;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::Before;
+use crate::bigquery::option_setting::option_of_unpartitioned_table;
 use crate::bigquery::path::{
     SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
 };
@@ -115,7 +117,13 @@ impl Analyzer<'_> {
                     );
                 }
                 let scan = self.resolve_clone_or_copy_source(source, snapshot)?;
-                Some(Box::new(scan))
+                if scan.table.partitioning.is_none() {
+                    self.deferred_errors.defer(
+                        Before::Query,
+                        option_of_unpartitioned_table(&base.option_list, &scan.table.name),
+                    );
+                }
+                Some(scan)
             }
             None if base.like_table.is_none() && base.column_definition_list.is_empty() => {
                 reject!(stmt.span, "No column definitions in CREATE TABLE");

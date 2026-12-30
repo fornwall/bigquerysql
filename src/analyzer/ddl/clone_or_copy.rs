@@ -1,6 +1,7 @@
 use crate::analyzer::time_travel::{AcceptedSnapshot, check_snapshot_type};
-use crate::analyzer::{Analyzer, range_variable_name, wrap_in_filter};
+use crate::analyzer::{Analyzer, range_variable_name};
 use crate::ast;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::Result;
 use crate::resolved as r;
 
@@ -16,26 +17,29 @@ impl Analyzer<'_> {
     }
 
     /// Resolves the scan of `source`, whose [`source_snapshot`](Self::source_snapshot) is
-    /// `snapshot`.
+    /// `snapshot`. BigQuery refuses the filter that is to choose its partitions.
     pub(super) fn resolve_clone_or_copy_source(
         &mut self,
         source: &ast::TableDataSource,
         snapshot: Option<AcceptedSnapshot>,
-    ) -> Result<r::Scan> {
+    ) -> Result<Box<r::TableScan>> {
         let (mut table_scan, names) = self.scan_table_at(&source.path, None, snapshot.as_ref())?;
         self.read_view_body(&source.path, &*table_scan.table)?;
         if let Some((for_system_time, snapshot)) = source.for_system_time.as_ref().zip(snapshot) {
             check_snapshot_type(&snapshot.expression, for_system_time.expr.span())?;
             table_scan.for_system_time_expr = Some(Box::new(self.snapshot_time(snapshot)));
         }
-        let scan = r::Scan::Table(Box::new(table_scan));
-        let Some(where_clause) = &source.where_clause else {
-            return Ok(scan);
-        };
-        let scope = self.operand_scope(Some(range_variable_name(None, &source.path)), names);
-        let resolved = self.resolve_expr_in("WHERE clause", &where_clause.expr, &scope)?;
-        let predicate = self.coerce_to_bool(resolved, "WHERE clause", where_clause.expr.span())?;
-        Ok(wrap_in_filter(scan, predicate))
+        if let Some(where_clause) = &source.where_clause {
+            let scope = self.operand_scope(Some(range_variable_name(None, &source.path)), names);
+            let predicate = self.resolve_expr_in("WHERE clause", &where_clause.expr, &scope)?;
+            self.coerce_to_bool(predicate, "WHERE clause", where_clause.expr.span())?;
+            let clause = source.keyword();
+            self.deferred_errors.defer(
+                Before::Query,
+                invalid!("CREATE TABLE {clause} from partition not supported"),
+            );
+        }
+        Ok(Box::new(table_scan))
     }
 
     /// Reports a catalog failure to look up the table to create, which need not exist.

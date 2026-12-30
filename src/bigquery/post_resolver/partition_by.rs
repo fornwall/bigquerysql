@@ -2,7 +2,6 @@ use super::cluster_by::column_entry;
 use super::*;
 use crate::Catalog;
 use crate::analyzer::is_constant_expression;
-use crate::bigquery::option_setting::option_of_unpartitioned_table;
 use crate::column_schema::PartitionKind;
 use crate::types::DateTimestampPart;
 
@@ -222,29 +221,4 @@ pub(super) fn date_part(expr: &r::Expr) -> Option<DateTimestampPart> {
         Some(r::Value::DatePart(part)) => Some(*part),
         _ => None,
     }
-}
-
-/// Refuses the filter of a `CLONE` or `COPY`, which is to choose the partitions of `source`.
-pub(super) fn whole_source(source: &r::Scan, clause: &str) -> Result<()> {
-    if matches!(source, r::Scan::Filter(_)) {
-        reject!("CREATE TABLE {clause} from partition not supported");
-    }
-    Ok(())
-}
-
-pub(super) fn clone_or_copy(create: &r::CreateTableStmt) -> Result<()> {
-    let (source, clause) = match (&create.clone_from, &create.copy_from) {
-        (Some(source), _) => (source, "CLONE"),
-        (None, Some(source)) => (source, "COPY"),
-        (None, None) => return Ok(()),
-    };
-    whole_source(source, clause)?;
-    let r::Scan::Table(source) = &**source else {
-        return Ok(());
-    };
-    if source.table.partitioning.is_some() {
-        return Ok(());
-    }
-    let error = option_of_unpartitioned_table(&create.base.option_list, &source.table.name);
-    error.map_or(Ok(()), Err)
 }

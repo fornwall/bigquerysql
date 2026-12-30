@@ -116,9 +116,9 @@ tree_types! {
     pub struct CreateTableStmt {
         pub base: CreateTableBase,
         /// The source of `CREATE TABLE ... CLONE`.
-        pub clone_from: Option<Box<Scan>>,
+        pub clone_from: Option<Box<TableScan>>,
         /// The source of `CREATE TABLE ... COPY`.
-        pub copy_from: Option<Box<Scan>>,
+        pub copy_from: Option<Box<TableScan>>,
         pub partition_by_list: Vec<Expr>,
         pub cluster_by_list: Vec<Expr>,
     }
@@ -205,7 +205,7 @@ tree_types! {
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         /// The table the snapshot clones.
-        pub clone_from: Scan,
+        pub clone_from: Box<TableScan>,
         pub option_list: Vec<ResolvedOption>,
     }
 
