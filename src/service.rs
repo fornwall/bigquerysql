@@ -74,6 +74,15 @@ pub fn check_before_target_dataset(
     .check_before_target_dataset()
 }
 
+/// The tables that a statement names: those that its queries read, and those that it writes, copies,
+/// indexes, protects or references by a key, or whose columns or keys it changes. BigQuery finds
+/// them before it analyzes the statement, and names them in the job also if the analysis fails.
+pub fn tables_named_by(
+    statement: &ast::Statement,
+) -> Vec<ast::catalog_paths::CatalogTablePath<'_>> {
+    crate::bigquery::tables_before_analysis::tables_named_by(statement)
+}
+
 /// Evaluates the `FOR SYSTEM_TIME AS OF` snapshot times in a statement or expression through
 /// [`Catalog::read_table_snapshot`], as BigQuery does before it resolves the tables that `node`
 /// names.

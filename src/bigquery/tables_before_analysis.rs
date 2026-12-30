@@ -113,6 +113,14 @@ pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<
     })
 }
 
+/// The tables that `stmt` names, whether or not BigQuery looks them up before the analysis.
+pub(crate) fn tables_named_by(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
+    let stmt = stmt.unhinted();
+    let mut tables = tables_named_beside_queries(stmt);
+    tables.extend(Node::Statement(stmt).catalog_table_paths());
+    tables
+}
+
 fn tables_named_beside_queries(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
     use ast::StatementKind as S;
     let mut named = Vec::new();
@@ -203,4 +211,36 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
 
 pub(crate) fn invalid_location(text: &str) -> String {
     format!("Invalid location '{text}'")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tables_named_by;
+
+    #[test]
+    fn a_statement_names_tables_beside_those_that_its_queries_read() {
+        for (sql, expected) in [
+            (
+                "SELECT * FROM d.a, UNNEST(a.x) JOIN d.b USING (k)",
+                "d.a d.b",
+            ),
+            ("WITH a AS (SELECT * FROM d.b) SELECT * FROM a", "d.b"),
+            ("ASSERT EXISTS(SELECT * FROM d.a)", "d.a"),
+            ("INSERT INTO d.a SELECT * FROM d.b", "d.a d.b"),
+            ("CREATE TABLE d.a LIKE d.b AS SELECT * FROM d.c", "d.b d.c"),
+            (
+                "CREATE TABLE d.a (k INT64 REFERENCES d.b(k) NOT ENFORCED)",
+                "d.b",
+            ),
+            ("CREATE SEARCH INDEX i ON d.a(k)", "d.a"),
+            ("ALTER TABLE d.a DROP COLUMN k", "d.a"),
+            ("ALTER TABLE d.a SET OPTIONS (description = 'd')", ""),
+            ("DROP TABLE d.a", ""),
+        ] {
+            let statement = crate::parse(sql).expect(sql);
+            let tables = tables_named_by(&statement);
+            let names: Vec<_> = tables.iter().map(|table| table.path.to_sql()).collect();
+            assert_eq!(names.join(" "), expected, "{sql}");
+        }
+    }
 }
