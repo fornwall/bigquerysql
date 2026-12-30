@@ -78,7 +78,7 @@ fn equal_parts(
                     && equal_elements(&a.edge_type, &b.edge_type, comparison, visited)
         }
         (Type::Enum(a), Type::Enum(b)) => a.name == b.name,
-        (Type::Measure(a), Type::Measure(b)) => a == b,
+        (Type::Measure(a), Type::Measure(b)) => Arc::ptr_eq(a, b),
         _ => discriminant(left) == discriminant(right),
     }
 }

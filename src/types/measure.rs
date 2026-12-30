@@ -1,16 +1,14 @@
-use std::sync::Arc;
-
 use super::Type;
 use crate::resolved::Expr;
 
-/// The result type and identity of one measure.
+/// One measure: the type that aggregating it produces and, if known, how it is aggregated.
 ///
-/// Clones preserve identity; independently constructed measures remain distinct
-/// even when their result types match. This is an analysis type, not a SQL type name.
-#[derive(Debug, Clone)]
+/// Two [`Type::Measure`]s are equal if they share it; measures that are constructed independently
+/// remain distinct even when their result types match. This is an analysis type, not a SQL type name.
+#[derive(Debug)]
 pub struct MeasureType {
     result_type: Type,
-    identity: Arc<Option<MeasureDefinition>>,
+    definition: Option<MeasureDefinition>,
 }
 
 /// What `AGG` computes from the values of a measure.
@@ -33,7 +31,7 @@ impl MeasureType {
     pub fn new(result_type: Type) -> Self {
         Self {
             result_type,
-            identity: Arc::new(None),
+            definition: None,
         }
     }
 
@@ -41,7 +39,7 @@ impl MeasureType {
     pub fn defined_by(definition: MeasureDefinition) -> Self {
         Self {
             result_type: definition.expr.ty().clone(),
-            identity: Arc::new(Some(definition)),
+            definition: Some(definition),
         }
     }
 
@@ -52,17 +50,9 @@ impl MeasureType {
 
     /// The definition of a measure that `GRAPH_EXPAND` returns.
     pub fn definition(&self) -> Option<&MeasureDefinition> {
-        (*self.identity).as_ref()
+        self.definition.as_ref()
     }
 }
-
-impl PartialEq for MeasureType {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.identity, &other.identity)
-    }
-}
-
-impl Eq for MeasureType {}
 
 impl Type {
     pub(crate) fn contains_measure(&self) -> bool {
