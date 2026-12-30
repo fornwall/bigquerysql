@@ -24,7 +24,7 @@ pub(super) fn graph_query_body(
 impl Parser<'_> {
     pub(crate) fn parse_braced_graph_subquery(&mut self) -> Query {
         let open = self.expect(TokenKind::LBrace);
-        let graph = self.parse_optional_graph_name();
+        let graph = self.at(kw::GRAPH).then(|| self.parse_graph_name());
         self.require_graph_operation_block();
         let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new()));
         let span = open.to(self.expect_or(TokenKind::RBrace, &["NEXT"]));
@@ -39,7 +39,8 @@ impl Parser<'_> {
         hint: Option<Box<Hint>>,
     ) -> Expr {
         let open = self.expect(TokenKind::LBrace);
-        let graph = self.parse_optional_graph_name();
+        // Elsewhere the word names the path of a pattern.
+        let graph = (self.at_keyword_path(kw::GRAPH)).then(|| self.parse_graph_name());
         let is_pattern = !self.graph_operation_block_starts_at(0) || self.at_nth(1, TokenKind::Eq);
         let (body, query_span) = if is_pattern {
             let pattern = self.recurse(Self::parse_graph_pattern);
@@ -71,11 +72,8 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_optional_graph_name(&mut self) -> Option<PathExpression> {
-        let has_name = self.at(kw::GRAPH) && !self.at_nth(1, TokenKind::Eq);
-        has_name.then(|| {
-            self.bump();
-            self.parse_path_expression()
-        })
+    fn parse_graph_name(&mut self) -> PathExpression {
+        self.expect(kw::GRAPH);
+        self.parse_path_expression()
     }
 }

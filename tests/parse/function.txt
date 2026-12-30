@@ -198,6 +198,10 @@ create table function f
   Syntax error: Expected ( at [1:24]
 create table function a.f as (select 1)
   Syntax error: Expected ( at [1:26]
+create table function a.f returns int64 as (select 1) x
+  Syntax error: Expected ( at [1:26]
+create table function a.f as (select 1
+  Syntax error: Expected ")" but got end of statement at [1:39]
 create function f as (1)
   Syntax error: Expected "(" or "." but got keyword AS at [1:19]
 

@@ -270,3 +270,8 @@ SELECT 1 NOT IN (2) IS SOURCE OF e
 SELECT 1 IN UNNEST([2]) IS SOURCE OF e
 SELECT 1 = ANY (2, 3) IS SOURCE OF e
 SELECT 'a' LIKE ANY ('b', 'c') IS LABELED M
+
+# The NOT of a predicate starts no item after a comma that can end a list
+SELECT 1, NOT LIKE NULL
+  Syntax error: Expected end of input but got keyword NOT at [1:11]
+SELECT 1, NOT 2

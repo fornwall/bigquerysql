@@ -31,6 +31,8 @@ RUN foo.bar(a => 'b')
   RUN statement is not supported. at [1:1]
 RUN
   Syntax error: Unexpected end of statement at [1:4]
+RUN f(a = 'b', 1
+  Syntax error: Expected ")" but got integer literal "1" at [1:16]
 RUN foo
   Syntax error: Expected "(" or "." but got end of statement at [1:8]
 RUN 'a' (a)

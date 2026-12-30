@@ -12,10 +12,8 @@ impl Parser<'_> {
     pub(super) fn parse_create_table_function(&mut self, head: CreateHead) -> Statement {
         let is_if_not_exists = self.parse_if_not_exists();
         let name = self.parse_path_expression();
-        if !self.at(TokenKind::LParen) {
-            self.fail(self.empty_span_after_prev(), "Expected (");
-        }
-        let declaration = self.parse_function_declaration(name);
+        let after_name = self.empty_span_after_prev();
+        let parameters = (self.at(TokenKind::LParen)).then(|| self.parse_function_parameters());
         let (mut returns, mut scalar_returns) = (None, None);
         if let Some(start) = self.eat_span(kw::RETURNS) {
             match self.parse_type_or_tvf_schema() {
@@ -58,11 +56,19 @@ impl Parser<'_> {
             }
             FunctionBody::Query(Box::new(self.parse_query_after_as()))
         });
+        let Some(parameters) = parameters else {
+            self.fail(after_name, "Expected (");
+            return self.no_statement();
+        };
         if let Some(span) = scalar_returns {
             self.fail(span, "Expected keyword TABLE");
         }
         CreateTableFunctionStatement {
-            declaration,
+            declaration: FunctionDeclaration {
+                span: name.span.to(parameters.span),
+                name,
+                parameters,
+            },
             returns,
             options,
             language,

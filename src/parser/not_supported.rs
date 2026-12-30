@@ -53,7 +53,7 @@ impl Parser<'_> {
                 p.expect([TokenKind::Eq, TokenKind::FatArrow]);
                 p.expect_string_literal();
             };
-            self.comma_separated_with_trailing_comma(argument, |p| !p.at(TokenKind::RParen));
+            self.comma_separated_with_trailing_comma(argument, Self::at_identifier);
         }
         self.expect(TokenKind::RParen);
     }

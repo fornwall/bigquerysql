@@ -31,5 +31,9 @@ SELECT VALUE {MATCH}
   Syntax error: Unexpected "}" at [1:20]
 SELECT EXISTS {}
   Syntax error: Unexpected "}" at [1:16]
+SELECT EXISTS { GRAPH }
+  Syntax error: Expected "=" but got "}" at [1:23]
+SELECT ARRAY { GRAPH = (a) RETURN 1 }
+  Syntax error: Unexpected "=" at [1:22]
 SELECT EXISTS {1}
   Syntax error: Unexpected integer literal "1" at [1:16]

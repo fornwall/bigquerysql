@@ -181,8 +181,7 @@ impl Parser<'_> {
                 | TokenKind::LBracket
                 | TokenKind::LBrace
                 | TokenKind::Keyword(
-                    kw::NOT
-                        | kw::TRUE
+                    kw::TRUE
                         | kw::FALSE
                         | kw::NULL
                         | kw::CASE
@@ -194,7 +193,8 @@ impl Parser<'_> {
                         | kw::STRUCT
                         | kw::NEW
                 )
-        ) || self.at_parameter(0)
+        ) || self.at(kw::NOT) && !self.at_nth(1, [kw::BETWEEN, kw::DISTINCT, kw::IN, kw::LIKE])
+            || self.at_parameter(0)
             || self.at_function_name_keyword()
             || self.peek_with_expression(0)
             || self.at(TokenKind::DoubleStar)
