@@ -45,6 +45,7 @@ impl<'a> Request<'a> {
     }
 
     pub(crate) fn analyze(&self) -> Result<Analysis> {
+        self.refuse_to_follow_a_temporary_function()?;
         let keys = if kms_keys_read_before_analysis(self.statement).is_empty() {
             Vec::new()
         } else {
@@ -195,7 +196,29 @@ impl<'a> Request<'a> {
         Ok(())
     }
 
+    /// BigQuery creates no function that stays after a temporary one, and says so before anything
+    /// else.
+    fn refuse_to_follow_a_temporary_function(&self) -> Result<()> {
+        use ast::StatementKind as S;
+        let created = match &self.statement.unhinted().kind {
+            S::CreateFunction(create) if create.scope != ast::CreateScope::Temporary => {
+                "CREATE FUNCTION"
+            }
+            S::CreateTableFunction(_) => "CREATE TABLE FUNCTION",
+            _ => return Ok(()),
+        };
+        if !self.options.follows_temporary_function {
+            return Ok(());
+        }
+        let error = invalid!(
+            self.statement.span,
+            "{created} statement cannot be combined with CREATE TEMP FUNCTION statements"
+        );
+        Err(error.with_source(self.sql))
+    }
+
     pub(crate) fn check_before_target_dataset(&self) -> Result<()> {
+        self.refuse_to_follow_a_temporary_function()?;
         self.evaluate_before_routing()?;
         if let Some(error) = clause_error(self.statement) {
             return Err(error.with_source(self.sql));

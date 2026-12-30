@@ -123,7 +123,7 @@ fn case_files_have_their_recorded_outcomes() {
                     follows_temporary_function: true,
                     ..AnalyzeOptions::default()
                 };
-                tree_with(&catalog, &options, sql)
+                cluster_by::request_tree(sql, &options)
             }
             "called_body" => called_body::tree(sql),
             "default_time_zone" => default_time_zone::tree(sql),
