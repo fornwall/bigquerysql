@@ -5,27 +5,21 @@ from unittest import mock
 
 import verify_with_bigquery as verifier
 
-oracle = verifier.oracle
-
 
 class Answers(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "rows.tsv"
-        self.cache = oracle.Cache(Path(directory.name) / "cache.jsonl")
-        self.addCleanup(self.cache.close)
-        self.addCleanup(oracle.use_project, oracle.PROJECT)
-        oracle.use_project("smallquery-billing")
-        no_network = mock.patch.object(oracle, "post", side_effect=RuntimeError("HTTP 503"))
-        no_network.start()
-        self.addCleanup(no_network.stop)
+        self.oracle = verifier.bq_oracle.Oracle(Path(directory.name) / "cache.jsonl", "smallquery-billing")
+        self.addCleanup(self.oracle.close)
+        self.oracle.post = mock.Mock(side_effect=RuntimeError("HTTP 503"))
 
     def answer(self, sql, reply, probed, date="2026-08-01T12:00:00+00:00"):
         for text, answer in ((sql, reply), (sql + " @@@@", probed)):
-            self.cache.put("dry", "", text, answer)
-            self.cache.fetched[("dry", oracle.PROJECT, "", text)] = date
-        return verifier.answers([("case", sql)], self.cache, "token")[0]
+            row = {"reply": answer, "fetched": date}
+            self.oracle.rows("dry")["smallquery-billing", "", text] = row
+        return verifier.answers([("case", sql)], self.oracle)[0]
 
     def test_an_error_after_the_parser_is_acceptance(self):
         probed = 'Syntax error: Expected end of input but got "@@" at [1:16]'
@@ -44,8 +38,8 @@ class Answers(unittest.TestCase):
 
     def test_a_transport_failure_is_no_answer(self):
         with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
-            verifier.answers([("case", "SELECT 1")], self.cache, "token")
-        self.assertEqual(self.cache.entries, {})
+            verifier.answers([("case", "SELECT 1")], self.oracle)
+        self.assertEqual(self.oracle.rows("dry"), {})
 
     def test_malformed_and_repeated_rows_are_refused(self):
         self.path.write_text("# header\n\na\tSELECT 1\\n\n")
