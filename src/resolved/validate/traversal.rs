@@ -109,15 +109,16 @@ impl<'stmt> Validator<'stmt> {
             self.allow_calls(&base.aggregate_list);
         }
         match scan {
-            Scan::Table(s) => self.define(&s.column_list),
-            Scan::RelationArgument(s) => self.define(&s.column_list),
-            Scan::Tvf(s) => self.define(&s.column_list),
-            Scan::Array(s) => {
-                let columns = [&s.element_column]
-                    .into_iter()
-                    .chain(&s.array_offset_column);
-                self.define(columns);
-            }
+            Scan::Table(_)
+            | Scan::RelationArgument(_)
+            | Scan::Tvf(_)
+            | Scan::SetOperation(_)
+            | Scan::Recursive(_)
+            | Scan::RecursiveRef(_)
+            | Scan::WithRef(_)
+            | Scan::GraphNode(_)
+            | Scan::GraphEdge(_) => self.define(scan.column_list()),
+            Scan::Array(s) => self.define(s.unnested_columns()),
             Scan::Sample(s) => self.define(&s.weight_column),
             Scan::Pivot(s) => {
                 let calls = s.pivot_expr_list.iter().map(|pivot| &raw const pivot.expr);
@@ -133,12 +134,6 @@ impl<'stmt> Validator<'stmt> {
                     self.allow_calls(&group.aggregate_list);
                 }
             }
-            Scan::SetOperation(s) => self.define(&s.column_list),
-            Scan::Recursive(s) => self.define(&s.column_list),
-            Scan::RecursiveRef(s) => self.define(&s.column_list),
-            Scan::WithRef(s) => self.define(&s.column_list),
-            Scan::GraphNode(s) => self.define(&s.column_list),
-            Scan::GraphEdge(s) => self.define(&s.column_list),
             Scan::GraphPath(s) => {
                 self.define(&s.path);
                 if s.quantifier.is_some() {
@@ -246,10 +241,7 @@ impl<'stmt> Validator<'stmt> {
                 Node::Scan(Scan::Array(s)) => {
                     let input = s.input.as_deref().map_or_default(Scan::column_list);
                     let input = scope.with_visible(IdSet::of(input));
-                    let columns = [&s.element_column]
-                        .into_iter()
-                        .chain(&s.array_offset_column);
-                    let joined = scope.with_visible(input.visible.with(columns));
+                    let joined = scope.with_visible(input.visible.with(s.unnested_columns()));
                     pending.push(&s.join_expr, &joined);
                     pending.push([&s.array_expr], &input);
                     pending.push(s.input.as_deref(), &scope);

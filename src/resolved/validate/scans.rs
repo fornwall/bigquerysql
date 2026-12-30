@@ -19,6 +19,15 @@ impl MatchRecognizeScan {
     }
 }
 
+impl ArrayScan {
+    /// The columns the scan defines for an element and its offset.
+    pub(super) fn unnested_columns(&self) -> impl Iterator<Item = &ResolvedColumn> {
+        [&self.element_column]
+            .into_iter()
+            .chain(&self.array_offset_column)
+    }
+}
+
 fn computed_columns(computed: &[ComputedColumn]) -> impl Iterator<Item = &ResolvedColumn> {
     computed.iter().map(|computed| &computed.column)
 }
@@ -84,11 +93,8 @@ impl Validator<'_> {
                     self.check_expr_type("join_expr", condition, &Type::Bool);
                 }
                 let columns = s.input.as_deref().map_or_default(Scan::column_list);
-                let columns = columns.iter().chain([&s.element_column]);
-                (
-                    IdSet::default(),
-                    IdSet::of(columns.chain(&s.array_offset_column)),
-                )
+                let columns = columns.iter().chain(s.unnested_columns());
+                (IdSet::default(), IdSet::of(columns))
             }
             Scan::Sample(s) => {
                 let input = input(&s.input_scan);
