@@ -113,3 +113,21 @@ fn a_part_of_a_tree_renders_as_it_does_in_its_statement() {
             .contains(&lines.map(|line| format!("          {line}\n")).concat())
     );
 }
+
+#[test]
+fn a_path_renders_as_a_value_and_as_syntax() {
+    for (sql, literal, text) in [
+        ("SELECT * FROM proj.ds.tbl", "proj.ds.tbl", "proj.ds.tbl"),
+        (
+            "SELECT * FROM `my project`.`select`",
+            "`my project`.`select`",
+            "my project.select",
+        ),
+        ("SELECT * FROM t", "t", "t"),
+    ] {
+        let tree = parse(sql);
+        let path = tree.as_node().catalog_paths()[0];
+        assert_eq!(path.to_sql(), literal);
+        assert_eq!(path.to_string(), text);
+    }
+}

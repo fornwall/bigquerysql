@@ -1,5 +1,5 @@
 use bigquerysql::ast::visit::Visitable as _;
-use bigquerysql::{Result, parse, parse_expression, parse_script, parse_statements};
+use bigquerysql::{Result, parse, parse_expression, parse_script, parse_statements, parse_type};
 
 /// The outcome of [`parse`], whose error the other entry points for statements must agree with.
 pub(crate) fn parse_with_all(sql: &str) -> Result<String> {
@@ -10,7 +10,7 @@ pub(crate) fn parse_with_all(sql: &str) -> Result<String> {
     Ok(result?.debug_string(sql))
 }
 
-pub(crate) fn error<T>(result: Result<T>) -> String {
+fn error<T>(result: Result<T>) -> String {
     result.map(drop).unwrap_err().to_string()
 }
 
@@ -59,6 +59,27 @@ fn a_reserved_label_after_a_semicolon_is_the_error_of_every_entry_point() {
             error,
             "Reserved keyword 'select' may not be used as a label name without backticks \
              at [1:11]"
+        );
+    }
+}
+
+#[test]
+fn only_a_script_may_be_empty() {
+    for sql in ["", "   ", "  \n\n"] {
+        assert_eq!(
+            [
+                error(parse(sql)),
+                error(parse_type(sql)),
+                error(parse_expression(sql))
+            ],
+            ["statement", "type", "expression"]
+                .map(|root| format!("Syntax error: Unexpected end of {root} at [1:1]"))
+        );
+    }
+    for (sql, at) in [("", "[0-0]"), ("   ", "[3-3]")] {
+        assert_eq!(
+            parse_script(sql).unwrap().debug_string(sql),
+            format!("Script {at} []\n  StatementList {at} []\n")
         );
     }
 }
