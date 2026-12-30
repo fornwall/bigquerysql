@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
 use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
 use crate::lexer::keyword::str_lt;
@@ -422,8 +423,10 @@ impl BuiltinFunction {
     /// Finds the function a call of `path` names, by its name or an alias of it in any case.
     /// An internal function has no such name.
     pub fn lookup(path: &[&str]) -> Option<Self> {
-        let mut name = path.join(".");
-        name.make_ascii_lowercase();
+        let name = match path {
+            [name] => name.to_lower(),
+            _ => path.join(".").to_lower(),
+        };
         let by_length = |a: &str, b: &str| a.len().cmp(&b.len()).then_with(|| a.cmp(b));
         let at = NAMES.binary_search_by(|registered| by_length(registered.text(), &name));
         Some(NAMES[at.ok()?].function).filter(|function| !function.is_internal())
