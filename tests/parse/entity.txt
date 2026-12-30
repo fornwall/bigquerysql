@@ -119,6 +119,14 @@ CREATE TEMP FOOBAR a.b
 CREATE FOOBAR a.b
   FOOBAR is not a supported object type at [1:8]
 
+# The type is refused before the token after it is read
+CREATE FOOBAR »
+  FOOBAR is not a supported object type at [1:8]
+DROP `row` "a
+  `row` is not a supported object type at [1:6]
+ALTER SCHEMA s ADD LINK » r OPTIONS(a=b)
+  LINK is not a supported nested object type at [1:20]
+
 # A create scope before data policy is refused at the type word
 CREATE OR REPLACE TEMP data_policy dp
   Syntax error: Unexpected keyword DATA_POLICY at [1:24]
