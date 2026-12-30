@@ -3,7 +3,7 @@
 The crate is experimental: any release may change its API. This lists what a caller has to change
 and what is new. How each answer moved closer to BigQuery's is in the history of the repository.
 
-## Unreleased
+## 0.6.0 - 2026-12-30
 
 ### Changed
 
