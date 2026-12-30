@@ -8,13 +8,13 @@ ALTER TABLE t REBUILD
 ALTER TABLE t SET AS JSON '{}'
   ALTER TABLE SET AS is not supported at [1:15]
 SET x = 1
-  unsupported: resolving SET
+  unsupported: a statement that only a script runs
 SET (a, b) = (1, 2)
-  unsupported: resolving SET
+  unsupported: a statement that only a script runs
 SET @@s = 1
-  unsupported: resolving SET
+  unsupported: a statement that only a script runs
 EXECUTE IMMEDIATE 'select 1' INTO a USING 1 AS x
-  unsupported: resolving EXECUTE IMMEDIATE
+  unsupported: a statement that only a script runs
 
 # Create table with connection records the connection
 CREATE TABLE t1 (x INT64) WITH CONNECTION sq_scratch.conn OPTIONS(storage_uri = 'gs://bucket/')

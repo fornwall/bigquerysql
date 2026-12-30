@@ -1,7 +1,7 @@
 use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns};
 use crate::analysis::Analysis;
-use crate::ast;
 use crate::ast::visit::Node;
+use crate::ast::{self, StatementKind as S};
 use crate::bigquery::object_name::target_error;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
 use crate::catalog::Catalog;
@@ -24,9 +24,7 @@ pub(crate) fn analyze(
     let resolved = resolve(&mut analyzer, stmt).map_err(|error| {
         let error = match stmt.kind {
             // BigQuery runs the statement as a script.
-            ast::StatementKind::Call(_) | ast::StatementKind::CreateProcedure(_)
-                if !analyze_options.in_script_or_session =>
-            {
+            S::Call(_) | S::CreateProcedure(_) if !analyze_options.in_script_or_session => {
                 error.of_script_step(stmt.span)
             }
             _ => error,
@@ -77,7 +75,7 @@ pub(super) fn finish_analysis(
 }
 
 pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<r::Statement> {
-    if let ast::StatementKind::Hinted(hinted) = &stmt.kind {
+    if let S::Hinted(hinted) = &stmt.kind {
         let resolved = resolve(analyzer, &hinted.statement)?;
         analyzer.statement_hints = analyzer.resolve_hint(Some(&hinted.hint))?;
         return Ok(resolved);
@@ -98,13 +96,12 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         error => error,
     };
 
-    let unsupported = |construct: &str| Err(Error::unsupported(format!("resolving {construct}")));
     let transaction = |command| Ok(r::Statement::Transaction(r::TransactionStmt { command }));
     let mut resolved = match &stmt.kind {
-        ast::StatementKind::Hinted(_) => {
+        S::Hinted(_) => {
             unreachable!("a hinted statement returned above")
         }
-        ast::StatementKind::Query(qs) => {
+        S::Query(qs) => {
             let (query, Scope { columns, .. }) =
                 analyzer.resolve_query(&qs.query, QUERY_PRODUCER)?;
             let query = r::QueryStmt {
@@ -115,83 +112,76 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
             Ok(r::Statement::Query(query))
         }
 
-        ast::StatementKind::Subpipeline(_) => unsupported("a standalone subpipeline"),
-        ast::StatementKind::CreateTable(c) => analyzer.resolve_create_table(c),
-        ast::StatementKind::CreateExternalTable(c) => analyzer.resolve_create_external_table(c),
-        ast::StatementKind::CreateSnapshotTable(c) => analyzer.resolve_create_snapshot_table(c),
-        ast::StatementKind::CreateFunction(c) => {
+        S::Subpipeline(_) => Err(Error::unsupported("a standalone subpipeline")),
+        S::CreateTable(c) => analyzer.resolve_create_table(c),
+        S::CreateExternalTable(c) => analyzer.resolve_create_external_table(c),
+        S::CreateSnapshotTable(c) => analyzer.resolve_create_snapshot_table(c),
+        S::CreateFunction(c) => {
             analyzer.defer_body();
             analyzer.resolve_create_function(c)
         }
-        ast::StatementKind::CreateTableFunction(c) => {
+        S::CreateTableFunction(c) => {
             analyzer.defer_body();
             analyzer.resolve_create_table_function(c)
         }
-        ast::StatementKind::CreateProcedure(c) => analyzer.resolve_create_procedure(c),
-        ast::StatementKind::CreateView(c) => {
+        S::CreateProcedure(c) => analyzer.resolve_create_procedure(c),
+        S::CreateView(c) => {
             if c.kind == ast::ViewKind::View {
                 analyzer.defer_body();
             }
             analyzer.resolve_create_view(c)
         }
-        ast::StatementKind::CreateIndex(c) => analyzer.resolve_create_index(c),
-        ast::StatementKind::CreateModel(c) => analyzer.resolve_create_model(c),
-        ast::StatementKind::CreateSchema(c) => analyzer.resolve_create_schema(c),
-        ast::StatementKind::CreateExternalSchema(c) => analyzer.resolve_create_external_schema(c),
-        ast::StatementKind::CreateConnection(c) => analyzer.resolve_create_connection(c),
-        ast::StatementKind::CreatePropertyGraph(c) => analyzer.resolve_create_property_graph(c),
-        ast::StatementKind::CreateRowAccessPolicy(c) => {
-            analyzer.resolve_create_row_access_policy(c)
-        }
-        ast::StatementKind::CreateEntity(c) => analyzer.resolve_create_entity(c),
-        ast::StatementKind::Drop(d) => analyzer.resolve_drop(d),
-        ast::StatementKind::DropRowAccessPolicy(d) => analyzer.resolve_drop_row_access_policy(d),
-        ast::StatementKind::DropAllRowAccessPolicies(d) => {
-            analyzer.resolve_drop_all_row_access_policies(d)
-        }
-        ast::StatementKind::Undrop(u) => analyzer.resolve_undrop(u),
-        ast::StatementKind::Grant(g) => analyzer.resolve_grant(g),
-        ast::StatementKind::Revoke(r) => analyzer.resolve_revoke(r),
-        ast::StatementKind::DropEntity(s) => analyzer.resolve_drop_entity(s),
-        ast::StatementKind::Alter(a) => analyzer.resolve_alter(a),
-        ast::StatementKind::AlterIndex(s) => analyzer.resolve_alter_index(s),
-        ast::StatementKind::AlterEntity(s) => analyzer.resolve_alter_entity(s),
-        ast::StatementKind::Insert(i) => analyzer.resolve_insert(i),
-        ast::StatementKind::Delete(d) => analyzer.resolve_delete(d),
-        ast::StatementKind::Update(u) => analyzer.resolve_update(u),
-        ast::StatementKind::Merge(m) => analyzer.resolve_merge(m),
-        ast::StatementKind::Truncate(t) => analyzer.resolve_truncate(t),
-        ast::StatementKind::Begin(b) if b.modes.is_some() => {
+        S::CreateIndex(c) => analyzer.resolve_create_index(c),
+        S::CreateModel(c) => analyzer.resolve_create_model(c),
+        S::CreateSchema(c) => analyzer.resolve_create_schema(c),
+        S::CreateExternalSchema(c) => analyzer.resolve_create_external_schema(c),
+        S::CreateConnection(c) => analyzer.resolve_create_connection(c),
+        S::CreatePropertyGraph(c) => analyzer.resolve_create_property_graph(c),
+        S::CreateRowAccessPolicy(c) => analyzer.resolve_create_row_access_policy(c),
+        S::CreateEntity(c) => analyzer.resolve_create_entity(c),
+        S::Drop(d) => analyzer.resolve_drop(d),
+        S::DropRowAccessPolicy(d) => analyzer.resolve_drop_row_access_policy(d),
+        S::DropAllRowAccessPolicies(d) => analyzer.resolve_drop_all_row_access_policies(d),
+        S::Undrop(u) => analyzer.resolve_undrop(u),
+        S::Grant(g) => analyzer.resolve_grant(g),
+        S::Revoke(r) => analyzer.resolve_revoke(r),
+        S::DropEntity(s) => analyzer.resolve_drop_entity(s),
+        S::Alter(a) => analyzer.resolve_alter(a),
+        S::AlterIndex(s) => analyzer.resolve_alter_index(s),
+        S::AlterEntity(s) => analyzer.resolve_alter_entity(s),
+        S::Insert(i) => analyzer.resolve_insert(i),
+        S::Delete(d) => analyzer.resolve_delete(d),
+        S::Update(u) => analyzer.resolve_update(u),
+        S::Merge(m) => analyzer.resolve_merge(m),
+        S::Truncate(t) => analyzer.resolve_truncate(t),
+        S::Begin(b) if b.modes.is_some() => {
             Err(invalid!(b.span, "Transaction modes are not supported."))
         }
-        ast::StatementKind::Begin(_) => transaction(r::TransactionCommand::Begin),
-        ast::StatementKind::SingleAssignment(_)
-        | ast::StatementKind::SystemVariableAssignment(_)
-        | ast::StatementKind::AssignmentFromStruct(_) => unsupported("SET"),
-        ast::StatementKind::Commit(_) => transaction(r::TransactionCommand::Commit),
-        ast::StatementKind::Rollback(_) => transaction(r::TransactionCommand::Rollback),
-        ast::StatementKind::Assert(a) => analyzer.resolve_assert(a),
-        ast::StatementKind::Call(c) => analyzer.resolve_call(c),
-        ast::StatementKind::ExecuteImmediate(_) => unsupported("EXECUTE IMMEDIATE"),
-        ast::StatementKind::ExportData(s) => analyzer.resolve_export_data(s),
-        ast::StatementKind::ExportModel(s) => analyzer.resolve_export_model(s),
-        ast::StatementKind::ExportMetadata(s) => analyzer.resolve_export_metadata(s),
-        ast::StatementKind::LoadData(s) => analyzer.resolve_load_data(s),
-        ast::StatementKind::BeginEndBlock(_) => unsupported("BEGIN...END"),
-        ast::StatementKind::If(_) => unsupported("IF"),
-        ast::StatementKind::Case(_) => unsupported("CASE"),
-        ast::StatementKind::While(w) if w.condition.is_none() => unsupported("LOOP"),
-        ast::StatementKind::While(_) => unsupported("WHILE"),
-        ast::StatementKind::Repeat(_) => unsupported("REPEAT"),
-        ast::StatementKind::ForIn(_) => unsupported("FOR...IN"),
-        ast::StatementKind::VariableDeclaration(_) => unsupported("DECLARE"),
-        ast::StatementKind::Break(_) => unsupported("BREAK"),
-        ast::StatementKind::Continue(_) => unsupported("CONTINUE"),
-        ast::StatementKind::Return(_) => unsupported("RETURN"),
-        ast::StatementKind::Raise(_) => unsupported("RAISE"),
-        ast::StatementKind::NotSupported(statement) => {
-            Err(crate::bigquery::statement_not_supported(statement))
-        }
+        S::Begin(_) => transaction(r::TransactionCommand::Begin),
+        S::Commit(_) => transaction(r::TransactionCommand::Commit),
+        S::Rollback(_) => transaction(r::TransactionCommand::Rollback),
+        S::Assert(a) => analyzer.resolve_assert(a),
+        S::Call(c) => analyzer.resolve_call(c),
+        S::ExportData(s) => analyzer.resolve_export_data(s),
+        S::ExportModel(s) => analyzer.resolve_export_model(s),
+        S::ExportMetadata(s) => analyzer.resolve_export_metadata(s),
+        S::LoadData(s) => analyzer.resolve_load_data(s),
+        S::SingleAssignment(_)
+        | S::SystemVariableAssignment(_)
+        | S::AssignmentFromStruct(_)
+        | S::ExecuteImmediate(_)
+        | S::BeginEndBlock(_)
+        | S::If(_)
+        | S::Case(_)
+        | S::While(_)
+        | S::Repeat(_)
+        | S::ForIn(_)
+        | S::VariableDeclaration(_)
+        | S::Break(_)
+        | S::Continue(_)
+        | S::Return(_)
+        | S::Raise(_) => Err(Error::unsupported("a statement that only a script runs")),
+        S::NotSupported(statement) => Err(crate::bigquery::statement_not_supported(statement)),
     }?;
     if let Some(error) =
         target_error(stmt, analyzer.analyze_options.in_script_or_session).or(recursion_error)

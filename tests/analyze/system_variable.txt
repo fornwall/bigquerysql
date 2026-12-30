@@ -124,10 +124,10 @@ CREATE TABLE d.t2 (x STRING) OPTIONS(description=@@dataset_id)
 
 # Setting a system variable is unsupported
 SET @@nosuchvar = 1
-  unsupported: resolving SET
+  unsupported: a statement that only a script runs
 SET @@dataset_id = 1
-  unsupported: resolving SET
+  unsupported: a statement that only a script runs
 SET @@time_zone = 'Nowhere/Nothing'
-  unsupported: resolving SET
+  unsupported: a statement that only a script runs
 SET @@project_id = 'p'
-  unsupported: resolving SET
+  unsupported: a statement that only a script runs

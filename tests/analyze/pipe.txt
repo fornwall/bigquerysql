@@ -1,6 +1,6 @@
 # A standalone subpipeline is unsupported
 |> WHERE true
-  unsupported: resolving a standalone subpipeline
+  unsupported: a standalone subpipeline
 
 # Pipe call passes the input as a relation argument
 FROM t |> CALL pipe_relation() AS result |> SELECT result.found
