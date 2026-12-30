@@ -1,4 +1,6 @@
-use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, query_stmt, types};
+use crate::analyzer::{
+    Analyzer, columns_of, is_internal_alias, produces_untyped_literal, query_stmt, types,
+};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;
@@ -86,11 +88,10 @@ impl Analyzer<'_> {
         declared: DeclaredColumns<'_>,
     ) -> Result<r::QueryStmt> {
         let (scan, scope) = self.resolve_query(query, CREATE_AS_PRODUCER)?;
-        let namelist = scope.columns;
         let (span, columns) = match declared {
             DeclaredColumns::LikeTable(path) => (path.span, "LIKE table"),
             DeclaredColumns::List { span, .. } => {
-                if namelist.is_value_table() {
+                if scope.columns.is_value_table() {
                     reject!(
                         span,
                         "Column definition list cannot be specified when creating a value table"
@@ -99,69 +100,72 @@ impl Analyzer<'_> {
                 (span, "column definition list")
             }
         };
-        if namelist.len() != definitions.len() {
+        if scope.columns.len() != definitions.len() {
             reject!(
                 span,
                 "The number of columns in the {columns} does not match the number of columns \
                  produced by the query"
             );
         }
-        for (i, (nc, definition)) in namelist.iter().zip(definitions).enumerate() {
-            let from = &nc.column.ty;
-            let to = &definition.ty;
-            let untyped = crate::analyzer::produces_untyped_literal(&scan, &nc.column);
-            if !untyped && !types::type_is_assignable(from, to) {
-                let (span, column) = match declared {
-                    DeclaredColumns::LikeTable(path) => {
-                        (path.span, format!("{}'s column", path.to_sql()))
-                    }
-                    DeclaredColumns::List { columns, .. } => {
-                        (columns[i].span, "Column".to_string())
-                    }
-                };
-                return Err(Error::type_mismatch(
-                    span,
-                    format!(
-                        "{column} '{}' has type {} which cannot be coerced from query output type \
-                         {}",
-                        to_identifier_literal(&definition.name),
-                        to.short_type_name(),
-                        from.short_type_name(),
-                    ),
-                ));
+        let output = columns_of(&scope.columns);
+        let targets = definitions
+            .iter()
+            .map(|definition| (&definition.column, definition.collation()));
+        self.assign_query(scan, &output, CREATE_AS_CAST_PRODUCER, targets, |i, from, to| {
+            let (span, column) = match declared {
+                DeclaredColumns::LikeTable(path) => {
+                    (path.span, format!("{}'s column", path.to_sql()))
+                }
+                DeclaredColumns::List { columns, .. } => (columns[i].span, "Column".to_string()),
+            };
+            let name = to_identifier_literal(&to.name);
+            let (from, to) = (from.short_type_name(), to.ty.short_type_name());
+            let message = format!(
+                "{column} '{name}' has type {to} which cannot be coerced from query output type \
+                 {from}"
+            );
+            Error::type_mismatch(span, message)
+        })
+    }
+
+    /// The query `scan` with its columns, which are `output`, cast to the types of the `targets`
+    /// that they are assigned to and to the collation given with each. A column that cannot be cast
+    /// is a `mismatch` of its position, its type and its target.
+    pub(crate) fn assign_query<'t>(
+        &mut self,
+        scan: r::Scan,
+        output: &[r::ResolvedColumn],
+        producer: &'static str,
+        targets: impl Iterator<Item = (&'t r::ResolvedColumn, Collation)> + Clone,
+        mismatch: impl Fn(usize, &Type, &r::ResolvedColumn) -> Error,
+    ) -> Result<r::QueryStmt> {
+        let assignments = output.iter().zip(targets.clone());
+        for (i, (from, (to, _))) in assignments.clone().enumerate() {
+            if !from.ty.equals(&to.ty)
+                && !types::type_is_assignable(&from.ty, &to.ty)
+                && !produces_untyped_literal(&scan, from)
+            {
+                return Err(mismatch(i, &from.ty, to));
             }
         }
-        let (scan, adapted) =
-            self.cast_query_columns_to_declared_types(scan, &namelist, definitions)?;
+        let assignments = assignments.map(|(source, (to, collation))| AssignedColumn {
+            source,
+            ty: &to.ty,
+            collation,
+        });
+        let (query, columns) =
+            self.cast_query_output_to_assigned_types(scan, producer, assignments)?;
+        let columns = targets.zip(columns);
         Ok(r::QueryStmt {
-            output_columns: definitions
-                .iter()
-                .zip(adapted)
-                .map(|(definition, column)| r::OutputColumn {
-                    name: definition.name.as_str().into(),
+            output_columns: columns
+                .map(|((target, _), column)| r::OutputColumn {
+                    name: Arc::clone(&target.name),
                     column,
                 })
                 .collect(),
             is_value_table: false,
-            query: scan,
+            query,
         })
-    }
-
-    fn cast_query_columns_to_declared_types(
-        &mut self,
-        scan: r::Scan,
-        namelist: &[NamedColumn],
-        definitions: &[r::ColumnDefinition],
-    ) -> Result<(r::Scan, Vec<r::ResolvedColumn>)> {
-        let assignments = namelist
-            .iter()
-            .zip(definitions)
-            .map(|(nc, definition)| AssignedColumn {
-                source: &nc.column,
-                ty: &definition.ty,
-                collation: definition.collation(),
-            });
-        self.cast_query_output_to_assigned_types(scan, CREATE_AS_CAST_PRODUCER, assignments)
     }
 
     /// Casts the columns of `scan` that need it to the types that they are assigned to, unless all

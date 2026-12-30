@@ -1,6 +1,5 @@
 use super::aggregate::same_field_path;
-use super::ddl::AssignedColumn;
-use super::{Analyzer, NamedColumn, Scope, columns_of, shared_names, types};
+use super::{Analyzer, NamedColumn, Scope, columns_of, shared_names};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
@@ -94,13 +93,8 @@ impl Analyzer<'_> {
                 }
                 r::InsertSource::Rows(row_list)
             }
-            Some(ast::InsertSource::Query(q)) => {
-                let (query, output_column_list) =
-                    self.resolve_insert_query(q, &insert_column_list)?;
-                r::InsertSource::Query {
-                    query,
-                    output_column_list,
-                }
+            Some(ast::InsertSource::Query(query)) => {
+                r::InsertSource::Query(self.resolve_insert_query(query, &insert_column_list)?)
             }
             None => {
                 return Err(Error::unsupported(
@@ -144,54 +138,34 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::Query,
         insert_columns: &[r::ResolvedColumn],
-    ) -> Result<(r::Scan, Vec<r::ResolvedColumn>)> {
+    ) -> Result<r::QueryStmt> {
         let (scan, scope) = self.resolve_query(query, INSERT_PRODUCER)?;
         let output = columns_of(&scope.columns);
         check_column_count(query.span, output.len(), insert_columns.len())?;
         self.recorded_column_access.extend(&output);
-        for (i, (from, to)) in output.iter().zip(insert_columns).enumerate() {
-            if !from.ty.equals(&to.ty)
-                && !types::type_is_assignable(&from.ty, &to.ty)
-                && !super::produces_untyped_literal(&scan, from)
-            {
-                return Err(Error::type_mismatch(
-                    query.span,
-                    format!(
-                        "Query column {} has type {} which cannot be inserted into column {}, \
-                         which has type {}",
-                        i + 1,
-                        from.ty.short_type_name(),
-                        to.name,
-                        to.ty.short_type_name()
-                    ),
-                ));
-            }
-        }
-        let assignments = output
+        let targets = insert_columns
             .iter()
-            .zip(insert_columns)
-            .map(|(from, to)| AssignedColumn {
-                source: from,
-                ty: &to.ty,
-                collation: to.collation.clone(),
-            });
-        self.cast_query_output_to_assigned_types(scan, INSERT_CAST_PRODUCER, assignments)
+            .map(|column| (column, column.collation.clone()));
+        self.assign_query(scan, &output, INSERT_CAST_PRODUCER, targets, |i, from, to| {
+            let (from, ty) = (from.short_type_name(), to.ty.short_type_name());
+            let message = format!(
+                "Query column {} has type {from} which cannot be inserted into column {}, which \
+                 has type {ty}",
+                i + 1,
+                to.name,
+            );
+            Error::type_mismatch(query.span, message)
+        })
     }
 
     pub(super) fn resolve_delete(&mut self, stmt: &ast::DeleteStatement) -> Result<r::Statement> {
-        let (table_scan, scope) = self.resolve_dml_target(
-            "DELETE",
-            &stmt.target,
-            &stmt.alias,
-            &stmt.hint,
-            &stmt.with_offset,
-        )?;
+        let (table_scan, scope) = self.resolve_dml_target("DELETE", &stmt.target)?;
         if let Some(using) = &stmt.using {
             return Err(self.missing_table_error().unwrap_or_else(|| {
                 invalid!(using.span, "DELETE with USING clause is not supported")
             }));
         }
-        self.reject_version("DELETE", stmt.span, &stmt.version_aware)?;
+        self.reject_version("DELETE", stmt.span, &stmt.target.version_aware)?;
         let where_expr = self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
         self.check_assert_and_returning("DELETE", &stmt.assert_rows_modified, &stmt.returning)?;
 
@@ -235,14 +209,8 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn resolve_update(&mut self, stmt: &ast::UpdateStatement) -> Result<r::Statement> {
-        let (table_scan, target_scope) = self.resolve_dml_target(
-            "UPDATE",
-            &stmt.target,
-            &stmt.alias,
-            &stmt.hint,
-            &stmt.with_offset,
-        )?;
-        self.reject_version("UPDATE", stmt.span, &stmt.version_aware)?;
+        let (table_scan, target_scope) = self.resolve_dml_target("UPDATE", &stmt.target)?;
+        self.reject_version("UPDATE", stmt.span, &stmt.target.version_aware)?;
 
         let (from_scan, update_scope) = match &stmt.from {
             None => (None, target_scope.clone()),
@@ -538,15 +506,12 @@ impl Analyzer<'_> {
     fn resolve_dml_target(
         &mut self,
         statement: &str,
-        target: &ast::Expr,
-        alias: &Option<ast::Alias>,
-        hint: &Option<ast::Hint>,
-        with_offset: &Option<ast::WithOffset>,
+        target: &ast::DmlTarget,
     ) -> Result<(r::TableScan, Scope)> {
-        let path = non_nested_target(target, statement)?;
-        let (mut table_scan, scope) = self.scan_table_operand(path, alias.as_ref())?;
-        table_scan.hint_list = self.resolve_hint(hint.as_ref())?;
-        if let Some(offset) = with_offset {
+        let path = non_nested_target(&target.path, statement)?;
+        let (mut table_scan, scope) = self.scan_table_operand(path, target.alias.as_ref())?;
+        table_scan.hint_list = self.resolve_hint(target.hint.as_ref())?;
+        if let Some(offset) = &target.with_offset {
             reject!(
                 offset.span,
                 "Non-nested {statement} statement does not support WITH OFFSET"

@@ -209,19 +209,8 @@ impl Parser<'_> {
     pub(super) fn parse_delete_statement(&mut self) -> Statement {
         let start = self.bump();
         self.eat(kw::FROM);
-        let DmlTarget {
-            target,
-            hint,
-            alias,
-            version_aware,
-            with_offset,
-        } = self.parse_dml_target();
         DeleteStatement {
-            target,
-            hint,
-            alias,
-            version_aware,
-            with_offset,
+            target: self.parse_dml_target(),
             using: self.eat_span(kw::USING).map(|start| {
                 let table = self.parse_from_contents();
                 let ends = self.at([kw::WHERE, kw::ASSERT_ROWS_MODIFIED, kw::THEN])
@@ -244,20 +233,10 @@ impl Parser<'_> {
 
     pub(super) fn parse_update_statement(&mut self) -> Statement {
         let start = self.bump();
-        let DmlTarget {
-            target,
-            hint,
-            alias,
-            version_aware,
-            with_offset,
-        } = self.parse_dml_target();
+        let target = self.parse_dml_target();
         self.expect(kw::SET);
         UpdateStatement {
             target,
-            hint,
-            alias,
-            version_aware,
-            with_offset,
             items: self.parse_update_item_list(),
             from: self.at(kw::FROM).then(|| self.parse_from_clause()),
             where_expr: self.parse_where_expression(),
@@ -324,7 +303,7 @@ impl Parser<'_> {
     }
 
     fn parse_dml_target(&mut self) -> DmlTarget {
-        let target = self.parse_maybe_dashed_generalized_path_expression();
+        let path = self.parse_maybe_dashed_generalized_path_expression();
         let hint = self.parse_optional_hint();
         let at_version = self.parse_at_version_clause().map(VersionAwareClause::At);
         let alias = self.parse_optional_alias();
@@ -335,12 +314,14 @@ impl Parser<'_> {
         if version_aware.is_none() && !self.at_nth(1, kw::OFFSET) && self.eat(kw::WITH) {
             self.fail_expected(&["OFFSET", "TIMESTAMP"]);
         }
+        let with_offset = self.parse_with_offset(Self::parse_optional_alias);
         DmlTarget {
-            target,
+            span: path.span().to(self.prev_span()),
+            path,
             hint,
             alias,
             version_aware,
-            with_offset: self.parse_with_offset(Self::parse_optional_alias),
+            with_offset,
         }
     }
 
@@ -398,12 +379,4 @@ impl Parser<'_> {
             span,
         }
     }
-}
-
-struct DmlTarget {
-    target: Expr,
-    hint: Option<Hint>,
-    alias: Option<Alias>,
-    version_aware: Option<VersionAwareClause>,
-    with_offset: Option<WithOffset>,
 }

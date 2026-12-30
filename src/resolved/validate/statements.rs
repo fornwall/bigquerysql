@@ -252,17 +252,10 @@ impl Validator<'_> {
             &IdSet::of(&i.table_scan.column_list),
         );
         match &i.source {
-            InsertSource::Query {
-                query,
-                output_column_list,
-            } => {
-                let produced = IdSet::of(query.column_list());
-                self.check_produced("inserts", output_column_list, &produced);
-                check_len! { self,
-                    "insert_column_list": columns,
-                    "output_column_list": output_column_list
-                }
-            }
+            InsertSource::Query(query) => check_len! { self,
+                "insert_column_list": columns,
+                "output_columns": query.output_columns
+            },
             InsertSource::Rows(rows) => {
                 for row in rows {
                     check_len! { self,

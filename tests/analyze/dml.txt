@@ -312,28 +312,35 @@ INSERT INTO KeyValue (Key) VALUES (1), (2)
 
 # Insert select resolves into a query source
 INSERT INTO KeyValue (Key, Value) SELECT Key, Value FROM KeyValue
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query output_column_list=[KeyValue.Key#3, KeyValue.Value#4]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    output_columns: name=Key column=KeyValue.Key#3 INT64
+    output_columns: name=Value column=KeyValue.Value#4 STRING
     query: ProjectScan column_list=[KeyValue.Key#3, KeyValue.Value#4]
       input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#3, KeyValue.Value#4] column_index_list=[0, 1]
 INSERT INTO KeyValue (Key) SELECT 1
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Query output_column_list=[$insert.$col1#3]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Query
+  tree: query: ProjectScan column_list=[$insert.$col1#3]
   tree: table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # Insert query casts preserve source columns
 INSERT INTO measured SELECT 1
-  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.$col1#3]
+  tree: InsertStmt insert_column_list=[measured.v#1] source=Query
+  tree: query: ProjectScan column_list=[$insert_cast.$col1#3]
 INSERT INTO measured SELECT Key FROM KeyValue
-  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.Key#4]
+  tree: InsertStmt insert_column_list=[measured.v#1] source=Query
+  tree: query: ProjectScan column_list=[$insert_cast.Key#4]
   tree: exprs: column=$insert_cast.Key#4 FLOAT64 expr=Cast(ColumnRef(KeyValue.Key#2 INT64), FLOAT64)
 INSERT INTO KeyValue SELECT 1, NULL
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query output_column_list=[$insert.$col1#3, $insert_cast.$col2#5]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query
   tree: query: ProjectScan column_list=[$insert.$col1#3, $insert_cast.$col2#5]
 INSERT INTO nested (arr) SELECT NULL
-  tree: InsertStmt insert_column_list=[nested.arr#1] source=Query output_column_list=[$insert_cast.$col1#4]
+  tree: InsertStmt insert_column_list=[nested.arr#1] source=Query
+  tree: query: ProjectScan column_list=[$insert_cast.$col1#4]
 INSERT INTO measured SELECT 1 UNION ALL SELECT 2
-  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.$col1#5]
+  tree: InsertStmt insert_column_list=[measured.v#1] source=Query
     table_scan: table=measured path=measured column_list=[measured.v#1] column_index_list=[0]
+    output_columns: name=v column=$insert_cast.$col1#5 FLOAT64
     query: ProjectScan column_list=[$insert_cast.$col1#5]
       exprs: column=$insert_cast.$col1#5 FLOAT64 expr=Cast(ColumnRef($union_all.$col1#4 INT64), FLOAT64)
       input: SetOperationScan op_type=UnionAll column_list=[$union_all.$col1#4]
@@ -346,12 +353,15 @@ INSERT INTO measured SELECT 1 UNION ALL SELECT 2
             exprs: column=$union_all2.$col1#3 INT64 expr=Literal(Int64(2), INT64)
             input: SingleRowScan
 INSERT INTO nested (st) SELECT STRUCT(1 AS x, 'value' AS y)
-  tree: InsertStmt insert_column_list=[nested.st#2] source=Query output_column_list=[$insert_cast.$col1#4]
+  tree: InsertStmt insert_column_list=[nested.st#2] source=Query
+  tree: query: ProjectScan column_list=[$insert_cast.$col1#4]
 
 # Insert query casts apply target collation
 INSERT INTO collated_insert (v,s) SELECT 1, 'abc'
-  tree: InsertStmt insert_column_list=[collated_insert.v#1, collated_insert.s#2] source=Query output_column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
+  tree: InsertStmt insert_column_list=[collated_insert.v#1, collated_insert.s#2] source=Query
     table_scan: table=collated_insert path=collated_insert column_list=[collated_insert.v#1, collated_insert.s#2] column_index_list=[0, 1]
+    output_columns: name=v column=$insert_cast.$col1#6 FLOAT64
+    output_columns: name=s column=$insert_cast.$col2#7 STRING collation=und:ci
     query: ProjectScan column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
       exprs: column=$insert_cast.$col1#6 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
       exprs: column=$insert_cast.$col2#7 STRING collation=und:ci expr=Cast(Literal(String("abc"), STRING), STRING, collation=und:ci)
@@ -360,12 +370,14 @@ INSERT INTO collated_insert (v,s) SELECT 1, 'abc'
         exprs: column=$insert.$col2#5 STRING expr=Literal(String("abc"), STRING)
         input: SingleRowScan
 INSERT INTO collated_insert (s,arr) SELECT 'abc', []
-  tree: InsertStmt insert_column_list=[collated_insert.s#2, collated_insert.arr#3] source=Query output_column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
+  tree: InsertStmt insert_column_list=[collated_insert.s#2, collated_insert.arr#3] source=Query
+  tree: query: ProjectScan column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
   tree: exprs: column=$insert_cast.$col2#7 ARRAY<STRING> collation=[und:ci] expr=Cast(Literal(Array([]), ARRAY<STRING>), ARRAY<STRING>, collation=[und:ci])
 
 # An empty array literal can be assigned to json
 INSERT INTO deep (j) SELECT []
-  tree: InsertStmt insert_column_list=[deep.j#4] source=Query output_column_list=[$insert_cast.$col1#6]
+  tree: InsertStmt insert_column_list=[deep.j#4] source=Query
+  tree: query: ProjectScan column_list=[$insert_cast.$col1#6]
 INSERT INTO deep (j) VALUES ([])
   tree: InsertStmt insert_column_list=[deep.j#4] source=Rows
     table_scan: table=deep path=deep column_list=[deep.j#4] column_index_list=[3]

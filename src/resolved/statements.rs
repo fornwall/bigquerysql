@@ -42,11 +42,8 @@ tree_types! {
 
     /// Where an `INSERT` gets its rows.
     pub enum InsertSource {
-        /// A query; `output_column_list` lists its columns in `insert_column_list` order.
-        Query {
-            query: Scan,
-            output_column_list: Vec<ResolvedColumn> as read,
-        },
+        /// A query, whose columns are in the order of `insert_column_list`.
+        Query(QueryStmt),
         /// A `VALUES` list.
         Rows(Vec<InsertRow>),
     }
@@ -252,7 +249,7 @@ statements! {
     /// A resolved statement, the root of a resolved tree.
     pub enum Statement {
         Query(QueryStmt): Query => |query| Some(query),
-        Insert(InsertStmt): Dml,
+        Insert(InsertStmt): Dml => |insert| insert.query(),
         Delete(DeleteStmt): Dml,
         Update(UpdateStmt): Dml,
         Merge(MergeStmt): Dml,
@@ -293,30 +290,12 @@ statements! {
     }
 }
 
-impl InsertSource {
-    /// The source query, if the rows come from one.
-    pub fn query(&self) -> Option<&Scan> {
-        match self {
-            InsertSource::Query { query, .. } => Some(query),
+impl InsertStmt {
+    /// The query that the rows come from, unless they are a `VALUES` list.
+    pub fn query(&self) -> Option<&QueryStmt> {
+        match &self.source {
+            InsertSource::Query(query) => Some(query),
             InsertSource::Rows(_) => None,
-        }
-    }
-
-    /// The source query's columns; empty for a `VALUES` list.
-    pub fn output_column_list(&self) -> &[ResolvedColumn] {
-        match self {
-            InsertSource::Query {
-                output_column_list, ..
-            } => output_column_list,
-            InsertSource::Rows(_) => &[],
-        }
-    }
-
-    /// The `VALUES` rows; empty for a query source.
-    pub fn row_list(&self) -> &[InsertRow] {
-        match self {
-            InsertSource::Query { .. } => &[],
-            InsertSource::Rows(row_list) => row_list,
         }
     }
 }

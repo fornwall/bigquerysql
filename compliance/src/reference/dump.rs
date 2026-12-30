@@ -453,9 +453,12 @@ impl Tree for r::Statement {
                 node, s;
                 table_scan,
                 insert_column_list?,
-                query = s.source.query(),
-                query_output_column_list? = s.source.output_column_list(),
-                row_list = s.source.row_list(),
+                query = scan(s.query()),
+                query_output_column_list? = &s.query().map_or_default(assigned_columns),
+                row_list = match &s.source {
+                    r::InsertSource::Query(_) => &[][..],
+                    r::InsertSource::Rows(rows) => rows,
+                },
             ),
             r::Statement::Delete(s) => fields!(node, s; table_scan, where_expr),
             r::Statement::Truncate(s) => fields!(node, s; table_scan),
@@ -692,6 +695,15 @@ fn create_header(node: Node, name_path: &Vec<String>, is_temp: bool, mode: r::Cr
 
 fn query_fields(node: Node, query: &r::QueryStmt) -> Node {
     fields!(node, query; output_column_list = &query.output_columns, is_value_table?, query)
+}
+
+/// The columns of a query whose names are those of the columns that they are assigned to.
+fn assigned_columns(query: &r::QueryStmt) -> Vec<r::ResolvedColumn> {
+    query
+        .output_columns
+        .iter()
+        .map(|output| output.column.clone())
+        .collect()
 }
 
 fn output_columns(query: Option<&r::QueryStmt>) -> Option<&Vec<r::OutputColumn>> {

@@ -59,8 +59,8 @@ impl Statement {
     pub fn dml_target_path(&self) -> Option<&PathExpression> {
         match &self.kind {
             StatementKind::Insert(stmt) => path(&stmt.target),
-            StatementKind::Delete(stmt) => path(&stmt.target),
-            StatementKind::Update(stmt) => path(&stmt.target),
+            StatementKind::Delete(stmt) => path(&stmt.target.path),
+            StatementKind::Update(stmt) => path(&stmt.target.path),
             StatementKind::Merge(stmt) => Some(&stmt.target),
             StatementKind::Truncate(stmt) => Some(&stmt.target),
             _ => None,
@@ -222,8 +222,8 @@ impl<'a> Node<'a> {
                     children.retain(|child| !matches!(child, Node::Select(_)));
                     Node::Select(select).children(&mut children);
                 }
-                Node::DeleteStatement(DeleteStatement { target, alias, .. }) => {
-                    let alias = alias_name(alias.as_ref(), path(target));
+                Node::DeleteStatement(DeleteStatement { target, .. }) => {
+                    let alias = alias_name(target.alias.as_ref(), path(&target.path));
                     scopes[scope].aliases.extend(alias);
                 }
                 Node::TruncateStatement(TruncateStatement { target, .. }) => {
@@ -243,7 +243,8 @@ impl<'a> Node<'a> {
                     children.retain(|child| !matches!(child, Node::FromClause(_)));
                     push_children(&mut stack, &children, scope);
                     if let Node::UpdateStatement(update) = node {
-                        let alias = alias_name(update.alias.as_ref(), path(&update.target));
+                        let alias =
+                            alias_name(update.target.alias.as_ref(), path(&update.target.path));
                         stack.extend(alias.map(|name| Action::Alias(name, scope)));
                     }
                     if let Some(from) = from {

@@ -102,7 +102,7 @@ nodes! {
     CreateIndexStatement, CreateModelStatement, CreateProcedureStatement,
     CreatePropertyGraphStatement, CreateRowAccessPolicyStatement, CreateSchemaStatement,
     CreateSnapshotTableStatement, CreateTableFunctionStatement, CreateTableStatement,
-    CreateViewStatement, DeleteStatement, DeleteUsingClause, Descriptor, DescriptorColumn,
+    CreateViewStatement, DeleteStatement, DeleteUsingClause, Descriptor, DescriptorColumn, DmlTarget,
     DescriptorColumnList, DropAllRowAccessPoliciesStatement, DropEntityStatement,
     DropRowAccessPolicyStatement, DropStatement, ElseifClause, ElseifClauseList, ExceptionHandler,
     ExceptionHandlerList, ExecuteImmediateStatement, ExecuteIntoClause, ExecuteUsingClause,

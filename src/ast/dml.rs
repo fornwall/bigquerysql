@@ -43,20 +43,23 @@ node! {
     list InsertValuesRowList { InsertValuesRow },
     /// One `(value, ...)` row of `VALUES`.
     InsertValuesRow { values: Vec<Expr> },
-    /// `DELETE [FROM] target [[AS] alias] [WITH OFFSET ...] [USING ...] WHERE condition`.
-    DeleteStatement {
-        target: Expr, hint: Option<Hint>, alias: Option<Alias>,
+    /// The table of a `DELETE` or an `UPDATE`, or a nested array in an `UPDATE`:
+    /// `path [[AS] alias] [WITH OFFSET ...]`.
+    DmlTarget {
+        path: Expr, hint: Option<Hint>, alias: Option<Alias>,
         version_aware: Option<VersionAwareClause>, with_offset: Option<WithOffset>,
-        using: Option<DeleteUsingClause>, where_expr: Option<Expr>,
+    } as "",
+    /// `DELETE [FROM] target [USING ...] WHERE condition`.
+    DeleteStatement {
+        target: DmlTarget, using: Option<DeleteUsingClause>, where_expr: Option<Expr>,
         assert_rows_modified: Option<ExprClause>, returning: Option<ReturningClause>,
     },
     /// `USING table, ...` of a `DELETE`, which BigQuery parses but does not support.
     DeleteUsingClause { table: TableExpr },
-    /// `UPDATE target [[AS] alias] SET item, ... [FROM ...] WHERE condition`.
+    /// `UPDATE target SET item, ... [FROM ...] WHERE condition`.
     UpdateStatement {
-        target: Expr, hint: Option<Hint>, alias: Option<Alias>,
-        version_aware: Option<VersionAwareClause>, with_offset: Option<WithOffset>,
-        items: UpdateItemList, from: Option<FromClause>, where_expr: Option<Expr>,
+        target: DmlTarget, items: UpdateItemList, from: Option<FromClause>,
+        where_expr: Option<Expr>,
         assert_rows_modified: Option<ExprClause>, returning: Option<ReturningClause>,
     },
     /// `TRUNCATE TABLE target [WHERE condition]`.
