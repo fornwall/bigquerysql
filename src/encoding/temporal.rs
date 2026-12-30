@@ -128,12 +128,6 @@ pub fn timestamp_fields_in_range(parts: TimestampParts<'_>) -> bool {
     date_fields_in_range(parts.date) && time_fields_in_range(parts.time)
 }
 
-/// [`scan_timestamp`], then [`timestamp_fields_in_range`].
-pub(crate) fn parse_timestamp(text: &str) -> Option<TimestampParts<'_>> {
-    let parts = scan_timestamp(text)?;
-    timestamp_fields_in_range(parts).then_some(parts)
-}
-
 /// The epoch day of `date`; `None` when it is not a real calendar day in
 /// years 1 to 9999.
 pub fn epoch_day(date: DateParts) -> Option<i32> {
@@ -382,12 +376,12 @@ pub fn render_timestamp(micros: i64, offset_seconds: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        DateParts, ZoneOffsetForm, epoch_day, parse_timestamp, parse_zone_offset, render_datetime,
-        render_time, render_timestamp, scan_timestamp,
+        DateParts, ZoneOffsetForm, epoch_day, parse_zone_offset, render_datetime, render_time,
+        render_timestamp, scan_timestamp, timestamp_fields_in_range,
     };
 
     #[test]
-    fn a_timestamp_of_no_real_instant_scans_but_does_not_parse() {
+    fn a_timestamp_of_no_real_instant_scans_with_fields_out_of_range() {
         for text in [
             "2021-02-29",
             "2020-13-01",
@@ -396,8 +390,8 @@ mod tests {
             "2020-01-01 00:61:00",
             "2020-01-01 00:00:61",
         ] {
-            assert!(scan_timestamp(text).is_some(), "{text}");
-            assert!(parse_timestamp(text).is_none(), "{text}");
+            let parts = scan_timestamp(text);
+            assert_eq!(parts.map(timestamp_fields_in_range), Some(false), "{text}");
         }
         for text in [
             "garbage",
@@ -412,7 +406,7 @@ mod tests {
 
     #[test]
     fn a_timestamp_ends_in_a_zone_name_an_offset_or_neither() {
-        assert_eq!(parse_timestamp("2020-01-01").map(|p| p.zone), Some(None));
+        assert_eq!(scan_timestamp("2020-01-01").map(|p| p.zone), Some(None));
         for (zone, want) in [
             (" UTC Europe/Paris", Some(Some("Europe/Paris"))),
             (" UTC  Europe/Paris", Some(Some(" Europe/Paris"))),
@@ -431,7 +425,7 @@ mod tests {
             (" +05:30", None),
         ] {
             let text = format!("2020-01-01 00:00:00{zone}");
-            assert_eq!(parse_timestamp(&text).map(|p| p.zone), want, "{zone:?}");
+            assert_eq!(scan_timestamp(&text).map(|p| p.zone), want, "{zone:?}");
         }
     }
 

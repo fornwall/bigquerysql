@@ -361,17 +361,11 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
         Type::Date => parse_date(text).map(V::Date),
         Type::Time => temporal::time_micros(text).map(V::Time),
         Type::Datetime => temporal::datetime_micros(text).map(V::Datetime),
-        Type::Timestamp => parse_timestamp(text, env)?.map(V::Timestamp),
+        Type::Timestamp => Some(V::Timestamp(parse_timestamp(text, env)?)),
         Type::Interval => interval::parse(text).ok().map(V::Interval),
         Type::Range(element) => {
             let element = super::types::range_element(element).ok_or(CastFailure::Unfoldable)?;
-            match parse_range(text, element, env) {
-                Ok(value) => Some(V::Range(value)),
-                Err(RangeFailure::Invalid(_)) => None,
-                Err(RangeFailure::NeedsZoneOffsets(zone)) => {
-                    return Err(CastFailure::NeedsZoneOffsets(zone));
-                }
-            }
+            Some(V::Range(parse_range(text, element, env)?))
         }
         _ => return Err(CastFailure::Unfoldable),
     };
@@ -454,34 +448,55 @@ pub(super) fn parse_date(text: &str) -> Option<i32> {
     temporal::epoch_day(temporal::parse_date(text)?)
 }
 
-/// `CAST(text AS TIMESTAMP)`, `None` when the type's range does not include the instant.
-pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<Option<i64>, CastFailure> {
-    let parts = temporal::parse_timestamp(text).ok_or(CastFailure::Invalid)?;
-    let parsed;
-    let zone = match parts.zone {
-        Some(text) => {
-            parsed = crate::TimeZone::parse(text).ok_or(CastFailure::Invalid)?;
-            &parsed
-        }
-        None => env.default_time_zone,
-    };
+/// `CAST(text AS TIMESTAMP)`.
+pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<i64, TextFailure> {
+    let parts =
+        temporal::scan_timestamp(text).ok_or_else(|| format!("Invalid timestamp: '{text}'"))?;
+    let invalid_zone = || format!("Invalid time zone: {}", parts.zone.unwrap_or_default());
+    let written_zone = parts
+        .zone
+        .map(|zone| crate::TimeZone::parse(zone).ok_or_else(invalid_zone))
+        .transpose()?;
+    let no_such_time = || format!("Invalid timestamp string \"{text}\"");
+    if !temporal::timestamp_fields_in_range(parts) {
+        return Err(no_such_time().into());
+    }
     let civil = civil_seconds(parts.date, parts.time);
-    let offset = env.offset(zone, Moment::Civil(civil))?;
+    let zone = written_zone.as_ref().unwrap_or(env.default_time_zone);
+    let offset = match env.offset(zone, Moment::Civil(civil)) {
+        Ok(offset) => offset,
+        Err(CastFailure::NeedsZoneOffsets(zone)) => {
+            return Err(TextFailure::NeedsZoneOffsets(zone));
+        }
+        Err(_) => return Err(invalid_zone().into()),
+    };
     let micros = (civil - i64::from(offset)) * MICROS_IN_SECOND + parts.time.subsecond_micros;
-    Ok(MICROS.contains(&micros).then_some(micros))
+    if !MICROS.contains(&micros) {
+        return Err(no_such_time().into());
+    }
+    Ok(micros)
 }
 
-/// Why a text is not a `RANGE` value.
-pub(super) enum RangeFailure {
+/// Why a text is not a `TIMESTAMP` or `RANGE` value.
+pub(super) enum TextFailure {
     /// BigQuery refuses it with this message.
     Invalid(String),
-    /// An endpoint needs this named time zone's offsets, which the caller did not supply.
+    /// It needs this named time zone's offsets, which the caller did not supply.
     NeedsZoneOffsets(String),
 }
 
-impl From<String> for RangeFailure {
+impl From<String> for TextFailure {
     fn from(message: String) -> Self {
-        RangeFailure::Invalid(message)
+        TextFailure::Invalid(message)
+    }
+}
+
+impl From<TextFailure> for CastFailure {
+    fn from(failure: TextFailure) -> Self {
+        match failure {
+            TextFailure::Invalid(_) => CastFailure::Invalid,
+            TextFailure::NeedsZoneOffsets(zone) => CastFailure::NeedsZoneOffsets(zone),
+        }
     }
 }
 
@@ -489,15 +504,8 @@ pub(super) fn parse_range(
     text: &str,
     element: range::RangeElement,
     env: FoldEnv<'_>,
-) -> Result<range::RangeValue, RangeFailure> {
-    range::parse(text, element, |endpoint| {
-        match parse_timestamp(endpoint, env) {
-            Ok(Some(micros)) => Ok(micros),
-            Ok(None) => Err(format!("Invalid timestamp string \"{endpoint}\"").into()),
-            Err(CastFailure::NeedsZoneOffsets(zone)) => Err(RangeFailure::NeedsZoneOffsets(zone)),
-            Err(_) => Err(format!("Invalid timestamp: '{endpoint}'").into()),
-        }
-    })
+) -> Result<range::RangeValue, TextFailure> {
+    range::parse(text, element, |endpoint| parse_timestamp(endpoint, env))
 }
 
 #[cfg(test)]

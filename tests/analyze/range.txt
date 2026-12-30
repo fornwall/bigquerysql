@@ -73,6 +73,14 @@ SELECT RANGE<DATETIME> '[bogus, 2020-02-01)'
   Invalid RANGE literal value: Invalid datetime string "bogus" at [1:8]
 SELECT RANGE<TIMESTAMP> '[bogus, 2020-02-01)'
   Invalid RANGE literal value: Invalid timestamp: 'bogus' at [1:8]
+SELECT RANGE<TIMESTAMP> '[2020-02-30 00:00:00x, UNBOUNDED)'
+  Invalid RANGE literal value: Invalid timestamp: '2020-02-30 00:00:00x' at [1:8]
+SELECT RANGE<TIMESTAMP> '[2020-02-30, UNBOUNDED)'
+  Invalid RANGE literal value: Invalid timestamp string "2020-02-30" at [1:8]
+SELECT RANGE<TIMESTAMP> '[0001-01-01 00:00:00+14:00, UNBOUNDED)'
+  Invalid RANGE literal value: Invalid timestamp string "0001-01-01 00:00:00+14:00" at [1:8]
+SELECT RANGE<TIMESTAMP> '[2020-02-30 00:00:00+15, UNBOUNDED)'
+  Invalid RANGE literal value: Invalid time zone: +15 at [1:8]
 SELECT RANGE<DATE> '[9999-12-31, UNBOUNDED)'
 SELECT RANGE<DATE> '[Null, 2020-02-01)'
 SELECT RANGE<TIMESTAMP> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)'

@@ -152,10 +152,10 @@ impl crate::analyzer::Analyzer<'_> {
             .expect("resolving `RANGE<…>` rejects every element type outside the three");
         match value::parse_range(value.string_literal_text(), element, self.fold_env()) {
             Ok(value) => Ok(r::Expr::typed_literal(r::Value::Range(value), resolved_ty)),
-            Err(value::RangeFailure::Invalid(message)) => {
+            Err(value::TextFailure::Invalid(message)) => {
                 Err(invalid!(span, "Invalid RANGE literal value: {message}"))
             }
-            Err(value::RangeFailure::NeedsZoneOffsets(zone)) => Err(value::needs_zone_offsets(
+            Err(value::TextFailure::NeedsZoneOffsets(zone)) => Err(value::needs_zone_offsets(
                 "`RANGE<TIMESTAMP> '…'` with an endpoint",
                 &zone,
             )),
@@ -175,14 +175,16 @@ impl crate::analyzer::Analyzer<'_> {
                 .ok_or_else(|| invalid_temporal_literal("DATE", span)),
             ast::TypedLiteralKind::Timestamp => {
                 match value::parse_timestamp(text, self.fold_env()) {
-                    Ok(Some(micros)) => Ok(r::Expr::typed_literal(
+                    Ok(micros) => Ok(r::Expr::typed_literal(
                         r::Value::Timestamp(micros),
                         Type::Timestamp,
                     )),
-                    Err(value::CastFailure::NeedsZoneOffsets(zone)) => {
+                    Err(value::TextFailure::NeedsZoneOffsets(zone)) => {
                         Err(value::needs_zone_offsets("`TIMESTAMP '…'`", &zone))
                     }
-                    _ => Err(invalid_temporal_literal("TIMESTAMP", span)),
+                    Err(value::TextFailure::Invalid(_)) => {
+                        Err(invalid_temporal_literal("TIMESTAMP", span))
+                    }
                 }
             }
             ast::TypedLiteralKind::Time => temporal::time_micros(text)
