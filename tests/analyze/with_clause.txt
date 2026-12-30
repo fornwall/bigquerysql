@@ -241,3 +241,10 @@ WITH RECURSIVE `a-b` AS (SELECT 1 AS a UNION ALL SELECT x.a FROM `a-b` AS x, `a-
   Multiple recursive references to table '`a-b`' are not allowed at [1:78]
 WITH RECURSIVE Qq AS (SELECT 1 AS a UNION ALL SELECT x.a FROM qq AS x, qQ AS y) SELECT * FROM qq
   Multiple recursive references to table 'qQ' are not allowed at [1:72]
+
+# A value table among other columns is a column of its struct type in a WITH entry
+WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) SELECT * FROM w
+WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) SELECT * EXCEPT (p) FROM w
+  Column p in SELECT * EXCEPT list does not exist at [1:97]
+WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) FROM w |> DROP s |> SELECT p
+  Unrecognized name: p at [1:107]

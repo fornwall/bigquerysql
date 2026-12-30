@@ -1,12 +1,7 @@
-use super::index::Names;
-use super::{
-    Analyzer, ExprContext, NamedColumn, Scope, set_op, shared_names, wrap_in_order_by, wrap_in_with,
-};
+use super::{Analyzer, ExprContext, Scope, set_op, wrap_in_order_by, wrap_in_with};
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;
-use std::rc::Rc;
-use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_query(
@@ -53,34 +48,13 @@ impl Analyzer<'_> {
         Ok((wrap_in_with(scan, with, entries), scope))
     }
 
-    pub(super) fn resolve_aliased_query_expression(
+    pub(super) fn resolve_aliased_query(
         &mut self,
         aliased: &ast::AliasedQueryExpression,
     ) -> Result<(r::Scan, Scope)> {
         let alias = &aliased.alias.name.name;
-        let (scan, mut scope) = self.resolve_query(&aliased.query, alias)?;
-        let value_table = scope.columns.is_value_table();
-        if !value_table {
-            scope.columns = shared_names(scope.columns.iter().map(|column| NamedColumn {
-                has_implicit_value_table_fields: false,
-                ..column.clone()
-            }));
-        }
-        let mut scope = self.operand_scope(Some(Arc::clone(alias)), scope.into());
-        if !value_table
-            && scope
-                .columns
-                .iter()
-                .any(|column| !column.excluded_field_names.is_empty())
-        {
-            let mut range = scope.range_vars[0].clone();
-            range.columns = shared_names(range.columns.iter().map(|column| NamedColumn {
-                excluded_field_names: Vec::new(),
-                ..column.clone()
-            }));
-            scope.range_vars = Rc::new(Names::new(vec![range]));
-        }
-        Ok((scan, scope))
+        let (scan, scope) = self.resolve_query(&aliased.query, alias)?;
+        Ok((scan, self.aliased_scope(alias, scope)))
     }
 
     fn resolve_query_order_by_and_limit(
@@ -133,7 +107,7 @@ impl Analyzer<'_> {
                 self.resolve_query(&inner.query, alias)?
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Aliased(aliased)) => {
-                self.resolve_aliased_query_expression(aliased)?
+                self.resolve_aliased_query(aliased)?
             }
             ast::QueryBody::SetOperation(op) => self.resolve_set_operation(op)?,
             ast::QueryBody::From(from_query) => {

@@ -176,9 +176,7 @@ impl Analyzer<'_> {
                 }
                 ast::QueryPrimary::Parenthesized(p) => self.resolve_query(&p.query, &alias),
                 ast::QueryPrimary::Table { table, .. } => Err(table_statement_error(table)),
-                ast::QueryPrimary::Aliased(aliased) => {
-                    self.resolve_aliased_query_expression(aliased)
-                }
+                ast::QueryPrimary::Aliased(aliased) => self.resolve_aliased_query(aliased),
             },
             Inputs::Pipe(arguments) => match &arguments[index] {
                 ast::PipeSetInput::Query(query) => self.resolve_query(query, &alias),

@@ -120,7 +120,9 @@ pub(super) struct NamedColumn {
     pub(super) column: r::ResolvedColumn,
     pub(super) is_explicit: bool,
     pub(super) is_value_table_column: bool,
-    pub(super) has_implicit_value_table_fields: bool,
+    /// Whether an alias hides what a name would find here: the fields of a value table, or another
+    /// column itself.
+    pub(super) hidden: bool,
     pub(super) excluded_field_names: Vec<Arc<str>>,
 }
 
@@ -131,7 +133,7 @@ impl NamedColumn {
             column,
             is_explicit: true,
             is_value_table_column: false,
-            has_implicit_value_table_fields: false,
+            hidden: false,
             excluded_field_names: Vec::new(),
         }
     }
@@ -165,8 +167,16 @@ impl NamedColumn {
     pub(super) fn value_table(name: impl Into<Arc<str>>, column: r::ResolvedColumn) -> Self {
         NamedColumn {
             is_value_table_column: true,
-            has_implicit_value_table_fields: true,
             ..Self::implicit(name, column)
+        }
+    }
+
+    /// This column in a list that an operator writes anew, where the fields of a value table are
+    /// found again.
+    pub(super) fn listed_anew(&self) -> Self {
+        NamedColumn {
+            hidden: self.hidden && !self.is_value_table_column,
+            ..self.clone()
         }
     }
 
@@ -177,7 +187,9 @@ impl NamedColumn {
     /// Finds `name` among the fields that this column's value table adds to the scope.
     pub(super) fn lookup_field(&self, name: &str) -> Lookup<'_> {
         let mut excluded = self.excluded_field_names.iter();
-        if !self.has_implicit_value_table_fields || excluded.any(|field| field.eq_ignore_case(name))
+        if !self.is_value_table_column
+            || self.hidden
+            || excluded.any(|field| field.eq_ignore_case(name))
         {
             return Lookup::NotFound;
         }
@@ -230,7 +242,8 @@ impl NameList {
         if is_internal_alias(name) {
             return Lookup::NotFound;
         }
-        let mut positions = self.names.positions(name);
+        let hidden = |at: usize| self.names[at].hidden && !self.names[at].is_value_table_column;
+        let mut positions = self.names.positions(name).filter(|&at| !hidden(at));
         match (positions.next(), positions.next()) {
             (None, _) => Lookup::NotFound,
             (Some(at), None) => Lookup::Column(&self.names[at]),
@@ -423,6 +436,36 @@ impl Analyzer<'_> {
             ..self.scope_of(columns)
         }
     }
+
+    /// The scope of rows that `alias` names, whose names `inner` had. A column that its name did
+    /// not find there, and the field of a value table, is hidden.
+    pub(super) fn aliased_scope(&self, alias: &Arc<str>, inner: Scope) -> Scope {
+        let range_vars = Rc::clone(&inner.range_vars);
+        let mut names = TableNames::from(inner);
+        if names.columns.is_value_table() {
+            return self.operand_scope(Some(Arc::clone(alias)), names);
+        }
+        let hides = |column: &NamedColumn| {
+            column.is_value_table_column || range_vars.first(&column.name).is_some()
+        };
+        if names.columns.iter().any(hides) {
+            names.columns = shared_names(names.columns.iter().map(|column| NamedColumn {
+                hidden: column.hidden || hides(column),
+                ..column.clone()
+            }));
+        }
+        let mut scope = self.operand_scope(Some(Arc::clone(alias)), names);
+        let excludes = |column: &NamedColumn| !column.excluded_field_names.is_empty();
+        if scope.columns.iter().any(excludes) {
+            let mut range = scope.range_vars[0].clone();
+            range.columns = shared_names(range.columns.iter().map(|column| NamedColumn {
+                excluded_field_names: Vec::new(),
+                ..column.clone()
+            }));
+            scope.range_vars = Rc::new(Names::new(vec![range]));
+        }
+        scope
+    }
 }
 
 impl Scope {
@@ -608,7 +651,7 @@ mod tests {
         let mut named = exclude_using_fields(&NamedColumn::value_table("a", column), &["x"]);
         assert!(matches!(named.lookup_field("y"), Lookup::FieldOf(_)));
 
-        named.has_implicit_value_table_fields = false;
+        named.hidden = true;
         let replaced = named.with_column(r::ResolvedColumn::new(2, "q", "a", ty));
         let hidden = NameList::new(vec![replaced]);
         assert!(matches!(hidden[0].lookup_field("y"), Lookup::NotFound));

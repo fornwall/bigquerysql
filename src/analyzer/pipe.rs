@@ -62,8 +62,7 @@ impl Analyzer<'_> {
                 self.resolve_pipe_order_by(scan, scope, order_by)
             }
             ast::PipeOperatorKind::As(alias) => {
-                let alias = Some(Arc::clone(&alias.name.name));
-                Ok((scan, self.operand_scope(alias, scope.into())))
+                Ok((scan, self.aliased_scope(&alias.name.name, scope)))
             }
             ast::PipeOperatorKind::Drop(list) => Ok((scan, pipe_drop(scope, list, at)?)),
             ast::PipeOperatorKind::Rename(items) => Ok((scan, pipe_rename(scope, items)?)),
@@ -195,19 +194,14 @@ impl Analyzer<'_> {
         }
         let targets = items.iter().map(|item| &item.name);
         check_pipe_columns(&scope, targets, "SET", "update")?;
-        let replaced =
-            shared_names(
-                scope
-                    .columns
-                    .iter()
-                    .map(|entry| match names.position(&entry.name) {
-                        None => entry.clone(),
-                        Some(at) => NamedColumn::explicit(
-                            Arc::clone(&entry.name),
-                            computed[at].column.clone(),
-                        ),
-                    }),
-            );
+        let columns = scope.columns.iter().map(NamedColumn::listed_anew);
+        let replaced = shared_names(columns.map(|entry| match names.position(&entry.name) {
+            None => entry,
+            Some(at) => NamedColumn {
+                hidden: entry.hidden,
+                ..NamedColumn::explicit(entry.name, computed[at].column.clone())
+            },
+        }));
         let scan = self.finish_analytic(scan)?;
         let scan = wrap_in_project(scan, computed);
         Ok((scan, scope.with_columns_shadowing(&names, replaced)))
@@ -314,7 +308,8 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
     }
     check_pipe_columns(&scope, dropped.iter().copied(), "DROP", "drop")?;
     let is_kept = |entry: &&NamedColumn| names.first(&entry.name).is_none();
-    let kept = shared_names(scope.columns.iter().filter(is_kept).cloned());
+    let kept = scope.columns.iter().filter(is_kept);
+    let kept = shared_names(kept.map(NamedColumn::listed_anew));
     if kept.is_empty() {
         reject!(at, "Pipe DROP dropped all columns in the input table");
     }
@@ -330,7 +325,8 @@ fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
     }
     let old_names = items.iter().map(|item| &item.old_name);
     check_pipe_columns(&scope, old_names, "RENAME", "rename")?;
-    let columns = shared_names(scope.columns.iter().cloned().map(|mut entry| {
+    let columns = scope.columns.iter().map(NamedColumn::listed_anew);
+    let columns = shared_names(columns.map(|mut entry| {
         if let Some(at) = names.position(&entry.name) {
             entry.name = Arc::clone(&items[at].new_name.name);
         }

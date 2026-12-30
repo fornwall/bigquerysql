@@ -975,7 +975,10 @@ impl Analyzer<'_> {
                 group_by_list.push(key);
                 column
             });
-            remapped.push(named.with_column(output.clone()));
+            remapped.push(NamedColumn {
+                hidden: false,
+                ..named.with_column(output.clone())
+            });
         }
 
         let column_list: Vec<_> = group_by_list.iter().map(|key| key.column.clone()).collect();

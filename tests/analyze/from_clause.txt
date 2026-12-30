@@ -420,3 +420,14 @@ SELECT value FROM ints
 # An ordinary table's range variable is a STRUCT row.
 SELECT KeyValue + 1 FROM KeyValue
   No matching signature for operator +…Argument types: STRUCT<Key INT64, Value STRING>, INT64… at [1:8]
+
+# The alias of a query that is a FROM clause keeps of each name only what it stood for there, but a
+# WITH entry has all columns
+SELECT a FROM (FROM (SELECT 1 AS a, 'x' AS s) AS a) AS z
+  Unrecognized name: a at [1:8]
+SELECT a FROM (FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z)
+  Unrecognized name: a at [1:8]
+WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS a) SELECT a FROM w
+WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) SELECT p FROM w
+  Unrecognized name: p at [1:87]
+WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) SELECT e.p FROM w

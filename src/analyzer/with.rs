@@ -1,4 +1,4 @@
-use crate::analyzer::{Analyzer, Scope, SharedNames, shared_names, wrap_in_with};
+use crate::analyzer::{Analyzer, NamedColumn, Scope, SharedNames, shared_names, wrap_in_with};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -222,9 +222,15 @@ impl Analyzer<'_> {
         self.recorded_column_access.extend(&columns);
         let column_ids = subquery.column_list.iter().map(|old| old.id);
         let renewed: HashMap<usize, &r::ResolvedColumn> = column_ids.zip(&columns).collect();
+        let is_value_table = subquery.namelist.is_value_table();
         let namelist = shared_names(subquery.namelist.iter().map(|named| {
             let column = renewed.get(&named.column.id).copied();
-            named.with_column(column.unwrap_or(&named.column).clone())
+            let column = column.unwrap_or(&named.column).clone();
+            if is_value_table {
+                named.with_column(column)
+            } else {
+                NamedColumn::as_explicit_as(named, Arc::clone(&named.name), column)
+            }
         }));
 
         let scan = if subquery.state == SubqueryState::RecursiveTerm {

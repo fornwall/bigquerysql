@@ -335,3 +335,30 @@ SELECT * FROM (SELECT 1 AS a, 'x' AS s, [1] AS arr) AS s |> ORDER BY s.a
 # A table alias still reads a column that an operator replaced or dropped
 FROM (SELECT 1 AS v, 2 AS w) AS p |> DROP v |> EXTEND w + p.v AS y |> WHERE TRUE |> EXTEND p.v AS x
 FROM (SELECT 1 AS v) AS p |> SET v = p.v + 1 |> WINDOW SUM(v) OVER () + 1 AS y |> SELECT p.v
+
+# An alias keeps of each name only what it stood for: not a column that an earlier table alias hid, nor
+# the fields of one value table among other columns. A star and DROP still have that column
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> SELECT z.a
+  Name a not found inside z at [1:57]
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> AS y |> SELECT a
+  Unrecognized name: a at [1:63]
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> SET a = 5 |> SELECT a
+  Unrecognized name: a at [1:68]
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> RENAME a AS b
+  Column name in pipe RENAME not found in input table: a at [1:55]
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> DROP a
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> SELECT * |> SELECT a
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> DISTINCT |> SELECT a
+FROM (SELECT 1 AS a, 'x' AS s) AS a |> AS z |> EXTEND 'y' AS a |> SELECT a
+FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST(['y']) AS a |> AS z |> SELECT z.a
+FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> SELECT p
+  Unrecognized name: p at [1:86]
+FROM UNNEST([STRUCT(1 AS p)]) AS e JOIN UNNEST([STRUCT(1 AS p)]) AS f USING (p) |> AS z |> SELECT z.*
+FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> SET e = 5 |> SELECT z.e
+
+# DROP, SET and RENAME list the columns anew, where the fields of a value table are found again
+FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> DROP s |> SELECT p
+FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> SET s = 'y' |> SELECT p
+FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> RENAME s AS k |> SELECT p
+FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> DROP s |> SELECT z.p
+  Name p not found inside z at [1:98]
