@@ -1,5 +1,6 @@
 use super::*;
 use crate::analyzer::functions::ai::unsupported_prompt_field;
+use crate::ascii::AsciiCase as _;
 
 /// SAFE on an aggregate or analytic call, which BigQuery rejects before reading its arguments.
 pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
@@ -82,6 +83,48 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         reject!("WHERE clause not supported in {call}");
     }
     Ok(())
+}
+
+/// Checks the aggregates of a query with an aggregation threshold, and the privacy unit whose
+/// distinct values BigQuery counts with them.
+pub(super) fn with_threshold(scan: &r::PrivacyAggregateScan) -> Result<()> {
+    for column in &scan.base.aggregate_list {
+        let Some(call) = column.expr.as_aggregate_call() else {
+            continue;
+        };
+        // An alias is refused, as `STDDEV` of `STDDEV_SAMP`.
+        let is_supported = call.alias.is_none()
+            && matches!(
+                call.function,
+                Function::Builtin(
+                    B::ApproxCountDistinct
+                        | B::Avg
+                        | B::Count
+                        | B::InternalCountStar
+                        | B::Countif
+                        | B::CovarPop
+                        | B::CovarSamp
+                        | B::LogicalAnd
+                        | B::LogicalOr
+                        | B::StddevPop
+                        | B::StddevSamp
+                        | B::Sum
+                        | B::VarPop
+                        | B::VarSamp
+                )
+            );
+        if !is_supported {
+            reject!(
+                "{} is not supported in a SELECT WITH AGGREGATION_THRESHOLD query.",
+                call.function.called_name(call.alias)
+            );
+        }
+    }
+    let mut options = scan.option_list.iter();
+    match options.find(|option| option.name.eq_ignore_case("privacy_unit_column")) {
+        Some(unit) => composite_distinct("Aggregate functions", std::slice::from_ref(&unit.value)),
+        None => Ok(()),
+    }
 }
 
 /// Refuses NULLS LAST ascending and NULLS FIRST descending, which BigQuery does not support in

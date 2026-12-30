@@ -242,3 +242,14 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, group_selection_
 # A dp percentile is checked before the privacy unit
 SELECT WITH DIFFERENTIAL_PRIVACY PERCENTILE_CONT(d, 1.5) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
   Argument 2 to PERCENTILE_CONT must be between 0 and 1 at [1:53]
+
+# An aggregation threshold supports few aggregates, by their own names, and counts the distinct privacy units
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=u) SUM(v), COUNT(*), STDDEV_SAMP(v) FROM (SELECT 1 AS u, 2 AS v)
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=u) MIN(v), SAFE.SUM(v) FROM (SELECT 1 AS u, 2 AS v)
+  min is not supported in a SELECT WITH AGGREGATION_THRESHOLD query.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=u) STDDEV(v) FROM (SELECT 1 AS u, 2 AS v)
+  stddev is not supported in a SELECT WITH AGGREGATION_THRESHOLD query.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=0, privacy_unit_column=u) MIN(v) FROM (SELECT 1 AS u, 2 AS v)
+  Aggregation threshold option must be non-null and > 0.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=u) COUNT(*) FROM (SELECT [1] AS u)
+  Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY

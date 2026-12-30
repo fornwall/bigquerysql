@@ -161,11 +161,10 @@ impl<'a> Walk<'a, '_> {
             Node::Scan(r::Scan::Sample(sample)) => {
                 tablesample::sample_clause(sample)?;
             }
-            Node::Scan(r::Scan::PrivacyAggregate(scan))
-                if scan.mode == r::PrivacyMode::DifferentialPrivacy =>
-            {
-                privacy_options(self.stmt, scan)?;
-            }
+            Node::Scan(r::Scan::PrivacyAggregate(scan)) => match scan.mode {
+                r::PrivacyMode::DifferentialPrivacy => privacy_options(self.stmt, scan)?,
+                r::PrivacyMode::AggregationThreshold => aggregate::with_threshold(scan)?,
+            },
             Node::ComputedColumn(key) if visit.is_grouping_key => {
                 composite_grouping::made_struct_key(&key.expr)?;
                 composite_grouping::nested_graph_element_key(&key.expr)?;
