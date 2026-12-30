@@ -194,7 +194,7 @@ impl Parser<'_> {
 
     fn parse_struct_column_field(&mut self) -> StructColumnField {
         let start = self.span();
-        let is_named = self.at_identifier() && self.at_type_start(1);
+        let is_named = self.at_name_and_type();
         let name = is_named.then(|| self.parse_identifier());
         let schema = if is_named {
             self.parse_field_schema()

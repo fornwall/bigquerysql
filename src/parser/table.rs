@@ -60,19 +60,14 @@ impl Parser<'_> {
             self.parse_with_partition_and_connection_clauses();
         let options = self.parse_optional_options_list();
         if options.is_none() {
-            // The clauses that could still have come before `OPTIONS`.
-            let missing: &[&str] = if with_connection.is_some() {
-                &["OPTIONS"]
-            } else if collate.is_some() || with_partition_columns.is_some() {
-                &["OPTIONS", "WITH"]
-            } else if like_path.is_some() {
-                &["DEFAULT", "OPTIONS", "WITH"]
-            } else if elements.is_some() {
-                &["DEFAULT", "LIKE", "OPTIONS", "WITH"]
-            } else {
-                &["(", "DEFAULT", "LIKE", "OPTIONS", "WITH"]
-            };
-            self.fail_expected(missing);
+            let clauses = [
+                (elements.is_some(), "("),
+                (like_path.is_some(), "LIKE"),
+                (collate.is_some(), "DEFAULT"),
+                (with_partition_columns.is_some(), "WITH"),
+                (with_connection.is_some(), "WITH"),
+            ];
+            self.fail_after_clauses(&clauses, &["OPTIONS"]);
         }
         CreateExternalTableStatement {
             name,

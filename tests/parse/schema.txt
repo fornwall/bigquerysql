@@ -32,8 +32,8 @@ DEFINE MACRO m1 "unfinished literal
 
 # Define dispatches on the word after it
 define t1 (a=1)
-  Syntax error: Expected keyword MACRO or keyword TABLE but got identifier "t1" at [1:8]
+  Syntax error: Expected keyword MACRO or keyword PRIVATE or keyword PUBLIC or keyword TABLE but got identifier "t1" at [1:8]
 define
-  Syntax error: Expected keyword MACRO or keyword TABLE but got end of statement at [1:7]
+  Syntax error: Expected keyword MACRO or keyword PRIVATE or keyword PUBLIC or keyword TABLE but got end of statement at [1:7]
 define table t1 (x,y,z)
   Syntax error: Expected "+=" or "-=" or "=" but got "," at [1:19]

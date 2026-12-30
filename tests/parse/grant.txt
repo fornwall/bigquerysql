@@ -53,7 +53,7 @@ ALTER PRIVILEGE RESTRICTION ON ALL ON TABLE x RESTRICT TO ('a')
 ALTER PRIVILEGE RESTRICTION ON SELECT ON x
   Syntax error: Unexpected end of statement at [1:43]
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE x GARBAGE
-  Syntax error: Expected keyword ADD or keyword REMOVE or keyword RESTRICT but got identifier "GARBAGE" at [1:50]
+  Syntax error: Expected "." or keyword ADD or keyword REMOVE or keyword RESTRICT but got identifier "GARBAGE" at [1:50]
 
 # A privilege restriction is read past its object to the end of the statement
 CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT

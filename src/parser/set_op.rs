@@ -182,7 +182,7 @@ impl Parser<'_> {
             } else {
                 ColumnMatchMode::Corresponding
             }
-        } else if self.eat_pair(kw::BY, kw::NAME).is_some() {
+        } else if self.eat_all(&[kw::BY, kw::NAME]) {
             if self.eat(kw::ON) {
                 ColumnMatchMode::ByNameOn
             } else {

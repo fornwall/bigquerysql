@@ -51,7 +51,10 @@ impl Parser<'_> {
         let start = self.expect(kw::WHEN);
         MergeWhenClause {
             match_type: self.parse_merge_match_type(),
-            condition: self.eat(kw::AND).then(|| self.parse_expr(0)),
+            condition: {
+                self.require([kw::AND, kw::THEN]);
+                self.eat(kw::AND).then(|| self.parse_expr(0))
+            },
             action: {
                 self.expect(kw::THEN);
                 self.parse_merge_action()
@@ -67,6 +70,7 @@ impl Parser<'_> {
         self.expect_or(kw::NOT, &["MATCHED"]);
         self.expect(kw::MATCHED);
         if !self.eat(kw::BY) {
+            self.require_or([kw::AND, kw::THEN], &["BY"]);
             return MergeMatchType::NotMatchedByTarget;
         }
         self.expect_choice(&[

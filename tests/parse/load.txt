@@ -145,3 +145,15 @@ LOAD DATA OVERWRITE
   Syntax error: Unexpected end of statement at [1:20]
 LOAD DATA OVERWRITE t OVERWRITE
   Syntax error: Expected keyword PARTITIONS but got end of statement at [1:32]
+
+# An error names the clauses that may still come
+LOAD DATA INTO t 1
+  Syntax error: Unexpected integer literal "1" at [1:18]
+LOAD DATA INTO t COLLATE 'x' 1
+  Syntax error: Expected keyword CLUSTER or keyword OPTIONS or keyword PARTITION but got integer literal "1" at [1:30]
+LOAD DATA INTO t PARTITION BY y 1
+  Syntax error: Expected keyword CLUSTER or keyword OPTIONS but got integer literal "1" at [1:33]
+LOAD DATA INTO t CLUSTER BY y PARTITION BY x
+  Syntax error: Expected keyword OPTIONS but got keyword PARTITION at [1:31]
+LOAD DATA INTO t OPTIONS() 1
+  Syntax error: Unexpected integer literal "1" at [1:28]

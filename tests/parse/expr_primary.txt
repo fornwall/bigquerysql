@@ -16,7 +16,7 @@ select cast(1 as date format)
 select cast(1 as date format f g)
   Syntax error: Expected ")" but got identifier "g" at [1:32]
 select cast(1 as date format f at)
-  Syntax error: Expected keyword TIME but got ")" at [1:34]
+  Syntax error: Expected ")" but got keyword AT at [1:32]
 select cast(1 as date format f at time)
   Syntax error: Expected keyword ZONE but got ")" at [1:39]
 select cast(1 as date format f at time zone)
@@ -28,7 +28,7 @@ SELECT EXTRACT(x)
 SELECT EXTRACT(FROM x)
   Syntax error: Unexpected keyword FROM at [1:16]
 SELECT EXTRACT(YEAR FROM x AT)
-  Syntax error: Expected keyword TIME but got ")" at [1:30]
+  Syntax error: Expected ")" or keyword AT but got keyword AT at [1:28]
 SELECT extract FROM t
   Syntax error: Expected "(" but got keyword FROM at [1:16]
 SELECT -NOT a

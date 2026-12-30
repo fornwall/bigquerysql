@@ -21,7 +21,17 @@ impl Parser<'_> {
         let collate = self.parse_collate_clause();
         let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by();
         let options = self.parse_optional_options_list();
-        let from = self.expect(kw::FROM);
+        if !self.at(kw::FROM) {
+            let clauses = [
+                (partitions.is_some(), "PARTITIONS"),
+                (collate.is_some(), "COLLATE"),
+                (partition_by.is_some(), "PARTITION"),
+                (cluster_by.is_some(), "CLUSTER"),
+                (options.is_some(), "OPTIONS"),
+            ];
+            self.fail_after_clauses(&clauses, &["FROM"]);
+        }
+        let from = self.bump();
         self.expect(kw::FILES);
         let files_options = self.parse_options_list();
         let from_files = AuxLoadDataFromFilesOptionsList {

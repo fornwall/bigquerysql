@@ -9,6 +9,10 @@ drop table if
   Syntax error: Expected keyword EXISTS but got end of statement at [1:14]
 drop table if exists
   Syntax error: Unexpected end of statement at [1:21]
+DROP VIEW v (a)
+  Syntax error: Parameters are only supported for DROP FUNCTION at [1:13]
+DROP VIEW v (a
+  Syntax error: Expected ")" but got end of statement at [1:15]
 
 # Every form undrop schema allows parses
 UNDROP SCHEMA s OPTIONS()

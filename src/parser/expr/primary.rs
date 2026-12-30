@@ -465,8 +465,8 @@ impl Parser<'_> {
     }
 
     fn parse_optional_at_time_zone(&mut self) -> Option<Expr> {
-        self.eat(kw::AT).then(|| {
-            self.expect_all(&[kw::TIME, kw::ZONE]);
+        self.eat_pair(kw::AT, kw::TIME).map(|_| {
+            self.expect(kw::ZONE);
             self.parse_expr(0)
         })
     }

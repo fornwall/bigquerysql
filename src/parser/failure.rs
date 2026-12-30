@@ -114,6 +114,20 @@ impl Parser<'_> {
         self.fail(self.cursor_error_span(), message);
     }
 
+    /// Fails at a token after some of the optional `clauses`, each given with whether it was there,
+    /// where one of `required` must follow unless a later clause does.
+    #[cold]
+    pub(super) fn fail_after_clauses(
+        &mut self,
+        clauses: &[(bool, &'static str)],
+        required: &[&'static str],
+    ) {
+        let last = clauses.iter().rposition(|(is_present, _)| *is_present);
+        let later = &clauses[last.map_or(0, |last| last + 1)..];
+        let names = later.iter().map(|(_, name)| name).chain(required);
+        self.fail_expected(&names.copied().collect::<Vec<_>>());
+    }
+
     /// Fails at a token whose error is the same wherever it is unexpected.
     fn fail_at_special_token(&mut self) -> bool {
         let span = self.span();

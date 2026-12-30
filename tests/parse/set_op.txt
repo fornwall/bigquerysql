@@ -36,6 +36,8 @@ TABLE t1 UNION ALL BY NAME TABLE t2
 # Set operation metadata error wording
 select 1 UNION ALL STRICT BY NAME select 2
   Syntax error: STRICT cannot be used with BY NAME in set operations at [1:20]
+SELECT 1 UNION ALL BY x SELECT 2
+  Syntax error: Expected keyword NAME but got identifier "x" at [1:23]
 
 # A trailing except is retagged over the finished token stream
 select 1 except @

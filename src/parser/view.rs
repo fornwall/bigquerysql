@@ -6,8 +6,7 @@ use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_create_view(&mut self, head: CreateHead, kind: ViewKind) -> Statement {
-        let recursive = self.eat(kw::RECURSIVE);
-        self.expect(kw::VIEW);
+        let recursive = self.eat_before(kw::RECURSIVE, kw::VIEW);
         let is_if_not_exists = self.parse_if_not_exists();
         let name = self.parse_maybe_dashed_path_expression();
         let columns = self

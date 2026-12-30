@@ -88,7 +88,7 @@ create function fn() returns any type as (1 +)
 create function fn() returns any type sql security bogus
   Syntax error: Expected keyword DEFINER or keyword INVOKER but got identifier "bogus" at [1:52]
 create table function f() returns any table as select 1 +
-  Syntax error: Unexpected keyword ANY at [1:35]
+  Syntax error: Templated types are not allowed in the RETURNS clause at [1:35]
 
 # Create procedure parameter modes and templated types
 CREATE PROCEDURE p(a string, OUT b ANY TYPE, INOUT c TABLE<int64>, IN d int64) BEGIN END
@@ -204,6 +204,14 @@ create function f as (1)
 # Returns rejects a non schema type over the whole clause
 create table function f() returns table
   Syntax error: Expected keyword TABLE at [1:27]
+create table function f() returns string as select 1 x y
+  Syntax error: Expected keyword TABLE at [1:27]
+create table function f() returns string as select +
+  Syntax error: Unexpected end of statement at [1:53]
+create table function f() returns string options() options() as select 1
+  Syntax error: Duplicate OPTIONS clause at [1:59]
+create table function f() returns table<a any type> as select 1
+  Syntax error: Expected "," or ">" but got keyword ANY at [1:43]
 
 # Create external table function is rejected at the external keyword
 create external table function options() as select 1
@@ -213,11 +221,11 @@ create external table function options() as select 1
 CREATE PROCEDURE p(GROUP) BEGIN END
   Syntax error: Unexpected keyword GROUP at [1:20]
 CREATE PROCEDURE p() EXTERNAL SECURITY INVOKER;
-  Syntax error: Unexpected ";" at [1:47]
+  Syntax error: Expected keyword BEGIN or keyword LANGUAGE or keyword OPTIONS or keyword WITH but got ";" at [1:47]
 CREATE PROCEDURE p() LANGUAGE js AS 1
   Syntax error: Expected string literal but got integer literal "1" at [1:37]
 CREATE PROCEDURE p() OPTIONS(a=b) WITH CONNECTION c LANGUAGE js
-  Syntax error: Unexpected keyword WITH at [1:35]
+  Syntax error: Expected keyword BEGIN or keyword LANGUAGE but got keyword WITH at [1:35]
 
 # A procedure body may not open with a label
 CREATE PROCEDURE p() BEGIN LABEL: BEGIN END; END

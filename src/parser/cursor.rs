@@ -260,6 +260,14 @@ impl Parser<'_> {
         self.bump()
     }
 
+    /// Consumes `optional` if it comes next, and then `want`. Returns whether `optional` came.
+    pub(super) fn eat_before(&mut self, optional: Keyword, want: Keyword) -> bool {
+        let is_present = self.eat(optional);
+        let alternatives = [optional.as_str()];
+        self.expect_or(want, if is_present { &[] } else { &alternatives });
+        is_present
+    }
+
     /// Fails unless the current token is `want`, which it leaves to be consumed.
     pub(super) fn require(&mut self, want: impl Terminal) {
         self.require_or(want, &[]);

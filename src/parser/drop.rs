@@ -81,16 +81,16 @@ impl Parser<'_> {
         let is_if_exists = self.parse_if_exists();
         let name = self.parse_path_expression();
 
-        let parameters = self.at(TokenKind::LParen).then(|| {
-            if !matches!(
+        let parameters = (self.at(TokenKind::LParen)).then(|| self.parse_function_parameters());
+        if let Some(parameters) = &parameters
+            && !matches!(
                 object_kind,
                 SchemaObjectKind::Function | SchemaObjectKind::AggregateFunction
-            ) {
-                let message = "Parameters are only supported for DROP FUNCTION";
-                self.fail(self.span(), message);
-            }
-            self.parse_function_parameters()
-        });
+            )
+        {
+            let message = "Parameters are only supported for DROP FUNCTION";
+            self.fail(parameters.span, message);
+        }
         let on = self.span();
         let target = self.eat(kw::ON).then(|| self.parse_path_expression());
         let drop_mode = self.eat_choice(&[

@@ -1,9 +1,13 @@
 # Every table path expression suffix reaches a merge source
 MERGE INTO T USING UNNEST([1]) AS S ON t1 = s1 WHEN MATCHED THEN DELETE
 
-# A when clause expects then
+# A when clause expects then after its optional condition
+MERGE T USING S ON TRUE WHEN MATCHED 1
+  Syntax error: Expected keyword AND or keyword THEN but got integer literal "1" at [1:38]
+MERGE T USING S ON TRUE WHEN NOT MATCHED 1
+  Syntax error: Expected keyword AND or keyword BY or keyword THEN but got integer literal "1" at [1:42]
 MERGE INTO T USING S ON t1 = s1 WHEN NOT MATCHED BY TARGET x
-  Syntax error: Expected keyword THEN but got identifier "x" at [1:60]
+  Syntax error: Expected keyword AND or keyword THEN but got identifier "x" at [1:60]
 MERGE INTO T USING S ON t1 = s1 WHEN MATCHED AND c = 1 x
   Syntax error: Expected keyword THEN but got identifier "x" at [1:56]
 

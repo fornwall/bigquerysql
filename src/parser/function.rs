@@ -6,6 +6,8 @@ use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::script::HeadLookback;
 
+const TEMPLATED_RETURNS: &str = "Templated types are not allowed in the RETURNS clause";
+
 impl Parser<'_> {
     pub(super) fn parse_create_table_function(&mut self, head: CreateHead) -> Statement {
         let is_if_not_exists = self.parse_if_not_exists();
@@ -14,18 +16,14 @@ impl Parser<'_> {
             self.fail(self.empty_span_after_prev(), "Expected (");
         }
         let declaration = self.parse_function_declaration(name);
-        let returns = self.eat(kw::RETURNS).then(|| {
-            if self.at_tvf_schema() {
-                return self.parse_tvf_schema();
+        let (mut returns, mut scalar_returns) = (None, None);
+        if let Some(start) = self.eat_span(kw::RETURNS) {
+            match self.parse_type_or_tvf_schema() {
+                FunctionParameterType::Table(schema) => returns = Some(schema),
+                FunctionParameterType::Simple(ty) => scalar_returns = Some(start.to(ty.span)),
+                FunctionParameterType::Templated(ty) => self.fail(ty.span, TEMPLATED_RETURNS),
             }
-            let returns = self.prev_span();
-            let ty = self.parse_type();
-            self.fail(returns.to(ty.span), "Expected keyword TABLE");
-            TvfSchema {
-                columns: Vec::new(),
-                span: returns,
-            }
-        });
+        }
         let sql_security = self.parse_security_clause(kw::SQL);
 
         // These clauses come in any order.
@@ -60,6 +58,9 @@ impl Parser<'_> {
             }
             FunctionBody::Query(Box::new(self.parse_query_after_as()))
         });
+        if let Some(span) = scalar_returns {
+            self.fail(span, "Expected keyword TABLE");
+        }
         CreateTableFunctionStatement {
             declaration,
             returns,
@@ -120,10 +121,7 @@ impl Parser<'_> {
             options = self.parse_optional_options_list();
         }
         if let Some(span) = templated_returns {
-            self.fail(
-                span,
-                "Templated types are not allowed in the RETURNS clause",
-            );
+            self.fail(span, TEMPLATED_RETURNS);
         }
         CreateFunctionStatement {
             declaration,
@@ -176,7 +174,12 @@ impl Parser<'_> {
             language = Some(name);
             code = self.eat(kw::AS).then(|| self.expect_string_literal());
         } else {
-            self.fail_unexpected();
+            let clauses = [
+                (external_security != SqlSecurity::Unspecified, "EXTERNAL"),
+                (connection.is_some(), "WITH"),
+                (options.is_some(), "OPTIONS"),
+            ];
+            self.fail_after_clauses(&clauses, &["BEGIN", "LANGUAGE"]);
         }
         CreateProcedureStatement {
             name,
@@ -304,7 +307,7 @@ impl Parser<'_> {
     }
 
     fn at_parameter_name(&self) -> bool {
-        self.at_identifier() && (self.at_type_start(1) || self.at_nth(1, kw::ANY))
+        self.at_name_and_type() || self.at_identifier() && self.at_nth(1, kw::ANY)
     }
 
     fn parse_type_or_tvf_schema(&mut self) -> FunctionParameterType {
@@ -368,7 +371,7 @@ impl Parser<'_> {
     fn parse_tvf_schema_column(&mut self) -> TvfSchemaColumn {
         let start = self.span();
         TvfSchemaColumn {
-            name: self.at_parameter_name().then(|| self.parse_identifier()),
+            name: self.at_name_and_type().then(|| self.parse_identifier()),
             ty: self.parse_type(),
             span: start.to(self.prev_span()),
         }

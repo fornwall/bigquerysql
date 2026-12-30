@@ -88,10 +88,14 @@ impl Parser<'_> {
 
     fn parse_struct_field(&mut self) -> StructField {
         let start = self.span();
-        let name = (self.at_identifier() && self.at_type_start(1)).then(|| self.parse_identifier());
+        let name = self.at_name_and_type().then(|| self.parse_identifier());
         let ty = self.parse_type();
         let span = start.to(ty.span);
         StructField { name, ty, span }
+    }
+
+    pub(super) fn at_name_and_type(&self) -> bool {
+        self.at_identifier() && self.at_type_start(1)
     }
 
     pub(crate) fn at_type_start(&self, offset: usize) -> bool {

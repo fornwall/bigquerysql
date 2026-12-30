@@ -113,7 +113,7 @@ impl Parser<'_> {
                 "DEFINE MACRO statements are not supported because macro expansions are disabled",
             );
         }
-        self.expect_or(kw::TABLE, &["MACRO"]);
+        self.expect_or(kw::TABLE, &["MACRO", "PRIVATE", "PUBLIC"]);
         self.parse_path_expression();
         self.require_or(TokenKind::LParen, &["."]);
         self.parse_options_list();
@@ -296,6 +296,7 @@ impl Parser<'_> {
         self.expect_all(&[kw::PRIVILEGE, kw::RESTRICTION]);
         self.parse_if_exists();
         self.parse_restricted_privileges();
+        self.require_or([kw::ADD, kw::REMOVE, kw::RESTRICT], &["."]);
         self.comma_separated(Self::parse_privilege_restriction_alter_action);
         self.not_supported("AlterPrivilegeRestrictionStatement", start)
     }

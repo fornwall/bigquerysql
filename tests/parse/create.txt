@@ -140,6 +140,8 @@ create unique
 # Options list boundaries
 CREATE SCHEMA s OPTIONS(FROM x)
   Syntax error: OPTIONS (FROM <struct_expression>) is not supported at [1:25]
+CREATE SCHEMA s OPTIONS(FROM = 0)
+  Syntax error: Unexpected "=" at [1:30]
 CREATE SCHEMA s OPTIONS(a=1,)
   Syntax error: Unexpected ")" at [1:29]
 CREATE SCHEMA s OPTIONS(a)

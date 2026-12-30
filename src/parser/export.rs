@@ -44,8 +44,8 @@ impl Parser<'_> {
 
     fn parse_export_table_metadata(&mut self, start: Span) -> Statement {
         let table = self.bump();
-        let has_function = self.eat(kw::FUNCTION);
-        self.expect_all(&[kw::METADATA, kw::FROM]);
+        let has_function = self.eat_before(kw::FUNCTION, kw::METADATA);
+        self.expect(kw::FROM);
         let statement = ExportMetadataStatement {
             name: self.parse_maybe_dashed_path_expression(),
             with_connection: self.parse_optional_with_connection_clause(),

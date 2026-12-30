@@ -17,11 +17,9 @@ impl Parser<'_> {
     }
 
     fn parse_options_entry(&mut self) -> OptionsEntry {
-        if self.at(kw::FROM) {
-            self.fail(
-                self.span(),
-                "OPTIONS (FROM <struct_expression>) is not supported",
-            );
+        if let Some(from) = self.eat_span(kw::FROM) {
+            self.parse_expr(0);
+            self.fail(from, "OPTIONS (FROM <struct_expression>) is not supported");
         }
         let name = self.parse_identifier_in_hints();
         let op = match self.kind() {

@@ -1,4 +1,8 @@
 # Create view forms GoogleSQL also rejects
+CREATE MATERIALIZED x
+  Syntax error: Expected keyword RECURSIVE or keyword VIEW but got identifier "x" at [1:21]
+CREATE MATERIALIZED RECURSIVE x
+  Syntax error: Expected keyword VIEW but got identifier "x" at [1:31]
 create temporary approx view tt as select 2
   Syntax error: Unexpected keyword APPROX at [1:18]
 create view as select 1
