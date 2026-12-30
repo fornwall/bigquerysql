@@ -8,6 +8,7 @@ use crate::types::Type;
 use super::argument_type::{BuiltinArgumentType, Templated};
 use super::constraint::ArgConstraint;
 use super::named::{ArgumentName, position_of_name};
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -369,8 +370,12 @@ pub(super) struct ArgumentLayout {
     pub(super) signature: &'static Signature,
     /// The parameter in each place, in the order of the parameters, with the position in the SQL
     /// of the argument it takes; `None` is for its default.
-    places: Vec<(usize, Option<usize>)>,
+    places: Cow<'static, [(usize, Option<usize>)]>,
 }
+
+/// The places of arguments that follow the order of the parameters, one for each.
+const IN_ORDER: [(usize, Option<usize>); 4] =
+    [(0, Some(0)), (1, Some(1)), (2, Some(2)), (3, Some(3))];
 
 impl ArgumentLayout {
     pub(super) fn param(&self, place: usize) -> Option<&'static Param> {
@@ -404,7 +409,7 @@ impl ArgumentLayout {
         for (index, param) in self.signature.params.iter().enumerate() {
             if param.default.is_some() && self.places_of(index).next().is_none() {
                 let place = self.places.partition_point(|(filled, _)| *filled < index);
-                self.places.insert(place, (index, None));
+                self.places.to_mut().insert(place, (index, None));
             }
         }
     }
@@ -484,6 +489,17 @@ impl Signature {
                 )
             }));
         }
+        let one_for_each = n == self.params.len() && repetitions * repeated == repeated;
+        if one_for_each
+            && let Some(places) = IN_ORDER.get(..n)
+            && input.names.is_empty()
+            && !self.params.iter().any(|param| param.named_only)
+        {
+            return Ok(ArgumentLayout {
+                signature: self,
+                places: Cow::Borrowed(places),
+            });
+        }
         // Arguments before this position have no names, and those after it do.
         let positional = input.names.iter().position(Option::is_some).unwrap_or(n);
         let repeats = (0..repetitions).flat_map(|_| required..required + repeated);
@@ -519,7 +535,7 @@ impl Signature {
         debug_assert_eq!(places.len(), n, "every argument has a place");
         Ok(ArgumentLayout {
             signature: self,
-            places,
+            places: Cow::Owned(places),
         })
     }
 
