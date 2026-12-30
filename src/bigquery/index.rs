@@ -20,7 +20,7 @@ impl ast::IndexType {
                 "Unsupported index type in ALTER INDEX statement: 3".to_string(),
             ),
         };
-        Err(invalid!(span, "{message}"))
+        reject!(span, "{message}")
     }
 }
 

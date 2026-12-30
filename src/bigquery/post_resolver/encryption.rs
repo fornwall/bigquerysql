@@ -87,10 +87,10 @@ fn malformed_destination(
     let mut destination = None;
     for (index, argument) in args.iter().take(checked).enumerate() {
         let required = |what| {
-            Err(invalid!(
+            reject!(
                 "{} requires argument at index {index} to be {what}",
                 builtin.name()
-            ))
+            )
         };
         if !crate::analyzer::is_constant_expression(argument) {
             return required("a constant");

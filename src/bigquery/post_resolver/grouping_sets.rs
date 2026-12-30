@@ -45,9 +45,7 @@ fn list_expansion_limits(list: &[r::GroupingSet]) -> Result<()> {
         if sets <= MOST_GROUPING_SETS {
             return Ok(());
         }
-        Err(invalid!(
-            "At most {MOST_GROUPING_SETS} grouping sets are allowed, but {sets} were provided"
-        ))
+        reject!("At most {MOST_GROUPING_SETS} grouping sets are allowed, but {sets} were provided")
     };
     grouping_set_limit(list.len())?;
     let columns = distinct_grouping_columns(list);

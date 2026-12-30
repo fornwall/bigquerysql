@@ -7,7 +7,7 @@ pub(super) fn ddl_statement_hint(stmt: &r::Statement) -> Result<()> {
     if stmt.category() != StatementCategory::Ddl || runs_as_query {
         return Ok(());
     }
-    Err(invalid!("Hints (@{{...}}) are unsupported."))
+    reject!("Hints (@{{...}}) are unsupported.")
 }
 
 pub(super) fn query_plan_hint(

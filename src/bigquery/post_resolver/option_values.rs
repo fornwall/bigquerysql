@@ -121,7 +121,7 @@ impl<'c> OptionValueChecker<'c> {
         match self.evaluation(expr)? {
             ConstantEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
             ConstantEvaluation::EvaluationError(error) => match error_suffix() {
-                Some(suffix) => Err(invalid!("{error}; {suffix}")),
+                Some(suffix) => reject!("{error}; {suffix}"),
                 None => Ok(None),
             },
             ConstantEvaluation::NotEvaluated => {

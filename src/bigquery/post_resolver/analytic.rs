@@ -11,10 +11,10 @@ pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
     if !call.distinct || takes_distinct {
         return Ok(());
     }
-    Err(invalid!(
+    reject!(
         "Analytic function {} does not support DISTINCT.",
         bare_function_name(&call.function.called_name(call.alias))
-    ))
+    )
 }
 
 /// IGNORE NULLS or RESPECT NULLS over a window on ARRAY_AGG or APPROX_QUANTILES, the
@@ -28,10 +28,10 @@ pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     {
         return Ok(());
     }
-    Err(invalid!(
+    reject!(
         "Analytic function {} does not support IGNORE NULLS or RESPECT NULLS.",
         bare_function_name(&call.function.called_name(call.alias))
-    ))
+    )
 }
 
 /// A function over all rows with a partitioned window.

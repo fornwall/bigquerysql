@@ -192,11 +192,11 @@ pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
     if groups.len() < 2 {
         return Ok(());
     }
-    Err(invalid!(
+    reject!(
         "ALTER {} does not support mixing {} actions",
         alter.object.sql(),
         groups.join(" and ")
-    ))
+    )
 }
 
 /// The error for the action at `at` where an earlier one does the same to the same column.
@@ -219,11 +219,11 @@ pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> R
         ));
     }
     let name = action.sql();
-    Err(invalid!(
+    reject!(
         "ALTER {} supports only one {} statement for each column.",
         alter.object.sql(),
         name.find("DROP").map_or(name, |drop| &name[drop..])
-    ))
+    )
 }
 
 /// Two actions that BigQuery does not combine for one column.
@@ -280,9 +280,7 @@ pub(super) fn action_after_set_options(alter: &r::AlterObjectStmt) -> Result<()>
         ast::AlterObject::Schema => ("SCHEMA", "SET OPTIONS or SET DEFAULT COLLATE"),
         object => (object.sql(), "SET OPTIONS"),
     };
-    Err(invalid!(
-        "ALTER {object} supports only one {supported} action"
-    ))
+    reject!("ALTER {object} supports only one {supported} action")
 }
 
 const CHANGED_COLUMNS: &str = "{{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE}";

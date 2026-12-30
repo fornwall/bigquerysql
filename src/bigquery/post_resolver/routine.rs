@@ -72,7 +72,7 @@ pub(super) fn stored_scalar_language(function: &r::CreateFunctionStmt) -> Result
     if function.is_temp || function.is_aggregate || [SQL, JAVASCRIPT, PYTHON].contains(&language) {
         return Ok(());
     }
-    Err(invalid!("{}", unsupported_language(language)))
+    reject!("{}", unsupported_language(language))
 }
 
 /// A stored SQL function takes no determinism specifier, and a stored JavaScript function only
@@ -81,15 +81,15 @@ pub(super) fn stored_function_determinism(function: &r::CreateFunctionStmt) -> R
     use ast::DeterminismLevel as D;
     match function.determinism_level {
         D::Unspecified => Ok(()),
-        _ if function.language == SQL => Err(invalid!(
-            "determinism specifier is not available for SQL UDFs"
-        )),
-        _ if function.language == PYTHON => Err(invalid!(
-            "determinism specifier is not enabled for python UDFs"
-        )),
-        D::Immutable | D::Stable | D::Volatile if function.language == JAVASCRIPT => Err(invalid!(
-            "Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers."
-        )),
+        _ if function.language == SQL => {
+            reject!("determinism specifier is not available for SQL UDFs")
+        }
+        _ if function.language == PYTHON => {
+            reject!("determinism specifier is not enabled for python UDFs")
+        }
+        D::Immutable | D::Stable | D::Volatile if function.language == JAVASCRIPT => {
+            reject!("Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.")
+        }
         D::Deterministic | D::NotDeterministic | D::Immutable | D::Stable | D::Volatile => Ok(()),
     }
 }
@@ -120,7 +120,7 @@ impl GivenOptions<'_> {
     fn refuse(&self, name: &str, message: impl FnOnce() -> String) -> Result<()> {
         match self.value(name) {
             None => Ok(()),
-            Some(Some(_)) => Err(invalid!("{}", message())),
+            Some(Some(_)) => reject!("{}", message()),
             Some(None) => Err(unevaluated_option()),
         }
     }
@@ -131,7 +131,7 @@ pub(super) fn option_value(language: &str, name: &str, is_evaluated: bool) -> Re
     match name {
         "library" if language != SQL => Ok(()),
         "library" | "data_governance_type" | "engine" if !is_evaluated => Err(unevaluated_option()),
-        "library" => Err(invalid!("Invalid library option for language SQL")),
+        "library" => reject!("Invalid library option for language SQL"),
         _ => Ok(()),
     }
 }
@@ -231,9 +231,7 @@ pub(super) fn data_masking(
 }
 
 fn masking_error(problem: &str) -> Result<()> {
-    Err(invalid!(
-        "{problem} for function with DATA_MASKING data governance type"
-    ))
+    reject!("{problem} for function with DATA_MASKING data governance type")
 }
 
 fn unsupported_when_masking(expr: &r::Expr) -> Option<String> {

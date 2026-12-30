@@ -76,18 +76,18 @@ fn vector_index_partitioning(
         None => None,
     };
     match index_type.as_deref() {
-        Some(r::Value::String(ty)) if ty.eq_ignore_case("IVF") => Err(invalid!(
-            "Partition by clause is not supported for IVF index type."
-        )),
-        Some(_) if entries.len() > 1 => Err(invalid!(
-            "Only one partition by expression is supported when creating vector index."
-        )),
-        Some(_) if partition_by(&entries[0], |_, _| true).is_none() => {
-            Err(invalid!("Invalid Partition By expression"))
+        Some(r::Value::String(ty)) if ty.eq_ignore_case("IVF") => {
+            reject!("Partition by clause is not supported for IVF index type.")
         }
-        Some(_) if create.table_scan.table.partitioning.is_none() => Err(invalid!(
+        Some(_) if entries.len() > 1 => {
+            reject!("Only one partition by expression is supported when creating vector index.")
+        }
+        Some(_) if partition_by(&entries[0], |_, _| true).is_none() => {
+            reject!("Invalid Partition By expression")
+        }
+        Some(_) if create.table_scan.table.partitioning.is_none() => reject!(
             "The base table and vector index must have the same partitioning configuration."
-        )),
+        ),
         _ => Err(Error::unsupported(
             "a partitioned vector index, which must be partitioned as its table is",
         )),

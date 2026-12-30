@@ -229,13 +229,8 @@ impl Entity {
     pub(crate) fn check_statement(&self, verb: DdlVerb, span: Span) -> Result<()> {
         match self.support(verb) {
             Supported(_) => Ok(()),
-            Unsupported => Err(invalid!(
-                span,
-                "{} {} is not supported",
-                verb.sql(),
-                self.sql
-            )),
-            UnsupportedExploreDdl => Err(invalid!("EXPLORE DDL is not supported")),
+            Unsupported => reject!(span, "{} {} is not supported", verb.sql(), self.sql),
+            UnsupportedExploreDdl => reject!("EXPLORE DDL is not supported"),
         }
     }
 

@@ -84,7 +84,7 @@ pub(crate) fn failed_to_set(option: &str) -> String {
 
 pub(crate) fn constant_value_set_before_analysis(option: &str, value: &r::Expr) -> Result<()> {
     match not_constant(value, ConstantEvaluator::Request) {
-        Some(problem) => Err(invalid!("{problem}; {}", failed_to_set(option))),
+        Some(problem) => reject!("{problem}; {}", failed_to_set(option)),
         None => Ok(()),
     }
 }

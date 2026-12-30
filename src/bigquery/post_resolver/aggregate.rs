@@ -102,10 +102,10 @@ pub(super) fn null_order(items: &[r::OrderByItem], clause: &str) -> Result<()> {
 fn bitwise_mode(function: &Function, args: &[r::Expr]) -> Result<()> {
     match function {
         Function::Builtin(builtin @ (B::BitAnd | B::BitOr | B::BitXor)) if args.len() > 1 => {
-            Err(invalid!(
+            reject!(
                 "mode argument is not supported for {} function with BYTES type",
                 builtin.name()
-            ))
+            )
         }
         _ => Ok(()),
     }

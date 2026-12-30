@@ -20,10 +20,10 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     {
         return Ok(());
     }
-    Err(invalid!(
+    reject!(
         "SAFE with function {} is not supported.",
         function.called_name(*alias)
-    ))
+    )
 }
 
 /// The calls of BigQuery's own table functions that it refuses when it plans the statement.
@@ -41,28 +41,28 @@ pub(super) fn planned_builtin_table_functions(
 pub(super) fn unsupported_call(builtin: BuiltinFunction, args: &[r::Expr]) -> Result<()> {
     match builtin {
         B::AeadEnvelopeEncrypt | B::AeadEnvelopeDecryptString | B::AeadEnvelopeDecryptBytes => {
-            Err(invalid!("Unsupported {} function.", builtin.sql_name()))
+            reject!("Unsupported {} function.", builtin.sql_name())
         }
-        B::ArrayIncludes | B::ArrayIncludesAll | B::ArrayIncludesAny => Err(invalid!(
+        B::ArrayIncludes | B::ArrayIncludesAll | B::ArrayIncludesAny => reject!(
             "Function {} is not yet implemented.",
             builtin.name().to_upper()
-        )),
+        ),
         B::ObjGetAccessUrl if !matches!(args[1].as_literal(), Some(r::Value::String(_))) => {
-            Err(invalid!(
+            reject!(
                 "Unexpected 2nd argument for obj.get_access_url. It must be a string literal \
                  specifying the mode 'RW' or 'R'."
-            ))
+            )
         }
         B::ArrayIsDistinct => match args.first().map(r::Expr::ty) {
             Some(array @ Type::Array(element)) => match element.as_ref() {
-                Type::Range(_) => Err(invalid!(
+                Type::Range(_) => reject!(
                     "Array of element type {} is not supported by ARRAY_IS_DISTINCT",
                     element.external_name()
-                )),
-                Type::Float64 | Type::Struct(_) | Type::Interval => Err(invalid!(
+                ),
+                Type::Float64 | Type::Struct(_) | Type::Interval => reject!(
                     "Type {} is not supported by ARRAY_IS_DISTINCT function.",
                     array.debug_string()
-                )),
+                ),
                 _ => Ok(()),
             },
             _ => Ok(()),

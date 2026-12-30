@@ -51,7 +51,7 @@ pub(crate) fn check_snapshot_expression(
             },
             _ => continue,
         };
-        return Err(invalid!("{}", refusal(&reason)));
+        reject!("{}", refusal(&reason));
     }
     unknown.map_or(Ok(()), |function| {
         Err(Error::unsupported(format!(

@@ -302,7 +302,7 @@ fn declaration(
         }
         S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop, values),
         S::CreatePropertyGraph(create) if create.is_temp => {
-            Err(invalid!("CREATE TEMP PROPERTY GRAPH is unsupported"))
+            reject!("CREATE TEMP PROPERTY GRAPH is unsupported")
         }
         S::CreatePropertyGraph(create) => {
             option_values::property_graph_option_values(create, values)

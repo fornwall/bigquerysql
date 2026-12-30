@@ -11,7 +11,5 @@ pub(super) fn all_quantifier(scan: &r::SetOperationScan) -> Result<()> {
         | r::SetOperationType::IntersectDistinct
         | r::SetOperationType::ExceptDistinct => return Ok(()),
     };
-    Err(invalid!(
-        "{all} is not supported. Only {distinct} is supported."
-    ))
+    reject!("{all} is not supported. Only {distinct} is supported.")
 }

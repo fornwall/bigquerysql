@@ -68,7 +68,7 @@ pub(crate) fn check_placement(
             _ => None,
         });
     match message {
-        Some(message) => Err(invalid!("{message}")),
+        Some(message) => reject!("{message}"),
         None => Ok(()),
     }
 }

@@ -9,7 +9,7 @@ pub(super) fn option_values(stmt: &r::Statement, scan: &r::PrivacyAggregateScan)
     let is_unset = |name: &&str| !has_option(options, name);
     match ["EPSILON", "DELTA"].into_iter().find(is_unset) {
         Some(name) if !reads_privacy_policy(&scan.input, &privacy_policy_entries(stmt)) => {
-            Err(invalid!("{}", unset_option(name)))
+            reject!("{}", unset_option(name))
         }
         _ => Ok(()),
     }

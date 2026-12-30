@@ -10,10 +10,10 @@ pub(super) fn reservoir_method(stmt: &r::Statement) -> Result<()> {
 }
 
 fn unsupported_method(sample: &r::SampleScan) -> Result<()> {
-    Err(invalid!(
+    reject!(
         "Unsupported sampling method {} for TABLESAMPLE.",
         sample.method.to_upper()
-    ))
+    )
 }
 
 pub(super) fn sample_clause(sample: &r::SampleScan) -> Result<()> {
@@ -107,8 +107,8 @@ pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn sampling_not_supported<T>(table: &str) -> Result<T> {
-    Err(invalid!(
+    reject!(
         "Sampling of table {table} not supported. Possible reasons: (1) sampled table referenced \
          more than once or (2) sampling used inside IN subquery."
-    ))
+    )
 }
