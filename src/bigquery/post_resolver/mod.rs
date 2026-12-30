@@ -151,18 +151,26 @@ fn rules(
     if let Some(view) = view_base(stmt) {
         collation::view_columns(view)?;
     }
-    if let S::CreateMaterializedView(view) = stmt {
-        option_values::materialized_view_options(view, values)?;
-        if let Some(catalog) = context.request_catalog {
-            materialized_view::evaluate_options(view, catalog)?;
-        }
-    }
-    let stmt = &*stmt;
     // External tables check names, duplicates and defaults earlier in declared_schema.
-    let columns = declared_columns(stmt).filter(|_| !matches!(stmt, S::CreateExternalTable(_)));
-    if let Some(columns) = columns {
+    if !matches!(stmt, S::CreateExternalTable(_))
+        && let Some(columns) = declared_columns(stmt)
+    {
         fields::ddl_field_names(columns)?;
     }
+    match stmt {
+        S::CreateView(view) => {
+            option_values::constant_options(&view.base.option_list, OptionTarget::View)?;
+        }
+        S::CreateMaterializedView(view) => {
+            option_values::materialized_view_options(view, values)?;
+            if let Some(catalog) = context.request_catalog {
+                materialized_view::evaluate_options(view, catalog)?;
+            }
+        }
+        _ => {}
+    }
+    let stmt = &*stmt;
+    let columns = declared_columns(stmt).filter(|_| !matches!(stmt, S::CreateExternalTable(_)));
     graph_measure::definitions(stmt)?;
     if contents.pivot {
         pivot::pivot_expression_restrictions(stmt)?;
@@ -341,8 +349,7 @@ fn declaration(
         S::CreateView(view) => {
             deferred.report(Before::Declaration)?;
             ColumnWalk::new(OptionTarget::ViewColumn, values)
-                .annotated_columns(&view.base.column_definition_list)?;
-            option_values::constant_options(&view.base.option_list, OptionTarget::View)
+                .annotated_columns(&view.base.column_definition_list)
         }
         S::AlterObject(alter) => altered_object(alter, deferred, values),
         S::CreateIndex(create) => index::created_index(create, values),

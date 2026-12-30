@@ -58,17 +58,29 @@ CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT AS V
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT COLLATE('a','binary') AS x
-  Unsupported option 'use_longest_match' in table OPTIONS
-  BigQuery: Collation 'binary' is unsupported.
+  Collation 'binary' is unsupported.
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(friendly_name = 'a', friendly_name = 'b') AS SELECT COLLATE('a','binary') AS x
-  'friendly_name' is specified more than once in table OPTIONS
-  BigQuery: Collation 'binary' is unsupported.
+  Collation 'binary' is unsupported.
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(friendly_name = 'a', friendly_name = 'b') AS SELECT 1 AS `bad!name`
-  'friendly_name' is specified more than once in table OPTIONS
-  BigQuery: Illegal field name: bad!name
+  Illegal field name: bad!name
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT STRUCT(1 AS `bad!name`) AS s
-  Unsupported option 'use_longest_match' in table OPTIONS
-  BigQuery: Illegal field name: bad!name
+  Illegal field name: bad!name
+CREATE VIEW sq_scratch.zz_v OPTIONS(description=SESSION_USER()) AS SELECT STRUCT(1 AS a, 2 AS a) AS s
+  Duplicate field name = a
+CREATE VIEW sq_scratch.zz_v OPTIONS(description=ERROR('x')) AS SELECT STRUCT(1 AS a, 2 AS a) AS s
+  Duplicate field name = a
+CREATE VIEW sq_scratch.zz_v OPTIONS(description='a', description='b') AS SELECT COLLATE('a', 'binary') AS c
+  Collation 'binary' is unsupported.
+CREATE VIEW sq_scratch.zz_v(c OPTIONS(description='a', description='b')) AS SELECT STRUCT(1 AS a, 2 AS a) AS s
+  'description' is specified more than once in OPTIONS for field c
+CREATE VIEW sq_scratch.zz_v OPTIONS(description='a', description='b') AS SELECT STRUCT(1 AS a, 2 AS a) AS s
+  Duplicate field name = a
+CREATE VIEW sq_scratch.zz_v OPTIONS(description='a', description='b') AS SELECT STRUCT() AS s
+  Cannot store struct 's' with no fields
+CREATE VIEW sq_scratch.zz_v OPTIONS(labels=[('a','b'),('a','c')]) AS SELECT STRUCT(1 AS a, 2 AS a) AS s
+  Duplicate field name = a
+CREATE VIEW sq_scratch.zz_v OPTIONS(expiration_timestamp=TIMESTAMP '2000-01-01') AS SELECT STRUCT(1 AS a, 2 AS a) AS s
+  Duplicate field name = a
 CREATE VIEW sq_scratch.zz_x22_v (_partition_zz) OPTIONS(use_longest_match = true) AS SELECT 1 AS x
   Unsupported option 'use_longest_match' in table OPTIONS
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT 1 AS uid)
