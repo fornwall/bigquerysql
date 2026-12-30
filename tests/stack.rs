@@ -2,8 +2,8 @@ use std::fmt::Write as _;
 
 use bigquerysql::{
     Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ErrorKind, SimpleCatalog, SimpleTable,
-    Type, analyze, analyze_expression, analyze_parsed, analyze_statements, analyze_type,
-    catalog::PropertyGraph, parse, parse_expression, parse_type, resolved,
+    Type, analyze, analyze_expression, analyze_parsed, analyze_type, catalog::PropertyGraph, parse,
+    parse_expression, parse_type, resolved,
 };
 
 #[path = "support/nestings.rs"]
@@ -145,11 +145,6 @@ fn queries_and_graph_patterns_resolve_on_the_required_stack() {
         for nesting in nestings().filter(|nesting| nesting.name.starts_with("resolved_graph_")) {
             eprintln!("{}", nesting.name);
             check_tree(analyze(&nesting.sql(nesting.depth), &catalog()).unwrap());
-        }
-        let options = AnalyzeOptions::default();
-        for analysis in analyze_statements("SELECT 1; SELECT IF(TRUE, 2, 3)", &catalog(), &options)
-        {
-            check_tree(analysis.unwrap());
         }
     });
 }

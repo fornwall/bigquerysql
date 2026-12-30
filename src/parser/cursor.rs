@@ -502,7 +502,7 @@ mod tests {
                    outer_label: LOOP inner_label: BEGIN SELECT 8 >> 1; END; \
                    BREAK; END LOOP; SELECT 9;";
         let script = crate::parse_script(sql).unwrap();
-        let mut statements = crate::parse_script_statements(sql);
+        let mut statements = crate::parse_statements(sql);
         for expected in &script.statements {
             let parsed = statements.next().unwrap().unwrap();
             assert_eq!(format!("{parsed:?}"), format!("{expected:?}"));

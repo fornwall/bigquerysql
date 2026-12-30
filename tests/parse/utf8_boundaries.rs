@@ -1,6 +1,4 @@
-use bigquerysql::{
-    parse, parse_expression, parse_script, parse_script_statements, parse_statements, parse_type,
-};
+use bigquerysql::{parse, parse_expression, parse_script, parse_statements, parse_type};
 
 const CONTEXTS: &[&str] = &[
     "SELECT HOLE",
@@ -71,7 +69,6 @@ fn through_every_entry_point(sql: &str) {
     let _ = parse_expression(sql);
     let _ = parse_type(sql);
     let _ = parse_statements(sql).count();
-    let _ = parse_script_statements(sql).count();
 }
 
 #[test]

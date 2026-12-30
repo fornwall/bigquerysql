@@ -4,13 +4,13 @@ use crate::stub_function::{StubFunction, function};
 use bigquerysql::resolved::visit::Visitable as _;
 use bigquerysql::resolved::{FunctionKind, Statement};
 use bigquerysql::{
-    AnalyzeOptions, Catalog as _, Error, SimpleCatalog, analyze_parsed, parse_script_statements,
+    AnalyzeOptions, Catalog as _, Error, SimpleCatalog, analyze_parsed, parse_statements,
 };
 
 /// Analyzes the last statement of `script`, which can call the functions that the others
 /// create.
 pub(crate) fn tree(script: &str) -> Result<String, Error> {
-    let statements = parse_script_statements(script).collect::<Result<Vec<_>, _>>()?;
+    let statements = parse_statements(script).collect::<Result<Vec<_>, _>>()?;
     let [creations @ .., call] = &statements[..] else {
         panic!("no statement")
     };

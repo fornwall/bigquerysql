@@ -4,9 +4,7 @@ use bigquerysql::{
     Analysis, AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameter,
     ast, resolved as r,
 };
-use bigquerysql::{
-    analyze, analyze_expression, analyze_parsed, analyze_statements, analyze_with, parse,
-};
+use bigquerysql::{analyze, analyze_expression, analyze_parsed, analyze_with, parse};
 
 #[test]
 fn the_three_analyze_entry_points_agree_on_the_defaults() {
@@ -175,38 +173,4 @@ fn request_entry_points_reject_a_string_literal_table_before_any_lookup() {
     )
     .unwrap_err();
     assert_eq!(routing.to_string(), refusal);
-}
-
-#[test]
-fn statements_are_analyzed_with_the_same_options_up_to_the_first_error() {
-    let catalog = SimpleCatalog::new();
-    let options = AnalyzeOptions {
-        query_parameters: QueryParameters::named([
-            ("first", Type::Int64),
-            ("second", Type::String),
-        ]),
-        ..AnalyzeOptions::default()
-    };
-    for (sql, refusal) in [
-        (
-            "SELECT @first;\nSELECT @second; SELECT missing; SELECT 3",
-            "Unrecognized name: missing at [2:24]",
-        ),
-        (
-            "SELECT @first;\nSELECT @second; SELECT ); SELECT 3",
-            "Syntax error: Unexpected \")\" at [2:24]",
-        ),
-    ] {
-        let mut analyses = analyze_statements(sql, &catalog, &options);
-        let mut next = || {
-            analyses
-                .next()
-                .expect("another statement")
-                .map(|a| a.statement().debug_string())
-        };
-        assert!(next().unwrap().contains("Parameter(@first, INT64)"));
-        assert!(next().unwrap().contains("Parameter(@second, STRING)"));
-        assert_eq!(next().unwrap_err().to_string(), refusal);
-        assert!(analyses.next().is_none());
-    }
 }

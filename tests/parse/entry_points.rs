@@ -1,18 +1,12 @@
 use bigquerysql::ast::visit::Visitable as _;
-use bigquerysql::{
-    Result, parse, parse_expression, parse_script, parse_script_statements, parse_statements,
-};
+use bigquerysql::{Result, parse, parse_expression, parse_script, parse_statements};
 
 /// The outcome of [`parse`], whose error the other entry points for statements must agree with.
 pub(crate) fn parse_with_all(sql: &str) -> Result<String> {
     let result = parse(sql);
     let error = result.as_ref().err();
     assert_eq!(parse_script(sql).as_ref().err(), error);
-    let others = [
-        parse_statements(sql).find_map(Result::err),
-        parse_script_statements(sql).find_map(Result::err),
-    ];
-    assert_eq!(others.each_ref().map(Option::as_ref), [error; 2]);
+    assert_eq!(parse_statements(sql).find_map(Result::err).as_ref(), error);
     Ok(result?.debug_string(sql))
 }
 
@@ -47,8 +41,6 @@ fn only_a_script_has_labels_and_none_of_them_is_a_reserved_keyword() {
         };
         assert_eq!(error(parse(sql)), expected);
         assert_eq!(error(parse_expression(sql)), expected);
-        let statements: Result<Vec<_>> = parse_statements(sql).collect();
-        assert_eq!(error(statements), expected);
         assert_eq!(parse_script(sql).is_err(), reserved, "{sql}");
     }
 }

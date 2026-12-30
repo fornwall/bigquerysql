@@ -5,13 +5,14 @@
 //! # A tour of the API
 //!
 //! **Parsing** turns SQL text into a syntax tree of the module [`ast`]. [`parse`] reads one
-//! statement, [`parse_statements`] a sequence of them, and [`parse_expression`], [`parse_type`] and
-//! [`parse_script`] an expression, a type and a script. Every node has the byte span of its text.
+//! statement, [`parse_script`] a script of several, which [`parse_statements`] reads one at a time,
+//! and [`parse_expression`] and [`parse_type`] an expression and a type. Every node has the byte
+//! span of its text.
 //!
 //! **Analysis** resolves a statement against a catalog: it finds tables, columns and functions,
 //! infers and checks types, applies implicit coercions and enforces BigQuery's rules. [`analyze`]
-//! parses and analyzes one statement, [`analyze_with`] does so with [`AnalyzeOptions`],
-//! [`analyze_parsed`] takes a statement already parsed, and [`analyze_statements`] a sequence.
+//! parses and analyzes one statement, [`analyze_with`] does so with [`AnalyzeOptions`], and
+//! [`analyze_parsed`] takes a statement already parsed.
 //!
 //! **The catalog** looks up the tables, functions and other objects that a statement names, by the
 //! path written in the SQL. [`SimpleCatalog`] holds them in memory. To analyze against metadata of
@@ -72,12 +73,10 @@ pub use analysis::{Analysis, ExpressionAnalysis, UndeclaredParameter};
 pub use catalog::{Catalog, Column, SimpleCatalog, SimpleTable};
 pub use error::{AnalysisKind, Error, ErrorKind, Position, Result, Span};
 pub use options::{AnalyzeOptions, QueryParameter, QueryParameters, TimeZone, TimeZoneOffsets};
-pub use parser::next::{Statements, parse_script_statements, parse_statements};
+pub use parser::next::{Statements, parse_statements};
 pub use parser::{parse, parse_expression, parse_script, parse_type};
 pub use stack::{REQUIRED_STACK_SIZE, stack_size, with_stack_size};
 pub use types::{AnalyzedType, Type};
-
-use std::iter::FusedIterator;
 
 /// Parses one statement and analyzes it against `catalog` with the default
 /// [`AnalyzeOptions`]: resolves its names, checks its types and applies BigQuery's rules,
@@ -117,39 +116,6 @@ pub fn analyze_with(
 ) -> Result<Analysis> {
     let statement = parse(sql)?;
     analyze_parsed(&statement, sql, catalog, options)
-}
-
-/// Parses and analyzes the statements of `sql`, separated by semicolons, one at a time as the
-/// iterator advances; it ends after the first error.
-///
-/// Each statement is analyzed on its own against `catalog`: since nothing runs, a table an
-/// earlier `CREATE TABLE` creates does not exist for later statements. Script statements such
-/// as `DECLARE` and `IF` are not accepted; [`parse_script`] parses a script.
-///
-/// ```
-/// use bigquerysql::{SimpleCatalog, analyze_statements};
-///
-/// let catalog = SimpleCatalog::new();
-/// let sql = "SELECT 1; SELECT 'two'; SELECT nope";
-/// let results: Vec<_> = analyze_statements(sql, &catalog, &Default::default()).collect();
-/// assert_eq!(results.len(), 3);
-/// assert!(results[0].is_ok() && results[1].is_ok());
-/// assert_eq!(
-///     results[2].as_ref().unwrap_err().to_string(),
-///     "Unrecognized name: nope at [1:32]",
-/// );
-/// ```
-pub fn analyze_statements<'sql, 'catalog>(
-    sql: &'sql str,
-    catalog: &'catalog dyn Catalog,
-    options: &AnalyzeOptions,
-) -> impl FusedIterator<Item = Result<Analysis>> + use<'sql, 'catalog> {
-    let options = options.clone();
-    let mut failed = false;
-    parse_statements(sql)
-        .map(move |statement| analyze_parsed(&statement?, sql, catalog, &options))
-        .take_while(move |analysis| !std::mem::replace(&mut failed, analysis.is_err()))
-        .fuse()
 }
 
 /// Analyzes a statement [`parse`] returned for `sql`, as [`analyze_with`] does, for a caller

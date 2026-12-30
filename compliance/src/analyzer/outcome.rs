@@ -73,7 +73,9 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
 fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
     let options = options_for(case);
     let mut rendered: Vec<String> = Vec::new();
-    for analysis in fe::analyze_statements(&case.sql, catalog, &options) {
+    for statement in fe::parse_statements(&case.sql) {
+        let analysis = statement
+            .and_then(|statement| fe::analyze_parsed(&statement, &case.sql, catalog, &options));
         match analysis.map(|analysis| upstream_debug_string(analysis.statement())) {
             Ok(tree) => rendered.push(tree.trim_end_matches('\n').to_string()),
             Err(e) if e.kind() == ErrorKind::Unsupported => return Err(e),

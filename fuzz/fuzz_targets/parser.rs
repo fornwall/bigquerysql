@@ -2,7 +2,7 @@
 
 use bigquerysql::ast::visit::Visitable;
 use bigquerysql::{
-    Error, parse, parse_expression, parse_script, parse_script_statements, parse_statements,
+    Error, parse, parse_expression, parse_script, parse_statements,
     parse_type,
 };
 use libfuzzer_sys::fuzz_target;
@@ -44,12 +44,6 @@ fuzz_target!(|sql: &str| {
     }
 
     for result in parse_statements(sql) {
-        match result {
-            Ok(statement) => consume_tree(&statement, sql),
-            Err(error) => consume_error(&error, sql),
-        }
-    }
-    for result in parse_script_statements(sql) {
         match result {
             Ok(statement) => consume_tree(&statement, sql),
             Err(error) => consume_error(&error, sql),

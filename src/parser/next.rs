@@ -5,14 +5,15 @@ use crate::ast::Statement;
 use crate::error::{Error, Result};
 use crate::lexer::token::{Token, TokenKind};
 
-/// Parses successive SQL statements, excluding script-only statements such as `DECLARE`.
+/// Parses the statements of a script one at a time, returning each procedural block as one
+/// statement.
 pub fn parse_statements(sql: &str) -> Statements<'_> {
-    Statements::new(sql, false)
-}
-
-/// Parses successive script statements, returning each procedural block as one statement.
-pub fn parse_script_statements(sql: &str) -> Statements<'_> {
-    Statements::new(sql, true)
+    Statements {
+        src: sql,
+        lexed: crate::lexer::lex(sql, 0),
+        next_token: 0,
+        done: false,
+    }
 }
 
 /// A statement iterator that stops permanently after its first error or end of input.
@@ -22,23 +23,10 @@ pub fn parse_script_statements(sql: &str) -> Statements<'_> {
 #[derive(Debug)]
 pub struct Statements<'a> {
     src: &'a str,
-    is_script: bool,
     /// The tokens and what stopped the lexer after them.
     lexed: (Vec<Token>, Option<Error>),
     next_token: usize,
     done: bool,
-}
-
-impl<'a> Statements<'a> {
-    fn new(src: &'a str, is_script: bool) -> Self {
-        Statements {
-            src,
-            is_script,
-            lexed: crate::lexer::lex(src, 0),
-            next_token: 0,
-            done: false,
-        }
-    }
 }
 
 impl Iterator for Statements<'_> {
@@ -50,11 +38,7 @@ impl Iterator for Statements<'_> {
         }
         let lexed = mem::take(&mut self.lexed);
         let mut p = Parser::new(lexed, self.src, "statement", self.next_token);
-        let statement = if self.is_script {
-            p.parse_script_statement()
-        } else {
-            p.parse_statement()
-        };
+        let statement = p.parse_script_statement();
         if !p.eat(TokenKind::Semicolon) && !p.at_eof() {
             p.fail_expected(&[";", "end of input"]);
         }
@@ -72,16 +56,8 @@ mod tests {
     use super::*;
 
     fn walk(sql: &str) -> (Vec<String>, Option<String>) {
-        walk_with(parse_statements(sql), sql)
-    }
-
-    fn walk_script(sql: &str) -> (Vec<String>, Option<String>) {
-        walk_with(parse_script_statements(sql), sql)
-    }
-
-    fn walk_with(statements: Statements<'_>, sql: &str) -> (Vec<String>, Option<String>) {
         let mut texts = Vec::new();
-        for statement in statements {
+        for statement in parse_statements(sql) {
             match statement {
                 Ok(statement) => texts.push(statement.span.text(sql).to_string()),
                 Err(err) => return (texts, Some(err.to_string())),
@@ -140,7 +116,7 @@ mod tests {
     #[test]
     fn script_statements_are_returned_whole() {
         let sql = "DECLARE x INT64 DEFAULT 1;\nIF x > 0 THEN SELECT x; END IF;\nSELECT 2";
-        let (texts, err) = walk_script(sql);
+        let (texts, err) = walk(sql);
         let blocks = [
             "DECLARE x INT64 DEFAULT 1",
             "IF x > 0 THEN SELECT x; END IF",
@@ -148,8 +124,6 @@ mod tests {
         ];
         assert_eq!(texts, blocks);
         assert_eq!(err, None);
-        assert!(walk("DECLARE x INT64").1.is_some());
-        assert!(walk_script("DECLARE x INT64").1.is_none());
         assert_eq!(walk("SELECT ';'; SELECT 2 -- ;\n").0.len(), 2);
     }
 }
