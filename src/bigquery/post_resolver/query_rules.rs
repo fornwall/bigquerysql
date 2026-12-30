@@ -45,6 +45,7 @@ pub(super) fn first_query_violation(
         children: Vec::with_capacity(8),
         groups: Vec::new(),
         rewrites: multilevel::Rewrites::default(),
+        multilevel_form: None,
         is_first_count: false,
         later: LaterChecks::default(),
     };
@@ -107,6 +108,9 @@ struct Walk<'a, 'o> {
     children: Vec<Node<'a>>,
     groups: Vec<&'a r::AnalyticFunctionGroup>,
     rewrites: multilevel::Rewrites,
+    /// The first form of multi-level aggregation that BigQuery lacks, among the calls of the scan
+    /// being read. It says so once it has checked the modifiers of all of them.
+    multilevel_form: Option<Error>,
     is_first_count: bool,
     later: LaterChecks,
 }
@@ -120,7 +124,7 @@ impl<'a> Walk<'a, '_> {
                 self.enter(visit)?;
             }
         }
-        Ok(())
+        self.multilevel_form.take().map_or(Ok(()), Err)
     }
 
     fn enter(&mut self, visit: Visit<'a>) -> Result<()> {
@@ -240,6 +244,7 @@ impl<'a> Walk<'a, '_> {
                 }
                 grouping_sets::aggregation_limits(scan)?;
                 self.rewrites.observe_scan(scan);
+                self.multilevel_form.take().map_or(Ok(()), Err)?;
             }
             Node::AnalyticFunctionGroup(_) => {
                 self.groups.pop();
@@ -272,7 +277,9 @@ impl<'a> Walk<'a, '_> {
             r::Expr::AggregateFunctionCall(call) => {
                 aggregate::aggregate_call(call)?;
                 self.rewrites.observe_call(call);
-                multilevel::unsupported_form(call)?;
+                if self.multilevel_form.is_none() {
+                    self.multilevel_form = multilevel::unsupported_form(call).err();
+                }
             }
             r::Expr::AnalyticFunctionCall(call) => {
                 let group = *self

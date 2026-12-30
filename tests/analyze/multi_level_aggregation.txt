@@ -174,3 +174,30 @@ SELECT SUM(SUM(x) HAVING MAX x GROUP BY x) FROM UNNEST([1,2]) x
 # Grouped grouping function is excluded
 SELECT SUM(GROUPING(x) GROUP BY x) FROM UNNEST([1,2]) x GROUP BY x
   Multi-level aggregate function does not support GROUPING as a nested aggregate function. at [1:8]
+
+# The modifiers of all calls of a SELECT list are checked before the form of any multi-level call
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+SELECT SUM(SUM(x) GROUP BY x HAVING SUM(x)>0), SAFE.COUNT(x) FROM UNNEST([1,2]) AS x
+  SAFE is unsupported with aggregate function count
+SELECT SUM(x GROUP BY x), SUM(SUM(x) GROUP BY x HAVING SUM(x)>0) FROM UNNEST([1,2]) AS x
+  Function sum has empty aggregate function list. This is not supported in multi-level aggregation.
+SELECT SUM(SUM(x) GROUP BY x HAVING SUM(x)>0), ARRAY_AGG(x WHERE TRUE) FROM UNNEST([1,2]) AS x
+  WHERE clause not supported in ARRAY_AGG without IGNORE NULLS behavior
+SELECT ARRAY_AGG(x WHERE TRUE), SUM(SUM(x) GROUP BY x HAVING SUM(x)>0) FROM UNNEST([1,2]) AS x
+  WHERE clause not supported in ARRAY_AGG without IGNORE NULLS behavior
+SELECT SUM(x GROUP BY x), ARRAY_AGG(x WHERE TRUE) FROM UNNEST([1,2]) AS x
+  WHERE clause not supported in ARRAY_AGG without IGNORE NULLS behavior
+SELECT SUM(x GROUP BY x), ARRAY_AGG(x HAVING MAX x) FROM UNNEST([1,2]) AS x
+  Unsupported having modifier in the aggregate function array_agg.
+SELECT ARRAY_AGG(x HAVING MAX x), SUM(x GROUP BY x) FROM UNNEST([1,2]) AS x
+  Unsupported having modifier in the aggregate function array_agg.
+SELECT ARRAY_AGG(x HAVING MAX x), ARRAY_AGG(x WHERE TRUE) FROM UNNEST([1,2]) AS x
+  Unsupported having modifier in the aggregate function array_agg.
+SELECT SUM(x GROUP BY x), SAFE.COUNT(*) FROM UNNEST([1,2]) AS x
+  SAFE is unsupported with aggregate function $count_star
+SELECT (SELECT ARRAY_AGG(y HAVING MAX y) FROM UNNEST([1]) y), SUM(SUM(x) GROUP BY x HAVING SUM(x)>0) FROM UNNEST([1,2]) AS x
+  Function sum has both having expression and group by list. This is not supported in multi-level aggregation.
+SELECT SUM(SUM(x) GROUP BY x HAVING SUM(x)>0), (SELECT ARRAY_AGG(y HAVING MAX y) FROM UNNEST([1]) y) FROM UNNEST([1,2]) AS x
+  Function sum has both having expression and group by list. This is not supported in multi-level aggregation.
+SELECT 1 FROM (SELECT SUM(SUM(x) GROUP BY x HAVING SUM(x)>0), ARRAY_AGG(x HAVING MAX x) FROM UNNEST([1,2]) AS x)
+  Unsupported having modifier in the aggregate function array_agg.
