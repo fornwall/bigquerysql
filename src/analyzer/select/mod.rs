@@ -9,9 +9,9 @@ use super::order_by::{OrderByOrdinals, OrderByPlan};
 use super::pipe::pipe_aggregate_ordering;
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
-    AnalyticContext, Analyzer, ColumnIdSet, DotStarSource, ExprContext, NamedColumn, QueryBlock,
-    Scope, SharedNames, Stage, columns_of, is_internal_alias, no_columns, numbered_name,
-    project_scan, shared_names, types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
+    Analyzer, ColumnIdSet, DotStarSource, ExprContext, NamedColumn, QueryBlock, Scope, SharedNames,
+    Stage, columns_of, is_internal_alias, no_columns, numbered_name, project_scan, shared_names,
+    types, wrap_in_filter, wrap_in_order_by, wrap_in_project,
 };
 use crate::ascii::NameSet;
 use crate::ast;
@@ -180,11 +180,7 @@ impl SelectKind {
             clause: self.clause(),
             is_pipe_aggregate: self == Self::PipeAggregate,
             allows_aggregation: self.allows_aggregation(),
-            analytic: if self.allows_analytic() {
-                AnalyticContext::Allowed
-            } else {
-                AnalyticContext::Forbidden
-            },
+            allows_analytic: self.allows_analytic(),
             stage: if self.allows_aggregation() {
                 Stage::SelectList
             } else {

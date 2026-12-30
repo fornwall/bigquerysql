@@ -419,10 +419,6 @@ impl Analyzer<'_> {
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
         let context = ExprContext {
-            analytic: match self.expr_context.analytic {
-                AnalyticContext::Forbidden => AnalyticContext::Forbidden,
-                _ => AnalyticContext::Allowed,
-            },
             stage: match self.expr_context.stage {
                 Stage::AfterDistinct => Stage::AfterDistinct,
                 _ => Stage::BeforeGrouping,

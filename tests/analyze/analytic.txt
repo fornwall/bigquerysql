@@ -968,7 +968,7 @@ SELECT 5 AS x FROM UNNEST([1]) AS x QUALIFY SUM((SELECT x + (SELECT MAX(q) FROM 
 SELECT 1 AS k FROM UNNEST([1]) AS x QUALIFY SUM(x) = (SELECT x + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1)) AND ROW_NUMBER() OVER () = 1
   SELECT without FROM clause expression references table alias x which is neither grouped nor aggregated at [1:62]
 SELECT ROW_NUMBER() OVER () AS k FROM UNNEST([1]) AS x QUALIFY SUM((SELECT k + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))) OVER () = 1
-  Column k contains an analytic function, which is computed after this subquery at [1:76]
+  Analytic function cannot be an argument of another analytic function at [1:64]
 
 # A call that BigQuery does not evaluate is no constant
 SELECT LAG(x, 1, ERROR('a')) OVER (ORDER BY x) FROM (SELECT 1 AS x)
@@ -994,3 +994,13 @@ SELECT ARRAY_CONCAT_AGG(DISTINCT x) OVER () FROM (SELECT [1] AS x)
   Analytic function array_concat_agg does not support DISTINCT.
 SELECT SAFE.DATE_TRUNC(d, DAY) OVER () FROM (SELECT DATE '2020-01-01' AS d)
   Function DATE_TRUNC does not support an OVER clause at [1:8]
+
+# An analytic call in the argument of another is refused once the argument resolves, ahead of the window
+SELECT MAX(RANK() OVER (ORDER BY a) + zz) OVER () FROM (SELECT 1 AS a)
+  Unrecognized name: zz at [1:39]
+SELECT MAX(RANK() OVER (ORDER BY zz)) OVER () FROM (SELECT 1 AS a)
+  Unrecognized name: zz at [1:34]
+SELECT RANK() OVER (ORDER BY a) AS k FROM (SELECT 1 AS a) ORDER BY SUM(k.x) OVER ()
+  Cannot access field x on a value with type INT64 at [1:74]
+SELECT RANK() OVER (ORDER BY a) AS k FROM (SELECT 1 AS a) ORDER BY SUM(k) OVER (ORDER BY zz)
+  Analytic function cannot be an argument of another analytic function at [1:68]

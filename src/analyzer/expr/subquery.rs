@@ -2,8 +2,8 @@ use crate::analyzer::ddl::AssignedColumn;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
-    AnalyticContext, Analyzer, ColumnIdSet, EnclosingQuery, ExprContext, Lookup, NamedColumn,
-    Scope, SharedNames, functions, project_scan,
+    Analyzer, ColumnIdSet, EnclosingQuery, ExprContext, Lookup, NamedColumn, Scope, SharedNames,
+    functions, project_scan,
 };
 use crate::ast;
 use crate::error::{Error, Result};
@@ -155,7 +155,7 @@ impl Analyzer<'_> {
 
     fn enter_subquery(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {
         let mut scope = scope.clone();
-        if self.expr_context.analytic != AnalyticContext::Allowed {
+        if !self.expr_context.allows_analytic {
             // BigQuery fails with an internal error.
             for alias in Rc::clone(&scope.select_aliases).iter() {
                 if !self.column_calls(&alias.column).analytic

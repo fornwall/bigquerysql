@@ -294,7 +294,7 @@ struct ExprContext {
     allows_aggregation: bool,
     is_graph_measure: bool,
     horizontal_aggregation: HorizontalAggregationContext,
-    analytic: AnalyticContext,
+    allows_analytic: bool,
     navigation: Navigation,
     stage: Stage,
     /// Whether its OVER clauses may not name a window.
@@ -319,7 +319,7 @@ impl ExprContext {
     fn with_inline_windows(clause: &'static str) -> Self {
         ExprContext {
             clause,
-            analytic: AnalyticContext::Allowed,
+            allows_analytic: true,
             refuses_named_windows: true,
             ..ExprContext::default()
         }
@@ -369,14 +369,6 @@ impl ExprContext {
             self.ungrouped_reference_problem()
         )
     }
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum AnalyticContext {
-    Allowed,
-    #[default]
-    Forbidden,
-    InAnalyticArgument(crate::Span),
 }
 
 /// The most nested operators that a resolved expression may hold on the required stack, which is

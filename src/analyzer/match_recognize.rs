@@ -6,9 +6,7 @@ use super::index::Names;
 use super::limit::is_int64_literal_or_parameter;
 use super::prune::ColumnIdSet;
 use super::scope::{Lookup, RangeVariable, no_columns};
-use super::{
-    AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, Stage, numbered_name, shared_names,
-};
+use super::{Analyzer, ExprContext, NamedColumn, Scope, Stage, numbered_name, shared_names};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -471,7 +469,6 @@ impl Analyzer<'_> {
                 ExprContext {
                     clause: "MATCH_RECOGNIZE MEASURES clause",
                     allows_aggregation: true,
-                    analytic: AnalyticContext::Forbidden,
                     stage: Stage::AfterGrouping,
                     ..ExprContext::default()
                 },

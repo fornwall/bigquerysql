@@ -244,7 +244,6 @@ impl Analyzer<'_> {
                 clause: "multi-level aggregate",
                 allows_aggregation: true,
                 is_graph_measure: self.expr_context.is_graph_measure,
-                analytic: AnalyticContext::Forbidden,
                 stage: Stage::AfterGrouping,
                 ..ExprContext::default()
             },

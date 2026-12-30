@@ -3,8 +3,7 @@ use super::expr::call::UnresolvedCall;
 use super::expr::name::implicit_field_name;
 use super::types;
 use super::{
-    AnalyticContext, Analyzer, CallKinds, ColumnIdSet, ExprContext, Scope, Stage, numbered_name,
-    order_by_item,
+    Analyzer, CallKinds, ColumnIdSet, ExprContext, Scope, Stage, numbered_name, order_by_item,
 };
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -76,18 +75,21 @@ impl AnalyticState<'_> {
     fn reads_any(&self, columns: &ColumnIdSet) -> bool {
         let calls = self.groups.iter().flat_map(|group| &group.calls);
         let keys = self.clauses.iter().flat_map(|clause| &clause.keys);
-        let mut exprs = calls
-            .map(|call| &call.expr)
-            .chain(keys.map(|key| &key.expr));
-        exprs.any(|expr| {
-            let read = r::visit::Node::Expr(expr).columns_read(|_| {});
-            read.iter().any(|column| columns.contains(column.id))
-        })
+        let calls = calls.map(|call| &call.expr);
+        reads_any(calls.chain(keys.map(|key| &key.expr)), columns)
     }
 
     fn keys(&self, clause: Option<usize>) -> &[WindowKey] {
         clause.map_or(&[], |clause| &self.clauses[clause].keys)
     }
+}
+
+fn reads_any<'e>(exprs: impl IntoIterator<Item = &'e r::Expr>, columns: &ColumnIdSet) -> bool {
+    !columns.is_empty()
+        && exprs.into_iter().any(|expr| {
+            let read = r::visit::Node::Expr(expr).columns_read(|_| {});
+            read.iter().any(|column| columns.contains(column.id))
+        })
 }
 
 impl<'a> Analyzer<'a> {
@@ -97,21 +99,19 @@ impl<'a> Analyzer<'a> {
         span: Span,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
-        self.in_analytic_argument(span, scope, |a, scope| a.resolve_arguments(args, scope))
+        let args = self.resolve_arguments(args, &scope.arguments_scope(None))?;
+        self.reject_analytic_arguments(&args, span)?;
+        Ok(args)
     }
 
-    fn in_analytic_argument<T>(
-        &mut self,
-        span: Span,
-        scope: &Scope,
-        resolve: impl FnOnce(&mut Self, &Scope) -> Result<T>,
-    ) -> Result<T> {
-        let scope = &scope.arguments_scope(None);
-        let context = ExprContext {
-            analytic: AnalyticContext::InAnalyticArgument(span),
-            ..self.expr_context.clone()
-        };
-        self.in_context(context, |a| resolve(a, scope))
+    fn reject_analytic_arguments(&self, args: &[r::Expr], span: Span) -> Result<()> {
+        if reads_any(args, &self.block.analytic_columns) {
+            reject!(
+                span,
+                "Analytic function cannot be an argument of another analytic function"
+            );
+        }
+        Ok(())
     }
 
     pub(super) fn reset_analytic(&mut self) {
@@ -282,21 +282,12 @@ impl<'a> Analyzer<'a> {
         if let Some(message) = self.enclosing.analytic_call_error {
             reject!(span, "{message}");
         }
-        match self.expr_context.analytic {
-            AnalyticContext::Allowed => {}
-            AnalyticContext::Forbidden => {
-                reject!(
-                    span,
-                    "Analytic function not allowed in {}",
-                    self.expr_context.error_clause()
-                );
-            }
-            AnalyticContext::InAnalyticArgument(at) => {
-                reject!(
-                    at,
-                    "Analytic function cannot be an argument of another analytic function"
-                );
-            }
+        if !self.expr_context.allows_analytic {
+            reject!(
+                span,
+                "Analytic function not allowed in {}",
+                self.expr_context.error_clause()
+            );
         }
         let null_handling = self.analytic_call_modifiers(call.modifiers.as_deref(), call_span)?;
         let (function, call) = self.look_up_call(call, scope)?;
@@ -421,9 +412,10 @@ impl<'a> Analyzer<'a> {
         }
         // BigQuery resolves the arguments, though not the window, before the errors.
         let Some(support) = support else {
-            self.in_analytic_argument(call.span, scope, |a, scope| {
-                a.resolve_call_arguments(builtin, &call, scope).map(drop)
-            })?;
+            let scope = scope.arguments_scope(None);
+            let resolved = self.resolve_call_arguments(builtin, &call, &scope)?;
+            let args = resolved.args;
+            self.reject_analytic_arguments(&args, call.span)?;
             if builtin == BuiltinFunction::Agg {
                 reject!(
                     call.span,
@@ -600,7 +592,6 @@ impl<'a> Analyzer<'a> {
         ExprContext {
             clause,
             allows_aggregation: self.expr_context.allows_aggregation,
-            analytic: AnalyticContext::Forbidden,
             stage: self.expr_context.stage,
             ..ExprContext::default()
         }
@@ -930,7 +921,7 @@ fn qualify_context(stage: Stage) -> ExprContext {
     ExprContext {
         clause: "QUALIFY clause",
         allows_aggregation: true,
-        analytic: AnalyticContext::Allowed,
+        allows_analytic: true,
         stage,
         ..ExprContext::default()
     }

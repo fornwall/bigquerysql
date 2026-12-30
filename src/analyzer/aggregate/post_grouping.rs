@@ -156,14 +156,6 @@ impl Analyzer<'_> {
         at: Span,
     ) -> Result<()> {
         let calls = self.column_calls(column);
-        if calls.analytic
-            && let AnalyticContext::InAnalyticArgument(at) = self.expr_context.analytic
-        {
-            reject!(
-                at,
-                "Analytic function cannot be an argument of another analytic function"
-            );
-        }
         validate_aggregate_and_analytic_support(calls, false, name, &self.expr_context, at)
     }
 
@@ -383,7 +375,6 @@ impl Analyzer<'_> {
         let context = ExprContext {
             clause: "HAVING clause",
             allows_aggregation: true,
-            analytic: AnalyticContext::Forbidden,
             stage: self.stage_after_select_list(),
             ..ExprContext::default()
         };

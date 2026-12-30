@@ -396,7 +396,7 @@ SELECT ROW_NUMBER() OVER () AS r, b FROM (SELECT 'x' AS b) GROUP BY b HAVING (SE
   Column r contains an analytic function, which is computed after this subquery at [1:86]
   BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
 SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a) QUALIFY SUM((SELECT r)) OVER () > 0
-  Column r contains an analytic function, which is computed after this subquery at [1:75]
+  Analytic function cannot be an argument of another analytic function at [1:63]
   BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
 SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a) QUALIFY SUM(a) OVER (ORDER BY (SELECT r)) > 0
   Column r contains an analytic function, which is computed after this subquery at [1:93]

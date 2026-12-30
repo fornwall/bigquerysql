@@ -6,8 +6,8 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, SharedNames,
-    columns_of, names_itself, output_name, shared_names, unnamed_column,
+    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, SharedNames, columns_of,
+    names_itself, output_name, shared_names, unnamed_column,
 };
 use super::GRAPH_TABLE_PRODUCER;
 use super::operator::check_unambiguous;
@@ -52,7 +52,7 @@ impl Analyzer<'_> {
         let context = ExprContext {
             clause: "graph table shape",
             horizontal_aggregation: HorizontalAggregationContext::Allowed,
-            analytic: AnalyticContext::Allowed,
+            allows_analytic: true,
             ..ExprContext::default()
         };
 

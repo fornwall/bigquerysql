@@ -7,8 +7,8 @@ use crate::error::Result;
 use crate::resolved as r;
 
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope,
-    SelectInput, SelectKind, SharedNames, columns_of,
+    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope, SelectInput,
+    SelectKind, SharedNames, columns_of,
     index::Names,
     no_columns, project_scan,
     scope::{RangeVariable, is_internal_alias},
@@ -323,7 +323,7 @@ impl Analyzer<'_> {
 fn operator_context(clause: &'static str) -> ExprContext {
     ExprContext {
         horizontal_aggregation: HorizontalAggregationContext::Allowed,
-        analytic: AnalyticContext::Allowed,
+        allows_analytic: true,
         ..ExprContext::from(clause)
     }
 }

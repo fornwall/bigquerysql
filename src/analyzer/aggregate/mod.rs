@@ -3,9 +3,8 @@ use super::index::Names;
 use super::prune::ColumnIdSet;
 use super::types;
 use super::{
-    AnalyticContext, Analyzer, CallKinds, EnclosingQuery, ExprContext,
-    HorizontalAggregationContext, Scope, SelectItem, SelectItemKind, Stage, functions,
-    is_internal_alias, numbered_name,
+    Analyzer, CallKinds, EnclosingQuery, ExprContext, HorizontalAggregationContext, Scope,
+    SelectItem, SelectItemKind, Stage, functions, is_internal_alias, numbered_name,
 };
 use crate::ascii::AsciiCase as _;
 use crate::ascii::starts_with_names;
@@ -501,8 +500,8 @@ fn validate_aggregate_and_analytic_support(
     } else {
         None
     };
-    let forbids_analytic = context.analytic == AnalyticContext::Forbidden;
-    let analytic = (calls.analytic && forbids_analytic).then_some("an analytic function");
+    let analytic = calls.analytic && !context.allows_analytic;
+    let analytic = analytic.then_some("an analytic function");
     let Some(contents) = contents.or(analytic) else {
         return Ok(());
     };
