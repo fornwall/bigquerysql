@@ -30,17 +30,15 @@ fn closest<'a>(
     possible_names: impl Iterator<Item = &'a str>,
     maximum_distance: usize,
 ) -> Option<&'a str> {
-    let cap = maximum_distance + 1;
-    possible_names
-        .filter(|name| !is_internal_alias(name))
-        .map(|name| {
-            let distance =
-                capped_levenshtein_distance(mistyped_name.as_bytes(), name.as_bytes(), cap);
-            (distance, name)
-        })
-        .filter(|(distance, _)| *distance < cap)
-        .min()
-        .map(|(_, name)| name)
+    let mut closest = None;
+    for name in possible_names.filter(|name| !is_internal_alias(name)) {
+        let cap = closest.map_or(maximum_distance, |(distance, _)| distance) + 1;
+        let distance = capped_levenshtein_distance(mistyped_name.as_bytes(), name.as_bytes(), cap);
+        if distance < cap && closest.is_none_or(|closest| (distance, name) < closest) {
+            closest = Some((distance, name));
+        }
+    }
+    closest.map(|(_, name)| name)
 }
 
 /// The edit distance, or `cap` where that is less. It fills only the cells of each row that a
@@ -56,16 +54,18 @@ fn capped_levenshtein_distance(left: &[u8], right: &[u8], cap: usize) -> usize {
         let start = i.saturating_sub(cap - 1).max(1);
         let end = right.len().min(i + cap - 1);
         let mut diagonal = row[start - 1];
-        row[start - 1] = if start == 1 { i.min(cap) } else { cap };
+        let mut lowest = if start == 1 { i.min(cap) } else { cap };
+        row[start - 1] = lowest;
         for j in start..=end {
             let above = row[j];
             row[j] = (row[j - 1] + 1)
                 .min(above + 1)
                 .min(diagonal + usize::from(*left != right[j - 1]))
                 .min(cap);
+            lowest = lowest.min(row[j]);
             diagonal = above;
         }
-        if row[start - 1..=end].iter().all(|distance| *distance == cap) {
+        if lowest == cap {
             return cap;
         }
     }
