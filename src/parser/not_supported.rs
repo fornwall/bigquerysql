@@ -158,9 +158,9 @@ impl Parser<'_> {
         self.expect_all(&[kw::DATA, kw::INTO]);
         self.parse_maybe_dashed_path_expression();
         self.expect(kw::FROM);
-        self.parse_clone_data_source();
+        self.parse_table_data_source(false);
         while self.eat_all(&[kw::UNION, kw::ALL]) {
-            self.parse_clone_data_source();
+            self.parse_table_data_source(false);
         }
         self.not_supported("CloneDataStatement", start)
     }

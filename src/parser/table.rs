@@ -26,14 +26,8 @@ impl Parser<'_> {
             );
         }
         let like_path = self.parse_like_path_expression();
-        let clone_from = self.eat(kw::CLONE).then(|| self.parse_clone_data_source());
-        let copy_from = self.eat(kw::COPY).then(|| self.parse_clone_data_source());
-        let copy_from = copy_from.map(|source| CopyDataSource {
-            path: source.path,
-            for_system_time: source.for_system_time,
-            where_clause: source.where_clause,
-            span: source.span,
-        });
+        let clone_from = (self.eat(kw::CLONE)).then(|| self.parse_table_data_source(false));
+        let copy_from = (self.eat(kw::COPY)).then(|| self.parse_table_data_source(true));
         let collate = self.parse_default_collate_clause();
         let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by();
         self.reject_ttl_clause();
@@ -102,7 +96,7 @@ impl Parser<'_> {
         let is_if_not_exists = self.parse_if_not_exists();
         let name = self.parse_maybe_dashed_path_expression();
         self.expect(kw::CLONE);
-        let clone_from = self.parse_clone_data_source();
+        let clone_from = self.parse_table_data_source(false);
         let options = self.parse_optional_options_list();
         match object {
             None => CreateSnapshotTableStatement {
@@ -125,9 +119,11 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn parse_clone_data_source(&mut self) -> CloneDataSource {
+    /// Parses what follows `CLONE` or `COPY`.
+    pub(super) fn parse_table_data_source(&mut self, is_copy: bool) -> TableDataSource {
         let start = self.span();
-        CloneDataSource {
+        TableDataSource {
+            is_copy,
             path: self.parse_maybe_dashed_path_expression(),
             for_system_time: self.parse_optional_for_system_time(),
             where_clause: self.at(kw::WHERE).then(|| self.parse_where_clause()),

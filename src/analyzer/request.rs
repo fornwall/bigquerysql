@@ -377,13 +377,10 @@ fn evaluate_snapshot_times(
     tables: &[CatalogTablePath<'_>],
 ) -> Result<()> {
     for node in node.descendants() {
-        let (path, clause) = match node {
-            Node::CloneDataSource(source) => (&source.path, &source.for_system_time),
-            Node::CopyDataSource(source) => (&source.path, &source.for_system_time),
-            _ => continue,
-        };
-        if let Some(clause) = clause {
-            analyzer.read_snapshot_time(path, clause)?;
+        if let Node::TableDataSource(source) = node
+            && let Some(clause) = &source.for_system_time
+        {
+            analyzer.read_snapshot_time(&source.path, clause)?;
         }
     }
     for (path, clause) in snapshots_in_source_order(tables) {

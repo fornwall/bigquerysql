@@ -52,15 +52,15 @@ node! {
     /// `CREATE [TEMP] TABLE name [(elements)] [LIKE | CLONE | COPY source] ... [AS query]`.
     CreateTableStatement {
         name: PathExpression, elements: Option<TableElementList>,
-        like_path: Option<PathExpression>, clone_from: Option<CloneDataSource>,
-        copy_from: Option<CopyDataSource>, collate: Option<Collate>,
+        like_path: Option<PathExpression>, clone_from: Option<TableDataSource>,
+        copy_from: Option<TableDataSource>, collate: Option<Collate>,
         partition_by: Option<PartitionBy>, cluster_by: Option<ClusterBy>,
         with_connection: Option<WithConnectionClause>, options: Option<OptionsList>,
         query: Option<Query>, +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
     },
     /// `CREATE SNAPSHOT TABLE name CLONE source [OPTIONS (...)]`.
     CreateSnapshotTableStatement {
-        name: PathExpression, clone_from: CloneDataSource, options: Option<OptionsList>,
+        name: PathExpression, clone_from: TableDataSource, options: Option<OptionsList>,
         +is_or_replace: bool, +is_if_not_exists: bool,
     },
     /// `CREATE [TEMP] EXTERNAL TABLE name [(elements)] ... OPTIONS (...)`.
@@ -73,14 +73,24 @@ node! {
     },
     /// `WITH PARTITION COLUMNS [(column type, ...)]` of an external table.
     WithPartitionColumnsClause { elements: Option<TableElementList> },
-    /// `CLONE source [FOR SYSTEM_TIME AS OF ...] [WHERE ...]`, or one source of `CLONE DATA`.
-    CloneDataSource {
+    /// `CLONE source` or `COPY source`, with `[FOR SYSTEM_TIME AS OF ...] [WHERE ...]`.
+    TableDataSource {
+        /// Whether the source follows `COPY`.
+        -is_copy: bool,
         path: PathExpression, for_system_time: Option<ForVersionClause>,
         where_clause: Option<WhereClause>,
-    },
-    /// `COPY source [FOR SYSTEM_TIME AS OF ...] [WHERE ...]` of `CREATE TABLE`.
-    CopyDataSource {
-        path: PathExpression, for_system_time: Option<ForVersionClause>,
-        where_clause: Option<WhereClause>,
-    },
+    } as if *is_copy { "CopyDataSource" } else { "CloneDataSource" },
+}
+
+impl TableDataSource {
+    pub(crate) fn keyword(&self) -> &'static str {
+        if self.is_copy { "COPY" } else { "CLONE" }
+    }
+}
+
+impl CreateTableStatement {
+    /// The table that `CLONE`, or else `COPY`, names.
+    pub(crate) fn clone_or_copy_source(&self) -> Option<&TableDataSource> {
+        self.clone_from.as_ref().or(self.copy_from.as_ref())
+    }
 }

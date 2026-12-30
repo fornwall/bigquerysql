@@ -129,10 +129,7 @@ fn tables_named_beside_queries(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_
             if let Some(path) = &create.like_path {
                 add(path, None);
             }
-            if let Some(source) = &create.clone_from {
-                add(&source.path, source.for_system_time.as_ref());
-            }
-            if let Some(source) = &create.copy_from {
+            for source in create.clone_from.iter().chain(&create.copy_from) {
                 add(&source.path, source.for_system_time.as_ref());
             }
         }

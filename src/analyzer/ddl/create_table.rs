@@ -1,4 +1,4 @@
-use super::clone_or_copy::{CloneOrCopySource, reject_conflicting_sources};
+use super::clone_or_copy::reject_conflicting_sources;
 use super::columns::{
     column_attributes, column_definitions, reject_generated_columns, resolve_default_collation,
     table_constraints,
@@ -51,7 +51,7 @@ impl Analyzer<'_> {
         if let Some(error) = missing_connection(stmt) {
             return Err(error);
         }
-        let source = CloneOrCopySource::of(stmt);
+        let source = stmt.clone_or_copy_source();
         let snapshot = match source {
             Some(source) => self.source_snapshot(source)?,
             None => None,
@@ -111,7 +111,7 @@ impl Analyzer<'_> {
                     reject!(
                         stmt.elements.as_ref().map(|list| list.span),
                         "CREATE TABLE {} cannot define column list",
-                        source.keyword
+                        source.keyword()
                     );
                 }
                 let scan = self.resolve_clone_or_copy_source(source, snapshot)?;
@@ -181,7 +181,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         reject_replacing_a_snapshot(stmt)?;
         let create_mode = create_mode_of!(stmt, "CREATE SNAPSHOT TABLE")?;
-        let source = CloneOrCopySource::from(&stmt.clone_from);
+        let source = &stmt.clone_from;
         let snapshot = self.source_snapshot(source)?;
         self.report_lookup_failure(&stmt.name)?;
         let clone_from = self.resolve_clone_or_copy_source(source, snapshot)?;

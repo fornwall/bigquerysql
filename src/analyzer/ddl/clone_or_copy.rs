@@ -4,48 +4,14 @@ use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;
 
-/// The table that `CLONE` or `COPY` creates a table from.
-#[derive(Clone, Copy)]
-pub(super) struct CloneOrCopySource<'a> {
-    pub(super) keyword: &'static str,
-    path: &'a ast::PathExpression,
-    for_system_time: Option<&'a ast::ForVersionClause>,
-    where_clause: Option<&'a ast::WhereClause>,
-}
-
-impl<'a> From<&'a ast::CloneDataSource> for CloneOrCopySource<'a> {
-    fn from(source: &'a ast::CloneDataSource) -> Self {
-        CloneOrCopySource {
-            keyword: "CLONE",
-            path: &source.path,
-            for_system_time: source.for_system_time.as_ref(),
-            where_clause: source.where_clause.as_ref(),
-        }
-    }
-}
-
-impl<'a> CloneOrCopySource<'a> {
-    pub(super) fn of(stmt: &'a ast::CreateTableStatement) -> Option<Self> {
-        let copy = || {
-            stmt.copy_from.as_ref().map(|source| CloneOrCopySource {
-                keyword: "COPY",
-                path: &source.path,
-                for_system_time: source.for_system_time.as_ref(),
-                where_clause: source.where_clause.as_ref(),
-            })
-        };
-        stmt.clone_from.as_ref().map(Self::from).or_else(copy)
-    }
-}
-
 impl Analyzer<'_> {
     pub(super) fn source_snapshot(
         &mut self,
-        source: CloneOrCopySource<'_>,
+        source: &ast::TableDataSource,
     ) -> Result<Option<AcceptedSnapshot>> {
-        source
-            .for_system_time
-            .map(|clause| self.find_snapshot_before_type(source.path, clause))
+        let clause = source.for_system_time.as_ref();
+        clause
+            .map(|clause| self.find_snapshot_before_type(&source.path, clause))
             .transpose()
     }
 
@@ -53,20 +19,20 @@ impl Analyzer<'_> {
     /// `snapshot`.
     pub(super) fn resolve_clone_or_copy_source(
         &mut self,
-        source: CloneOrCopySource<'_>,
+        source: &ast::TableDataSource,
         snapshot: Option<AcceptedSnapshot>,
     ) -> Result<r::Scan> {
-        let (mut table_scan, names) = self.scan_table_at(source.path, None, snapshot.as_ref())?;
-        self.read_view_body(source.path, &*table_scan.table)?;
-        if let Some((for_system_time, snapshot)) = source.for_system_time.zip(snapshot) {
+        let (mut table_scan, names) = self.scan_table_at(&source.path, None, snapshot.as_ref())?;
+        self.read_view_body(&source.path, &*table_scan.table)?;
+        if let Some((for_system_time, snapshot)) = source.for_system_time.as_ref().zip(snapshot) {
             check_snapshot_type(&snapshot.expression, for_system_time.expr.span())?;
             table_scan.for_system_time_expr = Some(Box::new(self.snapshot_time(snapshot)));
         }
         let scan = r::Scan::Table(Box::new(table_scan));
-        let Some(where_clause) = source.where_clause else {
+        let Some(where_clause) = &source.where_clause else {
             return Ok(scan);
         };
-        let scope = self.operand_scope(Some(range_variable_name(None, source.path)), names);
+        let scope = self.operand_scope(Some(range_variable_name(None, &source.path)), names);
         let resolved = self.resolve_expr_in("WHERE clause", &where_clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", where_clause.expr.span())?;
         Ok(wrap_in_filter(scan, predicate))
@@ -94,7 +60,7 @@ pub(super) fn reject_conflicting_sources(stmt: &ast::CreateTableStatement) -> Re
             reject!(stmt.span, "{clauses} cannot both be used for CREATE TABLE");
         }
     }
-    let Some(source) = CloneOrCopySource::of(stmt) else {
+    let Some(source) = stmt.clone_or_copy_source() else {
         return Ok(());
     };
     for (span, clause) in [
@@ -106,7 +72,7 @@ pub(super) fn reject_conflicting_sources(stmt: &ast::CreateTableStatement) -> Re
             reject!(
                 span,
                 "CREATE TABLE {} cannot be used together with {clause}",
-                source.keyword
+                source.keyword()
             );
         }
     }
