@@ -175,7 +175,13 @@ pub(crate) fn lookup(word: &[u8]) -> Option<Keyword> {
     INDEX.entries[start as usize..end as usize]
         .iter()
         .copied()
-        .find(|keyword| keyword.as_str().as_bytes().eq_ignore_ascii_case(word))
+        .find(|keyword| is_spelling(word, keyword.as_str().as_bytes()))
+}
+
+/// Whether `word` is `name` in any letter case, for a `word` of the same length.
+fn is_spelling(word: &[u8], name: &[u8]) -> bool {
+    let mut bytes = word.iter().zip(name);
+    bytes.all(|(byte, upper)| byte == upper || byte & !0x20 == *upper)
 }
 
 /// Names GoogleSQL backquotes although they are not reserved.
