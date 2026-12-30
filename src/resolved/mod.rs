@@ -54,7 +54,6 @@
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 
-mod builtin_tvf;
 mod create_property_graph;
 mod ddl;
 mod dump;
@@ -74,7 +73,6 @@ mod tests;
 
 pub use crate::bigquery::system_procedure::SystemProcedure;
 pub use crate::function::{ArgumentCardinality, BuiltinFunction, Function, FunctionKind};
-pub use builtin_tvf::BuiltinTableValuedFunction;
 pub use create_property_graph::{
     CreatePropertyGraphStmt, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
     GraphPropertyDeclaration, GraphPropertyDefinition,

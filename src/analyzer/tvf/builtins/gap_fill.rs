@@ -8,7 +8,7 @@ use crate::catalog::{
 use crate::encoding::interval;
 use crate::error::Result;
 use crate::function::BuiltinFunction;
-use crate::resolved::{self as r, BuiltinTableValuedFunctionCall as Call};
+use crate::resolved as r;
 use crate::types::{StructField, Type};
 
 const TIME_COLUMN: usize = 1;
@@ -38,7 +38,7 @@ pub(super) fn declared() -> Vec<Argument> {
     ]
 }
 
-pub(super) fn resolve(call: Arguments<'_>) -> Result<(Call, Vec<Column>)> {
+pub(super) fn resolve(resolved: &mut r::GapFillCall, call: Arguments<'_>) -> Result<Vec<Column>> {
     for index in 1..call.0.len() {
         let number = index + 1;
         match call.literal(index) {
@@ -76,15 +76,13 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<(Call, Vec<Column>)> {
     let mut used = vec![time_index];
     let partitions = partitions(call, input, &mut used)?;
     let values = values(call, input, &mut used)?;
-    let call = r::GapFillCall {
+    *resolved = r::GapFillCall {
         time: time_index,
         partitions,
         values,
         ignore_null_values: call.literal(IGNORE_NULL_VALUES) == Some(&r::Value::Bool(true)),
     };
-    let result = call.positions().map(|index| input[index].clone());
-    let result = result.collect();
-    Ok((Call::GapFill(call), result))
+    Ok((resolved.positions().map(|index| input[index].clone())).collect())
 }
 
 fn partitions(call: Arguments<'_>, input: &[Column], used: &mut Vec<usize>) -> Result<Vec<usize>> {

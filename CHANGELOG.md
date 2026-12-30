@@ -21,6 +21,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `UnpivotArg::label` is the label of a group of an `UnpivotScan`, in place of `label_list`.
 - `key_collations()` of the grouping and partitioning nodes and `WindowFrameExpr::offset()` are gone.
 - `CatalogTablePath::is_argument` tells the argument `TABLE t` of a table function.
+- `BuiltinTableValuedFunctionCall` has the `name()` of the function, in place of
+  `BuiltinTableValuedFunction`.
 - A system variable has one dotted name, `SystemVariable::name()`, in place of `name_path()`.
 - `AnalyzeOptions` has public fields in place of methods, and `in_script_or_session` and
   `is_stored_definition` in place of `TemporaryTableHolder` and `StoredBodies`.

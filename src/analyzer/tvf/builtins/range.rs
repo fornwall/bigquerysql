@@ -5,7 +5,7 @@ use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
 };
 use crate::error::Result;
-use crate::resolved::{self as r, BuiltinTableValuedFunctionCall as Call};
+use crate::resolved as r;
 use crate::types::{EnumType, Type};
 
 const OVERLAPS: i32 = 1;
@@ -23,7 +23,10 @@ pub(super) fn declared() -> Vec<Argument> {
     ]
 }
 
-pub(super) fn resolve(call: Arguments<'_>) -> Result<(Call, Vec<Column>)> {
+pub(super) fn resolve(
+    resolved: &mut r::RangeSessionizeCall,
+    call: Arguments<'_>,
+) -> Result<Vec<Column>> {
     for index in 1..call.0.len() {
         match call.literal(index) {
             None => reject!("Argument {} must be a literal", index + 1),
@@ -67,13 +70,13 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<(Call, Vec<Column>)> {
         .collect();
     let mut result: Vec<Column> = kept.iter().map(|index| input[*index].clone()).collect();
     result.push(Column::new("session_range", range_type.clone()));
-    let call = r::RangeSessionizeCall {
+    *resolved = r::RangeSessionizeCall {
         range: index,
         partitions: partition_indices,
         needs_overlap: call.literal(3) == Some(&r::Value::Enum(OVERLAPS)),
         kept,
     };
-    Ok((Call::RangeSessionize(call), result))
+    Ok(result)
 }
 
 pub(super) fn column_index(columns: &[Column], name: &str) -> Result<usize> {

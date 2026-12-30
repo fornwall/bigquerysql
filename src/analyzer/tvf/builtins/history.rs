@@ -11,7 +11,7 @@ use crate::encoding::{interval, temporal};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction as F;
 use crate::resolved as r;
-use crate::resolved::BuiltinTableValuedFunction as B;
+use crate::resolved::BuiltinTableValuedFunctionCall as Call;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
 
@@ -25,7 +25,7 @@ pub(super) fn declared() -> Vec<Argument> {
 
 pub(super) fn resolve(
     analyzer: &Analyzer<'_>,
-    function: B,
+    function: &Call,
     call: Arguments<'_>,
 ) -> Result<Vec<Column>> {
     let relation = call.input();
@@ -71,7 +71,7 @@ pub(super) fn resolve(
                         ),
                     ));
                 }
-                if function == B::Changes {
+                if matches!(function, Call::Changes) {
                     check_change_history(analyzer, scan)?;
                 }
             }
@@ -82,7 +82,7 @@ pub(super) fn resolve(
     };
     // CHANGES has this column only over a `TABLE` argument, and not over the table that a pipe
     // operator passes to it.
-    if function == B::Changes && is_table_clause {
+    if matches!(function, Call::Changes) && is_table_clause {
         columns.push(Column::new("_CHANGE_IS_FOR_UPDATE", Type::Bool));
     }
     columns.push(Column::new("_CHANGE_TYPE", Type::String));
@@ -113,7 +113,7 @@ fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<
     ))
 }
 
-pub(super) fn check(function: B, call: Arguments<'_>, options: &AnalyzeOptions) -> Result<()> {
+pub(super) fn check(function: &Call, call: Arguments<'_>, options: &AnalyzeOptions) -> Result<()> {
     if base_table(&call.input().scan).is_none() {
         reject!("CDC streams are only supported over a base table");
     }

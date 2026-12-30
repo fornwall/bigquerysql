@@ -171,7 +171,7 @@ impl<'c> Sources<'c> {
                 }
                 Node::Scan(r::Scan::Tvf(tvf)) => match &tvf.tvf {
                     r::TableValuedFunctionIdentity::Builtin(call) => {
-                        let name = call.function().name().to_owned();
+                        let name = call.name().to_owned();
                         self.table_function.get_or_insert(name);
                     }
                     r::TableValuedFunctionIdentity::Catalog(function) => {

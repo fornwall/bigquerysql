@@ -107,7 +107,9 @@ pub(crate) fn signature_text(
         .map(|argument| {
             let slot = match &argument.kind {
                 Kind::RelationWithSchema(columns) => relation_schema_text(columns),
-                Kind::AnyScalar if r::BuiltinTableValuedFunction::lookup(sql_name).is_some() => {
+                Kind::AnyScalar
+                    if r::BuiltinTableValuedFunctionCall::unresolved(sql_name).is_some() =>
+                {
                     "T1".to_owned()
                 }
                 other => kind_name(other),

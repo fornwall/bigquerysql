@@ -1,7 +1,6 @@
 use super::tree_types::tree_types;
-use super::{
-    BuiltinTableValuedFunction, Expr, NodeSource, ResolvedColumn, ResolvedOption, Scan, Spine,
-};
+use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, Scan, Spine};
+use crate::ascii::AsciiCase as _;
 use crate::catalog::{
     Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, TableValuedFunction,
 };
@@ -60,6 +59,7 @@ tree_types! {
     }
 
     /// The result columns are `kept`, then the session.
+    #[derive(Default)]
     pub struct RangeSessionizeCall {
         pub range: usize,
         pub partitions: Vec<usize>,
@@ -69,6 +69,7 @@ tree_types! {
     }
 
     /// The result columns are `time`, `partitions`, then those of `values`.
+    #[derive(Default)]
     pub struct GapFillCall {
         pub time: usize,
         pub partitions: Vec<usize>,
@@ -143,16 +144,30 @@ pub enum GapFillMethod {
 }
 
 impl BuiltinTableValuedFunctionCall {
-    /// The function called.
-    pub fn function(&self) -> BuiltinTableValuedFunction {
+    /// A call of the function with this name, in any case, that names no columns yet.
+    pub(crate) fn unresolved(name: &str) -> Option<Self> {
+        let functions = [
+            Self::RangeSessionize(RangeSessionizeCall::default()),
+            Self::GapFill(GapFillCall::default()),
+            Self::VectorSearch,
+            Self::Appends,
+            Self::Changes,
+            Self::ExternalQuery,
+            Self::ExternalObjectTransform,
+        ];
+        (functions.into_iter()).find(|function| name.eq_ignore_case(function.name()))
+    }
+
+    /// The function's SQL name, in upper case.
+    pub fn name(&self) -> &'static str {
         match self {
-            Self::RangeSessionize(_) => BuiltinTableValuedFunction::RangeSessionize,
-            Self::GapFill(_) => BuiltinTableValuedFunction::GapFill,
-            Self::VectorSearch => BuiltinTableValuedFunction::VectorSearch,
-            Self::Appends => BuiltinTableValuedFunction::Appends,
-            Self::Changes => BuiltinTableValuedFunction::Changes,
-            Self::ExternalQuery => BuiltinTableValuedFunction::ExternalQuery,
-            Self::ExternalObjectTransform => BuiltinTableValuedFunction::ExternalObjectTransform,
+            Self::RangeSessionize(_) => "RANGE_SESSIONIZE",
+            Self::GapFill(_) => "GAP_FILL",
+            Self::VectorSearch => "VECTOR_SEARCH",
+            Self::Appends => "APPENDS",
+            Self::Changes => "CHANGES",
+            Self::ExternalQuery => "EXTERNAL_QUERY",
+            Self::ExternalObjectTransform => "EXTERNAL_OBJECT_TRANSFORM",
         }
     }
 }

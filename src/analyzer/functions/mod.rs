@@ -80,7 +80,8 @@ pub(super) fn resolve_synthetic_call(
 }
 
 pub(super) fn is_builtin_table_function(name: &str) -> bool {
-    r::BuiltinTableValuedFunction::lookup(name).is_some() || name.eq_ignore_case("graph_expand")
+    r::BuiltinTableValuedFunctionCall::unresolved(name).is_some()
+        || name.eq_ignore_case("graph_expand")
 }
 
 fn names_of_builtins(

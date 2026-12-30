@@ -65,9 +65,7 @@ pub(crate) fn declared_arguments(
     function: &r::TableValuedFunctionIdentity,
 ) -> Cow<'_, [TableValuedFunctionArgument]> {
     match function {
-        r::TableValuedFunctionIdentity::Builtin(builtin) => {
-            builtins::declared(builtin.function()).into()
-        }
+        r::TableValuedFunctionIdentity::Builtin(builtin) => builtins::declared(builtin).into(),
         r::TableValuedFunctionIdentity::GraphExpand(_) => graph_expand::declared().into(),
         r::TableValuedFunctionIdentity::Catalog(function) => {
             function.signature.arguments[..].into()
@@ -98,7 +96,7 @@ impl Analyzer<'_> {
         }
         let path = tvf.name.name_strs();
         let builtin = match path[..] {
-            [name] => r::BuiltinTableValuedFunction::lookup(name),
+            [name] => r::BuiltinTableValuedFunctionCall::unresolved(name),
             _ => None,
         };
         let call = match builtin {
@@ -108,10 +106,10 @@ impl Analyzer<'_> {
             }
             None => self.resolve_catalog_tvf(tvf, scope, &path, input)?,
         };
-        let producer = builtin.map_or_else(
-            || Cow::Owned(path.join(".")),
-            |builtin| Cow::Borrowed(builtin.name()),
-        );
+        let producer = match &call.identity {
+            r::TableValuedFunctionIdentity::Builtin(call) => Cow::Borrowed(call.name()),
+            _ => Cow::Owned(path.join(".")),
+        };
         let (column_list, names) = self.tvf_output_columns(&producer, &call.result_schema);
         Ok((
             r::Scan::Tvf(Box::new(r::TvfScan {
