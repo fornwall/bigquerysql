@@ -345,14 +345,8 @@ pub(super) fn check_planned(call: Call<'_>) -> Result<()> {
             reject!("`{name}` must be within [0, 1), but was {value} for {function}.");
         }
     }
-    let check_type = |name: &str, ty: &Type, fits: bool, expected: &str| {
-        if fits {
-            return Ok(());
-        }
-        Err(invalid!(
-            "The '{name}' column needs to be {expected}, but the type is {}",
-            ty.short_type_name()
-        ))
+    let wrong_type = |name: &str, expected: &str, ty: String| {
+        invalid!("The '{name}' column needs to be {expected}, but the type is {ty}")
     };
     for table in call.tables() {
         for (index, name) in names.iter().enumerate() {
@@ -366,14 +360,17 @@ pub(super) fn check_planned(call: Call<'_>) -> Result<()> {
                 ),
                 _ => (ty.is_numeric(), "INT64, FLOAT64, NUMERIC or BIGNUMERIC"),
             };
-            check_type(name, ty, fits, expected)?;
+            if !fits {
+                return Err(wrong_type(name, expected, ty.internal_type_name()));
+            }
         }
     }
     for Column { name, ty, .. } in id_columns(call, &id_names(call)?)? {
         let element = ty.array_element().unwrap_or(&ty);
-        let fits = matches!(element, Type::String | Type::Int64);
-        let expected = "STRING, INT64, ARRAY<STRING>, or ARRAY<INT64> type";
-        check_type(&name, &ty, fits, expected)?;
+        if !matches!(element, Type::String | Type::Int64) {
+            let expected = "STRING, INT64, ARRAY<STRING>, or ARRAY<INT64> type";
+            return Err(wrong_type(&name, expected, ty.short_type_name()));
+        }
     }
     Ok(())
 }

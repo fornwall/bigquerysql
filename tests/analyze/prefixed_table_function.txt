@@ -64,10 +64,12 @@ SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TR
   data_col argument of AI.FORECAST cannot be empty.
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 'a' AS id), timestamp_col => 'ts', data_col => 'v', id_cols => [LOWER('ID')])
   Invalid table-valued function AI.FORECAST⏎id_cols of AI.FORECAST is expected to be a ARRAY<STRING> literal, but ARRAY<STRING> was passed. at [1:15]
-SELECT * FROM AI.FORECAST((SELECT 'a' AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v')
-  The 'ts' column needs to be timestamp, datetime or date type, but the type is STRING
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 'q' AS v), timestamp_col => 'ts', data_col => 'v')
-  The 'v' column needs to be INT64, FLOAT64, NUMERIC or BIGNUMERIC, but the type is STRING
+SELECT * FROM AI.FORECAST((SELECT 1.5 AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v')
+  The 'ts' column needs to be timestamp, datetime or date type, but the type is DOUBLE
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, [1.5] AS v), timestamp_col => 'ts', data_col => 'v')
+  The 'v' column needs to be INT64, FLOAT64, NUMERIC or BIGNUMERIC, but the type is ARRAY<DOUBLE>
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, [1.5] AS id), timestamp_col => 'ts', data_col => 'v', id_cols => ['id'])
+  The 'id' column needs to be STRING, INT64, ARRAY<STRING>, or ARRAY<INT64> type, but the type is ARRAY<FLOAT64>
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v', id_cols => ['nope'], model => 'x')
   Invalid table-valued function AI.FORECAST⏎model of AI.FORECAST is expected to be a STRING literal with value in {TimesFM 2.0, TimesFM 2.5, TimesFM 3.0}, but value x was passed. at [1:15]
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 1, data_col => 'v')
