@@ -216,3 +216,86 @@ CREATE TEMP MODEL m OPTIONS(model_type='linear_reg') AS SELECT nope
 # A model name of empty pieces is invalid
 CREATE MODEL `..` OPTIONS(model_type='linear_reg') AS SELECT 1 AS label
   Invalid model name ".." at [1:14]
+
+# Some options take one of several types
+# Dry runs in bigquerytest-503519 on 2026-12-30. BigQuery goes on to whether the model has the option.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = 1) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type INT64; failed to set 'holiday_region' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = 'a') AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type STRING; failed to set 'holiday_region' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = ['US', 'a']) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<STRING>; failed to set 'holiday_region' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = '') AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type STRING; failed to set 'holiday_region' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = [1]) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<INT64>; failed to set 'holiday_region' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = []) AS SELECT 1 AS label, 2 AS x
+  Empty array is not allowed for holiday_region; failed to set 'holiday_region' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = 'us') AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) HOLIDAY_REGION are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = ['US', 'GB']) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) HOLIDAY_REGIONS are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = '1') AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type STRING; failed to set 'learn_rate' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = TRUE) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type BOOL; failed to set 'learn_rate' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = [1.5]) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<FLOAT64>; failed to set 'learn_rate' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = [STRUCT('a', 1)]) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<STRUCT<STRING, INT64>>; failed to set 'learn_rate' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = [STRUCT('a', 'b')]) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<STRUCT<STRING, STRING>>; failed to set 'learn_rate' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = []) AS SELECT 1 AS label, 2 AS x
+  Empty array is not allowed for learn_rate; failed to set 'learn_rate' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = ['a', NULL]) AS SELECT 1 AS label, 2 AS x
+  NULL elements are not allowed; failed to set 'learn_rate' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = NUMERIC '1') AS SELECT 1 AS label, 2 AS x
+  BigQuery: learn_rate can only be set if learn_rate_strategy='constant'. Try using ls_init_learn_rate instead.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = [('a', 1.5), ('b', 2)]) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) LEARN_RATE_ARRAY are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = [STRUCT('a' AS b)]) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) LEARN_RATE_ARRAY are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = 1.5) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type FLOAT64; failed to set 'optimization_objective' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = ['a']) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<STRING>; failed to set 'optimization_objective' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = []) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<INT64>; failed to set 'optimization_objective' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = STRUCT('a', 1)) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type STRUCT<STRING, INT64>; failed to set 'optimization_objective' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = STRUCT('a', 1.5, 2)) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type STRUCT<STRING, FLOAT64, INT64>; failed to set 'optimization_objective' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = CONCAT('a', 'b')) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) OPTIMIZATION_OBJECTIVE are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = STRUCT('a' AS x, 1.5 AS y)) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) OPTIMIZATION_OBJECTIVE_STRUCT are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = STRUCT('a')) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) OPTIMIZATION_OBJECTIVE_STRUCT are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = 1) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type INT64; failed to set 'optimizer' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = ['a']) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<STRING>; failed to set 'optimizer' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = STRUCT(1 AS a)) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type STRUCT<a INT64>; failed to set 'optimizer' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = [STRUCT('a', 1.0)]) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<STRUCT<STRING, FLOAT64>>; failed to set 'optimizer' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = [STRUCT('a', 'b', 'c')]) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<STRUCT<STRING, STRING, STRING>>; failed to set 'optimizer' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = 'a') AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) OPTIMIZER are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimizer = [STRUCT('a', 'b')]) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) OPTIMIZER_ARRAY are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = 1) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type INT64; failed to set 'time_series_id_col' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = [1]) AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type ARRAY<INT64>; failed to set 'time_series_id_col' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = CAST([] AS ARRAY<STRING>)) AS SELECT 1 AS label, 2 AS x
+  Empty array is not allowed for time_series_id_col; failed to set 'time_series_id_col' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = DATE '2020-01-01') AS SELECT 1 AS label, 2 AS x
+  Unsupported polymorphic type DATE; failed to set 'time_series_id_col' in OPTIONS() at [1:66]
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = ['a']) AS SELECT 1 AS label, 2 AS x
+  BigQuery: Option(s) TIME_SERIES_ID_COLS are not supported for LINEAR_REG model training.
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', learn_rate = CAST(NULL AS STRING)) AS SELECT 1 AS label, 2 AS x
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', optimization_objective = NULL) AS SELECT 1 AS label, 2 AS x
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', time_series_id_col = CAST(NULL AS INT64)) AS SELECT 1 AS label, 2 AS x
+CREATE MODEL sq_scratch.zz_m OPTIONS (model_type = 'LINEAR_REG', holiday_region = CAST(NULL AS INT64)) AS SELECT 1 AS label, 2 AS x

@@ -246,9 +246,65 @@ pub(crate) enum OptionType {
     ClassWeights,
     /// `STRUCT<p INT64, d INT64, q INT64>`.
     ArimaOrder,
-    /// One of several types. SHORTCUT: a value of any other type is accepted; BigQuery answers
-    /// `Unsupported polymorphic type`, which needs the types of each such option.
-    Polymorphic,
+    /// A value of one of these types.
+    AnyOf(&'static [Alternative]),
+}
+
+/// One of the types that an option takes: a value of the kind, or an array of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Alternative {
+    One(Kind),
+    Array(Kind),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Number,
+    String,
+    /// A string that is one of these names, in any case.
+    Name(Names),
+    /// `STRUCT<STRING, FLOAT64>`, or that without its last field.
+    NameAndNumber,
+    /// `STRUCT<STRING, STRING>`, or that without its last field.
+    TwoNames,
+}
+
+impl Alternative {
+    fn takes(self, ty: &Type, value: Option<&Value>) -> bool {
+        match (self, ty) {
+            (Alternative::Array(kind), Type::Array(element)) => {
+                let elements = match value {
+                    Some(Value::Array(elements)) => &elements[..],
+                    _ => &[],
+                };
+                kind.takes(element, elements)
+            }
+            (Alternative::Array(_), _) => false,
+            (Alternative::One(kind), _) => kind.takes(ty, value.as_slice()),
+        }
+    }
+}
+
+impl Kind {
+    fn takes<V: std::borrow::Borrow<Value>>(self, ty: &Type, values: &[V]) -> bool {
+        let begins = |types: [Type; 2]| {
+            matches!(ty, Type::Struct(fields) if (1..=2).contains(&fields.len())
+                && fields.iter().zip(&types).all(|(field, ty)| field.ty == *ty))
+        };
+        let is_named = |names, value: &Value| match value {
+            Value::String(name) => is_one_of(names, name),
+            _ => true,
+        };
+        match self {
+            Kind::Number => ty.is_numeric(),
+            Kind::String => *ty == Type::String,
+            Kind::Name(names) => {
+                *ty == Type::String && values.iter().all(|value| is_named(names, value.borrow()))
+            }
+            Kind::NameAndNumber => begins([Type::String, Type::Float64]),
+            Kind::TwoNames => begins([Type::String, Type::String]),
+        }
+    }
 }
 
 impl OptionType {
@@ -263,7 +319,7 @@ impl OptionType {
             OptionType::StringArray | OptionType::NameArray(_) => {
                 Type::Array(Arc::new(Type::String))
             }
-            OptionType::StringOrStringArray | OptionType::Polymorphic => return None,
+            OptionType::StringOrStringArray | OptionType::AnyOf(_) => return None,
             OptionType::Int64Array => Type::Array(Arc::new(Type::Int64)),
             OptionType::Json => Type::Json,
             OptionType::ClassWeights => Type::Array(Arc::new(Type::Struct(Arc::new(vec![
@@ -314,6 +370,23 @@ impl DdlOption {
         let takes_null = self.name == "labels" || self.ty == OptionType::StringOrStringArray;
         (holds_null && !takes_null)
             .then(|| format!("NULL elements are not allowed; failed to set '{written}' in {list}"))
+    }
+
+    /// Why the option takes no value of type `ty` or not `value`, if it takes several types.
+    /// `value` is `None` if it is not evaluated.
+    pub(crate) fn type_error(&self, ty: &Type, value: Option<&Value>) -> Option<String> {
+        let OptionType::AnyOf(alternatives) = self.ty else {
+            return None;
+        };
+        let takes_arrays = (alternatives.iter()).any(|it| matches!(it, Alternative::Array(_)));
+        match value {
+            Some(Value::Null) => None,
+            Some(Value::Array(elements)) if elements.is_empty() && takes_arrays => {
+                Some(format!("Empty array is not allowed for {}", self.name))
+            }
+            _ => (!alternatives.iter().any(|it| it.takes(ty, value)))
+                .then(|| format!("Unsupported polymorphic type {ty}")),
+        }
     }
 }
 
@@ -408,6 +481,10 @@ const MODEL_TYPES: Names = "ARIMA ARIMA_PLUS ARIMA_PLUS_XREG AUTOENCODER AUTOML_
      KMEANS LINEAR_REG LOGISTIC_REG MATRIX_FACTORIZATION ONNX PCA RANDOM_FOREST_CLASSIFIER \
      RANDOM_FOREST_REGRESSOR TENSORFLOW TENSORFLOW_LITE TRANSFORM_ONLY XGBOOST";
 
+const HOLIDAY_REGIONS: Names = "GLOBAL NA JAPAC EMEA LAC AE AR AT AU BE BR CA CH CL CN CO CZ DE DK \
+     DZ EC EE EG ES FI FR GB GR HK HU ID IE IL IN IR IT JP KR LV MA MX MY NG NL NO NZ PE PH PK PL \
+     PT RO RS RU SA SE SG SI SK TH TR TW UA US VE VN ZA";
+
 /// What `CREATE MODEL` takes, whatever the type of the model.
 const CREATE_MODEL: Options = &[
     (
@@ -461,8 +538,39 @@ const CREATE_MODEL: Options = &[
     (T::ClassWeights, "class_weights"),
     (T::ArimaOrder, "non_seasonal_order"),
     (
-        T::Polymorphic,
-        "holiday_region learn_rate optimization_objective optimizer time_series_id_col",
+        T::AnyOf(&[
+            Alternative::One(Kind::Name(HOLIDAY_REGIONS)),
+            Alternative::Array(Kind::Name(HOLIDAY_REGIONS)),
+        ]),
+        "holiday_region",
+    ),
+    (
+        T::AnyOf(&[
+            Alternative::One(Kind::Number),
+            Alternative::Array(Kind::NameAndNumber),
+        ]),
+        "learn_rate",
+    ),
+    (
+        T::AnyOf(&[
+            Alternative::One(Kind::String),
+            Alternative::One(Kind::NameAndNumber),
+        ]),
+        "optimization_objective",
+    ),
+    (
+        T::AnyOf(&[
+            Alternative::One(Kind::String),
+            Alternative::Array(Kind::TwoNames),
+        ]),
+        "optimizer",
+    ),
+    (
+        T::AnyOf(&[
+            Alternative::One(Kind::String),
+            Alternative::Array(Kind::String),
+        ]),
+        "time_series_id_col",
     ),
 ];
 

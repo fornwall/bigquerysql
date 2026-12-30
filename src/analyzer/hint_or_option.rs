@@ -79,6 +79,9 @@ impl Analyzer<'_> {
         {
             reject!(entry.name.span, "{message}");
         }
+        if let Some(problem) = option.type_error(resolved.ty(), value.as_ref()) {
+            reject!(entry.name.span, "{problem}; {}", failed_to_set(option.name));
+        }
         Ok((resolved, value))
     }
 
