@@ -1,8 +1,7 @@
 use super::*;
 use crate::catalog::{Column, Table};
 use crate::labelled_enum::labelled_enum;
-use crate::types::{Collation, CollationName, Type, TypeParameterTree};
-use std::sync::Arc;
+use crate::types::{CollationName, TypeParameterTree};
 
 tree_types! {
     /// A column a DDL statement declares.

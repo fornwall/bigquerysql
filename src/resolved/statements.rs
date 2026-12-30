@@ -1,8 +1,6 @@
 use super::*;
 use crate::bigquery::statement_type::StatementCategory;
 use crate::labelled_enum::labelled_enum;
-use crate::types::Type;
-use std::sync::Arc;
 
 tree_types! {
     /// A query statement.

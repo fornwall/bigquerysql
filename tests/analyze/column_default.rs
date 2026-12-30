@@ -1,5 +1,4 @@
 use super::*;
-use bigquerysql::Catalog;
 use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
 use bigquerysql::resolved as r;
 

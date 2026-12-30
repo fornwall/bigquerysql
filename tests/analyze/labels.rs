@@ -1,6 +1,4 @@
-use super::tree;
 use super::*;
-use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
 use bigquerysql::resolved as r;

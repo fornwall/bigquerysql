@@ -1,7 +1,6 @@
 use super::{IdSet, Scope, Validator};
 use crate::resolved::visit::Node;
 use crate::resolved::*;
-use crate::types::Type;
 
 impl Validator<'_> {
     /// Checks the node itself and returns the columns its children can refer to, for those

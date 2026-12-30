@@ -1,6 +1,6 @@
 use super::coercion::kind_cost;
 use super::properties::{KeyUse, no_key_type};
-use super::supertype::{Arg, Fields, Untyped, ValueSource};
+use super::supertype::Fields;
 use super::*;
 use crate::resolved as r;
 use crate::types::sharing_tests::{DEEP, dag};

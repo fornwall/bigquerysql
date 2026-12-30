@@ -1,10 +1,9 @@
 use super::*;
 use crate::Span;
 use crate::analyzer::functions::builtins::NullForNull;
-use crate::function::{ArgumentCardinality, Function, UserDefinedFunction};
+use crate::function::UserDefinedFunction;
 use crate::labelled_enum::labelled_enum;
-use crate::types::{Collation, DateTimestampPart, Type, TypeParameterTree};
-use std::sync::Arc;
+use crate::types::{DateTimestampPart, TypeParameterTree};
 
 tree_types! {
     /// A resolved scalar expression; [`ty`](Expr::ty) gives its type.

@@ -4,10 +4,9 @@ use crate::ascii::{CaseInsensitiveName, same_names};
 use crate::catalog::{
     Column, GraphElementTable, GraphPropertyValue, TableValuedFunctionArgumentKind as Kind,
 };
-use crate::resolved::GraphExpandValue;
 use crate::resolved::*;
 use crate::stable_sort;
-use crate::types::{GraphElementKind, Type};
+use crate::types::GraphElementKind;
 
 impl MatchRecognizeScan {
     /// The columns the scan defines for `MATCH_NUMBER()`, `MATCH_ROW_NUMBER()` and

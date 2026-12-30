@@ -1,7 +1,6 @@
 use super::deep_chains::{DEEP, deep_chain};
 use super::*;
 use crate::catalog::GraphPropertyValue;
-use crate::function::BuiltinFunction;
 use crate::resolved::validate::validate;
 use crate::types::TypeParameters;
 

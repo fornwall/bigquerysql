@@ -1,8 +1,6 @@
 use super::{IdSet, Scope, Validator};
 use crate::analyzer::functions::matches_fixed_signature;
-use crate::function::{Function, FunctionKind};
 use crate::resolved::*;
-use crate::types::Type;
 use std::ptr;
 
 impl Validator<'_> {

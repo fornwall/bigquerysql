@@ -702,7 +702,7 @@ pub(super) fn range_variable_name(alias: Option<Arc<str>>, path: &ast::PathExpre
 mod tests {
     use super::*;
     use crate::catalog::SimpleCatalog;
-    use crate::types::{Collation, CollationName};
+    use crate::types::CollationName;
 
     fn analyze_bigquery(sql: &str) -> crate::Analysis {
         crate::analyze(sql, &SimpleCatalog::new()).unwrap()

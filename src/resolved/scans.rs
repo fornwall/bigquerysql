@@ -2,8 +2,6 @@ use super::*;
 use crate::Span;
 use crate::catalog::{Column, Table};
 use crate::labelled_enum::labelled_enum;
-use crate::types::Collation;
-use std::sync::Arc;
 
 tree_types! {
     /// A read of a table-valued function's relation argument, by name, inside the
