@@ -6,7 +6,7 @@ node! {
     CreateEntityStatement {
         entity_type: Identifier, name: PathExpression, options: Option<OptionsList>,
         body: Option<Expr>, with_condition: Option<ExprClause>,
-        +scope: super::CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
+        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
     },
     /// `ALTER entity_type [IF EXISTS] name action, ...` for a generic object kind.
     AlterEntityStatement {

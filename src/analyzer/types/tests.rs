@@ -20,11 +20,11 @@ fn shared_struct_cast_and_assignment_checks_do_not_expand_paths() {
     let from = dag(DEEP, Type::Int64);
     let target = dag(DEEP, Type::Float64);
     assert!(type_is_assignable(&from, &target));
-    assert!(super::cast::explicit_cast_allowed(&from, &target));
+    assert!(explicit_cast_allowed(&from, &target));
     let incompatible = structure(vec![(None, target), (None, Type::Json)]);
     let source = structure(vec![(None, from), (None, Type::Int64)]);
     assert!(!type_is_assignable(&source, &incompatible));
-    assert!(!super::cast::explicit_cast_allowed(&source, &incompatible));
+    assert!(!explicit_cast_allowed(&source, &incompatible));
 }
 
 #[test]

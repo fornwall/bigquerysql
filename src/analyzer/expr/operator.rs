@@ -34,7 +34,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_unary(
-        &mut self,
+        &self,
         op: UnaryOp,
         inner: r::Expr,
         operand: &ast::Expr,
@@ -122,7 +122,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_binary(
-        &mut self,
+        &self,
         op: BinaryOp,
         mut args: Vec<r::Expr>,
         operands: [&ast::Expr; 2],

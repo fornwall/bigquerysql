@@ -70,7 +70,7 @@ impl Analyzer<'_> {
             ));
         }
         let fields = Arc::clone(fields);
-        prune::referenced_column_ids(
+        referenced_column_ids(
             r::visit::Node::Expr(&resolved),
             &mut self.recorded_column_access,
         );

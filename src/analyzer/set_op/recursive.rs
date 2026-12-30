@@ -286,8 +286,8 @@ impl RecursionBarrier {
     }
 
     /// The first declared of this and the barriers a walk already passed.
-    fn within(self, passed: Option<Self>) -> Option<Self> {
-        Some(passed.map_or(self, |passed| passed.min(self)))
+    fn within(self, passed: Option<Self>) -> Self {
+        passed.map_or(self, |passed| passed.min(self))
     }
 }
 
@@ -354,9 +354,9 @@ fn validate_recursive_term(
                 );
                 for (index, item) in set_op.input_item_list.iter().enumerate().rev() {
                     let passed = if distinct {
-                        RecursionBarrier::SetopDistinct.within(passed)
+                        Some(RecursionBarrier::SetopDistinct.within(passed))
                     } else if set_op.op_type == Op::ExceptAll && index > 0 {
-                        RecursionBarrier::ExceptRhs.within(passed)
+                        Some(RecursionBarrier::ExceptRhs.within(passed))
                     } else {
                         passed
                     };
@@ -372,7 +372,7 @@ fn validate_recursive_term(
             Node::TvfArgument(_) => Some(RecursionBarrier::TvfArgument),
             _ => None,
         };
-        let passed = entered.map_or(passed, |barrier| barrier.within(passed));
+        let passed = entered.map_or(passed, |barrier| Some(barrier.within(passed)));
         node.children(&mut children);
         stack.extend(children.drain(..).rev().map(|child| (child, passed)));
     }

@@ -224,7 +224,7 @@ impl Analyzer<'_> {
         };
         column_list.extend(path_column.clone());
         let path_mode = self.resolve_graph_path_mode(path.path_mode.as_ref());
-        let search_prefix = self.resolve_graph_path_search_prefix(path.search_prefix.as_deref())?;
+        let search_prefix = path::resolve_graph_path_search_prefix(path.search_prefix.as_deref())?;
         let path_hint_list = self.resolve_hint(path.hint.as_deref())?;
         Ok((
             Box::new(r::GraphPathScan {

@@ -152,7 +152,7 @@ mod tests {
     use super::*;
 
     fn past_matching_rparen(sql: &str, from: usize) -> usize {
-        Parser::new(crate::lexer::lex(sql, 0), sql, "statement", 0).past_matching_rparen(from)
+        Parser::new(lexer::lex(sql, 0), sql, "statement", 0).past_matching_rparen(from)
     }
 
     #[rustfmt::skip]

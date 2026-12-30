@@ -208,7 +208,7 @@ pub trait Catalog {
         path: &[&'a str],
         project: &'a str,
     ) -> Result<Vec<&'a str>, CatalogError> {
-        let mut path = crate::catalog::path_segments(path).into_owned();
+        let mut path = path_segments(path).into_owned();
         if path.len() == 2 {
             path.insert(0, project);
         }

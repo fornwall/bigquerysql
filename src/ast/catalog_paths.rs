@@ -180,11 +180,8 @@ impl<'a> Node<'a> {
                     push_with_entries(&mut stack, &mut scopes[scope], with, scope);
                     continue;
                 }
-                Node::CreateFunctionStatement(super::CreateFunctionStatement {
-                    declaration,
-                    ..
-                })
-                | Node::CreateTableFunctionStatement(super::CreateTableFunctionStatement {
+                Node::CreateFunctionStatement(CreateFunctionStatement { declaration, .. })
+                | Node::CreateTableFunctionStatement(CreateTableFunctionStatement {
                     declaration,
                     ..
                 }) => {
@@ -225,11 +222,11 @@ impl<'a> Node<'a> {
                     children.retain(|child| !matches!(child, Node::Select(_)));
                     Node::Select(select).children(&mut children);
                 }
-                Node::DeleteStatement(super::DeleteStatement { target, alias, .. }) => {
+                Node::DeleteStatement(DeleteStatement { target, alias, .. }) => {
                     let alias = alias_name(alias.as_ref(), path(target));
                     scopes[scope].aliases.extend(alias);
                 }
-                Node::TruncateStatement(super::TruncateStatement { target, .. }) => {
+                Node::TruncateStatement(TruncateStatement { target, .. }) => {
                     scopes[scope].aliases.extend(alias_name(None, Some(target)));
                 }
                 Node::MergeStatement(merge) => {
@@ -241,8 +238,8 @@ impl<'a> Node<'a> {
                     stack.push(Action::Visit(source, scope));
                     continue;
                 }
-                Node::Select(super::Select { from, .. })
-                | Node::UpdateStatement(super::UpdateStatement { from, .. }) => {
+                Node::Select(Select { from, .. })
+                | Node::UpdateStatement(UpdateStatement { from, .. }) => {
                     children.retain(|child| !matches!(child, Node::FromClause(_)));
                     push_children(&mut stack, &children, scope);
                     if let Node::UpdateStatement(update) = node {

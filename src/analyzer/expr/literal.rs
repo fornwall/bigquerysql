@@ -139,7 +139,7 @@ impl crate::analyzer::Analyzer<'_> {
     }
 
     pub(super) fn resolve_range_literal(
-        &mut self,
+        &self,
         ty: &ast::Type,
         value: &ast::Expr,
         span: crate::Span,
@@ -163,7 +163,7 @@ impl crate::analyzer::Analyzer<'_> {
     }
 
     pub(super) fn resolve_typed_literal(
-        &mut self,
+        &self,
         kind: ast::TypedLiteralKind,
         value: &ast::Expr,
         span: crate::Span,
@@ -283,7 +283,7 @@ impl crate::analyzer::Analyzer<'_> {
         let names = path.name_strs();
         if self.enclosing.evaluated_before_analysis {
             let message = format!("Unrecognized name: @@{}", to_identifier_literal(names[0]));
-            return Err(crate::Error::name_not_found(span, message));
+            return Err(Error::name_not_found(span, message));
         }
         let variable = crate::system_variable::resolve(&names, span)?;
         Ok(r::Expr::SystemVariable {

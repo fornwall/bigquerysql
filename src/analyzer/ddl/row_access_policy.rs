@@ -47,35 +47,6 @@ impl Analyzer<'_> {
             },
         ))
     }
-
-    pub(crate) fn resolve_drop_row_access_policy(
-        &self,
-        stmt: &ast::DropRowAccessPolicyStatement,
-    ) -> Result<r::Statement> {
-        Ok(r::Statement::DropRowAccessPolicy(
-            r::DropRowAccessPolicyStmt {
-                is_if_exists: stmt.is_if_exists,
-                name: Some(policy_name(&stmt.name)),
-                target_name_path: identifier_vector(&stmt.target),
-            },
-        ))
-    }
-
-    pub(crate) fn resolve_drop_all_row_access_policies(
-        &self,
-        stmt: &ast::DropAllRowAccessPoliciesStatement,
-    ) -> Result<r::Statement> {
-        if !stmt.has_access_keyword {
-            return Err(missing_access_keyword(stmt.span));
-        }
-        Ok(r::Statement::DropRowAccessPolicy(
-            r::DropRowAccessPolicyStmt {
-                is_if_exists: false,
-                name: None,
-                target_name_path: identifier_vector(&stmt.target),
-            },
-        ))
-    }
 }
 
 fn reject_policy_syntax_mismatch(stmt: &ast::CreateRowAccessPolicyStatement) -> Result<()> {
@@ -105,4 +76,29 @@ fn policy_name(name: &ast::PathExpression) -> String {
         unreachable!("a row access policy name is parsed as one identifier wrapped in a path")
     };
     only.name.to_string()
+}
+
+pub(crate) fn resolve_drop_row_access_policy(
+    stmt: &ast::DropRowAccessPolicyStatement,
+) -> r::Statement {
+    r::Statement::DropRowAccessPolicy(r::DropRowAccessPolicyStmt {
+        is_if_exists: stmt.is_if_exists,
+        name: Some(policy_name(&stmt.name)),
+        target_name_path: identifier_vector(&stmt.target),
+    })
+}
+
+pub(crate) fn resolve_drop_all_row_access_policies(
+    stmt: &ast::DropAllRowAccessPoliciesStatement,
+) -> Result<r::Statement> {
+    if !stmt.has_access_keyword {
+        return Err(missing_access_keyword(stmt.span));
+    }
+    Ok(r::Statement::DropRowAccessPolicy(
+        r::DropRowAccessPolicyStmt {
+            is_if_exists: false,
+            name: None,
+            target_name_path: identifier_vector(&stmt.target),
+        },
+    ))
 }

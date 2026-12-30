@@ -161,7 +161,7 @@ impl Analyzer<'_> {
             );
         }
 
-        let (mut base, _) = self.resolve_create_table_base(CreateTableClauses {
+        let (mut base, _) = self.resolve_create_table_base(&CreateTableClauses {
             statement: "LOAD DATA",
             option_target: OptionTarget::LoadDataTable,
             column_option_target: OptionTarget::LoadDataColumn,
@@ -189,7 +189,7 @@ impl Analyzer<'_> {
         let storage = self
             .resolve_table_storage(
                 &mut base,
-                StorageClauses {
+                &StorageClauses {
                     with_connection: stmt.with_connection.as_ref(),
                     partition_columns: with_partition_columns.as_ref(),
                     partitions: stmt.partitions.as_ref(),

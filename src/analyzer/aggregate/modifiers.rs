@@ -1,7 +1,6 @@
 use super::*;
 use crate::analyzer::{
-    ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
-    reject_order_by_collate,
+    OrderByOrdinals, SortKey, classify_sort_key, order_by_item, reject_order_by_collate,
 };
 
 impl Analyzer<'_> {

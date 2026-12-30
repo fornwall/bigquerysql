@@ -162,7 +162,7 @@ impl Analyzer<'_> {
             }
             ast::GqlOperator::NamedCall(call) => self.resolve_graph_named_call(call, input),
             ast::GqlOperator::SetOperation(set_op) => {
-                self.resolve_graph_set_operation(set_op, input)
+                self.resolve_graph_set_operation(set_op, &input)
             }
             // An error in its turn, after the operators before it resolve.
             ast::GqlOperator::Dml(dml) => {
@@ -222,7 +222,7 @@ impl Analyzer<'_> {
         let (mut pattern, names) = self.resolve_graph_pattern(&match_op.pattern, &input.names)?;
         pattern.hint_list = hint_list;
         let names = if match_op.optional {
-            restore_multiply_declared_names(input.names, names)
+            restore_multiply_declared_names(input.names, &names)
         } else {
             names
         };
@@ -314,7 +314,7 @@ impl Analyzer<'_> {
         let outer = std::mem::take(&mut self.block.analytic);
         let resolved = self
             .in_context(context, resolve)
-            .and_then(|resolved| Ok((self.finish_analytic(input)?, resolved)));
+            .map(|resolved| (self.finish_analytic(input), resolved));
         self.block.analytic = outer;
         resolved
     }
@@ -361,7 +361,7 @@ fn advanced_grouping_span(select: &ast::Select) -> Option<crate::Span> {
 
 fn restore_multiply_declared_names(
     mut working_names: SharedNames,
-    merged_names: SharedNames,
+    merged_names: &SharedNames,
 ) -> SharedNames {
     let is_new = |named: &&NamedColumn| working_names.first(&named.name).is_none();
     let added: Vec<_> = merged_names.iter().filter(is_new).cloned().collect();

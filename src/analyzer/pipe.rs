@@ -71,8 +71,8 @@ impl Analyzer<'_> {
             ast::PipeOperatorKind::Tablesample(sample) => {
                 self.resolve_tablesample(sample, scan, scope)
             }
-            ast::PipeOperatorKind::Pivot(pivot) => self.resolve_pivot(scan, scope, pivot),
-            ast::PipeOperatorKind::Unpivot(unpivot) => self.resolve_unpivot(scan, scope, unpivot),
+            ast::PipeOperatorKind::Pivot(pivot) => self.resolve_pivot(scan, &scope, pivot),
+            ast::PipeOperatorKind::Unpivot(unpivot) => self.resolve_unpivot(scan, &scope, unpivot),
             ast::PipeOperatorKind::MatchRecognize(clause) => {
                 self.resolve_match_recognize(scan, scope, clause)
             }
@@ -154,7 +154,7 @@ impl Analyzer<'_> {
         let context = ExprContext::with_inline_windows("pipe WHERE clause");
         let resolved = self.resolve_expr_in(context, &clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", clause.expr.span())?;
-        let scan = self.finish_analytic(scan)?;
+        let scan = self.finish_analytic(scan);
         Ok((wrap_in_filter(scan, predicate), scope))
     }
 
@@ -170,7 +170,7 @@ impl Analyzer<'_> {
             a.resolve_order_by(order_by, &scope, &names, super::OrderByOrdinals::Allowed)
         })?;
         let column_list = scan.column_list().to_vec();
-        let scan = self.finish_analytic(scan)?;
+        let scan = self.finish_analytic(scan);
         Ok((wrap_in_order_by(scan, plan, column_list), scope))
     }
 
@@ -202,7 +202,7 @@ impl Analyzer<'_> {
                 ..NamedColumn::explicit(entry.name, computed[at].column.clone())
             },
         }));
-        let scan = self.finish_analytic(scan)?;
+        let scan = self.finish_analytic(scan);
         let scan = wrap_in_project(scan, computed);
         Ok((scan, scope.with_columns_shadowing(&names, replaced)))
     }
@@ -274,7 +274,7 @@ impl Analyzer<'_> {
         };
         let (mut scan, mut names) = self.resolve_select_over(select, None, input)?;
         if let Some(select_as) = &select.select_as {
-            (scan, names) = self.resolve_select_as(select_as, scan, names)?;
+            (scan, names) = self.resolve_select_as(select_as, scan, &names)?;
         }
         let scope = if kind.keeps_input_columns() {
             Scope {

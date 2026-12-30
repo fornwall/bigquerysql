@@ -6,8 +6,8 @@ fn a_cloned_column_shares_its_fields_until_one_changes() {
     let original = ResolvedColumn::new(1, "table", "column", Type::Array(Arc::new(Type::Int64)));
     let mut cloned = original.clone();
     assert_eq!(
-        std::mem::size_of::<ResolvedColumn>(),
-        std::mem::size_of::<Arc<ResolvedColumnFields>>()
+        size_of::<ResolvedColumn>(),
+        size_of::<Arc<ResolvedColumnFields>>()
     );
     assert!(Arc::ptr_eq(&original.0, &cloned.0));
 

@@ -112,7 +112,7 @@ fn expressions_resolve_on_the_required_stack() {
             ("SELECT «ABS(1) @{h=»1«}»", 126),
         ] {
             let sql = nest(template, levels);
-            check_tree(analyze(&sql, &catalog()).unwrap());
+            check_tree(&analyze(&sql, &catalog()).unwrap());
             check_missing_column(&(sql + ", missing_column"));
         }
         for levels in [945, 20_000] {
@@ -125,7 +125,7 @@ fn expressions_resolve_on_the_required_stack() {
         let tree = parse_expression(&sql).unwrap();
         let options = AnalyzeOptions::default();
         let analysis = analyze_expression(&tree, &sql, &catalog(), &options, None).unwrap();
-        check_tree(analysis.into_query());
+        check_tree(&analysis.into_query());
     });
 }
 
@@ -140,11 +140,11 @@ fn queries_and_graph_patterns_resolve_on_the_required_stack() {
             ("«SELECT * REPLACE(x + 1 AS x) FROM (»SELECT 1 AS x«)»", 126),
         ] {
             eprintln!("{template}");
-            check_tree(analyze(&nest(template, levels), &catalog()).unwrap());
+            check_tree(&analyze(&nest(template, levels), &catalog()).unwrap());
         }
         for nesting in nestings().filter(|nesting| nesting.name.starts_with("resolved_graph_")) {
             eprintln!("{}", nesting.name);
-            check_tree(analyze(&nesting.sql(nesting.depth), &catalog()).unwrap());
+            check_tree(&analyze(&nesting.sql(nesting.depth), &catalog()).unwrap());
         }
     });
 }
@@ -166,7 +166,7 @@ fn the_body_of_a_procedure_resolves_on_the_required_stack() {
             check_analysis(template, levels);
         }
         let blocks = "CREATE PROCEDURE ds.p() BEGIN «BEGIN »SELECT 1 + (SELECT 1);« END;» END";
-        check_tree(analyze(&nest(blocks, 48), &catalog()).unwrap());
+        check_tree(&analyze(&nest(blocks, 48), &catalog()).unwrap());
     });
 }
 
@@ -200,7 +200,7 @@ fn nestings_need_no_more_stack_per_level_on_a_larger_stack() {
                 ("«((»SELECT 1 AS x«) UNION ALL (SELECT 1 AS x))»", 504),
             ] {
                 eprintln!("resolve {template}");
-                check_tree(analyze(&nest(template, levels), &catalog()).unwrap());
+                check_tree(&analyze(&nest(template, levels), &catalog()).unwrap());
             }
         });
     });
@@ -256,8 +256,8 @@ fn check_analysis(template: &str, levels: usize) {
     eprintln!("resolve {template} at {levels} levels");
     let sql = nest(template, levels);
     let tree = parse(&sql).unwrap();
-    check_tree(analyze_parsed(&tree, &sql, &catalog(), &AnalyzeOptions::default()).unwrap());
-    check_tree(analyze(&sql, &catalog()).unwrap());
+    check_tree(&analyze_parsed(&tree, &sql, &catalog(), &AnalyzeOptions::default()).unwrap());
+    check_tree(&analyze(&sql, &catalog()).unwrap());
 
     let (opening, rest) = template.split_once('»').unwrap();
     let closing = rest.find('«').map_or("", |start| &rest[start..]);
@@ -267,11 +267,11 @@ fn check_analysis(template: &str, levels: usize) {
     check_missing_column(&with_innermost("missing_column"));
 }
 
-fn check_tree(analysis: Analysis) {
+fn check_tree(analysis: &Analysis) {
     assert!(resolved::validate::validate(analysis.statement()).is_empty());
     let copy = analysis.clone().into_statement();
     assert_eq!(copy.debug_string(), analysis.statement().debug_string());
-    debug_to_sink(&analysis);
+    debug_to_sink(analysis);
 }
 
 fn check_syntax_error(error: &Error, sql: &str) {

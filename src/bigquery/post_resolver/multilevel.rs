@@ -137,7 +137,7 @@ fn non_scalar_inner_input(call: &r::AggregateCall) -> String {
 }
 
 fn modifier_restriction(call: &r::AggregateCall) -> Option<String> {
-    let call = super::aggregate::call_and_unsupported_modifiers(call)?;
+    let call = aggregate::call_and_unsupported_modifiers(call)?;
     Some(format!("Multi-level aggregation not supported in {call}"))
 }
 

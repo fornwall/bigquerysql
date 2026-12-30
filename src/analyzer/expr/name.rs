@@ -219,7 +219,7 @@ impl Analyzer<'_> {
         }
     }
 
-    fn resolve_function_argument_ref(&self, name: &str, at: crate::Span) -> Option<r::Expr> {
+    fn resolve_function_argument_ref(&self, name: &str, at: Span) -> Option<r::Expr> {
         let (name, ty, argument_kind) =
             crate::analyzer::ddl::function::scalar_argument(&self.function_arguments, name)?;
         Some(r::Expr::ArgumentRef {
@@ -233,7 +233,7 @@ impl Analyzer<'_> {
     /// The variable that the first name of `path` finds.
     fn resolve_variable(&self, path: &ast::PathExpression) -> Option<r::Expr> {
         let variable = self.analyze_options.variables.find(&path.names[0].name)?;
-        let constant = std::sync::Arc::clone(variable);
+        let constant = Arc::clone(variable);
         Some(r::Expr::Constant { constant })
     }
 }

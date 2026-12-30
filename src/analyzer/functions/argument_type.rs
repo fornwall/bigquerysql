@@ -155,7 +155,7 @@ builtin_argument_types! {
         AiAggregate => Computed(ai::aggregated);
         AiCategories => Computed(ai::categories);
         AiGenerated => Computed(ai::generated);
-        AiTranslation => Computed(ai::translation);
+        AiTranslation => Computed(|call| Ok(ai::translation(call)));
     }
 }
 
@@ -219,7 +219,7 @@ impl BuiltinArgumentType {
             ArgumentKind::Templated(kind) => kind.user_facing_name(),
             ArgumentKind::Lambda(text) => text.to_string(),
             ArgumentKind::StructAny => "STRUCT".to_string(),
-            ArgumentKind::Arbitrary | ArgumentKind::Computed(_) => "ANY".to_string(),
+            ArgumentKind::Arbitrary | Computed(_) => "ANY".to_string(),
         }
     }
 }

@@ -180,7 +180,7 @@ struct Analyzer<'a> {
     last_producer: Arc<str>,
     num_subquery_producers: usize,
     num_unnest_aliases: usize,
-    recorded_column_access: prune::ColumnIdSet,
+    recorded_column_access: ColumnIdSet,
     /// What the items of the select lists around the resolver, the innermost last, read of rows.
     row_reads: Vec<RowRead>,
     with_clauses: WithClauses,
@@ -244,7 +244,7 @@ impl<'a> Analyzer<'a> {
             last_producer: Arc::default(),
             num_subquery_producers: 0,
             num_unnest_aliases: 0,
-            recorded_column_access: prune::ColumnIdSet::default(),
+            recorded_column_access: ColumnIdSet::default(),
             row_reads: Vec::new(),
             with_clauses: WithClauses::default(),
             recursion: Recursion::on_this_thread(),
@@ -653,7 +653,7 @@ fn column_producing_expr_through_projects<'a>(
 
 fn produces_untyped_literal(scan: &r::Scan, column: &r::ResolvedColumn) -> bool {
     column_producing_expr(scan, column)
-        .is_some_and(|expr| types::is_untyped_null(expr) || types::is_untyped_empty_array(expr))
+        .is_some_and(|expr| is_untyped_null(expr) || types::is_untyped_empty_array(expr))
 }
 
 fn wrap_in_filter(input: r::Scan, predicate: r::Expr) -> r::Scan {

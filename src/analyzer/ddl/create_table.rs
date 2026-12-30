@@ -57,7 +57,7 @@ impl Analyzer<'_> {
             None => None,
         };
         reject_conflicting_sources(stmt)?;
-        let (mut base, query) = self.resolve_create_table_base(CreateTableClauses {
+        let (mut base, query) = self.resolve_create_table_base(&CreateTableClauses {
             statement: if stmt.query.is_some() {
                 "CREATE TABLE AS SELECT"
             } else {
@@ -78,7 +78,7 @@ impl Analyzer<'_> {
         })?;
         let storage = self.resolve_table_storage(
             &mut base,
-            StorageClauses {
+            &StorageClauses {
                 with_connection: stmt.with_connection.as_ref(),
                 partition_columns: None,
                 partitions: None,
@@ -145,7 +145,7 @@ impl Analyzer<'_> {
         if let Some(like) = &stmt.like_path {
             reject!(like.span, "CREATE EXTERNAL TABLE LIKE is not supported");
         }
-        let (mut base, _) = self.resolve_create_table_base(CreateTableClauses {
+        let (mut base, _) = self.resolve_create_table_base(&CreateTableClauses {
             statement: CREATE_EXTERNAL_TABLE,
             option_target: OptionTarget::ExternalTable,
             column_option_target: OptionTarget::ExternalTableColumn,
@@ -201,7 +201,7 @@ impl Analyzer<'_> {
     /// resolves the clauses after them.
     pub(crate) fn resolve_create_table_base(
         &mut self,
-        ast: CreateTableClauses<'_>,
+        ast: &CreateTableClauses<'_>,
     ) -> Result<(r::CreateTableBase, Option<QueryOutput>)> {
         let table_name = ast.name.to_sql();
         let default_collation = ast
@@ -314,7 +314,7 @@ impl Analyzer<'_> {
     pub(crate) fn resolve_table_storage(
         &mut self,
         table: &mut r::CreateTableBase,
-        clauses: StorageClauses<'_>,
+        clauses: &StorageClauses<'_>,
         has_query: bool,
     ) -> Result<TableStorage> {
         table.connection = self.resolve_with_connection_clause(clauses.with_connection)?;

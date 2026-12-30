@@ -180,17 +180,14 @@ impl Analyzer<'_> {
             is_if_exists: stmt.is_if_exists,
         }))
     }
+}
 
-    pub(crate) fn resolve_drop_entity(
-        &mut self,
-        stmt: &ast::DropEntityStatement,
-    ) -> Result<r::Statement> {
-        let entity = entity_of(&stmt.entity_type);
-        entity.check_statement("DROP", stmt.span)?;
-        Ok(r::Statement::DropEntity(r::DropEntityStmt {
-            entity_type: stmt.entity_type.name.to_string(),
-            is_if_exists: stmt.is_if_exists,
-            name_path: identifier_vector(&stmt.name),
-        }))
-    }
+pub(crate) fn resolve_drop_entity(stmt: &ast::DropEntityStatement) -> Result<r::Statement> {
+    let entity = entity_of(&stmt.entity_type);
+    entity.check_statement("DROP", stmt.span)?;
+    Ok(r::Statement::DropEntity(r::DropEntityStmt {
+        entity_type: stmt.entity_type.name.to_string(),
+        is_if_exists: stmt.is_if_exists,
+        name_path: identifier_vector(&stmt.name),
+    }))
 }

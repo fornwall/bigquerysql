@@ -236,7 +236,7 @@ impl Analyzer<'_> {
             function if self.calls_as_aggregate(&function) => {
                 self.resolve_aggregate_call(function, unresolved, scope)
             }
-            function => self.resolve_scalar_call(function, unresolved, scope),
+            function => self.resolve_scalar_call(&function, unresolved, scope),
         }
         .map_err(|error| self.suggest_parentheses_on_safe(call, error))
     }
@@ -482,12 +482,12 @@ impl Analyzer<'_> {
     /// is an error for its missing OVER clause once its arguments match.
     fn resolve_scalar_call(
         &mut self,
-        function: Function,
+        function: &Function,
         call: UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let must_not_vary = self.enclosing.stored_column;
-        let resolved = match &function {
+        let resolved = match function {
             Function::Builtin(builtin) => {
                 if matches!(builtin, BuiltinFunction::Prev | BuiltinFunction::Next) {
                     self.expr_context.navigation = Navigation::InCall;
@@ -505,7 +505,7 @@ impl Analyzer<'_> {
             }
             Function::UserDefined(function) => {
                 let args = self.resolve_arguments(call.args, scope)?;
-                self.match_user_defined_call(function, &call, args)?
+                self.match_user_defined_call(function, &call, &args)?
             }
         };
         call.args.reject_alias(call.path)?;
@@ -514,7 +514,7 @@ impl Analyzer<'_> {
             reject!(
                 base.map_or(call.span, ast::Expr::span_with_parentheses),
                 "Analytic function {} cannot be called without an OVER clause",
-                functions::sql_name(&function, &call.name)
+                functions::sql_name(function, &call.name)
             );
         }
         match function {
@@ -528,7 +528,7 @@ impl Analyzer<'_> {
                 builtin @ (BuiltinFunction::MatchNumber
                 | BuiltinFunction::MatchRowNumber
                 | BuiltinFunction::Classifier),
-            ) => return self.match_column_call(builtin, call.span, scope),
+            ) => return self.match_column_call(*builtin, call.span, scope),
             Function::Builtin(BuiltinFunction::RegexpExtractGroups) => {
                 let groups = resolved.into_scalar(call.error_mode, call.hint_list);
                 return Ok(functions::regexp_groups::of_texts(groups));
@@ -543,7 +543,7 @@ impl Analyzer<'_> {
         &mut self,
         function: &Arc<dyn UserDefinedFunction>,
         call: &UnresolvedCall<'_>,
-        args: Vec<r::Expr>,
+        args: &[r::Expr],
     ) -> Result<functions::ResolvedCall> {
         if function.templated_body().is_some() {
             return self.resolve_templated_function_call(function, call, args);
@@ -558,11 +558,11 @@ impl Analyzer<'_> {
         &self,
         function: &dyn UserDefinedFunction,
         call: &UnresolvedCall<'_>,
-        args: Vec<r::Expr>,
+        args: &[r::Expr],
     ) -> Result<Vec<r::Expr>> {
         let parameters = &function.signature.arguments;
         let spans = functions::ArgumentSpans::Source(call.args);
-        functions::reject_measure_arguments(&args, &spans, call.span)?;
+        functions::reject_measure_arguments(args, &spans, call.span)?;
         if args.iter().any(|arg| arg.ty().contains_measure()) {
             return Err(Error::unsupported(
                 "user-defined function arguments containing graph measures",
@@ -581,7 +581,7 @@ impl Analyzer<'_> {
         let (declared, given) = (parameters.len(), args.len());
         if let Some(name) = names.find(|name| parameter_of(**name).is_none()) {
             let reason = functions::does_not_exist_in_signature(name.name);
-            return Err(no_match(&args, &reason));
+            return Err(no_match(args, &reason));
         }
         if declared != given {
             let describe = if given < declared {
@@ -590,7 +590,7 @@ impl Analyzer<'_> {
                 functions::accepts_at_most
             };
             let reason = describe(declared, given, input.argument_count_note());
-            return Err(no_match(&args, &reason));
+            return Err(no_match(args, &reason));
         }
         if let Some(misplaced) = functions::misplaced_argument(&input.names) {
             return Err(misplaced_user_defined_argument(
@@ -604,7 +604,7 @@ impl Analyzer<'_> {
             if positions[parameter].replace(position).is_some() {
                 let name = name.expect("only a name finds a parameter an argument has filled");
                 let reason = functions::duplicates_positional_argument(name.name, parameter);
-                return Err(no_match(&args, &reason));
+                return Err(no_match(args, &reason));
             }
         }
         // As many arguments as parameters, no two for the same one, fill them all.
@@ -623,7 +623,7 @@ impl Analyzer<'_> {
                     let reason = functions::unable_to_coerce(&found, &ty.short_type_name());
                     let name = input.name(position).map(|name| name.name);
                     let reason = functions::at_argument(name, index, &reason);
-                    return Err(no_match(&args, &reason));
+                    return Err(no_match(args, &reason));
                 }
             });
         }
@@ -798,7 +798,7 @@ fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Er
 }
 
 /// The error for calling one of the names that only wrap a position or key in `[...]`.
-fn element_wrapper_error(name: &str, span: crate::Span) -> Option<Error> {
+fn element_wrapper_error(name: &str, span: Span) -> Option<Error> {
     let (kind, argument) = if element_function(name).is_some() {
         ("array", "position")
     } else if is_map_accessor(name) {

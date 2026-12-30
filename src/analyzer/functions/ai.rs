@@ -385,10 +385,10 @@ pub(super) fn categories(call: &Arguments<'_>) -> Result<Type> {
     }
 }
 
-pub(super) fn translation(call: &Arguments<'_>) -> Result<Type> {
+pub(super) fn translation(call: &Arguments<'_>) -> Type {
     match call.named("return_details").and_then(literal) {
-        Some(r::Value::Bool(true)) => Ok(A::AiTranslateDetails.concrete().clone()),
-        _ => Ok(Type::String),
+        Some(r::Value::Bool(true)) => A::AiTranslateDetails.concrete().clone(),
+        _ => Type::String,
     }
 }
 

@@ -56,35 +56,6 @@ impl PrivacyPolicyReads {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn privacy_mode_of(&self, select: &ast::Select) -> Result<Option<PrivacyMode>> {
-        let Some(with) = &select.with_modifier else {
-            return Ok(None);
-        };
-        let Some(mode) = PrivacyMode::of_keyword(&with.kind.name) else {
-            reject!(
-                with.kind.span,
-                "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
-                 AGGREGATION_THRESHOLD but got: {}",
-                with.kind.name
-            );
-        };
-        if select.distinct {
-            reject!(
-                select.span,
-                "SELECT WITH {} does not support DISTINCT",
-                mode.keyword()
-            );
-        }
-        if select.from.is_none() {
-            reject!(
-                select.span,
-                "SELECT without FROM clause cannot specify WITH {}",
-                mode.keyword()
-            );
-        }
-        Ok(Some(mode))
-    }
-
     pub(super) fn resolve_privacy_options(
         &mut self,
         modifier: Option<&ast::WithModifier>,
@@ -222,4 +193,33 @@ pub(super) struct PrivacyOptions {
     /// The error for the option list as a whole, reported after the query resolves.
     pub(super) list_error: Option<Error>,
     value_error: Option<Error>,
+}
+
+pub(super) fn privacy_mode_of(select: &ast::Select) -> Result<Option<PrivacyMode>> {
+    let Some(with) = &select.with_modifier else {
+        return Ok(None);
+    };
+    let Some(mode) = PrivacyMode::of_keyword(&with.kind.name) else {
+        reject!(
+            with.kind.span,
+            "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
+             AGGREGATION_THRESHOLD but got: {}",
+            with.kind.name
+        );
+    };
+    if select.distinct {
+        reject!(
+            select.span,
+            "SELECT WITH {} does not support DISTINCT",
+            mode.keyword()
+        );
+    }
+    if select.from.is_none() {
+        reject!(
+            select.span,
+            "SELECT without FROM clause cannot specify WITH {}",
+            mode.keyword()
+        );
+    }
+    Ok(Some(mode))
 }

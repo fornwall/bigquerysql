@@ -11,7 +11,7 @@ mod partitioning;
 pub(crate) mod procedure;
 pub(super) mod property_graph;
 mod query_output;
-mod row_access_policy;
+pub(super) mod row_access_policy;
 pub(super) mod schema;
 mod view;
 

@@ -111,9 +111,9 @@ impl Analyzer<'_> {
         (scan, scope): (r::Scan, Scope),
     ) -> Result<(r::Scan, Scope)> {
         let (scan, scope) = match pivot {
-            Some(ast::PivotOrUnpivot::Pivot(pivot)) => self.resolve_pivot(scan, scope, pivot),
+            Some(ast::PivotOrUnpivot::Pivot(pivot)) => self.resolve_pivot(scan, &scope, pivot),
             Some(ast::PivotOrUnpivot::Unpivot(unpivot)) => {
-                self.resolve_unpivot(scan, scope, unpivot)
+                self.resolve_unpivot(scan, &scope, unpivot)
             }
             None => Ok((scan, scope)),
         }?;

@@ -76,7 +76,7 @@ impl<'a> Analyzer<'a> {
         &mut self,
         function: &Arc<dyn UserDefinedFunction>,
         call: &UnresolvedCall<'_>,
-        args: Vec<r::Expr>,
+        args: &[r::Expr],
     ) -> Result<functions::ResolvedCall> {
         let args = self.bind_user_defined_arguments(&**function, call, args)?;
         let named = Named::function(&call.name);
@@ -260,7 +260,7 @@ impl<'a> Analyzer<'a> {
                 named.failed()
             );
         };
-        let mut stored = r::Statement::CreateTableFunction(r::CreateTableFunctionStmt {
+        let stored = r::Statement::CreateTableFunction(r::CreateTableFunctionStmt {
             name_path: function.name_path.clone(),
             create_mode: r::CreateMode::CreateDefault,
             signature: function.signature.clone(),
@@ -275,7 +275,7 @@ impl<'a> Analyzer<'a> {
         });
         if !self.defers_body {
             let error = repeated_column(&named.described, &schema)
-                .or_else(|| analyzer.stored_body_error(&mut stored));
+                .or_else(|| analyzer.stored_body_error(&stored));
             self.deferred_errors.defer(Before::Query, error);
         }
         let r::Statement::CreateTableFunction(stored) = stored else {
@@ -294,7 +294,7 @@ impl<'a> Analyzer<'a> {
 
     /// The first rule that a stored body, which this analyzer resolved, breaks where a statement
     /// reads it.
-    fn stored_body_error(self, stored: &mut r::Statement) -> Option<Error> {
+    fn stored_body_error(self, stored: &r::Statement) -> Option<Error> {
         let options = crate::AnalyzeOptions {
             is_stored_definition: true,
             ..self.analyze_options.clone()

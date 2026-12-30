@@ -404,14 +404,14 @@ pub enum ParameterDeclaration {
     /// The analysis options declared it.
     Declared,
     /// Undeclared, and no context determined its type.
-    UndeclaredUntyped(crate::Span),
+    UndeclaredUntyped(Span),
     /// Undeclared, with a type inferred from where it is used.
-    UndeclaredInferred(crate::Span),
+    UndeclaredInferred(Span),
 }
 
 impl ParameterDeclaration {
     /// Where an undeclared parameter was written.
-    pub fn span(self) -> Option<crate::Span> {
+    pub fn span(self) -> Option<Span> {
         match self {
             ParameterDeclaration::Declared => None,
             ParameterDeclaration::UndeclaredUntyped(span)

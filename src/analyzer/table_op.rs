@@ -19,16 +19,16 @@ impl Analyzer<'_> {
     pub(super) fn resolve_pivot(
         &mut self,
         mut input: r::Scan,
-        input_scope: Scope,
+        input_scope: &Scope,
         pivot: &ast::PivotClause,
     ) -> Result<(r::Scan, Scope)> {
-        reject_value_table(&input_scope, "PIVOT", pivot.span)?;
+        reject_value_table(input_scope, "PIVOT", pivot.span)?;
 
         let mut pivot_expr_list = Vec::with_capacity(pivot.exprs.len());
         let mut pre_aggregate = Vec::new();
         for item in &pivot.exprs {
             let (expr, mut before_aggregate) =
-                self.resolve_pivot_aggregate(&item.expr, &input_scope)?;
+                self.resolve_pivot_aggregate(&item.expr, input_scope)?;
             pre_aggregate.append(&mut before_aggregate);
             pivot_expr_list.push(r::PivotExpr {
                 expr,
@@ -37,7 +37,7 @@ impl Analyzer<'_> {
         }
         input = super::wrap_in_project(input, pre_aggregate);
 
-        let for_expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, &input_scope)?;
+        let for_expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, input_scope)?;
         if let Some(no_grouping_type) = types::ungroupable_description(for_expr.ty()) {
             return Err(Error::type_mismatch(
                 pivot.for_expr.span(),
@@ -54,7 +54,7 @@ impl Analyzer<'_> {
 
         let mut pivot_value_list = Vec::with_capacity(pivot.values.len());
         for value in &pivot.values {
-            let resolved = self.resolve_expr_in("IN clause", &value.expr, &input_scope)?;
+            let resolved = self.resolve_expr_in("IN clause", &value.expr, input_scope)?;
             if !super::ddl::is_constant_expression(&resolved) {
                 reject!(
                     value.expr.span(),
@@ -101,7 +101,7 @@ impl Analyzer<'_> {
                 ));
             }
         }
-        let group_by_list = self.unreferenced_columns(GROUP_BY_PRODUCER, &input_scope, &referenced);
+        let group_by_list = self.unreferenced_columns(GROUP_BY_PRODUCER, input_scope, &referenced);
 
         let mut pivot_column_list =
             Vec::with_capacity(pivot_expr_list.len().saturating_mul(pivot_value_list.len()));
@@ -145,10 +145,10 @@ impl Analyzer<'_> {
     pub(super) fn resolve_unpivot(
         &mut self,
         input: r::Scan,
-        input_scope: Scope,
+        input_scope: &Scope,
         unpivot: &ast::UnpivotClause,
     ) -> Result<(r::Scan, Scope)> {
-        reject_value_table(&input_scope, "UNPIVOT", unpivot.span)?;
+        reject_value_table(input_scope, "UNPIVOT", unpivot.span)?;
         if unpivot.in_items.is_empty() {
             reject!(
                 unpivot.in_items.span,
@@ -170,7 +170,7 @@ impl Analyzer<'_> {
                     return Err(unpack_is_not_supported(expr.span()));
                 };
                 column_names.extend(path.names.last().map(ast::Identifier::as_str));
-                let resolved = self.resolve_expr_in("IN clause", expr, &input_scope)?;
+                let resolved = self.resolve_expr_in("IN clause", expr, input_scope)?;
                 let r::Expr::ColumnRef {
                     column,
                     is_correlated,
@@ -268,7 +268,7 @@ impl Analyzer<'_> {
         let label_column = self.new_column(UNPIVOT_PRODUCER, label_name, label_type);
 
         let projected_input_column_list =
-            self.unreferenced_columns(UNPIVOT_PRODUCER, &input_scope, &referenced);
+            self.unreferenced_columns(UNPIVOT_PRODUCER, input_scope, &referenced);
         let column_list: Vec<_> = projected_input_column_list
             .iter()
             .map(|computed| &computed.column)

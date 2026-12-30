@@ -82,7 +82,7 @@ fn catalog() -> crate::SimpleCatalog {
         SimpleTableValuedFunction::new([name], TableValuedFunctionSignature { arguments, result })
     };
     crate::SimpleCatalog::new()
-        .with_table(crate::SimpleTable {
+        .with_table(SimpleTable {
             primary_key: vec![0],
             ..table("t", vec![("x", Type::Int64), ("label", Type::String)])
         })

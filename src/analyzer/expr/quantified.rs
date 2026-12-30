@@ -53,7 +53,7 @@ impl Analyzer<'_> {
                  pattern2, ...)?"
             )),
             ast::PredicateRhs::Unnest(unnest) => {
-                self.validate_unnest_single_expression(unnest, &format!("LIKE {op_type}"))?;
+                validate_unnest_single_expression(unnest, &format!("LIKE {op_type}"))?;
                 let array = &unnest.args[0].expr;
                 let args = self.resolve_operand_and_array(left, array, scope)?;
                 if !matches!(args[1].ty(), Type::Array(_))
@@ -74,29 +74,6 @@ impl Analyzer<'_> {
             }
         }
     }
-
-    pub(super) fn validate_unnest_single_expression(
-        &self,
-        unnest: &ast::UnnestExpression,
-        expression_type: &str,
-    ) -> Result<()> {
-        let reject = |span, what: &str| {
-            Err(invalid!(
-                span,
-                "UNNEST expression used with {expression_type} does not allow {what}"
-            ))
-        };
-        if let Some(second) = unnest.args.get(1) {
-            return reject(second.span, "multiple arguments");
-        }
-        if let Some(mode) = &unnest.array_zip_mode {
-            return reject(mode.span(), "named arguments");
-        }
-        if let Some(alias) = &unnest.args[0].alias {
-            return reject(alias.span, "argument aliases inside UNNEST");
-        }
-        Ok(())
-    }
 }
 
 pub(crate) fn quantified_like_function(
@@ -115,4 +92,26 @@ pub(crate) fn quantified_like_function(
         (false, false, true) => BuiltinFunction::InternalLikeAllArray,
         (false, true, true) => BuiltinFunction::InternalNotLikeAllArray,
     }
+}
+
+pub(super) fn validate_unnest_single_expression(
+    unnest: &ast::UnnestExpression,
+    expression_type: &str,
+) -> Result<()> {
+    let reject = |span, what: &str| {
+        Err(invalid!(
+            span,
+            "UNNEST expression used with {expression_type} does not allow {what}"
+        ))
+    };
+    if let Some(second) = unnest.args.get(1) {
+        return reject(second.span, "multiple arguments");
+    }
+    if let Some(mode) = &unnest.array_zip_mode {
+        return reject(mode.span(), "named arguments");
+    }
+    if let Some(alias) = &unnest.args[0].alias {
+        return reject(alias.span, "argument aliases inside UNNEST");
+    }
+    Ok(())
 }

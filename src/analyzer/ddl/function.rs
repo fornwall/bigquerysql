@@ -141,7 +141,7 @@ impl FunctionArgument {
 
 impl Analyzer<'_> {
     pub(crate) fn coerce_to_declared_return_type(
-        &mut self,
+        &self,
         body: r::Expr,
         declared: &Type,
         at: Option<Span>,

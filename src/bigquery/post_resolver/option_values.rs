@@ -380,7 +380,7 @@ pub(super) fn altered_option_values(
     }
     let object = alter.object;
     for (at, action) in alter.alter_action_list.iter().enumerate() {
-        super::alter::repeated_column_action(alter, at)?;
+        alter::repeated_column_action(alter, at)?;
         match action {
             r::AlterAction::SetOptions { option_list } => {
                 return altered_options(option_list, OptionTarget::altered(object), values);

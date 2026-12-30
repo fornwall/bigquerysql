@@ -70,7 +70,7 @@ impl Analyzer<'_> {
                 a.resolve_order_by_keys(order_by, scope, ordinals)
             })?;
             // As in GoogleSQL, the columns of the window keys come before those of the sort keys.
-            scan = self.finish_analytic(scan)?;
+            scan = self.finish_analytic(scan);
             let plan = self.finish_order_by(order_by, names, keys)?;
             let column_list = scan.column_list().to_vec();
             scan = wrap_in_order_by(scan, plan, column_list);

@@ -1,3 +1,4 @@
+use super::ddl::{entity, row_access_policy};
 use super::prune::prune;
 use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns};
 use crate::analysis::Analysis;
@@ -139,11 +140,13 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         S::CreateRowAccessPolicy(c) => analyzer.resolve_create_row_access_policy(c),
         S::CreateEntity(c) => analyzer.resolve_create_entity(c),
         S::Drop(d) => analyzer.resolve_drop(d),
-        S::DropRowAccessPolicy(d) => analyzer.resolve_drop_row_access_policy(d),
-        S::DropAllRowAccessPolicies(d) => analyzer.resolve_drop_all_row_access_policies(d),
+        S::DropRowAccessPolicy(d) => Ok(row_access_policy::resolve_drop_row_access_policy(d)),
+        S::DropAllRowAccessPolicies(d) => {
+            row_access_policy::resolve_drop_all_row_access_policies(d)
+        }
         S::Undrop(u) => analyzer.resolve_undrop(u),
         S::GrantOrRevoke(g) => analyzer.resolve_grant_or_revoke(g),
-        S::DropEntity(s) => analyzer.resolve_drop_entity(s),
+        S::DropEntity(s) => entity::resolve_drop_entity(s),
         S::Alter(a) => analyzer.resolve_alter(a),
         S::AlterIndex(s) => analyzer.resolve_alter_index(s),
         S::AlterEntity(s) => analyzer.resolve_alter_entity(s),

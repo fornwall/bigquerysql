@@ -324,7 +324,7 @@ impl SignatureConstraint {
         layout: &ArgumentLayout,
         args: &[r::Expr],
         explain: Explain,
-    ) -> std::result::Result<(), String> {
+    ) -> Result<(), String> {
         let any = |ty: Type| args.iter().any(|arg| *arg.ty() == ty);
         let is_decimal = |arg: &r::Expr| matches!(arg.ty(), Type::Numeric | Type::BigNumeric);
         let no_string =
@@ -472,7 +472,7 @@ impl Signature {
         n: usize,
         explain: Explain,
         input: &CallInput<'_>,
-    ) -> std::result::Result<ArgumentLayout, String> {
+    ) -> Result<ArgumentLayout, String> {
         let (required, repeated) = (self.required(), self.repeated());
         let counted = input.argument_count_note();
         if required > n {

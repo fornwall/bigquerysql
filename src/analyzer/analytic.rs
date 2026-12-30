@@ -289,7 +289,7 @@ impl<'a> Analyzer<'a> {
                 self.expr_context.error_clause()
             );
         }
-        let null_handling = self.analytic_call_modifiers(call.modifiers.as_deref(), call_span)?;
+        let null_handling = analytic_call_modifiers(call.modifiers.as_deref(), call_span)?;
         let (function, call) = self.look_up_call(call, scope)?;
         let WindowedCall {
             call,
@@ -384,7 +384,7 @@ impl<'a> Analyzer<'a> {
                     ));
                 };
                 let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
-                let resolved = self.match_user_defined_call(&function, &call, args)?;
+                let resolved = self.match_user_defined_call(&function, &call, &args)?;
                 call.args.reject_alias(call.path)?;
                 return Ok(WindowedCall {
                     support,
@@ -468,45 +468,6 @@ impl<'a> Analyzer<'a> {
             form.name(),
             call.span,
         ))
-    }
-
-    fn analytic_call_modifiers(
-        &self,
-        modifiers: Option<&ast::CallModifiers>,
-        span: Span,
-    ) -> Result<r::NullHandlingModifier> {
-        let Some(modifiers) = modifiers else {
-            return Ok(r::NullHandlingModifier::DefaultNullHandling);
-        };
-        if modifiers.group_by.is_some() || modifiers.having.is_some() {
-            reject!(
-                span,
-                "GROUP BY modifiers not supported on analytic function calls."
-            );
-        }
-        let unsupported = [
-            (
-                modifiers.order_by.as_ref().map(|it| it.span),
-                "ORDER BY in arguments",
-            ),
-            (
-                modifiers.limit_offset.as_ref().map(|it| it.span),
-                "LIMIT in arguments",
-            ),
-            (
-                modifiers.having_modifier.as_ref().map(|it| it.span),
-                "HAVING modifier",
-            ),
-            (
-                modifiers.clamped_between.as_ref().map(|it| it.span),
-                "CLAMPED BETWEEN",
-            ),
-        ];
-        if let Some((at, what)) = (unsupported.into_iter()).find_map(|(at, what)| Some((at?, what)))
-        {
-            reject!(at, "{what} is not supported on analytic functions");
-        }
-        Ok(null_handling_modifier(modifiers.null_handling))
     }
 
     fn resolve_window_partition_by(
@@ -824,10 +785,10 @@ impl<'a> Analyzer<'a> {
         Ok(predicate)
     }
 
-    pub(super) fn finish_analytic(&mut self, input: r::Scan) -> Result<r::Scan> {
+    pub(super) fn finish_analytic(&mut self, input: r::Scan) -> r::Scan {
         if !self.has_analytic() {
             self.block.analytic = AnalyticState::default();
-            return Ok(input);
+            return input;
         }
         let mut column_list = input.column_list().to_vec();
         let (input, function_group_list) = self.take_analytic_groups(input);
@@ -835,11 +796,11 @@ impl<'a> Analyzer<'a> {
             .iter()
             .flat_map(|group| &group.analytic_function_list);
         column_list.extend(calls.map(|call| call.column.clone()));
-        Ok(r::Scan::Analytic(r::AnalyticScan {
+        r::Scan::Analytic(r::AnalyticScan {
             input: r::Spine::new(input),
             function_group_list,
             column_list,
-        }))
+        })
     }
 
     /// The analytic function groups collected so far, over an input that computes their keys.
@@ -1067,4 +1028,41 @@ fn is_negative(value: &r::Value) -> bool {
         r::Value::Decimal(digits) => digits.starts_with('-'),
         _ => false,
     }
+}
+
+fn analytic_call_modifiers(
+    modifiers: Option<&ast::CallModifiers>,
+    span: Span,
+) -> Result<r::NullHandlingModifier> {
+    let Some(modifiers) = modifiers else {
+        return Ok(r::NullHandlingModifier::DefaultNullHandling);
+    };
+    if modifiers.group_by.is_some() || modifiers.having.is_some() {
+        reject!(
+            span,
+            "GROUP BY modifiers not supported on analytic function calls."
+        );
+    }
+    let unsupported = [
+        (
+            modifiers.order_by.as_ref().map(|it| it.span),
+            "ORDER BY in arguments",
+        ),
+        (
+            modifiers.limit_offset.as_ref().map(|it| it.span),
+            "LIMIT in arguments",
+        ),
+        (
+            modifiers.having_modifier.as_ref().map(|it| it.span),
+            "HAVING modifier",
+        ),
+        (
+            modifiers.clamped_between.as_ref().map(|it| it.span),
+            "CLAMPED BETWEEN",
+        ),
+    ];
+    if let Some((at, what)) = (unsupported.into_iter()).find_map(|(at, what)| Some((at?, what))) {
+        reject!(at, "{what} is not supported on analytic functions");
+    }
+    Ok(null_handling_modifier(modifiers.null_handling))
 }

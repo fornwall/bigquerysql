@@ -9,7 +9,7 @@ use crate::lexer::token::Token;
 pub fn parse_statements(sql: &str) -> Statements<'_> {
     Statements {
         src: sql,
-        lexed: crate::lexer::lex(sql, 0),
+        lexed: lexer::lex(sql, 0),
         next_token: 0,
         done: false,
     }

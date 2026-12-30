@@ -15,7 +15,7 @@ impl Analyzer<'_> {
         &mut self,
         select_as: &ast::SelectAs,
         scan: r::Scan,
-        namelist: SharedNames,
+        namelist: &[NamedColumn],
     ) -> Result<(r::Scan, SharedNames)> {
         match &select_as.mode {
             ast::SelectAsMode::Struct => {
@@ -25,10 +25,10 @@ impl Analyzer<'_> {
                 {
                     reject!(select_as.span, "SELECT AS STRUCT cannot contain MEASURE");
                 }
-                Ok(self.convert_scan_to_struct(scan, &namelist))
+                Ok(self.convert_scan_to_struct(scan, namelist))
             }
             ast::SelectAsMode::Value => {
-                let [only] = &namelist[..] else {
+                let [only] = namelist else {
                     reject!(
                         select_as.span,
                         "SELECT AS VALUE query must have exactly one column"

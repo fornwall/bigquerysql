@@ -219,7 +219,7 @@ mod tests {
                 }
                 None => "Syntax error: Unexpected keyword SELECT".to_string(),
             };
-            let mut p = Parser::new(crate::lexer::lex(sql, 0), sql, "statement", 0);
+            let mut p = Parser::new(lexer::lex(sql, 0), sql, "statement", 0);
             p.fail_expected(alternatives);
             let error = p.finish(()).unwrap_err();
             assert_eq!(error.message(), want, "{alternatives:?}");

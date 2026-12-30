@@ -236,7 +236,7 @@ impl Value for Text {
     }
 }
 
-fn text(value: impl ToString) -> Text {
+fn text(value: &(impl ToString + ?Sized)) -> Text {
     Text(value.to_string())
 }
 
@@ -934,7 +934,7 @@ impl Tree for r::ResolvedOption {
         let path = self.qualifier.iter().chain([&self.name]);
         let name = joined(".", path, |name| to_identifier_literal(name));
         match self.assignment_op {
-            ast::AssignmentOp::Assign => assignment(name, &self.value),
+            ast::AssignmentOp::Assign => assignment(&name, &self.value),
             op => Node::new(format!("{name}{}", op.label())).field("", &self.value),
         }
     }
@@ -942,11 +942,11 @@ impl Tree for r::ResolvedOption {
 
 impl Tree for r::ComputedColumn {
     fn node(&self) -> Node {
-        assignment(column_short(&self.column), &self.expr)
+        assignment(&column_short(&self.column), &self.expr)
     }
 }
 
-fn assignment(name: String, value: &r::Expr) -> Node {
+fn assignment(name: &str, value: &r::Expr) -> Node {
     let mut value = value.node();
     if value.has_child() {
         return Node::new(format!("{name} :=")).field("", value);
@@ -1169,7 +1169,7 @@ impl Tree for r::Scan {
             r::Scan::GraphLinear(s) => fields!(node("GraphLinearScan"), s; scan_list),
             r::Scan::GraphTable(s) => fields!(
                 node("GraphTableScan"), s;
-                property_graph = text(s.property_graph.full_name()), input_scan, shape_expr_list,
+                property_graph = text(&s.property_graph.full_name()), input_scan, shape_expr_list,
             ),
             r::Scan::GraphCall(s) => {
                 fields!(node("GraphCallScan"), s; optional, subquery, input_scan, parameter_list)
@@ -1392,7 +1392,7 @@ impl Tree for r::Expr {
                 let node = match binding {
                     r::ParameterBinding::Name(name) => fields!(node; name),
                     r::ParameterBinding::Position(position) => {
-                        fields!(node; position = text(position))
+                        fields!(node; position = text(&position))
                     }
                 };
                 fields!(node; is_untyped? = &declaration.is_untyped())

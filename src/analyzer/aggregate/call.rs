@@ -135,7 +135,7 @@ impl Analyzer<'_> {
                 functions::resolve_call(matched, call.distinct)?
             }
             Function::UserDefined(function) => {
-                self.match_user_defined_call(function, call, args)?
+                self.match_user_defined_call(function, call, &args)?
             }
         };
         call.args.reject_alias(call.path)?;

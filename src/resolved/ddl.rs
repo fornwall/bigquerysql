@@ -102,7 +102,7 @@ tree_types! {
 
     /// The source table of `CREATE TABLE ... LIKE`.
     pub struct LikeTable {
-        pub table: Arc<dyn crate::catalog::Table>,
+        pub table: Arc<dyn Table>,
         /// The table's path in the statement, unquoted.
         pub path: Box<str>,
     }
@@ -499,7 +499,7 @@ tree_types! {
         SetDefault {
             /// Those of the table's column of exactly this name, for which alone BigQuery checks
             /// how long the value is.
-            type_parameters: crate::types::TypeParameterTree,
+            type_parameters: TypeParameterTree,
             default_value: ColumnDefaultValue,
         },
         SetGenerated {

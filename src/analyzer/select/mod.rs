@@ -7,7 +7,7 @@ use super::expr::name::implicit_field_name;
 use super::index::Named;
 use super::order_by::{OrderByOrdinals, OrderByPlan};
 use super::pipe::pipe_aggregate_ordering;
-use super::privacy::reject_privacy_query_without_grouping;
+use super::privacy::{privacy_mode_of, reject_privacy_query_without_grouping};
 use super::{
     Analyzer, ColumnIdSet, DotStarSource, ExprContext, NamedColumn, QueryBlock, Scope, SharedNames,
     Stage, columns_of, is_internal_alias, no_columns, numbered_name, project_scan, shared_names,
@@ -216,7 +216,7 @@ pub(super) enum SelectItemKind<'a> {
         trace: ResolutionTrace,
     },
     Star {
-        span: crate::Span,
+        span: Span,
         is_explicit: bool,
         /// The struct whose field it is.
         dot_star_source: Option<Rc<DotStarSource<'a>>>,
@@ -288,7 +288,7 @@ impl<'a> SelectItem<'a> {
         )
     }
 
-    pub(super) fn span(&self) -> crate::Span {
+    pub(super) fn span(&self) -> Span {
         match &self.kind {
             SelectItemKind::Expr { ast, .. } => ast.span(),
             SelectItemKind::Star { span, .. } => *span,
@@ -403,7 +403,7 @@ impl Analyzer<'_> {
         force_output_columns: bool,
     ) -> Result<(r::Scan, Scope)> {
         let hints = self.resolve_hint(select.hint.as_ref())?;
-        let privacy_mode = self.privacy_mode_of(select)?;
+        let privacy_mode = privacy_mode_of(select)?;
         let (kind, scan, scope) = match &select.from {
             None => {
                 reject_no_from_clauses(select, order_by)?;
@@ -446,7 +446,7 @@ impl Analyzer<'_> {
         }
         let (scan, names) = match &select.select_as {
             None => (scan, names),
-            Some(select_as) => self.resolve_select_as(select_as, scan, names)?,
+            Some(select_as) => self.resolve_select_as(select_as, scan, &names)?,
         };
         Ok((hinted_scan(scan, hints), self.scope_of(names)))
     }
@@ -845,7 +845,7 @@ impl Analyzer<'_> {
         if self.has_analytic() {
             scan = self.project_select_columns_without_analytic(scan, &mut exprs);
         }
-        scan = self.finish_analytic(scan)?;
+        scan = self.finish_analytic(scan);
         scan = wrap_in_project(scan, std::mem::take(&mut self.block.after_analytic));
         if let Some(predicate) = qualify {
             scan = wrap_in_project(scan, std::mem::take(&mut exprs));

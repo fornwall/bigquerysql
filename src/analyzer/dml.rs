@@ -783,7 +783,7 @@ fn generalized_path_string(path: &ast::Expr) -> String {
     }
 }
 
-fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<()> {
+fn verify_writable(column: &Column, statement: &str, at: Span) -> Result<()> {
     if column.is_writable || is_unwritable_partition_column(column) {
         return Ok(());
     }
@@ -811,10 +811,7 @@ fn writable_columns(
     Ok(columns)
 }
 
-fn insert_column<'a>(
-    table_scan: &'a r::TableScan,
-    column: &r::ResolvedColumn,
-) -> &'a crate::Column {
+fn insert_column<'a>(table_scan: &'a r::TableScan, column: &r::ResolvedColumn) -> &'a Column {
     catalog_column(table_scan, column)
         .expect("an INSERT column is in the target scan's column_list")
 }
@@ -822,7 +819,7 @@ fn insert_column<'a>(
 fn catalog_column<'a>(
     table_scan: &'a r::TableScan,
     column: &r::ResolvedColumn,
-) -> Option<&'a crate::Column> {
+) -> Option<&'a Column> {
     let position = table_scan
         .column_list
         .iter()

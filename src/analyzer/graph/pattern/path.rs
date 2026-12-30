@@ -67,34 +67,6 @@ impl Analyzer<'_> {
         }
         Some(mode)
     }
-
-    pub(super) fn resolve_graph_path_search_prefix(
-        &mut self,
-        prefix: Option<&ast::GraphPathSearchPrefix>,
-    ) -> Result<Option<r::GraphPathSearchPrefix>> {
-        let Some(prefix) = prefix else {
-            return Ok(None);
-        };
-        // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are rejected at the count.
-        if let Some(count) = &prefix.count {
-            reject!(
-                count.expr.span(),
-                "Path search prefix with path count is not supported"
-            );
-        }
-        Ok(match prefix.kind {
-            ast::GraphPathSearchPrefixKind::Any => Some(r::GraphPathSearchPrefix::Any),
-            ast::GraphPathSearchPrefixKind::Shortest => Some(r::GraphPathSearchPrefix::Shortest),
-            ast::GraphPathSearchPrefixKind::Cheapest => Some(r::GraphPathSearchPrefix::Cheapest),
-            ast::GraphPathSearchPrefixKind::All => None,
-            ast::GraphPathSearchPrefixKind::AllShortest => {
-                reject!(prefix.span, "ALL SHORTEST search is unimplemented");
-            }
-            ast::GraphPathSearchPrefixKind::AllCheapest => {
-                reject!(prefix.span, "ALL CHEAPEST search is not supported");
-            }
-        })
-    }
 }
 
 /// The types of the nodes and edges that `scans` find, with those in repetitions and those that
@@ -134,4 +106,31 @@ fn common_element_type(
         tables,
         properties.cloned().collect(),
     ))
+}
+
+pub(super) fn resolve_graph_path_search_prefix(
+    prefix: Option<&ast::GraphPathSearchPrefix>,
+) -> Result<Option<r::GraphPathSearchPrefix>> {
+    let Some(prefix) = prefix else {
+        return Ok(None);
+    };
+    // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are rejected at the count.
+    if let Some(count) = &prefix.count {
+        reject!(
+            count.expr.span(),
+            "Path search prefix with path count is not supported"
+        );
+    }
+    Ok(match prefix.kind {
+        ast::GraphPathSearchPrefixKind::Any => Some(r::GraphPathSearchPrefix::Any),
+        ast::GraphPathSearchPrefixKind::Shortest => Some(r::GraphPathSearchPrefix::Shortest),
+        ast::GraphPathSearchPrefixKind::Cheapest => Some(r::GraphPathSearchPrefix::Cheapest),
+        ast::GraphPathSearchPrefixKind::All => None,
+        ast::GraphPathSearchPrefixKind::AllShortest => {
+            reject!(prefix.span, "ALL SHORTEST search is unimplemented");
+        }
+        ast::GraphPathSearchPrefixKind::AllCheapest => {
+            reject!(prefix.span, "ALL CHEAPEST search is not supported");
+        }
+    })
 }

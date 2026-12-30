@@ -1,3 +1,4 @@
+use super::quantified::validate_unnest_single_expression;
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::functions::{self, ArgumentSpans};
 use crate::analyzer::types::{is_untyped_parameter, supports_equality};
@@ -65,7 +66,7 @@ impl Analyzer<'_> {
         in_loc: crate::Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        self.validate_unnest_single_expression(unnest, "IN operator")?;
+        validate_unnest_single_expression(unnest, "IN operator")?;
         let array = &unnest.args[0].expr;
         let args = self.resolve_operand_and_array(operand, array, scope)?;
         let element = match args[1].ty() {

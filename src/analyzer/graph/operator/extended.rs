@@ -88,7 +88,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_graph_set_operation(
         &mut self,
         set_op: &ast::GqlSetOperation,
-        input: WorkingTable,
+        input: &WorkingTable,
     ) -> Result<WorkingTable> {
         let first = &set_op.metadata[0];
         for metadata in &set_op.metadata {
