@@ -200,14 +200,17 @@ impl Analyzer<'_> {
             }
             ast::AlterColumnKind::SetDefault(expr) => {
                 let table = alter.table_or_none()?;
-                let ty = table
-                    .and_then(|table| column_named(table, &column))
-                    .map(|column| &column.ty);
+                let existing = table.and_then(|table| column_named(table, &column));
+                let ty = existing.map(|column| &column.ty);
                 let scope = column_default::scope_rejecting_every_column(&column_names(table));
+                let type_parameters = existing
+                    .filter(|existing| *existing.name == column)
+                    .map_or_default(|existing| existing.type_parameters.clone());
                 Ok(r::AlterAction::AlterColumnSetDefault(Box::new(
                     r::AlterColumnSetDefaultAction {
                         is_if_exists,
                         column,
+                        type_parameters,
                         default_value: self.resolve_column_default_value(expr, ty, &scope)?,
                     },
                 )))

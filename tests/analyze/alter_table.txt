@@ -626,3 +626,20 @@ ALTER TABLE KeyValue SET OPTIONS(partition_expiration_days=1, REQUIRE_PARTITION_
 ALTER TABLE KeyValue SET OPTIONS(partition_expiration_days=1, labels=[('A', 'b')])
   InvalidValue: Label key "A" has invalid characters.
 ALTER TABLE PartitionedTable SET OPTIONS(partition_expiration_days=1, require_partition_filter=TRUE)
+
+# SET DEFAULT is held to the type of the column, like the default value of a new column
+ALTER TABLE params ALTER COLUMN s SET DEFAULT 'abcdefghij'
+ALTER TABLE params ALTER COLUMN s SET DEFAULT 'abcdefghijk'
+  InvalidValue: Field s: STRING(10) has maximum length 10 but got a value with length 11
+ALTER TABLE params ALTER COLUMN b SET DEFAULT b'abcdefghijk'
+  InvalidValue: Field b: BYTES(10) has maximum length 10 but got a value with length 11
+ALTER TABLE params ALTER COLUMN n SET DEFAULT 12345
+  InvalidValue: Field n: NUMERIC(10, 6) has precision 10 and scale 6 but got a value that is not in range of [-9999.999999, 9999.999999]
+ALTER TABLE parameterized ALTER COLUMN s SET DEFAULT (1, 'abcdef')
+  InvalidValue: Field s.b: STRING(5) has maximum length 5 but got a value with length 6
+ALTER TABLE parameterized ALTER COLUMN a SET DEFAULT ['abcdef']
+  InvalidValue: Field a: STRING(5) has maximum length 5 but got a value with length 6
+ALTER TABLE params ALTER COLUMN un SET DEFAULT 1, ALTER COLUMN s SET DEFAULT 'abcdefghijk'
+  InvalidValue: Field s: STRING(10) has maximum length 10 but got a value with length 11
+# The name in another case is of no column, which the catalog finds out.
+ALTER TABLE params ALTER COLUMN S SET DEFAULT 'abcdefghijk'

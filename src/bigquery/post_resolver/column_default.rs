@@ -1,3 +1,4 @@
+use super::fields::field_name_of;
 use super::*;
 use crate::bigquery::option_setting::{NOT_A_CONSTANT_EXPRESSION, unsupported_function_call};
 use crate::bigquery::table_schema::{value_out_of_precision, value_over_maximum_length};
@@ -13,13 +14,7 @@ pub(super) fn declared_column_default(
     let Some(default) = &column.default_value else {
         return Ok(());
     };
-    let value = value_of_default(&column.name, default, values)?;
-    if let Some(value) = value
-        && !calls(&default.expression, Function::is_volatile)
-    {
-        reject_value_if(value_outside_the_type(&DeclaredField::of(column), &value))?;
-    }
-    Ok(())
+    column_default(&column.name, &column.type_parameter_tree(), default, values)
 }
 
 pub(super) fn altered_column_defaults(
@@ -28,8 +23,25 @@ pub(super) fn altered_column_defaults(
 ) -> Result<()> {
     for action in &alter.alter_action_list {
         if let r::AlterAction::AlterColumnSetDefault(set) = action {
-            value_of_default(&set.column, &set.default_value, values)?;
+            let parameters = &set.type_parameters;
+            column_default(&set.column, parameters, &set.default_value, values)?;
         }
+    }
+    Ok(())
+}
+
+fn column_default(
+    column: &str,
+    parameters: &TypeParameterTree,
+    default: &r::ColumnDefaultValue,
+    values: &OptionValueChecker<'_>,
+) -> Result<()> {
+    let value = value_of_default(column, default, values)?;
+    if let Some(value) = value
+        && !calls(&default.expression, Function::is_volatile)
+    {
+        let ty = default.expression.ty();
+        reject_value_if(value_outside_the_type(column, ty, parameters, &value))?;
     }
     Ok(())
 }
@@ -97,37 +109,44 @@ fn has_a_null_array_or_element(value: &r::Value, ty: &Type) -> bool {
     }
 }
 
-/// Says which field a value is too long or too large for. BigQuery names the last one.
-fn value_outside_the_type(field: &DeclaredField<'_>, value: &r::Value) -> Option<String> {
+/// Says which field a value is too long or too large for. BigQuery names the last one, and an ARRAY
+/// element by its array.
+fn value_outside_the_type(
+    path: &str,
+    ty: &Type,
+    parameters: &TypeParameterTree,
+    value: &r::Value,
+) -> Option<String> {
     let too_long = |type_name, max: i64, length: usize| {
         let is_over = i64::try_from(length).is_ok_and(|length| length > max);
         is_over.then(|| value_over_maximum_length(type_name, max, length))
     };
-    let violation = match (value, field.annotations.type_parameters) {
-        (r::Value::Struct(values), _) => {
-            let fields = field.children().zip(values);
-            return fields
-                .filter_map(|(field, value)| value_outside_the_type(&field, value))
-                .last();
+    let violation = match (value, ty, parameters.parameters) {
+        (r::Value::Struct(values), Type::Struct(fields), _) => {
+            let mut fields = fields.iter().zip(values).enumerate().rev();
+            return fields.find_map(|(at, (field, value))| {
+                let path = format!("{path}.{}", field_name_of(field));
+                value_outside_the_type(&path, &field.ty, parameters.child(at), value)
+            });
         }
-        (r::Value::Array(values), _) => {
-            let element = field.children().next()?;
-            let mut values = values.iter().rev();
-            return values.find_map(|value| value_outside_the_type(&element, value));
+        (r::Value::Array(values), Type::Array(element), _) => {
+            let of_element =
+                |value| value_outside_the_type(path, element, parameters.child(0), value);
+            return values.iter().rev().find_map(of_element);
         }
-        (r::Value::String(text), TypeParameters::StringLength(max)) => {
+        (r::Value::String(text), _, TypeParameters::StringLength(max)) => {
             too_long("STRING", max, text.chars().count())
         }
-        (r::Value::Bytes(bytes), TypeParameters::StringLength(max)) => {
+        (r::Value::Bytes(bytes), _, TypeParameters::StringLength(max)) => {
             too_long("BYTES", max, bytes.len())
         }
-        (r::Value::Decimal(text), TypeParameters::NumericDigits { precision, scale }) => {
+        (r::Value::Decimal(text), _, TypeParameters::NumericDigits { precision, scale }) => {
             let is_within = decimal::rounds_within(text, precision, scale);
-            (!is_within).then(|| value_out_of_precision(field.ty.external_name(), precision, scale))
+            (!is_within).then(|| value_out_of_precision(ty.external_name(), precision, scale))
         }
         _ => None,
     };
-    violation.map(|violation| format!("Field {}: {violation}", field.path))
+    violation.map(|violation| format!("Field {path}: {violation}"))
 }
 
 pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Result<()> {

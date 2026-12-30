@@ -495,6 +495,9 @@ tree_types! {
     pub struct AlterColumnSetDefaultAction {
         pub is_if_exists: bool,
         pub column: String,
+        /// Those of the table's column of exactly this name, for which alone BigQuery checks how
+        /// long the value is.
+        pub type_parameters: crate::types::TypeParameterTree,
         pub default_value: ColumnDefaultValue,
     }
 
