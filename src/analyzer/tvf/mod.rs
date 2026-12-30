@@ -320,6 +320,7 @@ impl Analyzer<'_> {
                 path.span,
                 format!("Model not found: {}", names.join(".")),
             )
+            .with_object_path(names.iter().copied())
         })
     }
 
