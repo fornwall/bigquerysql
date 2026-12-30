@@ -97,8 +97,11 @@ impl Analyzer<'_> {
         let partition_by_list = match &stmt.partition_by {
             None => Vec::new(),
             Some(clause) if kind != r::IndexType::Vector => {
-                let message = format!("PARTITION BY is not supported for CREATE {}.", kind.sql());
-                reject!(clause.span, "{message}");
+                reject!(
+                    clause.span,
+                    "PARTITION BY is not supported for CREATE {}.",
+                    kind.sql()
+                );
             }
             Some(clause) => self.resolve_partitioning(&clause.exprs, "PARTITION BY", &scope)?,
         };
@@ -184,10 +187,7 @@ impl Analyzer<'_> {
             let ast::IndexItem::Ordering(item) = item else {
                 continue;
             };
-            let reject = |message: &str| {
-                let message = message.to_owned();
-                Err(invalid!(item.span, "{message}"))
-            };
+            let reject = |message: &str| Err(invalid!(item.span, "{message}"));
             if all_columns && option_entries(item.options.as_ref()).is_empty() {
                 return reject(
                     "There must be at least one option specified in WITH COLUMN OPTIONS clause.",
@@ -249,41 +249,39 @@ impl Analyzer<'_> {
             return Err(error);
         }
 
-        let mut option_lists = Vec::new();
+        // BigQuery sets the options of a vector index before it looks up the table.
+        let mut vector_options = Vec::new();
         if kind == r::IndexType::Vector {
             for action in actions {
                 if let ast::AlterAction::SetOptions { options, .. } = action {
-                    reject_unpositioned_option_names(kind.option_target(), options)?;
-                    option_lists
-                        .push(self.resolve_options_list(Some(options), kind.option_target())?);
+                    let target = kind.option_target();
+                    reject_unpositioned_option_names(target, options)?;
+                    vector_options.push(self.resolve_options_list(Some(options), target)?);
                 }
             }
         }
-        let mut option_lists = option_lists.into_iter();
+        let mut vector_options = vector_options.into_iter();
 
         let (table_scan, _) = self.scan_table(table_name, None)?;
 
-        let mut alter_action_list = Vec::with_capacity(actions.len());
-        for action in actions {
-            alter_action_list.push(match action {
-                ast::AlterAction::Rebuild { .. } => r::AlterAction::Rebuild,
-                ast::AlterAction::SetOptions { options, .. } => r::AlterAction::SetOptions {
-                    option_list: match option_lists.next() {
-                        Some(option_list) => option_list,
-                        None => self
-                            .resolve_options_list(Some(options), OptionTarget::AlterSearchIndex)?,
-                    },
+        let actions = actions.iter().map(|action| match action {
+            ast::AlterAction::Rebuild { .. } => Ok(r::AlterAction::Rebuild),
+            ast::AlterAction::SetOptions { options, .. } => Ok(r::AlterAction::SetOptions {
+                option_list: match vector_options.next() {
+                    Some(option_list) => option_list,
+                    None => {
+                        self.resolve_options_list(Some(options), OptionTarget::AlterSearchIndex)?
+                    }
                 },
-                other => {
-                    return Err(Error::unsupported(format!(
-                        "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an \
-                         ALTER, so its response to this action is not known)",
-                        action_name(other),
-                        kind.sql()
-                    )));
-                }
-            });
-        }
+            }),
+            other => Err(Error::unsupported(format!(
+                "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an ALTER, so \
+                 its response to this action is not known)",
+                action_name(other),
+                kind.sql()
+            ))),
+        });
+        let alter_action_list = actions.collect::<Result<_>>()?;
         Ok(r::Statement::AlterIndex(r::AlterIndexStmt {
             name_path: identifier_vector(&stmt.name),
             table_name_path: identifier_vector(table_name),
@@ -315,19 +313,19 @@ struct IndexColumns<'a> {
 impl IndexColumns<'_> {
     fn reject_repeated(&mut self, expr: &r::Expr, span: Span) -> Result<()> {
         match expr {
-            r::Expr::ColumnRef { column, .. } if !self.seen.insert(column.id) => {
-                let (name, index) = (&column.name, self.index_name);
-                let message = format!("Column {name} found multiple times in {index}");
-                Err(invalid!(span, "{message}"))
-            }
+            r::Expr::ColumnRef { column, .. } if !self.seen.insert(column.id) => Err(invalid!(
+                span,
+                "Column {} found multiple times in {}",
+                column.name,
+                self.index_name
+            )),
             _ => Ok(()),
         }
     }
 }
 
 fn unsupported_in_create(problem: &str, kind: r::IndexType, span: Span) -> Error {
-    let message = format!("{problem} for CREATE {} statement", kind.sql());
-    invalid!(span, "{message}")
+    invalid!(span, "{problem} for CREATE {} statement", kind.sql())
 }
 
 /// The error for an action that BigQuery does not support for an index of type `kind`.
