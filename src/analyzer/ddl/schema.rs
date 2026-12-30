@@ -62,7 +62,9 @@ impl Analyzer<'_> {
         let statement = "CREATE EXTERNAL SCHEMA";
         let create_mode = create_mode_of!(stmt, statement)?;
         let is_temp = is_temp(stmt.span, stmt.scope, statement)?;
-        let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
+        let connection = (stmt.with_connection.as_ref())
+            .map(|clause| self.resolve_named_connection(clause))
+            .transpose()?;
         let option_list =
             self.resolve_options_list(Some(&stmt.options), OptionTarget::ExternalSchema)?;
         Ok(r::Statement::CreateExternalSchema(

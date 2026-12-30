@@ -12,7 +12,7 @@ use crate::bigquery::object_name::{ObjectKind, created_routine_error, qualifier_
 use crate::bigquery::option_setting::{
     NOT_A_CONSTANT_EXPRESSION, failed_to_evaluate, specified_more_than_once,
 };
-use crate::bigquery::routine_language::{self, is_spark_language};
+use crate::bigquery::routine_language::{self, SQL, is_spark_language};
 use crate::catalog::{ProcedureBody, checked};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
@@ -50,10 +50,21 @@ impl Analyzer<'_> {
                 "EXTERNAL SECURITY clause cannot be used with BEGIN END statement"
             );
         }
-        if stmt.connection.is_some() {
-            return Err(Error::unsupported(
-                "`WITH CONNECTION` on CREATE PROCEDURE (connections are not modelled)",
-            ));
+
+        let language = stmt.language.as_ref();
+        let is_sql = language.is_none_or(|language| language.name.eq_ignore_case(SQL));
+        if let Some(language) = language
+            && !is_sql
+            && !is_spark_language(&language.name)
+        {
+            reject!(
+                language.span,
+                "CREATE PROCEDURE does not support {}",
+                language.name
+            );
+        }
+        if let Some(clause) = &stmt.connection {
+            self.resolve_named_connection(clause)?;
         }
 
         let procedure_body = match &stmt.body {
@@ -66,20 +77,17 @@ impl Analyzer<'_> {
             }
         };
 
-        if let Some(language) = &stmt.language {
-            if language.name.eq_ignore_case("SQL") {
-                reject!(
-                    language.span,
-                    "To write SQL procedure, write the function body using 'BEGIN ... END'"
-                );
-            }
-            if !is_spark_language(&language.name) {
-                reject!(
-                    language.span,
-                    "CREATE PROCEDURE does not support {}",
-                    language.name
-                );
-            }
+        if is_sql && let Some(language) = language {
+            reject!(
+                language.span,
+                "To write SQL procedure, write the function body using 'BEGIN ... END'"
+            );
+        }
+        if is_sql && stmt.connection.is_some() {
+            return Err(Error::unsupported(
+                "`WITH CONNECTION` on a SQL procedure (BigQuery's response to one that it finds is \
+                 not known)",
+            ));
         }
         let mut option_list =
             self.resolve_procedure_options(stmt.options.as_ref(), strict_modes)?;
@@ -186,14 +194,14 @@ impl Analyzer<'_> {
         let Some(language) = &stmt.language else {
             return invalid_value(created_routine_error(&name));
         };
-        // `resolve_create_procedure` rejects a connection as unsupported before this check.
-        debug_assert!(stmt.connection.is_none());
         let code = stmt.code.as_ref().map(ast::Expr::string_literal_text);
         let has_body = code.is_some_and(|code| !code.is_empty());
         let is_set = |name: &str| is_set(options, name);
-        invalid_value(routine_language::missing_spark_connection_error(
+        let has_connection = stmt.connection.is_some();
+        invalid_value(routine_language::spark_procedure_error(
             &language.name,
             has_body,
+            has_connection,
             is_set,
         ))?;
         Err(Error::unsupported(

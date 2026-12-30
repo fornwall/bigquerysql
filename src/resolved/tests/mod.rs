@@ -116,7 +116,7 @@ fn catalog() -> crate::SimpleCatalog {
         .with_property_graph(property_graph("g", true))
         .with_property_graph(property_graph("people", false))
         .with_model("m")
-        .with_connection("conn")
+        .with_connection("us.conn")
 }
 
 fn analyzed(sql: &str) -> Statement {

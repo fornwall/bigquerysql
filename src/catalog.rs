@@ -159,7 +159,8 @@ pub trait Catalog {
     }
 
     /// The full name of the connection at an identifier path, which a `WITH CONNECTION` clause
-    /// or a `CONNECTION` argument names; `$connection_default` stands for the default one.
+    /// or a `CONNECTION` argument names. The default connection of `WITH CONNECTION DEFAULT` is
+    /// not looked up.
     fn find_connection(&self, _path: &[&str]) -> Result<String, CatalogError> {
         Err(CatalogError::NotFound)
     }

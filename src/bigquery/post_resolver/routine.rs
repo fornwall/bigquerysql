@@ -1,5 +1,6 @@
 //! The rules of `CREATE FUNCTION` and `CREATE TABLE FUNCTION`.
 
+use super::labels::string_pairs;
 use super::*;
 use crate::ascii::{NameSet, has_identifier_spelling};
 use crate::bigquery::nesting_depth::routine_error;
@@ -9,23 +10,12 @@ use crate::bigquery::routine_language::{
 };
 use crate::catalog::{Column, TableValuedFunctionArgumentKind};
 
-/// What BigQuery rejects before it reads the stored bodies that the function uses.
-pub(super) fn unsupported_function(function: &r::CreateFunctionStmt) -> Result<()> {
-    if function.is_temp {
-        return temporary_function(function);
-    }
-    if function.is_aggregate {
+/// What BigQuery rejects of a temporary function before it reads the stored bodies that the
+/// function uses.
+pub(super) fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
+    if !function.is_temp {
         return Ok(());
     }
-    if function.language.eq_ignore_case(REMOTE) {
-        return Err(Error::unsupported(
-            "LANGUAGE remote on CREATE FUNCTION (BigQuery reads it as a REMOTE function)",
-        ));
-    }
-    Ok(())
-}
-
-fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
     let options = &function.option_list;
     reject_if(
         first_option(options, &LANGUAGE_OPTIONS).map(|name| format!("Unknown option: {name}")),
@@ -50,7 +40,7 @@ pub(super) fn temporary_or_aggregate_language(function: &r::CreateFunctionStmt) 
         let error = || unsupported_aggregate_language(language);
         return reject_if(function.is_aggregate.then(error));
     }
-    if language.eq_ignore_case(REMOTE) {
+    if language == REMOTE {
         return Ok(());
     }
     let message = if language != PYTHON {
@@ -69,7 +59,10 @@ pub(super) fn temporary_or_aggregate_language(function: &r::CreateFunctionStmt) 
 
 pub(super) fn stored_scalar_language(function: &r::CreateFunctionStmt) -> Result<()> {
     let language = function.language.as_str();
-    if function.is_temp || function.is_aggregate || [SQL, JAVASCRIPT, PYTHON].contains(&language) {
+    if function.is_temp
+        || function.is_aggregate
+        || [SQL, JAVASCRIPT, PYTHON, REMOTE].contains(&language)
+    {
         return Ok(());
     }
     reject!("{}", unsupported_language(language))
@@ -155,18 +148,61 @@ fn first_option<'n>(options: &[r::ResolvedOption], names: &[&'n str]) -> Option<
 /// The options that a stored function needs or may not have because of its language, which
 /// BigQuery checks after the value of each option.
 pub(super) fn language_options(language: &str, options: &GivenOptions<'_>) -> Result<()> {
-    if language == PYTHON {
-        return python_options(options);
+    let refuse_all = |names: &[&str], language: &str| {
+        names.iter().try_for_each(|name| {
+            options.refuse(name, || {
+                format!("Invalid {name} option for language {language}")
+            })
+        })
+    };
+    match language {
+        PYTHON => python_options(options)?,
+        REMOTE => {
+            let language = "LANGUAGE_UNSPECIFIED";
+            refuse_all(&["library"], language)?;
+            refuse_all(&LANGUAGE_OPTIONS, language)?;
+            if options.value("endpoint").is_none() {
+                reject!("\"endpoint\" function OPTIONS is required for remote functions");
+            }
+            return repeated_context_key(options);
+        }
+        _ => {
+            refuse_all(&LANGUAGE_OPTIONS, language)?;
+            options.refuse("max_batching_rows", || {
+                "\"max_batching_rows\" function OPTIONS is allowed only for remote or python \
+                 functions"
+                    .to_string()
+            })?;
+        }
     }
-    for name in LANGUAGE_OPTIONS {
-        options.refuse(name, || {
-            format!("Invalid {name} option for language {language}")
-        })?;
+    ["endpoint", "user_defined_context"]
+        .iter()
+        .try_for_each(|name| {
+            options.refuse(name, || {
+                format!("\"{name}\" function OPTIONS is allowed only for remote functions")
+            })
+        })
+}
+
+fn repeated_context_key(options: &GivenOptions<'_>) -> Result<()> {
+    let Some(Some(context)) = options.value("user_defined_context") else {
+        return Ok(());
+    };
+    let mut keys = Vec::new();
+    for (key, _) in string_pairs(context) {
+        if keys.contains(&key) {
+            reject!("\"user_defined_context\" function OPTIONS has a duplicate key \"{key}\"");
+        }
+        keys.push(key);
     }
-    options.refuse("max_batching_rows", || {
-        "\"max_batching_rows\" function OPTIONS is allowed only for remote or python functions"
-            .to_string()
-    })
+    Ok(())
+}
+
+pub(super) fn remote_connection(function: &r::CreateFunctionStmt) -> Result<()> {
+    if function.language == REMOTE && function.connection.is_none() {
+        reject!("remote functions require \"with connection\" clause to be present");
+    }
+    Ok(())
 }
 
 fn python_options(options: &GivenOptions<'_>) -> Result<()> {
@@ -333,7 +369,8 @@ fn unsupported_in_python(ty: &Type) -> Option<&'static str> {
 }
 
 pub(super) fn empty_body(function: &r::CreateFunctionStmt) -> Result<()> {
-    if function.language != SQL && !function.is_aggregate && function.code.is_empty() {
+    let has_body = ![SQL, REMOTE].contains(&function.language.as_str());
+    if has_body && !function.is_aggregate && function.code.is_empty() {
         reject!("Empty definition body");
     }
     Ok(())

@@ -56,7 +56,9 @@ impl Analyzer<'_> {
         let (table_scan, scope) =
             self.scan_table_operand(&stmt.target, stmt.table_alias.as_ref())?;
         let connection = if kind == r::IndexType::Ai {
-            self.resolve_with_connection_clause(stmt.with_connection.as_ref())?
+            let clause = stmt.with_connection.as_ref();
+            self.look_up_connection(clause)?;
+            self.resolve_with_connection_clause(clause)?
         } else {
             None
         };

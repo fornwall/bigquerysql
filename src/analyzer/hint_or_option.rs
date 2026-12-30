@@ -6,7 +6,6 @@ use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::{DdlOption, OptionTarget, lookup};
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
-use crate::bigquery::routine_language::library_type_error;
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
@@ -112,6 +111,7 @@ impl Analyzer<'_> {
             let error = invalid!(name.span, "{}", unknown_option_message(name));
             match target {
                 OptionTarget::Function
+                | OptionTarget::CodeFunction
                 | OptionTarget::TemporaryFunction
                 | OptionTarget::TableFunction => {
                     self.deferred_errors.defer(Before::Declaration, error);
@@ -145,22 +145,6 @@ impl Analyzer<'_> {
             value,
             assignment_op: entry.op,
         })
-    }
-
-    pub(super) fn reject_mistyped_library(
-        &mut self,
-        list: Option<&ast::OptionsList>,
-    ) -> Result<()> {
-        for entry in option_entries(list) {
-            if !entry.name.name.eq_ignore_case("library") {
-                continue;
-            }
-            let option = self.resolve_option(entry, OptionTarget::Function)?;
-            if let Some(error) = library_type_error(&option.value)? {
-                reject!(entry.name.span, "{error}; {}", failed_to_set("library"));
-            }
-        }
-        Ok(())
     }
 
     pub(crate) fn resolve_hint(

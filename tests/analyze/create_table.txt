@@ -152,7 +152,7 @@ CREATE EXTERNAL TABLE et (x INT64) WITH PARTITION COLUMNS (p INT64, PRIMARY KEY 
 CREATE EXTERNAL TABLE et (PRIMARY KEY (x)) OPTIONS()
   Primary key definition is only allowed with explicit column definitions in CREATE EXTERNAL TABLE at [1:1]
 CREATE EXTERNAL TABLE et WITH CONNECTION nosuch.conn OPTIONS()
-  Connection not found: nosuch.conn at [1:42]
+  ConnectionNotFound: Not found: Connection conn
 
 # An external table checks its collation options and schema in BigQuery's order
 # BigQuery dry runs on 2026-12-09. BigQuery checks the source URIs after the columns;

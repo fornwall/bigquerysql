@@ -99,7 +99,7 @@ tree_types! {
 
     /// A catalog connection a statement names with `WITH CONNECTION` or `REMOTE WITH CONNECTION`.
     pub struct Connection {
-        /// The full name the catalog gives it.
+        /// The full name the catalog gives it, or `$connection_default`.
         pub connection: String,
     }
 
@@ -224,8 +224,10 @@ tree_types! {
         pub signature: FunctionSignature,
         /// Whether this is `CREATE AGGREGATE FUNCTION`.
         pub is_aggregate: bool,
-        /// `SQL` for a SQL body, otherwise the written `LANGUAGE`, such as `js`.
+        /// `SQL` for a SQL body, `REMOTE` for a remote function, otherwise the written `LANGUAGE`,
+        /// such as `js`.
         pub language: String,
+        pub connection: Option<Connection>,
         /// The body text: the SQL expression or the other language's code.
         pub code: String,
         /// The aggregate calls of an aggregate SQL function's body.

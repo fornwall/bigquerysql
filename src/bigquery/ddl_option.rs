@@ -1,5 +1,6 @@
 use crate::ascii::AsciiCase as _;
 use crate::ast::{self, OptionsEntry};
+use crate::bigquery::routine_language::{JAVASCRIPT, PYTHON};
 use crate::resolved::Value;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
@@ -27,6 +28,8 @@ pub(crate) enum OptionTarget {
     /// A replica of any other object, which BigQuery refuses after its options.
     UnsupportedReplica,
     Function,
+    /// A stored function in JavaScript or Python, or a remote one.
+    CodeFunction,
     TemporaryFunction,
     TableFunction,
     Procedure,
@@ -72,6 +75,15 @@ pub(crate) enum OptionTarget {
 }
 
 impl OptionTarget {
+    pub(crate) fn of_function(create: &ast::CreateFunctionStatement) -> Self {
+        match create.language.as_ref().map(ast::Identifier::as_str) {
+            _ if create.scope == ast::CreateScope::Temporary => OptionTarget::TemporaryFunction,
+            Some(JAVASCRIPT | PYTHON) => OptionTarget::CodeFunction,
+            None if create.is_remote => OptionTarget::CodeFunction,
+            _ => OptionTarget::Function,
+        }
+    }
+
     /// The options that `ALTER ... SET OPTIONS` sets on an `object`.
     pub(crate) fn altered(object: ast::AlterObject) -> Self {
         match object {
@@ -142,11 +154,8 @@ impl OptionTarget {
             O::ExternalSchema => ("schema OPTIONS", &[RESOURCE, EXTERNAL_SCHEMA], "location"),
             O::AlterExternalSchema => ("external schema OPTIONS", &[RESOURCE], ""),
             O::UndropSchema => ("UNDROP OPTIONS", &[UNDROP_SCHEMA], "location"),
-            O::Function => (
-                "function OPTIONS",
-                &[ROUTINE, STORED_ROUTINE, FUNCTION, STORED_FUNCTION],
-                "",
-            ),
+            O::Function => ("function OPTIONS", STORED_FUNCTION, ""),
+            O::CodeFunction => ("function OPTIONS", STORED_FUNCTION, "endpoint library"),
             O::TemporaryFunction => ("function OPTIONS", &[ROUTINE, FUNCTION], ""),
             O::TableFunction => (
                 "table valued function OPTIONS",
@@ -375,8 +384,17 @@ impl DdlOption {
     /// Why the option takes no value of type `ty` or not `value`, if it takes several types.
     /// `value` is `None` if it is not evaluated.
     pub(crate) fn type_error(&self, ty: &Type, value: Option<&Value>) -> Option<String> {
-        let OptionType::AnyOf(alternatives) = self.ty else {
-            return None;
+        let alternatives = match self.ty {
+            OptionType::AnyOf(alternatives) => alternatives,
+            OptionType::StringOrStringArray => {
+                let element = match ty {
+                    Type::Array(element) => element,
+                    _ => ty,
+                };
+                let is_taken = *element == Type::String || value == Some(&Value::Null);
+                return (!is_taken).then(|| format!("Expected STRING or ARRAY<STRING>; got {ty}"));
+            }
+            _ => return None,
         };
         let takes_arrays = (alternatives.iter()).any(|it| matches!(it, Alternative::Array(_)));
         match value {
@@ -618,11 +636,17 @@ const STORED_ROUTINE: Options = &[(T::String, "description")];
 
 const FUNCTION: Options = &[(T::Int64, "container_request_concurrency max_batching_rows")];
 
-const STORED_FUNCTION: Options = &[
-    (T::String, "container_image"),
-    (T::Name("DATA_MASKING"), "data_governance_type"),
-    // A function takes no engine.
-    (T::Name(""), "engine"),
+const STORED_FUNCTION: &[Options] = &[
+    ROUTINE,
+    STORED_ROUTINE,
+    FUNCTION,
+    &[
+        (T::String, "container_image endpoint"),
+        (T::Name("DATA_MASKING"), "data_governance_type"),
+        // A function takes no engine.
+        (T::Name(""), "engine"),
+        (T::StringPairArray, "user_defined_context"),
+    ],
 ];
 
 const PROCEDURE: Options = &[

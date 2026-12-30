@@ -8,7 +8,9 @@ use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
-use crate::bigquery::clauses::{clause_error, missing_connection, unnamed_connection};
+use crate::bigquery::clauses::{
+    clause_error, connection_found_before_analysis, missing_connection, unnamed_connection,
+};
 use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
 use crate::bigquery::object_name::name_error;
 use crate::bigquery::option_setting::failed_to_set;
@@ -223,14 +225,17 @@ impl<'a> Request<'a> {
         if let Some(error) = clause_error(self.statement) {
             return Err(error.with_source(self.sql));
         }
-        let creates_a_function = matches!(
-            self.statement.unhinted().kind,
-            ast::StatementKind::CreateFunction(_) | ast::StatementKind::CreateTableFunction(_)
-        );
-        match tables_looked_up_before_analysis(self.statement) {
-            Some(reads) if creates_a_function => self.look_up_tables(&reads),
-            _ => Ok(()),
+        if let ast::StatementKind::CreateFunction(_)
+        | ast::StatementKind::CreateTableFunction(_)
+        | ast::StatementKind::CreateProcedure(_) = self.statement.unhinted().kind
+        {
+            if let Some(reads) = tables_looked_up_before_analysis(self.statement) {
+                self.look_up_tables(&reads)?;
+            }
+            let connection = connection_found_before_analysis(self.statement);
+            self.analyzer().look_up_connection(connection)?;
         }
+        Ok(())
     }
 
     /// Finds a query's tables as they were at their snapshot times, which checks those against the
@@ -328,6 +333,7 @@ fn lists_set_before_analysis(
         S::CreateIndex(create) if create.index_type == ast::IndexType::Vector => {
             (O::VectorIndex, create.options.as_ref())
         }
+        S::CreateFunction(create) => (O::of_function(create), create.options.as_ref()),
         S::CreateModel(create) => (O::CreateModel, create.options.as_ref()),
         S::Undrop(undrop) => (O::UndropSchema, undrop.options.as_ref()),
         S::ExportData(export) => (O::ExportData, export.options.as_ref()),

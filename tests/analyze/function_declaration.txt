@@ -52,10 +52,6 @@ CREATE TABLE FUNCTION sq_scratch.tf(n INT64) LANGUAGE js AS SELECT n AS c
 CREATE TABLE FUNCTION sq_scratch.tf(n INT64) AS "body"
   Function cannot specify a literal string body without a LANGUAGE at [1:1]
 
-# A remote function declaration is unsupported
-CREATE FUNCTION f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION c
-  unsupported: `REMOTE` / `WITH CONNECTION` on CREATE FUNCTION (connections are not modelled)
-
 # A function parameter default is rejected
 CREATE FUNCTION f(x ANY TYPE DEFAULT 1) AS (x)
   Function arguments with DEFAULT values are not supported at [1:38]
@@ -259,10 +255,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1) LANGUAGE js AS 'x'
   CREATE PROCEDURE does not support js at [1:62]
 CREATE PROCEDURE sq_scratch.zz_p(x INT64) LANGUAGE foo AS 'x'
   CREATE PROCEDURE does not support foo at [1:43]
-
-# A with connection procedure is unsupported
-CREATE PROCEDURE p() WITH CONNECTION sq_scratch.conn LANGUAGE python
-  unsupported: `WITH CONNECTION` on CREATE PROCEDURE (connections are not modelled)
 
 # Procedure options are read then set one by one in written order
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'
@@ -618,9 +610,76 @@ CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<x INT64, y STRING> LANGUAGE R
 CREATE AGGREGATE FUNCTION sq_scratch.agg(x STRING) RETURNS BYTES LANGUAGE java AS """test program"""
   CREATE AGGREGATE FUNCTION with language java is not supported
 
-# A remote function is unsupported
+# A remote function needs an endpoint and a connection
+# `REMOTE` and `LANGUAGE remote` are the same, but only the latter names a language.
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION sq_scratch.conn OPTIONS(endpoint = 'https://a.b', max_batching_rows = 5, user_defined_context = [('mode', 'x')])
+  tree: CreateFunctionStmt name_path=[sq_scratch, f] has_explicit_return_type arguments=[(name=x, ty=INT64)] result=INT64 language=REMOTE
+    connection: connection=sq_scratch.conn
+    option_list: name=endpoint value=Literal(String("https://a.b"), STRING)
+    option_list: name=max_batching_rows value=Literal(Int64(5), INT64)
+    option_list: name=user_defined_context value=Literal(Array([Struct([String("mode"), String("x")])]), ARRAY<STRUCT<STRING, STRING>>)
+CREATE FUNCTION sq_scratch.f(x INT64) REMOTE OPTIONS(endpoint = 'https://a.b')
+  Non-SQL functions must specify a return type at [1:1]
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE
+  "endpoint" function OPTIONS is required for remote functions
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE OPTIONS(endpoint = NULL)
+  "endpoint" function OPTIONS is required for remote functions
+CREATE FUNCTION sq_scratch.f(x ANY TYPE) RETURNS INT64 REMOTE OPTIONS(endpoint = '')
+  remote functions require "with connection" clause to be present
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 LANGUAGE remote OPTIONS(endpoint = 'https://a.b')
+  remote functions require "with connection" clause to be present
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE OPTIONS(endpoint = 'https://a.b', user_defined_context = [('a', 'b'), ('a', 'c')])
+  "user_defined_context" function OPTIONS has a duplicate key "a"
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE OPTIONS(entry_point = 'x', library = ['x'])
+  Invalid library option for language LANGUAGE_UNSPECIFIED
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE OPTIONS(endpoint = 'https://a.b', container_memory = '1Gi')
+  Invalid container_memory option for language LANGUAGE_UNSPECIFIED
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE AS (1)
+  REMOTE function cannot include AS clause at [1:1]
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE remote AS 'return 1'
-  unsupported: LANGUAGE remote on CREATE FUNCTION (BigQuery reads it as a REMOTE function)
+  REMOTE function cannot include AS clause at [1:1]
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 SQL SECURITY INVOKER REMOTE OPTIONS(endpoint = 'https://a.b')
+  REMOTE function cannot include SQL SECURITY clause at [1:1]
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 LANGUAGE js REMOTE WITH CONNECTION DEFAULT
+  REMOTE function cannot specify a LANGUAGE at [1:62]
+CREATE AGGREGATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE OPTIONS(endpoint = 'https://a.b')
+  CREATE AGGREGATE FUNCTION with language REMOTE is not supported
+CREATE FUNCTION sq_scratch.f(x INT64) AS (x) OPTIONS(endpoint = 'https://a.b')
+  "endpoint" function OPTIONS is allowed only for remote functions
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 LANGUAGE python OPTIONS(entry_point = 'f', runtime_version = 'python-3.11', user_defined_context = [('a', 'b')]) AS 'x'
+  "user_defined_context" function OPTIONS is allowed only for remote functions
+
+# The connection of a routine is found before anything but the options that are set first
+CREATE FUNCTION sq_scratch.f(x NOPE) RETURNS INT64 REMOTE WITH CONNECTION us.nosuch OPTIONS(nope = 1) AS (1)
+  ConnectionNotFound: Not found: Connection nosuch
+CREATE FUNCTION sq_scratch.f(x NOPE) RETURNS INT64 LANGUAGE js WITH CONNECTION `a-b.us.nosuch` AS 'return x'
+  ConnectionNotFound: Not found: Connection nosuch
+CREATE FUNCTION sq_scratch.f(x NOPE) RETURNS INT64 REMOTE WITH CONNECTION us.nosuch OPTIONS(endpoint = 1)
+  Expected type STRING; found INT64; failed to set 'endpoint' in OPTIONS() at [1:104]
+CREATE FUNCTION sq_scratch.f(x NOPE) RETURNS INT64 REMOTE WITH CONNECTION nosuch
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+CREATE FUNCTION sq_scratch.f(x NOPE) RETURNS INT64 REMOTE WITH CONNECTION DEFAULT
+  Type not found: NOPE at [1:32]
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION DEFAULT
+  CONNECTION DEFAULT is not supported at [1:76]
+CREATE FUNCTION sq_scratch.f(x INT64) RETURNS INT64 LANGUAGE python WITH CONNECTION sq_scratch.conn OPTIONS(entry_point = 'f', runtime_version = 'python-3.11') AS 'def f(x): return x'
+  tree: connection: connection=sq_scratch.conn
+CREATE TABLE FUNCTION sq_scratch.f(x NOPE) RETURNS TABLE<a INT64> LANGUAGE python WITH CONNECTION us.nosuch AS 'x'
+  ConnectionNotFound: Not found: Connection nosuch
+CREATE TABLE FUNCTION sq_scratch.f(x INT64) WITH CONNECTION us.nosuch AS SELECT x AS a
+  WITH CONNECTION clause must be used with LANGUAGE clause at [1:45]
+CREATE PROCEDURE sq_scratch.p(x NOPE) WITH CONNECTION us.nosuch OPTIONS(nope = 1) LANGUAGE PYTHON
+  Not found: Connection nosuch at [1:1]
+CREATE PROCEDURE sq_scratch.p() WITH CONNECTION nosuch OPTIONS(engine = 'SPARK') LANGUAGE PYTHON AS 'x'
+  Invalid value: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*} at [1:1]
+CREATE PROCEDURE sq_scratch.p() WITH CONNECTION us.nosuch OPTIONS(engine = 'SPARK') LANGUAGE js AS 'x'
+  CREATE PROCEDURE does not support js at [1:85]
+CREATE PROCEDURE sq_scratch.p(x NOPE) WITH CONNECTION us.nosuch BEGIN SELECT 1; END
+  Type not found: NOPE at [1:33]
+CREATE PROCEDURE sq_scratch.p(x INT64) WITH CONNECTION us.nosuch OPTIONS(nope = 1) BEGIN SELECT @p; END
+  Connection not found: us.nosuch at [1:56]
+CREATE PROCEDURE sq_scratch.p() WITH CONNECTION sq_scratch.conn BEGIN SELECT 1; END
+  unsupported: `WITH CONNECTION` on a SQL procedure (BigQuery's response to one that it finds is not known)
 
 # A sql function takes only a null or empty library
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL) AS ('x')

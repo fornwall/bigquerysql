@@ -1,35 +1,10 @@
 use crate::ascii::AsciiCase as _;
-use crate::error::{Error, Result};
-use crate::resolved as r;
-use crate::types::Type;
 
 pub(crate) const SQL: &str = "SQL";
 pub(crate) const JAVASCRIPT: &str = "js";
 pub(crate) const PYTHON: &str = "python";
-pub(crate) const REMOTE: &str = "remote";
+pub(crate) const REMOTE: &str = "REMOTE";
 pub(crate) const UNDECLARED: &str = "UNDECLARED";
-
-pub(crate) fn checks_library_while_resolving(language: &str) -> bool {
-    language == JAVASCRIPT || language == PYTHON
-}
-
-/// The error for a `library` option that is neither text nor an array of it, without the place
-/// that BigQuery names at its end.
-pub(crate) fn library_type_error(value: &r::Expr) -> Result<Option<String>> {
-    let ty = value.ty();
-    let is_text = |ty: &Type| *ty == Type::String;
-    if is_text(ty) || matches!(ty, Type::Array(element) if is_text(element)) {
-        return Ok(None);
-    }
-    match value.as_literal() {
-        Some(r::Value::Null) => Ok(None),
-        Some(_) => Ok(Some(format!("Expected STRING or ARRAY<STRING>; got {ty}"))),
-        None => Err(Error::unsupported(
-            "a mistyped library option computed by an expression (BigQuery accepts it when the \
-             expression evaluates to NULL)",
-        )),
-    }
-}
 
 /// Whether a procedure in `language` runs on the engine its options name: BigQuery's
 /// Spark procedures take Python, Java or Scala, and it rejects every other non-SQL language.
@@ -75,16 +50,17 @@ pub(crate) fn spark_option_of_sql_procedure_error(is_set: impl Fn(&str) -> bool)
 }
 
 /// The error for a Spark procedure in `language`, with a non-empty definition body when
-/// `has_body`, and no connection. `is_set` tells whether an option, by its lower-case name, is
-/// set to a value other than `NULL`. `None` if BigQuery may first report an option value, with
+/// `has_body`, and a connection when `has_connection`. `is_set` tells whether an option, by its lower-case name, is
+/// set to a value other than `NULL`. `None` if there is none, or if BigQuery may first report an option value, with
 /// an error that is not known.
 ///
 /// A Java or Scala procedure runs a main class or a main file and a Python procedure its body or
 /// a main file; those rules apply before every option value check, and the missing
 /// connection after all of them.
-pub(crate) fn missing_spark_connection_error(
+pub(crate) fn spark_procedure_error(
     language: &str,
     has_body: bool,
+    has_connection: bool,
     is_set: impl Fn(&str) -> bool,
 ) -> Option<String> {
     let language = language.to_upper();
@@ -114,7 +90,8 @@ pub(crate) fn missing_spark_connection_error(
         {
             return None;
         }
-        return Some("Connection is required to create a spark procedure".to_string());
+        return (!has_connection)
+            .then(|| "Connection is required to create a spark procedure".to_string());
     }
     if has_body {
         return Some(format!(

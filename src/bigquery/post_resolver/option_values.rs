@@ -5,7 +5,7 @@ use crate::bigquery::option_setting::{
     options_for_field, specified_more_than_once, unevaluated_option,
 };
 use crate::bigquery::resource::validate_kms_key_name;
-use crate::bigquery::routine_language::{SQL, library_type_error};
+use crate::bigquery::routine_language::{JAVASCRIPT, SQL};
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::error::ErrorKind;
 
@@ -66,15 +66,16 @@ impl<'c> OptionValueChecker<'c> {
                 seen.push(name);
             }
             list.constant_value(option)?;
-            if is_library {
-                if list.target == OptionTarget::TemporaryFunction && list.language == SQL {
-                    continue;
-                }
-                if let Some(error) = library_type_error(&option.value)? {
-                    reject!("{error}; failed to set 'library' in {}", list.name);
-                }
+            let is_temporary = list.target == OptionTarget::TemporaryFunction;
+            if is_library && is_temporary && list.language == SQL {
+                continue;
             }
             let value = self.value(option, list)?;
+            if is_library
+                && let Some(error) = declared.type_error(option.value.ty(), value.as_deref())
+            {
+                reject!("{error}; failed to set 'library' in {}", list.name);
+            }
             let error = (value.as_deref())
                 .and_then(|value| declared.value_error(value, &option.name, &list.name));
             reject_if(error)?;
@@ -404,18 +405,8 @@ impl OptionsClause<'_> {
 
     /// How an error about the value of `option` ends, or `None` if BigQuery does not read it.
     fn error_suffix(&self, option: &str) -> Option<String> {
-        let is_function = matches!(
-            self.target,
-            OptionTarget::Function | OptionTarget::TemporaryFunction
-        );
-        if is_function && option.eq_ignore_case("library") {
-            if self.language.eq_ignore_case("js") {
-                return Some(failed_to_set(option));
-            }
-            let is_sql = self.language.eq_ignore_case("SQL");
-            if !is_sql || self.target == OptionTarget::TemporaryFunction {
-                return None;
-            }
+        if self.target == OptionTarget::TemporaryFunction && option.eq_ignore_case("library") {
+            return (self.language == JAVASCRIPT).then(|| failed_to_set(option));
         }
         Some(match lookup(self.target, option) {
             // `EXPORT DATA` set its `uri` before analysis, and evaluates it again here.

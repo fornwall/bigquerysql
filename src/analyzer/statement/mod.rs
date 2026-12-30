@@ -2,6 +2,7 @@ use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns};
 use crate::analysis::Analysis;
 use crate::ast::visit::Node;
 use crate::ast::{self, StatementKind as S};
+use crate::bigquery::clauses::{clause_error, connection_found_before_analysis};
 use crate::bigquery::object_name::target_error;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
 use crate::catalog::Catalog;
@@ -81,7 +82,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Ok(resolved);
     }
 
-    if let Some(error) = crate::bigquery::clauses::clause_error(stmt) {
+    if let Some(error) = clause_error(stmt) {
         return Err(error);
     }
     let recursion_error = crate::bigquery::with_recursive::check_placement(
@@ -95,6 +96,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         Some(error) if all_named_tables_found(analyzer, stmt) => return Err(error),
         error => error,
     };
+
+    analyzer.look_up_connection(connection_found_before_analysis(stmt))?;
 
     let transaction = |command| Ok(r::Statement::Transaction(r::TransactionStmt { command }));
     let mut resolved = match &stmt.kind {

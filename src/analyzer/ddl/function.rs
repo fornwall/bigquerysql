@@ -9,7 +9,7 @@ use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::post_resolver::TemporaryObjects;
-use crate::bigquery::routine_language::{SQL, UNDECLARED, checks_library_while_resolving};
+use crate::bigquery::routine_language::{REMOTE, SQL, UNDECLARED};
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
     Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
@@ -50,12 +50,14 @@ fn scalar_function_language(
     stmt: &ast::CreateFunctionStatement,
     sql_body: Option<&ast::SqlFunctionBody>,
 ) -> Result<String> {
-    let language = match (&stmt.language, sql_body) {
-        (None, None) => reject!(
+    let language = stmt.language.as_ref();
+    let is_remote =
+        stmt.is_remote || language.is_some_and(|language| language.name.eq_ignore_case(REMOTE));
+    match (language, sql_body) {
+        (None, None) if !is_remote => reject!(
             stmt.span,
             "Function must specify LANGUAGE or have a SQL body in parentheses"
         ),
-        (None, Some(_)) => return Ok(SQL.to_string()),
         (Some(_), Some(sql)) => match sql.expression.unparenthesized() {
             ast::Expr::StringLiteral { .. } => reject!(
                 sql.span,
@@ -66,11 +68,17 @@ fn scalar_function_language(
                 "Function cannot specify a LANGUAGE and include a SQL body"
             ),
         },
-        (Some(language), None) => language,
-    };
-    if stmt.returns.is_none() {
+        _ => {}
+    }
+    if sql_body.is_none() && stmt.returns.is_none() {
         reject!(stmt.span, "Non-SQL functions must specify a return type");
     }
+    if is_remote {
+        return Ok(REMOTE.to_string());
+    }
+    let Some(language) = language else {
+        return Ok(SQL.to_string());
+    };
     if language.name.eq_ignore_case("SQL") {
         reject!(
             language.span,
@@ -109,7 +117,7 @@ fn table_function_language(
             "Function cannot specify a LANGUAGE and include a SQL body"
         );
     }
-    if !language.name.eq_ignore_case("REMOTE") && stmt.returns.is_none() {
+    if !language.name.eq_ignore_case(REMOTE) && stmt.returns.is_none() {
         reject!(
             stmt.span,
             "TVF whose language is {} must specify a return type; only REMOTE TVF and SQL TVF can \
@@ -166,11 +174,6 @@ impl Analyzer<'_> {
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE FUNCTION")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE FUNCTION")?;
-        if stmt.is_remote || stmt.connection.is_some() {
-            return Err(Error::unsupported(
-                "`REMOTE` / `WITH CONNECTION` on CREATE FUNCTION (connections are not modelled)",
-            ));
-        }
 
         let arguments = self.resolve_function_parameters(
             &stmt.declaration.parameters,
@@ -220,14 +223,8 @@ impl Analyzer<'_> {
             );
         }
 
-        if !stmt.is_aggregate && !is_temp && checks_library_while_resolving(&language) {
-            self.reject_mistyped_library(stmt.options.as_ref())?;
-        }
-        let target = if is_temp {
-            OptionTarget::TemporaryFunction
-        } else {
-            OptionTarget::Function
-        };
+        let connection = self.resolve_function_connection(stmt, &language)?;
+        let target = OptionTarget::of_function(stmt);
         let option_list = self.resolve_options_list(stmt.options.as_ref(), target)?;
         if let Some(sql) = templated_body
             && !is_temp
@@ -253,6 +250,7 @@ impl Analyzer<'_> {
             },
             is_aggregate: stmt.is_aggregate,
             language,
+            connection,
             code: self.function_code(stmt.body.as_ref()),
             aggregate_expression_list,
             function_expression,
@@ -295,6 +293,45 @@ impl Analyzer<'_> {
         Ok((body, aggregates))
     }
 
+    /// Finds the connection of a function in `language`, and refuses the clauses that a remote
+    /// function may not have.
+    fn resolve_function_connection(
+        &self,
+        stmt: &ast::CreateFunctionStatement,
+        language: &str,
+    ) -> Result<Option<r::Connection>> {
+        if stmt.is_remote
+            && let Some(language) = &stmt.language
+        {
+            reject!(language.span, "REMOTE function cannot specify a LANGUAGE");
+        }
+        let is_remote = language == REMOTE;
+        let connection = match &stmt.connection {
+            None => None,
+            Some(clause) if is_remote && !stmt.is_remote => reject!(
+                clause.span,
+                "To create a remote function using a connection, use 'CREATE FUNCTION ... REMOTE \
+                 WITH CONNECTION <connection>', instead of using LANGUAGE clause"
+            ),
+            Some(clause) if language == SQL => reject!(
+                clause.span,
+                "WITH CONNECTION clause should be preceded by keyword REMOTE or must be used with \
+                 LANGUAGE clause"
+            ),
+            Some(clause) => Some(self.resolve_named_connection(clause)?),
+        };
+        if is_remote && stmt.body.is_some() {
+            reject!(stmt.span, "REMOTE function cannot include AS clause");
+        }
+        if is_remote && stmt.sql_security != ast::SqlSecurity::Unspecified {
+            reject!(
+                stmt.span,
+                "REMOTE function cannot include SQL SECURITY clause"
+            );
+        }
+        Ok(connection)
+    }
+
     pub(crate) fn resolve_create_table_function(
         &mut self,
         stmt: &ast::CreateTableFunctionStatement,
@@ -311,11 +348,6 @@ impl Analyzer<'_> {
                 connection.span,
                 "WITH CONNECTION clause must be used with LANGUAGE clause"
             );
-        }
-        if stmt.with_connection.is_some() {
-            return Err(Error::unsupported(
-                "`WITH CONNECTION` on CREATE TABLE FUNCTION (connections are not modelled)",
-            ));
         }
 
         let arguments = self.resolve_function_parameters(

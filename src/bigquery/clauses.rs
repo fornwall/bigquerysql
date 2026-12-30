@@ -4,10 +4,11 @@
 use super::model;
 use crate::ascii::AsciiCase as _;
 use crate::ast::{
-    ConnectionClause, CreateTableStatement, Expr, OptionsEntry, Statement, StatementKind,
-    WithConnectionClause,
+    ConnectionClause, CreateScope, CreateTableStatement, Expr, OptionsEntry, Statement,
+    StatementKind, WithConnectionClause,
 };
 use crate::bigquery::DdlVerb;
+use crate::bigquery::routine_language::is_spark_language;
 use crate::error::Error;
 
 fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
@@ -24,6 +25,28 @@ fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
         _ => return None,
     };
     clause.as_ref()
+}
+
+/// The clause with the connection that BigQuery finds before it analyzes `statement`, unless the
+/// clause has no place there. It finds that of a SQL procedure later.
+pub(crate) fn connection_found_before_analysis(
+    statement: &Statement,
+) -> Option<&WithConnectionClause> {
+    let clause = with_connection(statement)?;
+    match &statement.unhinted().kind {
+        StatementKind::ExportData(_) => return None,
+        StatementKind::CreateExternalSchema(create) if create.is_or_replace => return None,
+        StatementKind::CreateFunction(create) if create.scope == CreateScope::Temporary => {
+            return None;
+        }
+        StatementKind::CreateTableFunction(create) if create.language.is_none() => return None,
+        StatementKind::CreateProcedure(create) => {
+            let language = create.language.as_ref()?;
+            is_spark_language(language.as_str()).then_some(())?;
+        }
+        _ => {}
+    }
+    Some(clause)
 }
 
 /// The error of a `WITH CONNECTION` clause that writes the connection out.

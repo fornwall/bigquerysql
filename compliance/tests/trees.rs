@@ -30,7 +30,6 @@ use std::sync::Arc;
 fn catalog() -> SimpleCatalog {
     let out = || vec![Column::new("out", Type::Int64)];
     sample_catalog()
-        .with_connection("$connection_default")
         .with_table(SimpleTable::new(
             "t",
             vec![

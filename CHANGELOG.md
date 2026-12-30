@@ -5,11 +5,6 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 ## Unreleased
 
-### Added
-
-- `LOAD DATA` takes `[OVERWRITE] PARTITIONS`, `WITH PARTITION COLUMNS` and, in a script, `TEMP TABLE`:
-  `partitions` and `with_partition_columns` of `resolved::LoadDataStmt`.
-
 ### Changed
 
 - The nodes of the syntax tree are not `Clone`. `ast::Script::parameters` holds a `QueryParameter`
@@ -41,9 +36,14 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `AlterAction::AlterColumn` with its `ColumnChange` replaces the seven actions on a column, and its
   `SetDataType` holds the `Column` of the table and the new `ColumnDefinition`.
 - `DropRowAccessPolicyStmt::name` is `None` for `DROP ALL ROW ACCESS POLICIES`.
+- `WITH CONNECTION DEFAULT` names `$connection_default` without asking the catalog.
 
 ### Added
 
+- `LOAD DATA` takes `[OVERWRITE] PARTITIONS`, `WITH PARTITION COLUMNS` and, in a script, `TEMP TABLE`:
+  `partitions` and `with_partition_columns` of `resolved::LoadDataStmt`.
+- `CREATE FUNCTION` creates remote functions, and functions in Python with a connection:
+  `connection` of `resolved::CreateFunctionStmt`.
 - `resolved::Expr::as_builtin_call` gives the function and the arguments of a builtin scalar call.
 
 ### Removed

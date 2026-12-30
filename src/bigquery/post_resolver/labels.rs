@@ -43,19 +43,20 @@ pub(super) fn label_values(
         return Ok(());
     };
     match values.value(option, &target.into())? {
-        Some(value) => validate_labels(label_pairs(&value)).or_else(reject_value),
+        Some(value) => validate_labels(string_pairs(&value)).or_else(reject_value),
         None => Ok(()),
     }
 }
 
-fn label_pairs(labels: &r::Value) -> Vec<(&str, &str)> {
+/// The pairs in the value of an option such as `labels`.
+pub(super) fn string_pairs(labels: &r::Value) -> Vec<(&str, &str)> {
     let labels = match labels {
         r::Value::Array(labels) => &labels[..],
         _ => &[],
     };
     let pairs = labels.iter().filter_map(|label| match label {
         r::Value::Struct(fields) => match &fields[..] {
-            [key, value] => Some((label_text(key), label_text(value))),
+            [key, value] => Some((text_of(key), text_of(value))),
             _ => None,
         },
         _ => None,
@@ -63,7 +64,7 @@ fn label_pairs(labels: &r::Value) -> Vec<(&str, &str)> {
     pairs.collect()
 }
 
-fn label_text(text: &r::Value) -> &str {
+fn text_of(text: &r::Value) -> &str {
     match text {
         r::Value::String(text) => text,
         _ => "",

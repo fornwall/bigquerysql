@@ -514,6 +514,7 @@ impl Tree for r::Statement {
                     option_list,
                     sql_security?,
                     determinism_level?,
+                    connection,
                 )
             }
             r::Statement::CreatePropertyGraph(s) => fields!(

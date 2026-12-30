@@ -24,7 +24,6 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_property_graph(graph_properties())
         .with_model("ds.m")
         .with_connection("sq_scratch.conn")
-        .with_connection("$connection_default")
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["pipe_relation"],
             TableValuedFunctionSignature {

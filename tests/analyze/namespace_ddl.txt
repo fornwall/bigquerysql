@@ -54,10 +54,10 @@ DROP EXTERNAL SCHEMA `google.com:foo:bar.ds`
   InvalidValue: Invalid project ID 'google.com:foo:bar'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 
 # A connection clause is resolved before the option map
-# Every WITH CONNECTION site raises the catalog's own sentence.
 CREATE EXTERNAL SCHEMA zz_ext_probe WITH CONNECTION `us.zz_no_such_conn` OPTIONS(zz_not_an_option = 1)
-  Connection not found: `us.zz_no_such_conn` at [1:53]
-  BigQuery: Not found: Connection zz_no_such_conn
+  ConnectionNotFound: Not found: Connection zz_no_such_conn
+CREATE EXTERNAL SCHEMA zz_ext_probe WITH CONNECTION DEFAULT OPTIONS(external_source = 'x')
+  CONNECTION DEFAULT is not supported at [1:53]
 
 # A required option is read after the option map
 CREATE CONNECTION `us.zz_conn_probe` OPTIONS(description = 'x')

@@ -134,7 +134,7 @@ fn rules(
         if function.is_temp {
             deferred.report(Before::Declaration)?;
         }
-        routine::unsupported_function(function)?;
+        routine::temporary_function(function)?;
     }
     if context.uses.stored_body && checks_body {
         stored_body::read_stored_bodies(stmt, context.catalog)?;
@@ -331,6 +331,7 @@ fn declaration(
                 return Ok(());
             }
             routine::language_options(language, &given)?;
+            routine::remote_connection(function)?;
             routine::data_masking(function, &given)?;
             routine::stored_function_determinism(function)
         }

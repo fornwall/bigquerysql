@@ -353,8 +353,7 @@ CREATE AI INDEX i ON sweep(c_string) PARTITION BY no_such_column
 
 # An AI index may have a connection, which is looked up right after the table
 CREATE AI INDEX i ON a_view(no_such_column) WITH CONNECTION `us.x`
-  Connection not found: `us.x` at [1:61]
-  BigQuery: Not found: Connection x
+  ConnectionNotFound: Not found: Connection x
 CREATE AI INDEX i ON no_such_table(c) WITH CONNECTION `us.x`
   Table not found: no_such_table at [1:22]
 

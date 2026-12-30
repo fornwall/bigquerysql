@@ -6,42 +6,60 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::lexer::keyword::to_path_literal;
 use crate::resolved as r;
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum DefaultConnection {
-    Allowed,
-    Rejected,
-}
-
 impl Analyzer<'_> {
+    /// Finds the connection of a `WITH CONNECTION` clause, or takes the default one, which
+    /// BigQuery creates where there is none.
     pub(super) fn resolve_with_connection_clause(
-        &mut self,
+        &self,
         clause: Option<&ast::WithConnectionClause>,
     ) -> Result<Option<r::Connection>> {
         clause
-            .map(|clause| {
-                let name = connection_name(&clause.connection)?;
-                Ok(r::Connection {
-                    connection: self.find_connection(name, DefaultConnection::Allowed)?,
-                })
+            .map(|clause| match connection_name(&clause.connection)? {
+                ast::Expr::DefaultLiteral { .. } => Ok(r::Connection {
+                    connection: DEFAULT_CONNECTION_NAME.to_owned(),
+                }),
+                _ => self.resolve_named_connection(clause),
             })
             .transpose()
     }
 
-    pub(super) fn find_connection(
+    /// Finds the connection of a `WITH CONNECTION` clause that may not name the default one.
+    pub(super) fn resolve_named_connection(
         &self,
-        name: &ast::Expr,
-        default: DefaultConnection,
-    ) -> Result<String> {
-        let (path, span) = match name {
-            ast::Expr::Path(path) => (path.name_strs(), path.span),
-            _ => {
-                if default == DefaultConnection::Rejected {
-                    reject!(name.span(), "CONNECTION DEFAULT is not supported");
-                }
-                (vec![DEFAULT_CONNECTION_NAME], name.span())
-            }
+        clause: &ast::WithConnectionClause,
+    ) -> Result<r::Connection> {
+        let connection = self.find_connection(connection_name(&clause.connection)?)?;
+        Ok(r::Connection { connection })
+    }
+
+    /// Finds the connection of a clause that BigQuery reads before it analyzes the statement,
+    /// where its error has no position. The analysis finds the connection again.
+    pub(super) fn look_up_connection(
+        &self,
+        clause: Option<&ast::WithConnectionClause>,
+    ) -> Result<()> {
+        let Some(ast::Expr::Path(name)) = clause.and_then(|clause| clause.connection.name()) else {
+            return Ok(());
         };
-        self.connection_at(&path, span, || to_path_literal(&path))
+        let path = name.name_strs();
+        if super::catalog_hit(self.catalog.find_connection(&path), None)?.is_some() {
+            return Ok(());
+        }
+        let written = path.join(".");
+        check_name(&written)?;
+        let id = written.rsplit(['.', '/']).next().unwrap_or_default();
+        Err(Error::analysis(
+            AnalysisKind::ConnectionNotFound,
+            format!("Not found: Connection {id}"),
+        ))
+    }
+
+    fn find_connection(&self, name: &ast::Expr) -> Result<String> {
+        let ast::Expr::Path(path) = name else {
+            reject!(name.span(), "CONNECTION DEFAULT is not supported");
+        };
+        let names = path.name_strs();
+        self.connection_at(&names, path.span, || to_path_literal(&names))
     }
 
     /// Looks up what the `CONNECTION` argument of a table-valued function names, in the order it
@@ -49,9 +67,7 @@ impl Analyzer<'_> {
     pub(super) fn check_connection_argument(&self, clause: &ast::ConnectionClause) -> Result<()> {
         let properties = match &clause.value {
             ast::ConnectionClauseValue::Name(name) => {
-                return self
-                    .find_connection(name, DefaultConnection::Rejected)
-                    .map(drop);
+                return self.find_connection(name).map(drop);
             }
             ast::ConnectionClauseValue::Properties(properties) => &properties.items,
         };
@@ -60,7 +76,7 @@ impl Analyzer<'_> {
             let span = value.span();
             match value {
                 ast::Expr::Path(_) => {
-                    self.find_connection(value, DefaultConnection::Rejected)?;
+                    self.find_connection(value)?;
                 }
                 ast::Expr::StringLiteral { value, .. } => {
                     self.connection_at(&path_in_string(value, span)?, span, || value.clone())?;
@@ -86,11 +102,7 @@ impl Analyzer<'_> {
         written: impl FnOnce() -> String,
     ) -> Result<String> {
         super::catalog_hit(self.catalog.find_connection(path), Some(span))?.ok_or_else(|| {
-            let missing = if path == [DEFAULT_CONNECTION_NAME] {
-                "Default connection not found".to_owned()
-            } else {
-                format!("Connection not found: {}", written())
-            };
+            let missing = format!("Connection not found: {}", written());
             Error::analysis_of(AnalysisKind::ConnectionNotFound, span, missing)
         })
     }
