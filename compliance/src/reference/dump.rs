@@ -811,7 +811,7 @@ trees! {
     GraphElementTable("GraphElementTable") |table| {
         alias,
         input_scan,
-        key_list,
+        key_list = column_refs(&table.key_list),
         source_node_reference,
         dest_node_reference,
         label_name_list =
@@ -835,7 +835,9 @@ trees! {
         name, type = &declaration.ty
     }
     GraphNodeTableReference("GraphNodeTableReference") |reference| {
-        node_table_identifier, edge_table_column_list, node_table_column_list
+        node_table_identifier,
+        edge_table_column_list = column_refs(&reference.edge_table_column_list),
+        node_table_column_list = column_refs(&reference.node_table_column_list),
     }
     InsertRow("InsertRow") |row| { value_list }
     UpdateItem("UpdateItem") |item| { target, set_value }
@@ -1324,6 +1326,10 @@ fn column_ref_node(column: &r::ResolvedColumn, is_correlated: bool) -> Node {
         column,
         is_correlated? = &is_correlated,
     )
+}
+
+fn column_refs(columns: &[r::ResolvedColumn]) -> Vec<Node> {
+    (columns.iter().map(|column| column_ref_node(column, false))).collect()
 }
 
 fn column_holder(column: &r::ResolvedColumn) -> Node {

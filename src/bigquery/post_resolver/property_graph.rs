@@ -1,6 +1,25 @@
 use super::*;
 
-pub(super) fn definitions(stmt: &r::Statement) -> Result<()> {
+/// The options of the labels of a graph and then of the properties. Those of the graph itself are
+/// not evaluated when it is created.
+pub(super) fn declaration(
+    graph: &r::CreatePropertyGraphStmt,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    if graph.is_temp {
+        reject!("CREATE TEMP PROPERTY GRAPH is unsupported");
+    }
+    for label in &graph.label_list {
+        values.check_plain_options(&label.option_list, OptionTarget::GraphLabel)?;
+    }
+    let tables = graph.node_table_list.iter().chain(&graph.edge_table_list);
+    for property in tables.flat_map(|table| &table.property_definition_list) {
+        values.check_plain_options(&property.option_list, OptionTarget::GraphProperty)?;
+    }
+    Ok(())
+}
+
+pub(super) fn measures(stmt: &r::Statement) -> Result<()> {
     if !matches!(stmt, S::CreatePropertyGraph(_)) {
         return Ok(());
     }

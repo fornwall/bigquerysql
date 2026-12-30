@@ -621,7 +621,7 @@ GRAPH graph_properties MATCH (n) RETURN EXISTS { DELETE n } AS x
 # A node table resolves to the flattened shape
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTIES (id, name AS nm))
   tree: CreatePropertyGraphStmt name_path=[sq, g]
-    node_table_list: alias=p key_list=[ColumnRef(gt_person.id#1 INT64)] label_name_list=[P]
+    node_table_list: alias=p key_list=[gt_person.id#1] label_name_list=[P]
       input_scan: table=gt_person path=gt_person column_list=[gt_person.id#1, gt_person.name#2] column_index_list=[0, 1]
       property_definition_list: expr=ColumnRef(gt_person.id#1 INT64) sql=id property_declaration_name=id
       property_definition_list: expr=ColumnRef(gt_person.name#2 STRING) sql=name property_declaration_name=nm
@@ -632,13 +632,13 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTI
 # An edge table resolves both endpoints against the node tables key
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES gt_person DESTINATION KEY (b) REFERENCES gt_person(id) LABEL K NO PROPERTIES)
   tree: CreatePropertyGraphStmt name_path=[sq, g]
-    node_table_list: alias=gt_person key_list=[ColumnRef(gt_person.id#1 INT64)] label_name_list=[P]
+    node_table_list: alias=gt_person key_list=[gt_person.id#1] label_name_list=[P]
       input_scan: table=gt_person path=gt_person column_list=[gt_person.id#1] column_index_list=[0]
       property_definition_list: expr=ColumnRef(gt_person.id#1 INT64) sql=id property_declaration_name=id
-    edge_table_list: alias=sq_scratch.pk_two key_list=[ColumnRef(sq_scratch.pk_two.a#3 INT64), ColumnRef(sq_scratch.pk_two.b#4 INT64)] label_name_list=[K]
+    edge_table_list: alias=sq_scratch.pk_two key_list=[sq_scratch.pk_two.a#3, sq_scratch.pk_two.b#4] label_name_list=[K]
       input_scan: table=sq_scratch.pk_two path=sq_scratch.pk_two column_list=[sq_scratch.pk_two.a#3, sq_scratch.pk_two.b#4] column_index_list=[0, 1]
-      source_node_reference: node_table_identifier=gt_person edge_table_column_list=[ColumnRef(sq_scratch.pk_two.a#3 INT64)] node_table_column_list=[ColumnRef(gt_person.id#1 INT64)]
-      dest_node_reference: node_table_identifier=gt_person edge_table_column_list=[ColumnRef(sq_scratch.pk_two.b#4 INT64)] node_table_column_list=[ColumnRef(gt_person.id#1 INT64)]
+      source_node_reference: node_table_identifier=gt_person edge_table_column_list=[sq_scratch.pk_two.a#3] node_table_column_list=[gt_person.id#1]
+      dest_node_reference: node_table_identifier=gt_person edge_table_column_list=[sq_scratch.pk_two.b#4] node_table_column_list=[gt_person.id#1]
     label_list: name=P property_declaration_name_list=[id]
     label_list: name=K
     property_declaration_list: name=id ty=INT64
@@ -939,7 +939,7 @@ GRAPH g FOR z IN ARRAY_AGG(1) RETURN z
 # A graph, its labels and its properties take three options
 CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (synonyms = ['kv']) PROPERTIES (Key OPTIONS (description = CONCAT('a', 'b')))) OPTIONS (description = 'x', use_longest_match = TRUE)
   tree: CreatePropertyGraphStmt name_path=[ds, g]
-    node_table_list: alias=KeyValue key_list=[ColumnRef(KeyValue.Key#1 INT64)] label_name_list=[KeyValue]
+    node_table_list: alias=KeyValue key_list=[KeyValue.Key#1] label_name_list=[KeyValue]
       input_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
       property_definition_list: expr=ColumnRef(KeyValue.Key#1 INT64) sql=Key property_declaration_name=Key
         option_list: name=description value=FunctionCall(concat, args=[Literal(String("a"), STRING), Literal(String("b"), STRING)], STRING)

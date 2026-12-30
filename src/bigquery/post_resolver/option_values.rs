@@ -206,22 +206,6 @@ pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<
     }
 }
 
-/// The options of the labels of a graph and then of the properties. Those of the graph itself are
-/// not evaluated when it is created.
-pub(super) fn property_graph_option_values(
-    graph: &r::CreatePropertyGraphStmt,
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
-    for label in &graph.label_list {
-        values.check_plain_options(&label.option_list, OptionTarget::GraphLabel)?;
-    }
-    let tables = graph.node_table_list.iter().chain(&graph.edge_table_list);
-    for property in tables.flat_map(|table| &table.property_definition_list) {
-        values.check_plain_options(&property.option_list, OptionTarget::GraphProperty)?;
-    }
-    Ok(())
-}
-
 /// Checks the options of a function or table function in `language` one by one.
 pub(super) fn routine_options<'o>(
     language: &str,

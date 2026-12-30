@@ -16,7 +16,6 @@ mod export_data;
 mod external_table;
 mod fields;
 mod grant;
-mod graph_measure;
 mod grouping_sets;
 mod hints;
 mod index;
@@ -30,6 +29,7 @@ mod multilevel;
 mod option_values;
 mod partition_by;
 mod pivot;
+mod property_graph;
 mod query_rules;
 mod region_defaults;
 mod rounding_mode;
@@ -172,7 +172,7 @@ fn rules(
         _ => {}
     }
     let columns = declared_columns(stmt).filter(|_| !matches!(stmt, S::CreateExternalTable(_)));
-    graph_measure::definitions(stmt)?;
+    property_graph::measures(stmt)?;
     if contents.pivot {
         pivot::pivot_expression_restrictions(stmt)?;
     }
@@ -295,12 +295,7 @@ fn declaration(
         }
         S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop, values),
         S::Grant(grant) | S::Revoke(grant) => grant::granted(grant),
-        S::CreatePropertyGraph(create) if create.is_temp => {
-            reject!("CREATE TEMP PROPERTY GRAPH is unsupported")
-        }
-        S::CreatePropertyGraph(create) => {
-            option_values::property_graph_option_values(create, values)
-        }
+        S::CreatePropertyGraph(create) => property_graph::declaration(create, values),
         S::CreateSchema(schema) => schema_options::created_schema(schema, values),
         S::CreateFunction(function) => {
             deferred.report(Before::Declaration)?;

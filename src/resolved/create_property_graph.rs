@@ -1,5 +1,5 @@
 use super::tree_types::tree_types;
-use super::{CreateMode, Expr, ResolvedOption, TableScan};
+use super::{CreateMode, Expr, ResolvedColumn, ResolvedOption, TableScan};
 use crate::types::Type;
 
 tree_types! {
@@ -21,7 +21,7 @@ tree_types! {
         pub alias: String,
         pub input_scan: TableScan,
         /// The columns that identify an element.
-        pub key_list: Vec<Expr>,
+        pub key_list: Vec<ResolvedColumn> as read,
         /// The `SOURCE KEY ... REFERENCES` of an edge table.
         pub source_node_reference: Option<GraphNodeTableReference>,
         /// The `DESTINATION KEY ... REFERENCES` of an edge table.
@@ -34,8 +34,8 @@ tree_types! {
     pub struct GraphNodeTableReference {
         /// The node table's alias.
         pub node_table_identifier: String,
-        pub edge_table_column_list: Vec<Expr>,
-        pub node_table_column_list: Vec<Expr>,
+        pub edge_table_column_list: Vec<ResolvedColumn> as read,
+        pub node_table_column_list: Vec<ResolvedColumn> as read,
     }
 
     /// A label of a property graph definition and the properties it exposes.

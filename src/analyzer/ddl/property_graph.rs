@@ -165,10 +165,10 @@ impl Analyzer<'_> {
         let alias = alias.name.to_string();
 
         let key_list = match (&ast_table.key, &input_scan.table.primary_key[..]) {
-            (Some(key), _) => named_column_refs(key, &input_scan)?,
+            (Some(key), _) => named_columns(key, &input_scan)?,
             (None, offsets @ [_, ..]) => offsets
                 .iter()
-                .map(|offset| r::Expr::local_column_ref(input_scan.column_list[*offset].clone()))
+                .map(|offset| input_scan.column_list[*offset].clone())
                 .collect(),
             (None, []) => {
                 reject!(
@@ -549,7 +549,7 @@ fn resolve_node_table_reference(
     node_tables: &[r::GraphElementTable],
     checks_types: bool,
 ) -> Result<r::GraphNodeTableReference> {
-    let edge_columns = named_column_refs(&reference.edge_columns, input_scan)?;
+    let edge_columns = named_columns(&reference.edge_columns, input_scan)?;
     let node_table = node_tables
         .iter()
         .find(|table| table.alias.eq_ignore_case(&reference.table.name))
@@ -563,7 +563,7 @@ fn resolve_node_table_reference(
             )
         })?;
     let node_columns = match &reference.node_columns {
-        Some(columns) => named_column_refs(columns, &node_table.input_scan)?,
+        Some(columns) => named_columns(columns, &node_table.input_scan)?,
         None => node_table.key_list.clone(),
     };
     if edge_columns.len() != node_columns.len() {
@@ -580,7 +580,7 @@ fn resolve_node_table_reference(
         && edge_columns
             .iter()
             .zip(&node_columns)
-            .any(|(edge, node)| edge.ty() != node.ty())
+            .any(|(edge, node)| edge.ty != node.ty)
     {
         return Err(Error::type_mismatch(
             reference.span,
@@ -690,7 +690,7 @@ fn find_column<'s>(scan: &'s r::TableScan, name: &str) -> Option<&'s r::Resolved
     (scan.column_list.iter()).find(|column| column.name.eq_ignore_case(name))
 }
 
-fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::Expr>> {
+fn named_columns(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::ResolvedColumn>> {
     let mut seen = NameSet::default();
     if let Some(name) = columns.iter().find(|name| !seen.insert(&name.name)) {
         reject!(
@@ -702,14 +702,12 @@ fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<V
     columns
         .iter()
         .map(|name| {
-            find_column(scan, &name.name)
-                .map(|column| r::Expr::local_column_ref(column.clone()))
-                .ok_or_else(|| {
-                    Error::name_not_found(
-                        name.span,
-                        format!("Column '{}' not found in table '{}'", name.name, scan.path),
-                    )
-                })
+            find_column(scan, &name.name).cloned().ok_or_else(|| {
+                Error::name_not_found(
+                    name.span,
+                    format!("Column '{}' not found in table '{}'", name.name, scan.path),
+                )
+            })
         })
         .collect()
 }

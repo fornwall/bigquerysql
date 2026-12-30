@@ -13,7 +13,7 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (COLLATE(
 # A measure reads other measures with AGG, declared before or after it
 CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(AGG(m2) + 1) AS m, MEASURE(SUM(c_int64)) AS m2, MEASURE([AGG(M2)][OFFSET(0)]) AS m3))
   tree: CreatePropertyGraphStmt name_path=[sq, g]
-    node_table_list: alias=sweep key_list=[ColumnRef(sweep.c_int64#2 INT64)] label_name_list=[sweep]
+    node_table_list: alias=sweep key_list=[sweep.c_int64#2] label_name_list=[sweep]
       input_scan: table=sweep path=sweep column_list=[sweep.c_int64#2] column_index_list=[1]
       property_definition_list: expr=ColumnRef(sweep.c_int64#2 INT64) sql=c_int64 property_declaration_name=c_int64
       property_definition_list: is_measure expr=FunctionCall($add, args=[AggregateFunctionCall(AGG, args=[CatalogColumnRef(m2, MEASURE<INT64>)], INT64), Literal(Int64(1), INT64)], INT64) sql="AGG(m2) + 1" property_declaration_name=m

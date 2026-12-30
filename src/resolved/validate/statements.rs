@@ -119,9 +119,7 @@ impl Validator<'_> {
                     "edge_table_column_list": reference.edge_table_column_list,
                     "node_table_column_list": referenced
                 }
-                return scope
-                    .visible
-                    .with(referenced.iter().filter_map(field_path_root));
+                return scope.visible.with(referenced);
             }
             Node::AssertStmt(stmt) => {
                 self.check_expr_type("expression", &stmt.expression, &Type::Bool);

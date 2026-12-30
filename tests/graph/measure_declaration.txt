@@ -15,7 +15,7 @@ CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantit
 # A measure reads the properties of its table, declared before or after it, and keeps their columns
 CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(MEASURE(SUM(q) / SUM(price)) AS ratio, quantity AS q, price))
   tree: CreatePropertyGraphStmt name_path=[g]
-    node_table_list: alias=nodes key_list=[ColumnRef(nodes.key#1 INT64)] label_name_list=[nodes]
+    node_table_list: alias=nodes key_list=[nodes.key#1] label_name_list=[nodes]
       input_scan: table=nodes path=nodes column_list=[nodes.key#1, nodes.quantity#2, nodes.price#3] column_index_list=[0, 1, 2]
       property_definition_list: expr=ColumnRef(nodes.quantity#2 INT64) sql=quantity property_declaration_name=q
       property_definition_list: expr=ColumnRef(nodes.price#3 INT64) sql=price property_declaration_name=price
@@ -26,7 +26,7 @@ CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(MEASURE(SUM(q) / 
     property_declaration_list: name=ratio ty=FLOAT64
 CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(quantity * price AS extended, MEASURE(STRUCT(SUM(extended) AS total)) AS total))
   tree: CreatePropertyGraphStmt name_path=[g]
-    node_table_list: alias=nodes key_list=[ColumnRef(nodes.key#1 INT64)] label_name_list=[nodes]
+    node_table_list: alias=nodes key_list=[nodes.key#1] label_name_list=[nodes]
       input_scan: table=nodes path=nodes column_list=[nodes.key#1, nodes.quantity#2, nodes.price#3] column_index_list=[0, 1, 2]
       property_definition_list: expr=FunctionCall($multiply, args=[ColumnRef(nodes.quantity#2 INT64), ColumnRef(nodes.price#3 INT64)], INT64) sql="quantity * price" property_declaration_name=extended
       property_definition_list: is_measure expr=MakeStruct(fields=[AggregateFunctionCall(sum, args=[CatalogColumnRef(extended, INT64)], INT64)], STRUCT<total INT64>) sql="STRUCT(SUM(extended) AS total)" property_declaration_name=total

@@ -67,6 +67,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `Statement::Drop` is also `DROP FUNCTION`, whose types are `DropStmt::argument_types`.
 - `Privilege::column_list` holds the names of columns, in place of `unit_list`, and
   `AlterIndexStmt::table_scan` is not optional.
+- The keys of a `GraphElementTable` and of a `GraphNodeTableReference` are columns, not expressions.
 
 ## 0.5.0 - 2026-12-30
 
