@@ -546,8 +546,9 @@ pub fn union(
     Ok(union)
 }
 
-/// Takes the two polygons with the fewest vertices together until one is left, which decides
-/// where its rings start.
+/// Takes the two polygons with the fewest vertices together until one is left, which decides in
+/// what order its rings come and where they start. A union counts as many vertices as the polygons
+/// in it had.
 fn union_of_polygons(
     polygons: Vec<Polygon>,
     goes_on: GoesOn<'_>,
@@ -563,16 +564,16 @@ fn union_of_polygons(
         .collect();
     let mut next = queue.len();
     loop {
-        let Some((_, first)) = queue.pop_first() else {
+        let Some(((of_first, _), first)) = queue.pop_first() else {
             return Ok(None);
         };
-        let Some((_, second)) = queue.pop_first() else {
+        let Some(((of_second, _), second)) = queue.pop_first() else {
             return Ok(Some(first));
         };
         let [first, second] = [first, second].map(|polygon| Region::new(&[], &[], polygon));
         let snapping = Snapping::within(SNAP_RADIUS);
         let polygon = union_of_two(&first, &second, snapping, goes_on)?.polygon;
-        queue.insert((count(&polygon), next), polygon);
+        queue.insert((of_first + of_second, next), polygon);
         next += 1;
     }
 }
