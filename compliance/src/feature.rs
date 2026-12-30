@@ -14,7 +14,7 @@ pub struct Feature {
     pub in_maximum: bool,
     pub evidence: &'static str,
     /// The errors GoogleSQL reports only without the feature, and only with it.
-    errors: [Vec<&'static str>; 2],
+    pub errors: [Vec<&'static str>; 2],
 }
 
 pub static FEATURES: LazyLock<Vec<Feature>> = LazyLock::new(|| {

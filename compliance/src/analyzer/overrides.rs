@@ -209,7 +209,7 @@ pub fn find(case: &Case, ours: &str, recorded: &str, options: &[&str]) -> Option
 }
 
 #[test]
-fn every_rule_and_pattern_accounts_for_a_corpus_case() {
+fn every_rule_pattern_and_error_accounts_for_a_corpus_case() {
     use crate::analyzer::{corpus, outcome, testdata_dir};
     use std::collections::BTreeSet;
 
@@ -219,9 +219,14 @@ fn every_rule_and_pattern_accounts_for_a_corpus_case() {
         .flat_map(|rule| {
             rule.conditions
                 .iter()
-                .map(|condition| (&rule.evidence, condition))
+                .map(|condition| (rule.evidence.as_str(), *condition))
         })
         .filter(|(_, (kind, _))| !matches!(*kind, "~" | "despite:"))
+        .chain(FEATURES.iter().flat_map(|feature| {
+            let [off, on] = &feature.errors;
+            let off = off.iter().map(|error| (feature.name, ("off", *error)));
+            off.chain(on.iter().map(|error| (feature.name, ("on", *error))))
+        }))
         .collect();
     for case in corpus::read(&testdata_dir()) {
         let evaluation = outcome::evaluate_against_recording(&case, &catalog);
@@ -235,8 +240,16 @@ fn every_rule_and_pattern_accounts_for_a_corpus_case() {
             .find(|rule| rule.explains(&case, ours, recorded, &options).is_some());
         if let Some(rule) = rule {
             unused.retain(|(evidence, (kind, pattern))| {
-                **evidence != rule.evidence
+                *evidence != rule.evidence
                     || matching(kind, pattern, &case, ours, recorded).is_none()
+            });
+        } else if let Some(feature) = feature_explaining(&case, ours, recorded) {
+            let message = |text| split_position(text).0.trim_prefix("ERROR: ");
+            unused.retain(|(name, (_, error))| {
+                *name != feature.name
+                    || [ours, recorded]
+                        .iter()
+                        .all(|text| wildcard(error, message(text)).is_none())
             });
         }
     }
