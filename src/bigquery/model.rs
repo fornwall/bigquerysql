@@ -3,18 +3,8 @@ use crate::ast;
 use crate::ast::visit::Node;
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction, FunctionKind};
-use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
-
-/// The options that tell what a model is; all but the first make it a remote one.
-const TYPE_OPTIONS: [&str; 5] = [
-    "model_type",
-    "endpoint",
-    "hugging_face_model_id",
-    "model_garden_model_name",
-    "remote_service_type",
-];
 
 /// What hyperparameter tuning tries for an option.
 #[derive(Clone, Copy)]
@@ -64,31 +54,6 @@ impl Hyperparameter {
             Hyperparameter::String => "ARRAY type: ARRAY<STRING>",
             Hyperparameter::Layers => "ARRAY type: ARRAY<STRUCT<ARRAY>>",
         }
-    }
-}
-
-/// The error of a model that cannot be trained, which BigQuery gives once the tables are found.
-pub(crate) fn training_error(
-    stmt: &ast::CreateModelStatement,
-    options: &[r::ResolvedOption],
-) -> Option<&'static str> {
-    let checks_its_connection_first = stmt.is_remote && stmt.with_connection.is_some();
-    let sets_its_type = |option: &r::ResolvedOption| {
-        TYPE_OPTIONS
-            .iter()
-            .any(|name| name.eq_ignore_case(&option.name))
-            && !option.value.is_null_literal()
-    };
-    if checks_its_connection_first {
-        None
-    } else if options.is_empty() {
-        Some("training options cannot be empty")
-    } else if stmt.transform.is_some() && stmt.queries.is_some() {
-        Some("TRANSFORM clause cannot be used with aliased query list.")
-    } else if !options.iter().any(sets_its_type) {
-        Some("Option MODEL_TYPE must be specified in the model training.")
-    } else {
-        None
     }
 }
 

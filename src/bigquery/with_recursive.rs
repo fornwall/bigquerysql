@@ -29,6 +29,10 @@ pub(crate) fn check_placement(
             top_level.clear();
             true
         }
+        K::CreateModel(_) => {
+            top_level.clear();
+            true
+        }
         K::CreateTable(_) | K::ExportData(_) | K::CreateView(_) => !top_level.is_empty(),
         K::Query(_)
         | K::Insert(_)

@@ -7203,7 +7203,7 @@ create_model.test :: # Bare statement\ncreate model t1\n :: {{+REMOTE_MODEL,}}	p
 create_model.test :: # Bare statement\ncreate model t1\n :: {{}}	passing(override)	
 create_model.test :: CREATE MODEL m\nAS\nFROM KeyValue\n	passing(override)	
 create_model.test :: CREATE MODEL m\nAS\nFROM KeyValue\n|> SELECT key\n	passing(override)	
-create_model.test :: CREATE MODEL m\nTRANSFORM(CAST(e AS INT64) k)\nOPTIONS(model_type='logistic_reg')\nAS SELECT COLLATE('5', 'und:ci') e;\n	failing	wrong tree: got CreateModelStmt ⏎ +-name_path=m ⏎ +-option_list= ⏎ | +-model_type := Literal(type=STRING, value="logistic_reg") ⏎ +-output_column_list= ⏎ | +-$model.k#2 AS k [INT64] ⏎ +-query= ⏎   +-P…
+create_model.test :: CREATE MODEL m\nTRANSFORM(CAST(e AS INT64) k)\nOPTIONS(model_type='logistic_reg')\nAS SELECT COLLATE('5', 'und:ci') e;\n	failing	tree expected, we errored: got ERROR: The input dataset must include at least one non-label/feature column in TRANSFORM clause to train the model. (want CreateModelStmt ⏎ +-name_path=m ⏎ +-option_list…
 create_model.test :: create model Z\noptions ()\nas select 1 c, 2 b;\n	passing(override)	
 create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n	passing(override)	
 create_model.test :: create model Z\noptions (abc=def, xyz=@bad_param)\nas select 1 c;\n :: #2	passing(override)	

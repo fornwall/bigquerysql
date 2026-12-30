@@ -12,7 +12,9 @@ use crate::analyzer::{Analyzer, Scope, output_columns};
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::model::{self, Hyperparameter};
+use crate::bigquery::model_training::Training;
 use crate::bigquery::tables_before_analysis::TableLookup;
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -33,14 +35,15 @@ impl Analyzer<'_> {
         if let Some(error) = model::clause_error(stmt) {
             return Err(error);
         }
-        if let Some(error) = model::training_error(stmt, &option_list) {
+        let training = Training::of(&option_list);
+        if let Err(error) = training.check_options(stmt) {
             for query in model::queries_of(stmt) {
                 self.look_up_tables(&TableLookup::of(Node::Query(query)))?;
             }
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {
                 self.property_graph_named(&graph.name_strs(), Some(graph.span))?;
             }
-            reject!("{error}");
+            return Err(error);
         }
         let create_mode = create_mode_of!(stmt, "CREATE MODEL")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE MODEL")?;
@@ -77,6 +80,16 @@ impl Analyzer<'_> {
                 query: output.scan,
                 output_column_list: output.output_column_list,
             });
+        }
+
+        let trains_with = aliased_query_list
+            .iter()
+            .find(|aliased| aliased.alias == "training_data")
+            .map_or(&output_column_list, |aliased| &aliased.output_column_list);
+        if (query.is_some() || !aliased_query_list.is_empty())
+            && let Err(error) = training.check_columns(trains_with, stmt.transform.as_ref())
+        {
+            self.deferred_errors.defer(Before::Names, error);
         }
 
         Ok(r::Statement::CreateModel(r::CreateModelStmt {

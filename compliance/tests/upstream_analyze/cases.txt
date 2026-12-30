@@ -1348,7 +1348,7 @@ CREATE EXTERNAL TABLE et (x INT64, y STRING) OPTIONS(format = "CSV", uris = ["gs
 CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL OPTIONS(description = "d")) OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
 CREATE EXTERNAL TABLE et WITH CONNECTION connection1 OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
 CREATE MODEL m OPTIONS(model_type = "linear_reg") AS SELECT 1 AS label, 2 AS f
-CREATE MODEL m REMOTE OPTIONS(endpoint = "e")
+CREATE MODEL m REMOTE WITH CONNECTION connection1 OPTIONS(endpoint = "e")
 
 # --- UPDATE ... SET on a struct field path ------------------------------------
 # A nested field update marks its target column READ_WRITE. Sibling paths merge

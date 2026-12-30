@@ -499,6 +499,14 @@ const MODEL_TYPES: Names = "ARIMA ARIMA_PLUS ARIMA_PLUS_XREG AUTOENCODER AUTOML_
      KMEANS LINEAR_REG LOGISTIC_REG MATRIX_FACTORIZATION ONNX PCA RANDOM_FOREST_CLASSIFIER \
      RANDOM_FOREST_REGRESSOR TENSORFLOW TENSORFLOW_LITE TRANSFORM_ONLY XGBOOST";
 
+const REMOTE_SERVICE_TYPES: Names = "CLOUD_AI_DOCUMENT_V1 CLOUD_AI_NATURAL_LANGUAGE_V1 \
+     CLOUD_AI_SPEECH_TO_TEXT_V2 CLOUD_AI_TRANSLATE_V3 CLOUD_AI_VISION_V1";
+
+const TUNING_OBJECTIVES: Names = "ACCURACY AVERAGE_RANK DAVIES_BOULDIN_INDEX EXPLAINED_VARIANCE \
+     F1_SCORE LOG_LOSS MEAN_ABSOLUTE_ERROR MEAN_AVERAGE_PRECISION MEAN_SQUARED_ERROR \
+     MEAN_SQUARED_LOG_ERROR MEDIAN_ABSOLUTE_ERROR NORMALIZED_DISCOUNTED_CUMULATIVE_GAIN PRECISION \
+     R2_SCORE RECALL ROC_AUC";
+
 const HOLIDAY_REGIONS: Names = "GLOBAL NA JAPAC EMEA LAC AE AR AT AU BE BR CA CH CL CN CO CZ DE DK \
      DZ EC EE EG ES FI FR GB GR HK HU ID IE IL IN IR IT JP KR LV MA MX MY NG NL NO NZ PE PH PK PL \
      PT RO RS RU SA SE SG SI SK TH TR TW UA US VE VN ZA";
@@ -533,25 +541,65 @@ const CREATE_MODEL: Options = &[
     (T::Interval, "endpoint_idle_ttl"),
     (
         T::String,
-        "accelerator_type activation_fn booster_type category_encoding_method \
-         contribution_metric dart_normalize_type data_frequency data_split_col \
-         data_split_method document_processor endpoint evaluation_task \
-         feedback_type hparam_tuning_algorithm hugging_face_model_id hugging_face_token \
-         instance_weight_col is_test_col item_col kmeans_init_col kmeans_init_method \
-         kms_key_name learn_rate_strategy machine_type metric_col model_garden_model_name \
-         model_path model_registry objective optimize_strategy pca_solver \
-         prompt_col pruning_method rating_col remote_service_type reservation_affinity_key \
-         reservation_affinity_type speech_recognizer tf_version time_series_data_col \
-         time_series_timestamp_col tree_method user_col vertex_ai_model_id xgboost_version",
+        "accelerator_type activation_fn contribution_metric data_split_col document_processor \
+         endpoint evaluation_task hugging_face_model_id hugging_face_token instance_weight_col \
+         is_test_col item_col kmeans_init_col kms_key_name machine_type metric_col \
+         model_garden_model_name model_path objective prompt_col rating_col \
+         reservation_affinity_key speech_recognizer tf_version time_series_data_col \
+         time_series_timestamp_col user_col vertex_ai_model_id xgboost_version",
     ),
+    (T::Name("DART GBTREE"), "booster_type"),
+    (
+        T::Name("DUMMY_ENCODING LABEL_ENCODING ONE_HOT_ENCODING TARGET_ENCODING"),
+        "category_encoding_method",
+    ),
+    (T::Name("FOREST TREE"), "dart_normalize_type"),
+    (
+        T::Name("AUTO_FREQUENCY DAILY HOURLY MONTHLY PER_MINUTE QUARTERLY WEEKLY YEARLY"),
+        "data_frequency",
+    ),
+    (
+        T::Name("AUTO_SPLIT CUSTOM NO_SPLIT RANDOM SEQ"),
+        "data_split_method",
+    ),
+    (T::Name("EXPLICIT IMPLICIT"), "feedback_type"),
+    (
+        T::Name("GRID_SEARCH RANDOM_SEARCH VIZIER_DEFAULT"),
+        "hparam_tuning_algorithm",
+    ),
+    (
+        T::Name("CUSTOM KMEANS++ KMEANS_PLUS_PLUS RANDOM"),
+        "kmeans_init_method",
+    ),
+    (T::Name("CONSTANT LINE_SEARCH"), "learn_rate_strategy"),
+    (T::Name("VERTEX_AI"), "model_registry"),
+    (
+        T::Name("AUTO_STRATEGY BATCH_GRADIENT_DESCENT NORMAL_EQUATION"),
+        "optimize_strategy",
+    ),
+    (T::Name("AUTO FULL RANDOMIZED"), "pca_solver"),
+    (
+        T::Name("NO_PRUNING PRUNE_REDUNDANT_INSIGHTS"),
+        "pruning_method",
+    ),
+    (
+        T::Name("ANY_RESERVATION NO_RESERVATION SPECIFIC_RESERVATION"),
+        "reservation_affinity_type",
+    ),
+    (T::Name("APPROX AUTO EXACT HIST"), "tree_method"),
+    (T::Name(REMOTE_SERVICE_TYPES), "remote_service_type"),
     (T::Name(DISTANCE_TYPES), "distance_type"),
     (T::Name(MODEL_TYPES), "model_type"),
     (T::Int64Array, "hidden_units"),
     (
         T::StringArray,
-        "dimension_id_cols hierarchical_time_series_cols hparam_tuning_objectives \
-         input_label_cols labels reservation_affinity_values seasonalities \
-         vertex_ai_model_version_aliases",
+        "dimension_id_cols hierarchical_time_series_cols input_label_cols labels \
+         reservation_affinity_values vertex_ai_model_version_aliases",
+    ),
+    (T::NameArray(TUNING_OBJECTIVES), "hparam_tuning_objectives"),
+    (
+        T::NameArray("AUTO DAILY HOURLY MONTHLY NO_SEASONALITY QUARTERLY WEEKLY YEARLY"),
+        "seasonalities",
     ),
     (T::ClassWeights, "class_weights"),
     (T::ArimaOrder, "non_seasonal_order"),
