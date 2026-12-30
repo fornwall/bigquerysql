@@ -133,7 +133,11 @@ pub(crate) fn option_of_another_entity(
         "data_policies",
         "data_governance_tags",
     ];
-    let is_set = |name: &&str| options.iter().any(|option| option.name.eq_ignore_case(name));
+    let is_set = |name: &&str| {
+        options
+            .iter()
+            .any(|option| option.name.eq_ignore_case(name))
+    };
     let name = NAMES.into_iter().find(is_set)?;
     Some(Error::analysis(
         AnalysisKind::InvalidValue,

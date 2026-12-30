@@ -385,6 +385,9 @@ CREATE PROCEDURE p() OPTIONS (description = 1 NOT IN (1, 2)) BEGIN END
 
 # A sql procedure rejects spark options in a fixed order
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = NULL) BEGIN END
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (properties = [], jar_uris = ARRAY<STRING>[]) BEGIN END
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (jar_uris = [], main_class = 'x') BEGIN END
+  Query error: Invalid main_class option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'sPaRk') BEGIN END
   Query error: Invalid engine option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (ENGINE = 'spark') BEGIN END
@@ -428,7 +431,7 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python AS 'x'
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE python AS 'x'
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w']) LANGUAGE python AS 'x'
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = '') LANGUAGE python
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
@@ -835,6 +838,10 @@ CREATE PROCEDURE IF NOT EXISTS sq_scratch.zz_p(OUT x INT64) EXTERNAL SECURITY IN
   Invalid value: Connection is required to create a spark procedure at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
   Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE java
+  Invalid value: Exactly one of the main class or the main file URI must exist for language JAVA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE Scala AS ' '
   Invalid value: Definition body is not supported for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE java AS 'x'

@@ -9,7 +9,9 @@ use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::bigquery::object_name::{ObjectKind, created_routine_error, qualifier_error};
-use crate::bigquery::option_setting::{failed_to_evaluate, not_constant, specified_more_than_once};
+use crate::bigquery::option_setting::{
+    failed_to_evaluate, is_unset, not_constant, specified_more_than_once,
+};
 use crate::bigquery::routine_language::{self, SQL, is_spark_language};
 use crate::catalog::{
     ConstantEvaluation, ConstantEvaluator, ProcedureBody, checked, evaluated_constant,
@@ -311,9 +313,9 @@ impl Analyzer<'_> {
 }
 
 fn is_set(options: &[r::ResolvedOption], name: &str) -> bool {
-    options
-        .iter()
-        .any(|option| option.name.eq_ignore_case(name) && !option.value.is_null_literal())
+    options.iter().any(|option| {
+        option.name.eq_ignore_case(name) && !option.value.as_literal().is_some_and(is_unset)
+    })
 }
 
 fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<()> {

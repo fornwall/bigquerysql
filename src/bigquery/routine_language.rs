@@ -40,8 +40,8 @@ const SPARK_OPTIONS: [&str; 10] = [
     "main_class",
 ];
 
-/// The error for the first Spark option a SQL procedure sets to a value other than
-/// `NULL`, as `is_set` reports for each option name.
+/// The error for the first Spark option that a SQL procedure sets, as `is_set` reports for each
+/// option name.
 pub(crate) fn spark_option_of_sql_procedure_error(is_set: impl Fn(&str) -> bool) -> Option<String> {
     SPARK_OPTIONS
         .into_iter()
@@ -50,9 +50,9 @@ pub(crate) fn spark_option_of_sql_procedure_error(is_set: impl Fn(&str) -> bool)
 }
 
 /// The error for a Spark procedure in `language`, with a non-empty definition body when
-/// `has_body`, and a connection when `has_connection`. `is_set` tells whether an option, by its lower-case name, is
-/// set to a value other than `NULL`. `None` if there is none, or if BigQuery may first report an option value, with
-/// an error that is not known.
+/// `has_body`, and a connection when `has_connection`. `is_set` tells whether an option, by its
+/// lower-case name, is set. `None` if there is none, or if BigQuery may first report an option
+/// value, with an error that is not known.
 ///
 /// A Java or Scala procedure runs a main class or a main file and a Python procedure its body or
 /// a main file; those rules apply before every option value check, and the missing
