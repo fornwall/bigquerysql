@@ -243,7 +243,18 @@ impl Aggregation {
             reject!(*span, "{GROUPING_NEEDS_A_GROUP_BY_KEY}");
         }
         let hint_list = std::mem::take(&mut self.hints);
+        // The sort key of an aggregate after the select list may read what an item computes.
+        let reads_an_item = |computed: &r::ComputedColumn| {
+            *computed.column.table_name == *ORDER_BY_PRODUCER
+                && r::visit::Node::Expr(&computed.expr)
+                    .columns_read(|_| {})
+                    .iter()
+                    .any(|column| self.precomputed(column.id).is_some())
+        };
+        let first = self.pre_aggregate_list.iter().position(reads_an_item);
+        let keys = first.map(|at| self.pre_aggregate_list.split_off(at));
         let input = super::wrap_in_project(input, self.pre_aggregate_list);
+        let input = super::wrap_in_project(input, keys.unwrap_or_default());
         let column_list = self
             .group_by_list
             .iter()

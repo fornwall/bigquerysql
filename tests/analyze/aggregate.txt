@@ -223,3 +223,7 @@ SELECT MAX(a) + 1 AS k, MAX(b) AS k FROM (SELECT 1 AS a, 2 AS b) HAVING SUM(k) >
   Column name k is ambiguous at [1:77]
 SELECT RANK() OVER (ORDER BY MAX(a)) + 1 AS k, 1 AS k FROM (SELECT 1 AS a, 2 AS b) ORDER BY SUM(k)
   Column name k is ambiguous at [1:97]
+
+# The ORDER BY of an aggregate after the select list may read a computed item by its alias
+SELECT UPPER(b) AS k FROM (SELECT 'a' AS b, 1 AS a) GROUP BY k HAVING STRING_AGG(b ORDER BY LOWER(k)) = 'a'
+SELECT UPPER(b) AS k, STRING_AGG(b ORDER BY LOWER(b)) FROM (SELECT 'a' AS b, 1 AS a) GROUP BY k ORDER BY STRING_AGG(b ORDER BY LOWER(b), LOWER(k))
