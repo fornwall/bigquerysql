@@ -380,10 +380,10 @@ fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
     };
     // BigQuery looks for the function of a call before it resolves the arguments, but for these.
     match expr {
-        E::FunctionCall {
+        E::FunctionCall(ast::FunctionCall {
             chained_base: Some(operand),
             ..
-        } => reject_call_or_parameter(operand)?,
+        }) => reject_call_or_parameter(operand)?,
         E::Extract { source, .. } => reject_call_or_parameter(source)?,
         E::IntervalExpr { value, .. } => reject_call_or_parameter(value)?,
         _ => {}
@@ -452,7 +452,7 @@ fn missing_function(expr: &ast::Expr) -> Option<(String, Span)> {
     use BuiltinFunction as B;
     use ast::Expr as E;
     let (function, span) = match expr {
-        E::FunctionCall { name, args, .. } => {
+        E::FunctionCall(ast::FunctionCall { name, args, .. }) => {
             let mut names = name.name_strs();
             if let ([name], [E::Star { .. }]) = (&*names, &**args)
                 && name.eq_ignore_case("COUNT")

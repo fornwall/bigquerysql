@@ -34,7 +34,7 @@ impl Parser<'_> {
                 .any(|name| word.eq_ignore_case(name))
             {
                 let span = self.bump();
-                return Expr::FunctionCall {
+                return Expr::FunctionCall(FunctionCall {
                     name: self.path_from(span),
                     chained_base: None,
                     args: Vec::new(),
@@ -42,7 +42,7 @@ impl Parser<'_> {
                     modifiers: None,
                     hint: None,
                     span,
-                };
+                });
             }
         }
         let path = self.parse_path_expression_deferring_dot();
@@ -68,7 +68,7 @@ impl Parser<'_> {
     ) -> Expr {
         let hint = self.parse_optional_hint().map(Box::new);
         let is_estimator = hint.is_none() && self.at(kw::WITHIN);
-        let call = Expr::FunctionCall {
+        let call = FunctionCall {
             name: path,
             chained_base: base.map(Spine::new),
             args,
@@ -79,18 +79,18 @@ impl Parser<'_> {
         };
         if is_estimator {
             return Expr::EstimatorFunctionCall {
-                function: Spine::new(call),
+                function: Box::new(call),
                 bounds: self.parse_within_clause(),
                 span: start.to(self.prev_span()),
             };
         }
         if !self.at(kw::OVER) {
-            return call;
+            return Expr::FunctionCall(call);
         }
         let window = self.parse_over_clause();
         Expr::AnalyticFunctionCall {
             span: start.to(window.span),
-            function: Spine::new(call),
+            function: Box::new(call),
             window: Box::new(window),
         }
     }

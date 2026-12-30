@@ -1,6 +1,28 @@
-use super::super::node::{Nodes, node};
+use super::super::node::{Nodes, node, with_modifiers};
 use super::super::visit::Node;
-use super::super::{Expr, GroupBy, Having, LimitOffset, OptionsList, OrderBy, WhereClause};
+use super::super::{
+    Expr, GroupBy, Having, Hint, LimitOffset, OptionsList, OrderBy, PathExpression, WhereClause,
+};
+use crate::spine::Spine;
+
+node! {
+    /// `name([DISTINCT] argument, ... [modifiers])`; `chained_base` holds `x` in a chained call
+    /// such as `x.f()` or `x.(path.f)()`.
+    FunctionCall {
+        name: PathExpression,
+        chained_base: Option<Spine<Expr>>,
+        args: Vec<Expr>,
+        -distinct: bool,
+        modifiers: Option<Box<CallModifiers>>,
+        hint: Option<Box<Hint>>,
+    } as with_modifiers(
+        "FunctionCall",
+        &[
+            distinct.then_some("distinct=true"),
+            chained_base.is_some().then_some("is_chained_call=true"),
+        ],
+    ),
+}
 
 /// The clauses a function call may carry inside its parentheses after the arguments, such as
 /// `IGNORE NULLS`, `ORDER BY` and `LIMIT`.

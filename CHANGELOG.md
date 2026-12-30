@@ -11,6 +11,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   and `CreateProcedureStmt::arguments` hold; `Procedure` and `ProcedureSignature` are gone.
 - In the resolved tree a connection is its name in place of a `Connection`, `PivotScan::for_expr` is
   a `PivotExpr`, and `GraphPathScan::cost_supertype` replaces `path_cost`.
+- `ast::Expr::FunctionCall` holds a node `FunctionCall`, which is also the `function` of an
+  `AnalyticFunctionCall` and an `EstimatorFunctionCall`.
 
 ## 0.5.0 - 2026-12-30
 

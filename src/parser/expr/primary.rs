@@ -121,7 +121,7 @@ impl Parser<'_> {
                     }
                 }
                 TokenKind::LParen => {
-                    let message = if matches!(expr, Expr::FunctionCall { .. }) {
+                    let message = if matches!(expr, Expr::FunctionCall(_)) {
                         "Double function call parentheses"
                     } else {
                         "Function call cannot be applied to this expression. \

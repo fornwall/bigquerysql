@@ -8,8 +8,8 @@ use super::unicode::valid_table_id_char;
 use crate::ascii::{AsciiCase as _, has_identifier_spelling, is_identifier_byte};
 use crate::ast::visit::Node;
 use crate::ast::{
-    AlterObject, CreateScope, Expr, Identifier, IndexType, PathExpression, SchemaObjectKind,
-    Statement, StatementKind, TableClauseSource, TablePathBase, ViewKind,
+    AlterObject, CreateScope, Identifier, IndexType, PathExpression, SchemaObjectKind, Statement,
+    StatementKind, TableClauseSource, TablePathBase, ViewKind,
 };
 use crate::error::{AnalysisKind, Error};
 
@@ -231,8 +231,8 @@ pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
             }
         }
         match node {
-            Node::Expr(Expr::FunctionCall { name, .. }) if is_checked_call(name) => {
-                add(name, ObjectKind::Routine, 1);
+            Node::FunctionCall(call) if is_checked_call(&call.name) => {
+                add(&call.name, ObjectKind::Routine, 1);
             }
             Node::Tvf(call) if is_checked_call(&call.name) => {
                 add(&call.name, ObjectKind::Routine, 1);

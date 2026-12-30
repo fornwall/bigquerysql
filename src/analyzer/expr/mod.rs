@@ -324,7 +324,7 @@ impl Analyzer<'_> {
                 query,
                 span,
             } => self.resolve_expression_subquery(*modifier, hint.as_deref(), query, *span, scope),
-            call @ E::FunctionCall { .. } => self.resolve_function_call(call, scope),
+            E::FunctionCall(call) => self.resolve_function_call(call, scope),
         }
     }
 }

@@ -298,10 +298,9 @@ pub(super) fn group_by_modifier_calls(expr: &ast::Expr, src: &str) -> Option<Cal
     while let Some(node) = descendants.next() {
         match node {
             Node::Query(_) => descendants.skip_children(),
-            Node::Expr(ast::Expr::FunctionCall { modifiers, .. }) => {
-                has_group_by_modifiers |= modifiers
-                    .as_deref()
-                    .is_some_and(|modifiers| modifiers.group_by.is_some());
+            Node::FunctionCall(call) => {
+                let modifiers = call.modifiers.as_deref();
+                has_group_by_modifiers |= modifiers.is_some_and(|it| it.group_by.is_some());
             }
             Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => analytic = true,
             _ => {}
@@ -340,8 +339,8 @@ fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
                 descendants.skip_children();
                 false
             }
-            Node::Expr(ast::Expr::FunctionCall { name, .. }) if kind.allows_aggregation() => {
-                let [name] = name.names.as_slice() else {
+            Node::FunctionCall(call) if kind.allows_aggregation() => {
+                let [name] = call.name.names.as_slice() else {
                     return true;
                 };
                 BuiltinFunction::lookup(&[name.as_str()])

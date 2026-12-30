@@ -113,9 +113,9 @@ impl Analyzer<'_> {
         &mut self,
         entry: &ast::OptionsEntry,
     ) -> Result<Option<r::Expr>> {
-        let ast::Expr::FunctionCall {
+        let ast::Expr::FunctionCall(ast::FunctionCall {
             name, args, span, ..
-        } = entry.value.unparenthesized()
+        }) = entry.value.unparenthesized()
         else {
             return Ok(None);
         };

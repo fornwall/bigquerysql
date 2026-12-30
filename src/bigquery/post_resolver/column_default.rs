@@ -188,7 +188,7 @@ fn unknown_name(default: &r::ColumnDefaultValue) -> Option<String> {
     }
     let written = crate::parser::parse_expression(&default.sql).ok()?;
     written.as_node().descendants().find_map(|node| match node {
-        Node::Expr(ast::Expr::FunctionCall { name, .. }) => {
+        Node::FunctionCall(ast::FunctionCall { name, .. }) => {
             let names = name.name_strs();
             let called = match names.as_slice() {
                 [safe, called @ ..] if safe.eq_ignore_case("SAFE") && !called.is_empty() => called,

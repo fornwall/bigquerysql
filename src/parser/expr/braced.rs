@@ -130,14 +130,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_braced_constructor_suffix(&mut self, expr: Expr) -> Expr {
-        let is_update_call = match &expr {
-            Expr::FunctionCall { name, .. } => matches!(
-                name.names.as_slice(),
-                [only] if only.name.eq_ignore_case("update")
-                    && !self.text(only.span).starts_with('`')
-            ),
-            _ => false,
-        };
+        let is_update_call = matches!(&expr, Expr::FunctionCall(call)
+            if matches!(&call.name.names[..], [name] if name.name.eq_ignore_case("update")
+                && !self.text(name.span).starts_with('`')));
         let ctor = self.parse_bare_braced_constructor();
         let span = expr.span_with_parentheses().to(ctor.span());
         if is_update_call {

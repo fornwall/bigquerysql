@@ -664,16 +664,11 @@ fn reject_measure_syntax(property: &ast::GraphDerivedProperty) -> Result<()> {
     if property.alias.is_none() {
         reject!(property.span, "alias is required for MEASURE property");
     }
-    if let ast::Expr::FunctionCall {
-        span,
-        distinct,
-        modifiers,
-        ..
-    } = property.expr.unparenthesized()
-        && (*distinct || modifiers.is_some())
+    if let ast::Expr::FunctionCall(call) = property.expr.unparenthesized()
+        && (call.distinct || call.modifiers.is_some())
     {
         reject!(
-            *span,
+            call.span,
             "MEASURE expression cannot contain clauses such as GROUP BY, HAVING MIN/MAX etc."
         );
     }
@@ -683,7 +678,7 @@ fn reject_measure_syntax(property: &ast::GraphDerivedProperty) -> Result<()> {
 /// The argument of `MEASURE(...)`, if that is what a property is.
 fn measured_expr(expr: &ast::Expr) -> Option<&ast::Expr> {
     match expr.unparenthesized() {
-        ast::Expr::FunctionCall { name, args, .. } => match (&name.names[..], &args[..]) {
+        ast::Expr::FunctionCall(call) => match (&call.name.names[..], &call.args[..]) {
             ([only], [arg]) if only.name.eq_ignore_case("MEASURE") => Some(arg),
             _ => None,
         },

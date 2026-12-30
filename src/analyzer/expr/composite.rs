@@ -265,11 +265,11 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if let ast::Expr::FunctionCall { name, .. } = position
+        if let ast::Expr::FunctionCall(call) = position
             && let Some((element, args @ [_])) = subscript_call(position)
             && is_accessor(element)
         {
-            super::CallArguments::new(None, args).reject_alias(name)?;
+            super::CallArguments::new(None, args).reject_alias(&call.name)?;
         }
         match base.ty() {
             Type::Struct(fields) => {
@@ -345,7 +345,7 @@ impl Analyzer<'_> {
             )
         };
         let call = subscript_call(position);
-        if call.is_none() && matches!(position, ast::Expr::FunctionCall { .. }) {
+        if call.is_none() && matches!(position, ast::Expr::FunctionCall(_)) {
             return Err(must_be_wrapped());
         }
         let (name, arg) = match call {
@@ -495,25 +495,20 @@ pub(super) fn is_map_accessor(name: &str) -> bool {
 }
 
 fn subscript_call(position: &ast::Expr) -> Option<(&str, &[ast::Expr])> {
-    let ast::Expr::FunctionCall {
+    let ast::Expr::FunctionCall(ast::FunctionCall {
         name,
-        chained_base,
+        chained_base: None,
         args,
-        distinct,
-        modifiers,
-        hint,
+        distinct: false,
+        modifiers: None,
+        hint: None,
         ..
-    } = position
+    }) = position
     else {
         return None;
     };
-    if name.names.len() != 1
-        || chained_base.is_some()
-        || *distinct
-        || modifiers.is_some()
-        || hint.is_some()
-    {
-        return None;
+    match &name.names[..] {
+        [name] => Some((name.as_str(), args)),
+        _ => None,
     }
-    Some((name.names[0].as_str(), args.as_slice()))
 }

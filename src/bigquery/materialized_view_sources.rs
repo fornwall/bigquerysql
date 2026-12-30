@@ -26,8 +26,8 @@ pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
     }
     for node in ast::visit::Node::Query(query).descendants() {
         match node {
-            ast::visit::Node::Expr(ast::Expr::FunctionCall { name, .. }) => {
-                if let Ok(function) = catalog.find_function(&name.name_strs()) {
+            ast::visit::Node::FunctionCall(call) => {
+                if let Ok(function) = catalog.find_function(&call.name.name_strs()) {
                     sources.read_function(&function, 1)?;
                 }
             }

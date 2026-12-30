@@ -4,7 +4,7 @@ mod operand;
 pub use call::*;
 pub use operand::*;
 
-use super::node::{node, with_modifiers};
+use super::node::node;
 use super::visit::SyntaxNode;
 use super::{
     Alias, GraphLabelExpr, Hint, Identifier, PathExpression, Query, SelectList, Type,
@@ -56,27 +56,13 @@ node! {
             shift_loc: Location,
             right: Box<Expr>,
         } as format!("BitwiseShiftExpression({})", op.symbol()),
-        /// `name([DISTINCT] argument, ... [modifiers])`; `chained_base` holds `x` in a chained
-        /// call such as `x.f()` or `x.(path.f)()`.
-        FunctionCall {
-            name: PathExpression,
-            chained_base: Option<Spine<Expr>>,
-            args: Vec<Expr>,
-            -distinct: bool,
-            modifiers: Option<Box<CallModifiers>>,
-            hint: Option<Box<Hint>>,
-        } as with_modifiers(
-            "FunctionCall",
-            &[
-                distinct.then_some("distinct=true"),
-                chained_base.is_some().then_some("is_chained_call=true"),
-            ],
-        ),
+        /// A function call without `OVER` or `WITHIN`.
+        FunctionCall(FunctionCall),
         /// `function_call OVER window`.
-        AnalyticFunctionCall { function: Spine<Expr>, window: Box<WindowSpecification> },
+        AnalyticFunctionCall { function: Box<FunctionCall>, window: Box<WindowSpecification> },
         /// `function_call WITHIN (...)`, which BigQuery parses but allows in no clause; `bounds`
         /// holds the expressions of the range.
-        EstimatorFunctionCall { function: Spine<Expr>, bounds: Vec<Expr> },
+        EstimatorFunctionCall { function: Box<FunctionCall>, bounds: Vec<Expr> },
         /// `SEQUENCE name` as a function argument.
         SequenceArg { path: PathExpression },
         /// `MODEL name` as a function argument.
@@ -260,14 +246,6 @@ macro_rules! chained {
             ..
         } | Expr::Binary { left: $operand, .. }
             | Expr::BitwiseShift { left: $operand, .. }
-            | Expr::AnalyticFunctionCall {
-                function: $operand,
-                ..
-            }
-            | Expr::EstimatorFunctionCall {
-                function: $operand,
-                ..
-            }
             | Expr::GraphIsLabeled { expr: $operand, .. }
             | Expr::ArrayElement {
                 array: $operand,
@@ -280,10 +258,10 @@ macro_rules! chained {
             | Expr::DotIdentifier { expr: $operand, .. }
             | Expr::DotGeneralizedField { expr: $operand, .. }
             | Expr::BracedConstructorExtendedExpr { expr: $operand, .. }
-            | Expr::FunctionCall {
+            | Expr::FunctionCall(FunctionCall {
                 chained_base: Some($operand),
                 ..
-            }
+            })
     };
 }
 
@@ -291,18 +269,21 @@ impl SpineNode for Expr {
     fn spine_child(&self) -> Option<&Self> {
         match self {
             chained!(operand) => Some(operand),
+            Expr::AnalyticFunctionCall { function, .. }
+            | Expr::EstimatorFunctionCall { function, .. } => function.chained_base.as_deref(),
             _ => None,
         }
     }
 
     fn take_spine_child(&mut self) -> Option<Self> {
-        match self {
-            chained!(operand) => {
-                let span = Span { start: 0, end: 0 };
-                Some(std::mem::replace(operand, Expr::NullLiteral { span }))
-            }
-            _ => None,
-        }
+        let operand = match self {
+            chained!(operand) => operand,
+            Expr::AnalyticFunctionCall { function, .. }
+            | Expr::EstimatorFunctionCall { function, .. } => function.chained_base.as_mut()?,
+            _ => return None,
+        };
+        let span = Span { start: 0, end: 0 };
+        Some(std::mem::replace(operand, Expr::NullLiteral { span }))
     }
 }
 

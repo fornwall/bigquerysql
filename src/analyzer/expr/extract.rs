@@ -124,21 +124,19 @@ pub(super) fn resolve_date_part_argument(part: &ast::Expr) -> Result<DateTimesta
             }
             (&path.names[0], None)
         }
-        ast::Expr::FunctionCall {
-            name,
-            chained_base,
-            args,
-            distinct,
-            modifiers,
-            span,
-            ..
-        } => {
+        ast::Expr::FunctionCall(call) => {
+            let name = &call.name;
             if name.names.len() != 1 {
                 return Err(invalid_date_part_name(true, &name.to_sql(), name.span));
             }
-            if args.len() != 1 || *distinct || modifiers.is_some() || chained_base.is_some() {
+            let args = &call.args;
+            if args.len() != 1
+                || call.distinct
+                || call.modifiers.is_some()
+                || call.chained_base.is_some()
+            {
                 reject!(
-                    super::call_error_span(chained_base.as_deref(), name, *span),
+                    super::call_error_span(call, call.span),
                     "Found invalid date part argument function call syntax for {}()",
                     name.to_sql()
                 );

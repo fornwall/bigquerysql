@@ -3,7 +3,7 @@
 //! the policy's `filterPredicate`.
 
 use super::expr::UnaryOp;
-use super::{Expr, PathExpression, PredicateRhs, TypeKind};
+use super::{Expr, FunctionCall, PathExpression, PredicateRhs, TypeKind};
 use crate::lexer::keyword::to_identifier_literal;
 
 pub(crate) fn expression_sql(src: &str, expr: &Expr) -> String {
@@ -190,7 +190,7 @@ impl Formatter<'_> {
                 self.path(name);
                 self.print(")");
             }
-            Expr::FunctionCall {
+            Expr::FunctionCall(FunctionCall {
                 name,
                 chained_base: None,
                 args,
@@ -198,7 +198,7 @@ impl Formatter<'_> {
                 modifiers: None,
                 hint: None,
                 ..
-            } => {
+            }) => {
                 self.path(name);
                 self.print("(");
                 self.indentation += 1;

@@ -450,8 +450,8 @@ impl Analyzer<'_> {
                 named.tables.insert(path.name_strs().join("."));
             }
         }
-        let calls = body.descendants().filter_map(|node| match node.as_expr() {
-            Some(ast::Expr::FunctionCall { name, .. }) => Some(name.name_strs()),
+        let calls = body.descendants().filter_map(|node| match node {
+            Node::FunctionCall(call) => Some(call.name.name_strs()),
             _ => None,
         });
         for name in calls {

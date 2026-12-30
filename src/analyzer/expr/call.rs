@@ -102,13 +102,10 @@ impl<'a> CallArguments<'a> {
     }
 }
 
-pub(crate) fn call_error_span(
-    chained_base: Option<&ast::Expr>,
-    name: &ast::PathExpression,
-    whole: Span,
-) -> Span {
-    if chained_base.is_some() {
-        name.span
+/// Where an error in `call` is, which spans `whole` with its OVER clause.
+pub(crate) fn call_error_span(call: &ast::FunctionCall, whole: Span) -> Span {
+    if call.chained_base.is_some() {
+        call.name.span
     } else {
         whole
     }
@@ -234,30 +231,21 @@ pub(crate) struct UnresolvedCall<'a> {
 impl Analyzer<'_> {
     pub(super) fn resolve_function_call(
         &mut self,
-        call: &ast::Expr,
+        call: &ast::FunctionCall,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let ast::Expr::FunctionCall {
-            hint,
-            name,
-            chained_base,
-            ..
-        } = call
-        else {
-            unreachable!("only a function call reaches this resolver");
-        };
-        let hint_list = self.resolve_hint(hint.as_deref())?;
-        let (function, call) = self.resolve_called_function(call, scope, hint_list)?;
+        let hint_list = self.resolve_hint(call.hint.as_deref())?;
+        let (function, unresolved) = self.resolve_called_function(call, scope, hint_list)?;
         match function {
             Function::Builtin(BuiltinFunction::PropertyExists) => {
-                self.resolve_property_exists(&call, scope)
+                self.resolve_property_exists(&unresolved, scope)
             }
             function if self.calls_as_aggregate(&function) => {
-                self.resolve_aggregate_call(function, call, scope)
+                self.resolve_aggregate_call(function, unresolved, scope)
             }
-            function => self.resolve_scalar_call(function, call, scope),
+            function => self.resolve_scalar_call(function, unresolved, scope),
         }
-        .map_err(|error| self.suggest_parentheses_on_safe(chained_base.as_deref(), name, error))
+        .map_err(|error| self.suggest_parentheses_on_safe(call, error))
     }
 
     /// Whether a call of `function` without OVER aggregates, as one of an analytic function can
@@ -272,26 +260,16 @@ impl Analyzer<'_> {
     /// Looks up the function of a call without OVER and rejects the modifiers it does not take.
     fn resolve_called_function<'a>(
         &mut self,
-        call: &'a ast::Expr,
+        call: &'a ast::FunctionCall,
         scope: &Scope,
         hint_list: Vec<r::ResolvedOption>,
     ) -> Result<(Function, UnresolvedCall<'a>)> {
-        let ast::Expr::FunctionCall {
-            name,
-            chained_base: base,
-            modifiers,
-            span,
-            ..
-        } = call
-        else {
-            unreachable!("only `resolve_function_call` calls this");
-        };
-        let span = call_error_span(base.as_deref(), name, *span);
-        if base.is_some() {
-            reject_unchainable_modifiers(modifiers.as_deref(), span)?;
+        let span = call_error_span(call, call.span);
+        if call.chained_base.is_some() {
+            reject_unchainable_modifiers(call.modifiers.as_deref(), span)?;
         }
-        if name.names.len() == 1
-            && let Some(error) = element_wrapper_error(&name.names[0].name, span)
+        if let [name] = &call.name.names[..]
+            && let Some(error) = element_wrapper_error(&name.name, span)
         {
             return Err(error);
         }
@@ -320,23 +298,11 @@ impl Analyzer<'_> {
     /// Looks up the function that `call` names.
     pub(crate) fn look_up_call<'a>(
         &mut self,
-        call: &'a ast::Expr,
+        call: &'a ast::FunctionCall,
         scope: &Scope,
     ) -> Result<(Function, UnresolvedCall<'a>)> {
-        let ast::Expr::FunctionCall {
-            name: path,
-            chained_base,
-            args,
-            distinct,
-            modifiers,
-            hint: _,
-            span,
-        } = call
-        else {
-            unreachable!("the caller has a function call");
-        };
-        let base = chained_base.as_deref();
-        let span = call_error_span(base, path, *span);
+        let (path, base, args) = (&call.name, call.chained_base.as_deref(), &call.args);
+        let span = call_error_span(call, call.span);
         let is_safe = Self::safe_qualifier(path).is_some();
         let single = match &path.names[usize::from(is_safe)..] {
             [name] => Some(name.as_str()),
@@ -353,7 +319,7 @@ impl Analyzer<'_> {
         let Some(function) = self.look_up_function(names, is_safe)? else {
             return Err(self.function_not_found(path, base, span, scope));
         };
-        if *distinct
+        if call.distinct
             && let Function::Builtin(
                 BuiltinFunction::Corr | BuiltinFunction::CovarPop | BuiltinFunction::CovarSamp,
             ) = function
@@ -381,14 +347,14 @@ impl Analyzer<'_> {
             path,
             name,
             args: CallArguments::new(base, args),
-            distinct: *distinct,
+            distinct: call.distinct,
             span,
             error_mode: if is_safe {
                 r::ErrorMode::SafeErrorMode
             } else {
                 r::ErrorMode::DefaultErrorMode
             },
-            modifiers: modifiers.as_deref(),
+            modifiers: call.modifiers.as_deref(),
             hint_list: Vec::new(),
         };
         Ok((function, call))
@@ -711,16 +677,11 @@ impl Analyzer<'_> {
 
     /// Adds the parentheses of `.(SAFE.function)(...)` to the error for a base without a field
     /// named `SAFE`.
-    fn suggest_parentheses_on_safe(
-        &self,
-        base: Option<&ast::Expr>,
-        name: &ast::PathExpression,
-        error: Error,
-    ) -> Error {
-        if let Some(ast::Expr::DotIdentifier { name: field, .. }) = base
+    fn suggest_parentheses_on_safe(&self, call: &ast::FunctionCall, error: Error) -> Error {
+        if let Some(ast::Expr::DotIdentifier { name: field, .. }) = call.chained_base.as_deref()
             && field.name.eq_ignore_case(functions::SAFE_PREFIX)
             && error.span() == Some(field.span)
-            && let [function] = &name.names[..]
+            && let [function] = &call.name.names[..]
             && let Some(suggestion) =
                 self.parenthesized_function_suggestion(&[], &[&field.name, &function.name])
         {

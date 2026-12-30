@@ -105,7 +105,7 @@ impl Analyzer<'_> {
         let mut calls = Vec::new();
         for node in root.descendants() {
             match node {
-                Node::Expr(ast::Expr::FunctionCall { name, .. }) => calls.push((name, false)),
+                Node::FunctionCall(call) => calls.push((&call.name, false)),
                 Node::Tvf(call) => calls.push((&call.name, true)),
                 Node::GraphTableQuery(query) => graphs.extend(&query.graph),
                 Node::GqlGraphPatternQuery(query) => graphs.extend(&query.graph),

@@ -92,8 +92,9 @@ fn check_transform(transform: &ast::TransformClause) -> Result<()> {
                 has_subquery = true;
                 continue;
             }
-            Node::Expr(ast::Expr::FunctionCall { name, span, .. }) if !is_transform(name) => {
-                unsupported.push((span.end, name.to_sql().trim_matches('`').to_owned()));
+            Node::FunctionCall(call) if !is_transform(&call.name) => {
+                let name = call.name.to_sql();
+                unsupported.push((call.span.end, name.trim_matches('`').to_owned()));
             }
             _ => {}
         }

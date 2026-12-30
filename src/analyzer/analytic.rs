@@ -260,24 +260,13 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn resolve_analytic_call(
         &mut self,
-        call: &ast::Expr,
+        call: &ast::FunctionCall,
         window: &ast::WindowSpecification,
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let ast::Expr::FunctionCall {
-            name,
-            chained_base,
-            modifiers,
-            span: call_span,
-            ..
-        } = call
-        else {
-            unreachable!("the parser reads OVER only after a function call")
-        };
-        let base = chained_base.as_deref();
-        let call_span = super::expr::call_error_span(base, name, *call_span);
-        let span = super::expr::call_error_span(base, name, span);
+        let call_span = super::expr::call_error_span(call, call.span);
+        let span = super::expr::call_error_span(call, span);
         if let Some(message) = self.enclosing.analytic_call_error {
             reject!(span, "{message}");
         }
@@ -297,7 +286,7 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        let null_handling = self.analytic_call_modifiers(modifiers.as_deref(), call_span)?;
+        let null_handling = self.analytic_call_modifiers(call.modifiers.as_deref(), call_span)?;
         let (function, call) = self.look_up_call(call, scope)?;
         let WindowedCall {
             call,
