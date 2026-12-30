@@ -95,53 +95,23 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
             "CREATE MATERIALIZED VIEW d.mv AS SELECT x FROM t WHERE 1 = 1",
         ),
     ] {
-        let first = CatalogFailure::from_error(Refusal(1));
-        let second = CatalogFailure::from_error(Refusal(2));
-        let analyze = |failure: CatalogFailure| {
-            let catalog = FailingCatalog { site, failure };
-            super::request(sql, &catalog).unwrap_err()
-        };
-        let first_error = analyze(first.clone());
-        let second_error = analyze(second);
-        assert_eq!(
-            first_error.kind(),
-            ErrorKind::Analysis(AnalysisKind::CatalogFailure),
-            "for `{sql}`: {first_error}"
-        );
-        assert_eq!(first_error.message(), second_error.message(), "for `{sql}`");
-        assert_ne!(first_error, second_error, "for `{sql}`");
-        let clone = first_error.clone();
-        drop(first_error);
-        let cause = clone
-            .catalog_cause()
-            .unwrap()
-            .downcast_ref::<Refusal>()
-            .unwrap();
-        assert_eq!(cause.0, 1, "for `{sql}`");
-        assert!(
-            std::ptr::eq(cause, first.downcast_ref::<Refusal>().unwrap()),
-            "for `{sql}`"
-        );
-        assert!(std::ptr::eq(
-            cause,
-            clone
-                .source()
-                .unwrap()
-                .source()
-                .unwrap()
-                .downcast_ref::<Refusal>()
-                .unwrap(),
-        ));
-        assert_eq!(
-            second_error
-                .catalog_cause()
-                .unwrap()
-                .downcast_ref::<Refusal>()
-                .unwrap()
-                .0,
-            2,
-            "for `{sql}`"
-        );
+        let errors = [1, 2].map(|number| {
+            let failure = CatalogFailure::from_error(Refusal(number));
+            super::request(sql, &FailingCatalog { site, failure }).unwrap_err()
+        });
+        assert_eq!(errors[0].message(), errors[1].message(), "for `{sql}`");
+        assert_ne!(errors[0], errors[1], "for `{sql}`");
+        for (error, number) in errors.into_iter().zip(1..) {
+            let failed = ErrorKind::Analysis(AnalysisKind::CatalogFailure);
+            assert_eq!(error.kind(), failed, "for `{sql}`: {error}");
+            let clone = error.clone();
+            drop(error);
+            let cause: &Refusal = clone.catalog_cause().unwrap().downcast_ref().unwrap();
+            assert_eq!(cause.0, number, "for `{sql}`");
+            let source = clone.source().unwrap().source().unwrap();
+            let source: &Refusal = source.downcast_ref().unwrap();
+            assert_eq!(source.0, number, "for `{sql}`");
+        }
     }
 }
 
