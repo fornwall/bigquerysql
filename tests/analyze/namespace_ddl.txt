@@ -326,11 +326,11 @@ ALTER SCHEMA s SET OPTIONS(description = 'x'), SET OPTIONS(description = 'y')
 CREATE SCHEMA s OPTIONS(labels = IF(TRUE, [('a', 'b')], NULL), max_time_travel_hours = 1)
   unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 CREATE SCHEMA s OPTIONS(max_time_travel_hours = 1 + 0)
-  unsupported: a computed `max_time_travel_hours` in schema OPTIONS, whose value decides a rejection this analysis cannot evaluate
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 CREATE SCHEMA s OPTIONS(default_table_expiration_days = 1 / 48)
-  unsupported: a computed `default_table_expiration_days` in schema OPTIONS, whose value decides a rejection this analysis cannot evaluate
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 ALTER SCHEMA s SET OPTIONS(storage_billing_model = CONCAT('x', ''))
-  unsupported: a computed `storage_billing_model` in schema OPTIONS, whose value decides a rejection this analysis cannot evaluate
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
 
 # Alter schema reads the values of options it does not support
 ALTER SCHEMA opt_schema SET OPTIONS(location = GENERATE_UUID())

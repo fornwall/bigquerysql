@@ -289,8 +289,9 @@ fn declaration(
             option_values::property_graph_option_values(create, values)
         }
         S::CreateSchema(schema) => {
-            schema_options::created_option_values(&schema.option_list)?;
-            schema_options::expirations_are_positive(&mut schema.option_list, values)?;
+            schema_options::evaluate_options(&mut schema.option_list, values)?;
+            schema_options::not_for_a_new_schema(&schema.option_list)?;
+            schema_options::expirations_are_positive(&schema.option_list)?;
             collation::supported(&schema.collation_name)?;
             schema_options::expiration_labels_then_time_travel(&schema.option_list, values)
         }

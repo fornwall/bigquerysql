@@ -1,6 +1,7 @@
 use super::option_values::{OptionValueChecker, check_options};
 use super::*;
-use crate::bigquery::ddl_option::{DdlOption, OptionTarget, OptionType};
+use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::option_setting::unevaluated_option;
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
@@ -8,59 +9,60 @@ pub(super) const TIME_TRAVEL_HOURS: std::ops::RangeInclusive<i64> = 48..=168;
 pub(super) const TIME_TRAVEL_HOURS_STEP: i64 = 24;
 const UNSUPPORTED_CREATE_OPTIONS: [&str; 3] =
     ["primary_replica", "replica_kms_key", "failover_reservation"];
+/// The options whose value decides whether BigQuery accepts the statement.
+const VALUES_WITH_RULES: [&str; 4] = [
+    "default_table_expiration_days",
+    "default_partition_expiration_days",
+    "max_time_travel_hours",
+    "storage_billing_model",
+];
 const EXPIRATIONS: [&str; 2] = [
     "default_table_expiration_days",
     "default_partition_expiration_days",
 ];
 
-pub(super) fn option_value(declared: &DdlOption, option: &r::ResolvedOption) -> Result<()> {
-    match option.value.as_literal() {
-        Some(value) => {
-            let list = OptionTarget::Schema.list_name();
-            reject_if(declared.value_error(value, &option.name, list))
+/// Evaluates and judges the options of a dataset one after the other, and puts the values in the
+/// place of their expressions for the rules that follow.
+pub(super) fn evaluate_options(
+    options: &mut [r::ResolvedOption],
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    let list = OptionTarget::Schema.into();
+    let mut evaluated = Vec::new();
+    check_options(options, &list, &mut |declared, option| {
+        match values.valid_value(declared, option, &list)? {
+            Some(Cow::Owned(value)) => evaluated.push((declared.name, value)),
+            None if VALUES_WITH_RULES.contains(&declared.name) => return Err(unevaluated_option()),
+            Some(Cow::Borrowed(_)) | None => {}
         }
-        None if matches!(declared.ty, OptionType::Name(_)) => Err(unevaluated(&option.name)),
-        None => Ok(()),
+        Ok(())
+    })?;
+    for (name, value) in evaluated {
+        let mut options = options.iter_mut();
+        if let Some(option) = options.find(|option| option.name.eq_ignore_case(name)) {
+            option.set_evaluated_value(value);
+        }
     }
+    Ok(())
 }
 
-pub(super) fn created_option_values(options: &[r::ResolvedOption]) -> Result<()> {
-    check_options(options, &OptionTarget::Schema.into(), &mut option_value)?;
+pub(super) fn not_for_a_new_schema(options: &[r::ResolvedOption]) -> Result<()> {
     let mut unsupported = UNSUPPORTED_CREATE_OPTIONS.iter();
     let unsupported = unsupported.find(|name| has_option(options, name));
     reject_if(unsupported.map(|name| format!("CREATE SCHEMA does not support the option: {name}")))
 }
 
-pub(super) fn expirations_are_positive(
-    options: &mut [r::ResolvedOption],
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
-    let mut unevaluated_option = None;
-    for option in options {
-        if !EXPIRATIONS
-            .iter()
-            .any(|name| option.name.eq_ignore_case(name))
-        {
-            continue;
-        }
-        if option.name.eq_ignore_case(EXPIRATIONS[0])
-            && option.value.as_literal().is_none()
-            && let Some(value) = values
-                .value(option, &OptionTarget::Schema.into())?
-                .map(std::borrow::Cow::into_owned)
-        {
-            option.set_evaluated_value(value);
-        }
-        match option.value.as_literal() {
-            Some(r::Value::Null) => {}
+pub(super) fn expirations_are_positive(options: &[r::ResolvedOption]) -> Result<()> {
+    for name in EXPIRATIONS {
+        match named_option(options, name).and_then(|option| option.value.as_literal()) {
             Some(r::Value::Float64(days)) if *days > 0.0 => {}
             Some(r::Value::Float64(_)) => {
                 reject!("default_partition_expiration_days value in OPTIONS must be positive");
             }
-            _ => unevaluated_option = unevaluated_option.or(Some(option.name.as_str())),
+            _ => {}
         }
     }
-    unevaluated_option.map_or(Ok(()), |name| Err(unevaluated(name)))
+    Ok(())
 }
 
 pub(super) fn altered_schema(
@@ -120,7 +122,6 @@ pub(super) fn expiration_labels_then_time_travel(
         return Ok(());
     };
     match hours.value.as_literal() {
-        Some(r::Value::Null) => Ok(()),
         Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => Err(invalid!(
             "Invalid max_time_travel_hours: The provided value \"{hours}\" is outside the allowed \
              range. Please use a value between \"{}\" and \"{}\", in multiples of \
@@ -132,14 +133,6 @@ pub(super) fn expiration_labels_then_time_travel(
             "Invalid max_time_travel_hours: \"{hours}\" has to be multiple of \
              {TIME_TRAVEL_HOURS_STEP}."
         )),
-        Some(r::Value::Int64(_)) => Ok(()),
-        _ => Err(unevaluated(&hours.name)),
+        _ => Ok(()),
     }
-}
-
-fn unevaluated(name: &str) -> Error {
-    Error::unsupported(format!(
-        "a computed `{name}` in schema OPTIONS, whose value decides a rejection this analysis \
-         cannot evaluate"
-    ))
 }

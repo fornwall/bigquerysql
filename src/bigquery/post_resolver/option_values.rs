@@ -509,11 +509,11 @@ pub(super) fn altered_options(
             expiration_days.map_or(Ok(()), |days| positive_partition_expiration(&days))
         }
         OptionTarget::Schema => {
-            check_options(options, &target.into(), &mut schema_options::option_value)?;
+            schema_options::evaluate_options(options, values)?;
             if has_option(options, "replica_kms_key") {
                 reject!("Unknown option: replica_kms_key");
             }
-            schema_options::expirations_are_positive(options, values)
+            schema_options::expirations_are_positive(options)
         }
         _ => constant_options(options, target),
     }
