@@ -64,10 +64,6 @@ struct Window<'a> {
 }
 
 impl AnalyticState<'_> {
-    fn has_analytic(&self) -> bool {
-        !self.groups.is_empty()
-    }
-
     fn keys(&self, clause: Option<usize>) -> &[WindowKey] {
         clause.map_or(&[], |clause| &self.clauses[clause].keys)
     }
@@ -126,7 +122,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn has_analytic(&self) -> bool {
-        self.block.analytic.has_analytic()
+        !self.block.analytic.groups.is_empty()
     }
 
     pub(super) fn resolve_match_recognize_window(
@@ -475,29 +471,33 @@ impl<'a> Analyzer<'a> {
         let Some(modifiers) = modifiers else {
             return Ok(r::NullHandlingModifier::DefaultNullHandling);
         };
-        let reject = |at: Span, what: &str| {
-            Err(invalid!(
-                at,
-                "{what} is not supported on analytic functions"
-            ))
-        };
         if modifiers.group_by.is_some() || modifiers.having.is_some() {
             reject!(
                 span,
                 "GROUP BY modifiers not supported on analytic function calls."
             );
         }
-        if let Some(order_by) = &modifiers.order_by {
-            return reject(order_by.span, "ORDER BY in arguments");
-        }
-        if let Some(limit) = &modifiers.limit_offset {
-            return reject(limit.span, "LIMIT in arguments");
-        }
-        if let Some(having) = &modifiers.having_modifier {
-            return reject(having.span, "HAVING modifier");
-        }
-        if let Some(clamped) = &modifiers.clamped_between {
-            return reject(clamped.span, "CLAMPED BETWEEN");
+        let unsupported = [
+            (
+                modifiers.order_by.as_ref().map(|it| it.span),
+                "ORDER BY in arguments",
+            ),
+            (
+                modifiers.limit_offset.as_ref().map(|it| it.span),
+                "LIMIT in arguments",
+            ),
+            (
+                modifiers.having_modifier.as_ref().map(|it| it.span),
+                "HAVING modifier",
+            ),
+            (
+                modifiers.clamped_between.as_ref().map(|it| it.span),
+                "CLAMPED BETWEEN",
+            ),
+        ];
+        if let Some((at, what)) = (unsupported.into_iter()).find_map(|(at, what)| Some((at?, what)))
+        {
+            reject!(at, "{what} is not supported on analytic functions");
         }
         Ok(null_handling_modifier(modifiers.null_handling))
     }
@@ -731,7 +731,7 @@ impl<'a> Analyzer<'a> {
                     "only OFFSET PRECEDING and OFFSET FOLLOWING carry an offset: {boundary_type:?}"
                 ),
             };
-        let at = Some(boundary.span);
+        let at = boundary.span;
         let resolved =
             self.resolve_expr_in(self.window_operand_context("window frame"), offset, scope)?;
         if !matches!(
@@ -751,7 +751,17 @@ impl<'a> Analyzer<'a> {
                 "Window framing expression must be a literal or parameter"
             );
         }
-        let coerced = self.coerce_window_offset(resolved, target, Some(offset.span()), unit)?;
+        let mismatch = |target: &str, found: &str| match unit {
+            ast::FrameUnit::Rows => format!(
+                "Window framing expression for ROWS can only be of integer type, but has type \
+                 {found}"
+            ),
+            ast::FrameUnit::Range => format!(
+                "Window framing expression has type {found} that cannot coerce to the type of the \
+                 ORDER BY expression, which is {target}"
+            ),
+        };
+        let coerced = self.coerce_expr_to_type(resolved, target, Some(offset.span()), &mismatch)?;
         if let r::Expr::Literal { value, .. } = &coerced {
             if matches!(value, r::Value::Null) {
                 reject!(at, "Window framing expression cannot be NULL");
@@ -780,7 +790,7 @@ impl<'a> Analyzer<'a> {
         };
         let resolved = self.resolve_expr_in(context, &qualify.expr, scope)?;
         let predicate = self.coerce_to_bool(resolved, "QUALIFY clause", qualify.expr.span())?;
-        if !self.block.analytic.has_analytic() {
+        if !self.has_analytic() {
             reject!(
                 qualify.expr.span(),
                 "The QUALIFY clause requires analytic function to be present"
@@ -790,7 +800,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn finish_analytic(&mut self, input: r::Scan) -> Result<r::Scan> {
-        if !self.block.analytic.has_analytic() {
+        if !self.has_analytic() {
             self.block.analytic = AnalyticState::default();
             return Ok(input);
         }
@@ -976,7 +986,7 @@ fn default_frame(has_order_by: bool) -> r::WindowFrame {
 }
 
 fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> Result<()> {
-    let start_at = Some(ast_frame.start.span);
+    let start_at = ast_frame.start.span;
     let end_at = ast_frame.end.as_ref().map(|e| e.span);
     let (start, end) = (frame.start.boundary_type(), frame.end.boundary_type());
     match start {
@@ -1035,26 +1045,5 @@ fn is_negative(value: &r::Value) -> bool {
         r::Value::Float64(v) => *v < 0.0,
         r::Value::Decimal(digits) => digits.starts_with('-'),
         _ => false,
-    }
-}
-
-impl Analyzer<'_> {
-    fn coerce_window_offset(
-        &self,
-        expr: r::Expr,
-        target: &Type,
-        at: Option<Span>,
-        unit: ast::FrameUnit,
-    ) -> Result<r::Expr> {
-        self.coerce_expr_to_type(expr, target, at, &|target, found| match unit {
-            ast::FrameUnit::Rows => format!(
-                "Window framing expression for ROWS can only be of integer type, but has type \
-                 {found}"
-            ),
-            ast::FrameUnit::Range => format!(
-                "Window framing expression has type {found} that cannot coerce to the type of the \
-                 ORDER BY expression, which is {target}"
-            ),
-        })
     }
 }

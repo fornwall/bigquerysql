@@ -34,34 +34,6 @@ pub(crate) fn rewrite_count_star(
     Ok(BuiltinFunction::InternalCountStar)
 }
 
-/// Rejects `DISTINCT` in a call of an aggregate of two values, by its name and so before its
-/// arguments are resolved.
-pub(crate) fn reject_distinct_on_binary_stats(
-    name: &ast::PathExpression,
-    distinct: bool,
-    span: Span,
-) -> Result<()> {
-    use BuiltinFunction::{Corr, CovarPop, CovarSamp};
-    let called = match &name.names[..] {
-        [called] => called,
-        [prefix, called] if prefix.name.eq_ignore_case(functions::SAFE_PREFIX) => called,
-        _ => return Ok(()),
-    };
-    if !distinct
-        || !matches!(
-            BuiltinFunction::lookup(&[&called.name]),
-            Some(Corr | CovarPop | CovarSamp)
-        )
-    {
-        return Ok(());
-    }
-    Err(invalid!(
-        span,
-        "DISTINCT is not allowed for function {}",
-        name.names[0].name.to_upper()
-    ))
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_call_arguments<'a>(
         &'a mut self,

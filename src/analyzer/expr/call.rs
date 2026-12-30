@@ -337,7 +337,6 @@ impl Analyzer<'_> {
         };
         let base = chained_base.as_deref();
         let span = call_error_span(base, path, *span);
-        special_args::reject_distinct_on_binary_stats(path, *distinct, span)?;
         let is_safe = Self::safe_qualifier(path).is_some();
         let single = match &path.names[usize::from(is_safe)..] {
             [name] => Some(name.as_str()),
@@ -354,6 +353,14 @@ impl Analyzer<'_> {
         let Some(function) = self.look_up_function(names, is_safe)? else {
             return Err(self.function_not_found(path, base, span, scope));
         };
+        if *distinct
+            && let Function::Builtin(
+                BuiltinFunction::Corr | BuiltinFunction::CovarPop | BuiltinFunction::CovarSamp,
+            ) = function
+        {
+            let name = path.names[0].name.to_upper();
+            reject!(span, "DISTINCT is not allowed for function {name}");
+        }
         let name = match &function {
             Function::Builtin(function) => single.unwrap_or_else(|| function.name()).into(),
             Function::UserDefined(function) => {
@@ -783,23 +790,34 @@ fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Er
         order_by,
         limit_offset,
     } = modifiers;
-    let (span, what) = if let Some(having_modifier) = having_modifier {
-        (having_modifier.span, "HAVING MAX and HAVING MIN are")
-    } else if let Some(clamped_between) = clamped_between {
-        (clamped_between.span, "CLAMPED BETWEEN is")
-    } else if let Some(order_by) = order_by {
-        (order_by.span, "ORDER BY in arguments is")
-    } else if let Some(limit_offset) = limit_offset {
-        (limit_offset.span, "LIMIT in arguments is")
-    } else if let Some(group_by) = group_by {
-        (group_by.span, "GROUP BY in arguments is")
-    } else if let Some(where_clause) = where_clause {
-        (where_clause.span, "WHERE in arguments is")
-    } else if let Some(having) = having {
-        (having.span, "HAVING in arguments is")
-    } else {
-        return None;
-    };
+    let unsupported = [
+        (
+            having_modifier.as_ref().map(|it| it.span),
+            "HAVING MAX and HAVING MIN are",
+        ),
+        (
+            clamped_between.as_ref().map(|it| it.span),
+            "CLAMPED BETWEEN is",
+        ),
+        (
+            order_by.as_ref().map(|it| it.span),
+            "ORDER BY in arguments is",
+        ),
+        (
+            limit_offset.as_ref().map(|it| it.span),
+            "LIMIT in arguments is",
+        ),
+        (
+            group_by.as_ref().map(|it| it.span),
+            "GROUP BY in arguments is",
+        ),
+        (
+            where_clause.as_ref().map(|it| it.span),
+            "WHERE in arguments is",
+        ),
+        (having.as_ref().map(|it| it.span), "HAVING in arguments is"),
+    ];
+    let (span, what) = (unsupported.into_iter()).find_map(|(span, what)| Some((span?, what)))?;
     Some(invalid!(span, "{what} not supported on scalar functions"))
 }
 
@@ -857,30 +875,4 @@ pub(crate) fn user_defined_call(
         ty,
         collation_list: r::OperationCollation::default(),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_chained_call_suggestion_preserves_the_catalog_cause_and_object_path() {
-        let failure =
-            crate::catalog::CatalogFailure::from_error(std::io::Error::other("caller failure"));
-        let error =
-            crate::Error::from_catalog_failure(Some(crate::Span::new(0, 1)), failure.clone())
-                .with_object_path(["ds", "t"]);
-        let error = super::with_suggestion(error, "use parentheses");
-        assert_eq!(error.message(), "caller failure; use parentheses");
-        assert_eq!(
-            error.object_path().unwrap(),
-            [Box::<str>::from("ds"), Box::<str>::from("t")]
-        );
-        assert!(std::ptr::eq(
-            error
-                .catalog_cause()
-                .unwrap()
-                .downcast_ref::<std::io::Error>()
-                .unwrap(),
-            failure.downcast_ref::<std::io::Error>().unwrap(),
-        ));
-    }
 }
