@@ -1,14 +1,13 @@
 use crate::schema::{columns, table};
 use bigquerysql::catalog::{
-    Constant, GraphElementLabel, GraphElementTable, GraphPropertyDeclaration,
-    GraphPropertyDefinition, GraphPropertyValue, Model, PropertyGraph, SimpleTableValuedFunction,
-    TableKind, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionSignature,
+    GraphElementLabel, GraphElementTable, GraphPropertyDeclaration, GraphPropertyDefinition,
+    GraphPropertyValue, Model, PropertyGraph, SimpleTableValuedFunction, TableKind,
+    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 use bigquerysql::column_schema::{PartitionKind, TimeGranularity};
 use bigquerysql::resolved::Value;
 use bigquerysql::types::StructField;
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
+use bigquerysql::{AnalyzeOptions, Column, SimpleCatalog, SimpleTable, Type, Variable};
 use std::sync::Arc;
 
 pub(crate) fn catalog() -> SimpleCatalog {
@@ -38,23 +37,6 @@ pub(crate) fn catalog() -> SimpleCatalog {
                 result: Some(columns("found BOOL")),
             },
         ));
-    let fields = vec![
-        StructField::named("a", Type::Int64),
-        StructField::named("b", Type::String),
-    ];
-    let value = Value::Struct(vec![Value::Int64(7), Value::String("s".to_string())]);
-    for (name, ty, value) in [
-        ("TestConstantInt64", Type::Int64, Value::Int64(1)),
-        ("answer", Type::Int64, Value::Int64(42)),
-        ("label", Type::Int64, Value::Int64(-1)),
-        ("cs", Type::Struct(fields.into()), value),
-    ] {
-        catalog = catalog.with_constant(Constant {
-            name: name.to_owned(),
-            ty,
-            value: Some(value),
-        });
-    }
     let keyed = |name, schema, key: &[usize]| SimpleTable {
         primary_key: key.to_vec(),
         ..table(name, schema)
@@ -157,6 +139,33 @@ pub(crate) fn catalog() -> SimpleCatalog {
         catalog = catalog.with_table(table);
     }
     catalog
+}
+
+/// Options with the script variables that some statements read.
+pub(crate) fn options() -> AnalyzeOptions {
+    let mut options = AnalyzeOptions::default();
+    let fields = vec![
+        StructField::named("a", Type::Int64),
+        StructField::named("b", Type::String),
+    ];
+    let value = Value::Struct(vec![Value::Int64(7), Value::String("s".to_string())]);
+    for (name, ty, value) in [
+        ("TestConstantInt64", Type::Int64, Value::Int64(1)),
+        ("answer", Type::Int64, Value::Int64(42)),
+        ("label", Type::Int64, Value::Int64(-1)),
+        ("cs", Type::Struct(fields.into()), value),
+        (
+            "snapshot_time",
+            Type::Timestamp,
+            Value::Timestamp(1_789_430_400_000_000),
+        ),
+    ] {
+        options.variables.declare(Variable {
+            value: Some(value),
+            ..Variable::new(name, ty)
+        });
+    }
+    options
 }
 
 fn graph_properties() -> PropertyGraph {

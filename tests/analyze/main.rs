@@ -69,7 +69,7 @@ use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, parse};
 
 #[path = "../support/analyze_fixture.rs"]
 mod analyze_fixture;
-pub(crate) use analyze_fixture::catalog;
+pub(crate) use analyze_fixture::{catalog, options};
 
 #[path = "../support/well_formed.rs"]
 mod well_formed;
@@ -143,7 +143,7 @@ fn case_files_have_their_recorded_outcomes() {
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
             "column_default_call" => tree(&catalog, &column_default::calling(sql)),
             "prefixed_table_function" => prefixed_table_function::result(sql, &catalog),
-            "procedure_call" => tree(&procedure_call::Script, sql),
+            "procedure_call" => procedure_call::tree(sql),
             "query_parameter" => query_parameter::tree(sql),
             "request_option" => request_options::unevaluated_key(sql),
             "script_nesting" => script::validated(&nested(sql)),

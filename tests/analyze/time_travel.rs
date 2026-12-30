@@ -2,15 +2,14 @@ use super::{assert_cases, tree, tree_with};
 use crate::schema::{columns, table};
 use crate::stub_function::{function, templated_function};
 use bigquerysql::catalog::{
-    CatalogError, Constant, SimpleTableValuedFunction, Table, TableSnapshot,
-    TableValuedFunctionSignature, UserDefinedFunction,
+    CatalogError, SimpleTableValuedFunction, Table, TableSnapshot, TableValuedFunctionSignature,
+    UserDefinedFunction,
 };
-use bigquerysql::{AnalyzeOptions, Catalog, SimpleCatalog, TimeZone, Type, resolved as r};
+use bigquerysql::{AnalyzeOptions, Catalog, SimpleCatalog, TimeZone, Type};
 use std::cell::RefCell;
 use std::sync::Arc;
 
 pub(crate) fn catalog() -> SimpleCatalog {
-    let time = r::Value::Timestamp(1_789_430_400_000_000);
     let table_function = TableValuedFunctionSignature {
         arguments: Vec::new(),
         result: Some(columns("x INT64")),
@@ -25,11 +24,6 @@ pub(crate) fn catalog() -> SimpleCatalog {
             ["ds", "tvf"],
             table_function,
         ))
-        .with_constant(Constant {
-            name: "snapshot_time".to_owned(),
-            ty: Type::Timestamp,
-            value: Some(time),
-        })
 }
 
 /// The table path of a snapshot, the type of its expression, and that of its cast.

@@ -192,6 +192,18 @@ pub(crate) fn rounds_within(text: &str, precision: i64, scale: i64) -> bool {
     whole.len() <= room && !(is_largest && fraction.next().is_some_and(|digit| digit >= b'5'))
 }
 
+/// The value with this canonical text rounded half away from zero to `scale` digits after the point,
+/// which it [has room for](rounds_within).
+pub(crate) fn rounded(text: &str, scale: i64) -> String {
+    let scaled = |text: &str, exponent: i64| {
+        from_string(&format!("{text}e{exponent}"), DecimalKind::BigNumeric)
+    };
+    let excess = DecimalKind::BigNumeric.scale() as i64 - scale;
+    scaled(text, -excess)
+        .and_then(|rounded| scaled(&rounded, excess))
+        .expect("the rounded value is in range")
+}
+
 /// The text of a `NUMERIC` or `BIGNUMERIC` literal's value, rejecting digits
 /// past the type's scale unless they are zeros.
 ///

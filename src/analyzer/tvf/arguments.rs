@@ -47,7 +47,7 @@ impl Analyzer<'_> {
             }
             ast::Expr::Path(path) if let [name] = &path.names[..] => {
                 let name = &name.name;
-                let Ok(variable) = self.catalog.find_constant(name) else {
+                let Some(variable) = self.analyze_options.variables.find(name) else {
                     return unexpected_type();
                 };
                 return match &variable.value {

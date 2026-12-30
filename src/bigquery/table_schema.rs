@@ -4,7 +4,9 @@ use crate::ascii::has_identifier_spelling;
 use crate::bigquery::field_name::strictly_invalid_field_name;
 use crate::catalog::Column;
 use crate::column_schema::{ScalarType, StoredForeignKey};
-use crate::types::Type;
+use crate::encoding::decimal;
+use crate::resolved::Value;
+use crate::types::{Type, TypeParameters};
 
 const CLUSTERING_FIELD_LIMIT: usize = 4;
 
@@ -171,6 +173,31 @@ pub fn allocate_derived_names(existing: &[StoredForeignKey], added: &mut [Stored
         .unwrap_or(0);
     for (next, key) in (first..).zip(added.iter_mut().filter(|k| !k.declared)) {
         key.name = format!("fk${next}");
+    }
+}
+
+/// Why a scalar value is too long or too large for the parameters of its type, even after rounding.
+pub(crate) fn outside_type_parameters(
+    value: &Value,
+    ty: &Type,
+    parameters: TypeParameters,
+) -> Option<String> {
+    let too_long = |type_name, max: i64, length: usize| {
+        let is_over = i64::try_from(length).is_ok_and(|length| length > max);
+        is_over.then(|| value_over_maximum_length(type_name, max, length))
+    };
+    match (value, parameters) {
+        (Value::String(text), TypeParameters::StringLength(max)) => {
+            too_long("STRING", max, text.chars().count())
+        }
+        (Value::Bytes(bytes), TypeParameters::StringLength(max)) => {
+            too_long("BYTES", max, bytes.len())
+        }
+        (Value::Decimal(text), TypeParameters::NumericDigits { precision, scale }) => {
+            let is_within = decimal::rounds_within(text, precision, scale);
+            (!is_within).then(|| value_out_of_precision(ty.external_name(), precision, scale))
+        }
+        _ => None,
     }
 }
 

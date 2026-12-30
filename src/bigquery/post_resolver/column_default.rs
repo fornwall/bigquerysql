@@ -1,9 +1,8 @@
 use super::fields::field_name_of;
 use super::*;
 use crate::bigquery::option_setting::{NOT_A_CONSTANT_EXPRESSION, unsupported_function_call};
-use crate::bigquery::table_schema::{value_out_of_precision, value_over_maximum_length};
+use crate::bigquery::table_schema::outside_type_parameters;
 use crate::catalog::ConstantEvaluation;
-use crate::encoding::decimal;
 
 /// Checks the default value of a declared column against the type of the column.
 pub(super) fn declared_column_default(
@@ -122,34 +121,20 @@ fn value_outside_the_type(
     parameters: &TypeParameterTree,
     value: &r::Value,
 ) -> Option<String> {
-    let too_long = |type_name, max: i64, length: usize| {
-        let is_over = i64::try_from(length).is_ok_and(|length| length > max);
-        is_over.then(|| value_over_maximum_length(type_name, max, length))
-    };
-    let violation = match (value, ty, parameters.parameters) {
-        (r::Value::Struct(values), Type::Struct(fields), _) => {
+    let violation = match (value, ty) {
+        (r::Value::Struct(values), Type::Struct(fields)) => {
             let mut fields = fields.iter().zip(values).enumerate().rev();
             return fields.find_map(|(at, (field, value))| {
                 let path = format!("{path}.{}", field_name_of(field));
                 value_outside_the_type(&path, &field.ty, parameters.child(at), value)
             });
         }
-        (r::Value::Array(values), Type::Array(element), _) => {
+        (r::Value::Array(values), Type::Array(element)) => {
             let of_element =
                 |value| value_outside_the_type(path, element, parameters.child(0), value);
             return values.iter().rev().find_map(of_element);
         }
-        (r::Value::String(text), _, TypeParameters::StringLength(max)) => {
-            too_long("STRING", max, text.chars().count())
-        }
-        (r::Value::Bytes(bytes), _, TypeParameters::StringLength(max)) => {
-            too_long("BYTES", max, bytes.len())
-        }
-        (r::Value::Decimal(text), _, TypeParameters::NumericDigits { precision, scale }) => {
-            let is_within = decimal::rounds_within(text, precision, scale);
-            (!is_within).then(|| value_out_of_precision(ty.external_name(), precision, scale))
-        }
-        _ => None,
+        _ => outside_type_parameters(value, ty, parameters.parameters),
     };
     violation.map(|violation| format!("Field {path}: {violation}"))
 }

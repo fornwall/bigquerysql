@@ -89,7 +89,7 @@ pub(crate) fn unevaluated_key(expression: &str) -> bigquerysql::Result<String> {
 #[test]
 fn an_option_that_reads_a_variable_passes_without_its_value() {
     let sql = "CREATE SCHEMA s OPTIONS(max_time_travel_hours = int64 + 0)";
-    crate::tree(&crate::procedure_call::Script, sql).expect("the variable is not known");
+    crate::procedure_call::tree(sql).expect("the variable is not known");
 }
 
 #[test]

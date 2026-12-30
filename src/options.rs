@@ -2,6 +2,7 @@ use crate::ascii::AsciiCase as _;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::hash::HashMap;
 use crate::resolved::{ParameterBinding, Value};
+use crate::script::variables::Variables;
 use crate::types::Type;
 use std::sync::Arc;
 
@@ -37,6 +38,9 @@ pub struct AnalyzeOptions {
     /// in a named zone, without these offsets, the conversion fails with an
     /// [`ErrorKind::Unsupported`](crate::ErrorKind::Unsupported) error.
     pub time_zone_offsets: Option<Arc<dyn TimeZoneOffsets>>,
+    /// The script variables that the statement can read, which the first name of a path that names no
+    /// column may be.
+    pub variables: Variables,
     /// Whether the statement runs in a multi-statement script or in a session, where
     /// `CREATE TEMP TABLE` and `CREATE TEMP FUNCTION` are allowed.
     pub in_script_or_session: bool,

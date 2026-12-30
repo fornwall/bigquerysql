@@ -1,5 +1,6 @@
 //! Analysis into well-formed trees, shared by the analyzer and graph suites.
-//! Each suite's crate root provides `catalog()`, the catalog its statements resolve against.
+//! Each suite's crate root provides `catalog()` and `options()`, the catalog its statements resolve
+//! against and the options with the variables that they read.
 #![allow(dead_code, reason = "each suite uses a different subset")]
 
 use bigquerysql::{AnalyzeOptions, Catalog, Error, analyze_with, resolved as r};
@@ -9,7 +10,7 @@ pub(crate) use crate::well_formed::{analyzed_against, assert_well_formed};
 
 /// The debug string of the well-formed tree `sql` resolves to against `catalog`.
 pub(crate) fn tree(catalog: &dyn Catalog, sql: &str) -> Result<String, Error> {
-    tree_with(catalog, &AnalyzeOptions::default(), sql)
+    tree_with(catalog, &crate::options(), sql)
 }
 
 pub(crate) fn tree_with(

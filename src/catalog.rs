@@ -1,6 +1,6 @@
 //! The objects analysis resolves names against.
 //!
-//! Analysis asks a [`Catalog`] for each table, function, procedure, model, connection, constant
+//! Analysis asks a [`Catalog`] for each table, function, procedure, model, connection
 //! and property graph a statement names. The lookups return the object traits defined here, such
 //! as [`Table`] and [`TableValuedFunction`]. [`SimpleCatalog`] is an in-memory
 //! implementation for tests and small tools, built from [`SimpleTable`]s and the other
@@ -57,7 +57,7 @@ pub use crate::function::{
 /// The objects a statement may name, as analysis looks them up.
 ///
 /// Analysis asks the catalog for tables and views, user-defined and table-valued functions,
-/// procedures, models, connections, constants and property graphs, each by the identifier path
+/// procedures, models, connections and property graphs, each by the identifier path
 /// written in the SQL: `["shop", "orders"]` for `shop.orders`, and `["shop.orders"]` for
 /// `` `shop.orders` ``. A lookup returns [`CatalogError::NotFound`] when nothing has that name,
 /// which analysis reports as BigQuery's "not found" error, and [`CatalogError::Failed`] when the
@@ -217,11 +217,6 @@ pub trait Catalog {
 
     /// Looks up a property graph by its identifier path.
     fn find_property_graph(&self, _path: &[&str]) -> Result<Arc<PropertyGraph>, CatalogError> {
-        Err(CatalogError::NotFound)
-    }
-
-    /// Looks up a script variable, which the first name of a path that names no column may be.
-    fn find_constant(&self, _name: &str) -> Result<Arc<Constant>, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
@@ -505,17 +500,6 @@ impl TableKind {
     }
 }
 
-/// A script variable, which a statement reads as a constant.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Constant {
-    /// The variable's name.
-    pub name: String,
-    /// The variable's SQL type.
-    pub ty: Type,
-    /// The value, or `None` when it is unknown during analysis.
-    pub value: Option<Value>,
-}
-
 /// A column of a [`SimpleTable`].
 ///
 /// The type parameters and the collations are arranged like the type and must fit it.
@@ -591,7 +575,6 @@ pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
     table_aliases: Vec<(Vec<String>, Arc<SimpleTable>)>,
     property_graphs: Vec<Arc<PropertyGraph>>,
-    constants: Vec<Arc<Constant>>,
     functions: Vec<Arc<dyn UserDefinedFunction>>,
     table_valued_functions: Vec<Arc<dyn TableValuedFunction>>,
     models: Vec<Arc<Model>>,
@@ -675,13 +658,6 @@ impl SimpleCatalog {
         self.property_graphs.push(Arc::new(graph));
         self
     }
-
-    /// Adds a constant.
-    #[must_use]
-    pub fn with_constant(mut self, constant: Constant) -> Self {
-        self.constants.push(Arc::new(constant));
-        self
-    }
 }
 
 impl Extend<SimpleTable> for SimpleCatalog {
@@ -724,14 +700,6 @@ impl Catalog for SimpleCatalog {
 
     fn find_property_graph(&self, path: &[&str]) -> Result<Arc<PropertyGraph>, CatalogError> {
         find_by_name_path(&self.property_graphs, path, |graph| &graph.name_path)
-    }
-
-    fn find_constant(&self, name: &str) -> Result<Arc<Constant>, CatalogError> {
-        let mut constants = self.constants.iter();
-        constants
-            .find(|constant| constant.name.eq_ignore_case(name))
-            .cloned()
-            .ok_or(CatalogError::NotFound)
     }
 }
 

@@ -179,7 +179,7 @@ impl Analyzer<'_> {
     }
 
     /// Resolves an option or hint value in `clause`. A bare identifier is the string it spells,
-    /// and is rejected as ambiguous if a constant shares its name.
+    /// and is rejected as ambiguous if a variable shares its name.
     pub(super) fn resolve_option_value(
         &mut self,
         value: &ast::Expr,
@@ -188,7 +188,7 @@ impl Analyzer<'_> {
         match value {
             ast::Expr::Path(path) if path.names.len() == 1 => {
                 let name = &path.names[0].name;
-                if self.catalog.find_constant(name).is_ok() {
+                if self.analyze_options.variables.find(name).is_some() {
                     reject!(
                         value.span(),
                         "Unable to determine if {name} is a string or expression.  If a string is \

@@ -34,6 +34,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `StatementType` has `GrantOnDataPolicy` and `RevokeOnDataPolicy`.
 - `ast::Select` and `ast::CallModifiers` hold rare clauses such as `group_by` and `having` in a `Box`,
   as do `Star` its `modifiers` and the items of a list their `order`.
+- The variables of a script are `AnalyzeOptions::variables`, with their types' parameters and their
+  values, in place of `Catalog::find_constant`, `Constant` and `SimpleCatalog::with_constant`.
 
 ### Added
 

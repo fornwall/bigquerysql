@@ -75,6 +75,7 @@ pub use error::{AnalysisKind, Error, ErrorKind, Position, Result, Span};
 pub use options::{AnalyzeOptions, QueryParameter, QueryParameters, TimeZone, TimeZoneOffsets};
 pub use parser::next::{Statements, parse_statements};
 pub use parser::{parse, parse_expression, parse_script, parse_type};
+pub use script::variables::{Variable, Variables};
 pub use stack::{REQUIRED_STACK_SIZE, stack_size, with_stack_size};
 pub use types::{AnalyzedType, Type};
 

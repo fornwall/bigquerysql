@@ -131,8 +131,8 @@ impl Analyzer<'_> {
             Lookup::NotFound => {
                 match self.resolve_function_argument_ref(first, path.names[0].span) {
                     Some(argument) => (argument, 1),
-                    None => match self.resolve_constant(path)? {
-                        Some(constant) => (constant, 1),
+                    None => match self.resolve_variable(path) {
+                        Some(variable) => (variable, 1),
                         None => {
                             return Err(unrecognized_name(scope, first, path.span));
                         }
@@ -193,8 +193,8 @@ impl Analyzer<'_> {
                 ),
             }
         }
-        if let Some(constant) = self.resolve_constant(path)? {
-            return Ok(constant);
+        if let Some(variable) = self.resolve_variable(path) {
+            return Ok(variable);
         }
         if let Some(property) = property {
             return Ok(r::Expr::CatalogColumnRef {
@@ -230,11 +230,11 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The constant that the first name of `path` finds.
-    fn resolve_constant(&self, path: &ast::PathExpression) -> Result<Option<r::Expr>> {
-        let found = self.catalog.find_constant(&path.names[0].name);
-        let constant = crate::analyzer::catalog_hit(found, Some(path.span))?;
-        Ok(constant.map(|constant| r::Expr::Constant { constant }))
+    /// The variable that the first name of `path` finds.
+    fn resolve_variable(&self, path: &ast::PathExpression) -> Option<r::Expr> {
+        let variable = self.analyze_options.variables.find(&path.names[0].name)?;
+        let constant = std::sync::Arc::clone(variable);
+        Some(r::Expr::Constant { constant })
     }
 }
 

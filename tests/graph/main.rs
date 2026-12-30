@@ -1,5 +1,7 @@
 use bigquerysql::catalog::PropertyGraph;
-use bigquerysql::{AnalyzeOptions, Catalog, QueryParameters, SimpleCatalog, Type, analyze};
+use bigquerysql::{
+    AnalyzeOptions, Catalog, QueryParameters, SimpleCatalog, Type, Variable, analyze,
+};
 
 #[path = "../support/well_formed.rs"]
 mod well_formed;
@@ -13,17 +15,23 @@ mod cases;
 mod catalogs;
 use catalogs::empty as catalog;
 
+fn options() -> AnalyzeOptions {
+    AnalyzeOptions::default()
+}
+
 #[test]
 fn case_files_have_their_recorded_outcomes() {
-    let options = AnalyzeOptions {
+    let mut options = AnalyzeOptions {
         query_parameters: QueryParameters::named([
             ("b", Type::Bool),
             ("f", Type::Float64),
             ("i", Type::Int64),
             ("s", Type::String),
         ]),
-        ..AnalyzeOptions::default()
+        ..options()
     };
+    let label = Variable::new("TestConstantString", Type::String);
+    options.variables.declare(label);
     cases::assert_case_files("tests/graph", |topic| {
         let catalog = match topic {
             "element" | "shaping" => catalogs::elements(),

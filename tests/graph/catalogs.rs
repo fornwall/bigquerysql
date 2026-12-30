@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use bigquerysql::Type::{self, Date, Float64, Int64, String as Text};
 use bigquerysql::catalog::{
-    Constant, GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
+    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
     GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionSignature,
 };
-use bigquerysql::resolved::{Statement, Value};
+use bigquerysql::resolved::Statement;
 use bigquerysql::types::{MeasureType, StructField};
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, analyze};
 
@@ -128,11 +128,6 @@ pub(crate) fn elements() -> SimpleCatalog {
             ..PropertyGraph::new(["g"])
         })
         .with_property_graph(unsorted())
-        .with_constant(Constant {
-            name: "TestConstantString".to_owned(),
-            ty: Text,
-            value: Some(Value::String("foo".into())),
-        })
 }
 
 fn unsorted() -> PropertyGraph {

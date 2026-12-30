@@ -3,6 +3,8 @@ use crate::ast::{self, StatementKind as S};
 use crate::bigquery::statement_type::StatementType;
 use crate::error::{AnalysisKind, Error, Result, Span};
 
+pub(crate) mod variables;
+
 /// Checks the rules BigQuery applies to a script as a whole before running any of it:
 /// block nesting depth, `DECLARE` only at the start of a block and without
 /// redeclaration, `RAISE` without a message only inside an exception handler, no mix of

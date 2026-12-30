@@ -56,9 +56,9 @@ tree_types! {
             ty: Type,
             declaration: ParameterDeclaration,
         },
-        /// A named constant from the catalog.
+        /// A read of a script variable.
         Constant {
-            constant: Arc<crate::catalog::Constant>,
+            constant: Arc<crate::Variable>,
         },
         /// A read of a system variable such as `@@time_zone`.
         SystemVariable {

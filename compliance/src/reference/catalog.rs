@@ -534,7 +534,7 @@ fn no_missing_object_is_in_the_catalog_or_built_in() {
             "type" => {
                 bigquerysql::analyze_type(&bigquerysql::parse_type(name).unwrap(), name).is_ok()
             }
-            "name" => catalog.find_constant(name).is_ok(),
+            "name" => false,
             _ => panic!("{kind} {name}"),
         };
         assert!(!is_found, "{kind} {name}");

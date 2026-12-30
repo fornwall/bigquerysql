@@ -1,8 +1,7 @@
 use super::analyzed_against;
 use crate::schema::table;
 use bigquerysql::catalog::{
-    CatalogError, CatalogFailure, Constant, ConstantEvaluation, ConstantEvaluator, Table,
-    TableSnapshot,
+    CatalogError, CatalogFailure, ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
@@ -174,23 +173,6 @@ fn a_failed_table_lookup_carries_the_path_the_catalog_was_asked_for() {
             "for `{sql}`"
         );
     }
-}
-
-#[test]
-fn a_constant_lookup_that_fails_is_not_a_missing_name() {
-    struct Outage;
-    impl Catalog for Outage {
-        fn find_constant(&self, _name: &str) -> Result<Arc<Constant>, CatalogError> {
-            Err(CatalogError::Failed("Deadline exceeded".into()))
-        }
-    }
-
-    let err = analyze("SELECT whatever", &Outage).expect_err("the catalog could not be asked");
-    assert_eq!(
-        err.kind(),
-        ErrorKind::Analysis(AnalysisKind::CatalogFailure)
-    );
-    assert_eq!(err.to_string(), "Deadline exceeded at [1:8]");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::visit::{Node, NodeMut, Visitable, VisitableMut};
 use super::*;
 use crate::catalog::{
-    self, Column, Constant, Model, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
+    self, Column, Model, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
     TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 use crate::types::StructField;
@@ -95,11 +95,6 @@ fn catalog() -> crate::SimpleCatalog {
             "series",
             vec![("ts", Type::Timestamp), ("v", Type::Int64)],
         ))
-        .with_constant(Constant {
-            name: "c".to_owned(),
-            ty: Type::Int64,
-            value: Some(Value::Int64(1)),
-        })
         .with_table_valued_function(table_function("one_row", vec![], "v"))
         .with_table_valued_function(table_function(
             "emit",
@@ -124,10 +119,13 @@ fn catalog() -> crate::SimpleCatalog {
 
 fn analyzed(sql: &str) -> Statement {
     let parameters = crate::QueryParameters::named([("p", Type::Int64)]);
-    let options = crate::AnalyzeOptions {
+    let mut options = crate::AnalyzeOptions {
         query_parameters: parameters,
         ..crate::AnalyzeOptions::default()
     };
+    options
+        .variables
+        .declare(crate::Variable::new("c", Type::Int64));
     let statement = crate::analyze_with(sql, &catalog(), &options)
         .unwrap_or_else(|error| panic!("{sql}: {error}"))
         .into_statement();

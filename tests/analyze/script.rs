@@ -1,4 +1,4 @@
-use super::{assert_cases, assert_well_formed, catalog};
+use super::{assert_cases, assert_well_formed, catalog, options};
 use bigquerysql::ast::{Expr, StatementKind};
 use bigquerysql::service::script::{
     StatementCheck, analyze_expression, analyze_variable_type, expression_evaluation,
@@ -27,8 +27,7 @@ pub(crate) fn variables(sql: &str) -> Result<String, Error> {
             *found += &format!("{:?} ", expression_evaluation(value));
             false
         };
-        let options = AnalyzeOptions::default();
-        let value = analyze_expression(value, sql, &catalog(), &options, ty, fold)?;
+        let value = analyze_expression(value, sql, &catalog(), &options(), ty, fold)?;
         let ty = value.expression().ty().clone();
         let statement = value.into_query().into_statement();
         assert_well_formed(sql, &statement);
