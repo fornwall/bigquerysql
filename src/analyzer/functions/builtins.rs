@@ -1789,7 +1789,7 @@ builtin_functions! {
         ] -> AiEmbedding;
         [
             pos_or_named(String, "content").required(),
-            named_opt(String, "model").required(),
+            named_literal(String, "model").required(),
             named_literal(String, "task_type"),
         ] -> AiEmbedding
     ) { coerced_argument_check: Some(ai::embed) },
@@ -1832,7 +1832,7 @@ builtin_functions! {
         [
             pos_or_named(String, "content1").required(),
             pos_or_named(String, "content2").required(),
-            named_opt(String, "model").required(),
+            named_literal(String, "model").required(),
         ] -> Float64
     ) { coerced_argument_check: Some(ai::similarity) },
     AiParseDocument => "ai.parse_document" = REMOTE_SCALAR([

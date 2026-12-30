@@ -1,9 +1,7 @@
 use super::option_values::OptionsClause;
+use super::simplified::refused_call;
 use super::*;
 use crate::types::StructField;
-
-/// The only model that BigQuery runs itself.
-const MODEL: &str = "embeddinggemma-300m";
 
 pub(super) const SEVERAL_EMBEDDINGS: &str =
     "Multiple generated embedding columns are not supported.";
@@ -23,21 +21,11 @@ pub(super) fn generated_embedding(
         reject!("Unsupported generated column expression.");
     };
     embedded_content(&args[0])?;
-    let parameters = signature.arguments(args);
-    let passed = parameters.iter().filter(|it| it.occurrences > 0).zip(args);
-    let argument = |name| {
-        let mut passed = passed.clone();
-        passed.find_map(|(parameter, value)| (parameter.name() == Some(name)).then_some(value))
-    };
-    match argument("model").map(r::Expr::as_literal) {
-        None if argument("connection_id").is_none() => {
-            reject!("connection_id parameter is required for embedding generation.")
-        }
-        Some(Some(r::Value::String(model))) if !model.eq_ignore_case(MODEL) => {
-            reject!("Model {model} is not supported for AI.EMBED.")
-        }
-        _ => {}
+    let is_passed = |name| argument_named(signature, args, name).is_some();
+    if !is_passed("model") && !is_passed("connection_id") {
+        reject!("connection_id parameter is required for embedding generation.");
     }
+    reject_if(refused_call(&generated.expression).map(|(_, error)| error))?;
     if !is_asynchronous {
         reject!("Generated embedding column requires asynchronous option to be true");
     }
@@ -48,6 +36,17 @@ pub(super) fn generated_embedding(
         reject!("Generated embedding column only supports GENERATED_ALWAYS mode");
     }
     Ok(())
+}
+
+/// The argument of a call for the parameter called `name`.
+pub(super) fn argument_named<'a>(
+    signature: &r::CallSignature,
+    args: &'a [r::Expr],
+    name: &str,
+) -> Option<&'a r::Expr> {
+    let parameters = signature.arguments(args);
+    let mut passed = (parameters.iter().filter(|it| it.occurrences > 0)).zip(args);
+    passed.find_map(|(parameter, value)| (parameter.name() == Some(name)).then_some(value))
 }
 
 fn embedded_content(content: &r::Expr) -> Result<()> {

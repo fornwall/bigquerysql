@@ -1001,6 +1001,21 @@ SELECT AI.CLASSIFY('a', ['b']), AI.IF('a', max_error_ratio => 2.0) FROM UNNEST([
   The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
 SELECT AI.CLASSIFY('a', ['b']), AI.IF('a', max_error_ratio => 2.0)
   The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+# The model that AI.EMBED and AI.SIMILARITY embed with
+SELECT AI.EMBED('x', model => 'EmbeddingGemma-300M') AS e, AI.SIMILARITY('x', 'y', model => 'embeddinggemma-300m') AS s
+SELECT AI.EMBED('x', model => LOWER('embeddinggemma-300m')) AS e
+  Argument 'model' to BIGQUERYGOOGLESQL:AI.EMBED must be a literal or query parameter at [1:22]
+SELECT AI.SIMILARITY('x', 'y', model => LOWER('embeddinggemma-300m')) AS e
+  Argument 'model' to BIGQUERYGOOGLESQL:AI.SIMILARITY must be a literal or query parameter at [1:32]
+SELECT AI.EMBED('x', model => NULL) AS e, nope
+  The model argument of ai.embed must be a non-null string literal. at [1:8]
+SELECT AI.SIMILARITY('x', 'y', model => CAST('embeddinggemma-300m' AS STRING)) AS e
+  The model argument of ai.similarity must be a non-null string literal. at [1:8]
+SELECT AI.IF('x', max_error_ratio => 2.0) AS i, AI.EMBED('x', model => 'nosuch') AS e LIMIT 0
+  Model nosuch is not supported for AI.EMBED.
+SELECT a FROM (SELECT 1 AS a) ORDER BY AI.SIMILARITY('x', 'y', model => 'nosuch')
+  Model nosuch is not supported for AI.SIMILARITY.
+SELECT IF(FALSE, AI.EMBED('x', model => 'nosuch'), NULL) AS e, EXISTS(SELECT AI.EMBED('x', model => 'nosuch')) AS f
 
 # The access mode of OBJ.GET_ACCESS_URL is a string literal, whose value is read when the call runs
 SELECT OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), 'x'), OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), CAST('r' AS STRING))

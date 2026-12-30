@@ -215,6 +215,14 @@ fn service(call: &Arguments<'_>) -> Result<()> {
             crate::analyzer::connection::check_name(name)?;
         }
     }
+    let model = call.named("model");
+    if model.is_some_and(|model| string(model).is_none()) {
+        reject!(
+            call.span,
+            "The model argument of {} must be a non-null string literal.",
+            call.function.name()
+        );
+    }
     Ok(())
 }
 

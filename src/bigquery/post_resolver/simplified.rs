@@ -10,6 +10,7 @@
 //! the join, because nothing reads the result or because the query surely returns no rows. A query
 //! passes unless this module can tell that BigQuery refuses it.
 
+use super::embedding_column::argument_named;
 use super::join_predicate::{Sides, join_condition};
 use super::liveness::{Liveness, Location, RowCounts};
 use super::walk::entry_read;
@@ -30,9 +31,13 @@ pub(super) fn constant_arguments(
         .filter(|(_, arg)| !matches!(arg, r::Expr::Literal { .. } | r::Expr::Parameter { .. }))
 }
 
+/// The only model that BigQuery embeds with itself.
+const EMBEDDING_MODEL: &str = "embeddinggemma-300m";
+
 /// The rules in the order in which BigQuery checks them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Rule {
+    EmbeddingModel,
     ErrorRatio,
     Categories,
     ConstantArgument,
@@ -66,21 +71,25 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
             return Some((Rule::Aggregate, error));
         }
         r::Expr::FunctionCall {
-            function: Function::Builtin(function @ (B::AiIf | B::AiScore | B::AiClassify)),
+            function:
+                Function::Builtin(
+                    function
+                    @ (B::AiClassify | B::AiEmbed | B::AiIf | B::AiScore | B::AiSimilarity),
+                ),
             signature,
             args,
             ..
         } => (function, signature, args),
         _ => return None,
     };
-    let parameters = signature.arguments(args);
-    let passed = parameters.iter().filter(|it| it.occurrences > 0).zip(args);
-    let literal = |name| {
-        let mut passed = passed.clone();
-        passed.find_map(|(parameter, arg)| {
-            arg.as_literal().filter(|_| parameter.name() == Some(name))
-        })
-    };
+    let literal = |name| argument_named(signature, args, name)?.as_literal();
+    if let Some(r::Value::String(model)) = literal("model")
+        && !model.eq_ignore_case(EMBEDDING_MODEL)
+    {
+        let name = function.name().to_upper();
+        let error = format!("Model {model} is not supported for {name}.");
+        return Some((Rule::EmbeddingModel, error));
+    }
     if let Some(r::Value::Float64(ratio)) = literal("max_error_ratio")
         && !(0.0..=1.0).contains(ratio)
     {
@@ -175,7 +184,7 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
         let filters_constants = query.narrows && query.unites_constant_rows;
         let may_drop_rows = query.row_drops > finding.drops_before;
         let may_be_without_rows = match finding.rule {
-            Rule::ErrorRatio => false,
+            Rule::EmbeddingModel | Rule::ErrorRatio => false,
             Rule::Categories | Rule::Aggregate => may_drop_rows,
             Rule::ConstantArgument => may_drop_rows || filters_constants,
             Rule::FullJoin => {
