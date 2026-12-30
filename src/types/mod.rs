@@ -354,7 +354,7 @@ impl Collation {
 /// A resolved SQL type, independent of execution-engine representations.
 ///
 /// Length, precision, and collation annotations are represented separately.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Type {
     /// `INT64`.
     Int64,
@@ -801,6 +801,13 @@ fn name_with_fields<'a, T, N: AsRef<str>>(
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.name_in(NameStyle::Sql))
+    }
+}
+
+/// The SQL of the type. Derived, it would print, and link, the resolved definition of a measure.
+impl fmt::Debug for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 
