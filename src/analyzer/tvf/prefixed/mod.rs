@@ -1,5 +1,5 @@
 //! The columns of BigQuery's table functions whose name has a prefix, such as `AI.FORECAST`, and
-//! what they refuse, as dry runs of 2026-12-30 answered.
+//! what they refuse.
 
 use super::{ResolvedTvfCall, invalid_tvf};
 use crate::analyzer::{Analyzer, Scope, SharedNames};
@@ -93,59 +93,54 @@ impl<'a> Call<'a> {
     }
 
     fn check_settings(self, settings: &r::Expr, fields: &[StructField]) -> Result<()> {
-        let is_constant = match settings {
-            r::Expr::Literal {
-                value: r::Value::Struct(values),
-                ..
-            } => !values.contains(&r::Value::Null),
-            r::Expr::MakeStruct { fields, .. } => fields.iter().all(is_constant_setting),
-            _ => false,
+        let is_constant = |setting: &r::Expr| {
+            let value = setting.as_literal();
+            value.is_some_and(|value| *value != r::Value::Null)
         };
-        if !is_constant {
+        let are_constant = match settings {
+            r::Expr::MakeStruct { fields, .. } => fields.iter().all(is_constant),
+            _ => match settings.as_literal() {
+                Some(r::Value::Struct(values)) => !values.contains(&r::Value::Null),
+                _ => false,
+            },
+        };
+        if !are_constant {
             reject!(
                 "Table Valued Function expects the settings struct to have literal constant values"
             );
         }
-        let (_, short_name) = self.name.split_once('.').expect("a prefix");
-        // The settings that the function has, and how its errors name it.
-        let (known, name_in_errors) = match self.name {
-            "ML.PREDICT" => ("threshold keep_original_columns trial_id", short_name),
-            "ML.EVALUATE" => (
-                "threshold trial_id perform_aggregation horizon confidence_level",
-                short_name,
-            ),
-            "ML.EXPLAIN_PREDICT" => (
-                "threshold trial_id top_k_features approx_feature_contrib",
-                short_name,
-            ),
-            "ML.CENTROIDS" | "ML.WEIGHTS" => ("standardize", "WEIGHTS"),
-            "ML.EXPLAIN_FORECAST" | "ML.FORECAST" => ("horizon confidence_level", self.name),
-            "ML.ARIMA_EVALUATE" => ("show_all_candidate_models", short_name),
-            "ML.DETECT_ANOMALIES" => ("contamination anomaly_prob_threshold", short_name),
-            "ML.DESCRIBE_DATA" => ("num_quantiles num_array_length_quantiles top_k", short_name),
-            "ML.TFDV_DESCRIBE" => (
+        let known = match self.name {
+            "ML.ARIMA_EVALUATE" => "show_all_candidate_models",
+            "ML.CENTROIDS" | "ML.WEIGHTS" => "standardize",
+            "ML.DESCRIBE_DATA" => "num_quantiles num_array_length_quantiles top_k",
+            "ML.DETECT_ANOMALIES" => "contamination anomaly_prob_threshold",
+            "ML.EVALUATE" => "threshold trial_id perform_aggregation horizon confidence_level",
+            "ML.EXPLAIN_FORECAST" | "ML.FORECAST" => "horizon confidence_level",
+            "ML.EXPLAIN_PREDICT" => "threshold trial_id top_k_features approx_feature_contrib",
+            "ML.GENERATE_EMBEDDING" | "ML.ROC_CURVE" => "trial_id",
+            "ML.PREDICT" => "threshold keep_original_columns trial_id",
+            "ML.TFDV_DESCRIBE" => {
                 "num_histogram_buckets num_quantiles_histogram_buckets \
-                 num_values_histogram_buckets num_rank_histogram_buckets",
-                short_name,
-            ),
-            "ML.GENERATE_EMBEDDING" | "ML.ROC_CURVE" => ("trial_id", short_name),
-            "ML.VALIDATE_DATA_DRIFT" | "ML.VALIDATE_DATA_SKEW" => (
+                 num_values_histogram_buckets num_rank_histogram_buckets"
+            }
+            "ML.VALIDATE_DATA_DRIFT" | "ML.VALIDATE_DATA_SKEW" => {
                 "numerical_default_threshold categorical_default_threshold numerical_metric_type \
-                 categorical_metric_type thresholds enable_visualization_link",
-                short_name,
-            ),
+                 categorical_metric_type thresholds enable_visualization_link"
+            }
             _ => return Ok(()),
+        };
+        let function = match self.name {
+            "ML.CENTROIDS" => "WEIGHTS",
+            "ML.EXPLAIN_FORECAST" | "ML.FORECAST" => self.name,
+            _ => self.short_name(),
         };
         for (index, field) in fields.iter().enumerate() {
             let name = field.name.as_deref().unwrap_or_default();
-            if !known
-                .split_whitespace()
-                .any(|known| known.eq_ignore_case(name))
-            {
-                reject!("Found unsupported setting field `{name}` in function {name_in_errors}.");
+            if !known.split(' ').any(|known| known.eq_ignore_case(name)) {
+                reject!("Found unsupported setting field `{name}` in function {function}.");
             }
             if setting_named(&fields[..index], name).is_some() {
-                reject!("Found duplicated setting field `{name}` in function {name_in_errors}.");
+                reject!("Found duplicated setting field `{name}` in function {function}.");
             }
         }
         Ok(())
@@ -207,35 +202,40 @@ impl<'a> Call<'a> {
             .expect("the signature requires a table")
     }
 
+    /// The number of arguments that the call has.
+    fn passed(self) -> usize {
+        let arguments = self.arguments.iter();
+        arguments.filter(|argument| !argument.is_omitted()).count()
+    }
+
+    /// The name without its prefix, as errors about a model or its input give it.
+    fn short_name(self) -> &'static str {
+        self.name.split_once('.').expect("a prefix").1
+    }
+
+    fn duplicate_column(self) -> Option<&'a str> {
+        self.tables().find_map(|table| {
+            let mut seen = NameSet::default();
+            let mut names = table.iter().map(|column| &*column.name);
+            names.find(|name| !name.is_empty() && !seen.insert(name))
+        })
+    }
+
     fn reject_duplicate_columns(self, function: &str) -> Result<()> {
-        for table in self.tables() {
-            if let Some(name) = duplicate_column(table) {
-                reject!(
-                    "Duplicate columns are not allowed in the input data to {function}: {name}"
-                );
-            }
-        }
-        Ok(())
+        self.duplicate_column().map_or(Ok(()), |name| {
+            reject!("Duplicate columns are not allowed in the input data to {function}: {name}")
+        })
     }
 
     /// Like [`Call::reject_duplicate_columns`], for functions that describe each column.
     fn reject_duplicate_expanded_columns(self) -> Result<()> {
-        for table in self.tables() {
-            if let Some(name) = duplicate_column(table) {
-                reject!(
-                    "Duplicate expanded column '{name}' was found in the input data of {}.",
-                    self.name
-                );
-            }
-        }
-        Ok(())
+        self.duplicate_column().map_or(Ok(()), |name| {
+            reject!(
+                "Duplicate expanded column '{name}' was found in the input data of {}.",
+                self.name
+            )
+        })
     }
-}
-
-fn is_constant_setting(setting: &r::Expr) -> bool {
-    setting
-        .as_literal()
-        .is_some_and(|value| *value != r::Value::Null)
 }
 
 fn setting_named(fields: &[StructField], name: &str) -> Option<usize> {
@@ -250,12 +250,4 @@ fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {
     columns
         .iter()
         .find(|column| column.name.eq_ignore_case(name))
-}
-
-fn duplicate_column(columns: &[Column]) -> Option<&str> {
-    let mut seen = NameSet::default();
-    let names = columns.iter().map(|column| &*column.name);
-    names
-        .filter(|name| !name.is_empty())
-        .find(|name| !seen.insert(name))
 }

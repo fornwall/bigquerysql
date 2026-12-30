@@ -78,6 +78,14 @@ fn check_arguments(call: Call<'_>) -> Result<()> {
             if is_set("n_ensembles") {
                 reject!("{name} doesn't support n_ensembles as an argument for TimesFM.");
             }
+            for argument in ["timestamp_col", "data_col"] {
+                if !is_literal(argument) {
+                    reject!(
+                        "{name} expects the {argument} to be a STRING literal value but STRING \
+                         was passed."
+                    );
+                }
+            }
         }
         _ => {
             for argument in [
@@ -91,21 +99,16 @@ fn check_arguments(call: Call<'_>) -> Result<()> {
                     );
                 }
             }
-        }
-    }
-    for argument in ["timestamp_col", "data_col"] {
-        match name {
-            "AI.FORECAST" => {} // Refused once the statement is planned.
-            "AI.EVALUATE" if !is_literal(argument) => reject!(
-                "{name} expects the {argument} to be a STRING literal value but STRING was passed."
-            ),
-            "AI.DETECT_ANOMALIES" if !is_set(argument) => {
-                reject!("{argument} of {name} must be specified.")
+            for argument in ["timestamp_col", "data_col"] {
+                if !is_set(argument) {
+                    reject!("{argument} of {name} must be specified.");
+                }
+                if !is_literal(argument) {
+                    reject!(
+                        "{name} expects the {argument} to be a string value but STRING was passed."
+                    );
+                }
             }
-            "AI.DETECT_ANOMALIES" if !is_literal(argument) => {
-                reject!("{name} expects the {argument} to be a string value but STRING was passed.")
-            }
-            _ => {}
         }
     }
     if !is_literal("model") {

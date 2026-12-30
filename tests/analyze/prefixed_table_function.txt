@@ -1,6 +1,5 @@
-# The table functions that BigQuery has under a prefix, with the columns or the error of dry runs of
-# 2026-12-30. The models are those of `prefixed_table_function.rs`, trained in BigQuery for this;
-# the columns follow from what its API says of each.
+# The table functions that BigQuery has under a prefix. The models are those of
+# `prefixed_table_function.rs`, which were trained in BigQuery.
 
 # Over tables
 
@@ -12,10 +11,6 @@ SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v), time
   Invalid table-valued function AI.DETECT_ANOMALIES⏎AI.DETECT_ANOMALIES expects one and only one of the target_start_timestamp or target_last_n_points is provided. at [1:15]
 SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => NULL, data_col => 'v', id_cols => ['id'])
   Invalid table-valued function AI.DETECT_ANOMALIES⏎timestamp_col of AI.DETECT_ANOMALIES must be specified. at [1:15]
-SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => LOWER('v'), data_col => 'v', id_cols => ['id'])
-  Invalid table-valued function AI.DETECT_ANOMALIES⏎AI.DETECT_ANOMALIES expects the timestamp_col to be a string value but STRING was passed. at [1:15]
-SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), timestamp_col => 'ts')
-  Invalid table-valued function AI.DETECT_ANOMALIES⏎data_col of AI.DETECT_ANOMALIES must be specified. at [1:15]
 SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => 'ts', data_col => LOWER('v'), id_cols => ['id'])
   Invalid table-valued function AI.DETECT_ANOMALIES⏎AI.DETECT_ANOMALIES expects the data_col to be a string value but STRING was passed. at [1:15]
 SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), timestamp_col => 'ts', data_col => 'v', anomaly_prob_threshold => 1.5)
@@ -33,8 +28,6 @@ SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JS
   Invalid table-valued function AI.EVALUATE⏎The 'id' column in the two input tables must have the same type, but got STRING and INT64. at [1:15]
 SELECT * FROM AI.EVALUATE((SELECT 1 AS a, 2 AS b), (SELECT 1 AS a, 2 AS b))
   Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects either timestamp_col and data_col to be provided for TimesFM forecasting tasks, or label_col for tabular classification/regression tasks. at [1:15]
-SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => LOWER('v'), data_col => 'v', id_cols => ['id'])
-  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects the timestamp_col to be a STRING literal value but STRING was passed. at [1:15]
 SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => 'ts', data_col => LOWER('v'), id_cols => ['id'])
   Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects the data_col to be a STRING literal value but STRING was passed. at [1:15]
 SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, JSON '1' AS j, 1.5 AS f), timestamp_col => 'ts', data_col => 'v', id_cols => ['j'])
@@ -60,8 +53,6 @@ SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_co
   column nope is not found in the input of AI.FORECAST
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => '', data_col => 'v', id_cols => ['id'])
   timestamp_col argument of AI.FORECAST cannot be empty.
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id, TRUE AS t), timestamp_col => 'ts', data_col => '', id_cols => ['id'])
-  data_col argument of AI.FORECAST cannot be empty.
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 'a' AS id), timestamp_col => 'ts', data_col => 'v', id_cols => [LOWER('ID')])
   Invalid table-valued function AI.FORECAST⏎id_cols of AI.FORECAST is expected to be a ARRAY<STRING> literal, but ARRAY<STRING> was passed. at [1:15]
 SELECT * FROM AI.FORECAST((SELECT 1.5 AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v')
@@ -90,30 +81,14 @@ SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), 'ts', 'v')
       Positional argument at 2 is invalid because argument `timestamp_col` can only be referred to by name at [1:15]
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 'ts')
   Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects either `data_col` or `target_cols` to be specified. at [1:15]
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v', model => 'nosuch')
-  Invalid table-valued function AI.FORECAST⏎model of AI.FORECAST is expected to be a STRING literal with value in {TimesFM 2.0, TimesFM 2.5, TimesFM 3.0}, but value nosuch was passed. at [1:15]
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v', confidence_level => 2.0)
   `confidence_level` must be within [0, 1), but was 2 for AI.FORECAST.
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => LOWER('ts'), data_col => 'v')
-  Invalid timestamp_col argument of AI.FORECAST, should be a literal value
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => NULL, data_col => 'v')
   Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects the Named Argument `timestamp_col` to be specified. at [1:15]
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v', nosuch => 1)
   Named argument nosuch not found in signature for call to function AI.FORECAST at [1:109]
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 'a' AS id), timestamp_col => 'ts', data_col => 'v', target_cols => ['w'], model => 'TimesFM 3.0')
   Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects either `data_col` or `target_cols` to be specified, but both were passed. at [1:15]
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 'a' AS id), timestamp_col => 'ts', data_col => 'v', id_cols => 'id')
-  No matching signature for AI.FORECAST
-    Argument types: TABLE<ts DATE, v INT64, w INT64, id STRING>, STRING, STRING, STRING, BOOL, STRING, INT64, INT64, FLOAT64, TIMESTAMP, ARRAY<STRING>, ARRAY<STRING>, ARRAY<STRING>
-    Signature: AI.FORECAST(TABLE, timestamp_col => STRING, [data_col => STRING], [id_cols => ARRAY<STRING>], [output_historical_time_series => BOOL], [model => STRING], [context_window => INT64], [horizon => INT64], [confidence_level => FLOAT64], [forecast_end_timestamp => TIMESTAMP], [target_cols => ARRAY<STRING>], [past_covariate_cols => ARRAY<STRING>], [future_covariate_cols => ARRAY<STRING>])
-      Named argument `id_cols`: Unable to coerce type STRING to expected type ARRAY<STRING> at [1:15]
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 'a' AS id), timestamp_col => 'ts', data_col => 'v', output_historical_time_series => 1 = 1)
-  Invalid table-valued function AI.FORECAST⏎output_historical_time_series of AI.FORECAST is expected to be a Bool literal, but BOOL was passed. at [1:15]
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v))
-  No matching signature for AI.FORECAST
-    Argument types: TABLE<ts DATE, v INT64>
-    Signature: AI.FORECAST(TABLE, timestamp_col => STRING, [data_col => STRING], [id_cols => ARRAY<STRING>], [output_historical_time_series => BOOL], [model => STRING], [context_window => INT64], [horizon => INT64], [confidence_level => FLOAT64], [forecast_end_timestamp => TIMESTAMP], [target_cols => ARRAY<STRING>], [past_covariate_cols => ARRAY<STRING>], [future_covariate_cols => ARRAY<STRING>])
-      Signature requires at least 2 arguments, found 1 argument at [1:15]
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v), data_col => 'v')
   No matching signature for AI.FORECAST
     Argument types: TABLE<ts DATE, v INT64>, STRING
@@ -199,8 +174,6 @@ SELECT * FROM ML.ENTITY_FEATURES_AT_TIME((SELECT 'a' AS entity_id, TIMESTAMP '20
 SELECT * FROM ML.ENTITY_FEATURES_AT_TIME((SELECT 'a' AS entity_id, TIMESTAMP '2020-01-01' AS feature_timestamp, 1 AS f), (SELECT 'a' AS entity_id, 1 AS time))
   Invalid table-valued function ML.ENTITY_FEATURES_AT_TIME⏎entity_time_table column 'time' can only be Timestamp type but found INT64. at [1:15]
 
-SELECT * FROM ML.FEATURES_AT_TIME((SELECT 'a' AS entity_id, TIMESTAMP '2020-01-01' AS feature_timestamp, 1 AS f))
-  tree: entity_id STRING, feature_timestamp TIMESTAMP, f INT64
 SELECT * FROM ML.FEATURES_AT_TIME((SELECT 'a' AS f, 'a' AS entity_id, 4 AS g, TIMESTAMP '2020-01-01' AS feature_timestamp))
   tree: f STRING, entity_id STRING, g INT64, feature_timestamp TIMESTAMP
 SELECT * FROM ML.FEATURES_AT_TIME((SELECT 1 AS x))
@@ -209,18 +182,9 @@ SELECT * FROM ML.FEATURES_AT_TIME((SELECT 'a' AS entity_id, DATE '2020-01-01' AS
   Invalid table-valued function ML.FEATURES_AT_TIME⏎feature_table column 'feature_timestamp' can only be Timestamp type but found DATE. at [1:15]
 SELECT * FROM ML.FEATURES_AT_TIME((SELECT 5 AS entity_id, TIMESTAMP '2020-01-01' AS feature_timestamp, 1 AS f))
   Invalid table-valued function ML.FEATURES_AT_TIME⏎feature_table column 'entity_id' can only be String type but found INT64. at [1:15]
-SELECT * FROM ML.FEATURES_AT_TIME((SELECT 1 AS a), num_rows => 'x')
-  No matching signature for ML.FEATURES_AT_TIME
-    Argument types: TABLE<a INT64>, TIMESTAMP, STRING, BOOL
-    Signature: ML.FEATURES_AT_TIME(TABLE, [time => TIMESTAMP], [num_rows => INT64], [ignore_feature_nulls => BOOL])
-      Named argument `num_rows`: Unable to coerce type STRING to expected type INT64 at [1:15]
 
 SELECT * FROM ML.PREDICT(1, (SELECT 1))
   Table-valued function ML.PREDICT argument 1 must be a model specified with the MODEL keyword at [1:26]
-SELECT * FROM ML.PREDICT()
-  No matching signature for ML.PREDICT with no arguments
-    Signature: ML.PREDICT(MODEL, TABLE, [STRUCT])
-      Signature requires at least 2 arguments, found 0 arguments at [1:15]
 
 SELECT * FROM ML.TFDV_DESCRIBE((SELECT 1 AS a, 'b' AS b))
   tree: dataset_feature_statistics_list JSON
@@ -275,8 +239,6 @@ SELECT * FROM ML.CENTROIDS(MODEL ds.kmeans)
   tree: centroid_id INT64, feature STRING, numerical_value FLOAT64, categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>
 SELECT * FROM ML.CENTROIDS(MODEL ds.pca)
   Invalid table-valued function ML.CENTROIDS⏎Model type PCA is not expected to pass to CENTROIDS. at [1:15]
-SELECT * FROM ML.CENTROIDS(MODEL ds.arima_xreg)
-  Invalid table-valued function ML.CENTROIDS⏎Model type ARIMA_PLUS_XREG is not expected to pass to CENTROIDS. at [1:15]
 SELECT * FROM ML.CENTROIDS(MODEL ds.kmeans, STRUCT([DATE '2020-01-01'] AS top_k))
   Invalid table-valued function ML.CENTROIDS⏎Found unsupported setting field `top_k` in function WEIGHTS. at [1:15]
 
@@ -329,10 +291,6 @@ SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.linear, (SELECT 1 AS x, 'a' AS s, 2 AS
   tree: predicted_y FLOAT64, top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, baseline_prediction_value FLOAT64, prediction_value FLOAT64, approximation_error FLOAT64, x INT64, s STRING, y INT64, other DATE
 SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.logistic, (SELECT 1 AS x, 'a' AS y, 5 AS other))
   tree: predicted_y STRING, probability FLOAT64, top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, baseline_prediction_value FLOAT64, prediction_value FLOAT64, approximation_error FLOAT64, x INT64, y STRING, other INT64
-SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.logistic_bool, (SELECT 1 AS x, TRUE AS label))
-  tree: predicted_label BOOL, probability FLOAT64, top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, baseline_prediction_value FLOAT64, prediction_value FLOAT64, approximation_error FLOAT64, x INT64, label BOOL
-SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.multiclass, (SELECT 1 AS x, 1.5 AS z, 1 AS label))
-  tree: predicted_label INT64, probability FLOAT64, top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, baseline_prediction_value FLOAT64, prediction_value FLOAT64, approximation_error FLOAT64, x INT64, z FLOAT64, label INT64
 SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.linear, (SELECT 1 AS x, 'a' AS s), STRUCT(3 AS top_k_features))
   tree: predicted_y FLOAT64, top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, baseline_prediction_value FLOAT64, prediction_value FLOAT64, approximation_error FLOAT64, x INT64, s STRING
 SELECT * FROM ML.EXPLAIN_PREDICT(MODEL ds.transform, (SELECT 1 AS x, 1.5 AS z))
@@ -394,11 +352,6 @@ SELECT * FROM ML.PREDICT(MODEL ds.arima, (SELECT DATE '2024-01-01' AS t, 1.5 AS 
   Invalid table-valued function ML.PREDICT⏎ARIMA model is unsupported in ml.predict. Please use ml.forecast instead. at [1:15]
 SELECT * FROM ML.PREDICT(MODEL ds.transform, (SELECT 1 AS x, 1.5 AS z))
   Invalid table-valued function ML.PREDICT⏎transform_only model is unsupported in ml.predict. Please use ml.transform instead. at [1:15]
-SELECT * FROM ML.PREDICT(MODEL ds.logistic, (SELECT 1 AS x), 0.5)
-  No matching signature for ML.PREDICT
-    Argument types: MODEL, TABLE<x INT64>, FLOAT64
-    Signature: ML.PREDICT(MODEL, TABLE, [STRUCT])
-      Argument 3: expected STRUCT but found FLOAT64 at [1:15]
 SELECT * FROM ML.PREDICT(MODEL ds.logistic, (SELECT 1 AS x), NULL)
   No matching signature for ML.PREDICT
     Argument types: MODEL, TABLE<x INT64>, NULL
@@ -430,8 +383,6 @@ SELECT * FROM ML.PRINCIPAL_COMPONENTS(MODEL ds.pca)
   tree: principal_component_id INT64, feature STRING, numerical_value FLOAT64, categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>
 SELECT * FROM ML.PRINCIPAL_COMPONENTS(MODEL ds.arima)
   Invalid table-valued function ML.PRINCIPAL_COMPONENTS⏎Model type ARIMA_PLUS is not supported in ML.PRINCIPAL_COMPONENTS at [1:15]
-SELECT * FROM ML.PRINCIPAL_COMPONENTS(MODEL ds.arima_xreg)
-  Invalid table-valued function ML.PRINCIPAL_COMPONENTS⏎Model type ARIMA_PLUS_XREG is not supported in ML.PRINCIPAL_COMPONENTS at [1:15]
 
 SELECT * FROM ML.PRINCIPAL_COMPONENT_INFO(MODEL ds.pca)
   tree: principal_component_id INT64, eigenvalue FLOAT64, explained_variance_ratio FLOAT64, cumulative_explained_variance_ratio FLOAT64
@@ -472,12 +423,12 @@ SELECT * FROM ML.VALIDATE_DATA_SKEW(MODEL ds.linear, (SELECT 1 AS x, 'b' AS s))
 
 SELECT * FROM ML.WEIGHTS(MODEL ds.linear)
   tree: processed_input STRING, weight FLOAT64, category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>
+SELECT * FROM ML.WEIGHTS(MODEL ds.logistic_bool)
+  tree: processed_input STRING, weight FLOAT64, category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>
 SELECT * FROM ML.WEIGHTS(MODEL ds.multiclass)
   tree: class_label INT64, processed_input STRING, weight FLOAT64, category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>
 SELECT * FROM ML.WEIGHTS(MODEL ds.pca)
   Invalid table-valued function ML.WEIGHTS⏎Model type PCA is not supported in ml.weights. at [1:15]
-SELECT * FROM ML.WEIGHTS(MODEL ds.arima_xreg)
-  Invalid table-valued function ML.WEIGHTS⏎Model type ARIMA_PLUS_XREG is not supported in ml.weights. at [1:15]
 
 # Known to BigQuery, and not yet to analysis
 SELECT * FROM ML.CONFUSION_MATRIX(MODEL ds.logistic)

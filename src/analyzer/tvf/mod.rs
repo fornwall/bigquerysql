@@ -1,17 +1,16 @@
-use crate::ascii::AsciiCase as _;
-use crate::bigquery::table_function;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
+use crate::bigquery::table_function;
 use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::catalog::{
     Column, GraphEdgeTable, GraphPropertyDefinition, GraphPropertyValue, Model,
     TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
 };
-use crate::error::plural;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{AnalysisKind, Error, Result, Span, plural};
 use crate::resolved as r;
 use crate::types::{Collation, Type, TypeParameterTree};
 

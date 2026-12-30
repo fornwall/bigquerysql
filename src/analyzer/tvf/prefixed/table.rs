@@ -33,10 +33,8 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
         }
         "OBJ.LIST" => {
             for (index, argument) in call.arguments.iter().enumerate() {
-                if argument
-                    .as_expr()
-                    .is_some_and(|value| value.as_literal().is_none())
-                {
+                let value = argument.as_expr();
+                if value.is_some_and(|value| value.as_literal().is_none()) {
                     reject!(
                         "{} expects argument {} to be a literal string.",
                         call.name,

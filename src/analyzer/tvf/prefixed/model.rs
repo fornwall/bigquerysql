@@ -262,27 +262,22 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
 fn refusal(function: &str, model: &Model) -> Error {
     let ty = type_name(model);
     match function {
-        "ML.PREDICT" => match ty {
-            "TRANSFORM_ONLY" => invalid!(
-                "transform_only model is unsupported in ml.predict. Please use ml.transform \
-                 instead."
-            ),
-            "ARIMA_PLUS" | "ARIMA_PLUS_XREG" => invalid!(
-                "ARIMA model is unsupported in ml.predict. Please use ml.forecast instead."
-            ),
-            _ => unsupported(function),
-        },
+        "ML.PREDICT" if ty == "TRANSFORM_ONLY" => invalid!(
+            "transform_only model is unsupported in ml.predict. Please use ml.transform instead."
+        ),
+        "ML.PREDICT" if ty.starts_with("ARIMA") => {
+            invalid!("ARIMA model is unsupported in ml.predict. Please use ml.forecast instead.")
+        }
         "ML.EXPLAIN_PREDICT" => invalid!("{ty} model is unsupported in ml.explain_predict."),
         "ML.TRANSFORM" => invalid!("{ty} model is unsupported in ML.TRANSFORM."),
         "ML.TRAINING_INFO" => invalid!("Unsupported model type {ty} is pass to TRAINING_INFO"),
         "ML.WEIGHTS" => invalid!("Model type {ty} is not supported in ml.weights."),
         "ML.PRINCIPAL_COMPONENTS" => invalid!("Model type {ty} is not supported in {function}"),
-        "ML.FORECAST"
-        | "ML.ARIMA_COEFFICIENTS"
+        "ML.GET_INSIGHTS" if ty == "CONTRIBUTION_ANALYSIS" => unsupported(function),
+        "ML.ARIMA_COEFFICIENTS"
+        | "ML.FORECAST"
         | "ML.GET_INSIGHTS"
-        | "ML.PRINCIPAL_COMPONENT_INFO"
-            if ty != "CONTRIBUTION_ANALYSIS" || function != "ML.GET_INSIGHTS" =>
-        {
+        | "ML.PRINCIPAL_COMPONENT_INFO" => {
             invalid!("Model type {ty} is not supported in {function}.")
         }
         "ML.EXPLAIN_FORECAST" if !ty.starts_with("ARIMA") => {
@@ -316,10 +311,7 @@ fn evaluate(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>
         Family::Kmeans => "davies_bouldin_index FLOAT64, mean_squared_distance FLOAT64",
         Family::Pca if input.is_some() => reject!(
             "ML.EVALUATE for PCA model requires only one input argument (the model), but got {}.",
-            call.arguments
-                .iter()
-                .filter(|argument| !argument.is_omitted())
-                .count()
+            call.passed()
         ),
         Family::Pca => "total_explained_variance_ratio FLOAT64",
         Family::TimeSeries => {
@@ -410,10 +402,7 @@ fn detect_anomalies(call: Call<'_>, model: &Model, family: Family) -> Result<Vec
         _ if input.is_none() => reject!(
             "DETECT_ANOMALIES expects 3 arguments for {} models but {} were passed.",
             type_name(model),
-            call.arguments
-                .iter()
-                .filter(|argument| !argument.is_omitted())
-                .count()
+            call.passed()
         ),
         Family::Kmeans => {
             columns("is_anomaly BOOL, normalized_distance FLOAT64, CENTROID_ID INT64")
@@ -450,14 +439,9 @@ fn class_label(call: Call<'_>, model: &Model) -> Result<Option<Column>> {
     }
 }
 
-/// The name of the function as errors about its input spell it.
-fn short_name(call: Call<'_>) -> &'static str {
-    call.name.trim_start_matches("ML.")
-}
-
 /// Checks that `input` has what the model was trained on, and what it predicts.
 fn check_input(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
-    let function = short_name(call);
+    let function = call.short_name();
     let column = |name: &str| {
         column_named(input, name)
             .ok_or_else(|| invalid!("Data input to {function} must include a '{name}' column."))
@@ -525,7 +509,7 @@ fn check_time(name: &str, ty: &Type) -> Result<()> {
 /// Checks that `input` has what the model was trained on, if that is more than a time series.
 fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
     if !model.feature_columns.is_empty() {
-        call.reject_duplicate_columns(short_name(call))?;
+        call.reject_duplicate_columns(call.short_name())?;
     }
     for feature in &model.feature_columns {
         let name = &feature.name;
@@ -533,7 +517,7 @@ fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()>
             let end = if call.name == "ML.TRANSFORM" { "" } else { "." };
             reject!(
                 "Column {name} is not found in the input data to the {} function{end}",
-                short_name(call)
+                call.short_name()
             );
         };
         if types::coerces_implicitly(&column.ty, &feature.ty) {
