@@ -1,5 +1,4 @@
-//! What BigQuery requires of the options and of the columns that it trains a model with, from dry
-//! runs of each option with each type of model.
+//! What BigQuery requires of the options and of the columns that it trains a model with.
 
 use super::model::Hyperparameter;
 use crate::ascii::AsciiCase as _;

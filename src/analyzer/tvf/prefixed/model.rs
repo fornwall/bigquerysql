@@ -5,15 +5,18 @@ use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
-const REGRESSION_METRICS: &str = "mean_absolute_error FLOAT64, mean_squared_error FLOAT64, \
-                                  mean_squared_log_error FLOAT64, median_absolute_error FLOAT64, \
-                                  r2_score FLOAT64, explained_variance FLOAT64";
-const CLASSIFICATION_METRICS: &str = "precision FLOAT64, recall FLOAT64, accuracy FLOAT64, \
-                                      f1_score FLOAT64";
 const ARIMA_ORDER: &str = "non_seasonal_p INT64, non_seasonal_d INT64, non_seasonal_q INT64, \
                            has_drift BOOL, log_likelihood FLOAT64, AIC FLOAT64, variance FLOAT64, \
                            seasonal_periods ARRAY<STRING>, has_holiday_effect BOOL, \
                            has_spikes_and_dips BOOL, has_step_changes BOOL";
+const COEFFICIENTS: &str = "ar_coefficients ARRAY<FLOAT64>, ma_coefficients ARRAY<FLOAT64>, \
+                            intercept_or_drift FLOAT64";
+const FEATURE_INFO: &str = "input STRING, min FLOAT64, max FLOAT64, mean FLOAT64, \
+                            median FLOAT64, stddev FLOAT64, category_count INT64, \
+                            null_count INT64, dimension INT64";
+const FEATURE_VALUE: &str = "feature STRING, numerical_value FLOAT64, \
+                             categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>";
+const FORECAST: &str = "forecast_timestamp TIMESTAMP, forecast_value FLOAT64";
 const WEIGHTS: &str = "processed_input STRING, weight FLOAT64, \
                        category_weights ARRAY<STRUCT<category STRING, weight FLOAT64>>";
 const PREDICTION_INTERVAL: &str = "standard_error FLOAT64, confidence_level FLOAT64, \
@@ -56,10 +59,9 @@ fn type_name(model: &Model) -> &str {
 pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
     use Family as F;
     let unknown = || {
-        let model_type = &model.model_type;
         Error::unsupported(format!(
-            "table function {} over a {model_type} model",
-            call.name
+            "table function {} over a model of the type {:?}",
+            call.name, model.model_type
         ))
     };
     let family = family(model).ok_or_else(unknown)?;
@@ -69,7 +71,7 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
         F::TimeSeries => model.time_series_id_columns.clone(),
         _ => Vec::new(),
     };
-    let own = match (call.name, family) {
+    let own: &[&str] = match (call.name, family) {
         ("ML.EVALUATE", _) => return evaluate(call, model, family),
         ("ML.PREDICT" | "ML.EXPLAIN_PREDICT", F::Regression | F::Classification)
         | ("ML.PREDICT", F::Kmeans | F::Pca) => {
@@ -98,35 +100,28 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
             add_input(&mut result, input);
             return Ok(result);
         }
-        ("ML.TRAINING_INFO", F::Regression | F::Classification) => {
+        ("ML.TRAINING_INFO", F::Regression | F::Classification) => &[
             "training_run INT64, iteration INT64, loss FLOAT64, eval_loss FLOAT64, \
-             learning_rate FLOAT64, duration_ms INT64"
-        }
-        ("ML.TRAINING_INFO", F::Kmeans) => {
-            "training_run INT64, iteration INT64, loss FLOAT64, \
+             learning_rate FLOAT64, duration_ms INT64",
+        ],
+        ("ML.TRAINING_INFO", F::Kmeans) => &["training_run INT64, iteration INT64, loss FLOAT64, \
              cluster_info ARRAY<STRUCT<centroid_id INT64, cluster_radius FLOAT64, \
-             cluster_size INT64>>, duration_ms INT64"
-        }
+             cluster_size INT64>>, duration_ms INT64"],
         ("ML.TRAINING_INFO", F::Pca | F::TimeSeries) => {
             result.clear();
-            "training_run INT64, iteration INT64, duration_ms INT64"
+            &["training_run INT64, iteration INT64, duration_ms INT64"]
         }
-        ("ML.WEIGHTS", F::Regression) => WEIGHTS,
+        ("ML.WEIGHTS", F::Regression) => &[WEIGHTS],
         ("ML.WEIGHTS", F::Classification) => {
             result.extend(class_label(call, model)?);
-            WEIGHTS
+            &[WEIGHTS]
         }
         ("ML.FEATURE_INFO", _) => {
             result.clear();
-            let entropy = if family == F::Kmeans {
-                ", entropy FLOAT64"
-            } else {
-                ""
-            };
-            &format!(
-                "input STRING, min FLOAT64, max FLOAT64, mean FLOAT64, median FLOAT64, \
-                 stddev FLOAT64, category_count INT64, null_count INT64, dimension INT64{entropy}"
-            )
+            match family {
+                F::Kmeans => &[FEATURE_INFO, "entropy FLOAT64"],
+                _ => &[FEATURE_INFO],
+            }
         }
         ("ML.FORECAST" | "ML.EXPLAIN_FORECAST", F::TimeSeries)
             if has_regressors && input.is_none() =>
@@ -145,7 +140,7 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
             )
         }
         ("ML.FORECAST", F::TimeSeries) => {
-            let confidence = if let Some(input) = input {
+            if let Some(input) = input {
                 let time = &*model.time_series_timestamp_column;
                 let Some(column) = column_named(input, time) else {
                     reject!(
@@ -155,50 +150,34 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
                 };
                 check_features(call, model, input)?;
                 check_time(time, &column.ty)?;
-                ""
+                &[FORECAST, PREDICTION_INTERVAL]
             } else {
-                ", confidence_interval_lower_bound FLOAT64, confidence_interval_upper_bound FLOAT64"
-            };
-            &format!(
-                "forecast_timestamp TIMESTAMP, forecast_value FLOAT64, \
-                 {PREDICTION_INTERVAL}{confidence}"
-            )
+                let confidence = "confidence_interval_lower_bound FLOAT64, \
+                                  confidence_interval_upper_bound FLOAT64";
+                &[FORECAST, PREDICTION_INTERVAL, confidence]
+            }
         }
-        ("ML.EXPLAIN_FORECAST", F::TimeSeries) if !has_regressors => &format!(
+        ("ML.EXPLAIN_FORECAST", F::TimeSeries) if !has_regressors => &[
             "time_series_timestamp TIMESTAMP, time_series_type STRING, time_series_data FLOAT64, \
-             time_series_adjusted_data FLOAT64, {PREDICTION_INTERVAL}, trend FLOAT64, \
-             seasonal_period_yearly FLOAT64, seasonal_period_quarterly FLOAT64, \
+             time_series_adjusted_data FLOAT64",
+            PREDICTION_INTERVAL,
+            "trend FLOAT64, seasonal_period_yearly FLOAT64, seasonal_period_quarterly FLOAT64, \
              seasonal_period_monthly FLOAT64, seasonal_period_weekly FLOAT64, \
              seasonal_period_daily FLOAT64, holiday_effect FLOAT64, spikes_and_dips FLOAT64, \
-             step_changes FLOAT64, residual FLOAT64"
-        ),
-        ("ML.ARIMA_EVALUATE", F::TimeSeries) => &format!("{ARIMA_ORDER}, error_message STRING"),
-        ("ML.ARIMA_COEFFICIENTS", F::TimeSeries) => {
-            let weights = if has_regressors {
-                &format!(", {WEIGHTS}")
-            } else {
-                ""
-            };
-            &format!(
-                "ar_coefficients ARRAY<FLOAT64>, ma_coefficients ARRAY<FLOAT64>, \
-                 intercept_or_drift FLOAT64{weights}"
-            )
-        }
+             step_changes FLOAT64, residual FLOAT64",
+        ],
+        ("ML.ARIMA_EVALUATE", F::TimeSeries) => &[ARIMA_ORDER, "error_message STRING"],
+        ("ML.ARIMA_COEFFICIENTS", F::TimeSeries) if has_regressors => &[COEFFICIENTS, WEIGHTS],
+        ("ML.ARIMA_COEFFICIENTS", F::TimeSeries) => &[COEFFICIENTS],
         ("ML.DETECT_ANOMALIES", F::Kmeans | F::Pca | F::TimeSeries) => {
             return detect_anomalies(call, model, family);
         }
-        ("ML.CENTROIDS", F::Kmeans) => {
-            "centroid_id INT64, feature STRING, numerical_value FLOAT64, \
-             categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>"
-        }
-        ("ML.PRINCIPAL_COMPONENTS", F::Pca) => {
-            "principal_component_id INT64, feature STRING, numerical_value FLOAT64, \
-             categorical_value ARRAY<STRUCT<category STRING, value FLOAT64>>"
-        }
-        ("ML.PRINCIPAL_COMPONENT_INFO", F::Pca) => {
+        ("ML.CENTROIDS", F::Kmeans) => &["centroid_id INT64", FEATURE_VALUE],
+        ("ML.PRINCIPAL_COMPONENTS", F::Pca) => &["principal_component_id INT64", FEATURE_VALUE],
+        ("ML.PRINCIPAL_COMPONENT_INFO", F::Pca) => &[
             "principal_component_id INT64, eigenvalue FLOAT64, explained_variance_ratio FLOAT64, \
-             cumulative_explained_variance_ratio FLOAT64"
-        }
+             cumulative_explained_variance_ratio FLOAT64",
+        ],
         ("ML.GENERATE_EMBEDDING", _) => {
             let Some(input) = input else {
                 reject!(
@@ -210,7 +189,7 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
                 reject!("Unsupported model is found in {}.", call.name);
             }
             check_input(call, model, input)?;
-            result = columns("ml_generate_embedding_result ARRAY<FLOAT64>");
+            result.extend(columns(&["ml_generate_embedding_result ARRAY<FLOAT64>"]));
             add_input(&mut result, input);
             return Ok(result);
         }
@@ -235,9 +214,11 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
                      {labels} unique labels instead of 2."
                 );
             }
-            "threshold FLOAT64, recall FLOAT64, false_positive_rate FLOAT64, \
-             true_positives INT64, false_positives INT64, true_negatives INT64, \
-             false_negatives INT64"
+            &[
+                "threshold FLOAT64, recall FLOAT64, false_positive_rate FLOAT64, \
+                 true_positives INT64, false_positives INT64, true_negatives INT64, \
+                 false_negatives INT64",
+            ]
         }
         ("ML.VALIDATE_DATA_SKEW", _) => {
             if model.feature_columns.is_empty() {
@@ -250,7 +231,7 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
             }
             call.reject_duplicate_expanded_columns()?;
             result.clear();
-            VALIDATION
+            &[VALIDATION]
         }
         _ => return Err(refusal(call.name, model)),
     };
@@ -303,31 +284,36 @@ fn evaluate(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>
     let has_each_time = family == Family::TimeSeries
         && call.setting("perform_aggregation") == Some(&r::Value::Bool(false));
     let mut result = Vec::new();
-    let metrics = match family {
-        Family::Regression => REGRESSION_METRICS,
-        Family::Classification => {
-            &format!("{CLASSIFICATION_METRICS}, log_loss FLOAT64, roc_auc FLOAT64")
-        }
-        Family::Kmeans => "davies_bouldin_index FLOAT64, mean_squared_distance FLOAT64",
+    let metrics: &[&str] = match family {
+        Family::Regression => &["mean_absolute_error FLOAT64, mean_squared_error FLOAT64, \
+             mean_squared_log_error FLOAT64, median_absolute_error FLOAT64, r2_score FLOAT64, \
+             explained_variance FLOAT64"],
+        Family::Classification => &[
+            "precision FLOAT64, recall FLOAT64, accuracy FLOAT64, f1_score FLOAT64, \
+             log_loss FLOAT64, roc_auc FLOAT64",
+        ],
+        Family::Kmeans => &["davies_bouldin_index FLOAT64, mean_squared_distance FLOAT64"],
         Family::Pca if input.is_some() => reject!(
             "ML.EVALUATE for PCA model requires only one input argument (the model), but got {}.",
             call.passed()
         ),
-        Family::Pca => "total_explained_variance_ratio FLOAT64",
+        Family::Pca => &["total_explained_variance_ratio FLOAT64"],
         Family::TimeSeries => {
             result.clone_from(&model.time_series_id_columns);
             if input.is_none() {
-                ARIMA_ORDER
+                &[ARIMA_ORDER]
             } else if has_each_time {
                 let data = &*model.time_series_data_column;
                 result.extend(time_and_data(model));
                 result.push(Column::new(format!("forecasted_{data}"), Type::Float64));
-                "lower_bound FLOAT64, upper_bound FLOAT64, absolute_error FLOAT64, \
-                 absolute_percentage_error FLOAT64"
+                &[
+                    "lower_bound FLOAT64, upper_bound FLOAT64, absolute_error FLOAT64, \
+                     absolute_percentage_error FLOAT64",
+                ]
             } else if model.model_type == "ARIMA_PLUS" {
-                &format!("{FORECAST_METRICS}, mean_absolute_scaled_error FLOAT64")
+                &[FORECAST_METRICS, "mean_absolute_scaled_error FLOAT64"]
             } else {
-                FORECAST_METRICS
+                &[FORECAST_METRICS]
             }
         }
         Family::Other => return Err(unsupported(call.name)),
@@ -354,10 +340,10 @@ fn predict(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>>
         }
     }
     match family {
-        Family::Kmeans => result.extend(columns(
+        Family::Kmeans => result.extend(columns(&[
             "CENTROID_ID INT64, NEAREST_CENTROIDS_DISTANCE ARRAY<STRUCT<CENTROID_ID INT64, \
              DISTANCE FLOAT64>>",
-        )),
+        ])),
         Family::Pca => {
             for number in 1..=model.num_principal_components {
                 let name = format!("principal_component_{number}");
@@ -377,11 +363,11 @@ fn predict(call: Call<'_>, model: &Model, family: Family) -> Result<Vec<Column>>
         _ => {}
     }
     if is_explained {
-        result.extend(columns(
+        result.extend(columns(&[
             "top_feature_attributions ARRAY<STRUCT<feature STRING, attribution FLOAT64>>, \
              baseline_prediction_value FLOAT64, prediction_value FLOAT64, \
              approximation_error FLOAT64",
-        ));
+        ]));
     }
     add_input(&mut result, input);
     Ok(result)
@@ -393,10 +379,10 @@ fn detect_anomalies(call: Call<'_>, model: &Model, family: Family) -> Result<Vec
         Family::TimeSeries => {
             let mut result = model.time_series_id_columns.clone();
             result.extend(time_and_data(model));
-            result.extend(columns(
+            result.extend(columns(&[
                 "is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, \
                  anomaly_probability FLOAT64",
-            ));
+            ]));
             result
         }
         _ if input.is_none() => reject!(
@@ -405,9 +391,9 @@ fn detect_anomalies(call: Call<'_>, model: &Model, family: Family) -> Result<Vec
             call.passed()
         ),
         Family::Kmeans => {
-            columns("is_anomaly BOOL, normalized_distance FLOAT64, CENTROID_ID INT64")
+            columns(&["is_anomaly BOOL, normalized_distance FLOAT64, CENTROID_ID INT64"])
         }
-        _ => columns("is_anomaly BOOL, mean_squared_error FLOAT64"),
+        _ => columns(&["is_anomaly BOOL, mean_squared_error FLOAT64"]),
     };
     if let Some(input) = input {
         check_input(call, model, input)?;

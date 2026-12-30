@@ -33,28 +33,27 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
             "AI.FORECAST with more than one target or covariate",
         ));
     }
-    let own = match name {
-        "AI.EVALUATE" => &format!(
-            "{FORECAST_METRICS}, mean_absolute_scaled_error FLOAT64, ai_evaluate_status STRING"
+    let (start, end) = match name {
+        "AI.EVALUATE" => (
+            FORECAST_METRICS,
+            "mean_absolute_scaled_error FLOAT64, ai_evaluate_status STRING",
         ),
-        "AI.DETECT_ANOMALIES" => {
-            "time_series_timestamp TIMESTAMP, time_series_data FLOAT64, is_anomaly BOOL, \
-             lower_bound FLOAT64, upper_bound FLOAT64, anomaly_probability FLOAT64, \
-             ai_detect_anomalies_status STRING"
-        }
-        _ => {
-            let start = if has_history == Some(Some(&r::Value::Bool(true))) {
+        "AI.DETECT_ANOMALIES" => (
+            "time_series_timestamp TIMESTAMP, time_series_data FLOAT64",
+            "is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, \
+             anomaly_probability FLOAT64, ai_detect_anomalies_status STRING",
+        ),
+        _ => (
+            if has_history == Some(Some(&r::Value::Bool(true))) {
                 "time_series_type STRING, time_series_timestamp TIMESTAMP, time_series_data FLOAT64"
             } else {
                 "forecast_timestamp TIMESTAMP, forecast_value FLOAT64"
-            };
-            &format!(
-                "{start}, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, \
-                 prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING"
-            )
-        }
+            },
+            "confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, \
+             prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING",
+        ),
     };
-    result.extend(columns(own));
+    result.extend(columns(&[start, end]));
     Ok(result)
 }
 

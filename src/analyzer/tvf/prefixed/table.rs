@@ -49,7 +49,7 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
         "VECTOR_INDEX.STATISTICS" => "tfdv_drift FLOAT64",
         name => return Err(unsupported(name)),
     };
-    Ok(columns(text))
+    Ok(columns(&[text]))
 }
 
 /// Whether an `AI.EVALUATE` predicts a label, not a time series.

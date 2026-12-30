@@ -58,9 +58,9 @@ pub(crate) fn declared(signature: &str) -> Vec<Argument> {
         .collect()
 }
 
-/// The columns that `text` lists like the fields of a STRUCT type.
-pub(crate) fn columns(text: &str) -> Vec<Column> {
-    let Type::Struct(fields) = standard_type(&format!("STRUCT<{text}>")) else {
+/// The columns that `lists` name one after the other, like the fields of a STRUCT type.
+pub(crate) fn columns(lists: &[&str]) -> Vec<Column> {
+    let Type::Struct(fields) = standard_type(&format!("STRUCT<{}>", lists.join(", "))) else {
         unreachable!("a STRUCT type")
     };
     let column = |field: &crate::types::StructField| {

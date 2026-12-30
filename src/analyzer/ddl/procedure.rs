@@ -369,7 +369,7 @@ fn reads_subquery(value: &r::Expr) -> bool {
 }
 
 /// Rejects a value that calls a function or reads a parameter, neither of which BigQuery resolves
-/// in a procedure's options (dry runs of 2026-12-30).
+/// in a procedure's options.
 fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
     use ast::Expr as E;
     let mut expressions = ast::visit::Node::Expr(value)
