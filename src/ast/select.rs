@@ -72,23 +72,16 @@ node! {
             alias: Option<Alias>,
             order: Option<GroupingItemOrder>,
         } as "SelectColumn",
-        /// `*`.
+        /// `*` or `expression.*`.
         Star(Star),
-        /// `* EXCEPT (...)` or `* REPLACE (...)`.
-        StarWithModifiers(StarWithModifiers),
-        /// `expression.*`.
-        DotStar(DotStar),
-        /// `expression.* EXCEPT (...)` or `expression.* REPLACE (...)`.
-        DotStarWithModifiers(DotStarWithModifiers),
     } as "SelectColumn",
-    /// `*` as a select list item.
-    Star {} as "Star(*)",
-    /// `*` with its `EXCEPT` and `REPLACE` modifiers.
-    StarWithModifiers { modifiers: StarModifiers },
-    /// `expression.*`.
-    DotStar { expr: Expr },
-    /// `expression.*` with its `EXCEPT` and `REPLACE` modifiers.
-    DotStarWithModifiers { expr: Expr, modifiers: StarModifiers },
+    /// `*`, or `expression.*`, as a select list item.
+    Star { expr: Option<Expr>, modifiers: Option<StarModifiers> } as match (expr, modifiers) {
+        (None, None) => "Star(*)",
+        (None, Some(_)) => "StarWithModifiers",
+        (Some(_), None) => "DotStar",
+        (Some(_), Some(_)) => "DotStarWithModifiers",
+    },
     /// The `EXCEPT (...)` and `REPLACE (...)` after `*` or `expression.*`.
     StarModifiers { except: Option<StarExceptList>, replace_items: Vec<StarReplaceItem> },
     /// `EXCEPT (column, ...)` after `*`.

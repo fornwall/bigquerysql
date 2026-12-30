@@ -10,9 +10,8 @@ pub(crate) struct DotStarSource<'a> {
 impl Analyzer<'_> {
     pub(crate) fn resolve_dot_star<'a>(
         &mut self,
+        star: &'a ast::Star,
         expr: &'a ast::Expr,
-        modifiers: Option<&'a ast::StarModifiers>,
-        span: crate::Span,
         scope: &Scope,
         kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
@@ -31,10 +30,11 @@ impl Analyzer<'_> {
                 reject!(path.span, "Dot-star would expand to zero columns");
             }
             let columns = Rc::clone(&range_var.columns);
-            return self.expand_star(Some(&columns), modifiers, span, scope, kind, items);
+            return self.expand_star(star, Some(&columns), scope, kind, items);
         }
 
         let resolved = self.resolve_expr_in(kind.expr_context(), expr, scope)?;
+        let span = star.span;
         if group_by_modifier_calls(expr, self.src).is_some() {
             reject!(
                 expr.span(),
@@ -68,6 +68,7 @@ impl Analyzer<'_> {
         );
         let (column, computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct".into());
+        let modifiers = star.modifiers.as_ref();
         let names = || StarNames::of_fields(&fields);
         let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         self.note_column_calls(&column, calls);

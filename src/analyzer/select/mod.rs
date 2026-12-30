@@ -292,15 +292,10 @@ pub(super) fn group_by_modifier_calls(expr: &ast::Expr, src: &str) -> Option<Cal
 }
 
 fn is_star_or_path(column: &ast::SelectColumn) -> bool {
-    use ast::SelectColumn::{Expr, Star};
-    matches!(
-        column,
-        Star(_)
-            | Expr {
-                expr: ast::Expr::Path(_),
-                ..
-            }
-    )
+    match column {
+        ast::SelectColumn::Star(star) => star.expr.is_none() && star.modifiers.is_none(),
+        ast::SelectColumn::Expr { expr, .. } => matches!(expr, ast::Expr::Path(_)),
+    }
 }
 
 /// Whether the SELECT list may resolve twice: an aggregating list resolves again after grouping,
@@ -630,20 +625,10 @@ impl Analyzer<'_> {
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
         match column {
-            ast::SelectColumn::Star(ast::Star { span }) => {
-                self.expand_star(None, None, *span, scope, kind, items)
-            }
-            ast::SelectColumn::StarWithModifiers(ast::StarWithModifiers { modifiers, span }) => {
-                self.expand_star(None, Some(modifiers), *span, scope, kind, items)
-            }
-            ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
-                self.resolve_dot_star(expr, None, *span, scope, kind, items)
-            }
-            ast::SelectColumn::DotStarWithModifiers(ast::DotStarWithModifiers {
-                expr,
-                modifiers,
-                span,
-            }) => self.resolve_dot_star(expr, Some(modifiers), *span, scope, kind, items),
+            ast::SelectColumn::Star(star) => match &star.expr {
+                Some(expr) => self.resolve_dot_star(star, expr, scope, kind, items),
+                None => self.expand_star(star, None, scope, kind, items),
+            },
             ast::SelectColumn::Expr {
                 expr, alias, order, ..
             } => {

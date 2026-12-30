@@ -133,29 +133,15 @@ impl Parser<'_> {
     }
 
     fn parse_select_column(&mut self, kind: SelectionList) -> SelectColumn {
-        let start = self.span();
-        if kind == SelectionList::Select && self.eat(TokenKind::Star) {
-            let modifiers = self.at_star_modifier().then(|| self.parse_star_modifiers());
-            let span = start.to(self.prev_span());
-            return match modifiers {
-                Some(modifiers) => {
-                    SelectColumn::StarWithModifiers(StarWithModifiers { modifiers, span })
-                }
-                None => SelectColumn::Star(Star { span }),
-            };
+        if kind == SelectionList::Select
+            && let Some(start) = self.eat_span(TokenKind::Star)
+        {
+            return self.finish_star(None, start);
         }
         let expr = self.parse_expr_in(ExprContext::DotStarAllowed, 0);
         if self.eat_pair(TokenKind::Dot, TokenKind::Star).is_some() {
-            let modifiers = self.at_star_modifier().then(|| self.parse_star_modifiers());
-            let span = expr.span_with_parentheses().to(self.prev_span());
-            return match modifiers {
-                Some(modifiers) => SelectColumn::DotStarWithModifiers(DotStarWithModifiers {
-                    expr,
-                    modifiers,
-                    span,
-                }),
-                None => SelectColumn::DotStar(DotStar { expr, span }),
-            };
+            let start = expr.span_with_parentheses();
+            return self.finish_star(Some(expr), start);
         }
         if matches!(self.kind(), TokenKind::AttachedAlias(_)) {
             self.fail(self.span(), "Missing whitespace between literal and alias");
@@ -176,8 +162,14 @@ impl Parser<'_> {
         }
     }
 
-    fn at_star_modifier(&self) -> bool {
-        self.at_pair(kw::EXCEPT, TokenKind::LParen) || self.at(kw::REPLACE)
+    /// Parses what follows the `*` of an item that starts at `start`.
+    fn finish_star(&mut self, expr: Option<Expr>, start: Span) -> SelectColumn {
+        let modified = self.at_pair(kw::EXCEPT, TokenKind::LParen) || self.at(kw::REPLACE);
+        SelectColumn::Star(Star {
+            expr,
+            modifiers: modified.then(|| self.parse_star_modifiers()),
+            span: start.to(self.prev_span()),
+        })
     }
 
     fn parse_star_modifiers(&mut self) -> StarModifiers {

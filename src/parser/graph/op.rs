@@ -114,44 +114,25 @@ impl Parser<'_> {
 
     pub(super) fn parse_graph_with_operator(&mut self) -> Box<GqlWith> {
         let start = self.bump();
-        let mut with = Box::new(GqlWith {
-            select: Select::over_list(
-                SelectList {
-                    items: Vec::new(),
-                    span: start,
-                },
-                start,
-            ),
-            span: start,
-        });
         let select_start = self.span();
-        with.select.distinct = self.parse_graph_all_or_distinct();
-        with.select.hint = self.parse_optional_hint();
-        self.parse_graph_select_items(&mut with.select, select_start);
-        with.span = start.to(self.prev_span());
-        with
+        let distinct = self.parse_graph_all_or_distinct();
+        let hint = self.parse_optional_hint();
+        Box::new(GqlWith {
+            select: self.parse_graph_select(distinct, hint, select_start),
+            span: start.to(self.prev_span()),
+        })
     }
 
     pub(super) fn parse_graph_return_operator(&mut self) -> GqlOperator {
         let start = self.bump();
-        let mut ret = Box::new(GqlReturn {
-            select: Select::over_list(
-                SelectList {
-                    items: Vec::new(),
-                    span: start,
-                },
-                start,
-            ),
-            order_by_and_page: None,
-            span: start,
-        });
         let select_start = self.span();
-        ret.select.hint = self.parse_optional_hint();
-        ret.select.distinct = self.parse_graph_all_or_distinct();
-        self.parse_graph_select_items(&mut ret.select, select_start);
-        ret.order_by_and_page = self.parse_graph_order_by_and_page();
-        ret.span = start.to(self.prev_span());
-        GqlOperator::Return(ret)
+        let hint = self.parse_optional_hint();
+        let distinct = self.parse_graph_all_or_distinct();
+        GqlOperator::Return(Box::new(GqlReturn {
+            select: self.parse_graph_select(distinct, hint, select_start),
+            order_by_and_page: self.parse_graph_order_by_and_page(),
+            span: start.to(self.prev_span()),
+        }))
     }
 
     /// Parses an optional `ALL` or `DISTINCT`, and returns whether it is `DISTINCT`.
@@ -159,17 +140,26 @@ impl Parser<'_> {
         self.eat_choice(&[(kw::ALL, false), (kw::DISTINCT, true)]) == Some(true)
     }
 
-    /// Parses the items and the `GROUP BY` of a `RETURN` or `WITH` into `select`, which starts
-    /// at `start`.
-    fn parse_graph_select_items(&mut self, select: &mut Select, start: Span) {
-        select.select_list = self.comma_separated(Self::parse_graph_return_item).into();
-        select.group_by = self.at(kw::GROUP).then(|| self.parse_group_by_clause(true));
-        select.span = start.to(self.prev_span());
+    /// Parses the items and the `GROUP BY` of a `RETURN` or `WITH`, whose modifiers start at
+    /// `start`.
+    fn parse_graph_select(&mut self, distinct: bool, hint: Option<Hint>, start: Span) -> Select {
+        let items = self.comma_separated(Self::parse_graph_return_item);
+        let group_by = self.at(kw::GROUP).then(|| self.parse_group_by_clause(true));
+        Select {
+            hint,
+            distinct,
+            group_by,
+            ..Select::over_list(items.into(), start.to(self.prev_span()))
+        }
     }
 
     fn parse_graph_return_item(&mut self) -> SelectColumn {
-        if self.at(TokenKind::Star) {
-            return SelectColumn::Star(Star { span: self.bump() });
+        if let Some(span) = self.eat_span(TokenKind::Star) {
+            return SelectColumn::Star(Star {
+                expr: None,
+                modifiers: None,
+                span,
+            });
         }
         let (expr, alias, span) = self.parse_aliased_expr(true);
         SelectColumn::Expr {

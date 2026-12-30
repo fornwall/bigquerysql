@@ -67,7 +67,11 @@ impl Analyzer<'_> {
                     let resolved = self.resolve_expr_in(context.clone(), expr, &scope)?;
                     exprs.push(self.compute_column(GRAPH_TABLE_PRODUCER, name, resolved));
                 }
-                ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
+                ast::SelectColumn::Star(ast::Star {
+                    expr: Some(expr),
+                    modifiers: None,
+                    span,
+                }) => {
                     let element = self.resolve_expr_in("graph table shape", expr, &scope)?;
                     let Type::GraphElement(element_type) = element.ty() else {
                         return Err(Error::type_mismatch(
@@ -93,16 +97,14 @@ impl Analyzer<'_> {
                     }
                 }
                 ast::SelectColumn::Star(star) => {
-                    reject!(star.span, "Argument * can only be used in COUNT(*)");
-                }
-                ast::SelectColumn::DotStarWithModifiers(star) => {
-                    reject!(star.span, "Dot-star is only supported in SELECT expression");
-                }
-                ast::SelectColumn::StarWithModifiers(star) => {
-                    reject!(
-                        star.span,
-                        "Unhandled select-list expression for node kind StarWithModifiers"
-                    );
+                    let message = match (&star.expr, &star.modifiers) {
+                        (Some(_), _) => "Dot-star is only supported in SELECT expression",
+                        (None, None) => "Argument * can only be used in COUNT(*)",
+                        (None, Some(_)) => {
+                            "Unhandled select-list expression for node kind StarWithModifiers"
+                        }
+                    };
+                    reject!(star.span, "{message}");
                 }
             }
         }

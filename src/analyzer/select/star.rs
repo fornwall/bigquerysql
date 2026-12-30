@@ -123,14 +123,14 @@ impl Analyzer<'_> {
     /// Adds the columns of `scope`, or for `alias.*` those of the `range` that the alias names.
     pub(crate) fn expand_star<'a>(
         &mut self,
+        star: &'a ast::Star,
         range: Option<&NameList>,
-        modifiers: Option<&'a ast::StarModifiers>,
-        span: Span,
         scope: &Scope,
         kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
-        let (star, columns) = match range {
+        let span = star.span;
+        let (written, columns) = match range {
             Some(columns) => (".*", columns),
             None if kind == SelectKind::QueryWithoutFrom => {
                 reject!(span, "SELECT * must have a FROM clause");
@@ -140,6 +140,7 @@ impl Analyzer<'_> {
             }
             None => ("*", &*scope.columns),
         };
+        let modifiers = star.modifiers.as_ref();
         let names = || StarNames::of_columns(columns);
         let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         let before = items.len();
@@ -166,7 +167,7 @@ impl Analyzer<'_> {
         if items.len() == before {
             reject!(
                 span,
-                "SELECT {star} expands to zero columns after applying EXCEPT"
+                "SELECT {written} expands to zero columns after applying EXCEPT"
             );
         }
         let mut expanded = items[before..].iter();
