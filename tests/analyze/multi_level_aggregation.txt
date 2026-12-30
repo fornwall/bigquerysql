@@ -67,12 +67,13 @@ SELECT ARRAY_AGG(DISTINCT SUM(x) IGNORE NULLS GROUP BY MOD(x,2)) FROM UNNEST([1,
 # Grouped order resolves composite key
 CREATE VIEW v AS SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY MOD(x,2) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x
   tree: CreateViewStmt name_path=[v] sql="SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY MOD(x,2) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x"
-    output_column_list: name=y column=$aggregate.y#4 ARRAY<INT64>
+    query:
+      output_columns: name=y column=$aggregate.y#4 ARRAY<INT64>
+      query: ProjectScan column_list=[$aggregate.y#4]
+        input: AggregateScan column_list=[$aggregate.y#4]
+          aggregate_list: column=$aggregate.y#4 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($aggregate.$agg1#3 INT64)], null_handling=IgnoreNulls, order_by_item_list=[($group_by_list.$groupbymod#2 INT64, is_descending)], limit=Literal(Int64(1), INT64), multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), ARRAY<INT64>)
+          input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
     column_definition_list: name=y ty=ARRAY<INT64> column=v.y#5 ARRAY<INT64>
-    query: ProjectScan column_list=[$aggregate.y#4]
-      input: AggregateScan column_list=[$aggregate.y#4]
-        aggregate_list: column=$aggregate.y#4 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($aggregate.$agg1#3 INT64)], null_handling=IgnoreNulls, order_by_item_list=[($group_by_list.$groupbymod#2 INT64, is_descending)], limit=Literal(Int64(1), INT64), multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), ARRAY<INT64>)
-        input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 
 # Grouped order introduces inner aggregate
 CREATE VIEW v AS SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY COUNT(*) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x

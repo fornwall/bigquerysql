@@ -2,9 +2,8 @@ use super::{IdSet, Scope, Validator};
 use crate::ast::MergeMatchType;
 use crate::resolved::visit::{Node, Visitable};
 use crate::resolved::{
-    AggregateBase, AggregateGrouping, ComputedColumn, CreateExternalTableStmt,
-    CreateTableAsSelectStmt, CreateTableStmt, Expr, ResolvedColumn, ResolvedOption, Scan,
-    Statement,
+    AggregateBase, AggregateGrouping, ComputedColumn, CreateExternalTableStmt, CreateTableStmt,
+    Expr, ResolvedColumn, ResolvedOption, Scan, Statement,
 };
 use std::ptr;
 
@@ -67,7 +66,6 @@ impl<'stmt> Validator<'stmt> {
                 Node::PivotColumn(pivoted) => self.define([&pivoted.column]),
                 Node::ColumnDefinition(cd) => self.define([&cd.column]),
                 Node::CreateTableStmt(CreateTableStmt { base, .. })
-                | Node::CreateTableAsSelectStmt(CreateTableAsSelectStmt { base, .. })
                 | Node::CreateExternalTableStmt(CreateExternalTableStmt { base, .. }) => {
                     self.define(&base.pseudo_column_list);
                 }

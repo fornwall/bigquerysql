@@ -22,7 +22,7 @@ pub(super) use create_table::{
 pub(super) use keys::ColumnIndex;
 pub(super) use model::reject_malformed_model;
 pub(crate) use partitioning::is_constant_expression;
-pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryOutput, QueryProducer};
+pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryProducer};
 
 use crate::ast;
 use crate::error::{Result, Span};

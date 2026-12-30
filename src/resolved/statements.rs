@@ -3,7 +3,7 @@ use crate::bigquery::statement_type::StatementCategory;
 use crate::labelled_enum::labelled_enum;
 
 tree_types! {
-    /// A query statement.
+    /// A query statement, or the query whose result another statement stores or exports.
     pub struct QueryStmt {
         /// The result columns, in order, with their output names.
         pub output_columns: Vec<OutputColumn>,
@@ -159,9 +159,7 @@ tree_types! {
     pub struct ExportDataStmt {
         pub connection: Option<String>,
         pub option_list: Vec<ResolvedOption>,
-        pub output_column_list: Vec<OutputColumn>,
-        pub is_value_table: bool,
-        pub query: Scan,
+        pub query: QueryStmt,
     }
 
     /// An `EXPORT MODEL` statement.
@@ -202,13 +200,13 @@ tree_types! {
     }
 }
 
-/// Declares [`Statement`] with the category of each statement; `=>` names the field that holds
-/// the output columns of a statement that returns or stores a query's result.
+/// Declares [`Statement`] with the category of each statement; `=>` gives the query of one that
+/// returns or stores a query's result.
 macro_rules! statements {
     (
         $(#[$meta:meta])*
         pub enum Statement {
-            $($variant:ident($stmt:ident): $category:ident $(=> $($output:ident).+)?,)+
+            $($variant:ident($stmt:ident): $category:ident $(=> |$with_query:ident| $query:expr)?,)+
         }
     ) => {
         tree_types! {
@@ -219,10 +217,14 @@ macro_rules! statements {
         }
 
         impl Statement {
-            /// The columns of the query result the statement returns or stores.
-            pub(crate) fn output_columns(&self) -> &[OutputColumn] {
+            /// The query whose result the statement returns, stores or exports.
+            pub fn query(&self) -> Option<&QueryStmt> {
                 match self {
-                    $(Statement::$variant(s) => statements!(@output s $($($output).+)?),)+
+                    $(
+                        Statement::$variant(statements!(@named $($with_query)?)) => {
+                            statements!(@query $($query)?)
+                        }
+                    )+
                 }
             }
 
@@ -240,32 +242,30 @@ macro_rules! statements {
             }
         }
     };
-    (@output $stmt:ident) => {{
-        let _ = $stmt;
-        &[]
-    }};
-    (@output $stmt:ident $($output:ident).+) => { &$stmt.$($output).+ };
+    (@named) => { _ };
+    (@named $name:ident) => { $name };
+    (@query) => { None };
+    (@query $query:expr) => { $query };
 }
 
 statements! {
     /// A resolved statement, the root of a resolved tree.
     pub enum Statement {
-        Query(QueryStmt): Query => output_columns,
+        Query(QueryStmt): Query => |query| Some(query),
         Insert(InsertStmt): Dml,
         Delete(DeleteStmt): Dml,
         Update(UpdateStmt): Dml,
         Merge(MergeStmt): Dml,
         Truncate(TruncateStmt): Dml,
-        CreateTable(CreateTableStmt): Ddl,
-        CreateTableAsSelect(CreateTableAsSelectStmt): Ddl => output_column_list,
+        CreateTable(CreateTableStmt): Ddl => |create| create.query(),
         CreateExternalTable(CreateExternalTableStmt): Ddl,
-        CreateModel(CreateModelStmt): Ddl => output_column_list,
-        CreateView(CreateViewStmt): Ddl => base.output_column_list,
-        CreateMaterializedView(CreateMaterializedViewStmt): Ddl => base.output_column_list,
+        CreateModel(CreateModelStmt): Ddl => |model| model.query.as_ref(),
+        CreateView(CreateViewStmt): Ddl => |view| view.base.query.as_ref(),
+        CreateMaterializedView(CreateMaterializedViewStmt): Ddl => |view| view.base.query.as_ref(),
         CreateSnapshotTable(CreateSnapshotTableStmt): Ddl,
         CreateSchema(CreateSchemaStmt): Ddl,
         CreateFunction(CreateFunctionStmt): Ddl,
-        CreateTableFunction(CreateTableFunctionStmt): Ddl => output_column_list,
+        CreateTableFunction(CreateTableFunctionStmt): Ddl => |function| function.query.as_ref(),
         CreateProcedure(CreateProcedureStmt): Ddl,
         CreatePropertyGraph(CreatePropertyGraphStmt): Ddl,
         CreateRowAccessPolicy(CreateRowAccessPolicyStmt): Ddl,
@@ -281,7 +281,7 @@ statements! {
         CreateIndex(CreateIndexStmt): Ddl,
         AlterIndex(AlterIndexStmt): Ddl,
         DropIndex(DropIndexStmt): Ddl,
-        ExportData(ExportDataStmt): Export => output_column_list,
+        ExportData(ExportDataStmt): Export => |export| Some(&export.query),
         ExportModel(ExportModelStmt): Export,
         LoadData(LoadDataStmt): LoadData,
         CreateConnection(CreateConnectionStmt): Ddl,

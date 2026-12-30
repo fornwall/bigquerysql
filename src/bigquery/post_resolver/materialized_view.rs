@@ -72,7 +72,12 @@ pub(super) fn query(
     catalog: &dyn crate::Catalog,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let Some(query) = &view.base.query else {
+    let Some(r::QueryStmt {
+        query,
+        output_columns,
+        ..
+    }) = &view.base.query
+    else {
         return Ok(());
     };
     let non_incremental = allows_non_incremental(&view.base.option_list, values)?;
@@ -126,8 +131,8 @@ pub(super) fn query(
     if plan.has_an_unfiltered_cross_join(&conjuncts) {
         reject!("{UNSUPPORTED_JOIN_KIND}");
     }
-    layout::validate(view, &plan, values)?;
-    plan.hidden_grouping_key(&view.base.output_column_list)
+    layout::validate(view, output_columns, &plan, values)?;
+    plan.hidden_grouping_key(output_columns)
 }
 
 /// Why BigQuery does not refresh a view incrementally, after the place of the rule in its order.

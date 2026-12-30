@@ -1,7 +1,7 @@
 use super::Analyzer;
 use super::ddl::{CreateTableClauses, StorageClauses, identifier_vector};
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
-use super::output_columns;
+use super::query_stmt;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::{OptionTarget, lookup, set_before_analysis};
@@ -62,8 +62,6 @@ impl Analyzer<'_> {
             .expect("`parse_export_data_statement` gives every EXPORT DATA statement a query");
         self.look_up_tables(&TableLookup::of(Node::ExportDataStatement(stmt)))?;
         let (scan, scope) = self.resolve_query(query, EXPORT_DATA_PRODUCER)?;
-        let is_value_table = scope.columns.is_value_table();
-        let output_column_list = output_columns(&scope.columns);
 
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportData)?;
@@ -71,9 +69,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::ExportData(r::ExportDataStmt {
             connection: self.resolve_with_connection_clause(with_connection)?,
             option_list,
-            output_column_list,
-            is_value_table,
-            query: scan,
+            query: query_stmt(scan, &scope.columns),
         }))
     }
 

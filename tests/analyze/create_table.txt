@@ -2,16 +2,16 @@
 # The wrapper column keeps the query column's name and takes a fresh id; a literal is
 # converted in place rather than wrapped in a Cast.
 CREATE TABLE t1 (x FLOAT64) AS SELECT 1 AS x
-  tree: output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
-  tree: CreateTableAsSelectStmt name_path=[t1]
+  tree: output_columns: name=x column=$create_as_cast.x#3 FLOAT64
+  tree: CreateTableStmt name_path=[t1] source=Query
 # An untyped NULL reaches the wrapper as an INT64 literal and is retyped.
 CREATE TABLE t1 (x STRING) AS SELECT NULL AS x
-  tree: output_column_list: name=x column=$create_as_cast.x#3 STRING
-  tree: CreateTableAsSelectStmt name_path=[t1]
+  tree: output_columns: name=x column=$create_as_cast.x#3 STRING
+  tree: CreateTableStmt name_path=[t1] source=Query
 # Field names alone make two STRUCTs unequal, so a rename is a coercion.
 CREATE TABLE t1 (x STRUCT<a INT64>) AS SELECT STRUCT(1 AS b) AS x
-  tree: output_column_list: name=x column=$create_as_cast.x#3 STRUCT<a INT64>
-  tree: CreateTableAsSelectStmt name_path=[t1]
+  tree: output_columns: name=x column=$create_as_cast.x#3 STRUCT<a INT64>
+  tree: CreateTableStmt name_path=[t1] source=Query
 
 # The create as cast projection applies declared collation
 CREATE TABLE t1 (x ARRAY<STRING COLLATE 'und:ci'>) AS SELECT [] AS x
@@ -319,11 +319,11 @@ CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://buck
 
 # Create table as select numbers its columns after the query
 CREATE TABLE tt AS SELECT 1 a, 2 b
-  tree: output_column_list: name=a column=$create_as.a#1 INT64
-  tree: CreateTableAsSelectStmt name_path=[tt]
+  tree: output_columns: name=a column=$create_as.a#1 INT64
+  tree: CreateTableStmt name_path=[tt] source=Query
 CREATE TABLE t1 (x INT64) AS SELECT 1 AS y
-  tree: output_column_list: name=x column=$create_as.y#2 INT64
-  tree: CreateTableAsSelectStmt name_path=[t1]
+  tree: output_columns: name=x column=$create_as.y#2 INT64
+  tree: CreateTableStmt name_path=[t1] source=Query
 CREATE TABLE t1 AS SELECT Key FROM KeyValue
   tree: column_definition_list: name=Key ty=INT64 column=t1.Key#3 INT64
   tree: query: ProjectScan column_list=[KeyValue.Key#1]
@@ -334,7 +334,7 @@ CREATE TABLE t1 (x FLOAT64, y INT64) AS SELECT Key, Key FROM KeyValue
   tree: query: ProjectScan column_list=[$create_as_cast.Key#5, KeyValue.Key#3]
 CREATE TABLE t1 (x FLOAT64) AS SELECT ERROR('x') AS x
   tree: exprs: column=$create_as_cast.x#3 FLOAT64 expr=Cast(ColumnRef($create_as.x#2 INT64), FLOAT64)
-  tree: output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
+  tree: output_columns: name=x column=$create_as_cast.x#3 FLOAT64
 
 # Create external table resolves its columns partition columns and connection
 CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn OPTIONS(format='CSV', uris=['gs://bucket/y.csv'], hive_partition_uri_prefix='gs://bucket')

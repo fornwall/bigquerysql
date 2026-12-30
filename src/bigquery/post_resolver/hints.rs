@@ -3,7 +3,10 @@ use super::*;
 /// Refuses a hint ahead of a DDL statement.
 pub(super) fn ddl_statement_hint(stmt: &r::Statement) -> Result<()> {
     // BigQuery runs a statement that creates a table or a model from a query as that query.
-    let runs_as_query = matches!(stmt, S::CreateTableAsSelect(_) | S::CreateModel(_));
+    let runs_as_query = match stmt {
+        S::CreateTable(create) => create.query().is_some(),
+        _ => matches!(stmt, S::CreateModel(_)),
+    };
     if stmt.category() != StatementCategory::Ddl || runs_as_query {
         return Ok(());
     }

@@ -33,13 +33,14 @@ const UNRELATED_COLUMN: &str = "Partitioning column of the incremental materiali
 
 pub(super) fn validate(
     view: &r::CreateMaterializedViewStmt,
+    outputs: &[r::OutputColumn],
     plan: &Plan<'_>,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let output = |column: &r::ResolvedColumn| {
         let mut definitions = view.base.column_definition_list.iter();
         let at = definitions.position(|definition| definition.column.id == column.id)?;
-        view.base.output_column_list.get(at)
+        outputs.get(at)
     };
     if let [expr] = &*view.partition_by_list
         && let Some((column, by)) = partition_by(expr, |_, _| true)

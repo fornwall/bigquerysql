@@ -112,25 +112,23 @@ tree_types! {
         pub column_definition_list: Vec<ColumnDefinition>,
     }
 
-    /// A `CREATE TABLE` statement without `AS SELECT`.
+    /// A `CREATE TABLE` statement.
     pub struct CreateTableStmt {
         pub base: CreateTableBase,
-        /// The source of `CREATE TABLE ... CLONE`.
-        pub clone_from: Option<Box<TableScan>>,
-        /// The source of `CREATE TABLE ... COPY`.
-        pub copy_from: Option<Box<TableScan>>,
         pub partition_by_list: Vec<Expr>,
         pub cluster_by_list: Vec<Expr>,
+        /// Where the rows of the table come from; `None` leaves it empty.
+        pub source: Option<CreateTableSource>,
     }
 
-    /// A `CREATE TABLE ... AS SELECT` statement.
-    pub struct CreateTableAsSelectStmt {
-        pub base: CreateTableBase,
-        pub partition_by_list: Vec<Expr>,
-        pub cluster_by_list: Vec<Expr>,
-        /// The query's columns, in table column order.
-        pub output_column_list: Vec<OutputColumn>,
-        pub query: Scan,
+    /// Where the rows of a created table come from.
+    pub enum CreateTableSource {
+        /// `CLONE`
+        Clone(Box<TableScan>),
+        /// `COPY`
+        Copy(Box<TableScan>),
+        /// `AS SELECT`, whose output columns are in the order of the table's.
+        Query(QueryStmt),
     }
 
     /// A `CREATE EXTERNAL TABLE` statement.
@@ -145,11 +143,10 @@ tree_types! {
         pub is_temp: bool,
         pub create_mode: CreateMode,
         pub option_list: Vec<ResolvedOption>,
-        pub output_column_list: Vec<OutputColumn>,
         /// The training query of `AS (query)`, with what a `TRANSFORM` clause computes from it.
         // SHORTCUT: predictions need the clause apart from the query, as GoogleSQL's
         // `transform_list` over `transform_input_column_list` holds it.
-        pub query: Option<Scan>,
+        pub query: Option<QueryStmt>,
         /// The named queries of `AS (alias AS (query), ...)`.
         pub aliased_query_list: Vec<CreateModelAliasedQuery>,
         /// The `INPUT(...)` columns.
@@ -164,8 +161,7 @@ tree_types! {
     /// One named training query of a `CREATE MODEL`.
     pub struct CreateModelAliasedQuery {
         pub alias: String,
-        pub query: Scan,
-        pub output_column_list: Vec<OutputColumn>,
+        pub query: QueryStmt,
     }
 
     /// What `CREATE VIEW` and `CREATE MATERIALIZED VIEW` declare about the view.
@@ -174,15 +170,14 @@ tree_types! {
         pub is_temp: bool,
         pub create_mode: CreateMode,
         pub option_list: Vec<ResolvedOption>,
-        pub output_column_list: Vec<OutputColumn>,
         /// Whether the statement lists the view's column names.
         pub has_explicit_columns: bool,
-        /// The view's query; `None` for a materialized view replica.
-        pub query: Option<Scan>,
+        /// The view's query, whose output columns have the names of the view's; `None` for a
+        /// materialized view replica.
+        pub query: Option<QueryStmt>,
         /// The view's query text as written.
         pub sql: String,
         pub sql_security: SqlSecurity,
-        pub is_value_table: bool,
         pub column_definition_list: Vec<ColumnDefinition>,
     }
 
@@ -258,9 +253,7 @@ tree_types! {
         /// The body text: the query or the other language's code.
         pub code: String,
         /// The resolved query body; `None` without one and for templated functions.
-        pub query: Option<Scan>,
-        pub output_column_list: Vec<OutputColumn>,
-        pub is_value_table: bool,
+        pub query: Option<QueryStmt>,
         pub sql_security: SqlSecurity,
     }
 
@@ -589,6 +582,24 @@ labelled_enum! {
         Ai => "AI",
     }
     pub fn label(self) -> &'static str;
+}
+
+impl CreateTableStmt {
+    /// The table that `CLONE` or `COPY` names.
+    pub fn copied_table(&self) -> Option<&TableScan> {
+        match &self.source {
+            Some(CreateTableSource::Clone(table) | CreateTableSource::Copy(table)) => Some(table),
+            _ => None,
+        }
+    }
+
+    /// The query of `AS SELECT`.
+    pub fn query(&self) -> Option<&QueryStmt> {
+        match &self.source {
+            Some(CreateTableSource::Query(query)) => Some(query),
+            _ => None,
+        }
+    }
 }
 
 impl ColumnDefinition {

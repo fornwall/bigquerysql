@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 pub(super) fn read(stmt: &r::Statement, catalog: &dyn crate::catalog::Catalog) -> Result<()> {
     match stmt {
         S::CreateSnapshotTable(_) => return Ok(()),
-        S::CreateTable(create) if is_clone_or_copy(create) => return Ok(()),
+        S::CreateTable(create) if create.copied_table().is_some() => return Ok(()),
         _ => {}
     }
     for node in stmt.descendants() {

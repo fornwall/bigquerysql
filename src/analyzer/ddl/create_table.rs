@@ -5,7 +5,7 @@ use super::columns::{
 };
 use super::keys::ColumnIndex;
 use super::partitioning::layout_scope;
-use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, QueryProducer};
+use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryProducer};
 use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::option_entries;
@@ -89,23 +89,12 @@ impl Analyzer<'_> {
             },
             query.is_some(),
         )?;
-        let (partition_by_list, cluster_by_list) =
-            (storage.partition_by_list, storage.cluster_by_list);
-
-        if let Some(output) = query {
-            self.defer_value_table_error("TABLE", output.is_value_table);
-            return Ok(r::Statement::CreateTableAsSelect(
-                r::CreateTableAsSelectStmt {
-                    base,
-                    partition_by_list,
-                    cluster_by_list,
-                    output_column_list: output.output_column_list,
-                    query: output.scan,
-                },
-            ));
-        }
-        let scan = match source {
-            Some(source) => {
+        let source = match (query, source) {
+            (Some(query), _) => {
+                self.defer_value_table_error("TABLE", query.is_value_table);
+                Some(r::CreateTableSource::Query(query))
+            }
+            (None, Some(source)) => {
                 if stmt.scope != ast::CreateScope::Temporary {
                     self.report_lookup_failure(&stmt.name)?;
                 }
@@ -123,23 +112,22 @@ impl Analyzer<'_> {
                         option_of_unpartitioned_table(&base.option_list, &scan.table.name),
                     );
                 }
-                Some(scan)
+                Some(if source.is_copy {
+                    r::CreateTableSource::Copy(scan)
+                } else {
+                    r::CreateTableSource::Clone(scan)
+                })
             }
-            None if base.like_table.is_none() && base.column_definition_list.is_empty() => {
+            (None, None) if base.like_table.is_none() && base.column_definition_list.is_empty() => {
                 reject!(stmt.span, "No column definitions in CREATE TABLE");
             }
-            None => None,
-        };
-        let (clone_from, copy_from) = match stmt.clone_from {
-            Some(_) => (scan, None),
-            None => (None, scan),
+            (None, None) => None,
         };
         Ok(r::Statement::CreateTable(r::CreateTableStmt {
             base,
-            clone_from,
-            copy_from,
-            partition_by_list,
-            cluster_by_list,
+            partition_by_list: storage.partition_by_list,
+            cluster_by_list: storage.cluster_by_list,
+            source,
         }))
     }
 
@@ -210,7 +198,7 @@ impl Analyzer<'_> {
     pub(crate) fn resolve_create_table_base(
         &mut self,
         ast: &CreateTableClauses<'_>,
-    ) -> Result<(r::CreateTableBase, Option<QueryOutput>)> {
+    ) -> Result<(r::CreateTableBase, Option<r::QueryStmt>)> {
         let table_name = ast.name.to_sql();
         let default_collation = ast
             .collate
@@ -273,15 +261,10 @@ impl Analyzer<'_> {
         let query = match ast.query {
             None => None,
             Some(query) if column_definition_list.is_empty() => {
-                let (output, definitions) = self.resolve_query_and_output_columns(
-                    query,
-                    "TABLE",
-                    QueryProducer::Named(CREATE_AS_PRODUCER),
-                    None,
-                    Some(&table_name),
-                )?;
-                column_definition_list = definitions;
-                Some(output)
+                let producer = QueryProducer::Named(CREATE_AS_PRODUCER);
+                let query = self.resolve_stored_query(query, "TABLE", producer, true)?;
+                column_definition_list = self.columns_of_stored_query(&query, &table_name);
+                Some(query)
             }
             Some(query) => {
                 let declared = match ast.like_path {

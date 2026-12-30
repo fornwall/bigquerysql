@@ -373,26 +373,28 @@ EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV') AS SELECT Key, Value FRO
   tree: ExportDataStmt
     option_list: name=uri value=Literal(String("gs://b/x-*.csv"), STRING)
     option_list: name=format value=Literal(String("CSV"), STRING)
-    output_column_list: name=Key column=KeyValue.Key#1 INT64
-    output_column_list: name=Value column=KeyValue.Value#2 STRING
-    query: ProjectScan column_list=[KeyValue.Key#1, KeyValue.Value#2]
-      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    query:
+      output_columns: name=Key column=KeyValue.Key#1 INT64
+      output_columns: name=Value column=KeyValue.Value#2 STRING
+      query: ProjectScan column_list=[KeyValue.Key#1, KeyValue.Value#2]
+        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', header=true, compression='GZIP') AS SELECT 1 AS a, 2 AS a
   tree: ExportDataStmt
     option_list: name=uri value=Literal(String("gs://b/x-*.csv"), STRING)
     option_list: name=format value=Literal(String("CSV"), STRING)
     option_list: name=header value=Literal(Bool(true), BOOL)
     option_list: name=compression value=Literal(String("GZIP"), STRING)
-    output_column_list: name=a column=$export_data.a#1 INT64
-    output_column_list: name=a column=$export_data.a#2 INT64
-    query: ProjectScan column_list=[$export_data.a#1, $export_data.a#2]
-      exprs: column=$export_data.a#1 INT64 expr=Literal(Int64(1), INT64)
-      exprs: column=$export_data.a#2 INT64 expr=Literal(Int64(2), INT64)
-      input: SingleRowScan
+    query:
+      output_columns: name=a column=$export_data.a#1 INT64
+      output_columns: name=a column=$export_data.a#2 INT64
+      query: ProjectScan column_list=[$export_data.a#1, $export_data.a#2]
+        exprs: column=$export_data.a#1 INT64 expr=Literal(Int64(1), INT64)
+        exprs: column=$export_data.a#2 INT64 expr=Literal(Int64(2), INT64)
+        input: SingleRowScan
 
 # An exported value table keeps the value column
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='JSON') AS SELECT AS VALUE STRUCT(1 AS a)
-  tree: output_column_list: name=$value_column column=$export_data.$col1#1 STRUCT<a INT64>
+  tree: output_columns: name=$value_column column=$export_data.$col1#1 STRUCT<a INT64>
   tree: query: ProjectScan column_list=[$export_data.$col1#1]
 
 # An exported model is a name path and an option list
@@ -650,10 +652,11 @@ EXPORT DATA WITH CONNECTION DEFAULT OPTIONS(uri='https://alloydb.googleapis.com/
     option_list: name=uri value=Literal(String("https://alloydb.googleapis.com/projects/p/locations/us/clusters/c/instances/i"), STRING)
     option_list: name=format value=Literal(String("ALLOYDB"), STRING)
     option_list: name=alloydb_options value=Literal(String("{}"), STRING)
-    output_column_list: name=x column=$export_data.x#1 INT64
-    query: ProjectScan column_list=[$export_data.x#1]
-      exprs: column=$export_data.x#1 INT64 expr=Literal(Int64(1), INT64)
-      input: SingleRowScan
+    query:
+      output_columns: name=x column=$export_data.x#1 INT64
+      query: ProjectScan column_list=[$export_data.x#1]
+        exprs: column=$export_data.x#1 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
   BigQuery: Exporting to AlloyDB requires a reservation with ENTERPRISE edition or higher. See https://cloud.google.com/bigquery/docs/editions-intro for more information.
 EXPORT DATA OPTIONS(uri='https://bigtable.googleapis.com/projects/project1/instances/instance1/tables/table1', format='CLOUD_BIGTABLE', bigtable_options='{}', truncate=TRUE, auto_create_column_families=TRUE) AS SELECT 'a' AS rowkey, STRUCT(1 AS x) AS family
   BigQuery: Not found: uri: https://bigtable.googleapis.com/projects/project1/instances/instance1/tables/table1

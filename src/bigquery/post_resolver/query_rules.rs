@@ -185,9 +185,7 @@ impl<'a> Walk<'a, '_> {
         }
         let creates_a_table = matches!(
             visit.node,
-            Node::CreateTableStmt(_)
-                | Node::CreateTableAsSelectStmt(_)
-                | Node::CreateMaterializedViewStmt(_)
+            Node::CreateTableStmt(_) | Node::CreateMaterializedViewStmt(_)
         );
         // No rule reads an option or hint, or another operand without inputs of its own. BigQuery
         // evaluates the default of a column and the key of a table that it creates as constants,

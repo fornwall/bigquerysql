@@ -152,7 +152,7 @@ impl<'c> Sources<'c> {
         };
         let name = format!("tvf:{:p}", Arc::as_ptr(function));
         if self.reaches(name, depth)?.is_some() {
-            self.read_node(Node::Scan(body), depth + 1)?;
+            self.read_node(Node::QueryStmt(body), depth + 1)?;
         }
         Ok(())
     }

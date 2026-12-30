@@ -1,7 +1,6 @@
-use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, output_columns, types};
+use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, query_stmt, types};
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
@@ -23,17 +22,16 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves the query a created `object_type` stores and names its output columns, by
-    /// `explicit` where given. The column definitions of `table_name` follow, if there is one.
-    pub(crate) fn resolve_query_and_output_columns(
+    /// Resolves the query that a created `object_type` stores. It has to name its columns if it
+    /// `names_columns` of the object.
+    pub(crate) fn resolve_stored_query(
         &mut self,
         query: &ast::Query,
         object_type: &str,
         producer: QueryProducer<'_>,
-        explicit: Option<&ast::ColumnWithOptionsList>,
-        table_name: Option<&str>,
-    ) -> Result<(QueryOutput, Vec<r::ColumnDefinition>)> {
-        let (scan, namelist) = match producer {
+        names_columns: bool,
+    ) -> Result<r::QueryStmt> {
+        let (scan, columns) = match producer {
             QueryProducer::RecursiveView(path) => {
                 self.resolve_recursive_query(path, query, "$view".to_owned(), true)?
             }
@@ -42,103 +40,42 @@ impl Analyzer<'_> {
                 (scan, scope.columns)
             }
         };
-        let is_value_table = namelist.is_value_table();
-
-        let mut seen = NameSet::default();
-        let mut check_duplicate = |name, span: Span| -> Result<()> {
-            if !seen.insert(name) {
-                reject!(
-                    span,
-                    "CREATE {object_type} has columns with duplicate name {}",
-                    to_identifier_literal(name)
-                );
-            }
-            Ok(())
-        };
-
-        let mut explicit_annotations = Vec::new();
-        let output_column_list = match explicit {
-            Some(list) => {
-                if list.len() != namelist.len() {
+        if names_columns && !columns.is_value_table() {
+            let mut seen = NameSet::default();
+            for (i, column) in columns.iter().enumerate() {
+                if is_internal_alias(&column.name) {
                     reject!(
-                        list.span,
-                        "The number of view column names ({}) must be equal to the number of \
-                         columns from the view query ({})",
-                        list.len(),
-                        namelist.len()
+                        query.span,
+                        "CREATE {object_type} columns must be named, but column {} has no name",
+                        i + 1
                     );
                 }
-                let mut out = Vec::with_capacity(list.len());
-                for (column, nc) in list.iter().zip(namelist.iter()) {
-                    if is_internal_alias(&column.name.name) {
-                        reject!(
-                            column.name.span,
-                            "Illegal column name: {}",
-                            column.name.name
-                        );
-                    }
-                    check_duplicate(&column.name.name, column.name.span)?;
-                    let option_list = self
-                        .resolve_options_list(column.options.as_ref(), OptionTarget::ViewColumn)?;
-                    explicit_annotations.push((!option_list.is_empty()).then(|| {
-                        r::ColumnAnnotations {
-                            option_list,
-                            ..r::ColumnAnnotations::default()
-                        }
-                    }));
-                    out.push(r::OutputColumn {
-                        name: Arc::clone(&column.name.name),
-                        column: nc.column.clone(),
-                    });
+                if !seen.insert(&column.name) {
+                    return Err(duplicate_column(object_type, &column.name, query.span));
                 }
-                out
             }
-            None => {
-                if !is_value_table {
-                    for (i, nc) in namelist.iter().enumerate() {
-                        if is_internal_alias(&nc.name) {
-                            reject!(
-                                query.span,
-                                "CREATE {object_type} columns must be named, but column {} has no \
-                                 name",
-                                i + 1
-                            );
-                        }
-                        check_duplicate(&nc.name, query.span)?;
-                    }
-                }
-                output_columns(&namelist)
-            }
-        };
+        }
+        Ok(query_stmt(scan, &columns))
+    }
 
-        let column_definition_list = match table_name {
-            None => Vec::new(),
-            Some(table_name) => namelist
-                .iter()
-                .zip(&output_column_list)
-                .enumerate()
-                .map(|(index, (nc, oc))| {
-                    let column = self.new_column_with_collation(
-                        table_name,
-                        Arc::clone(&nc.name),
-                        nc.column.ty.clone(),
-                        nc.column.collation.clone(),
-                    );
-                    r::ColumnDefinition {
-                        annotations: explicit_annotations.get(index).cloned().flatten(),
-                        ..r::ColumnDefinition::plain(oc.name.to_string(), column)
-                    }
-                })
-                .collect(),
-        };
-        Ok((
-            QueryOutput {
-                scan,
-                output_column_list,
-                is_value_table,
-            },
-            column_definition_list,
-        ))
+    /// The columns of the table or view `table_name` that stores the result of `query`.
+    pub(crate) fn columns_of_stored_query(
+        &mut self,
+        query: &r::QueryStmt,
+        table_name: &str,
+    ) -> Vec<r::ColumnDefinition> {
+        let outputs = query.output_columns.iter();
+        outputs
+            .map(|r::OutputColumn { name, column }| {
+                let column = self.new_column_with_collation(
+                    table_name,
+                    Arc::clone(name),
+                    column.ty.clone(),
+                    column.collation.clone(),
+                );
+                r::ColumnDefinition::plain(name.to_string(), column)
+            })
+            .collect()
     }
 
     /// Resolves a query whose output columns are assigned to `definitions`.
@@ -147,7 +84,7 @@ impl Analyzer<'_> {
         query: &ast::Query,
         definitions: &[r::ColumnDefinition],
         declared: DeclaredColumns<'_>,
-    ) -> Result<QueryOutput> {
+    ) -> Result<r::QueryStmt> {
         let (scan, scope) = self.resolve_query(query, CREATE_AS_PRODUCER)?;
         let namelist = scope.columns;
         let (span, columns) = match declared {
@@ -196,9 +133,8 @@ impl Analyzer<'_> {
         }
         let (scan, adapted) =
             self.cast_query_columns_to_declared_types(scan, &namelist, definitions)?;
-        Ok(QueryOutput {
-            scan,
-            output_column_list: definitions
+        Ok(r::QueryStmt {
+            output_columns: definitions
                 .iter()
                 .zip(adapted)
                 .map(|(definition, column)| r::OutputColumn {
@@ -207,6 +143,7 @@ impl Analyzer<'_> {
                 })
                 .collect(),
             is_value_table: false,
+            query: scan,
         })
     }
 
@@ -283,6 +220,14 @@ impl Analyzer<'_> {
     }
 }
 
+pub(super) fn duplicate_column(object_type: &str, name: &str, span: Span) -> Error {
+    let name = to_identifier_literal(name);
+    invalid!(
+        span,
+        "CREATE {object_type} has columns with duplicate name {name}"
+    )
+}
+
 #[derive(Clone)]
 pub(crate) struct AssignedColumn<'a> {
     pub(crate) source: &'a r::ResolvedColumn,
@@ -304,10 +249,4 @@ pub(crate) enum QueryProducer<'a> {
     Named(&'a str),
     /// The path of the view.
     RecursiveView(Vec<String>),
-}
-
-pub(crate) struct QueryOutput {
-    pub(crate) scan: r::Scan,
-    pub(crate) output_column_list: Vec<r::OutputColumn>,
-    pub(crate) is_value_table: bool,
 }

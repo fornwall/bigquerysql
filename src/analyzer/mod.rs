@@ -601,18 +601,22 @@ impl FunctionNameErrors {
     }
 }
 
-fn output_columns(namelist: &NameList) -> Vec<r::OutputColumn> {
-    namelist
-        .iter()
-        .map(|nc| r::OutputColumn {
-            name: if namelist.is_value_table() && !is_internal_alias(&nc.name) {
-                "$value".into()
-            } else {
-                Arc::clone(&nc.name)
-            },
-            column: nc.column.clone(),
-        })
-        .collect()
+/// The query that returns `columns` of the scan `query`.
+fn query_stmt(query: r::Scan, columns: &NameList) -> r::QueryStmt {
+    let is_value_table = columns.is_value_table();
+    let output = |named: &NamedColumn| r::OutputColumn {
+        name: if is_value_table && !is_internal_alias(&named.name) {
+            "$value".into()
+        } else {
+            Arc::clone(&named.name)
+        },
+        column: named.column.clone(),
+    };
+    r::QueryStmt {
+        output_columns: columns.iter().map(output).collect(),
+        is_value_table,
+        query,
+    }
 }
 
 fn wrap_in_project(input: r::Scan, exprs: Vec<r::ComputedColumn>) -> r::Scan {

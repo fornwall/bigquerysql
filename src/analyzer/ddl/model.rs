@@ -1,6 +1,6 @@
 use super::columns::{column_definitions, reject_generated_columns};
 use super::{
-    CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode_of, identifier_vector, is_temp,
+    CREATE_AS_PRODUCER, QueryProducer, create_mode_of, identifier_vector, is_temp,
     reject_malformed_created_name,
 };
 use crate::analyzer::hint_or_option::{
@@ -8,7 +8,7 @@ use crate::analyzer::hint_or_option::{
 };
 use crate::analyzer::scope::{NamedColumn, shared_names};
 use crate::analyzer::select::{SelectInput, SelectKind};
-use crate::analyzer::{Analyzer, Scope, output_columns};
+use crate::analyzer::{Analyzer, Scope, query_stmt};
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -64,31 +64,29 @@ impl Analyzer<'_> {
 
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
 
-        let mut query = None;
-        let mut output_column_list = Vec::new();
-        if let Some(body) = &stmt.query {
-            let mut output = self.resolve_model_query(body, CREATE_AS_PRODUCER)?;
-            if let Some(transform) = &stmt.transform {
-                output = self.resolve_transform(transform, output)?;
-            }
-            output_column_list = output.output_column_list;
-            query = Some(output.scan);
+        let mut query = (stmt.query.as_ref())
+            .map(|query| self.resolve_model_query(query, CREATE_AS_PRODUCER))
+            .transpose()?;
+        if let Some(transform) = &stmt.transform {
+            query = query
+                .map(|query| self.resolve_transform(transform, query))
+                .transpose()?;
         }
 
         let mut aliased_query_list = Vec::new();
         for aliased in stmt.queries.iter().flat_map(|list| list.iter()) {
-            let output = self.resolve_model_query(&aliased.query, &aliased.name.name)?;
             aliased_query_list.push(r::CreateModelAliasedQuery {
                 alias: aliased.name.name.to_string(),
-                query: output.scan,
-                output_column_list: output.output_column_list,
+                query: self.resolve_model_query(&aliased.query, &aliased.name.name)?,
             });
         }
 
         let trains_with = aliased_query_list
             .iter()
             .find(|aliased| aliased.alias == "training_data")
-            .map_or(&output_column_list, |aliased| &aliased.output_column_list);
+            .map(|aliased| &aliased.query)
+            .or(query.as_ref());
+        let trains_with = trains_with.map_or_default(|query| &query.output_columns[..]);
         if (query.is_some() || !aliased_query_list.is_empty())
             && let Err(error) = (training.check_columns(trains_with, stmt.transform.as_ref()))
                 .and_then(|()| training.check_training())
@@ -101,7 +99,6 @@ impl Analyzer<'_> {
             is_temp,
             create_mode,
             option_list,
-            output_column_list,
             query,
             aliased_query_list,
             input_column_definition_list,
@@ -188,35 +185,29 @@ impl Analyzer<'_> {
         }))
     }
 
-    fn resolve_model_query(&mut self, query: &ast::Query, producer: &str) -> Result<QueryOutput> {
-        let producer = QueryProducer::Named(producer);
-        self.resolve_query_and_output_columns(query, "MODEL", producer, None, None)
-            .map(|(output, _)| output)
+    fn resolve_model_query(&mut self, query: &ast::Query, producer: &str) -> Result<r::QueryStmt> {
+        self.resolve_stored_query(query, "MODEL", QueryProducer::Named(producer), true)
     }
 
     /// Computes the columns of a TRANSFORM clause from the output of the training query.
     fn resolve_transform(
         &mut self,
         transform: &ast::TransformClause,
-        query: QueryOutput,
-    ) -> Result<QueryOutput> {
-        let columns = query.output_column_list.into_iter();
+        query: r::QueryStmt,
+    ) -> Result<r::QueryStmt> {
+        let columns = query.output_columns.into_iter();
         let columns = columns.map(|output| NamedColumn::explicit(output.name, output.column));
         let scope = self.scope_of(shared_names(columns));
         let input = SelectInput {
             kind: SelectKind::ModelTransform,
-            scan: query.scan,
+            scan: query.query,
             scope: &scope,
             query_alias: "$model",
             force_output_columns: false,
             privacy: None,
         };
         let (scan, names) = self.resolve_select_over(&transform.list.0, None, input)?;
-        Ok(QueryOutput {
-            scan,
-            output_column_list: output_columns(&names),
-            is_value_table: false,
-        })
+        Ok(query_stmt(scan, &names))
     }
 
     fn resolve_model_columns(

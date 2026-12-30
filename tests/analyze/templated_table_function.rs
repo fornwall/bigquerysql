@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::analyzed_against;
 use bigquerysql::ast::{Query, StatementKind};
 use bigquerysql::catalog::{SimpleTableValuedFunction, TableValuedFunction, TemplatedFunctionBody};
-use bigquerysql::resolved::{OutputColumn, Statement};
+use bigquerysql::resolved::Statement;
 use bigquerysql::{Result, SimpleCatalog, parse};
 
 /// A table function whose body each call resolves for its arguments.
@@ -29,10 +29,9 @@ impl TableValuedFunction for Template {
     fn specialize_sql_body(
         &self,
         specialized: SimpleTableValuedFunction,
-        output: Vec<OutputColumn>,
     ) -> Result<Arc<dyn TableValuedFunction>> {
-        assert_eq!(output.len(), specialized.output_columns.len());
-        assert!(specialized.resolved_body.is_some());
+        let body = specialized.resolved_body.as_ref().expect("a body");
+        assert_eq!(body.output_columns.len(), specialized.output_columns.len());
         Ok(Arc::new(specialized))
     }
 }

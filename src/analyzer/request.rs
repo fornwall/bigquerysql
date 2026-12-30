@@ -417,7 +417,7 @@ fn validate_kms_keys(statement: &ast::Statement, values: &[r::Value]) -> Result<
 
 fn set_kms_keys(statement: &mut r::Statement, keys: Vec<r::Value>) -> Result<()> {
     let options = match statement {
-        r::Statement::CreateTableAsSelect(create) => &mut create.base.option_list,
+        r::Statement::CreateTable(create) => &mut create.base.option_list,
         r::Statement::CreateMaterializedView(create) => &mut create.base.option_list,
         r::Statement::LoadData(load) => &mut load.base.option_list,
         _ => {

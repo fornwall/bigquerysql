@@ -470,9 +470,6 @@ impl<'a> Created<'a> {
     fn of(stmt: &'a r::Statement) -> Option<Self> {
         let (table, partition_by_list, cluster_by_list) = match stmt {
             S::CreateTable(it) => (Some(&it.base), &it.partition_by_list, &it.cluster_by_list),
-            S::CreateTableAsSelect(it) => {
-                (Some(&it.base), &it.partition_by_list, &it.cluster_by_list)
-            }
             S::LoadData(it) => (Some(&it.base), &it.partition_by_list, &it.cluster_by_list),
             S::CreateMaterializedView(it) => (None, &it.partition_by_list, &it.cluster_by_list),
             _ => return None,
@@ -488,16 +485,19 @@ impl<'a> Created<'a> {
 
     /// Whether the statement declares the columns, so that no query does.
     fn declares_schema(self) -> bool {
-        matches!(self.stmt, S::CreateTable(_) | S::LoadData(_))
+        self.stmt.query().is_none()
     }
 
     fn is_clone_or_copy(self) -> bool {
-        matches!(self.stmt, S::CreateTable(create) if is_clone_or_copy(create))
+        matches!(self.stmt, S::CreateTable(create) if create.copied_table().is_some())
     }
 
     /// Whether a query or load job writes rows into the table.
     fn writes_rows(self) -> bool {
-        matches!(self.stmt, S::CreateTableAsSelect(_) | S::LoadData(_))
+        match self.stmt {
+            S::CreateTable(create) => create.query().is_some(),
+            _ => matches!(self.stmt, S::LoadData(_)),
+        }
     }
 
     /// The lists of the table's options and of its columns' options.
@@ -523,14 +523,9 @@ impl<'a> Created<'a> {
 fn created_table(stmt: &r::Statement) -> Option<&r::CreateTableBase> {
     match stmt {
         S::CreateTable(create) => Some(&create.base),
-        S::CreateTableAsSelect(create) => Some(&create.base),
         S::LoadData(load) => Some(&load.base),
         _ => None,
     }
-}
-
-fn is_clone_or_copy(create: &r::CreateTableStmt) -> bool {
-    create.clone_from.is_some() || create.copy_from.is_some()
 }
 
 /// Refuses what BigQuery reports as an invalid value.

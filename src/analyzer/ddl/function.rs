@@ -1,7 +1,8 @@
 use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::table_prefetch::sort_in_path_order;
 use crate::analyzer::{
-    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
+    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan,
+    query_stmt, types,
 };
 use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
@@ -31,9 +32,8 @@ pub(crate) struct FunctionArgument {
 
 /// The resolved body of a SQL table function.
 pub(crate) struct TableFunctionBody {
-    pub(crate) query: r::Scan,
-    /// The columns of `query` that supply those of `schema`.
-    pub(crate) output: Vec<r::OutputColumn>,
+    /// The query, whose output columns supply those of `schema`.
+    pub(crate) query: r::QueryStmt,
     /// `None` if a column has no name.
     pub(crate) schema: Option<Vec<Column>>,
 }
@@ -388,7 +388,7 @@ impl Analyzer<'_> {
         if let Some(query) = query {
             reject_query_parameter(query.as_node(), &stmt.declaration.name)?;
         }
-        let (resolved_query, output_column_list, return_schema) = match query {
+        let (resolved_query, return_schema) = match query {
             Some(query) if !is_templated(&arguments) => {
                 let body = self.resolve_table_function_body(
                     stmt.span,
@@ -403,9 +403,9 @@ impl Analyzer<'_> {
                          one or more explicit output column names"
                     );
                 }
-                (Some(body.query), body.output, body.schema)
+                (Some(body.query), body.schema)
             }
-            _ => (None, Vec::new(), declared_schema),
+            _ => (None, declared_schema),
         };
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
@@ -415,7 +415,6 @@ impl Analyzer<'_> {
             self.defer_temporary_objects(query.as_node(), "table function");
         }
 
-        let is_value_table = return_schema.as_deref().is_some_and(is_value_table_schema);
         Ok(r::Statement::CreateTableFunction(
             r::CreateTableFunctionStmt {
                 name_path: identifier_vector(&stmt.declaration.name),
@@ -434,8 +433,6 @@ impl Analyzer<'_> {
                 language,
                 code: self.function_code(stmt.body.as_ref()),
                 query: resolved_query,
-                output_column_list,
-                is_value_table,
                 sql_security: stmt.sql_security,
             },
         ))
@@ -488,34 +485,15 @@ impl Analyzer<'_> {
         let (scan, scope) = self.with_function_arguments(arguments, |analyzer| {
             analyzer.resolve_query(query, QUERY_PRODUCER)
         })?;
-        let body_is_value_table = scope.columns.is_value_table();
-        let returns_value_table = body_is_value_table
-            || declared_schema
-                .as_deref()
-                .is_some_and(is_value_table_schema);
-        let output_column_list: Vec<r::OutputColumn> = scope
-            .columns
-            .iter()
-            .map(|named| r::OutputColumn {
-                name: if returns_value_table && !is_internal_alias(&named.name) {
-                    "$value".into()
-                } else {
-                    named.name.clone()
-                },
-                column: named.column.clone(),
-            })
-            .collect();
+        let query = query_stmt(scan, &scope.columns);
         if let Some(schema) = declared_schema {
-            let (query, output) =
-                self.coerce_tvf_body_to_return_schema(at, &schema, scan, output_column_list)?;
             return Ok(TableFunctionBody {
-                query,
-                output,
+                query: self.coerce_tvf_body_to_return_schema(at, &schema, query)?,
                 schema: Some(schema),
             });
         }
         let named = |output: &r::OutputColumn| {
-            let name = if body_is_value_table {
+            let name = if query.is_value_table {
                 "".into()
             } else {
                 output.name.clone()
@@ -523,9 +501,8 @@ impl Analyzer<'_> {
             (!is_internal_alias(&name)).then(|| Column::new(name, output.column.ty.clone()))
         };
         Ok(TableFunctionBody {
-            schema: output_column_list.iter().map(named).collect(),
-            query: scan,
-            output: output_column_list,
+            schema: query.output_columns.iter().map(named).collect(),
+            query,
         })
     }
 
@@ -760,11 +737,12 @@ impl Analyzer<'_> {
         &mut self,
         at: Span,
         required: &[Column],
-        scan: r::Scan,
-        provided: Vec<r::OutputColumn>,
-    ) -> Result<(r::Scan, Vec<r::OutputColumn>)> {
+        mut query: r::QueryStmt,
+    ) -> Result<r::QueryStmt> {
         let required_is_value_table = is_value_table_schema(required);
+        let provided = &mut query.output_columns;
         let provided_is_value_table = matches!(&provided[..], [only] if &*only.name == "$value");
+        query.is_value_table = required_is_value_table;
 
         let mut chosen = Vec::with_capacity(required.len());
         for column in required {
@@ -835,7 +813,10 @@ impl Analyzer<'_> {
                         || provided[*provided_index].column.ty != column.ty
                 });
         if !rearranges {
-            return Ok((scan, provided));
+            if required_is_value_table && !is_internal_alias(&provided[0].name) {
+                provided[0].name = "$value".into();
+            }
+            return Ok(query);
         }
 
         let producer = self.new_subquery_producer();
@@ -874,7 +855,9 @@ impl Analyzer<'_> {
             });
         }
         let column_list = outputs.iter().map(|o| o.column.clone()).collect();
-        Ok((project_scan(scan, computed, column_list), outputs))
+        query.query = project_scan(query.query, computed, column_list);
+        query.output_columns = outputs;
+        Ok(query)
     }
 }
 

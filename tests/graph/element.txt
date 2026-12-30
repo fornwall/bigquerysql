@@ -288,29 +288,30 @@ GRAPH g MATCH (n:Person {id: nope}) RETURN 1 AS a
 # A labeled path reads the tables with its labels and its hints stay where they are written
 CREATE VIEW v AS GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.key=left_side} -[@{key=edge} e:Knows COST 7]-> @{key=right_side} (b:Person), @{key=path} (c) RETURN 1 AS x
   tree: CreateViewStmt name_path=[v] sql="GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.key=left_side} -[@{key=edge} e:Knows COST 7]-> @{key=right_side} (b:Person), @{key=path} (c) RETURN 1 AS x"
-    output_column_list: name=x column=$graph_table.x#5 INT64
+    query:
+      output_columns: name=x column=$graph_table.x#5 INT64
+      query: GraphTableScan property_graph=g column_list=[$graph_table.x#5]
+        input_scan: GraphLinearScan column_list=[$graph_table.x#5]
+          scan_list: GraphLinearScan column_list=[$graph_table.x#5]
+            scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3, $element_table.c#4]
+              hint_list: name=key value=Literal(String("match"), STRING)
+              input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<id INT64> tail=$element_table.b#3 GRAPH_NODE(g)<id INT64> cost_supertype=INT64 column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
+                input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[59-65] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#1]
+                  hint_list: name=key value=Literal(String("node"), STRING)
+                input_scan_list: GraphEdgeScan label_expr=Label label=Knows parse_location=[110-115] target_element_table_list=[g.KnowsTable] orientation=Right cost_expr=Literal(Int64(7), INT64) column_list=[$element_table.e#2]
+                  hint_list: name=key value=Literal(String("edge"), STRING)
+                  lhs_hint_list: name=num_shards value=Literal(Int64(7), INT64)
+                  lhs_hint_list: qualifier=engine name=key value=Literal(String("left_side"), STRING)
+                  rhs_hint_list: name=key value=Literal(String("right_side"), STRING)
+                input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[147-153] target_element_table_list=[g.PersonTable] column_list=[$element_table.b#3]
+              input_scan_list: GraphPathScan head=$element_table.c#4 GRAPH_NODE(g)<id INT64> tail=$element_table.c#4 GRAPH_NODE(g)<id INT64> column_list=[$element_table.c#4]
+                path_hint_list: name=key value=Literal(String("path"), STRING)
+                input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[g.PersonTable, g.UnlabeledTable] column_list=[$element_table.c#4]
+              input_scan: SingleRowScan
+            scan_list: ProjectScan column_list=[$graph_table.x#5]
+              exprs: column=$graph_table.x#5 INT64 expr=Literal(Int64(1), INT64)
+              input: GraphRefScan column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3, $element_table.c#4]
     column_definition_list: name=x ty=INT64 column=v.x#6 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.x#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.x#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.x#5]
-          scan_list: GraphPatternScan column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3, $element_table.c#4]
-            hint_list: name=key value=Literal(String("match"), STRING)
-            input_scan_list: GraphPathScan head=$element_table.a#1 GRAPH_NODE(g)<id INT64> tail=$element_table.b#3 GRAPH_NODE(g)<id INT64> cost_supertype=INT64 column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[59-65] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#1]
-                hint_list: name=key value=Literal(String("node"), STRING)
-              input_scan_list: GraphEdgeScan label_expr=Label label=Knows parse_location=[110-115] target_element_table_list=[g.KnowsTable] orientation=Right cost_expr=Literal(Int64(7), INT64) column_list=[$element_table.e#2]
-                hint_list: name=key value=Literal(String("edge"), STRING)
-                lhs_hint_list: name=num_shards value=Literal(Int64(7), INT64)
-                lhs_hint_list: qualifier=engine name=key value=Literal(String("left_side"), STRING)
-                rhs_hint_list: name=key value=Literal(String("right_side"), STRING)
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[147-153] target_element_table_list=[g.PersonTable] column_list=[$element_table.b#3]
-            input_scan_list: GraphPathScan head=$element_table.c#4 GRAPH_NODE(g)<id INT64> tail=$element_table.c#4 GRAPH_NODE(g)<id INT64> column_list=[$element_table.c#4]
-              path_hint_list: name=key value=Literal(String("path"), STRING)
-              input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[g.PersonTable, g.UnlabeledTable] column_list=[$element_table.c#4]
-            input_scan: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.x#5]
-            exprs: column=$graph_table.x#5 INT64 expr=Literal(Int64(1), INT64)
-            input: GraphRefScan column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3, $element_table.c#4]
 
 # Tables are read in the order of their names, and their types name them without regard to case
 GRAPH h MATCH (a)-[e]-(b) RETURN ELEMENT_ID(a) AS x

@@ -57,6 +57,11 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 ### Added
 
 - `BuiltinFunction` has `AddMonths`, `MonthsBetween` and `NextDay`.
+- `Statement::CreateTable` is also `CREATE TABLE AS SELECT`: `CreateTableStmt::source` is what the
+  rows come from. The sources of `CLONE`, `COPY` and `CREATE SNAPSHOT TABLE` are a `TableScan`.
+- Every resolved statement that stores or exports a query holds it as a `QueryStmt`, and
+  `Statement::query()` returns it. So does the `resolved_body` of a table function, and
+  `TableValuedFunction::specialize_sql_body` has no argument for its columns.
 
 ## 0.5.0 - 2026-12-30
 

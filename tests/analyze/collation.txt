@@ -349,7 +349,7 @@ SELECT (SELECT COLLATE('a','aa')), COLLATE('b','bb')
 # Ctas adds declared collation during numeric widening
 CREATE TABLE t (s STRING COLLATE 'und:ci', n NUMERIC) AS SELECT 'a', 1
   tree: exprs: column=$create_as_cast.$col1#5 STRING collation=und:ci expr=Cast(Literal(String("a"), STRING), STRING, collation=und:ci)
-  tree: output_column_list: name=s column=$create_as_cast.$col1#5 STRING collation=und:ci
+  tree: output_columns: name=s column=$create_as_cast.$col1#5 STRING collation=und:ci
 
 # Ctas removes source collation during numeric widening
 CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
@@ -358,12 +358,12 @@ CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
 
 # Ctas preserves declared nested collation
 CREATE TABLE t (s STRUCT<n FLOAT64, x STRING COLLATE 'und:ci'>) AS SELECT STRUCT(1, 'a')
-  tree: CreateTableAsSelectStmt name_path=[t]
+  tree: CreateTableStmt name_path=[t] source=Query
     column_definition_list: name=s ty=STRUCT<n FLOAT64, x STRING> column=t.s#1 STRUCT<n FLOAT64, x STRING>
       annotations:
         child_list:
         child_list: collation_name="und:ci"
-    output_column_list: name=s column=$create_as_cast.$col1#3 STRUCT<n FLOAT64, x STRING> collation=[_, und:ci]
+    output_columns: name=s column=$create_as_cast.$col1#3 STRUCT<n FLOAT64, x STRING> collation=[_, und:ci]
     query: ProjectScan column_list=[$create_as_cast.$col1#3]
       exprs: column=$create_as_cast.$col1#3 STRUCT<n FLOAT64, x STRING> collation=[_, und:ci] expr=Cast(Literal(Struct([Float64(1.0), String("a")]), STRUCT<n FLOAT64, x STRING>), STRUCT<n FLOAT64, x STRING>, collation=[_, und:ci])
       input: ProjectScan column_list=[$create_as.$col1#2]
@@ -444,7 +444,7 @@ SELECT u FROM mixed AS a FULL JOIN mixed AS z USING (u)
   tree: name=u column=$full_join.u#7 STRING collation=und:ci
 CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
   tree: exprs: column=$create_as_cast.$col1#5 STRING expr=Cast(ColumnRef($create_as.$col1#3 STRING, collation=und:ci), STRING)
-  tree: output_column_list: name=n column=$create_as_cast.$col2#6 NUMERIC
+  tree: output_columns: name=n column=$create_as_cast.$col2#6 NUMERIC
 
 # A MATCH_RECOGNIZE partition key and measure keep their collation
 # BigQuery returns eq = true for both: the comparison is case-insensitive.

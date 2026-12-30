@@ -412,6 +412,7 @@ fn set_options_of_a_table(alter: &r::AlterObjectStmt) -> Option<&Vec<r::Resolved
 /// objects.
 fn statement_name(statement: &r::Statement) -> &'static str {
     match statement {
+        r::Statement::CreateTable(create) if create.query().is_some() => "CreateTableAsSelectStmt",
         r::Statement::DropEntity(_) => "DropStmt",
         r::Statement::Drop(drop) => match drop.object_kind {
             SchemaObjectKind::TableFunction => "DropTableFunctionStmt",
@@ -447,9 +448,7 @@ impl Tree for r::Statement {
                 let arguments = s.argument_list.iter().map(|argument| argument.expr.node());
                 fields!(node; argument_list = arguments.collect::<Vec<_>>())
             }
-            r::Statement::Query(s) => {
-                fields!(node, s; output_column_list = &s.output_columns, is_value_table?, query)
-            }
+            r::Statement::Query(s) => query_fields(node, s),
             r::Statement::Insert(s) => fields!(
                 node, s;
                 table_scan,
@@ -468,22 +467,29 @@ impl Tree for r::Statement {
                 node, s;
                 table_scan, from_scan, merge_expr, when_clause_list,
             ),
-            r::Statement::CreateTable(s) => fields!(
-                create_table_base(node, &s.base), s;
-                clone_from, copy_from, partition_by_list, cluster_by_list,
-            ),
-            r::Statement::CreateTableAsSelect(s) => fields!(
-                create_table_base(node, &s.base), s;
-                partition_by_list, cluster_by_list, output_column_list, query,
-            ),
+            r::Statement::CreateTable(s) => {
+                let node = create_table_base(node, &s.base);
+                let node = match &s.source {
+                    Some(r::CreateTableSource::Clone(table)) => fields!(node; clone_from = table),
+                    Some(r::CreateTableSource::Copy(table)) => fields!(node; copy_from = table),
+                    _ => node,
+                };
+                let query = s.query();
+                fields!(
+                    node, s;
+                    partition_by_list, cluster_by_list,
+                    output_column_list = output_columns(query),
+                    query = scan(query),
+                )
+            }
             r::Statement::CreateExternalTable(s) => {
                 fields!(create_table_base(node, &s.base), s; with_partition_columns)
             }
             r::Statement::CreateModel(s) => fields!(
                 create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
                 option_list,
-                output_column_list,
-                query,
+                output_column_list = output_columns(s.query.as_ref()),
+                query = scan(s.query.as_ref()),
                 aliased_query_list,
                 input_column_definition_list,
                 output_column_definition_list,
@@ -534,9 +540,9 @@ impl Tree for r::Statement {
                 option_list,
                 language?,
                 code?,
-                query,
-                output_column_list,
-                is_value_table?,
+                query = scan(s.query.as_ref()),
+                output_column_list = output_columns(s.query.as_ref()),
+                is_value_table? = &matches!(s.signature.result.as_deref(), Some([c]) if c.name.is_empty()),
                 sql_security?,
             ),
             r::Statement::CreateProcedure(s) => {
@@ -649,7 +655,8 @@ impl Tree for r::Statement {
                 fields!(node, s; is_if_exists, name, table_name_path, index_type)
             }
             r::Statement::ExportData(s) => {
-                fields!(node, s; option_list, output_column_list, is_value_table?, query)
+                let node = fields!(node, s; option_list);
+                query_fields(node, &s.query)
             }
             r::Statement::ExportModel(s) => fields!(node, s; model_name_path, option_list),
             r::Statement::LoadData(s) => fields!(
@@ -683,16 +690,29 @@ fn create_header(node: Node, name_path: &Vec<String>, is_temp: bool, mode: r::Cr
     fields!(node; name_path, create_scope, create_mode? = &mode)
 }
 
+fn query_fields(node: Node, query: &r::QueryStmt) -> Node {
+    fields!(node, query; output_column_list = &query.output_columns, is_value_table?, query)
+}
+
+fn output_columns(query: Option<&r::QueryStmt>) -> Option<&Vec<r::OutputColumn>> {
+    query.map(|query| &query.output_columns)
+}
+
+fn scan(query: Option<&r::QueryStmt>) -> Option<&r::Scan> {
+    query.map(|query| &query.query)
+}
+
 fn create_view_base(node: Node, base: &r::CreateViewBase) -> Node {
+    let query = base.query.as_ref();
     fields!(
         create_header(node, &base.name_path, base.is_temp, base.create_mode), base;
         option_list,
-        output_column_list,
+        output_column_list = output_columns(query),
         has_explicit_columns?,
-        query,
-        sql = base.query.as_ref().map(|_| &base.sql),
+        query = scan(query),
+        sql = query.map(|_| &base.sql),
         sql_security?,
-        is_value_table?,
+        is_value_table? = &query.is_some_and(|query| query.is_value_table),
         column_definition_list,
     )
 }
@@ -725,7 +745,9 @@ macro_rules! trees {
 
 trees! {
     IndexItem("IndexItem") |item| { column_ref, descending = &false }
-    CreateModelAliasedQuery("CreateModelAliasedQuery") |query| { alias, query, output_column_list }
+    CreateModelAliasedQuery("CreateModelAliasedQuery") |aliased| {
+        alias, query = &aliased.query.query, output_column_list = &aliased.query.output_columns
+    }
     WithPartitionColumns("WithPartitionColumns") |with| { column_definition_list }
     LoadedPartitions("AuxLoadDataPartitionFilter") |partitions| { filter, is_overwrite? }
     ColumnDefinition("ColumnDefinition") |definition| {

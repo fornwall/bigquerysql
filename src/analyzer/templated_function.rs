@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::ddl::function::{FunctionArgument, is_value_table_schema};
+use super::ddl::function::FunctionArgument;
 use super::expr::call::{UnresolvedCall, user_defined_call};
 use super::{Analyzer, functions};
 use crate::ascii::NameSet;
@@ -250,7 +250,7 @@ impl<'a> Analyzer<'a> {
                 function.signature.result.clone(),
             )
             .map_err(|error| named.body_error(tvf.span, error))?;
-        reject_variables(r::visit::Node::Scan(&body.query), named.written)?;
+        reject_variables(r::visit::Node::QueryStmt(&body.query), named.written)?;
         self.next_column_id = analyzer.next_column_id;
         let Some(schema) = body.schema else {
             reject!(
@@ -269,8 +269,6 @@ impl<'a> Analyzer<'a> {
             language: SQL.to_owned(),
             code: String::new(),
             query: Some(body.query),
-            output_column_list: body.output,
-            is_value_table: is_value_table_schema(&schema),
             sql_security: ast::SqlSecurity::Unspecified,
         });
         if !self.defers_body {
@@ -289,7 +287,7 @@ impl<'a> Analyzer<'a> {
             resolved_body: stored.query,
             ..SimpleTableValuedFunction::new(&function.name_path, signature)
         };
-        function.specialize_sql_body(definition, stored.output_column_list)
+        function.specialize_sql_body(definition)
     }
 
     /// The first rule that a stored body, which this analyzer resolved, breaks where a statement

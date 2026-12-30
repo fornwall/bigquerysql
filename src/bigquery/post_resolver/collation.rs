@@ -12,7 +12,8 @@ fn unsupported_collation(spec: &str) -> String {
 
 /// A collation that BigQuery does not support on a column of a view or materialized view.
 pub(super) fn view_columns(view: &r::CreateViewBase) -> Result<()> {
-    let mut outputs = view.output_column_list.iter().rev();
+    let query = view.query.iter();
+    let mut outputs = query.flat_map(|query| query.output_columns.iter().rev());
     outputs.try_for_each(|output| of_column(&output.column))
 }
 

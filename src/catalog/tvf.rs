@@ -3,7 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{Column, TemplatedFunctionBody};
-use crate::resolved::{OutputColumn, TvfArgument};
+use crate::resolved::{QueryStmt, TvfArgument};
 use crate::types::Type;
 
 /// What a table-valued function argument accepts.
@@ -134,12 +134,11 @@ pub trait TableValuedFunction: std::any::Any + Send + Sync {
 
     /// The function that a call to one with a [`templated_body`](Self::templated_body) resolves
     /// to, once analysis has analyzed the body for the arguments of the call. The returned
-    /// function has `specialized` for its [`definition`](Self::definition), and `output` holds
-    /// the columns of its body that supply those of the call. The default fails as unsupported.
+    /// function has `specialized` for its [`definition`](Self::definition). The default fails as
+    /// unsupported.
     fn specialize_sql_body(
         &self,
         _specialized: SimpleTableValuedFunction,
-        _output: Vec<OutputColumn>,
     ) -> crate::Result<Arc<dyn TableValuedFunction>> {
         Err(crate::Error::unsupported(
             "a call to a SQL table function with a templated argument whose catalog does not \
@@ -177,7 +176,7 @@ pub struct SimpleTableValuedFunction {
     pub output_columns: Vec<Column>,
     /// The resolved query of a SQL table function, which materialized view checks and
     /// stored-body nesting limits look through; `None` when there is none to inspect.
-    pub resolved_body: Option<crate::resolved::Scan>,
+    pub resolved_body: Option<QueryStmt>,
 }
 
 impl SimpleTableValuedFunction {

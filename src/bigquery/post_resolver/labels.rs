@@ -7,7 +7,7 @@ use crate::bigquery::resource::validate_labels;
 /// schema's labels are checked at their own place among its option values.
 pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     let (target, options) = match stmt {
-        S::CreateTable(create) if is_clone_or_copy(create) => return Ok(()),
+        S::CreateTable(create) if create.copied_table().is_some() => return Ok(()),
         S::CreateView(view) => (OptionTarget::View, &view.base.option_list[..]),
         S::CreateMaterializedView(view) => {
             (OptionTarget::MaterializedView, &view.base.option_list[..])

@@ -668,15 +668,17 @@ CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING> AS SELECT 'a' AS x
 # A table functions body reads a table argument through a relation argument scan
 CREATE TABLE FUNCTION tf(n INT64) RETURNS TABLE<c INT64> AS SELECT n AS c
   tree: CreateTableFunctionStmt name_path=[tf] signature=(n => INT64) -> TABLE<c INT64> has_explicit_return_schema language=SQL code="SELECT n AS c"
-    output_column_list: name=c column=$query.c#1 INT64
-    query: ProjectScan column_list=[$query.c#1]
-      exprs: column=$query.c#1 INT64 expr=ArgumentRef(name=n, INT64)
-      input: SingleRowScan
+    query:
+      output_columns: name=c column=$query.c#1 INT64
+      query: ProjectScan column_list=[$query.c#1]
+        exprs: column=$query.c#1 INT64 expr=ArgumentRef(name=n, INT64)
+        input: SingleRowScan
 CREATE TABLE FUNCTION tf(t TABLE<a INT64>) AS SELECT a AS c FROM t
   tree: CreateTableFunctionStmt name_path=[tf] signature=(t => TABLE<a INT64>) -> TABLE<c INT64> language=SQL code="SELECT a AS c FROM t"
-    output_column_list: name=c column=t.a#1 INT64
-    query: ProjectScan column_list=[t.a#1]
-      input: RelationArgumentScan name=t column_list=[t.a#1]
+    query:
+      output_columns: name=c column=t.a#1 INT64
+      query: ProjectScan column_list=[t.a#1]
+        input: RelationArgumentScan name=t column_list=[t.a#1]
 
 # A default value is refused on a templated function parameter too
 CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c

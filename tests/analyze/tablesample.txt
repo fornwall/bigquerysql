@@ -242,20 +242,22 @@ SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT)
 # A view body carries the sample scan fields a query is refused for
 CREATE VIEW v AS SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
   tree: CreateViewStmt name_path=[v] sql="SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)"
-    output_column_list: name=x column=t.x#1 INT64
+    query:
+      output_columns: name=x column=t.x#1 INT64
+      query: ProjectScan column_list=[t.x#1]
+        input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent repeatable_argument=Literal(Int64(7), INT64) column_list=[t.x#1]
+          input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
     column_definition_list: name=x ty=INT64 column=v.x#3 INT64
-    query: ProjectScan column_list=[t.x#1]
-      input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent repeatable_argument=Literal(Int64(7), INT64) column_list=[t.x#1]
-        input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 CREATE VIEW v AS SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
   tree: CreateViewStmt name_path=[v] sql="SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w"
-    output_column_list: name=x column=t.x#1 INT64
-    output_column_list: name=w column=$sample_weight.w#3 FLOAT64
+    query:
+      output_columns: name=x column=t.x#1 INT64
+      output_columns: name=w column=$sample_weight.w#3 FLOAT64
+      query: ProjectScan column_list=[t.x#1, $sample_weight.w#3]
+        input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent weight_column=$sample_weight.w#3 FLOAT64 column_list=[t.x#1, $sample_weight.w#3]
+          input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
     column_definition_list: name=x ty=INT64 column=v.x#4 INT64
     column_definition_list: name=w ty=FLOAT64 column=v.w#5 FLOAT64
-    query: ProjectScan column_list=[t.x#1, $sample_weight.w#3]
-      input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent weight_column=$sample_weight.w#3 FLOAT64 column_list=[t.x#1, $sample_weight.w#3]
-        input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
   WITH WEIGHT is unsupported with TABLESAMPLE.
 

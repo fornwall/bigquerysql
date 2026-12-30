@@ -55,14 +55,15 @@ CREATE MODEL m OPTIONS(model_type='Arima_Plus', time_series_id_col=['a'], holida
     option_list: name=time_series_data_col value=Literal(String("d"), STRING)
     option_list: name=time_series_timestamp_col value=Literal(String("t"), STRING)
     option_list: name=horizon value=Literal(Null, INT64)
-    output_column_list: name=a column=$create_as.a#1 STRING
-    output_column_list: name=t column=$create_as.t#2 DATE
-    output_column_list: name=d column=$create_as.d#3 INT64
-    query: ProjectScan column_list=[$create_as.a#1, $create_as.t#2, $create_as.d#3]
-      exprs: column=$create_as.a#1 STRING expr=Literal(String("x"), STRING)
-      exprs: column=$create_as.t#2 DATE expr=Literal(Date(18262), DATE, has_explicit_type)
-      exprs: column=$create_as.d#3 INT64 expr=Literal(Int64(1), INT64)
-      input: SingleRowScan
+    query:
+      output_columns: name=a column=$create_as.a#1 STRING
+      output_columns: name=t column=$create_as.t#2 DATE
+      output_columns: name=d column=$create_as.d#3 INT64
+      query: ProjectScan column_list=[$create_as.a#1, $create_as.t#2, $create_as.d#3]
+        exprs: column=$create_as.a#1 STRING expr=Literal(String("x"), STRING)
+        exprs: column=$create_as.t#2 DATE expr=Literal(Date(18262), DATE, has_explicit_type)
+        exprs: column=$create_as.d#3 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 
 # Hyperparameter tuning searches a range or candidates
 CREATE MODEL m OPTIONS(model_type='linear_reg', num_trials=5, l1_reg=(hparam_range(0, 1.5)), l2_reg=HPARAM_CANDIDATES([0, 1])) AS SELECT 1 AS x, 2 AS label
@@ -71,12 +72,13 @@ CREATE MODEL m OPTIONS(model_type='linear_reg', num_trials=5, l1_reg=(hparam_ran
     option_list: name=num_trials value=Literal(Int64(5), INT64)
     option_list: name=l1_reg value=MakeStruct(fields=[Literal(Int64(0), INT64), Literal(Float64(1.5), FLOAT64)], STRUCT<INT64, FLOAT64>)
     option_list: name=l2_reg value=Literal(Array([Int64(0), Int64(1)]), ARRAY<INT64>)
-    output_column_list: name=x column=$create_as.x#1 INT64
-    output_column_list: name=label column=$create_as.label#2 INT64
-    query: ProjectScan column_list=[$create_as.x#1, $create_as.label#2]
-      exprs: column=$create_as.x#1 INT64 expr=Literal(Int64(1), INT64)
-      exprs: column=$create_as.label#2 INT64 expr=Literal(Int64(2), INT64)
-      input: SingleRowScan
+    query:
+      output_columns: name=x column=$create_as.x#1 INT64
+      output_columns: name=label column=$create_as.label#2 INT64
+      query: ProjectScan column_list=[$create_as.x#1, $create_as.label#2]
+        exprs: column=$create_as.x#1 INT64 expr=Literal(Int64(1), INT64)
+        exprs: column=$create_as.label#2 INT64 expr=Literal(Int64(2), INT64)
+        input: SingleRowScan
 CREATE MODEL m OPTIONS(fit_intercept=HPARAM_RANGE(1, 2), l1_reg='x') AS SELECT nope
   Function HPARAM_RANGE is not supported for the option at [1:24]
 CREATE MODEL m OPTIONS(l1_reg=HPARAM_RANGE(1)) AS SELECT nope
@@ -138,19 +140,20 @@ CREATE MODEL m AS SELECT * FROM GRAPH_TABLE(nosuch MATCH (a) COLUMNS (1 AS x))
 CREATE MODEL m TRANSFORM (* EXCEPT (a), ML.STANDARD_SCALER(a) OVER () AS scaled, SAFE.LN(a) AS log) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
   tree: CreateModelStmt name_path=[m]
     option_list: name=model_type value=Literal(String("linear_reg"), STRING)
-    output_column_list: name=label column=$create_as.label#2 INT64
-    output_column_list: name=scaled column=$analytic.scaled#3 FLOAT64
-    output_column_list: name=log column=$model.log#4 FLOAT64
-    query: ProjectScan column_list=[$create_as.label#2, $analytic.scaled#3, $model.log#4]
-      input: AnalyticScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#4, $analytic.scaled#3]
-        function_group_list:
-          analytic_function_list: column=$analytic.scaled#3 FLOAT64 expr=AnalyticFunctionCall(ml.standard_scaler, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64)
-        input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#4]
-          exprs: column=$model.log#4 FLOAT64 expr=FunctionCall(ln, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64, error_mode=SafeErrorMode)
-          input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2]
-            exprs: column=$create_as.a#1 INT64 expr=Literal(Int64(1), INT64)
-            exprs: column=$create_as.label#2 INT64 expr=Literal(Int64(2), INT64)
-            input: SingleRowScan
+    query:
+      output_columns: name=label column=$create_as.label#2 INT64
+      output_columns: name=scaled column=$analytic.scaled#3 FLOAT64
+      output_columns: name=log column=$model.log#4 FLOAT64
+      query: ProjectScan column_list=[$create_as.label#2, $analytic.scaled#3, $model.log#4]
+        input: AnalyticScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#4, $analytic.scaled#3]
+          function_group_list:
+            analytic_function_list: column=$analytic.scaled#3 FLOAT64 expr=AnalyticFunctionCall(ml.standard_scaler, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64)
+          input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#4]
+            exprs: column=$model.log#4 FLOAT64 expr=FunctionCall(ln, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64, error_mode=SafeErrorMode)
+            input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2]
+              exprs: column=$create_as.a#1 INT64 expr=Literal(Int64(1), INT64)
+              exprs: column=$create_as.label#2 INT64 expr=Literal(Int64(2), INT64)
+              input: SingleRowScan
 CREATE MODEL m TRANSFORM (a + 1, nope) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
   Unrecognized name: nope at [1:34]
 CREATE MODEL m TRANSFORM (a + 1, *, a) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a, 2 AS label
@@ -197,17 +200,19 @@ CREATE MODEL m OPTIONS(model_type='linear_reg') AS (training_data AS (SELECT 1 a
   tree: CreateModelStmt name_path=[m]
     option_list: name=model_type value=Literal(String("linear_reg"), STRING)
     aliased_query_list: alias=training_data
-      output_column_list: name=a column=training_data.a#1 INT64
-      output_column_list: name=label column=training_data.label#2 INT64
-      query: ProjectScan column_list=[training_data.a#1, training_data.label#2]
-        exprs: column=training_data.a#1 INT64 expr=Literal(Int64(1), INT64)
-        exprs: column=training_data.label#2 INT64 expr=Literal(Int64(2), INT64)
-        input: SingleRowScan
+      query:
+        output_columns: name=a column=training_data.a#1 INT64
+        output_columns: name=label column=training_data.label#2 INT64
+        query: ProjectScan column_list=[training_data.a#1, training_data.label#2]
+          exprs: column=training_data.a#1 INT64 expr=Literal(Int64(1), INT64)
+          exprs: column=training_data.label#2 INT64 expr=Literal(Int64(2), INT64)
+          input: SingleRowScan
     aliased_query_list: alias=custom_holiday
-      output_column_list: name=b column=custom_holiday.b#3 INT64
-      query: ProjectScan column_list=[custom_holiday.b#3]
-        exprs: column=custom_holiday.b#3 INT64 expr=Literal(Int64(2), INT64)
-        input: SingleRowScan
+      query:
+        output_columns: name=b column=custom_holiday.b#3 INT64
+        query: ProjectScan column_list=[custom_holiday.b#3]
+          exprs: column=custom_holiday.b#3 INT64 expr=Literal(Int64(2), INT64)
+          input: SingleRowScan
 
 # A temporary model may not be qualified
 CREATE TEMP MODEL sq_scratch.m OPTIONS(model_type='linear_reg') AS SELECT nope

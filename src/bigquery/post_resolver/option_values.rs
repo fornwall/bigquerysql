@@ -190,8 +190,7 @@ pub(super) fn table_option_values(
 /// does after the labels.
 pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     let options = match stmt {
-        S::CreateTable(create) if !is_clone_or_copy(create) => &create.base.option_list,
-        S::CreateTableAsSelect(create) => &create.base.option_list,
+        S::CreateTable(create) if create.copied_table().is_none() => &create.base.option_list,
         S::CreateMaterializedView(view) => &view.base.option_list,
         _ => return Ok(()),
     };

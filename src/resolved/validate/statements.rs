@@ -38,26 +38,19 @@ impl Validator<'_> {
             | Node::AlterAction(AlterAction::AddColumn(_))
             | Node::MergeWhen(_) => return scope.visible.clone(),
             Node::QueryStmt(q) => {
-                let query = Some(&q.query);
-                return self.check_query_output(query, &q.output_columns, q.is_value_table);
-            }
-            Node::ExportDataStmt(e) => {
-                let query = Some(&e.query);
-                return self.check_query_output(query, &e.output_column_list, e.is_value_table);
-            }
-            Node::CreateModelAliasedQuery(q) => {
-                return self.check_query_output(Some(&q.query), &q.output_column_list, false);
+                let produced = IdSet::of(q.query.column_list());
+                let columns = q.output_columns.iter().map(|output| &output.column);
+                self.check_produced("outputs", columns, &produced);
+                report! { self,
+                    if q.is_value_table && q.output_columns.len() != 1 =>
+                        "a value table has {} output columns, not one", q.output_columns.len();
+                }
+                return produced;
             }
             Node::CreateModelStmt(c) => {
                 let inputs = c.input_column_definition_list.iter();
                 let columns = inputs.chain(&c.output_column_definition_list);
-                return self
-                    .check_query_output(c.query.as_ref(), &c.output_column_list, false)
-                    .with(columns.map(|definition| &definition.column));
-            }
-            Node::CreateTableFunctionStmt(c) => {
-                let query = c.query.as_ref();
-                return self.check_query_output(query, &c.output_column_list, c.is_value_table);
+                return IdSet::of(columns.map(|definition| &definition.column));
             }
             Node::CreateFunctionStmt(c) => {
                 if let (Some(body), Some(result)) = (&c.function_expression, &c.signature.result) {
@@ -71,10 +64,6 @@ impl Validator<'_> {
                 return self.check_view(base);
             }
             Node::CreateTableStmt(c) => return self.check_table(&c.base),
-            Node::CreateTableAsSelectStmt(c) => {
-                self.check_query_output(Some(&c.query), &c.output_column_list, false);
-                return self.check_table(&c.base).with(c.query.column_list());
-            }
             Node::CreateExternalTableStmt(CreateExternalTableStmt {
                 base,
                 with_partition_columns,
@@ -148,6 +137,9 @@ impl Validator<'_> {
             Node::MergeStmt(m) => self.check_merge(m),
             Node::Statement(_)
             | Node::CallStmt(_)
+            | Node::ExportDataStmt(_)
+            | Node::CreateModelAliasedQuery(_)
+            | Node::CreateTableFunctionStmt(_)
             | Node::DropRowAccessPolicyStmt(_)
             | Node::CreatePropertyGraphStmt(_)
             | Node::AlterAction(_)
@@ -188,31 +180,17 @@ impl Validator<'_> {
         IdSet::default()
     }
 
-    /// Checks the output columns of a statement's query, and returns the query's columns.
-    fn check_query_output(
-        &mut self,
-        query: Option<&Scan>,
-        outputs: &[OutputColumn],
-        is_value_table: bool,
-    ) -> IdSet {
-        let produced = IdSet::of(query.map_or_default(Scan::column_list));
-        let columns = outputs.iter().map(|output| &output.column);
-        self.check_produced("outputs", columns, &produced);
-        report! { self,
-            if is_value_table && query.is_some() && outputs.len() != 1 =>
-                "a value table has {} output columns, not one", outputs.len();
-        }
-        produced
-    }
-
     fn check_view(&mut self, base: &CreateViewBase) -> IdSet {
-        let (outputs, definitions) = (&base.output_column_list, &base.column_definition_list);
-        check_len! { self, "output_column_list": outputs, "column_definition_list": definitions }
+        let outputs = base
+            .query
+            .as_ref()
+            .map_or_default(|query| &query.output_columns[..]);
+        let definitions = &base.column_definition_list;
+        check_len! { self, "output_columns": outputs, "column_definition_list": definitions }
         for (output, definition) in outputs.iter().zip(definitions) {
             self.check_column_type("output", &output.column, &definition.ty);
         }
-        self.check_query_output(base.query.as_ref(), outputs, base.is_value_table)
-            .with(definitions.iter().map(|definition| &definition.column))
+        IdSet::of(definitions.iter().map(|definition| &definition.column))
     }
 
     fn check_table(&mut self, base: &CreateTableBase) -> IdSet {

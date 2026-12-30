@@ -1,6 +1,6 @@
 use super::ddl::{entity, row_access_policy};
 use super::prune::prune;
-use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns};
+use super::{Analyzer, QUERY_PRODUCER, Request, Scope, query_stmt};
 use crate::analysis::Analysis;
 use crate::ast::visit::Node;
 use crate::ast::{self, StatementKind as S};
@@ -102,14 +102,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
             unreachable!("a hinted statement returned above")
         }
         S::Query(qs) => {
-            let (query, Scope { columns, .. }) =
-                analyzer.resolve_query(&qs.query, QUERY_PRODUCER)?;
-            let query = r::QueryStmt {
-                output_columns: output_columns(&columns),
-                is_value_table: columns.is_value_table(),
-                query,
-            };
-            Ok(r::Statement::Query(query))
+            let (query, scope) = analyzer.resolve_query(&qs.query, QUERY_PRODUCER)?;
+            Ok(r::Statement::Query(query_stmt(query, &scope.columns)))
         }
 
         S::Subpipeline(_) => Err(Error::unsupported("a standalone subpipeline")),

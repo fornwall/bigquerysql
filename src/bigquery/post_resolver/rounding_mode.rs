@@ -22,7 +22,7 @@ pub(super) fn rounding_mode_outside_numeric(
     if matches!(value.as_deref(), Some(r::Value::Null)) {
         return Ok(());
     }
-    if !matches!(created.stmt, S::CreateTable(_)) {
+    if created.writes_rows() {
         return Err(Error::unsupported(
             "rounding_mode on a column whose type is not NUMERIC or BIGNUMERIC in a table a query \
              or LOAD DATA creates, which BigQuery answers with an internal error",

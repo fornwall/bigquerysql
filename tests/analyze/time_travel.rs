@@ -107,9 +107,9 @@ fn a_table_with_a_snapshot_has_the_columns_of_that_time() {
         CREATE VIEW d.v AS SELECT b FROM t FOR SYSTEM_TIME AS OF '2026-01-01'
         CREATE FUNCTION d.f() AS ((SELECT MAX(b) FROM t FOR SYSTEM_TIME AS OF '2026-01-01'))
         CREATE TABLE d.n CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'
-          tree: clone_from: TableScan table=t_then path=t
+          tree: source=Clone table=t_then path=t
         CREATE TABLE d.n COPY t FOR SYSTEM_TIME AS OF '2026-01-01'
-          tree: copy_from: TableScan table=t_then path=t
+          tree: source=Copy table=t_then path=t
         CREATE SNAPSHOT TABLE d.n CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'
           tree: clone_from: table=t_then path=t
         ",
