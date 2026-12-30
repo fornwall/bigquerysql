@@ -91,6 +91,8 @@ impl<'a> Node<'a> {
     /// reports before it analyzes the statement. It collects table names in the order `WITH`
     /// entries, then each `SELECT`'s `FROM` clause ahead of its other clauses.
     pub(crate) fn first_unsupported_table(self) -> Option<Error> {
+        // Few statements name such a table, and finding one is cheaper than the first in this order.
+        self.descendants().find_map(unsupported_table)?;
         self.table_paths().unsupported
     }
 
