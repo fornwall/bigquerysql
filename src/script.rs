@@ -54,7 +54,7 @@ fn is_script_step(statement: &ast::Statement) -> bool {
     unsupported_dynamic_statement(kind).is_some()
         || matches!(
             kind,
-            S::SystemVariableAssignment(_) | S::Break(_) | S::Continue(_) | S::CreateProcedure(_)
+            S::SystemVariableAssignment(_) | S::Jump(_) | S::CreateProcedure(_)
         )
 }
 
@@ -324,7 +324,7 @@ fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
     for statement in list {
         let kind = &statement.unhinted().kind;
         let is_scripting_statement = match kind {
-            S::Break(_) | S::Continue(_) => true,
+            S::Jump(_) => true,
             S::Call(_) | S::ExecuteImmediate(_) => false,
             _ => unsupported_dynamic_statement(kind).is_some(),
         };
@@ -362,12 +362,8 @@ fn is_loop_label(label: &ast::Label, enclosing: &Enclosing<'_>) -> Option<bool> 
 fn check_labels<'a>(list: &'a ast::StatementList, enclosing: &mut Enclosing<'a>) -> Result<()> {
     for statement in list {
         let (label, is_loop) = match &statement.kind {
-            S::Break(jump) => {
-                check_jump(statement, jump.keyword.keyword(), &jump.label, enclosing)?;
-                continue;
-            }
-            S::Continue(jump) => {
-                check_jump(statement, jump.keyword.keyword(), &jump.label, enclosing)?;
+            S::Jump(jump) => {
+                check_jump(jump, enclosing)?;
                 continue;
             }
             S::CreateProcedure(_) => continue,
@@ -392,20 +388,16 @@ fn check_labels<'a>(list: &'a ast::StatementList, enclosing: &mut Enclosing<'a>)
     Ok(())
 }
 
-fn check_jump(
-    statement: &ast::Statement,
-    keyword: &str,
-    label: &Option<ast::Label>,
-    enclosing: &Enclosing<'_>,
-) -> Result<()> {
-    let is_continue = matches!(statement.kind, S::Continue(_));
-    let Some(label) = label else {
+fn check_jump(jump: &ast::JumpStatement, enclosing: &Enclosing<'_>) -> Result<()> {
+    let keyword = jump.keyword.keyword();
+    let is_continue = jump.keyword.continues();
+    let Some(label) = &jump.label else {
         if enclosing.iter().any(|(_, is_loop)| *is_loop) {
             return Ok(());
         }
         let unlabelled = if is_continue { "" } else { " without label" };
         reject!(
-            statement.span,
+            jump.span,
             "{keyword}{unlabelled} is only allowed inside of a loop body"
         );
     };
@@ -413,10 +405,10 @@ fn check_jump(
         None => {
             let name = &label.name.name;
             let message = format!("Label {name} does not exist or is out of scope");
-            Err(Error::name_not_found(statement.span, message))
+            Err(Error::name_not_found(jump.span, message))
         }
         Some(false) if is_continue => {
-            reject!(statement.span, "{keyword} with label must refer to a loop")
+            reject!(jump.span, "{keyword} with label must refer to a loop")
         }
         Some(_) => Ok(()),
     }

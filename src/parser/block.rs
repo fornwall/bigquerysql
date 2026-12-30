@@ -29,6 +29,7 @@ impl Parser<'_> {
             .at(kw::EXCEPTION)
             .then(|| self.parse_exception_handler());
         self.expect(kw::END);
+        self.parse_end_label(&label);
         BeginEndBlock {
             label,
             statements,
@@ -136,6 +137,7 @@ impl Parser<'_> {
         });
         let statements = self.parse_loop_body(kw::END);
         self.expect(if is_while { kw::WHILE } else { kw::LOOP });
+        self.parse_end_label(&label);
         WhileStatement {
             label,
             condition,
@@ -152,6 +154,7 @@ impl Parser<'_> {
         let condition = self.parse_expr(0);
         let until = self.expr_clause("UntilClause", until, condition);
         self.expect_all(&[kw::END, kw::REPEAT]);
+        self.parse_end_label(&label);
         RepeatStatement {
             label,
             statements,
@@ -170,6 +173,7 @@ impl Parser<'_> {
         self.expect(kw::DO);
         let statements = self.parse_loop_body(kw::END);
         self.expect(kw::FOR);
+        self.parse_end_label(&label);
         ForInStatement {
             label,
             variable,

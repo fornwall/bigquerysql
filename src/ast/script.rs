@@ -30,19 +30,12 @@ pub struct QueryParameter {
 }
 
 labelled_enum! {
-    /// The keyword of a [`BreakStatement`].
-    pub enum BreakKeyword {
+    /// The keyword of a [`JumpStatement`].
+    pub enum JumpKeyword {
         /// `BREAK`
         Break => "BREAK",
         /// `LEAVE`
         Leave => "LEAVE",
-    }
-    pub(crate) fn keyword(self) -> &'static str;
-}
-
-labelled_enum! {
-    /// The keyword of a [`ContinueStatement`].
-    pub enum ContinueKeyword {
         /// `CONTINUE`
         Continue => "CONTINUE",
         /// `ITERATE`
@@ -51,11 +44,20 @@ labelled_enum! {
     pub(crate) fn keyword(self) -> &'static str;
 }
 
+impl JumpKeyword {
+    /// Whether the statement goes on with the next iteration of a loop, rather than after it.
+    pub fn continues(self) -> bool {
+        matches!(self, JumpKeyword::Continue | JumpKeyword::Iterate)
+    }
+}
+
 node! {
-    /// `BREAK [label]` or `LEAVE [label]`.
-    BreakStatement { -keyword: BreakKeyword, label: Option<Label> },
-    /// `CONTINUE [label]` or `ITERATE [label]`.
-    ContinueStatement { -keyword: ContinueKeyword, label: Option<Label> },
+    /// `{BREAK | LEAVE | CONTINUE | ITERATE} [label]`.
+    JumpStatement { -keyword: JumpKeyword, label: Option<Label> } as if keyword.continues() {
+        "ContinueStatement"
+    } else {
+        "BreakStatement"
+    },
     /// `RETURN`.
     ReturnStatement { },
     /// `RAISE [USING MESSAGE = message]`.

@@ -179,8 +179,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         | S::Repeat(_)
         | S::ForIn(_)
         | S::VariableDeclaration(_)
-        | S::Break(_)
-        | S::Continue(_)
+        | S::Jump(_)
         | S::Return(_)
         | S::Raise(_) => Err(Error::unsupported("a statement that only a script runs")),
         S::NotSupported(statement) => Err(crate::bigquery::statement_not_supported(statement)),
