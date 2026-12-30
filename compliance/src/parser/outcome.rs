@@ -60,7 +60,7 @@ fn parse_multiple(sql: &str, snippets: bool, separator: &str) -> Result<String, 
 pub fn evaluate_against_bigquery(case: &Case, answer: &str) -> Evaluation {
     let ours = match parse_case(case, false) {
         Ok(_) => ACCEPTS.to_owned(),
-        Err(e) => upstream_error(&e),
+        Err(e) => e.to_string(),
     };
     let theirs = match case.config.root() {
         // A dry run parses a script.

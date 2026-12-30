@@ -43,10 +43,10 @@ def answers(asked, cache, token):
     for (key, sql), (answer, evidence) in zip(asked, verdicts):
         if answer.startswith("POST_PARSE "):
             answer = "ACCEPTS"
-        if answer != "ACCEPTS" and not (answer.startswith("ERROR:") and " [at " in answer):
+        if answer != "ACCEPTS" and not (answer.startswith("ERROR: ") and oracle.reported_position(answer)):
             raise ValueError(f"{key}: {answer}, which shows nothing about the parser: {evidence}")
         when = cache.fetched_on("dry", "", sql) or "undated"
-        found.append((answer, f"{oracle.PROJECT} {when}"))
+        found.append((answer.removeprefix("ERROR: "), f"{oracle.PROJECT} {when}"))
     return found
 
 
@@ -80,7 +80,7 @@ HEADER = """\
 # Only `compliance/scripts/verify_with_bigquery.py` adds rows, from dry runs. Delete the row of a
 # case that is not in the corpus any more.
 #
-#   <case key>\\t<`ERROR: <syntax error>`, or `ACCEPTS`>\\t<project and date of the dry run>
+#   <case key>\\t<syntax error, or `ACCEPTS`>\\t<project and date of the dry run>
 #
 # `ACCEPTS` is about the parser: something after it can still refuse the statement.
 """

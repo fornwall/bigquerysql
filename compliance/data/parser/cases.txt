@@ -3346,8 +3346,8 @@ define_table.test :: define table t1 (x=y.z)\n	passing
 define_table.test :: define table t1 OPTIONS (x,y,z)\n	passing	
 define_table.test :: define table t1\n	passing	
 define_table.test :: define table x.all(a=1)\n	passing	
-describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:10] (want ERROR: Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be q…
-describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:10] (want ERROR: Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be q…
+describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got Syntax error: Unexpected "/" at [1:10] (want Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be quoted: `/span/…
+describe.test :: DESCRIBE /span/db/my-mdb-grp:my_db.Table\n :: {{}}	failing	diverges from real BigQuery: got Syntax error: Unexpected "/" at [1:10] (want Syntax error: Table name contains '/' character. The slashed identifier part of the table name needs to be quoted: `/span/…
 describe.test :: DESCRIBE my-project.dataset.table;\n :: {{+ALLOW_DASHES_IN_TABLE_NAME}}	passing	
 describe.test :: DESCRIBE my-project.dataset.table;\n :: {{}}	passing(override)	
 describe.test :: desc COLUMN foo FROM T.suffix;\n :: {{desc}}	passing	
@@ -8067,8 +8067,8 @@ show.test :: SHOW MATERIALIZED VIEWS from KitchenSync like '%foo%';\n	passing
 show.test :: SHOW MATERIALIZED VIEWS from KitchenSync;\n	passing	
 show.test :: SHOW MATERIALIZED VIEWS like 'KitchenSync%';\n	passing	
 show.test :: SHOW MATERIALIZED VIEWS;\n	passing	
-show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:18] (want ERROR: Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-grp:my_db` [at 1:18…
-show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Unexpected "/" [at 1:18] (want ERROR: Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-grp:my_db` [at 1:18…
+show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{,+ALLOW_SLASH_PATHS}}	failing	diverges from real BigQuery: got Syntax error: Unexpected "/" at [1:18] (want Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-grp:my_db` at [1:18])
+show.test :: SHOW TABLES FROM /span/db/my-mdb-grp:my_db\n :: {{}}	failing	diverges from real BigQuery: got Syntax error: Unexpected "/" at [1:18] (want Syntax error: Table name contains '/' character. It needs to be quoted: `/span/db/my-mdb-grp:my_db` at [1:18])
 show.test :: SHOW TABLES FROM my-project.dataset.table;\n :: {{+ALLOW_DASHES_IN_TABLE_NAME}}	passing	
 show.test :: SHOW TABLES FROM my-project.dataset.table;\n :: {{}}	passing(override)	
 show.test :: SHOW `MATERIALIZED VIEWS`;\n	passing	
@@ -8653,7 +8653,7 @@ string_literal_table_references.test :: INSERT INTO 'a.csv' VALUES (1)\n :: {{IN
 string_literal_table_references.test :: INSERT INTO t (TABLE 'a.csv')\n	passing	
 string_literal_table_references.test :: INSERT INTO t TABLE 'a.csv'\n	passing	
 string_literal_table_references.test :: INSERT INTO t VALUES ((TABLE 'a.csv'))\n	passing	
-string_literal_table_references.test :: INSERT INTO t VALUES (TABLE 'a.csv')\n	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected ")" or "," but got string literal 'a.csv' [at 1:29] (want ERROR: Syntax error: Unexpected keyword TABLE [at 1:23])
+string_literal_table_references.test :: INSERT INTO t VALUES (TABLE 'a.csv')\n	failing	diverges from real BigQuery: got Syntax error: Expected ")" or "," but got string literal 'a.csv' at [1:29] (want Syntax error: Unexpected keyword TABLE at [1:23])
 string_literal_table_references.test :: MERGE 'a.csv' USING s ON true WHEN MATCHED THEN DELETE\n :: {{MERGE 'a.csv' USING s ON true WHEN MATCHED THEN DELETE}}	passing	
 string_literal_table_references.test :: MERGE t USING 'source.csv' ON t.a = source.a WHEN MATCHED THEN DELETE\n	passing	
 string_literal_table_references.test :: SELECT * FROM t LIMIT 1 OFFSET (TABLE 'a.csv')\n	passing	

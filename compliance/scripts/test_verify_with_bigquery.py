@@ -35,8 +35,7 @@ class Answers(unittest.TestCase):
     def test_a_syntax_error_is_the_answer(self):
         reply = "Syntax error: Unexpected keyword FROM at [1:8]"
         answer = self.answer("SELECT FROM", reply, reply, date=None)
-        error = "ERROR: Syntax error: Unexpected keyword FROM [at 1:8]"
-        self.assertEqual(answer, (error, "smallquery-billing undated"))
+        self.assertEqual(answer, (reply, "smallquery-billing undated"))
 
     def test_a_reply_that_is_not_about_the_parser_is_refused(self):
         for reply in ("Billing has not been enabled", "Service temporarily unavailable"):

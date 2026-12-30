@@ -12,7 +12,6 @@ Dry runs are the default. `--real` is metered and may mutate data;
 `rest-write` additionally requires `--mutate` and writes only inside a fence:
 a project in `WRITE_PROJECTS`, and the `sq_scratch` dataset or a dataset the
 run created as `sq_run_*`.
-`rest-write --upload-data FILE` sends a multipart load with `--body` metadata.
 
 BigQuery refuses a query that would bill more than 1 GiB, and stops a script
 before the statement that would take it past that. `--max-bytes-billed` sets
@@ -24,11 +23,10 @@ sends each non-comment line verbatim. Output is TSV:
 `<sql>\t<verdict>\t<evidence>\t<date>`, the date being when the reply was
 fetched (`undated` for a cache row older than fetch timestamps).
 
-A cached reply to a dry run, a `rest` GET, or an executed read-only query is
-served again. One to an executed request that changes state -- DDL, DML, a
-script, any `rest-write` -- is refused, not replayed: replaying it would report
-a CREATE or DROP that did not run now. Pass `--refresh` to execute it again, or
-use a fresh name so it is a new request.
+A cached reply to an executed request that changes state -- DDL, DML, a script,
+any `rest-write` -- is refused, not replayed: replaying it would report a CREATE
+or DROP that did not run now. Pass `--refresh` to execute it again, or use a
+fresh name so it is a new request.
 
 `ask` and `batch` tell parser, post-parse, and account failures apart by
 probing rather than interpreting messages; see `parser_verdict`.
@@ -55,6 +53,7 @@ DEFAULT_CACHE = pathlib.Path.home() / ".cache/smallquery-bq-oracle/replies.jsonl
 DEFAULT_PROJECT = "bigquerytest-503519"
 PROJECT = DEFAULT_PROJECT
 EXECUTION_TIMEOUT_MS = 120000
+MOST_REAL_STATEMENTS = 10
 DEFAULT_MAX_BYTES_BILLED = 1 << 30
 MAX_BYTES_BILLED = DEFAULT_MAX_BYTES_BILLED
 
@@ -249,18 +248,14 @@ class Cache:
     being served.
     """
 
-    def __init__(self, path, enabled=True, refresh=False):
+    def __init__(self, path, refresh=False):
         self.path = pathlib.Path(path)
-        self.enabled = enabled
         self.refresh = refresh
         self.entries = {}
         self.fetched = {}
         self.hits = 0
         self.misses = 0
         self.lock = threading.Lock()
-        self.handle = None
-        if not enabled:
-            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # `a+` creates the file; reads need the position moved to the start.
         self.handle = open(self.path, "a+")
@@ -281,10 +276,8 @@ class Cache:
 
     def holds(self, mode, default_dataset, sql):
         """Whether `get` would find this key in the cache."""
-        if not self.enabled or self.refresh:
-            return False
         with self.lock:
-            return (mode, PROJECT, default_dataset, sql) in self.entries
+            return not self.refresh and (mode, PROJECT, default_dataset, sql) in self.entries
 
     def replay_refusal(self, mode, default_dataset, sql):
         """The message refusing a hit on this key, or `None` if it may be
@@ -333,19 +326,16 @@ class Cache:
             key = (mode, PROJECT, default_dataset, sql)
             self.entries[key] = reply
             self.fetched[key] = now_utc()
-            if self.handle:
-                row = {"mode": mode, "sql": sql, "reply": reply, "fetched": self.fetched[key]}
-                if PROJECT != DEFAULT_PROJECT:
-                    row["project"] = PROJECT
-                if default_dataset:
-                    row["default_dataset"] = default_dataset
-                self.handle.write(json.dumps(row) + "\n")
-                self.handle.flush()
+            row = {"mode": mode, "sql": sql, "reply": reply, "fetched": self.fetched[key]}
+            if PROJECT != DEFAULT_PROJECT:
+                row["project"] = PROJECT
+            if default_dataset:
+                row["default_dataset"] = default_dataset
+            self.handle.write(json.dumps(row) + "\n")
+            self.handle.flush()
 
     def close(self):
-        if self.handle:
-            self.handle.close()
-            self.handle = None
+        self.handle.close()
 
     def __enter__(self):
         return self
@@ -483,58 +473,26 @@ def post(token, sql, dry, default_dataset):
 
 def raw_or_job_request(args, default_dataset):
     """`(cache mode, path, body)` of the `jobs.query` that `raw` sends or the
-    dry-run `jobs.insert` that `job` sends.
-
-    `job` is the only surface carrying `statistics.query`, a `QueryResponse`
-    having no statistics at all. An executed one would be metered and would
-    leave a job behind.
-
-    Each option that is given goes on the request and in the cache mode. The
-    default `useLegacySql`, `false`, does not go in the mode: the replies
-    cached before the option existed stay hits.
-    """
+    dry-run `jobs.insert` that `job` sends, whose reply has `statistics.query`.
+    `--query-config` goes on the request and in the cache mode."""
     is_job = args.mode == "job"
-    query = {"query": args.target}
-    mode = ["job-dry" if is_job else "raw-real" if args.real else "raw-dry"]
+    mode = "job-dry" if is_job else "raw-real" if args.real else "raw-dry"
+    query = {"query": args.target, "useLegacySql": False}
     if default_dataset:
         query["defaultDataset"] = dataset_reference(default_dataset)
     if not is_job:
         query["dryRun"] = not args.real
         if args.real:
             query["timeoutMs"] = EXECUTION_TIMEOUT_MS
-        if args.job_creation_mode:
-            query["jobCreationMode"] = args.job_creation_mode
-            mode.append(args.job_creation_mode)
-        if args.timeout_ms is not None:
-            query["timeoutMs"] = args.timeout_ms
-            mode.append(f"timeout{args.timeout_ms}")
-        if args.format_options is not None:
-            query["formatOptions"] = json.loads(args.format_options)
-            if not isinstance(query["formatOptions"], dict):
-                sys.exit("--format-options: expected a JSON object")
-            mode.append(f"fmt{sorted_json(query['formatOptions'])}")
-    if args.use_legacy_sql != "absent":
-        query["useLegacySql"] = json.loads(args.use_legacy_sql)
-    if query.get("useLegacySql") is not False:
-        mode.append(f"legacy{args.use_legacy_sql}")
-    if is_job:
-        if args.parameter_mode:
-            query["parameterMode"] = args.parameter_mode
-            mode.append(f"param{args.parameter_mode}")
-        parameters = json.loads(args.query_parameters or "null")
-        if parameters is not None:
-            query["queryParameters"] = parameters
-            mode.append(f"params{sorted_json(parameters)}")
     config = json.loads(args.query_config or "null")
     if config:
         if not is_job and not args.real and config.get("dryRun", True) is not True:
             sys.exit("--query-config: a dryRun other than true executes the query; pass --real")
         query.update(config)
-        mode.append(f"config{sorted_json(config)}")
+        mode += f"+config{sorted_json(config)}"
     if is_job:
-        body = {"configuration": {"query": query, "dryRun": True}}
-        return "+".join(mode), "projects/%s/jobs", body
-    return "+".join(mode), "projects/%s/queries", query
+        return mode, "projects/%s/jobs", {"configuration": {"query": query, "dryRun": True}}
+    return mode, "projects/%s/queries", query
 
 
 def named_ids(path, body):
@@ -652,26 +610,14 @@ def end_position(sql):
     return len(lines), len(lines[-1].expandtabs(8)) + 1
 
 
-BRACKET_HINT = (
-    ". If this is a table identifier, escape the name with `, e.g. `table.name` rather than "
-    "[table.name]."
-)
-
-
-def without_bracket_hint(reply):
-    """`reply` without the hint the service appends after `Unexpected "["`'s
-    position. The parser does not write it, and bigquerysql renders it outside
-    `Error::upstream_string()`."""
-    return reply.removesuffix(BRACKET_HINT) if reply is not None else None
+# The service appends a hint for the reader after the position of an `Unexpected "["`.
+REPORTED_POSITION = re.compile(r" at \[(\d+):(\d+)\](?:\. If this is a table identifier, .*)?\Z")
 
 
 def reported_position(reply):
-    """The `(line, column)` in a reply's trailing ` at [L:C]`, or None."""
-    reply = without_bracket_hint(reply)
-    if reply is None or not reply.endswith("]") or " at [" not in reply:
-        return None
-    line, _, column = reply.rpartition(" at [")[2][:-1].partition(":")
-    return (int(line), int(column)) if line.isdigit() and column.isdigit() else None
+    """The `(line, column)` that ends a reply, or None."""
+    position = REPORTED_POSITION.search(reply or "")
+    return position and (int(position[1]), int(position[2]))
 
 
 def rejected_at_end_of_input(sql, reply):
@@ -702,16 +648,6 @@ def rejected_at_end_of_input(sql, reply):
     return "yes" if reported_position(reply) == end_position(sql) else "unconfirmed"
 
 
-def upstream_error(reply):
-    """BigQuery's `<message> at [L:C]` rewritten as `ERROR: <message> [at L:C]`,
-    which is what `Error::upstream_string()` renders."""
-    reply = without_bracket_hint(reply)
-    if reply.endswith("]") and " at [" in reply:
-        head, _, position = reply.rpartition(" at [")
-        return f"ERROR: {head} [at {position[:-1]}]"
-    return f"ERROR: {reply}"
-
-
 def parser_verdict(dry_run, sql, reply):
     """`(verdict, evidence)` for whether GoogleSQL's parser accepts `sql`, whose
     dry-run reply is `reply`.
@@ -734,13 +670,13 @@ def parser_verdict(dry_run, sql, reply):
     truncated = rejected_at_end_of_input(sql, reply)
     if truncated != "no":
         seen = f"{reply}; not probed: a syntax error at end of input, which `{PROBE}` cannot leave alone"
-        return (upstream_error(reply) if truncated == "yes" else "UNCONFIRMED"), seen
+        return (f"ERROR: {reply}" if truncated == "yes" else "UNCONFIRMED"), seen
     probed = dry_run(sql.rstrip() + " " + PROBE)
     seen = f"{'accepted outright' if reply is None else reply}; with `{PROBE}` appended: {probed}"
     if probed is not None and probed.startswith("Syntax error:") and PROBE[:2] in probed:
         return "ACCEPTS", seen
     if reply is not None and probed == reply and reported_position(reply) is not None:
-        return upstream_error(reply), seen
+        return f"ERROR: {reply}", seen
     return "UNCONFIRMED", seen
 
 
@@ -758,7 +694,7 @@ def dry_verdict(dry_run, sql):
     if is_account_reply(reply):
         return "ACCOUNT", evidence
     if answer == "ACCEPTS" and reply is not None:
-        return f"POST_PARSE {upstream_error(reply)}", evidence
+        return f"POST_PARSE ERROR: {reply}", evidence
     return answer, evidence
 
 
@@ -819,7 +755,7 @@ def executed_replay_refusals(cache, default_dataset, cases):
         refusal = cache.replay_refusal("real", default_dataset, sql)
         if refusal:
             refusals.append(refusal)
-        elif sql in seen and cache.enabled and not cache.refresh:
+        elif sql in seen and not cache.refresh:
             why = query_mutation(sql, None)
             if why:
                 refusals.append(
@@ -904,7 +840,7 @@ def print_whole_reply(args, default_dataset):
                 print("executing 1 REAL, METERED query", file=sys.stderr)
             return whole_reply("POST", api(path), body)
 
-    with Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh) as cache:
+    with Cache(args.cache, args.refresh) as cache:
         payload, hit = cache.get(mode, default_dataset, key)
         if not hit:
             payload = fetch()
@@ -918,13 +854,13 @@ def print_verdicts(args, default_dataset):
     cases = [args.target] if args.mode == "ask" else read_cases(args.target)
     if not cases:
         sys.exit("no statements to ask about")
-    if args.real and len(cases) > args.real_limit and not args.yes_really:
+    if args.real and len(cases) > MOST_REAL_STATEMENTS and not args.yes_really:
         sys.exit(
             f"refusing to execute {len(cases)} real queries: each is metered at BigQuery's 10MB "
             f"minimum. Pass --yes-really if that is what you want, or drop --real to dry-run them "
             f"for free."
         )
-    with Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh) as cache:
+    with Cache(args.cache, args.refresh) as cache:
         if args.real:
             refusals = executed_replay_refusals(cache, default_dataset, cases)
             if refusals:
@@ -946,7 +882,7 @@ def print_verdicts(args, default_dataset):
             print("\t".join([escape(sql), escape(answer), escape(evidence), fetched or "undated"]))
     print(
         f"{len(cases)} statement(s); cache {cache.hits} hit / {cache.misses} miss "
-        f"({cache.path if cache.enabled else 'disabled'})",
+        f"({cache.path})",
         file=sys.stderr,
     )
 
@@ -974,7 +910,6 @@ def main():
         help="have BigQuery refuse an executed query that would bill more (default: 1 GiB). "
         "A script has the limit for all its statements together, a batch for each of its own")
     add("--cache", default=str(DEFAULT_CACHE))
-    add("--no-cache", action="store_true")
     add("--refresh", action="store_true",
         help="re-ask, overwriting cached replies; the only way to execute a cached "
         "state-changing request (DDL, DML, script, rest-write) again")
@@ -983,29 +918,14 @@ def main():
     add("--no-parse-probe", action="store_true",
         help="skip the @@@@ probe: one request per case, verdict ACCEPTS or the message. "
         "Only for input whose parse is not in question — see raw_verdict")
-    add("--real-limit", type=int, default=10)
     add("--yes-really", action="store_true", help="permit a large --real batch")
     add("--workers", type=int, default=8)
 
-    add = parser.add_argument_group("raw and job", "each option is part of the cache key").add_argument
-    add("--use-legacy-sql", metavar="JSON|absent", default="false",
-        help="the JSON to put on the request's useLegacySql -- `false`, `true`, `null`, `{}` or "
-        "`{\"value\": true}`, the field being a BoolValue wrapper -- or `absent` to omit it so "
-        "the surface's own default decides")
+    add = parser.add_argument_group("raw and job").add_argument
     add("--query-config", metavar="JSON",
         help="merge this JSON object into the request (raw) or its configuration.query (job), "
-        "which is how a field with no flag of its own is asked about")
-    add("--parameter-mode", metavar="NAMED|POSITIONAL",
-        help="job only: the parameterMode, which POSITIONAL inference needs")
-    add("--query-parameters", metavar="JSON",
-        help="job only: the queryParameters array. An empty one turns undeclared-parameter "
-        "inference on, which statistics.query.undeclaredQueryParameters reports")
-    add("--job-creation-mode", metavar="MODE",
-        help="raw only: the jobCreationMode, JOB_CREATION_OPTIONAL for the stateless reply")
-    add("--timeout-ms", type=int, help="raw only: the timeoutMs, 0 for the incomplete reply")
-    add("--format-options", metavar="JSON",
-        help="raw only: the formatOptions object, which is how useInt64Timestamp and "
-        "timestampOutputFormat are asked about")
+        "such as formatOptions, or parameterMode and queryParameters, an empty list of which has "
+        "job report statistics.query.undeclaredQueryParameters")
 
     add = parser.add_argument_group("rest-write").add_argument
     add("--mutate", action="store_true",

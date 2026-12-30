@@ -226,8 +226,7 @@ class VerdictAgreesWithItsEvidence(unittest.TestCase):
         )
         answer, evidence = self.verdict("SELECT TO_JSON(1, TRUE)", reply)
         self.assertTrue(answer.startswith("POST_PARSE ERROR: No matching signature for function TO_JSON"), answer)
-        self.assertIn("[at 1:8]", answer)
-        self.assertNotIn("ACCEPTS", answer)
+        self.assertIn(" at [1:8]", answer)
         self.assertIn("No matching signature", evidence)
 
     def test_every_post_parse_stage_is_labelled_the_same_way(self):
@@ -251,7 +250,7 @@ class VerdictAgreesWithItsEvidence(unittest.TestCase):
     def test_a_parser_rejection_stays_a_bare_error(self):
         reply = "Syntax error: Unexpected keyword FROM at [1:8]"
         answer, _ = self.verdict("SELECT FROM", reply, probed=reply)
-        self.assertEqual(answer, "ERROR: Syntax error: Unexpected keyword FROM [at 1:8]")
+        self.assertEqual(answer, f"ERROR: {reply}")
 
     def test_an_account_reply_is_never_a_language_answer(self):
         reply = "Billing has not been enabled for this project."
@@ -595,16 +594,13 @@ class CachedRepliesStayHits(OracleTest):
     def test_keys_of_whole_replies(self):
         for row, argv in (
             ({"mode": "job-dry", "sql": "SELECT 1"}, ["job", "SELECT 1"]),
-            ({"mode": 'job-dry+legacyabsent+paramPOSITIONAL+params[]+config{"a": 2, "b": 1}',
+            ({"mode": 'job-dry+config{"parameterMode": "POSITIONAL", "queryParameters": []}',
               "sql": "SELECT ?", **self.SCOPE},
-             ["job", "SELECT ?", "--use-legacy-sql", "absent", "--parameter-mode", "POSITIONAL",
-              "--query-parameters", "[]", "--query-config", '{"b": 1, "a": 2}', *self.SCOPE_FLAGS]),
+             ["job", "SELECT ?", "--query-config",
+              '{"queryParameters": [], "parameterMode": "POSITIONAL"}', *self.SCOPE_FLAGS]),
             ({"mode": "raw-dry", "sql": "SELECT 1"}, ["raw", "SELECT 1"]),
-            ({"mode": 'raw-real+JOB_CREATION_OPTIONAL+timeout0+fmt{"useInt64Timestamp": true}'
-                      '+legacytrue+config{"maxResults": 1}', "sql": "SELECT 1"},
-             ["raw", "SELECT 1", "--real", "--job-creation-mode", "JOB_CREATION_OPTIONAL",
-              "--timeout-ms", "0", "--format-options", '{"useInt64Timestamp": true}',
-              "--use-legacy-sql", "true", "--query-config", '{"maxResults": 1}']),
+            ({"mode": 'raw-real+config{"maxResults": 1}', "sql": "SELECT 1"},
+             ["raw", "SELECT 1", "--real", "--query-config", '{"maxResults": 1}']),
             ({"mode": "rest-get", "sql": "projects/%s/jobs/j"}, ["rest", "projects/%s/jobs/j"]),
         ):
             self.seed({**row, "reply": {"cached": row["mode"]}})
@@ -631,17 +627,18 @@ class CachedRepliesStayHits(OracleTest):
         self.assert_rows(["ask", "SELECT 1"], [("ACCEPTS", "2026-09-01")])
         self.assert_rows(["ask", "SELECT 1", "--no-parse-probe"], [("ACCEPTS", "2026-09-01")])
         self.assert_rows(["ask", "SELECT x", *self.SCOPE_FLAGS],
-                         [("POST_PARSE ERROR: Unrecognized name: x [at 1:8]", "undated")])
+                         [("POST_PARSE ERROR: Unrecognized name: x at [1:8]", "undated")])
 
     def test_real_keys(self):
         self.seed(
-            {"mode": "real", "sql": "SELECT 1", "reply": [None, [["1"]], None]},
+            {"mode": "real", "sql": "SELECT 1", "reply": [None, [["1"]], None],
+             "fetched": "2026-09-01T23:59:59+00:00"},
             {"mode": "real", "sql": "SELECT 2", "reply": [None, [["2"]], None], **self.SCOPE},
             # A pair predates the affected-row count.
             {"mode": "real", "sql": "SELECT 3", "reply": [None, [["3"]]]},
         )
         self.assert_rows(["batch", self.cases("SELECT 1\nSELECT 3\n"), "--real"],
-                         [('VALUE [["1"]]', "undated"), ('VALUE [["3"]]', "undated")])
+                         [('VALUE [["1"]]', "2026-09-01"), ('VALUE [["3"]]', "undated")])
         self.assert_rows(["ask", "SELECT 2", "--real", *self.SCOPE_FLAGS],
                          [('VALUE [["2"]]', "undated")])
 
@@ -715,15 +712,6 @@ class AnExecutedQueryHasABillingLimit(OracleTest):
         self.assertEqual(self.cache.read_text(), "")
 
 
-class QueryFlagsBindOnlyTheModesThatSendThem(OracleTest):
-    def test_a_malformed_value_does_not_stop_a_mode_that_ignores_it(self):
-        for flag in (["--use-legacy-sql", "nope"], ["--query-config", "{bad"]):
-            for argv in (["ask", "SELECT 1"], ["rest", "projects/%s/jobs/j"]):
-                refusal, stdout = self.main(*argv, *flag)
-                self.assertIsNone(refusal)
-                self.assertTrue(stdout)
-
-
 class AStateChangeIsNeverReplayed(OracleTest):
     """A cached answer to a question is served again; a cached record of an
     executed CREATE, DROP, DML or write is refused, since serving it would
@@ -756,10 +744,6 @@ class AStateChangeIsNeverReplayed(OracleTest):
         self.assertIn("first keyword is CREATE", refusal)
         self.assertEqual(stdout, "")
 
-    def test_a_cached_executed_read_only_query_is_served(self):
-        self.seed({"mode": "raw-real", "sql": self.SELECT, "reply": {"cached": True}})
-        self.assert_served({"cached": True}, "raw", self.SELECT, "--real")
-
     def test_a_cached_dry_run_of_a_create_is_served(self):
         self.seed({"mode": "raw-dry", "sql": self.CREATE, "reply": {"cached": True}})
         self.assert_served({"cached": True}, "raw", self.CREATE)
@@ -790,10 +774,6 @@ class AStateChangeIsNeverReplayed(OracleTest):
         refusal, _ = self.main("rest-write", self.TABLES, "--body", self.BODY, "--mutate")
         self.assert_refused(refusal, "rest-post")
         self.assertIn("fetch time unrecorded", refusal)
-
-    def test_a_cached_rest_get_is_served(self):
-        self.seed({"mode": "rest-get", "sql": f"{self.TABLES}/zz", "reply": {"cached": True}})
-        self.assert_served({"cached": True}, "rest", f"{self.TABLES}/zz")
 
     def test_a_real_batch_refuses_before_sending_anything(self):
         # The new statement comes first and would be sent before the cached
@@ -830,15 +810,6 @@ class AStateChangeIsNeverReplayed(OracleTest):
     def test_a_job_is_never_executed(self):
         refusal, _ = self.main("job", self.SELECT, "--real")
         self.assertIn("dry run only", refusal)
-        self.assertEqual(self.requests, [])
-
-    def test_the_date_column_is_when_the_reply_was_fetched(self):
-        self.seed({"mode": "real", "sql": self.SELECT, "reply": [None, [["1"]], None],
-                   "fetched": "2026-09-01T23:59:59+00:00"},
-                  {"mode": "real", "sql": "SELECT 1", "reply": [None, [["1"]], None]})
-        _, stdout = self.main("batch", self.cases(f"{self.SELECT}\nSELECT 1\n"), "--real")
-        dates = [line.split("\t")[3] for line in stdout.splitlines()]
-        self.assertEqual(dates, ["2026-09-01", "undated"])
         self.assertEqual(self.requests, [])
 
 
@@ -886,9 +857,9 @@ class WhatChangesState(unittest.TestCase):
 
     def test_only_executed_modes_are_guarded(self):
         create = "CREATE TABLE t (a INT64)"
-        for mode in ("dry", "raw-dry", "raw-dry+timeout0", "job-dry+paramNAMED", "rest-get"):
+        for mode in ("dry", "raw-dry", 'raw-dry+config{"timeoutMs": 0}', "job-dry", "rest-get"):
             self.assertIsNone(oracle.replay_hazard(mode, create, {}), mode)
-        for mode in ("real", "raw-real", "raw-real+JOB_CREATION_OPTIONAL"):
+        for mode in ("real", "raw-real", 'raw-real+config{"maxResults": 1}'):
             self.assertIsNotNone(oracle.replay_hazard(mode, create, {}), mode)
             self.assertIsNone(oracle.replay_hazard(mode, "SELECT 1", {}), mode)
         for mode in ("rest-post", "rest-put", "rest-patch", "rest-delete", "rest-upload-load",
@@ -908,16 +879,7 @@ class AccountReplies(OracleTest):
     def test_a_marker_matches_whatever_its_capitalization(self):
         self.assertTrue(oracle.is_account_reply("QUOTA EXCEEDED for quota metric"))
         self.assertTrue(oracle.is_account_reply("access denied: table t"))
-
-    def test_the_graph_edition_refusal_is_an_account_reply(self):
-        self.assertTrue(oracle.is_account_reply(
-            "BigQuery Graph queries require a reservation with Enterprise or Enterprise Plus "
-            "edition."
-        ))
-
-    def test_a_semantic_reply_and_no_reply_are_not_account_replies(self):
         self.assertFalse(oracle.is_account_reply("Syntax error at [1:1]"))
-        self.assertFalse(oracle.is_account_reply(None))
 
 
 if __name__ == "__main__":
