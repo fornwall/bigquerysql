@@ -124,10 +124,17 @@ impl Analyzer<'_> {
         if self.block.aggregate_columns.is_empty() && self.block.analytic_columns.is_empty() {
             return calls;
         }
+        let mut add = |of: CallKinds| {
+            calls.aggregate |= of.aggregate;
+            calls.analytic |= of.analytic;
+        };
+        // The subquery that flattens a path reads what the path's subscripts call.
+        if let r::Expr::SubqueryExpr(subquery) = expr {
+            let parameters = subquery.parameter_list.iter();
+            parameters.for_each(|parameter| add(self.column_calls(&parameter.column)));
+        }
         any_operand(expr, &mut |operand| {
-            let operand = self.expr_calls(operand);
-            calls.aggregate |= operand.aggregate;
-            calls.analytic |= operand.analytic;
+            add(self.expr_calls(operand));
             false
         });
         calls

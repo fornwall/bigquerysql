@@ -1011,3 +1011,8 @@ SELECT x FROM t QUALIFY COUNT(*) OVER w < 2 WINDOW w AS (PARTITION BY COUNT(x))
 SELECT 1 AS y FROM t QUALIFY RANK() OVER v < x WINDOW w AS (ORDER BY COUNT(x)), v AS (w)
   QUALIFY clause expression references column x which is neither grouped nor aggregated at [1:46]
 SELECT x FROM t QUALIFY COUNT(*) OVER () < 2 WINDOW w AS (PARTITION BY COUNT(x))
+
+# The subquery that flattens a path comes after the window function in its subscript
+SELECT 'b' IN UNNEST(c.y[OFFSET(RANK() OVER (ORDER BY 0))]) AS b FROM (SELECT [STRUCT(['a'] AS y)] AS c)
+  tree: query: ProjectScan column_list=[$query.b#5]
+  tree: input: AnalyticScan column_list=[$subquery1.c#1, $analytic.$analytic1#3]
