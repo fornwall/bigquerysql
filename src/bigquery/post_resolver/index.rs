@@ -71,27 +71,30 @@ fn vector_index_partitioning(
     if entries.is_empty() {
         return Ok(());
     }
-    let index_type = match named_option(&create.option_list, "index_type") {
-        Some(option) => values.value(option, &OptionTarget::VectorIndex.into())?,
-        None => None,
-    };
-    match index_type.as_deref() {
-        Some(r::Value::String(ty)) if ty.eq_ignore_case("IVF") => {
-            reject!("Partition by clause is not supported for IVF index type.")
-        }
-        Some(_) if entries.len() > 1 => {
-            reject!("Only one partition by expression is supported when creating vector index.")
-        }
-        Some(_) if partition_by(&entries[0], |_, _| true).is_none() => {
-            reject!("Invalid Partition By expression")
-        }
-        Some(_) if create.table_scan.table.partitioning.is_none() => reject!(
-            "The base table and vector index must have the same partitioning configuration."
-        ),
-        _ => Err(Error::unsupported(
-            "a partitioned vector index, which must be partitioned as its table is",
-        )),
+    if let Some(option) = named_option(&create.option_list, "index_type")
+        && let Some(r::Value::String(ty)) = values
+            .value(option, &OptionTarget::VectorIndex.into())?
+            .as_deref()
+        && ty.eq_ignore_case("IVF")
+    {
+        reject!("Partition by clause is not supported for IVF index type.");
     }
+    let [entry] = &entries[..] else {
+        reject!("Only one partition by expression is supported when creating vector index.");
+    };
+    let Some((column, by)) = partition_by(entry, |_, _| true) else {
+        reject!("Invalid Partition By expression");
+    };
+    let Some(partitioning) = &create.table_scan.table.partitioning else {
+        reject!("The base table and vector index must have the same partitioning configuration.");
+    };
+    if by.is(&column.name, partitioning, values)? == Some(false) {
+        reject!(
+            "The partitioning spec in create vector index ddl should be the same as the \
+             partitioning spec in the base table."
+        );
+    }
+    Ok(())
 }
 
 /// The `data_types` that `options` give, or `None` if the catalog does not evaluate them.

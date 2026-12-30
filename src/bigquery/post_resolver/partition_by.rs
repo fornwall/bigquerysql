@@ -63,6 +63,63 @@ pub(super) enum PartitionBy<'a> {
     Range(&'a [r::Expr]),
 }
 
+impl PartitionBy<'_> {
+    /// Whether this divides a table by `column` as `kind` does, or `None` where the catalog does
+    /// not evaluate the bounds of a range.
+    pub(super) fn is(
+        &self,
+        column: &str,
+        kind: &PartitionKind,
+        values: &mut OptionValueChecker<'_>,
+    ) -> Result<Option<bool>> {
+        Ok(Some(match (self, kind) {
+            (
+                PartitionBy::Range(bounds),
+                PartitionKind::IntegerRange {
+                    column: partitioned,
+                    start,
+                    end,
+                    interval,
+                },
+            ) => {
+                let Some(range) = range_of(bounds, values)? else {
+                    return Ok(None);
+                };
+                column.eq_ignore_case(partitioned) && range == [*start, *end, *interval]
+            }
+            (
+                PartitionBy::Time(part),
+                PartitionKind::TimeColumn {
+                    column: partitioned,
+                    granularity,
+                },
+            ) => column.eq_ignore_case(partitioned) && part.name() == granularity.rest_name(),
+            (PartitionBy::Time(part), PartitionKind::IngestionTime { granularity }) => {
+                ["_partitiontime", "_partitiondate"]
+                    .iter()
+                    .any(|pseudo_column| column.eq_ignore_case(pseudo_column))
+                    && part.name() == granularity.rest_name()
+            }
+            _ => false,
+        }))
+    }
+}
+
+/// The start, end and interval of a range, or `None` where the catalog does not evaluate them.
+pub(super) fn range_of(
+    bounds: &[r::Expr],
+    values: &mut OptionValueChecker<'_>,
+) -> Result<Option<[i64; 3]>> {
+    let mut range = [0, 0, 1];
+    for (bound, value) in bounds.iter().zip(&mut range) {
+        match values.constant(bound)?.as_deref() {
+            Some(r::Value::Int64(evaluated)) => *value = *evaluated,
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some(range))
+}
+
 /// The column that `expr` partitions by, and how, where `names` tells whether a column may stand for
 /// the pseudo-column of the given name. `None` if BigQuery does not partition by such an expression.
 pub(super) fn partition_by(

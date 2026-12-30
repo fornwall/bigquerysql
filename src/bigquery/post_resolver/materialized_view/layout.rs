@@ -4,7 +4,9 @@
 use super::plan::{Place, computed_columns};
 use super::*;
 use crate::analyzer::ColumnIdSet;
-use crate::bigquery::post_resolver::partition_by::{PartitionBy, date_part, partition_by};
+use crate::bigquery::post_resolver::partition_by::{
+    PartitionBy, date_part, partition_by, range_of,
+};
 use crate::column_schema::PartitionKind;
 use crate::types::DateTimestampPart;
 use std::iter;
@@ -133,13 +135,9 @@ fn partitioning<'a>(
                     interval,
                 },
             ) if is_source(column) => {
-                let mut range = [0, 0, 1];
-                for (bound, value) in bounds.iter().zip(&mut range) {
-                    match values.constant(bound)?.as_deref() {
-                        Some(r::Value::Int64(evaluated)) => *value = *evaluated,
-                        _ => return Ok(()),
-                    }
-                }
+                let Some(range) = range_of(bounds, values)? else {
+                    return Ok(());
+                };
                 if range != [*start, *end, *interval] {
                     reject!(
                         "Range partitioning options (start, end, interval) must exactly match \

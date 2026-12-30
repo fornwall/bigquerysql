@@ -68,6 +68,22 @@ pub(crate) fn catalog() -> SimpleCatalog {
             }),
             ..table("PartitionedTable", "d DATE, s STRING")
         },
+        SimpleTable {
+            partitioning: Some(PartitionKind::IntegerRange {
+                column: "id".to_owned(),
+                start: 0,
+                end: 100,
+                interval: 10,
+            }),
+            ..table("ranged_vectors", "id INT64, x INT64, v ARRAY<FLOAT64>")
+        },
+        SimpleTable {
+            partitioning: Some(PartitionKind::TimeColumn {
+                column: "ts".to_owned(),
+                granularity: TimeGranularity::Day,
+            }),
+            ..table("daily_vectors", "ts TIMESTAMP, d DATE, v ARRAY<FLOAT64>")
+        },
         table("nested", "arr ARRAY<INT64>, st STRUCT<a INT64, b STRING>"),
         table(
             "deep",

@@ -222,6 +222,19 @@ CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY c_string OPTIONS(inde
   Invalid Partition By expression
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY RANGE_BUCKET(c_int64, GENERATE_ARRAY(0, 10, 1)) OPTIONS(index_type = 'TREE_AH')
   The base table and vector index must have the same partitioning configuration.
+CREATE VECTOR INDEX i ON daily_vectors(v) PARTITION BY DATE(ts) OPTIONS(index_type = 'TREE_AH')
+CREATE VECTOR INDEX i ON daily_vectors(v) STORING(ts) PARTITION BY TIMESTAMP_TRUNC(TS, DAY) OPTIONS(index_type = 'TREE_AH')
+CREATE VECTOR INDEX i ON daily_vectors(v) PARTITION BY TIMESTAMP_TRUNC(ts, HOUR) OPTIONS(index_type = 'TREE_AH')
+  The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
+CREATE VECTOR INDEX i ON daily_vectors(v) PARTITION BY d OPTIONS(index_type = 'TREE_AH')
+  The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
+CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) OPTIONS(index_type = 'TREE_AH')
+CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 20)) OPTIONS(index_type = 'TREE_AH')
+  The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
+CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100)) OPTIONS(index_type = 'TREE_AH')
+  The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
+CREATE VECTOR INDEX i ON ranged_vectors(v) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) OPTIONS(index_type = 'TREE_AH')
+  The partitioning spec in create vector index ddl should be the same as the partitioning spec in the base table.
 
 # A vector index stores each column once, and not the one it indexes
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_int64, c_int64) OPTIONS(index_type = 'IVF')
