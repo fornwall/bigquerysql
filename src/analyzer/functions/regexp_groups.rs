@@ -6,8 +6,8 @@ use super::argument_check::Arguments;
 use crate::analyzer::types::explicit_cast_allowed;
 use crate::ascii::NameSet;
 use crate::bigquery::type_name::{self, TypeNames};
+use crate::encoding::literal::c_escaped;
 use crate::error::Result;
-use crate::lexer::c_escape;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
@@ -19,7 +19,7 @@ pub(super) fn result(call: &Arguments<'_>) -> Result<Type> {
     let names = match capturing_groups(&pattern) {
         Ok(names) => names,
         Err(problem) => {
-            let problem: String = problem.bytes().map(c_escape).collect();
+            let problem = c_escaped(problem.as_bytes());
             reject!(
                 span,
                 "Cannot parse regular expression: {problem}; Invalid regexp"

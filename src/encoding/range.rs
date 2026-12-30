@@ -1,5 +1,6 @@
 //! `RANGE` values: their endpoints, text and parser.
 
+use super::literal::c_escaped;
 use super::{temporal, trim_ascii_space};
 use crate::ascii::AsciiCase as _;
 use crate::labelled_enum::labelled_enum;
@@ -115,20 +116,21 @@ pub fn parse<E: From<String>>(
     element: RangeElement,
     mut decode_timestamp: impl FnMut(&str) -> Result<i64, E>,
 ) -> Result<RangeValue, E> {
+    let quoted = |text: &str| c_escaped(text.as_bytes());
     let mut endpoint = |text: &str| -> Result<Option<i64>, E> {
         if text.eq_ignore_case(UNBOUNDED) || text.eq_ignore_case("NULL") {
             return Ok(None);
         }
         let value = match element {
             RangeElement::Date => {
-                let date =
-                    temporal::parse_date(text).ok_or_else(|| format!("Invalid date: '{text}'"))?;
+                let date = temporal::parse_date(text)
+                    .ok_or_else(|| format!("Invalid date: '{}'", quoted(text)))?;
                 temporal::epoch_day(date)
                     .ok_or_else(|| format!("Date value out of range: '{text}'"))?
                     .into()
             }
             RangeElement::Datetime => temporal::datetime_micros(text)
-                .ok_or_else(|| format!("Invalid datetime string \"{text}\""))?,
+                .ok_or_else(|| format!("Invalid datetime string \"{}\"", quoted(text)))?,
             RangeElement::Timestamp => decode_timestamp(text)?,
         };
         Ok(Some(value))

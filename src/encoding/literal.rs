@@ -12,6 +12,19 @@ fn push_hex_escape(out: &mut String, b: u8) {
     let _ = write!(out, "\\x{b:02x}");
 }
 
+/// `bytes` as Abseil's `CEscape` writes them, with an octal escape for each byte that is not
+/// printable ASCII. BigQuery quotes a text that it cannot cast in this way.
+pub fn c_escaped(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for b in bytes {
+        let _ = match b {
+            b' '..=b'~' | b'\n' | b'\r' | b'\t' => write!(out, "{}", b.escape_ascii()),
+            _ => write!(out, "\\{b:03o}"),
+        };
+    }
+    out
+}
+
 fn preferred_quote(content: &[u8]) -> u8 {
     if content.contains(&b'"') && !content.contains(&b'\'') {
         b'\''
@@ -126,8 +139,8 @@ pub fn to_bytes_literal(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        escape, escape_backquoted, escape_bytes, to_bytes_literal, to_double_quoted_string_literal,
-        to_string_literal,
+        c_escaped, escape, escape_backquoted, escape_bytes, to_bytes_literal,
+        to_double_quoted_string_literal, to_string_literal,
     };
 
     // INFORMATION_SCHEMA.TABLE_OPTIONS writes a description this way (bigquerytest-503519,
@@ -176,6 +189,19 @@ mod tests {
             let mut out = String::new();
             escape(&mut out, value, quote);
             assert_eq!(out, escaped);
+        }
+    }
+
+    #[test]
+    fn c_escaped_renders_every_class_absl_cescape_does() {
+        #[rustfmt::skip]
+        let cases = [
+            (b'\n', "\\n"), (b'\r', "\\r"), (b'\t', "\\t"), (b'"', "\\\""), (b'\'', "\\'"), (b'\\', "\\\\"),
+            (b' ', " "), (b'~', "~"), (b'A', "A"), (0x00, "\\000"), (0x07, "\\007"), (0x1f, "\\037"),
+            (0x7f, "\\177"), (0xC3, "\\303"), (0xE2, "\\342"), (0xF0, "\\360"), (0xFF, "\\377"),
+        ];
+        for (byte, want) in cases {
+            assert_eq!(c_escaped(&[byte]), want, "byte {byte:#04x}");
         }
     }
 

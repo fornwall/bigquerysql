@@ -68,6 +68,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `service::object_name::reads_session_table`.
 - `SimpleTable::full_name()`.
 - `BuiltinFunction` has `AddMonths`, `MonthsBetween` and `NextDay`.
+- `encoding::literal::c_escaped` writes a text as BigQuery's errors quote it.
 
 ### Removed
 

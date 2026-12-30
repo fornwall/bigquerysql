@@ -11,6 +11,7 @@ pub(crate) mod string;
 pub(crate) mod token;
 
 use crate::ascii::{is_identifier_byte, is_identifier_start};
+use crate::encoding::literal::c_escaped;
 use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::string::LiteralPrefix;
@@ -458,7 +459,7 @@ impl Lexer<'_> {
                 return Err(self.error(
                     start,
                     start + char_len,
-                    format!("Illegal input character \"{}\"", c_escape(b)),
+                    format!("Illegal input character \"{}\"", c_escaped(&[b])),
                 ));
             }
         };
@@ -473,18 +474,10 @@ impl Lexer<'_> {
     }
 }
 
-/// `b` as Abseil's `CEscape` writes it, with an octal escape for an unprintable byte.
-pub(crate) fn c_escape(b: u8) -> String {
-    match b {
-        b' '..=b'~' | b'\n' | b'\r' | b'\t' => b.escape_ascii().to_string(),
-        _ => format!("\\{b:03o}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::keyword::kw;
-    use super::{TokenKind, c_escape, lex};
+    use super::{TokenKind, lex};
     use crate::error::{Error, ErrorKind, Position, Span};
 
     /// The kinds of the tokens of `sql`, with the text of those a kind does not determine.
@@ -685,19 +678,6 @@ mod tests {
             assert_eq!(error.span(), Some(span), "{sql:?}");
             let position = Position { line: 1, column };
             assert_eq!(error.position(), Some(position), "{sql:?}");
-        }
-    }
-
-    #[test]
-    fn c_escape_renders_every_class_absl_cescape_does() {
-        #[rustfmt::skip]
-        let cases = [
-            (b'\n', "\\n"), (b'\r', "\\r"), (b'\t', "\\t"), (b'"', "\\\""), (b'\'', "\\'"), (b'\\', "\\\\"),
-            (b' ', " "), (b'~', "~"), (b'A', "A"), (0x00, "\\000"), (0x07, "\\007"), (0x1f, "\\037"),
-            (0x7f, "\\177"), (0xC3, "\\303"), (0xE2, "\\342"), (0xF0, "\\360"), (0xFF, "\\377"),
-        ];
-        for (byte, want) in cases {
-            assert_eq!(c_escape(byte), want, "byte {byte:#04x}");
         }
     }
 
