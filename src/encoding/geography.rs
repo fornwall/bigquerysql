@@ -3,16 +3,21 @@
 
 use super::double::format_g;
 
+mod geojson;
+mod planar;
 mod shapes;
 pub mod sphere;
+mod wkb;
 mod wkt;
 
-pub use shapes::{SNAP_RADIUS, line, polygon, union};
+pub use geojson::from_geojson;
+pub use shapes::{Options, SNAP_RADIUS, line, polygon, union};
+pub use wkb::{from_wkb, from_wkb_hex};
 pub use wkt::from_text;
 
 use sphere::Point;
 use sphere::overlay::{Overlay, Region};
-use sphere::polygon::Polygon;
+use sphere::polygon::{Loop, Polygon};
 
 /// A `GEOGRAPHY` value in its normal form: no point is on a line or in the polygon, lines meet
 /// only at their vertices and do not enter the polygon, and vertices are not nearer to each other
@@ -22,6 +27,17 @@ pub struct Geography {
     points: Vec<Point>,
     lines: Vec<Vec<Point>>,
     polygon: Polygon,
+}
+
+/// A part of a [`Geography`] that is connected, or touches itself.
+#[derive(Clone, Debug)]
+pub enum Shape<'a> {
+    /// A point.
+    Point(Point),
+    /// A line of two or more vertices.
+    Line(&'a [Point]),
+    /// A loop, and the holes in it.
+    Polygon(Vec<&'a Loop>),
 }
 
 /// Why input gives no [`Geography`], in BigQuery's words. A function puts its name in front.
@@ -43,8 +59,56 @@ impl std::error::Error for Error {}
 /// [`Error`] when a coordinate is not finite, the latitude is outside `[-90, 90]` or the
 /// longitude is too large to tell where it is.
 pub fn point(longitude: f64, latitude: f64) -> Result<Geography, Error> {
-    let hint = "; check if longitude and latitude arguments order is correct";
+    let hint = if longitude.abs() <= 90.0 {
+        "; check if longitude and latitude arguments order is correct"
+    } else {
+        ""
+    };
     shapes::point([longitude, latitude], hint).map(Geography::from)
+}
+
+/// The geography that `ST_GEOGFROM` reads of a text, which is WKT, GeoJSON, or WKB as hexadecimal
+/// digits.
+///
+/// # Errors
+///
+/// [`Error`] as for the function of the format that the text looks like.
+pub fn from_any_text(text: &str) -> Result<Geography, Error> {
+    let text = super::trim_ascii_space(text);
+    if text.is_empty() {
+        return Err(missing());
+    }
+    if text.starts_with('{') {
+        return from_geojson(text);
+    }
+    // The order of the bytes is first. Fewer digits are no object.
+    let is_wkb = (text.starts_with("00") || text.starts_with("01")) && text.len() > 4;
+    if is_wkb && text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if text.len() % 2 == 1 {
+            return Err(Error("Invalid hex encoding of WKB.".to_owned()));
+        }
+        return from_wkb_hex(text, Options::default());
+    }
+    from_text(text, Options::default())
+}
+
+/// The geography that `ST_GEOGFROM` reads of bytes, which are WKB.
+///
+/// # Errors
+///
+/// [`Error`] as for [`from_wkb`], or if the bytes do not start as WKB does.
+pub fn from_any_bytes(bytes: &[u8]) -> Result<Geography, Error> {
+    match bytes {
+        [] => Err(missing()),
+        [0 | 1, ..] => from_wkb(bytes, Options::default()),
+        _ => Err(Error(
+            "Failed to find geography format for the input".to_owned(),
+        )),
+    }
+}
+
+fn missing() -> Error {
+    Error("Geography value is missing".to_owned())
 }
 
 impl From<Point> for Geography {
@@ -89,6 +153,27 @@ impl Geography {
         &self.polygon
     }
 
+    /// All shapes in the order of the text form: points, lines, polygons.
+    pub fn shapes(&self) -> impl Iterator<Item = Shape<'_>> {
+        let points = self.points.iter().map(|&point| Shape::Point(point));
+        let lines = self.lines.iter().map(|line| Shape::Line(line));
+        points
+            .chain(lines)
+            .chain(self.polygon.shells().map(Shape::Polygon))
+    }
+
+    /// If this is the whole sphere, the two halves of it that stand for it in formats without a
+    /// form of their own for it.
+    fn halves(&self) -> Option<[Geography; 2]> {
+        self.polygon.is_full().then(|| {
+            [[0.0, 120.0, -120.0], [0.0, -120.0, 120.0]].map(|longitudes| {
+                let vertices = longitudes.map(|longitude| Point::from_degrees(longitude, 0.0));
+                let half = Polygon::from_parts(vec![Loop::new(vertices.to_vec())]);
+                Geography::from_normal(Vec::new(), Vec::new(), half)
+            })
+        })
+    }
+
     /// Whether there is nothing in the geography.
     pub fn is_empty(&self) -> bool {
         self.points.is_empty() && self.lines.is_empty() && self.polygon.is_empty()
@@ -102,6 +187,17 @@ impl Geography {
     /// The WKT that `ST_ASTEXT` prints, with coordinates in C's `%.15g` form.
     pub fn to_text(&self) -> String {
         wkt::to_text(self)
+    }
+
+    /// The GeoJSON that `ST_ASGEOJSON` prints; `None` if a line or the polygon reaches the
+    /// longitude of 180 degrees, where BigQuery cuts them.
+    pub fn to_geojson(&self) -> Option<String> {
+        geojson::to_geojson(self)
+    }
+
+    /// The WKB that `ST_ASBINARY` returns.
+    pub fn to_wkb(&self) -> Vec<u8> {
+        wkb::to_wkb(self)
     }
 }
 

@@ -1,23 +1,19 @@
 //! The well-known text form of geographies.
 
-use super::shapes::{Degrees, Shapes};
+use super::shapes::{Degrees, Options, Shapes};
 use super::sphere::Point;
-use super::sphere::polygon::Loop;
-use super::{Error, Geography, degrees_text};
+use super::{Error, Geography, Shape, degrees_text};
 use crate::ascii::is_space;
 use crate::encoding::double;
 
 /// Parses WKT in the dialect of `ST_GEOGFROMTEXT`, with keywords in any case.
 ///
-/// If `oriented`, a polygon's inside is to the left of its rings; otherwise it is on the smaller
-/// side of the first ring.
-///
 /// # Errors
 ///
 /// [`Error`] if the text is malformed, or a shape in it does not pass the checks of
 /// [`line`](super::line()) or [`polygon`](super::polygon).
-pub fn from_text(text: &str, oriented: bool) -> Result<Geography, Error> {
-    Reader { text, at: 0 }.shapes()?.union(oriented)
+pub fn from_text(text: &str, options: Options) -> Result<Geography, Error> {
+    Reader { text, at: 0 }.shapes()?.union(options)
 }
 
 /// The kinds of shapes that have coordinates.
@@ -39,7 +35,10 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn shapes(&mut self) -> Result<Shapes, Error> {
         self.srid()?;
-        let mut shapes = Shapes::default();
+        let mut shapes = Shapes {
+            has_positions: true,
+            ..Shapes::default()
+        };
         let mut depth = 0_usize;
         loop {
             // A shape begins here.
@@ -327,34 +326,30 @@ fn escaped(token: &str) -> String {
 
 /// The text of a geography.
 pub(super) fn to_text(geography: &Geography) -> String {
-    if geography.polygon.is_full() {
-        // Two halves of the sphere.
-        return "GEOMETRYCOLLECTION(POLYGON((0 0, 120 0, -120 0, 0 0)), \
-                POLYGON((0 0, -120 0, 120 0, 0 0)))"
-            .to_owned();
+    if let Some(halves) = geography.halves() {
+        let halves = halves.map(|half| half.to_text());
+        return format!("GEOMETRYCOLLECTION({})", halves.join(", "));
+    }
+    let [mut points, mut lines, mut polygons] = [const { Vec::new() }; 3];
+    for shape in geography.shapes() {
+        match shape {
+            Shape::Point(point) => points.push(vertex_text(point)),
+            Shape::Line(line) => lines.push(vertices_text(line.iter().copied())),
+            Shape::Polygon(rings) => {
+                let rings = rings
+                    .iter()
+                    .map(|ring| vertices_text(ring.closed_vertices()));
+                polygons.push(format!("({})", rings.collect::<Vec<_>>().join(", ")));
+            }
+        }
     }
     let mut parts = Vec::new();
-    match geography.points[..] {
+    match &points[..] {
         [] => {}
-        [point] => parts.push(format!("POINT({})", vertex_text(point))),
-        _ => parts.push(format!(
-            "MULTIPOINT{}",
-            vertices_text(geography.points.iter().copied())
-        )),
+        [point] => parts.push(format!("POINT({point})")),
+        _ => parts.push(format!("MULTIPOINT({})", points.join(", "))),
     }
-    let lines = geography.lines.iter();
-    let lines: Vec<String> = lines
-        .map(|line| vertices_text(line.iter().copied()))
-        .collect();
     parts.extend(of_kind("LINESTRING", &lines));
-    let polygons: Vec<String> = geography
-        .polygon
-        .shells()
-        .map(|rings| {
-            let rings: Vec<String> = rings.iter().map(|ring| ring_text(ring)).collect();
-            format!("({})", rings.join(", "))
-        })
-        .collect();
     parts.extend(of_kind("POLYGON", &polygons));
     match &parts[..] {
         [] => "GEOMETRYCOLLECTION EMPTY".to_owned(),
@@ -369,13 +364,6 @@ fn of_kind(name: &str, shapes: &[String]) -> Option<String> {
         [shape] => Some(format!("{name}{shape}")),
         _ => Some(format!("MULTI{name}({})", shapes.join(", "))),
     }
-}
-
-fn ring_text(ring: &Loop) -> String {
-    vertices_text(
-        ring.oriented_vertices()
-            .chain(ring.oriented_vertices().next()),
-    )
 }
 
 fn vertices_text(vertices: impl Iterator<Item = Point>) -> String {

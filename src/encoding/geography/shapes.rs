@@ -8,7 +8,7 @@ use super::sphere::polygon::{
     INSIDE_ON_THE_RIGHT, Loop, Polygon, crossing_error, orientation_error,
 };
 use super::sphere::{EARTH_RADIUS, Edge, Point};
-use super::{Error, Geography, degrees_text};
+use super::{Error, Geography, degrees_text, planar};
 use crate::encoding::double::format_g;
 
 /// Vertices nearer to each other than this become one: a micrometer on the earth, in radians.
@@ -20,6 +20,26 @@ const MAX_EDGE: f64 = 0.75 * std::f64::consts::PI;
 /// A longitude and a latitude in degrees.
 pub(super) type Degrees = [f64; 2];
 
+/// How to read the edges of lines and polygons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Whether the inside of a polygon is to the left of its rings, instead of on the smaller side
+    /// of the first one.
+    pub oriented: bool,
+    /// Whether edges are straight on a map of longitudes and latitudes, instead of the shortest on
+    /// the sphere.
+    pub planar: bool,
+}
+
+impl Options {
+    /// The way in which values are read that are not arguments of a function: parameters and
+    /// what is loaded.
+    pub const VALUE: Options = Options {
+        oriented: true,
+        planar: false,
+    };
+}
+
 /// Shapes as an input format has them.
 #[derive(Debug, Default)]
 pub(super) struct Shapes {
@@ -30,61 +50,85 @@ pub(super) struct Shapes {
     pub(super) polygons: Vec<(usize, Vec<Vec<Degrees>>)>,
     /// Whether the whole sphere is among the shapes.
     pub(super) is_full: bool,
+    /// Whether places are positions in the text; otherwise they number the shapes.
+    pub(super) has_positions: bool,
+}
+
+/// The rings of a polygon, and whether each of them goes clockwise on the map, if that matters.
+struct Rings {
+    rings: Vec<Vec<Point>>,
+    clockwise: Option<Vec<bool>>,
 }
 
 impl Shapes {
-    /// The union of the shapes. If `oriented`, the inside of a polygon is to the left of its
-    /// rings; otherwise it is on the smaller side of the first one.
-    pub(super) fn union(self, oriented: bool) -> Result<Geography, Error> {
-        let (points, lines, polygons) = (
-            self.points.len() > 1,
-            self.lines.len() > 1,
-            self.polygons.len() > 1,
-        );
-        let in_line = |error: Error, position: usize| {
-            error.at(lines, format_args!("linestring at position {position}"))
+    /// Adds a line, with its number as its place.
+    pub(super) fn add_line(&mut self, vertices: Vec<Degrees>) {
+        self.lines.push((self.lines.len() + 1, vertices));
+    }
+
+    /// Adds a polygon, with its number as its place.
+    pub(super) fn add_polygon(&mut self, rings: Vec<Vec<Degrees>>) {
+        self.polygons.push((self.polygons.len() + 1, rings));
+    }
+
+    /// The union of the shapes.
+    pub(super) fn union(self, options: Options) -> Result<Geography, Error> {
+        let Options { oriented, planar } = options;
+        if planar && oriented {
+            return Err(Error(
+                "Options planar and oriented are not compatible.".to_owned(),
+            ));
+        }
+        let several_points = self.points.len() > 1;
+        let position = if self.has_positions {
+            "at position "
+        } else {
+            ""
         };
-        let in_polygon = |error: Error, position: usize| {
-            error.at(polygons, format_args!("polygon at position {position}"))
+        let in_shape = |name: &'static str, shapes: usize| {
+            move |place: usize| {
+                move |error: Error| error.at(shapes > 1, format_args!("{name} {position}{place}"))
+            }
         };
+        let in_line = in_shape("linestring", self.lines.len());
+        let in_polygon = in_shape("polygon", self.polygons.len());
         // All coordinates are converted before any shape is checked.
-        let to_point = |(at, &degrees): (usize, &Degrees)| {
-            point(degrees, "").map_err(|error| error.at(points, format_args!("point {}", at + 1)))
+        let to_point = |(at, degrees): (usize, Degrees)| {
+            point(degrees, "")
+                .map_err(|error| error.at(several_points, format_args!("point {}", at + 1)))
         };
-        let points: Vec<Point> = self
-            .points
-            .iter()
-            .enumerate()
-            .map(to_point)
-            .collect::<Result<_, _>>()?;
-        let lines = self
-            .lines
-            .iter()
-            .map(|(position, vertices)| match to_points(vertices) {
-                Ok(vertices) => Ok((*position, vertices)),
-                Err(error) => Err(in_line(error, *position)),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let polygons = self
-            .polygons
-            .iter()
-            .map(
-                |(position, rings)| match rings.iter().map(|ring| to_points(ring)).collect() {
-                    Ok(rings) => Ok((*position, rings)),
-                    Err(error) => Err(in_polygon(error, *position)),
-                },
-            )
-            .collect::<Result<Vec<_>, _>>()?;
-        let lines: Vec<Vec<Point>> = lines
+        let points = self.points.into_iter().enumerate().map(to_point);
+        let points: Vec<Point> = points.collect::<Result<_, _>>()?;
+        let lines = self.lines.into_iter().map(|(place, vertices)| {
+            let vertices = to_points(&vertices, planar).map_err(in_line(place))?;
+            Ok((place, vertices))
+        });
+        let lines: Vec<(usize, Vec<Point>)> = lines.collect::<Result<_, _>>()?;
+        let polygons = self.polygons.into_iter().map(|(place, rings)| {
+            let clockwise = planar.then(|| {
+                let rings = rings.iter().filter(|ring| !ring.is_empty());
+                rings.map(|ring| is_clockwise(ring)).collect()
+            });
+            let rings = rings.iter().map(|ring| to_points(ring, planar));
+            let rings = rings.collect::<Result<_, _>>().map_err(in_polygon(place))?;
+            Ok((place, Rings { rings, clockwise }))
+        });
+        let polygons: Vec<(usize, Rings)> = polygons.collect::<Result<_, _>>()?;
+        let lines = lines
             .into_iter()
-            .map(|(position, vertices)| line(vertices).map_err(|error| in_line(error, position)))
-            .collect::<Result<_, _>>()?;
-        let polygons: Vec<Polygon> = polygons
+            .map(|(place, vertices)| line(vertices).map_err(in_line(place)));
+        let lines: Vec<Vec<Point>> = lines.collect::<Result<_, _>>()?;
+        let polygons = polygons
             .into_iter()
-            .map(|(position, rings)| {
-                polygon(rings, oriented).map_err(|error| in_polygon(error, position))
-            })
-            .collect::<Result<_, _>>()?;
+            .map(|(place, Rings { rings, clockwise })| {
+                let inside = match &clockwise {
+                    Some(clockwise) => Inside::OnMap { clockwise },
+                    None if oriented => Inside::Left,
+                    None => Inside::Smaller,
+                };
+                polygon_with(rings, inside).map_err(in_polygon(place))
+            });
+        let polygons: Vec<Polygon> = polygons.collect::<Result<_, _>>()?;
         if self.is_full {
             return Ok(Geography::full());
         }
@@ -103,12 +147,47 @@ impl Error {
     }
 }
 
-fn to_points(vertices: &[Degrees]) -> Result<Vec<Point>, Error> {
-    vertices.iter().map(|&vertex| point(vertex, "")).collect()
+/// The points at places on the map. If `planar`, there are more of them where that is needed to
+/// follow the straight line between two.
+fn to_points(vertices: &[Degrees], planar: bool) -> Result<Vec<Point>, Error> {
+    let points = vertices.iter().map(|&vertex| point(vertex, ""));
+    let points: Vec<Point> = points.collect::<Result<_, _>>()?;
+    if !planar {
+        return Ok(points);
+    }
+    let mut all: Vec<Point> = points.first().copied().into_iter().collect();
+    for (places, ends) in vertices.windows(2).zip(points.windows(2)) {
+        if (places[0][0] - places[1][0]).abs() > 360.0 {
+            return Err(Error(
+                "Longitude difference between consecutive points should not exceed 360".to_owned(),
+            ));
+        }
+        planar::from_map([places[0], places[1]], [ends[0], ends[1]], &mut all);
+    }
+    Ok(all)
+}
+
+/// Whether a closed ring goes clockwise around what is in it on the map.
+fn is_clockwise(ring: &[Degrees]) -> bool {
+    let [x, y] = ring[0];
+    let cross = |ends: &[Degrees]| {
+        let [[ax, ay], [bx, by]] = [ends[0], ends[1]];
+        (ax - x) * (by - y) - (bx - x) * (ay - y)
+    };
+    ring.windows(2).map(cross).sum::<f64>() < 0.0
 }
 
 /// The point at a longitude and a latitude; `hint` ends the error for a wrong latitude.
-pub(super) fn point([longitude, latitude]: Degrees, hint: &str) -> Result<Point, Error> {
+pub(super) fn point(place: Degrees, hint: &str) -> Result<Point, Error> {
+    check_place(place, hint)?;
+    let [longitude, latitude] = place;
+    let longitude = longitude % 720.0;
+    let longitude = longitude - (longitude / 360.0).round_ties_even() * 360.0;
+    Ok(Point::from_degrees(longitude, latitude))
+}
+
+/// Checks that there is such a place, as [`point`] does.
+pub(super) fn check_place([longitude, latitude]: Degrees, hint: &str) -> Result<(), Error> {
     for (name, value) in [("latitude", latitude), ("longitude", longitude)] {
         if !value.is_finite() {
             let kind = if value.is_nan() { "NaN" } else { "+-inf" };
@@ -127,9 +206,7 @@ pub(super) fn point([longitude, latitude]: Degrees, hint: &str) -> Result<Point,
             format_g(longitude, 6, false, false)
         )));
     }
-    let longitude = longitude % 720.0;
-    let longitude = longitude - (longitude / 360.0).round_ties_even() * 360.0;
-    Ok(Point::from_degrees(longitude, latitude))
+    Ok(())
 }
 
 fn is_antipodal([a, b]: [Point; 2]) -> bool {
@@ -144,8 +221,9 @@ fn is_antipodal([a, b]: [Point; 2]) -> bool {
 pub fn line(vertices: Vec<Point>) -> Result<Vec<Point>, Error> {
     if vertices.len() < 2 {
         return Err(Error(format!(
-            "Linestring should have at least two points, but had {} point",
-            vertices.len()
+            "Linestring should have at least two points, but had {} point{}",
+            vertices.len(),
+            if vertices.is_empty() { "s" } else { "" }
         )));
     }
     for (at, edge) in vertices.windows(2).enumerate() {
@@ -175,6 +253,30 @@ fn split_long_edges(vertices: Vec<Point>) -> Vec<Point> {
     split
 }
 
+/// On which side of its rings a polygon is.
+#[derive(Clone, Copy)]
+enum Inside<'a> {
+    /// On the smaller side of the first one.
+    Smaller,
+    /// To the left of all.
+    Left,
+    /// On the side that each goes around on a map, which is the right one of a clockwise ring.
+    OnMap { clockwise: &'a [bool] },
+}
+
+impl Inside<'_> {
+    /// The loop of the ring at a position, with what the ring encloses on the inside.
+    fn outline(self, at: usize, ring: Loop) -> Loop {
+        match self {
+            Inside::Smaller => ring.normalized(),
+            // A hole goes around what is outside of it.
+            Inside::Left if at > 0 => ring.inverted(),
+            Inside::OnMap { clockwise } if clockwise[at] => ring.inverted(),
+            Inside::Left | Inside::OnMap { .. } => ring,
+        }
+    }
+}
+
 /// Checks the closed rings of a polygon, the first of which is the outer one, and builds it.
 /// If `oriented`, its inside is to the left of the rings; otherwise it is on the smaller side of
 /// the first ring.
@@ -184,6 +286,17 @@ fn split_long_edges(vertices: Vec<Point>) -> Vec<Point> {
 /// [`Error`] if a ring is not closed, too short or crosses itself, or if the rings cross or are
 /// not one outer ring with holes in it.
 pub fn polygon(rings: Vec<Vec<Point>>, oriented: bool) -> Result<Polygon, Error> {
+    polygon_with(
+        rings,
+        if oriented {
+            Inside::Left
+        } else {
+            Inside::Smaller
+        },
+    )
+}
+
+fn polygon_with(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Result<Polygon, Error> {
     if rings.first().is_none_or(Vec::is_empty) {
         return if rings.is_empty() {
             Ok(Polygon::default())
@@ -201,27 +314,27 @@ pub fn polygon(rings: Vec<Vec<Point>>, oriented: bool) -> Result<Polygon, Error>
         })
         .collect::<Result<_, _>>()?;
     if rings.len() == 1 {
-        return Ok(build(rings, oriented));
+        return Ok(build(rings, inside));
     }
-    let Some(error) = nesting_error(&rings, oriented) else {
-        return Ok(build(rings, oriented));
+    let Some(error) = nesting_error(&rings, inside) else {
+        return Ok(build(rings, inside));
     };
     // Rings may touch at a vertex of one of them, which rounding can put on the wrong side of the
     // other. Snapping makes it a vertex of both.
     let snapped = snap_rings(&rings);
-    if nesting_error(&snapped, oriented).is_none() {
-        return Ok(build(snapped, oriented));
+    if nesting_error(&snapped, inside).is_none() {
+        return Ok(build(snapped, inside));
     }
     Err(Error(error))
 }
 
-fn build(rings: Vec<Vec<Point>>, oriented: bool) -> Polygon {
+fn build(rings: Vec<Vec<Point>>, inside: Inside<'_>) -> Polygon {
     let loops = rings.into_iter().map(Loop::new);
-    if oriented {
-        Polygon::from_oriented(loops.collect())
-    } else {
-        Polygon::from_nested(loops.map(Loop::normalized).collect())
+    if matches!(inside, Inside::Left) {
+        return Polygon::from_oriented(loops.collect());
     }
+    let outlines = loops.enumerate().map(|(at, ring)| inside.outline(at, ring));
+    Polygon::from_nested(outlines.collect())
 }
 
 /// Moves vertices of one ring onto the others where they are nearly there.
@@ -254,17 +367,13 @@ fn closed_edges(ring: &[Point]) -> impl Iterator<Item = Edge> + '_ {
 }
 
 /// Why several rings are not an outer one and holes in it.
-fn nesting_error(rings: &[Vec<Point>], oriented: bool) -> Option<String> {
+fn nesting_error(rings: &[Vec<Point>], inside: Inside<'_>) -> Option<String> {
     let loops: Vec<Loop> = rings.iter().cloned().map(Loop::new).collect();
     // The inside of the outer ring, and what each hole takes away.
     let outlines: Vec<Loop> = loops
         .iter()
         .enumerate()
-        .map(|(at, each)| match (oriented, at) {
-            (false, _) => each.clone().normalized(),
-            (true, 0) => each.clone(),
-            (true, _) => each.clone().inverted(),
-        })
+        .map(|(at, each)| inside.outline(at, each.clone()))
         .collect();
     let contains = |a: usize, b: usize| a != b && outlines[a].contains_nested(&outlines[b]);
     let count = rings.len();
@@ -285,7 +394,7 @@ fn nesting_error(rings: &[Vec<Point>], oriented: bool) -> Option<String> {
     }
     let to_the_left: Vec<Vec<Point>> = (0..count)
         .map(|at| {
-            let is_reversed = !oriented
+            let is_reversed = !matches!(inside, Inside::Left)
                 && (loops[at].contains_origin() != outlines[at].contains_origin())
                     != (around(at).count() % 2 == 1);
             let mut ring = rings[at].clone();

@@ -96,6 +96,13 @@ impl Loop {
         (0..count).map(move |at| self.vertices[if self.is_hole() { count - 1 - at } else { at }])
     }
 
+    /// The vertices as [`Self::oriented_vertices`] has them, and the first of them again at the
+    /// end.
+    pub fn closed_vertices(&self) -> impl Iterator<Item = Point> + '_ {
+        let first = self.oriented_vertices().next();
+        self.oriented_vertices().chain(first)
+    }
+
     /// The edges with the inside of the polygon to the left.
     pub fn oriented_edges(&self) -> impl Iterator<Item = Edge> + '_ {
         let count = self.vertices.len();
