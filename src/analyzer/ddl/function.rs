@@ -1,10 +1,10 @@
 use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::procedure_options::strict_mode_is_off;
+use crate::analyzer::table_prefetch::sort_in_path_order;
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
 };
-use crate::ascii::AsciiCase as _;
-use crate::ascii::NameSet;
+use crate::ascii::{AsciiCase as _, NameSet};
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
@@ -53,32 +53,23 @@ fn scalar_function_language(
     stmt: &ast::CreateFunctionStatement,
     sql_body: Option<&ast::SqlFunctionBody>,
 ) -> Result<String> {
-    let language = stmt.language.as_ref();
-    if language.is_none() && sql_body.is_none() {
-        reject!(
+    let language = match (&stmt.language, sql_body) {
+        (None, None) => reject!(
             stmt.span,
             "Function must specify LANGUAGE or have a SQL body in parentheses"
-        );
-    }
-    if language.is_some()
-        && let Some(sql) = sql_body
-    {
-        if matches!(
-            sql.expression.unparenthesized(),
-            ast::Expr::StringLiteral { .. }
-        ) {
-            reject!(
+        ),
+        (None, Some(_)) => return Ok(SQL.to_string()),
+        (Some(_), Some(sql)) => match sql.expression.unparenthesized() {
+            ast::Expr::StringLiteral { .. } => reject!(
                 sql.span,
                 "Function body should not be enclosed in ( ) for non-SQL functions"
-            );
-        }
-        reject!(
-            stmt.span,
-            "Function cannot specify a LANGUAGE and include a SQL body"
-        );
-    }
-    let Some(language) = language else {
-        return Ok("SQL".to_string());
+            ),
+            _ => reject!(
+                stmt.span,
+                "Function cannot specify a LANGUAGE and include a SQL body"
+            ),
+        },
+        (Some(language), None) => language,
     };
     if stmt.returns.is_none() {
         reject!(stmt.span, "Non-SQL functions must specify a return type");
@@ -212,21 +203,18 @@ impl Analyzer<'_> {
                 &stmt.declaration.name.to_sql(),
             )?;
         }
-        let templated = is_templated(&arguments);
-        if templated && let Some(sql) = sql_body {
-            let mut paths = ast::visit::Node::Expr(&sql.expression).catalog_paths();
-            crate::analyzer::table_prefetch::sort_in_path_order(&mut paths, |path| path);
+        let templated_body = sql_body.filter(|_| is_templated(&arguments));
+        let mut aggregate_expression_list = Vec::new();
+        let mut function_expression = None;
+        let mut result = declared_return_type;
+        if let Some(sql) = templated_body {
+            let mut paths = Node::Expr(&sql.expression).catalog_paths();
+            sort_in_path_order(&mut paths, |path| path);
             for path in paths {
                 self.find_table(path)?;
             }
-        }
-        let mut aggregate_expression_list = Vec::new();
-        let mut function_expression = None;
-        let mut result = declared_return_type.clone();
-        if let Some(sql) = sql_body
-            && !templated
-        {
-            let resolved = if stmt.is_aggregate {
+        } else if let Some(sql) = sql_body {
+            let mut body = if stmt.is_aggregate {
                 let body = self.resolve_aggregate_function_body_expression(
                     &arguments,
                     &sql.expression,
@@ -237,30 +225,23 @@ impl Analyzer<'_> {
             } else {
                 self.resolve_function_body_expression(&arguments, &sql.expression)?
             };
-            if resolved.value_collation().is_specified() {
+            if body.value_collation().is_specified() {
                 reject!(
                     sql.span,
                     "Collation {} in return type of user-defined function body is not allowed",
-                    functions::collation_debug(&resolved.value_collation())
+                    functions::collation_debug(&body.value_collation())
                 );
             }
-            function_expression = Some(match &declared_return_type {
-                None => {
-                    result = Some(resolved.ty().clone());
-                    resolved
-                }
-                Some(declared) => self.coerce_to_declared_return_type(
-                    resolved,
-                    declared,
-                    Some(sql.expression.span()),
-                )?,
-            });
+            if let Some(declared) = &result {
+                let at = Some(sql.expression.span());
+                body = self.coerce_to_declared_return_type(body, declared, at)?;
+            } else {
+                result = Some(body.ty().clone());
+            }
+            function_expression = Some(body);
         }
 
-        let sql_security = stmt.sql_security;
-        // `is_temp` accepts no other scope.
-        if stmt.scope != ast::CreateScope::Default && sql_security != ast::SqlSecurity::Unspecified
-        {
+        if is_temp && stmt.sql_security != ast::SqlSecurity::Unspecified {
             reject!(
                 stmt.span,
                 "SQL SECURITY clause is not supported on statements with the TEMP modifier."
@@ -276,8 +257,7 @@ impl Analyzer<'_> {
             OptionTarget::Function
         };
         let option_list = self.resolve_options_list(stmt.options.as_ref(), target)?;
-        if let Some(sql) = sql_body
-            && templated
+        if let Some(sql) = templated_body
             && !is_temp
         {
             self.defer_temporary_objects(Node::Expr(&sql.expression), "function");
@@ -305,7 +285,7 @@ impl Analyzer<'_> {
             aggregate_expression_list,
             function_expression,
             option_list,
-            sql_security,
+            sql_security: stmt.sql_security,
             determinism_level: stmt.determinism,
         }))
     }
@@ -639,34 +619,22 @@ impl Analyzer<'_> {
                     "Parameters in function declarations must include both name and type"
                 );
             };
-            if let ast::FunctionParameterType::Templated(templated) = &parameter.ty {
-                if let Some(alias) = &parameter.alias {
-                    reject!(
-                        alias.span,
-                        "Templated arguments with type aliases are not supported yet"
-                    );
-                }
-                if !matches!(
+            reject_type_alias(parameter, "function declarations")?;
+            if let ast::FunctionParameterType::Templated(templated) = &parameter.ty
+                && !matches!(
                     templated.kind,
                     ast::TemplatedTypeKind::AnyType
                         | ast::TemplatedTypeKind::AnyTable
                         | ast::TemplatedTypeKind::AnyString
-                ) {
-                    reject!(
-                        templated.span,
-                        "Templated arguments other than ANY TYPE or ANY TABLE in function \
-                         declarations are not supported yet"
-                    );
-                }
-            }
-            if let Some(alias) = &parameter.alias {
+                )
+            {
                 reject!(
-                    alias.span,
-                    "Non-templated arguments in function declarations do not support type aliases"
+                    templated.span,
+                    "Templated arguments other than ANY TYPE or ANY TABLE in function declarations \
+                     are not supported yet"
                 );
             }
-            if kind == DeclarationKind::Procedure
-                && parameter.is_table()
+            if parameter.is_table()
                 && matches!(
                     parameter.mode,
                     ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
@@ -767,21 +735,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_drop_function_parameter(&self, parameter: &ast::FunctionParameter) -> Result<Type> {
-        if let Some(alias) = &parameter.alias {
-            reject!(
-                alias.span,
-                "{}",
-                match parameter.ty {
-                    ast::FunctionParameterType::Templated(_) => {
-                        "Templated arguments with type aliases are not supported yet"
-                    }
-                    ast::FunctionParameterType::Simple(_)
-                    | ast::FunctionParameterType::Table(_) => {
-                        "Non-templated arguments in DROP FUNCTION do not support type aliases"
-                    }
-                }
-            );
-        }
+        reject_type_alias(parameter, "DROP FUNCTION")?;
         match &parameter.ty {
             ast::FunctionParameterType::Simple(ty) => {
                 self.resolve_signature_type(ty, "function arguments", TypeNames::WithInt64Aliases)
@@ -1018,18 +972,32 @@ impl Analyzer<'_> {
     }
 }
 
+/// Rejects a type alias, which no parameter in `place` takes.
+fn reject_type_alias(parameter: &ast::FunctionParameter, place: &str) -> Result<()> {
+    match (&parameter.alias, &parameter.ty) {
+        (None, _) => Ok(()),
+        (Some(alias), ast::FunctionParameterType::Templated(_)) => Err(invalid!(
+            alias.span,
+            "Templated arguments with type aliases are not supported yet"
+        )),
+        (Some(alias), _) => Err(invalid!(
+            alias.span,
+            "Non-templated arguments in {place} do not support type aliases"
+        )),
+    }
+}
+
 fn aggregate_argument_outside_aggregate(expr: &r::Expr) -> Option<(&str, Option<Span>)> {
-    crate::resolved::visit::Node::Expr(expr)
-        .descendants()
-        .find_map(|node| match node {
-            crate::resolved::visit::Node::Expr(r::Expr::ArgumentRef {
-                name,
-                argument_kind: r::ArgumentKind::Aggregate,
-                parse_location,
-                ..
-            }) => Some((name.as_str(), *parse_location)),
-            _ => None,
-        })
+    let mut nodes = r::visit::Node::Expr(expr).descendants();
+    nodes.find_map(|node| match node.as_expr()? {
+        r::Expr::ArgumentRef {
+            name,
+            argument_kind: r::ArgumentKind::Aggregate,
+            parse_location,
+            ..
+        } => Some((name.as_str(), *parse_location)),
+        _ => None,
+    })
 }
 
 const SQL_FUNCTION: &str = "SQL function";
