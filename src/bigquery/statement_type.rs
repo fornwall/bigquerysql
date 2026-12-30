@@ -200,8 +200,10 @@ impl StatementKind {
             StatementKind::LoadData(_) => StatementType::LoadData,
             StatementKind::Undrop(_) => StatementType::UndropSchema,
             StatementKind::DropAllRowAccessPolicies(_) => StatementType::DropRowAccessPolicy,
-            StatementKind::Grant(s) => grant_and_revoke_types(&s.object_type)?.0,
-            StatementKind::Revoke(s) => grant_and_revoke_types(&s.object_type)?.1,
+            StatementKind::GrantOrRevoke(s) => {
+                let (grant, revoke) = grant_and_revoke_types(&s.object_type)?;
+                if s.is_revoke { revoke } else { grant }
+            }
             StatementKind::CreateEntity(s) => {
                 entity_statement_type(&s.entity_type, DdlVerb::Create)?
             }

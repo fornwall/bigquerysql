@@ -2,61 +2,39 @@ use crate::analyzer::ddl::identifier_vector;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::bigquery::statement_type::grant_and_revoke_types;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_grant(&mut self, stmt: &ast::GrantStatement) -> Result<r::Statement> {
-        Ok(r::Statement::Grant(self.resolve_grant_or_revoke(
-            "GRANT",
-            stmt.span,
-            &stmt.privileges,
-            &stmt.object_type,
-            &stmt.target,
-            &stmt.grantees,
-        )?))
-    }
-
-    pub(super) fn resolve_revoke(&mut self, stmt: &ast::RevokeStatement) -> Result<r::Statement> {
-        Ok(r::Statement::Revoke(self.resolve_grant_or_revoke(
-            "REVOKE",
-            stmt.span,
-            &stmt.privileges,
-            &stmt.object_type,
-            &stmt.target,
-            &stmt.grantees,
-        )?))
-    }
-
-    fn resolve_grant_or_revoke(
+    pub(super) fn resolve_grant_or_revoke(
         &mut self,
-        verb: &str,
-        span: Span,
-        privileges: &ast::Privileges,
-        object_type: &[ast::Identifier],
-        target: &ast::PathExpression,
-        grantees: &ast::GranteeList,
-    ) -> Result<r::GrantOrRevokeStmt> {
-        let object_type_list: Vec<_> = (object_type.iter())
+        stmt: &ast::GrantOrRevokeStatement,
+    ) -> Result<r::Statement> {
+        let verb = if stmt.is_revoke { "REVOKE" } else { "GRANT" };
+        let object_type_list: Vec<_> = (stmt.object_type.iter())
             .map(|word| word.name.to_string())
             .collect();
         if object_type_list.is_empty() {
-            reject!(span, "object_type is required, but missing");
+            reject!(stmt.span, "object_type is required, but missing");
         }
-        if grant_and_revoke_types(object_type).is_none() {
+        if grant_and_revoke_types(&stmt.object_type).is_none() {
             reject!(
-                span,
+                stmt.span,
                 "Invalid object type for {verb} statement: {}",
                 object_type_list.join(" ")
             );
         }
-        let privilege_list = resolve_privileges(privileges, verb)?;
-        Ok(r::GrantOrRevokeStmt {
-            privilege_list,
+        let resolved = r::GrantOrRevokeStmt {
+            privilege_list: resolve_privileges(&stmt.privileges, verb)?,
             object_type_list,
-            name_path: identifier_vector(target),
-            grantee_expr_list: self.resolve_grantees(grantees)?,
+            name_path: identifier_vector(&stmt.target),
+            grantee_expr_list: self.resolve_grantees(&stmt.grantees)?,
+        };
+        Ok(if stmt.is_revoke {
+            r::Statement::Revoke(resolved)
+        } else {
+            r::Statement::Grant(resolved)
         })
     }
 

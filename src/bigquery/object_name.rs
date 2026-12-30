@@ -154,8 +154,7 @@ fn named_object(node: Node<'_>) -> Option<(&PathExpression, ObjectKind, PathRole
             (&s.name, kind, Changed)
         }
         StatementKind::AlterIndex(s) => (s.table_name.as_ref()?, Table, Changed),
-        StatementKind::Grant(s) => granted(&s.object_type, &s.target)?,
-        StatementKind::Revoke(s) => granted(&s.object_type, &s.target)?,
+        StatementKind::GrantOrRevoke(s) => granted(&s.object_type, &s.target)?,
         StatementKind::LoadData(s) if s.is_temp => (&s.name, Table, CreatedTemporary),
         StatementKind::LoadData(s) => (&s.name, Table, Changed),
         StatementKind::Call(s) => (&s.name, Routine, Read),

@@ -5,35 +5,22 @@ use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
-    pub(super) fn parse_grant_statement(&mut self) -> Statement {
-        self.parse_privileges_statement(kw::TO).into()
-    }
-
-    pub(super) fn parse_revoke_statement(&mut self) -> Statement {
-        let revoke = self.parse_privileges_statement(kw::FROM);
-        RevokeStatement {
-            privileges: revoke.privileges,
-            object_type: revoke.object_type,
-            target: revoke.target,
-            grantees: revoke.grantees,
-            span: revoke.span,
-        }
-        .into()
-    }
-
-    /// Parses a `GRANT` or `REVOKE`, whose grantees follow `before_grantees`.
-    fn parse_privileges_statement(&mut self, before_grantees: Keyword) -> GrantStatement {
+    pub(super) fn parse_grant_or_revoke_statement(&mut self) -> Statement {
+        let is_revoke = self.at(kw::REVOKE);
         let start = self.bump();
         let privileges = self.parse_privileges();
         self.expect(kw::ON);
+        let before_grantees = if is_revoke { kw::FROM } else { kw::TO };
         let (object_type, target) = self.parse_grant_object(before_grantees);
-        GrantStatement {
+        GrantOrRevokeStatement {
+            is_revoke,
             privileges,
             object_type,
             target,
             grantees: self.parse_grantee_list(),
             span: start.to(self.prev_span()),
         }
+        .into()
     }
 
     /// Parses the object of a `GRANT` or `REVOKE` and the keyword after it: up to two words
