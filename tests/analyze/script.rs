@@ -117,7 +117,11 @@ fn a_script_value_is_folded_once_after_its_coercion() {
         (false, vec![])
     );
     // Folding a call retires its refusal at run time.
-    for sql in ["SAFE.ARRAY_LENGTH([1])", "ARRAY_IS_DISTINCT([1.0, 2.0])"] {
+    for sql in [
+        "SAFE.ARRAY_LENGTH([1])",
+        "ARRAY_IS_DISTINCT([1.0, 2.0])",
+        "COLLATE('a', 'binary')",
+    ] {
         assert!(analyze(sql, None, true).0, "{sql}");
         assert!(!analyze(sql, None, false).0, "{sql}");
     }

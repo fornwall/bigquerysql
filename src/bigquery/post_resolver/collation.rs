@@ -38,6 +38,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
         args,
         ..
     } = expr
+        && !folded_script
         && let Some(spec) = unsupported_collate_spec(args)
     {
         reject!("Collation '{spec}' in collate function is not supported.");
