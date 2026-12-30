@@ -94,6 +94,9 @@ ALTER PROJECT SET OPTIONS (`region-us.enable_info_schema_storage` = 1)
 ALTER PROJECT SET OPTIONS (`region-us.enable_info_schema_storage` = FALSE)
 ALTER PROJECT SET OPTIONS (`region-us.default_storage_billing_model` = physical)
 ALTER PROJECT SET OPTIONS (`region-us.query_runtime` = 'advanced')
+ALTER PROJECT SET OPTIONS (`region-us.disable_on_demand_billing` = TRUE, `region-us.exclude_biglake_in_datasets_list` = NULL, `region-us.reservation_override_mode` = 'deny_override_to_none', `region-us.reusable_column_aliases_mode` = 'on', `region-us.reservation_attribution_mode` = 'RESERVATION_ATTRIBUTION_MODE_PROJECT_LEVEL')
+ALTER PROJECT SET OPTIONS (`region-us.reservation_override_mode` = STRUCT(1))
+  Option reservation_override_mode value has type STRUCT<INT64> which cannot be coerced to expected type google.cloud.bigquery.projectconfig.v1alpha1.BigQueryConfig.ReservationOverrideMode
 ALTER PROJECT SET OPTIONS (`region-us.default_column_name_character_map` = STRUCT(1))
   Option default_column_name_character_map value has type STRUCT<INT64> which cannot be coerced to expected type google.cloud.bigquery.projectconfig.v1alpha1.ColumnNameCharacterMap
 ALTER PROJECT SET OPTIONS (`region-us.default_sql_dialect_option` = STRUCT(1))
@@ -138,6 +141,8 @@ ALTER PROJECT SET OPTIONS (default_location = 'nope', `region-us.default_time_zo
 # The values are validated in an order of their own
 ALTER PROJECT SET OPTIONS (`region-us.query_runtime` = 'nope', `region-us.default_kms_key_name` = 'nope')
   'nope' is not a valid value; failed to set 'query_runtime' in project OPTIONS
+ALTER ORGANIZATION SET OPTIONS (`region-us.reservation_attribution_mode` = 'PROJECT_LEVEL', `region-us.reusable_column_aliases_mode` = 'nope')
+  'PROJECT_LEVEL' is not a valid value; failed to set 'reservation_attribution_mode' in organization OPTIONS
 ALTER PROJECT SET OPTIONS (`region-us.default_query_optimizer_options` = 'nope', `region-us.default_kms_key_name` = 'nope')
   Expression specified for 'default_kms_key_name' failed validation: KMS Key should be in the following format: projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}…Provided: nope
 ALTER PROJECT SET OPTIONS (`region-us.default_interactive_query_queue_timeout_ms` = 172800001, `region-us.default_query_job_timeout_ms` = 1)

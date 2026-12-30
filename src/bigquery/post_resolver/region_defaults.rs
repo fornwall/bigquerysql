@@ -30,7 +30,7 @@ const DEFAULT_LOCATION: &str = "default_location";
 const RESERVATION_FAIRNESS: &str = "enable_reservation_based_fairness";
 
 /// The options in the order in which BigQuery validates their values.
-const OPTIONS: [(&str, Takes); 18] = [
+const OPTIONS: [(&str, Takes); 23] = [
     ("default_kms_key_name", T::String),
     ("default_time_zone", T::String),
     ("default_query_job_timeout_ms", T::Int64),
@@ -55,10 +55,31 @@ const OPTIONS: [(&str, Takes); 18] = [
         T::Name("StorageBillingModel", "LOGICAL PHYSICAL"),
     ),
     ("query_runtime", T::Name("QueryRuntime", "ADVANCED")),
+    (
+        "reservation_attribution_mode",
+        T::Name(
+            "ReservationAttributionMode",
+            "RESERVATION_ATTRIBUTION_MODE_PROJECT_LEVEL \
+             RESERVATION_ATTRIBUTION_MODE_NO_ATTRIBUTION",
+        ),
+    ),
+    (
+        "reservation_override_mode",
+        T::Name(
+            "BigQueryConfig.ReservationOverrideMode",
+            "ALLOW_ANY_OVERRIDE DENY_OVERRIDE_TO_NONE DENY_ANY_OVERRIDE",
+        ),
+    ),
+    (
+        "reusable_column_aliases_mode",
+        T::Name("BigQueryConfig.ReusableColumnAliasesMode", "ON OFF"),
+    ),
+    ("disable_on_demand_billing", T::Bool),
     ("enable_fine_grained_dataset_acls_option", T::Bool),
     ("enable_global_queries_data_access", T::Bool),
     ("enable_global_queries_execution", T::Bool),
     ("enable_info_schema_storage", T::Bool),
+    ("exclude_biglake_in_datasets_list", T::Bool),
     (RESERVATION_FAIRNESS, T::Bool),
     (DEFAULT_LOCATION, T::String),
 ];
@@ -204,7 +225,7 @@ fn settable(entity: &Entity, setting: &Setting<'_>, value: &Value) -> Result<()>
         (_, Value::Int64(0)) => Some("0"),
         (_, Value::String(text)) if text.is_empty() => Some("the empty string"),
         (T::Name(_, names), Value::String(text))
-            if name != "query_runtime" && !is_one_of(names, text) =>
+            if name.starts_with("default_") && !is_one_of(names, text) =>
         {
             Some(&**text)
         }
