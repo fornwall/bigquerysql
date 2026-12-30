@@ -3,9 +3,8 @@
 /// The `(year, month, day)` of `days` days after 1970-01-01, counting
 /// backwards for negative `days`; years before 1 are astronomical (0 is 1 BC).
 pub fn civil_from_days(days: i64) -> (i32, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let day_of_era = z - era * 146_097;
+    let days = days + 719_468;
+    let (era, day_of_era) = (days.div_euclid(146_097), days.rem_euclid(146_097));
     let year_of_era =
         (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let year = year_of_era + era * 400;
@@ -31,12 +30,7 @@ pub fn civil_from_days(days: i64) -> (i32, u32, u32) {
 /// meaningless count.
 pub fn days_from_civil(year: i32, month: u32, day: u32) -> i32 {
     let shifted_year = i64::from(year) - i64::from(month <= 2);
-    let era = if shifted_year >= 0 {
-        shifted_year
-    } else {
-        shifted_year - 399
-    } / 400;
-    let year_of_era = shifted_year - era * 400;
+    let (era, year_of_era) = (shifted_year.div_euclid(400), shifted_year.rem_euclid(400));
     let month_piece = i64::from(if month > 2 { month - 3 } else { month + 9 });
     let day_of_year = (153 * month_piece + 2) / 5 + i64::from(day) - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
@@ -56,10 +50,11 @@ pub fn days_in_month(year: i32, month: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::temporal::{MAX_EPOCH_DAY, MIN_EPOCH_DAY};
     use super::{civil_from_days, days_from_civil, days_in_month};
 
-    const FIRST: i64 = -719_162 - 1;
-    const LAST: i64 = 2_932_896 + 1;
+    const FIRST: i64 = MIN_EPOCH_DAY as i64 - 1;
+    const LAST: i64 = MAX_EPOCH_DAY as i64 + 1;
 
     #[test]
     fn every_reachable_day_round_trips_and_every_month_ends_on_its_length() {

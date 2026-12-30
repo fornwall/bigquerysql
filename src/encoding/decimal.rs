@@ -9,7 +9,7 @@
 //! that drop digits round half away from zero, as BigQuery does.
 
 use super::double::decompose;
-use super::{split_sign, trim_ascii_space};
+use super::{split_exponent, split_sign, trim_ascii_space};
 use std::cmp::Ordering;
 
 /// One of BigQuery's two decimal types.
@@ -269,13 +269,10 @@ fn parse(text: &str, kind: DecimalKind, excess: ExcessDigits) -> Option<(bool, U
 /// The exponent `text` plus `scale`. An exponent too large for an `i64` still multiplies a zero,
 /// except after a `+`.
 fn parse_exponent(text: &str, scale: i64) -> Option<i64> {
-    let (_, digits) = split_sign(text);
-    if digits.is_empty() || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
-        return None;
-    }
+    let (is_negative, _) = split_exponent(text)?;
     match text.parse::<i64>() {
         Ok(exponent) => exponent.checked_add(scale),
-        Err(_) if text.starts_with('-') => Some(i64::MIN),
+        Err(_) if is_negative => Some(i64::MIN),
         Err(_) if text.starts_with('+') => None,
         Err(_) => Some(i64::MAX),
     }

@@ -27,7 +27,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `dialect::RESERVED_KEYWORDS` replaces `reservable_keyword_names()` and `reserves_keyword()`.
 - `UserDefinedFunction::window` replaces `catalog_function_options`.
 - `ResolvedFunctionBody::nodes()` yields the aggregates of a body before its expression.
-- `encoding::decimal::numeric_coefficient_from_double` returns `None` in place of an error.
+- `encoding::decimal::numeric_coefficient_from_double` returns `None` in place of an error, and
+  `encoding::double::format_g` takes no flags.
 - `parse_statements` reads the statements of a script, as `parse_script_statements` did.
 - `Catalog::read_table_snapshot` only evaluates the time of `FOR SYSTEM_TIME AS OF`, and
   `find_table_at` checks that the table existed then, in place of `SnapshotChecks`.

@@ -1,6 +1,6 @@
 //! `FLOAT64` text: BigQuery's printed forms and its parser.
 
-use super::{split_sign, strip_hex_prefix, trim_ascii_space};
+use super::{split_exponent, split_sign, strip_hex_prefix, trim_ascii_space};
 
 /// The shortest of C's `%.15g` and `%.17g` forms of `d` that reads back as
 /// `d`; non-finite values print as `inf`, `-inf` and `nan`.
@@ -14,10 +14,10 @@ use super::{split_sign, strip_hex_prefix, trim_ascii_space};
 /// ```
 pub fn render(d: f64) -> String {
     let mut out = String::with_capacity(24);
-    write_g(&mut out, d, 15, false, false);
+    write_g(&mut out, d, 15);
     if out.parse() != Ok(d) {
         out.clear();
-        write_g(&mut out, d, 17, false, false);
+        write_g(&mut out, d, 17);
     }
     out
 }
@@ -25,71 +25,51 @@ pub fn render(d: f64) -> String {
 /// C's `%g` form of `x` (six significant digits), as BigQuery's error
 /// messages print doubles.
 pub fn six_digits(x: f64) -> String {
-    format_g(x, 6, false, false)
+    format_g(x, 6)
 }
 
-/// C's `%.{precision}g` form of `x`: `keep_trailing_zeros` adds the `#` flag
-/// and `upper_case` selects `%G`.
-pub fn format_g(x: f64, precision: usize, keep_trailing_zeros: bool, upper_case: bool) -> String {
+/// C's `%.{precision}g` form of `x`, for a `precision` of at least 1.
+pub fn format_g(x: f64, precision: usize) -> String {
     let mut out = String::new();
-    write_g(&mut out, x, precision, keep_trailing_zeros, upper_case);
+    write_g(&mut out, x, precision);
     out
 }
 
-fn write_g(
-    out: &mut String,
-    x: f64,
-    precision: usize,
-    keep_trailing_zeros: bool,
-    upper_case: bool,
-) {
+/// Writes [`format_g`] to `out`, which is empty.
+fn write_g(out: &mut String, x: f64, precision: usize) {
     use std::fmt::Write;
     const INFALLIBLE: &str = "writing to a String cannot fail";
     if !x.is_finite() {
-        out.push_str(match (x.is_nan(), x < 0.0, upper_case) {
-            (true, _, false) => "nan",
-            (true, _, true) => "NAN",
-            (false, true, false) => "-inf",
-            (false, true, true) => "-INF",
-            (false, false, false) => "inf",
-            (false, false, true) => "INF",
+        out.push_str(match (x.is_nan(), x < 0.0) {
+            (true, _) => "nan",
+            (false, true) => "-inf",
+            (false, false) => "inf",
         });
         return;
     }
-    let p = precision.max(1);
-    let start = out.len();
-    write!(out, "{:.*e}", p - 1, x).expect(INFALLIBLE);
-    let epos = start
-        + out[start..]
-            .find('e')
-            .expect("`{:e}` on a finite f64 always writes an exponent");
-    let exp: i32 = out[epos + 1..]
+    write!(out, "{:.*e}", precision - 1, x).expect(INFALLIBLE);
+    let at = out
+        .find('e')
+        .expect("`{:e}` on a finite f64 always writes an exponent");
+    let exponent: i32 = out[at + 1..]
         .parse()
         .expect("`{:e}` on a finite f64 writes a decimal exponent");
-    if exp < -4 || exp >= p as i32 {
-        out.truncate(epos);
-        finish_fraction(out, start, keep_trailing_zeros);
-        out.push(if upper_case { 'E' } else { 'e' });
-        out.push(if exp < 0 { '-' } else { '+' });
-        write!(out, "{:02}", exp.unsigned_abs()).expect(INFALLIBLE);
+    if exponent < -4 || exponent >= precision as i32 {
+        out.truncate(at);
+        trim_fraction(out);
+        let sign = if exponent < 0 { '-' } else { '+' };
+        write!(out, "e{sign}{:02}", exponent.unsigned_abs()).expect(INFALLIBLE);
     } else {
-        out.truncate(start);
-        write!(out, "{x:.*}", (p as i32 - 1 - exp).max(0) as usize).expect(INFALLIBLE);
-        finish_fraction(out, start, keep_trailing_zeros);
+        out.clear();
+        write!(out, "{x:.*}", (precision as i32 - 1 - exponent) as usize).expect(INFALLIBLE);
+        trim_fraction(out);
     }
 }
 
-fn finish_fraction(out: &mut String, start: usize, keep_trailing_zeros: bool) {
-    let has_a_point = out[start..].contains('.');
-    if keep_trailing_zeros {
-        if !has_a_point {
-            out.push('.');
-        }
-    } else if has_a_point {
-        out.truncate(out.trim_end_matches('0').len());
-        if out.ends_with('.') {
-            out.pop();
-        }
+/// Removes the zeros at the end of a fraction, and the point if nothing else is left of it.
+fn trim_fraction(out: &mut String) {
+    if out.contains('.') {
+        out.truncate(out.trim_end_matches('0').trim_suffix('.').len());
     }
 }
 
@@ -205,13 +185,10 @@ fn parse_hexadecimal(text: &str) -> Option<f64> {
 }
 
 fn parse_binary_exponent(text: &str) -> Option<i64> {
-    let (negative, digits) = split_sign(text);
-    if digits.is_empty() || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
-        return None;
-    }
+    let (is_negative, digits) = split_exponent(text)?;
     // More than enough to round any mantissa to zero or infinity.
     let exponent = digits.parse().unwrap_or(i64::MAX).min(999_999_999);
-    Some(if negative { -exponent } else { exponent })
+    Some(if is_negative { -exponent } else { exponent })
 }
 
 #[cfg(test)]
@@ -249,25 +226,15 @@ mod tests {
     }
 
     #[test]
-    fn precision_and_flags_format_as_in_c() {
-        #[rustfmt::skip]
-        let cases = [
-            (9.9999e-5, 5, false, false, "9.9999e-05"), (9.9999e-5, 4, false, false, "0.0001"),
-            (999.9, 3, false, false, "1e+03"), (999.4, 3, false, false, "999"),
-            (1.5, 0, false, false, "2"), (2.5, 1, false, false, "2"),
-            (1.0, 6, true, false, "1.00000"), (1e20, 6, true, false, "1.00000e+20"),
-            (1.0, 1, true, false, "1."), (1e20, 1, true, false, "1.e+20"),
-            (0.5, 6, true, false, "0.500000"),
-            (1e20, 6, false, true, "1E+20"), (1e20, 6, true, true, "1.00000E+20"),
-            (f64::NAN, 6, false, true, "NAN"), (f64::NEG_INFINITY, 6, false, true, "-INF"),
-            (f64::INFINITY, 6, false, true, "INF"),
-        ];
-        for (d, precision, keep_zeros, upper, want) in cases {
-            assert_eq!(
-                format_g(d, precision, keep_zeros, upper),
-                want,
-                "{d:e} {precision}"
-            );
+    fn a_precision_formats_as_in_c() {
+        for (d, precision, want) in [
+            (9.9999e-5, 5, "9.9999e-05"),
+            (9.9999e-5, 4, "0.0001"),
+            (999.9, 3, "1e+03"),
+            (999.4, 3, "999"),
+            (2.5, 1, "2"),
+        ] {
+            assert_eq!(format_g(d, precision), want, "{d:e} {precision}");
         }
     }
 

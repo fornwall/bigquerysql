@@ -66,22 +66,20 @@ impl Interval {
 impl fmt::Display for Interval {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sign = |is_negative| if is_negative { "-" } else { "" };
-        let total_months = self.months.unsigned_abs();
-        let total_nanos = self.nanos.unsigned_abs();
-        let seconds = total_nanos / 1_000_000_000;
+        let (months, nanos) = (self.months.abs(), self.nanos.abs());
         let mut fraction = String::new();
-        push_fraction(&mut fraction, (total_nanos % 1_000_000_000) as u64, 9);
+        push_fraction(&mut fraction, (nanos % NANOS_IN_SECOND) as u64, 9);
         write!(
             f,
             "{}{}-{} {} {}{}:{}:{}{fraction}",
             sign(self.months < 0),
-            total_months / 12,
-            total_months % 12,
+            months / MONTHS_IN_YEAR,
+            months % MONTHS_IN_YEAR,
             self.days,
             sign(self.nanos < 0),
-            seconds / 3600,
-            seconds / 60 % 60,
-            seconds % 60,
+            nanos / NANOS_IN_HOUR,
+            nanos % NANOS_IN_HOUR / NANOS_IN_MINUTE,
+            nanos % NANOS_IN_MINUTE / NANOS_IN_SECOND,
         )
     }
 }
@@ -105,11 +103,11 @@ pub const NANOS_IN_HOUR: i128 = 60 * NANOS_IN_MINUTE;
 
 const MAX_YEARS: i64 = 10000;
 /// The largest magnitude of the month part: 10,000 years.
-const MAX_MONTHS: i64 = 12 * MAX_YEARS;
+const MAX_MONTHS: i64 = MONTHS_IN_YEAR * MAX_YEARS;
 /// The largest magnitude of the day part: 10,000 years of 366 days.
 const MAX_DAYS: i64 = 366 * MAX_YEARS;
 /// The largest magnitude of the time part in microseconds: [`MAX_DAYS`] days.
-const MAX_MICROS: i64 = 86_400 * MICROS_IN_SECOND * MAX_DAYS;
+const MAX_MICROS: i64 = 24 * MICROS_IN_HOUR * MAX_DAYS;
 /// The largest magnitude of the time part in nanoseconds: [`MAX_DAYS`] days.
 const MAX_NANOS: i128 = 1000 * MAX_MICROS as i128;
 

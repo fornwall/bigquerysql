@@ -32,6 +32,13 @@ fn split_sign(text: &str) -> (bool, &str) {
     }
 }
 
+/// [`split_sign`] of the exponent of a number, which has nothing but digits after its sign.
+fn split_exponent(text: &str) -> Option<(bool, &str)> {
+    let (is_negative, digits) = split_sign(text);
+    let is_exponent = !digits.is_empty() && digits.bytes().all(|digit| digit.is_ascii_digit());
+    is_exponent.then_some((is_negative, digits))
+}
+
 /// Takes one of `chars` off the front of `text`.
 fn take_char<const N: usize>(text: &mut &str, chars: [char; N]) -> Option<()> {
     *text = text.strip_prefix(chars)?;
