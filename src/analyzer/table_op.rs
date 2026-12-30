@@ -430,7 +430,7 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
             if out.is_empty() {
                 out.push('_');
             }
-            let _ = write!(out, "{year:04}_{month:02}_{day:02}");
+            let _ = write!(out, "{year}_{month:02}_{day:02}");
         }
         (r::Value::Struct(values), Type::Struct(fields)) => {
             for (index, (value, field)) in values.iter().zip(fields.iter()).enumerate() {
