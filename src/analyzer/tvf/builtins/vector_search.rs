@@ -1,7 +1,8 @@
 use super::Arguments;
 use crate::ascii::AsciiCase as _;
 use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
+    Column, TableKind, TableValuedFunctionArgument as Argument,
+    TableValuedFunctionArgumentKind as Kind,
 };
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -353,6 +354,10 @@ fn check_base_query(mut scan: &r::Scan) -> Result<&r::TableScan> {
     let mut has_project = false;
     loop {
         scan = match scan {
+            r::Scan::Table(scan) if scan.table.kind == TableKind::View => reject!(
+                "Only SELECT expressions and WHERE clauses are allowed in the 1st argument for \
+                 VECTOR_SEARCH. Logical views are not supported yet."
+            ),
             r::Scan::Table(table) => return Ok(table),
             r::Scan::Project(project) if !has_project => {
                 has_project = true;

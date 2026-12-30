@@ -363,6 +363,12 @@ SELECT 1 FROM VECTOR_SEARCH((SELECT text FROM (SELECT * FROM documents)), 'text'
 SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'Value', query_value => 'hello')
   No generation expression found for the column_to_search: Value.
 
+# VECTOR_SEARCH searches no view
+SELECT 1 FROM VECTOR_SEARCH(TABLE a_view, 'v', query_value => [1.0])
+  Only SELECT expressions and WHERE clauses are allowed in the 1st argument for VECTOR_SEARCH. Logical views are not supported yet.
+SELECT 1 FROM VECTOR_SEARCH((SELECT v FROM a_view WHERE x > 1), 'v', query_value => [1.0])
+  Only SELECT expressions and WHERE clauses are allowed in the 1st argument for VECTOR_SEARCH. Logical views are not supported yet.
+
 # VECTOR_SEARCH names the column that it cannot search
 # Dry runs over a table of bigquerytest-503519, there and in smallquery-primary-ondemand, on 2026-12-25.
 SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'No`such', query_value => [1.0])

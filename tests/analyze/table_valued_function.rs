@@ -1,6 +1,6 @@
 use crate::schema::table;
 use bigquerysql::catalog::{
-    SimpleTableValuedFunction, TableValuedFunctionArgument as Argument,
+    SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument as Argument,
     TableValuedFunctionArgumentKind as Kind, TableValuedFunctionResult as TableResult,
     TableValuedFunctionSignature as Signature,
 };
@@ -37,6 +37,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table(SimpleTable {
             is_external_object_table: true,
             ..table("objects", "uri STRING, size INT64")
+        })
+        .with_table(SimpleTable {
+            kind: TableKind::View,
+            ..table("a_view", "x INT64, v ARRAY<FLOAT64>")
         })
         .with_table_valued_function(fixed("AsWritten", vec![any_table().with_name("t")], &out))
         .with_table_valued_function(SimpleTableValuedFunction {
