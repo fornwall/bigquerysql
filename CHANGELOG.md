@@ -63,6 +63,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `encoding::geography`, which analysis did not use. `resolved::Value::Geography` holds the bytes in
   which the caller encodes the value.
 - `ast::visit::Node::as_table_path`: `catalog_paths()` finds the tables.
+- `ast::CallModifiers::is_empty`: a call without modifiers has `None` in place of them.
 
 ## 0.4.0 - 2026-12-29
 

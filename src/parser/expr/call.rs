@@ -148,7 +148,8 @@ impl Parser<'_> {
                 p.parse_call_argument()
             })
         };
-        let modifiers = self.parse_call_modifiers(!args.is_empty());
+        let modifiers = (!self.at(TokenKind::RParen))
+            .then(|| Box::new(self.parse_call_modifiers(!args.is_empty())));
         self.expect(TokenKind::RParen);
         (distinct, args, modifiers)
     }
@@ -165,7 +166,7 @@ impl Parser<'_> {
         ]) || self.at_with_outside_expression()
     }
 
-    fn parse_call_modifiers(&mut self, has_args: bool) -> Option<Box<CallModifiers>> {
+    fn parse_call_modifiers(&mut self, has_args: bool) -> CallModifiers {
         let mut m = CallModifiers {
             null_handling: self.eat_choice(&[
                 (kw::IGNORE, NullHandling::Ignore),
@@ -187,8 +188,7 @@ impl Parser<'_> {
         m.with_report = self.at(kw::WITH).then(|| self.parse_with_report());
         m.order_by = self.at(kw::ORDER).then(|| self.parse_order_by_clause());
         m.limit_offset = self.at(kw::LIMIT).then(|| self.parse_limit_offset());
-
-        (!m.is_empty()).then(|| Box::new(m))
+        m
     }
 
     fn parse_having_modifier(&mut self) -> HavingModifier {

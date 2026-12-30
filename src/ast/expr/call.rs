@@ -18,15 +18,6 @@ pub struct CallModifiers {
     pub limit_offset: Option<LimitOffset>,
 }
 
-impl CallModifiers {
-    /// Whether no modifier is written.
-    pub fn is_empty(&self) -> bool {
-        let mut nodes = Vec::new();
-        self.push_nodes(&mut nodes);
-        self.null_handling.is_none() && nodes.is_empty()
-    }
-}
-
 impl Nodes for CallModifiers {
     fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
         self.where_clause.push_nodes(out);
