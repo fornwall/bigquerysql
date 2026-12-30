@@ -109,11 +109,6 @@ const LANGUAGE_OPTIONS: [&str; 6] = [
     "container_request_concurrency",
 ];
 
-/// The first of `names` that `options` hold.
-fn first_option<'n>(options: &[r::ResolvedOption], names: &[&'n str]) -> Option<&'n str> {
-    names.iter().copied().find(|name| has_option(options, name))
-}
-
 /// The options that a stored function needs or may not have because of its language, which
 /// BigQuery checks after the value of each option.
 pub(super) fn language_options(language: &str, options: &OptionValues<'_>) -> Result<()> {

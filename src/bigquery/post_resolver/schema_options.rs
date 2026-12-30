@@ -5,25 +5,21 @@ const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
 pub(super) const TIME_TRAVEL_HOURS: std::ops::RangeInclusive<i64> = 48..=168;
 pub(super) const TIME_TRAVEL_HOURS_STEP: i64 = 24;
-const UNSUPPORTED_CREATE_OPTIONS: [&str; 3] =
-    ["primary_replica", "replica_kms_key", "failover_reservation"];
+
 pub(super) fn created_schema(
     schema: &r::CreateSchemaStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let options = values.check_options(&schema.option_list, &OptionTarget::Schema.into())?;
-    not_for_a_new_schema(&schema.option_list)?;
+    let refused = ["primary_replica", "replica_kms_key", "failover_reservation"];
+    if let Some(name) = first_option(&schema.option_list, &refused) {
+        reject!("CREATE SCHEMA does not support the option: {name}");
+    }
     expirations_are_positive(&options)?;
     collation::supported(&schema.collation_name)?;
     shortest_table_expiration(&options)?;
     labels::valid_labels(options.value("labels"))?;
     time_travel(&options)
-}
-
-fn not_for_a_new_schema(options: &[r::ResolvedOption]) -> Result<()> {
-    let mut unsupported = UNSUPPORTED_CREATE_OPTIONS.iter();
-    let unsupported = unsupported.find(|name| has_option(options, name));
-    reject_if(unsupported.map(|name| format!("CREATE SCHEMA does not support the option: {name}")))
 }
 
 pub(super) fn expirations_are_positive(options: &OptionValues<'_>) -> Result<()> {

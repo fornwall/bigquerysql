@@ -570,6 +570,11 @@ pub(super) fn has_option(options: &[r::ResolvedOption], name: &str) -> bool {
     named_option(options, name).is_some()
 }
 
+/// The first of `names` that `options` hold.
+fn first_option<'n>(options: &[r::ResolvedOption], names: &[&'n str]) -> Option<&'n str> {
+    names.iter().copied().find(|name| has_option(options, name))
+}
+
 /// The first option in `options` named `name`, matched case-insensitively.
 fn named_option<'o>(options: &'o [r::ResolvedOption], name: &str) -> Option<&'o r::ResolvedOption> {
     options

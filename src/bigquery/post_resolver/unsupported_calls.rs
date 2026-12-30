@@ -86,8 +86,9 @@ pub(super) fn unsupported_call(builtin: BuiltinFunction, args: &[r::Expr]) -> Re
     }
 }
 
-/// Whether BigQuery does not support `SAFE.` on the overload of `builtin` for `args`, though it supports it on another one. An untyped `NULL` selects the `STRING`
-/// overload of a JSON function (dry runs 2026-08-13 and 2026-08-19).
+/// Whether BigQuery does not support `SAFE.` on the overload of `builtin` for `args`, though it
+/// supports it on another one. An untyped `NULL` selects the `STRING` overload of a JSON function
+/// (dry runs 2026-08-13 and 2026-08-19).
 fn overload_does_not_support_safe(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
     let Some(first_argument) = args.first().map(r::Expr::ty) else {
         return false;
