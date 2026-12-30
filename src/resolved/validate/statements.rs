@@ -96,7 +96,8 @@ impl Validator<'_> {
                     self.check_annotations(&definition.ty, annotations);
                 }
                 if let Some(default) = &definition.default_value {
-                    self.check_expr_type("default value", &default.expression, &definition.ty);
+                    let expression = &default.checked_expression;
+                    self.check_expr_type("default value", expression, &definition.ty);
                 }
             }
             Node::AlterAction(AlterAction::AlterColumnSetDataType(set)) => {

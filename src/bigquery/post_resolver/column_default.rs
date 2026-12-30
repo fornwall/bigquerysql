@@ -38,9 +38,9 @@ fn column_default(
 ) -> Result<()> {
     let value = value_of_default(column, default, values)?;
     if let Some(value) = value
-        && !calls(&default.expression, Function::is_volatile)
+        && !calls(&default.checked_expression, Function::is_volatile)
     {
-        let ty = default.expression.ty();
+        let ty = default.checked_expression.ty();
         reject_value_if(value_outside_the_type(column, ty, parameters, &value))?;
     }
     Ok(())
@@ -58,18 +58,20 @@ fn value_of_default<'v>(
             "Invalid default value expression for column {column}; {reason}"
         ))
     };
-    if let Some(reason) = unknown_name(default).or_else(|| refused_part(&default.expression)) {
+    if let Some(reason) =
+        unknown_name(default).or_else(|| refused_part(&default.checked_expression))
+    {
         return invalid(&reason);
     }
-    let value = match default.expression.as_literal() {
+    let value = match default.checked_expression.as_literal() {
         Some(value) => Cow::Borrowed(value),
-        None => match values.evaluation(&for_the_user_of_the_check(&default.expression))? {
+        None => match values.evaluation(&for_the_user_of_the_check(&default.checked_expression))? {
             ConstantEvaluation::Evaluated(value) => Cow::Owned(value),
             ConstantEvaluation::EvaluationError(error) => return invalid(&error),
             ConstantEvaluation::NotEvaluated => return Ok(None),
         },
     };
-    if has_a_null_array_or_element(&value, default.expression.ty()) {
+    if has_a_null_array_or_element(&value, default.checked_expression.ty()) {
         return invalid(&format!(
             "Default value cannot contain NULL array or array with NULL element. Default value \
              expression: {}",
@@ -168,7 +170,7 @@ fn unknown_name(default: &r::ColumnDefaultValue) -> Option<String> {
     use crate::ast::visit::{Node, Visitable as _};
     let mut variables = Vec::new();
     let mut names_another = false;
-    for node in r::visit::Node::Expr(&default.expression).descendants() {
+    for node in r::visit::Node::Expr(&default.checked_expression).descendants() {
         match node.as_expr() {
             Some(r::Expr::Constant { constant }) => variables.push(&constant.name),
             Some(r::Expr::SystemVariable { .. }) => names_another = true,

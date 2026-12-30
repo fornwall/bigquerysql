@@ -727,7 +727,9 @@ trees! {
         name, type = &definition.ty, annotations, column, default_value,
         generated_column_info = definition.identity.as_ref().map(identity_node)
     }
-    ColumnDefaultValue("ColumnDefaultValue") |default| { expression, sql }
+    ColumnDefaultValue("ColumnDefaultValue") |default| {
+        expression = &default.checked_expression, sql
+    }
     ColumnAnnotations("ColumnAnnotations") |annotations| {
         collation_name, not_null?, option_list, child_list, type_parameters
     }

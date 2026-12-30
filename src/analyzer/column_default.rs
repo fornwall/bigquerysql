@@ -49,7 +49,7 @@ impl Analyzer<'_> {
             },
             |analyzer| analyzer.resolve_expr_in(CLAUSE, expr, scope),
         )?;
-        let expression = match column_type {
+        let checked_expression = match column_type {
             Some(ty) => {
                 self.coerce_expr_to_type(resolved, ty, Some(written), &|target, actual| {
                     format!(
@@ -61,7 +61,7 @@ impl Analyzer<'_> {
             None => resolved,
         };
         Ok(r::ColumnDefaultValue {
-            expression,
+            checked_expression,
             sql: self.src[written.start..written.end].to_string(),
         })
     }

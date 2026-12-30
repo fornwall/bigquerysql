@@ -32,7 +32,10 @@ tree_types! {
 
     /// A column's `DEFAULT` expression.
     pub struct ColumnDefaultValue {
-        pub expression: Expr,
+        /// The expression in [`Catalog::request_option_time_zone`](crate::Catalog), in which
+        /// BigQuery checks it when a statement defines the column. It is not what a row gets: that
+        /// is `sql`, analyzed in the time zone of what writes the row.
+        pub checked_expression: Expr,
         /// The expression's text as written.
         pub sql: String,
     }

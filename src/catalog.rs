@@ -228,8 +228,8 @@ pub trait Catalog {
     }
 
     /// The default time zone in which analysis reads the constants of
-    /// [`ConstantEvaluator::Request`], the default values of columns and the expression of a
-    /// table's `FOR SYSTEM_TIME AS OF` clause, overriding the one in
+    /// [`ConstantEvaluator::Request`], the default values of columns to check them, and the
+    /// expression of a table's `FOR SYSTEM_TIME AS OF` clause, overriding the one in
     /// [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
     ///
     /// In BigQuery it is `America/Los_Angeles` in a request that does not set `@@time_zone`.
