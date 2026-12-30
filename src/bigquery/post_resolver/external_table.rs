@@ -27,7 +27,7 @@ pub(super) fn unsupported_clause(create: &r::CreateExternalTableStmt) -> Result<
 pub(super) fn options(
     create: &r::CreateExternalTableStmt,
     values: &mut OptionValueChecker<'_>,
-    time_zones: Option<&dyn crate::TimeZoneOffsets>,
+    context: &Context<'_>,
 ) -> Result<FileOptions> {
     let mut files = FileOptions::new(OptionTarget::ExternalTable);
     let list = OptionTarget::ExternalTable.into();
@@ -39,7 +39,8 @@ pub(super) fn options(
     files.check(
         !create.base.column_definition_list.is_empty(),
         create.with_partition_columns.is_some(),
-        time_zones,
+        context.options.time_zone_offsets.as_deref(),
+        context.catalog,
     )?;
     Ok(files)
 }

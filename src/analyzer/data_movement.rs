@@ -132,6 +132,7 @@ impl Analyzer<'_> {
             stmt.elements.is_some(),
             stmt.with_partition_columns.is_some(),
             self.analyze_options.time_zone_offsets.as_deref(),
+            self.catalog,
         )?;
         if let Some(error) = load_data_error(&uris, stmt.with_connection.is_some()) {
             reject!("{error}");

@@ -216,14 +216,8 @@ LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', time_zone = 'UTC')
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', date_format = 'YYYY-MM-DD')
 
-# Load data date and time options are not read
-# Unimplemented: the elements of a format, and the names of time zones unless the caller supplies
-# them.
-LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', date_format = 'x')
-  BigQuery: Invalid format for option 'date_format': Cannot find matched format element at 0
-LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', date_format = 'x')
-  Option 'date_format' not supported for format AVRO
-  BigQuery: Invalid format for option 'date_format': Cannot find matched format element at 0
+# The name of a time zone is not checked
+# Unimplemented: unless the caller supplies the names.
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV', time_zone = 'Not/AZone')
   BigQuery: time_zone Not/AZone is not valid.
 

@@ -338,8 +338,7 @@ fn declaration(
         S::CreateExternalTable(create) => {
             external_table::unsupported_clause(create)?;
             deferred.report(Before::Declaration)?;
-            let time_zones = context.options.time_zone_offsets.as_deref();
-            let files = external_table::options(create, values, time_zones)?;
+            let files = external_table::options(create, values, &context)?;
             let columns = &create.base.column_definition_list;
             let mut walk = ColumnWalk::new(OptionTarget::ExternalTableColumn, values);
             walk.annotated_columns(columns)?;

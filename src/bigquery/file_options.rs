@@ -1,13 +1,13 @@
 //! The formats of the files BigQuery reads, and its rules for the options of `LOAD DATA ... FROM
 //! FILES` and `CREATE EXTERNAL TABLE`.
 
-use crate::TimeZoneOffsets;
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::ddl_option::{FILE_FORMATS, OptionTarget, lookup};
 use crate::bigquery::option_setting::unevaluated_option;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::error::Result;
 use crate::resolved::Value;
+use crate::{Catalog, TimeZoneOffsets, Type};
 use std::fmt;
 
 /// What errors call the format of an object table.
@@ -16,12 +16,13 @@ pub(crate) const OBJECT_TABLE_FORMAT: &str = "UNKNOWN_FORMAT";
 /// The formats a table can be defined over but not loaded from.
 const NOT_LOADED: [&str; 3] = ["CLOUD_BIGTABLE", "DATASTORE_BACKUP", "GOOGLE_SHEETS"];
 
-/// The options for how a file writes dates and times. BigQuery's errors call each `date_format`.
-const TIME_FORMATS: [&str; 4] = [
-    "date_format",
-    "datetime_format",
-    "time_format",
-    "timestamp_format",
+/// The options for how a file writes dates and times, in the order BigQuery checks them. Its error
+/// for a format of files that takes none of them calls each `date_format`.
+const TIME_FORMATS: [(&str, Type); 4] = [
+    ("date_format", Type::Date),
+    ("datetime_format", Type::Datetime),
+    ("time_format", Type::Time),
+    ("timestamp_format", Type::Timestamp),
 ];
 
 /// The options only some formats take, with those formats, in the order BigQuery checks them.
@@ -88,8 +89,9 @@ impl FileOptions {
         declares_columns: bool,
         has_partition_columns: bool,
         time_zones: Option<&dyn TimeZoneOffsets>,
+        catalog: &dyn Catalog,
     ) -> Result<()> {
-        self.check_in_order(declares_columns, has_partition_columns, time_zones)
+        self.check_in_order(declares_columns, has_partition_columns, time_zones, catalog)
             .map_err(|message| {
                 if self.unknown.is_empty() {
                     invalid!("{message}")
@@ -100,14 +102,12 @@ impl FileOptions {
     }
 
     /// The rules in the order BigQuery applies them, each with its message.
-    ///
-    /// The elements of `date_format` and its like are not checked, so a malformed one is accepted
-    /// or, where a later rule rejects the statement, reported as that rule words it.
     fn check_in_order(
         &self,
         declares_columns: bool,
         has_partition_columns: bool,
         time_zones: Option<&dyn TimeZoneOffsets>,
+        catalog: &dyn Catalog,
     ) -> std::result::Result<(), String> {
         reject_if(
             !has_partition_columns && self.is_set("hive_partition_uri_prefix"),
@@ -175,7 +175,13 @@ impl FileOptions {
                 format_args!("option 'time_zone' is not supported for format {format}"),
             )?;
         }
-        let sets_date_format = TIME_FORMATS.iter().any(|option| self.is_set(option));
+        for (option, ty) in &TIME_FORMATS {
+            let format = self.string(option);
+            if let Some(problem) = format.and_then(|format| catalog.unusable_format(ty, format)) {
+                return Err(format!("Invalid format for option '{option}': {problem}"));
+            }
+        }
+        let sets_date_format = TIME_FORMATS.iter().any(|(option, _)| self.is_set(option));
         reject_if(
             !is_text && sets_date_format,
             format_args!("Option 'date_format' not supported for format {format}"),

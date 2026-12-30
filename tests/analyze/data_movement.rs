@@ -1,6 +1,6 @@
 use super::{catalog, tree};
 use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
-use bigquerysql::{Catalog, ErrorKind, resolved as r};
+use bigquerysql::{Catalog, ErrorKind, Type, resolved as r};
 
 fn load(options: &str) -> String {
     format!("LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x'], {options})")
@@ -102,4 +102,55 @@ fn load_data_checks_a_computed_option_once_the_catalog_evaluates_it() {
     // Unevaluated, the value may be the error BigQuery reports first.
     let error = tree(&catalog(), &sql.replace("'CSV'", "'JSON', quote = 'ab'")).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
+}
+
+/// Reads the format `ok` of a date or time, and no other.
+struct ReadsOneFormat;
+
+impl Catalog for ReadsOneFormat {
+    fn unusable_format(&self, ty: &Type, format: &str) -> Option<String> {
+        (format != "ok").then(|| format!("no {format} of {ty}"))
+    }
+}
+
+/// Dry runs of 2026-12-30, whose formats are `nope`, `Q` and the like.
+#[test]
+fn the_formats_of_dates_and_times_are_checked_in_turn_before_the_format_of_the_files() {
+    for (options, message) in [
+        (
+            "format = 'AVRO', date_format = 'ok'",
+            "Option 'date_format' not supported for format AVRO",
+        ),
+        (
+            "format = 'AVRO', date_format = 'x'",
+            "Invalid format for option 'date_format': no x of DATE",
+        ),
+        (
+            "format = 'CSV', time_format = 'x', date_format = 'y'",
+            "Invalid format for option 'date_format': no y of DATE",
+        ),
+        (
+            "format = 'CSV', timestamp_format = 'x', datetime_format = 'y'",
+            "Invalid format for option 'datetime_format': no y of DATETIME",
+        ),
+        (
+            "format = 'CSV', enable_logical_types = TRUE, time_format = 'x'",
+            "Invalid format for option 'time_format': no x of TIME",
+        ),
+        (
+            "format = 'CSV', timestamp_format = 'x', skip_leading_rows = -1",
+            "skip_leading_rows may not be negative.",
+        ),
+        (
+            "format = 'PARQUET', timestamp_format = 'x', time_zone = 'UTC'",
+            "option 'time_zone' is not supported for format PARQUET",
+        ),
+    ] {
+        let external = format!("CREATE EXTERNAL TABLE d.t OPTIONS(uris = ['gs://b/x'], {options})");
+        for sql in [load(options), external] {
+            let error = tree(&ReadsOneFormat, &sql).unwrap_err();
+            assert_eq!(error.message(), message, "{sql}");
+        }
+    }
+    tree(&ReadsOneFormat, &load("format = 'CSV', date_format = 'ok'")).unwrap();
 }
