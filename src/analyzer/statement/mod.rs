@@ -24,13 +24,7 @@ pub(crate) fn analyze(
 ) -> Result<Analysis> {
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     let resolved = resolve(&mut analyzer, stmt).map_err(|error| {
-        let request = Request {
-            statement: stmt,
-            sql: src,
-            catalog,
-            options: analyze_options,
-        };
-        request.error_before_analysis_or(error)
+        Request::new(stmt, src, catalog, analyze_options).error_before_analysis_or(error)
     })?;
     finish_analysis(&mut analyzer, resolved, src, AnalysisRoot::Statement, None)
 }

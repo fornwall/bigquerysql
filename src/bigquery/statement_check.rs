@@ -31,8 +31,6 @@ pub(crate) fn statement_check(statement: &ast::Statement) -> StatementCheck {
         | S::Rollback(_)
         | S::SingleAssignment(_)
         | S::AssignmentFromStruct(_)
-        | S::VariableDeclaration(_)
-        | S::BeginEndBlock(_)
         | S::CreateProcedure(_) => Continue,
         S::CreateTable(table) if table.scope == ast::CreateScope::Temporary => Skip,
         S::CreateFunction(function) if function.scope == ast::CreateScope::Temporary => Continue,
@@ -42,7 +40,6 @@ pub(crate) fn statement_check(statement: &ast::Statement) -> StatementCheck {
         | S::CreateView(_)
         | S::CreateModel(_)
         | S::Call(_)
-        | S::Raise(_)
         | S::ExecuteImmediate(_) => Stop,
         S::Drop(drop) => drop_check(drop.object_kind),
         S::Alter(alter) => match alter.object {

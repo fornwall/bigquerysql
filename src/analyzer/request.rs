@@ -30,13 +30,27 @@ use crate::resolved as r;
 /// or parameter types behind for the analysis itself.
 #[derive(Clone, Copy)]
 pub(crate) struct Request<'a> {
-    pub(crate) statement: &'a ast::Statement,
-    pub(crate) sql: &'a str,
-    pub(crate) catalog: &'a dyn Catalog,
-    pub(crate) options: &'a AnalyzeOptions,
+    statement: &'a ast::Statement,
+    sql: &'a str,
+    catalog: &'a dyn Catalog,
+    options: &'a AnalyzeOptions,
 }
 
 impl<'a> Request<'a> {
+    pub(crate) fn new(
+        statement: &'a ast::Statement,
+        sql: &'a str,
+        catalog: &'a dyn Catalog,
+        options: &'a AnalyzeOptions,
+    ) -> Self {
+        Request {
+            statement,
+            sql,
+            catalog,
+            options,
+        }
+    }
+
     fn analyzer(&self) -> Analyzer<'a> {
         Analyzer::new(
             self.catalog,
@@ -364,12 +378,7 @@ pub(crate) fn read_snapshot_times(
     options: &AnalyzeOptions,
 ) -> Result<()> {
     if let Node::Statement(statement) = node {
-        let request = Request {
-            statement,
-            sql,
-            catalog,
-            options,
-        };
+        let request = Request::new(statement, sql, catalog, options);
         return request
             .evaluate_snapshot_times()
             .map_err(|error| request.unsupported_table_or(error));

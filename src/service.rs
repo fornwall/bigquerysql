@@ -30,13 +30,7 @@ pub fn analyze_request(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    Request {
-        statement,
-        sql,
-        catalog,
-        options,
-    }
-    .analyze()
+    Request::new(statement, sql, catalog, options).analyze()
 }
 
 /// Evaluates what BigQuery evaluates in a request before it decides where to run it: the
@@ -47,14 +41,9 @@ pub fn evaluate_before_routing(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    Request {
-        statement,
-        sql,
-        catalog,
-        options,
-    }
-    .evaluate_before_routing()
-    .map(drop)
+    Request::new(statement, sql, catalog, options)
+        .evaluate_before_routing()
+        .map(drop)
 }
 
 /// Checks what BigQuery checks before it finds the dataset of the table, view, function or model
@@ -66,13 +55,7 @@ pub fn check_before_target_dataset(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    Request {
-        statement,
-        sql,
-        catalog,
-        options,
-    }
-    .check_before_target_dataset()
+    Request::new(statement, sql, catalog, options).check_before_target_dataset()
 }
 
 /// The tables that a statement names: those that its queries read, and those that it writes, copies,
@@ -145,13 +128,7 @@ pub mod stored_body {
             StatementKind::CreateTableFunction(create) => create.options = None,
             _ => {}
         }
-        Request {
-            statement: &statement,
-            sql,
-            catalog,
-            options,
-        }
-        .look_up_routine_reads()?;
+        Request::new(&statement, sql, catalog, options).look_up_routine_reads()?;
         analyzer::analyze(&statement, sql, catalog, options)
     }
 }

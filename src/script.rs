@@ -190,7 +190,7 @@ fn check_declarations<'a>(
         match &statement.kind {
             S::CreateProcedure(_) => {
                 let mut declared = DeclaredVariables::default();
-                check_nested_lists(statement, |body| {
+                check_nested_lists(statement, &mut |body| {
                     check_declarations(body, false, &mut declared)
                 })?;
             }
@@ -206,7 +206,7 @@ fn check_declarations<'a>(
                 }
             }
             _ => {
-                check_nested_lists(statement, |nested| {
+                check_nested_lists(statement, &mut |nested| {
                     check_declarations(nested, false, declared)
                 })?;
             }
@@ -233,7 +233,7 @@ fn check_location_is_set_first(list: &ast::StatementList, mut is_first: bool) ->
             );
         }
         is_first = false;
-        check_nested_lists(statement, |nested| {
+        check_nested_lists(statement, &mut |nested| {
             check_location_is_set_first(nested, false)
         })?;
     }
@@ -249,7 +249,7 @@ fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
         if matches!(statement.kind, S::CreateProcedure(_)) {
             continue;
         }
-        check_nested_lists(statement, check_statement_kinds)?;
+        check_nested_lists(statement, &mut check_statement_kinds)?;
     }
     Ok(())
 }
@@ -257,7 +257,7 @@ fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
 /// Checks the statement lists directly inside a statement, in source order.
 fn check_nested_lists<'a>(
     statement: &'a ast::Statement,
-    mut check: impl FnMut(&'a ast::StatementList) -> Result<()>,
+    check: &mut dyn FnMut(&'a ast::StatementList) -> Result<()>,
 ) -> Result<()> {
     match &statement.unhinted().kind {
         S::BeginEndBlock(block) => {
@@ -306,7 +306,7 @@ fn check_re_raises(list: &ast::StatementList, in_handler: bool) -> Result<()> {
             }
             S::CreateProcedure(_) => {}
             _ => {
-                check_nested_lists(statement, |nested| check_re_raises(nested, in_handler))?;
+                check_nested_lists(statement, &mut |nested| check_re_raises(nested, in_handler))?;
             }
         }
     }
@@ -337,7 +337,7 @@ fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
             S::CreateProcedure(_) => depth,
             _ => depth + 1,
         };
-        check_nested_lists(statement, |nested| check_nesting(nested, nested_depth))?;
+        check_nested_lists(statement, &mut |nested| check_nesting(nested, nested_depth))?;
     }
     Ok(())
 }
@@ -367,7 +367,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, enclosing: &mut Enclosing<'a>)
             S::Repeat(loop_) => (&loop_.label, true),
             S::ForIn(loop_) => (&loop_.label, true),
             _ => {
-                check_nested_lists(statement, |nested| check_labels(nested, enclosing))?;
+                check_nested_lists(statement, &mut |nested| check_labels(nested, enclosing))?;
                 continue;
             }
         };
@@ -377,7 +377,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, enclosing: &mut Enclosing<'a>)
             reject!(label.span, "Label {} already exists", label.name.name);
         }
         enclosing.push((label.as_ref(), is_loop));
-        check_nested_lists(statement, |nested| check_labels(nested, enclosing))?;
+        check_nested_lists(statement, &mut |nested| check_labels(nested, enclosing))?;
         enclosing.pop();
     }
     Ok(())
