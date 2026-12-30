@@ -39,24 +39,6 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - Analysis checks the body of a procedure in strict mode, unless `Catalog::check_procedure_body`,
   which returns an `Option`, does. `ProcedureBody::steps` replaces `span`.
 - `service::script::lone_statement` replaces `query_after_temporary_functions`.
-
-### Added
-
-- `service::analyze_script` analyzes a script as BigQuery's dry run does, and the module
-  `service::script` lets a program that runs scripts take part: `StepEvaluator`, `StepAnalyzer`,
-  `analyze_steps`, `analyze_procedure_body`, `assign_variables`, `dynamic_statement` and
-  `remove_temporary_function`.
-- `AnalyzeOptions::temporary_functions` and `in_procedure_body`, and
-  `service::object_name::reads_session_table`.
-
-### Removed
-
-- `statement_check`, `variable_type_error`, `analyze_variable_type` and
-  `unsupported_dynamic_statement` of `service::script`, which the functions above apply.
-
-### Added
-
-- `BuiltinFunction` has `AddMonths`, `MonthsBetween` and `NextDay`.
 - `Statement::CreateTable` is also `CREATE TABLE AS SELECT`: `CreateTableStmt::source` is what the
   rows come from. The sources of `CLONE`, `COPY` and `CREATE SNAPSHOT TABLE` are a `TableScan`.
 - Every resolved statement that stores, inserts or exports a query holds it as a `QueryStmt`, and
@@ -68,6 +50,21 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `Privilege::column_list` holds the names of columns, in place of `unit_list`, and
   `AlterIndexStmt::table_scan` is not optional.
 - The keys of a `GraphElementTable` and of a `GraphNodeTableReference` are columns, not expressions.
+
+### Added
+
+- `service::analyze_script` analyzes a script as BigQuery's dry run does, and the module
+  `service::script` lets a program that runs scripts take part: `StepEvaluator`, `StepAnalyzer`,
+  `analyze_steps`, `analyze_procedure_body`, `assign_variables`, `dynamic_statement` and
+  `remove_temporary_function`.
+- `AnalyzeOptions::temporary_functions` and `in_procedure_body`, and
+  `service::object_name::reads_session_table`.
+- `BuiltinFunction` has `AddMonths`, `MonthsBetween` and `NextDay`.
+
+### Removed
+
+- `statement_check`, `variable_type_error`, `analyze_variable_type` and
+  `unsupported_dynamic_statement` of `service::script`, which the functions above apply.
 
 ## 0.5.0 - 2026-12-30
 
