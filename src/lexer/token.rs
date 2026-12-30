@@ -9,7 +9,10 @@ pub(crate) struct Token {
 
 macro_rules! punctuation_tokens {
     ($($variant:ident => $symbol:literal,)+) => {
+        // A tag of its own puts the keyword of both kinds of word in one place, for the many tests
+        // of `keyword()`.
         #[derive(Debug, Clone, Copy, PartialEq)]
+        #[repr(u8)]
         pub(crate) enum TokenKind {
             /// A keyword BigQuery reserves.
             Keyword(Keyword),
