@@ -259,9 +259,13 @@ impl Validator<'_> {
 
     fn check_graph_expansion(&mut self, call: &GraphExpandCall, result_width: usize) {
         let mut parts = vec![(&*call.node_table, &call.values)];
-        if let Some(joined) = &call.joined {
-            parts.push((&joined.edge_table.element, &joined.edge_values));
-            parts.push((&*joined.node_table, &joined.values));
+        for (position, join) in call.joins.iter().enumerate() {
+            report! { self,
+                if join.from.is_some_and(|earlier| earlier >= position) =>
+                    "GRAPH_EXPAND: join {position} starts from {:?}", join.from;
+            }
+            parts.push((&join.edge_table.element, &join.edge_values));
+            parts.push((&*join.node_table, &join.values));
         }
         let width: usize = parts.iter().map(|(_, values)| values.len()).sum();
         report! { self,

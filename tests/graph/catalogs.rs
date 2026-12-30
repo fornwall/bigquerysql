@@ -204,6 +204,47 @@ pub(crate) fn functions() -> SimpleCatalog {
     .with_property_graph(expandable("retyped", 2, Some(1), Text))
     .with_property_graph(one_table("unsorted", &["Zeta", "apple", "Bravo"], None))
     .with_property_graph(one_table("measured", &["id"], Some("score")))
+    .with_property_graph(linked("chain", &["ab", "bc"]))
+    .with_property_graph(linked("fork", &["ab", "ac"]))
+    .with_property_graph(linked("parallel", &["ab", "ab"]))
+    .with_property_graph(linked("diamond", &["ab", "ac", "bd", "cd"]))
+    .with_property_graph(linked("two_roots", &["ab", "cb"]))
+    .with_property_graph(linked("behind_parallel", &["ab", "ab", "bc"]))
+    .with_property_graph(linked("uneven", &["ab", "ac", "bc"]))
+}
+
+/// The graph `ds.<name>` of node tables with names of one letter and the edges `e0`, `e1` and so
+/// on, each from its first letter to its second.
+fn linked(name: &str, edges: &[&str]) -> PropertyGraph {
+    let graph = ["ds", name];
+    let (id, s) = (property("id", Int64), property("s", Int64));
+    let (node, link) = (label("Node", &[&id]), label("Link", &[&s]));
+    let mut names: Vec<char> = edges.iter().flat_map(|edge| edge.chars()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let nodes = names.iter().map(|name| {
+        let (name, columns, properties) = (name.to_string(), [("id", Int64)], [(&id, 0)]);
+        let element = element(&graph, &name, &columns, &[0], Some(&node), &properties);
+        Arc::new(element)
+    });
+    let nodes: Vec<Node> = nodes.collect();
+    let edges = edges.iter().zip(0..).map(|(ends, position)| {
+        let end = |at| {
+            let end = ends.chars().nth(at);
+            let of_that_name = |name: &char| Some(*name) == end;
+            &nodes[names.iter().position(of_that_name).expect("a node table")]
+        };
+        let (name, columns) = (format!("e{position}"), [("s", Int64), ("d", Int64)]);
+        let element = element(&graph, &name, &columns, &[0], Some(&link), &[(&s, 0)]);
+        edge(element, (end(0), 0), (end(1), 1))
+    });
+    PropertyGraph {
+        edge_tables: edges.collect(),
+        property_declarations: vec![id.clone(), s.clone()],
+        labels: vec![node.clone(), link.clone()],
+        node_tables: nodes.clone(),
+        ..PropertyGraph::new(graph)
+    }
 }
 
 /// The graph `ds.<name>` of one or two node tables and an edge between them that is keyed by the

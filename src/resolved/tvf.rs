@@ -46,23 +46,26 @@ tree_types! {
     }
 
     /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
-    /// node table, optionally joined over one edge table to a second node table.
+    /// node table, left joined to those of the node tables that its edges lead to.
     ///
-    /// The result columns are `values`, then the `edge_values` and `values` of `joined`.
+    /// The result columns are `values`, then the `edge_values` and `values` of each join.
     pub struct GraphExpandCall {
         pub node_table: Arc<GraphElementTable>,
         pub values: Vec<GraphPropertyValue>,
-        pub joined: Option<GraphExpandJoin>,
+        pub joins: Vec<GraphExpandJoin>,
     }
 
-    /// The edge a [`GraphExpandCall`] follows from its node table to a second one.
+    /// An edge that a [`GraphExpandCall`] follows from one of its node tables to another.
     pub struct GraphExpandJoin {
+        /// The join whose node table the edge starts from, an earlier one; `None` for the
+        /// node table of the call.
+        pub from: Option<usize>,
         pub edge_table: Arc<GraphEdgeTable>,
         pub edge_values: Vec<GraphPropertyValue>,
         /// The node table the edge leads to.
         pub node_table: Arc<GraphElementTable>,
         pub values: Vec<GraphPropertyValue>,
-        /// The equalities that join the edge to the node table the expansion starts from.
+        /// The equalities that join the edge to the node table it starts from.
         pub from_keys: Vec<GraphExpandJoinKey>,
         /// The equalities that join the edge to `node_table`.
         pub to_keys: Vec<GraphExpandJoinKey>,

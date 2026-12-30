@@ -1,6 +1,8 @@
 use super::*;
 use crate::catalog::{GraphElementTable, GraphNodeTableReference, PropertyGraph};
 use crate::stable_sort;
+use std::borrow::Cow;
+use std::iter;
 
 pub(super) const SQL_NAME: &str = "GRAPH_EXPAND";
 const ROOT_NAMES_LISTED: usize = 3;
@@ -120,19 +122,7 @@ fn expand_graph(
              edge table."
         );
     }
-    // SHORTCUT: a fork, a chain, a diamond or parallel edges answer one left join per edge, and
-    // a table reached twice is named for the edge reaching it, as `e2_d_id`. Replace this
-    // rejection with a join per followed edge and that naming rule.
-    let joining_edge = match (&walk.reached[..], &walk.followed[..]) {
-        ([_], []) => None,
-        ([_, _], [edge]) => Some(*edge),
-        _ => {
-            return Err(static_schema_gap(
-                "the expansion reaches more than two node tables or more than one edge, and what \
-                 a wider one expands to is not implemented",
-            ));
-        }
-    };
+    let edges = walk.edges_to_join()?;
     // SHORTCUT: a measure property expands to a MEASURE-typed column. Replace this rejection with
     // a resolved column bound to the measure's definition and its source keys.
     if graph
@@ -148,7 +138,7 @@ fn expand_graph(
     // SHORTCUT: flatten_results => FALSE over a join publishes each joined table as one
     // ROW-typed column, which can be read by field but neither selected nor passed to a
     // function. Replace this rejection with a ROW type in `Type`.
-    if !flatten_results && joining_edge.is_some() {
+    if !flatten_results && !edges.is_empty() {
         return Err(static_schema_gap(
             "flatten_results => FALSE over a join answers a ROW-typed column, which has no \
              resolved type yet",
@@ -158,31 +148,34 @@ fn expand_graph(
         flatten_results,
         schema: Vec::new(),
     };
-    let values = columns.add_element(root)?;
-    let joined = match joining_edge {
-        None => None,
-        Some(followed) => {
-            let edge = followed.edge;
-            let edge_values = if edge_has_result_columns(edge) {
-                columns.add_element(&edge.element)?
-            } else {
-                Vec::new()
-            };
-            let node_table = &followed.to.node_table;
-            Some(r::GraphExpandJoin {
-                edge_table: Arc::clone(edge),
-                edge_values,
-                node_table: Arc::clone(node_table),
-                values: columns.add_element(node_table)?,
-                from_keys: join_keys(edge, followed.from)?,
-                to_keys: join_keys(edge, followed.to)?,
-            })
-        }
-    };
+    let values = columns.add_element(root, &root.name)?;
+    let mut joins = Vec::with_capacity(edges.len());
+    for (from, followed) in edges {
+        let (edge, to) = (followed.edge, followed.to);
+        let edge_values = if edge_has_result_columns(edge) {
+            columns.add_element(&edge.element, &edge.element.name)?
+        } else {
+            Vec::new()
+        };
+        let prefix = if walk.is_reached_twice(&to.node_table) {
+            Cow::Owned(format!("{}_{}", edge.element.name, to.node_table.name))
+        } else {
+            Cow::Borrowed(to.node_table.name.as_str())
+        };
+        joins.push(r::GraphExpandJoin {
+            from,
+            edge_table: Arc::clone(edge),
+            edge_values,
+            node_table: Arc::clone(&to.node_table),
+            values: columns.add_element(&to.node_table, &prefix)?,
+            from_keys: join_keys(edge, followed.from)?,
+            to_keys: join_keys(edge, to)?,
+        });
+    }
     let call = r::GraphExpandCall {
         node_table: Arc::clone(root),
         values,
-        joined,
+        joins,
     };
     Ok((columns.schema, call))
 }
@@ -295,6 +288,58 @@ impl<'g> Walk<'g> {
         self.path.pop();
         None
     }
+
+    fn is_reached_twice(&self, node: &Arc<GraphElementTable>) -> bool {
+        let leading_there = |edge: &&DirectedEdge<'_>| Arc::ptr_eq(&edge.to.node_table, node);
+        self.followed.iter().filter(leading_there).nth(1).is_some()
+    }
+
+    /// The followed edges in the order of their joins, those near the root first, each with the
+    /// position of the one that leads to its start.
+    fn edges_to_join(&self) -> Result<Vec<(Option<usize>, DirectedEdge<'g>)>> {
+        let starting_at = |node: &'g Arc<GraphElementTable>| {
+            let edges = self.followed.iter().copied();
+            edges.filter(move |edge| Arc::ptr_eq(&edge.from.node_table, node))
+        };
+        let shared = |edge: &DirectedEdge<'g>| self.is_reached_twice(&edge.to.node_table);
+        let leads_on = |edge: &DirectedEdge<'g>| starting_at(&edge.to.node_table).next().is_some();
+        // SHORTCUT: BigQuery's names of the tables behind one that several edges lead to are not
+        // measured, nor is the order of such edges from tables at different distances from the
+        // root. Replace both rejections with what it answers.
+        if self
+            .followed
+            .iter()
+            .any(|edge| shared(edge) && leads_on(edge))
+        {
+            return Err(static_schema_gap(
+                "several edges lead to a node table that another edge starts from, and how the \
+                 columns behind it are named is not measured",
+            ));
+        }
+        let mut edges: Vec<_> = starting_at(self.reached[0])
+            .map(|edge| (None, edge))
+            .collect();
+        let mut next = 0;
+        while let Some((_, edge)) = edges.get(next) {
+            let behind = starting_at(&edge.to.node_table).map(|edge| (Some(next), edge));
+            edges.extend(behind);
+            next += 1;
+        }
+        let distance = |from: Option<usize>| iter::successors(from, |edge| edges[*edge].0).count();
+        let is_uneven = |(from, edge): &(Option<usize>, DirectedEdge<'g>)| {
+            edges.iter().any(|(other_from, other)| {
+                Arc::ptr_eq(&edge.to.node_table, &other.to.node_table)
+                    && distance(*from) != distance(*other_from)
+            })
+        };
+        if edges.iter().any(is_uneven) {
+            return Err(static_schema_gap(
+                "edges from tables at different distances lead to one node table, and the order \
+                 of the columns is not measured",
+            ));
+        }
+        Ok(edges)
+    }
 }
 
 /// The columns of the expansion's result.
@@ -304,7 +349,12 @@ struct ResultColumns {
 }
 
 impl ResultColumns {
-    fn add_element(&mut self, element: &GraphElementTable) -> Result<Vec<GraphPropertyValue>> {
+    /// Adds what `element` publishes, under names that begin with `prefix` in a flat result.
+    fn add_element(
+        &mut self,
+        element: &GraphElementTable,
+        prefix: &str,
+    ) -> Result<Vec<GraphPropertyValue>> {
         let mut definitions: Vec<&GraphPropertyDefinition> =
             element.property_definitions.iter().collect();
         stable_sort::sort_by(&mut definitions, |left, right| {
@@ -314,7 +364,7 @@ impl ResultColumns {
         for definition in &definitions {
             values.push(definition.value.clone());
             self.add_column(
-                element,
+                prefix,
                 &definition.declaration.name,
                 &definition.declaration.ty,
             )?;
@@ -329,15 +379,15 @@ impl ResultColumns {
                 .any(|definition| definition.declaration.name.eq_ignore_case(&column.name))
             {
                 values.push(GraphPropertyValue::InputColumn(*key));
-                self.add_column(element, &column.name, &column.ty)?;
+                self.add_column(prefix, &column.name, &column.ty)?;
             }
         }
         Ok(values)
     }
 
-    fn add_column(&mut self, element: &GraphElementTable, name: &str, ty: &Type) -> Result<()> {
+    fn add_column(&mut self, prefix: &str, name: &str, ty: &Type) -> Result<()> {
         let name = if self.flatten_results {
-            format!("{}_{name}", element.name)
+            format!("{prefix}_{name}")
         } else {
             name.to_owned()
         };
@@ -451,6 +501,6 @@ fn read_by_name(element: &GraphElementTable, column: usize) -> Result<JoinSide> 
 
 fn static_schema_gap(reason: &str) -> Error {
     Error::unsupported(format!(
-        "GRAPH_EXPAND is implemented for one node table, or two joined by one edge; {reason}"
+        "GRAPH_EXPAND is not implemented for this graph: {reason}"
     ))
 }
