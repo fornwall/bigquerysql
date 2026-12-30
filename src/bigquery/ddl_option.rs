@@ -769,7 +769,7 @@ const ASSIGNMENT: Options = &[
     (T::Bool, "use_longest_match"),
     (
         T::Int64,
-        "scheduling_policy_concurrency scheduling_policy_max_slots",
+        "precedence scheduling_policy_concurrency scheduling_policy_max_slots",
     ),
     (T::String, "priority"),
     (T::Json, "condition"),

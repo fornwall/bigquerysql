@@ -20,7 +20,15 @@ pub(super) fn generic_statement(
     match stmt {
         S::CreateEntity(create) => {
             reject_if(entity.create_mode_error(create.create_mode))?;
-            if entity.has_own_grammar() {
+            if matches!(create.body, Some(r::Value::Json(_))) {
+                if !create.option_list.is_empty() {
+                    reject!("Exactly one of 'OPTIONS' or 'AS JSON' should be specified.");
+                }
+                if entity.sql == "RESERVATION_GROUP" {
+                    reject!("CREATE RESERVATION_GROUP with JSON is not supported yet.");
+                }
+            }
+            if entity.is_named_first() {
                 reject_if(entity.name_error(name_path))?;
             }
             values.check_plain_options(&create.option_list, entity.create_options)?;
@@ -49,19 +57,16 @@ fn altered_entity(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let actions = &alter.alter_action_list;
-    let options = || actions.iter().filter_map(set_options_list);
-    if entity.alter_actions != AlterActions::DataPolicy {
-        if options().count() > 1 {
-            reject!(
-                "ALTER {} supports only one SET OPTIONS() clause, which can contain multiple \
-                 option assignments",
-                entity.sql
-            );
-        }
-        return options()
-            .try_for_each(|list| values.check_plain_options(list, entity.alter_options));
+    if entity.alter_actions != AlterActions::DataPolicy && actions.len() > 1 {
+        reject!(
+            "ALTER {} supports only one SET OPTIONS() clause, which can contain multiple option \
+             assignments",
+            entity.sql
+        );
     }
-    reject_if(entity.name_error(&alter.name_path))?;
+    if entity.is_named_first() {
+        reject_if(entity.name_error(&alter.name_path))?;
+    }
     let (mut sets_options, mut sets_condition) = (false, false);
     for action in actions {
         let (seen, name) = match action {
@@ -74,8 +79,14 @@ fn altered_entity(
                 entity.sql
             );
         }
-        if let Some(list) = set_options_list(action) {
-            values.check_plain_options(list, entity.alter_options)?;
+        match action {
+            r::AlterAction::SetOptions { option_list } => {
+                values.check_plain_options(option_list, entity.alter_options)?;
+            }
+            r::AlterAction::SetAs {
+                body: r::Value::String(_),
+            } => reject!("Loading JSON failed with error: unexpected EOF"),
+            _ => {}
         }
     }
     Ok(())

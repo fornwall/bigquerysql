@@ -313,10 +313,8 @@ tree_types! {
         pub create_mode: CreateMode,
         /// The object kind as written.
         pub entity_type: String,
-        /// The body given as JSON.
-        pub entity_body_json: Option<String>,
-        /// The body given as text.
-        pub entity_body_text: Option<String>,
+        /// The JSON or string that defines the object in place of options.
+        pub body: Option<Value>,
         pub option_list: Vec<ResolvedOption>,
         /// When a data policy applies.
         pub condition: Option<Expr>,
@@ -445,6 +443,10 @@ tree_types! {
         },
         SetCollate {
             collation_name: CollationName,
+        },
+        /// `SET AS` of a BI capacity, to a JSON or a string.
+        SetAs {
+            body: Value,
         },
         /// `SET CONDITION` of a data policy.
         SetCondition {
@@ -681,6 +683,7 @@ impl AlterAction {
             AlterAction::RenameColumn { .. } => "RENAME COLUMN",
             AlterAction::RenameTo { .. } => "RENAME TO",
             AlterAction::SetCollate { .. } => "SET DEFAULT COLLATE",
+            AlterAction::SetAs { .. } => "SET AS",
             AlterAction::SetCondition { .. } => "SET CONDITION",
             AlterAction::AlterColumn(alter) => match alter.change {
                 ColumnChange::SetOptions { .. } => "ALTER COLUMN SET OPTIONS",

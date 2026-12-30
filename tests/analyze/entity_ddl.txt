@@ -86,9 +86,39 @@ CREATE OR REPLACE DATA_POLICY `p.region-us.dp`
 
 # An entity body is normalised json or the string as written
 CREATE RESERVATION `p.region-us.r` AS JSON '{"key":   "value"}'
-  tree: CreateEntityStmt name_path=[p.region-us.r] entity_type=RESERVATION entity_body_json="{\"key\":\"value\"}"
+  tree: CreateEntityStmt name_path=[p.region-us.r] entity_type=RESERVATION body=Json("{\"key\":\"value\"}")
 CREATE RESERVATION `p.region-us.r` AS 'text body'
-  tree: CreateEntityStmt name_path=[p.region-us.r] entity_type=RESERVATION entity_body_text="text body"
+  tree: CreateEntityStmt name_path=[p.region-us.r] entity_type=RESERVATION body=String("text body")
+
+# A definition as JSON takes no options beside it, and a group of reservations takes none
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+CREATE RESERVATION r OPTIONS(slot_capacity=(SELECT 1)) AS JSON '{}'
+  Exactly one of 'OPTIONS' or 'AS JSON' should be specified.
+CREATE CAPACITY IF NOT EXISTS r OPTIONS(slot_count=1) AS JSON '{}'
+  CREATE CAPACITY IF NOT EXISTS is not supported
+CREATE RESERVATION_GROUP r AS JSON '{}'
+  CREATE RESERVATION_GROUP with JSON is not supported yet.
+CREATE RESERVATION `p.region-us.r` OPTIONS() AS JSON '{}'
+  tree: CreateEntityStmt name_path=[p.region-us.r] entity_type=RESERVATION body=Json("{}")
+CREATE RESERVATION `p.region-us.r` OPTIONS(slot_capacity=100) AS 'x'
+  tree: CreateEntityStmt name_path=[p.region-us.r] entity_type=RESERVATION body=String("x")
+    option_list: name=slot_capacity value=Literal(Int64(100), INT64)
+
+# The capacity of BI is altered by options or by one definition
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+ALTER BI_CAPACITY `p.region-us.default` SET AS JSON '{"size": 1}'
+  tree: AlterEntityStmt name_path=[p.region-us.default] entity_type=BI_CAPACITY
+    alter_action_list: SetAs body=Json("{\"size\":1}")
+ALTER BI_CAPACITY `p.region-us.default` SET AS 'text'
+  Loading JSON failed with error: unexpected EOF
+ALTER BI_CAPACITY nope SET AS '', SET OPTIONS(size_gb='a')
+  ALTER SET AS requires JSON or TEXT body literal at [1:24]
+ALTER BI_CAPACITY nope SET AS 'x', SET OPTIONS(size_gb='a')
+  Option size_gb value has type STRING which cannot be coerced to expected type INT64 at [1:56]
+ALTER BI_CAPACITY `p.region-us.default` SET OPTIONS(size_gb=1, size_gb=2), SET AS 'x'
+  ALTER BI_CAPACITY supports only one SET OPTIONS() clause, which can contain multiple option assignments
+ALTER BI_CAPACITY nope SET AS 'x'
+  BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default
 
 # An altered entity carries its type beside its actions
 ALTER RESERVATION `p.region-us.r` SET OPTIONS(slot_capacity=100)
@@ -185,6 +215,11 @@ CREATE CAPACITY IF NOT EXISTS admin_cap_bare OPTIONS(slot_count=100)
 ALTER ASSIGNMENT `p.region-us.r.a` SET OPTIONS()
   tree: AlterEntityStmt name_path=[p.region-us.r.a] entity_type=ASSIGNMENT
     alter_action_list: SetOptions
+ALTER ASSIGNMENT `p.region-us.r.a` SET OPTIONS(precedence=30, condition=JSON '{"expression": "true"}')
+  tree: AlterEntityStmt name_path=[p.region-us.r.a] entity_type=ASSIGNMENT
+    alter_action_list: SetOptions
+      option_list: name=precedence value=Literal(Int64(30), INT64)
+      option_list: name=condition value=Literal(Json("{\"expression\":\"true\"}"), JSON, has_explicit_type)
 ALTER ASSIGNMENT `p.region-us.r.a` SET OPTIONS(assignee='projects/p')
   Unknown option: assignee at [1:48]
 ALTER ASSIGNMENT a SET OPTIONS(priority=1), SET OPTIONS()
@@ -227,6 +262,15 @@ DROP RESERVATION admin_res_bare
 # A non constant option value is reported before the name shape
 CREATE RESERVATION admin_res_bare OPTIONS(slot_capacity=(SELECT 100))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'slot_capacity' in Create Reservation OPTIONS
+
+# The name of some entities is checked before the values of the options
+# Dry runs in bigquerytest-503519 on 2026-12-30.
+ALTER BI_CAPACITY nope SET OPTIONS(size_gb=(SELECT 1))
+  BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default
+CREATE RESERVATION_GROUP r OPTIONS(parent_group='a', parent_group='b')
+  Reservation Group name must be in the format: [<project_id>.]region-<location>.<reservation_group_id>
+ALTER RESERVATION nope SET OPTIONS(slot_capacity=1, slot_capacity=2)
+  'slot_capacity' is specified more than once in Alter Reservation OPTIONS
 
 # A location that is not a region is refused in its own sentence
 CREATE RESERVATION `p.us.r` OPTIONS(slot_capacity=100)

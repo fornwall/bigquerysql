@@ -304,6 +304,7 @@ fn action_group(action: &r::AlterAction) -> &'static str {
             }
         },
         r::AlterAction::Rebuild
+        | r::AlterAction::SetAs { .. }
         | r::AlterAction::SetCondition { .. }
         | r::AlterAction::AddReplica { .. }
         | r::AlterAction::DropReplica { .. } => {

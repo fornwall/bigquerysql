@@ -3,7 +3,7 @@ use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
 use crate::bigquery::entity::{AlterActions, Entity};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -12,6 +12,11 @@ fn entity_of(entity_type: &ast::Identifier) -> &'static Entity {
 }
 
 fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Result<()> {
+    if let ast::AlterAction::SetAs { body, span } = action
+        && matches!(body, ast::Expr::StringLiteral { value, .. } if value.is_empty())
+    {
+        reject!(*span, "ALTER SET AS requires JSON or TEXT body literal");
+    }
     let alter_actions = entity.alter_actions;
     let allowed = match action {
         ast::AlterAction::SetOptions { .. } => alter_actions != AlterActions::OnlySetAs,
@@ -58,16 +63,14 @@ impl Analyzer<'_> {
                 stmt.entity_type.name
             );
         }
-        let (entity_body_json, entity_body_text) = match &stmt.body {
-            Some(body) => self.resolve_entity_body(body)?,
-            None => (None, None),
-        };
+        let body = (stmt.body.as_ref())
+            .map(|body| self.resolve_entity_body(body))
+            .transpose()?;
         Ok(r::Statement::CreateEntity(r::CreateEntityStmt {
             name_path: identifier_vector(&stmt.name),
             create_mode,
             entity_type: stmt.entity_type.name.to_string(),
-            entity_body_json,
-            entity_body_text,
+            body,
             option_list: self.resolve_options_list(stmt.options.as_ref(), entity.create_options)?,
             condition: match &stmt.with_condition {
                 Some(clause) => Some(self.resolve_data_policy_condition(
@@ -81,19 +84,9 @@ impl Analyzer<'_> {
         }))
     }
 
-    fn resolve_entity_body(
-        &mut self,
-        body: &ast::Expr,
-    ) -> Result<(Option<String>, Option<String>)> {
+    fn resolve_entity_body(&mut self, body: &ast::Expr) -> Result<r::Value> {
         match self.resolve_expr(body, &Scope::default())? {
-            r::Expr::Literal {
-                value: r::Value::Json(json),
-                ..
-            } => Ok((Some(json), None)),
-            r::Expr::Literal {
-                value: r::Value::String(text),
-                ..
-            } => Ok((None, Some(text))),
+            r::Expr::Literal { value, .. } => Ok(value),
             _ => unreachable!("an entity body is a JSON or string literal"),
         }
     }
@@ -165,11 +158,9 @@ impl Analyzer<'_> {
                         )?,
                     })
                 }
-                ast::AlterAction::SetAs { .. } => Err(Error::unsupported(format!(
-                    "the SET AS body of ALTER {} (BigQuery resolves it, and bigquerysql models no \
-                     generic entity body on an alter action)",
-                    entity.sql
-                ))),
+                ast::AlterAction::SetAs { body, .. } => Ok(r::AlterAction::SetAs {
+                    body: self.resolve_entity_body(body)?,
+                }),
                 _ => unreachable!("`reject_entity_alter_action` allows no other action"),
             })
             .collect::<Result<_>>()?;

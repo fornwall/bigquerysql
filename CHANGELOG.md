@@ -62,6 +62,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - Every resolved statement that stores, inserts or exports a query holds it as a `QueryStmt`, and
   `Statement::query()` returns it. So does the `resolved_body` of a table function, and
   `TableValuedFunction::specialize_sql_body` has no argument for its columns.
+- `CreateEntityStmt::body` is a JSON or string value, as is that of the new `AlterAction::SetAs`.
 - `ast::DmlTarget` is what a `DeleteStatement` or an `UpdateStatement` changes, with its alias.
 
 ## 0.5.0 - 2026-12-30

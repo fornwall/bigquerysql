@@ -625,10 +625,10 @@ impl Tree for r::Statement {
                 None => fields!(node, s; name_path, alter_action_list, is_if_exists?, table_scan),
             },
             r::Statement::CreateEntity(s) => fields!(
-                create_header(node, &s.name_path, false, s.create_mode), s;
-                entity_type,
-                entity_body_json,
-                entity_body_text,
+                entity_body(
+                    fields!(create_header(node, &s.name_path, false, s.create_mode), s; entity_type),
+                    s.body.as_ref(),
+                ), s;
                 option_list,
                 condition?,
             ),
@@ -691,6 +691,14 @@ impl Tree for r::Statement {
 fn create_header(node: Node, name_path: &Vec<String>, is_temp: bool, mode: r::CreateMode) -> Node {
     let create_scope = is_temp.then(|| text("CREATE_TEMP"));
     fields!(node; name_path, create_scope, create_mode? = &mode)
+}
+
+fn entity_body(node: Node, body: Option<&r::Value>) -> Node {
+    match body {
+        Some(r::Value::Json(json)) => fields!(node; entity_body_json = json),
+        Some(r::Value::String(string)) => fields!(node; entity_body_text = string),
+        _ => node,
+    }
 }
 
 fn query_fields(node: Node, query: &r::QueryStmt) -> Node {
@@ -904,6 +912,7 @@ impl Tree for r::AlterAction {
                 is_if_exists?
             ),
             A::SetCollate { collation_name } => node!("SetCollateClause"; collation_name),
+            A::SetAs { body } => entity_body(Node::new("SetAsAction"), Some(body)),
             A::SetCondition { condition } => node!("SetConditionAction"; condition),
             A::AlterColumn(a) => match &a.change {
                 C::SetOptions { option_list } => {

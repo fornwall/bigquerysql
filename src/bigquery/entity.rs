@@ -175,6 +175,14 @@ impl Entity {
         self.alter_actions == AlterActions::DataPolicy
     }
 
+    /// Whether BigQuery checks the name before the values of the options.
+    pub(crate) fn is_named_first(&self) -> bool {
+        matches!(
+            self.sql,
+            "BI_CAPACITY" | "DATA_POLICY" | "RESERVATION_GROUP"
+        )
+    }
+
     /// Whether `ALTER` must name the entity; the current project and organization go unnamed.
     pub(crate) fn alter_requires_name(&self) -> bool {
         self.alter_actions != AlterActions::ExactlyOneSetOptions
