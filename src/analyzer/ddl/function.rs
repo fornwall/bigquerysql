@@ -194,11 +194,7 @@ impl Analyzer<'_> {
         let language = scalar_function_language(stmt, sql_body)?;
 
         if let Some(sql) = sql_body {
-            reject_query_parameter_in_body(
-                sql.expression.descendants().find_map(query_parameter),
-                SQL_FUNCTION,
-                &stmt.declaration.name.to_sql(),
-            )?;
+            reject_query_parameter(Node::Expr(&sql.expression), name)?;
         }
         let templated_body = sql_body.filter(|_| is_templated(&arguments));
         let mut aggregate_expression_list = Vec::new();
@@ -211,30 +207,9 @@ impl Analyzer<'_> {
                 self.find_table(path)?;
             }
         } else if let Some(sql) = sql_body {
-            let mut body = if stmt.is_aggregate {
-                let body = self.resolve_aggregate_function_body_expression(
-                    &arguments,
-                    &sql.expression,
-                    stmt.span,
-                )?;
-                aggregate_expression_list = body.aggregate_expression_list;
-                body.expr
-            } else {
-                self.resolve_function_body_expression(&arguments, &sql.expression)?
-            };
-            if body.value_collation().is_specified() {
-                reject!(
-                    sql.span,
-                    "Collation {} in return type of user-defined function body is not allowed",
-                    functions::collation_debug(&body.value_collation())
-                );
-            }
-            if let Some(declared) = &result {
-                let at = Some(sql.expression.span());
-                body = self.coerce_to_declared_return_type(body, declared, at)?;
-            } else {
-                result = Some(body.ty().clone());
-            }
+            let (body, aggregates) = self.resolve_function_body(stmt, sql, &arguments, &result)?;
+            aggregate_expression_list = aggregates;
+            result.get_or_insert_with(|| body.ty().clone());
             function_expression = Some(body);
         }
 
@@ -285,6 +260,39 @@ impl Analyzer<'_> {
             sql_security: stmt.sql_security,
             determinism_level: stmt.determinism,
         }))
+    }
+
+    /// Resolves the body of a function without templated parameters to an expression of the
+    /// `declared` type, if there is one, and to the aggregate calls that it reads.
+    fn resolve_function_body(
+        &mut self,
+        stmt: &ast::CreateFunctionStatement,
+        sql: &ast::SqlFunctionBody,
+        arguments: &[FunctionArgument],
+        declared: &Option<Type>,
+    ) -> Result<(r::Expr, Vec<r::ComputedColumn>)> {
+        let expression = &sql.expression;
+        let (body, aggregates) = if stmt.is_aggregate {
+            let body =
+                self.resolve_aggregate_function_body_expression(arguments, expression, stmt.span)?;
+            (body.expr, body.aggregate_expression_list)
+        } else {
+            let body = self.resolve_function_body_expression(arguments, expression)?;
+            (body, Vec::new())
+        };
+        let collation = body.value_collation();
+        if collation.is_specified() {
+            reject!(
+                sql.span,
+                "Collation {} in return type of user-defined function body is not allowed",
+                functions::collation_debug(&collation)
+            );
+        }
+        let body = match declared {
+            Some(ty) => self.coerce_to_declared_return_type(body, ty, Some(expression.span()))?,
+            None => body,
+        };
+        Ok((body, aggregates))
     }
 
     pub(crate) fn resolve_create_table_function(
@@ -338,11 +346,7 @@ impl Analyzer<'_> {
         let language = table_function_language(stmt, query.is_some())?;
 
         if let Some(query) = query {
-            reject_query_parameter_in_body(
-                query.descendants().find_map(query_parameter),
-                SQL_FUNCTION,
-                &stmt.declaration.name.to_sql(),
-            )?;
+            reject_query_parameter(query.as_node(), &stmt.declaration.name)?;
         }
         let (resolved_query, output_column_list, return_schema) = match query {
             Some(query) if !is_templated(&arguments) => {
@@ -491,119 +495,17 @@ impl Analyzer<'_> {
         kind: DeclarationKind,
         is_aggregate: bool,
     ) -> Result<Vec<FunctionArgument>> {
-        let (type_context, type_names, function_typed) = match kind {
-            DeclarationKind::ScalarFunction => (
-                "function arguments",
-                TypeNames::WithInt64Aliases,
-                "Function-typed arguments in UDFs are not supported",
-            ),
-            DeclarationKind::TableFunction => (
-                "table function signatures",
-                TypeNames::WithInt64Aliases,
-                "Function-typed arguments in UDFs are not supported",
-            ),
-            DeclarationKind::Procedure => (
-                "function arguments",
-                TypeNames::BuiltinOnly,
-                "Function-typed arguments are not supported in procedures",
-            ),
-        };
         let mut seen = NameSet::default();
         let mut arguments = Vec::with_capacity(parameters.parameters.len());
         for parameter in &parameters.parameters {
-            let Some(name) = &parameter.name else {
-                reject!(
-                    parameter.span,
-                    "Parameters in function declarations must include both name and type"
-                );
-            };
-            reject_type_alias(parameter, "function declarations")?;
-            if let ast::FunctionParameterType::Templated(templated) = &parameter.ty
-                && !matches!(
-                    templated.kind,
-                    ast::TemplatedTypeKind::AnyType
-                        | ast::TemplatedTypeKind::AnyTable
-                        | ast::TemplatedTypeKind::AnyString
-                )
-            {
-                reject!(
-                    templated.span,
-                    "Templated arguments other than ANY TYPE or ANY TABLE in function declarations \
-                     are not supported yet"
-                );
-            }
-            if parameter.is_table()
-                && matches!(
-                    parameter.mode,
-                    ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
-                )
-            {
-                reject!(
-                    parameter.span,
-                    "Table parameters cannot have OUT or INOUT mode"
-                );
-            }
-            if parameter.is_not_aggregate && !is_aggregate {
-                reject!(
-                    parameter.span,
-                    "Parameters can only be marked NOT AGGREGATE in functions created with CREATE \
-                     AGGREGATE FUNCTION"
-                );
-            }
+            let name = parameter_name(parameter)?;
+            reject_malformed_parameter(parameter, is_aggregate)?;
             if !seen.insert(&name.name) {
                 reject!(name.span, "Duplicate argument name {}", name.name);
             }
-            if parameter.is_table() {
-                if kind == DeclarationKind::ScalarFunction {
-                    reject!(
-                        parameter.span,
-                        "TABLE parameters are not allowed in CREATE FUNCTION statement"
-                    );
-                }
-                if parameter.default_value.is_some() {
-                    reject!(
-                        parameter.span,
-                        "TABLE parameters are not allowed to have default values"
-                    );
-                }
-            } else if let Some(default_value) = &parameter.default_value {
-                reject!(
-                    default_value.span(),
-                    "Function arguments with DEFAULT values are not supported"
-                );
-            }
-            let argument_kind = match &parameter.ty {
-                // Ahead of the types it names: `FUNCTION<MissingType -> INT64>` answers this.
-                ast::FunctionParameterType::Simple(ty)
-                    if matches!(ty.kind, ast::TypeKind::Function { .. }) =>
-                {
-                    reject!(ty.span, "{function_typed}");
-                }
-                ast::FunctionParameterType::Simple(ty) => TableValuedFunctionArgumentKind::Scalar(
-                    self.resolve_signature_type(ty, type_context, type_names)?,
-                ),
-                ast::FunctionParameterType::Table(schema) => {
-                    TableValuedFunctionArgumentKind::RelationWithSchema(self.resolve_tvf_schema(
-                        schema,
-                        type_names,
-                        "Invalid table argument for table-valued function: each column requires a \
-                         name, unless there is exactly one unnamed column, in which case the \
-                         function argument is a value table",
-                    )?)
-                }
-                ast::FunctionParameterType::Templated(templated) => match templated.kind {
-                    ast::TemplatedTypeKind::AnyTable => {
-                        TableValuedFunctionArgumentKind::AnyRelation
-                    }
-                    ast::TemplatedTypeKind::AnyString if kind != DeclarationKind::Procedure => {
-                        reject!(templated.span, "{ANY_STRING_ARGUMENT}");
-                    }
-                    _ => TableValuedFunctionArgumentKind::AnyScalar,
-                },
-            };
             arguments.push(FunctionArgument {
                 name: name.name.to_string(),
-                kind: argument_kind,
+                kind: self.resolve_parameter_type(parameter, kind)?,
                 argument_kind: match (is_aggregate, parameter.is_not_aggregate) {
                     (false, _) => r::ArgumentKind::Scalar,
                     (true, false) => r::ArgumentKind::Aggregate,
@@ -612,6 +514,72 @@ impl Analyzer<'_> {
             });
         }
         Ok(arguments)
+    }
+
+    fn resolve_parameter_type(
+        &self,
+        parameter: &ast::FunctionParameter,
+        kind: DeclarationKind,
+    ) -> Result<TableValuedFunctionArgumentKind> {
+        if parameter.is_table() {
+            if kind == DeclarationKind::ScalarFunction {
+                reject!(
+                    parameter.span,
+                    "TABLE parameters are not allowed in CREATE FUNCTION statement"
+                );
+            }
+            if parameter.default_value.is_some() {
+                reject!(
+                    parameter.span,
+                    "TABLE parameters are not allowed to have default values"
+                );
+            }
+        } else if let Some(default_value) = &parameter.default_value {
+            reject!(
+                default_value.span(),
+                "Function arguments with DEFAULT values are not supported"
+            );
+        }
+        let type_names = match kind {
+            DeclarationKind::Procedure => TypeNames::BuiltinOnly,
+            _ => TypeNames::WithInt64Aliases,
+        };
+        Ok(match &parameter.ty {
+            // Ahead of the types it names: `FUNCTION<MissingType -> INT64>` answers this.
+            ast::FunctionParameterType::Simple(ty)
+                if matches!(ty.kind, ast::TypeKind::Function { .. }) =>
+            {
+                let place = match kind {
+                    DeclarationKind::Procedure => "are not supported in procedures",
+                    _ => "in UDFs are not supported",
+                };
+                reject!(ty.span, "Function-typed arguments {place}");
+            }
+            ast::FunctionParameterType::Simple(ty) => {
+                let context = match kind {
+                    DeclarationKind::TableFunction => "table function signatures",
+                    _ => "function arguments",
+                };
+                let ty = self.resolve_signature_type(ty, context, type_names)?;
+                TableValuedFunctionArgumentKind::Scalar(ty)
+            }
+            ast::FunctionParameterType::Table(schema) => {
+                TableValuedFunctionArgumentKind::RelationWithSchema(self.resolve_tvf_schema(
+                    schema,
+                    type_names,
+                    "Invalid table argument for table-valued function: each column requires a \
+                     name, unless there is exactly one unnamed column, in which case the function \
+                     argument is a value table",
+                )?)
+            }
+            ast::FunctionParameterType::Templated(templated) => match templated.kind {
+                ast::TemplatedTypeKind::AnyTable => TableValuedFunctionArgumentKind::AnyRelation,
+                ast::TemplatedTypeKind::AnyString if kind != DeclarationKind::Procedure => {
+                    reject!(templated.span, "{ANY_STRING_ARGUMENT}");
+                }
+                _ => TableValuedFunctionArgumentKind::AnyScalar,
+            },
+        })
     }
 
     pub(crate) fn resolve_drop_function(&self, stmt: &ast::DropStatement) -> Result<r::Statement> {
@@ -870,6 +838,47 @@ impl Analyzer<'_> {
     }
 }
 
+fn parameter_name(parameter: &ast::FunctionParameter) -> Result<&ast::Identifier> {
+    parameter.name.as_ref().ok_or_else(|| {
+        invalid!(
+            parameter.span,
+            "Parameters in function declarations must include both name and type"
+        )
+    })
+}
+
+fn reject_malformed_parameter(
+    parameter: &ast::FunctionParameter,
+    is_aggregate: bool,
+) -> Result<()> {
+    use ast::ProcedureParameterMode::{InOut, Out};
+    use ast::TemplatedTypeKind::{AnyString, AnyTable, AnyType};
+    reject_type_alias(parameter, "function declarations")?;
+    if let ast::FunctionParameterType::Templated(templated) = &parameter.ty
+        && !matches!(templated.kind, AnyType | AnyTable | AnyString)
+    {
+        reject!(
+            templated.span,
+            "Templated arguments other than ANY TYPE or ANY TABLE in function declarations are \
+             not supported yet"
+        );
+    }
+    if parameter.is_table() && matches!(parameter.mode, Out | InOut) {
+        reject!(
+            parameter.span,
+            "Table parameters cannot have OUT or INOUT mode"
+        );
+    }
+    if parameter.is_not_aggregate && !is_aggregate {
+        reject!(
+            parameter.span,
+            "Parameters can only be marked NOT AGGREGATE in functions created with CREATE \
+             AGGREGATE FUNCTION"
+        );
+    }
+    Ok(())
+}
+
 /// Rejects a type alias, which no parameter in `place` takes.
 fn reject_type_alias(parameter: &ast::FunctionParameter, place: &str) -> Result<()> {
     match (&parameter.alias, &parameter.ty) {
@@ -898,8 +907,6 @@ fn aggregate_argument_outside_aggregate(expr: &r::Expr) -> Option<(&str, Option<
     })
 }
 
-const SQL_FUNCTION: &str = "SQL function";
-
 fn is_templated(arguments: &[FunctionArgument]) -> bool {
     arguments.iter().any(|argument| {
         matches!(
@@ -910,13 +917,15 @@ fn is_templated(arguments: &[FunctionArgument]) -> bool {
     })
 }
 
-fn query_parameter(node: Node<'_>) -> Option<ast::QueryParameter> {
-    let (name, span) = match node.as_expr()? {
-        ast::Expr::NamedParameter { name, span } => (Some(name.clone()), *span),
-        ast::Expr::PositionalParameter { span, .. } => (None, *span),
-        _ => return None,
-    };
-    Some(ast::QueryParameter { name, span })
+/// Rejects a query parameter in the `body` of the SQL function `name`.
+fn reject_query_parameter(body: Node<'_>, name: &ast::PathExpression) -> Result<()> {
+    let parameter = body.descendants().find_map(|node| match node.as_expr()? {
+        ast::Expr::NamedParameter { name, span } => Some((Some(name.clone()), *span)),
+        ast::Expr::PositionalParameter { span, .. } => Some((None, *span)),
+        _ => None,
+    });
+    let parameter = parameter.map(|(name, span)| ast::QueryParameter { name, span });
+    reject_query_parameter_in_body(parameter, "SQL function", &name.to_sql())
 }
 
 pub(super) fn reject_query_parameter_in_body(
