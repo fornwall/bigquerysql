@@ -32,6 +32,8 @@ enum Reader {
     /// A filter, a join, an `UNNEST` or a set operation.
     Relation,
     Projection,
+    /// The projection that computes the output of the view.
+    Output,
     Aggregation,
 }
 
@@ -41,6 +43,7 @@ impl Step<'_> {
         match self.place.read_by {
             Reader::View => None,
             Reader::Relation => Some((17, TRANSFORMED_AGGREGATE_OUTPUT.into())),
+            Reader::Output => Some((5, TRANSFORMED_AGGREGATE_OUTPUT.into())),
             Reader::Projection => Some((7, TRANSFORMED_AGGREGATE_OUTPUT.into())),
             Reader::Aggregation => Some((19, UNSUPPORTED_FEATURE.into())),
         }
@@ -137,10 +140,12 @@ impl<'a> Plan<'a> {
                         }
                         r::Scan::Project(project) => {
                             let mut exprs = project.exprs.iter().map(|computed| &computed.expr);
-                            if exprs.any(|expr| copied_column(expr).is_none()) {
-                                place.read_by = place.read_by.max(Reader::Projection);
-                            } else {
+                            if exprs.all(|expr| copied_column(expr).is_some()) {
                                 place.level -= 1;
+                            } else if place.level == 1 {
+                                place.read_by = Reader::Output;
+                            } else {
+                                place.read_by = place.read_by.max(Reader::Projection);
                             }
                         }
                         r::Scan::SetOperation(set) => {
@@ -148,7 +153,11 @@ impl<'a> Plan<'a> {
                                 let columns = set.column_list.iter().zip(&input.output_column_list);
                                 plan.copy(place, place, columns);
                             }
-                            place.read_by = place.read_by.max(Reader::Relation);
+                            // BigQuery groups the rows of a `UNION ALL` by all columns.
+                            place.read_by = match set.op_type {
+                                r::SetOperationType::UnionDistinct => Reader::Aggregation,
+                                _ => place.read_by.max(Reader::Relation),
+                            };
                         }
                         r::Scan::Filter(_)
                         | r::Scan::Join(_)
@@ -301,12 +310,18 @@ impl<'a> Plan<'a> {
         let mut outputs = outputs.iter().map(|output| output.column.id);
         let outputs = self.origins(Place::default(), &mut outputs);
         for Step { scan, place } in &self.steps {
-            let keys = match scan {
+            let keys: Vec<&r::ResolvedColumn> = match scan {
                 r::Scan::Project(_) => continue,
-                _ => computed_columns(scan),
+                r::Scan::SetOperation(set) if set.op_type == r::SetOperationType::UnionDistinct => {
+                    set.column_list.iter().collect()
+                }
+                _ => computed_columns(scan)
+                    .iter()
+                    .map(|key| &key.column)
+                    .collect(),
             };
             let is_hidden =
-                |key: &r::ComputedColumn| !outputs.contains(self.column(*place, key.column.id));
+                |key: &&r::ResolvedColumn| !outputs.contains(self.column(*place, key.id));
             if let Some(index) = keys.iter().position(is_hidden) {
                 let (key, keys) = (index + 1, keys.len());
                 reject!("Grouping key {key} of {keys} is not an output column.");

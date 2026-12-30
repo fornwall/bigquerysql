@@ -121,3 +121,73 @@ ALTER MATERIALIZED VIEW a_view SET OPTIONS(max_staleness = INTERVAL '0:0:1' HOUR
   Materialized view max_staleness in milliseconds (0-0 0 0:0:1) must be between 1800000 and 259200000
 ALTER MATERIALIZED VIEW a_view SET OPTIONS(max_staleness = NULL, refresh_interval_minutes = NULL)
 ALTER MATERIALIZED VIEW IF EXISTS nosuch SET OPTIONS(refresh_interval_minutes = 0)
+
+# UNION DISTINCT groups the rows of a UNION ALL by all columns (dry runs of 2026-12-30)
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64 FROM sq_scratch.sweep UNION DISTINCT SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m AS (SELECT c_int64 FROM sq_scratch.sweep UNION ALL SELECT id FROM sq_scratch.lcc_src) UNION DISTINCT SELECT id FROM sq_scratch.sq_pf_int
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64 AS x, c_int64 AS y FROM (SELECT c_int64 FROM sq_scratch.sweep UNION DISTINCT SELECT id FROM sq_scratch.lcc_src)
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64 + 1 AS x FROM (SELECT c_int64 FROM sq_scratch.sweep UNION DISTINCT SELECT id FROM sq_scratch.lcc_src)
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64 FROM (SELECT c_int64 FROM sq_scratch.sweep UNION DISTINCT SELECT id FROM sq_scratch.lcc_src) WHERE c_int64 > 1
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS (SELECT c_int64 FROM sq_scratch.sweep UNION DISTINCT SELECT id FROM sq_scratch.lcc_src) UNION ALL SELECT id FROM sq_scratch.sq_pf_int
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS (SELECT c_int64 FROM sq_scratch.sweep UNION DISTINCT SELECT id FROM sq_scratch.lcc_src) UNION DISTINCT SELECT id FROM sq_scratch.sq_pf_int
+  Incremental materialized view query contains unsupported feature.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT DISTINCT c_int64 FROM sq_scratch.sweep UNION DISTINCT SELECT id FROM sq_scratch.lcc_src
+  Incremental materialized view query contains unsupported feature.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_string FROM (SELECT c_int64, c_string FROM sq_scratch.sweep UNION DISTINCT SELECT id, s FROM sq_scratch.lcc_src)
+  Grouping key 1 of 2 is not an output column.
+
+# That a view reads no table is told after what is wrong with its aggregation, and before the rest
+# (dry runs of 2026-12-30)
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(x) s, SESSION_USER() u FROM UNNEST([1]) x
+  Materialized views may not use the SESSION_USER function.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(x) s, RAND() u FROM UNNEST([1]) x
+  Non-deterministic functions are not supported in incremental materialized views.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT STRING_AGG(x) r FROM UNNEST(['1']) x
+  Unsupported aggregation function in Incremental materialized view: string_agg.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT GROUPING(x) g FROM UNNEST([1]) x GROUP BY ROLLUP(x)
+  Unsupported aggregation function in Incremental materialized view: GROUPING.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT ARRAY(SELECT 1) a
+  Incremental materialized views may not use the ARRAY function.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(x) s, 1 + MAX(x) a FROM UNNEST([1]) x
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(x) s FROM UNNEST([1]) x LIMIT 5
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT s FROM (SELECT SUM(x) s FROM UNNEST([1]) x) WHERE s > 1
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SESSION_USER() u
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT RAND() AS y FROM (SELECT x FROM UNNEST([1]) x UNION ALL SELECT 1 FROM UNNEST([2]))
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(allow_non_incremental_definition=TRUE, max_staleness=INTERVAL 4 HOUR) AS SELECT ARRAY(SELECT 1) a
+  Materialized view query must reference at least one base table.
+
+# No geography is aggregated incrementally
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64, ST_UNION_AGG(ST_GEOGPOINT(1, 2)) c FROM sq_scratch.sweep GROUP BY c_int64
+  Unsupported aggregation function in Incremental materialized view: st_union_agg.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64, ST_CENTROID_AGG(ST_GEOGPOINT(1, 2)) c FROM sq_scratch.sweep GROUP BY c_int64
+  Unsupported aggregation function in Incremental materialized view: st_centroid_agg.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64, ST_EXTENT(ST_GEOGPOINT(1, 2)) c FROM sq_scratch.sweep GROUP BY c_int64
+  Unsupported aggregation function in Incremental materialized view: st_extent.
+
+# Where an aggregation is transformed decides what is refused first
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(x) + 1 s FROM UNNEST([1]) x LIMIT 5
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT s + 1 AS t FROM (SELECT SUM(x) s FROM UNNEST([1]) x LIMIT 5)
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT s FROM (SELECT SUM(x) + 1 s FROM UNNEST([1]) x) WHERE s > 1
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(c_int64) + 1 s FROM sq_scratch.sweep ORDER BY s
+  Incremental materialized views do not support the Sort operation.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT s + 1 AS t FROM (SELECT SUM(c_int64) s FROM sq_scratch.sweep) LIMIT 5
+  Incremental materialized views do not support the Limit operation.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT s + 1 AS t FROM (SELECT SUM(c_int64) s FROM sq_scratch.sweep LIMIT 5)
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(c_int64) + 1 s FROM sq_scratch.sweep TABLESAMPLE SYSTEM (10 PERCENT)
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT SUM(c_int64) + 1 s FROM sq_scratch.sweep TABLESAMPLE SYSTEM (10 PERCENT) LIMIT 5
+  Materialized view query cannot use TABLESAMPLE operator.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64 FROM sq_scratch.sweep TABLESAMPLE SYSTEM (10 PERCENT) ORDER BY c_int64
+  Materialized view query cannot use TABLESAMPLE operator.

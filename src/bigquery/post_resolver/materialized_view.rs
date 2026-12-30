@@ -97,14 +97,10 @@ pub(super) fn query(
     }
     let plan = Plan::of(query, &sources, catalog)?;
     let tables = plan.base_tables(catalog, &sources);
-    let reads_a_subquery = |expr: &&r::Expr| {
-        matches!(expr, r::Expr::SubqueryExpr(subquery)
-            if matches!(subquery.subquery_type, r::SubqueryType::Array | r::SubqueryType::In))
-    };
-    if tables.is_empty() && !plan.exprs.iter().any(reads_a_subquery) {
-        reject!("{NO_BASE_TABLE}");
-    }
     if non_incremental {
+        if tables.is_empty() {
+            reject!("{NO_BASE_TABLE}");
+        }
         if plan.has(|scan| matches!(scan, r::Scan::Sample(_))) {
             reject!("{TABLESAMPLE_OPERATOR}");
         }
@@ -112,12 +108,17 @@ pub(super) fn query(
         return first_refusal(&mut calls.filter_map(|(it, _)| refused_in_any_view(it, false)));
     }
     let aggregates = plan.has(|scan| {
-        use r::Scan::{Aggregate, Pivot, SetOperation};
-        matches!(scan, Aggregate(_) | Pivot(_) | SetOperation(_))
+        matches!(scan, r::Scan::Aggregate(_) | r::Scan::Pivot(_))
+            || matches!(scan, r::Scan::SetOperation(set)
+                if set.op_type != r::SetOperationType::UnionAll)
     }) || (plan.exprs.iter()).any(|expr| matches!(expr, r::Expr::SubqueryExpr(_)));
     let exprs = (plan.exprs.iter()).filter_map(|expr| unsupported_expression(expr, aggregates));
     let scans = plan.steps.iter().filter_map(unsupported_scan);
-    first_refusal(&mut exprs.chain(scans).chain(repeated_table(tables)))?;
+    // Of the refusals of one place the first counts: a transformed aggregation, before a sample below
+    // it and before the lack of a table.
+    let no_table = tables.is_empty().then(|| (5, NO_BASE_TABLE.into()));
+    let tables = no_table.or_else(|| repeated_table(tables));
+    first_refusal(&mut exprs.chain(scans).chain(tables))?;
     let conjuncts = plan.conjuncts(catalog)?;
     if !plan.reads_a_table(&conjuncts) {
         reject!("{NO_BASE_TABLE}");
@@ -170,7 +171,7 @@ fn unsupported_scan(step: &Step<'_>) -> Option<Refusal> {
         },
         r::Scan::SetOperation(set) => match set.op_type {
             r::SetOperationType::UnionAll => return None,
-            r::SetOperationType::UnionDistinct => (19, UNSUPPORTED_FEATURE),
+            r::SetOperationType::UnionDistinct => return step.unsupported_reader(),
             _ => (11, UNSUPPORTED_JOIN_KIND),
         },
         r::Scan::Aggregate(aggregate) => {
@@ -398,7 +399,10 @@ fn unsupported_aggregation(call: &r::AggregateCall) -> Option<Refusal> {
         | B::KllQuantilesMergeInt64
         | B::KllQuantilesMergePartial
         | B::KllQuantilesMergePointFloat64
-        | B::KllQuantilesMergePointInt64 => {
+        | B::KllQuantilesMergePointInt64
+        | B::StCentroidAgg
+        | B::StExtent
+        | B::StUnionAgg => {
             let name = name();
             let message = format!(
                 "Unsupported aggregation function in Incremental materialized view: {name}."
