@@ -25,9 +25,6 @@ impl<K: Hash + Eq, V> HashMap<K, V> {
     where
         K: Borrow<Q>,
     {
-        if self.entries.is_empty() {
-            return None;
-        }
         self.index
             .find(self.entries.len(), &|| hash_of(key), &mut |at| {
                 self.entries[at].0.borrow() == key

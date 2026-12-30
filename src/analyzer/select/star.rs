@@ -3,7 +3,7 @@ use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
     is_internal_alias,
 };
-use crate::ascii::{AsciiCase as _, CaseInsensitiveName, NameSet};
+use crate::ascii::{AsciiCase as _, CaseInsensitiveName};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
@@ -13,13 +13,12 @@ use crate::types::{StructField, Type};
 use std::cell::Cell;
 use std::sync::Arc;
 
-/// The validated EXCEPT and REPLACE lists of a star.
+/// The names that the validated EXCEPT and REPLACE lists of a star hold: none for a name of EXCEPT,
+/// and for one of REPLACE the item for the only column of that name.
 #[derive(Default)]
-pub(crate) struct StarReplacements<'a> {
-    excluded: NameSet<'a>,
-    /// The REPLACE items that no column has taken yet.
-    replaced: HashMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
-}
+pub(crate) struct StarReplacements<'a>(
+    HashMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
+);
 
 impl<'a> StarReplacements<'a> {
     /// Adds what the star gives for one column or field: nothing where EXCEPT lists it, its
@@ -32,12 +31,11 @@ impl<'a> StarReplacements<'a> {
         span: Span,
         items: &mut Vec<SelectItem<'a>>,
     ) {
-        if self.excluded.contains(&name) {
+        if let Some(replacement) = self.0.get(&CaseInsensitiveName(&name)) {
+            items.extend(replacement.take());
             return;
         }
-        let replacement = self.replaced.get(&CaseInsensitiveName(&name));
-        let replacement = replacement.and_then(Cell::take);
-        items.push(replacement.unwrap_or_else(|| SelectItem {
+        items.push(SelectItem {
             name,
             resolved: resolved(),
             kind: SelectItemKind::Star {
@@ -45,7 +43,7 @@ impl<'a> StarReplacements<'a> {
                 is_explicit,
                 dot_star_source: None,
             },
-        }));
+        });
     }
 
     pub(crate) fn expand_struct_fields(
@@ -209,7 +207,8 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                if !replacements.excluded.insert(&name.name) {
+                let listed = CaseInsensitiveName(&name.name);
+                if replacements.0.insert(listed, Cell::default()).is_some() {
                     reject!(
                         name.span,
                         "Duplicate column {} in SELECT * EXCEPT list",
@@ -240,12 +239,29 @@ impl Analyzer<'_> {
                     literal()
                 );
             }
-            if replacements.excluded.contains(&item.name.name) {
-                reject!(
+            let replacement = SelectItem {
+                name,
+                resolved,
+                kind: SelectItemKind::Expr {
+                    ast: &item.expr,
+                    order: None,
+                    group_by_modifier_calls: None,
+                },
+            };
+            let name = CaseInsensitiveName(&item.name.name);
+            let listed = (replacements.0).insert(name, Cell::new(Some(replacement)));
+            match listed.map(Cell::into_inner) {
+                None => {}
+                Some(None) => reject!(
                     item.name.span,
                     "Column {} cannot occur in both SELECT * EXCEPT and REPLACE",
                     literal()
-                );
+                ),
+                Some(Some(_)) => reject!(
+                    item.name.span,
+                    "Duplicate column {} in SELECT * REPLACE list",
+                    literal()
+                ),
             }
             match names.count(&item.name.name) {
                 0 => {
@@ -258,31 +274,11 @@ impl Analyzer<'_> {
                     ));
                 }
                 1 => {}
-                _ => {
-                    reject!(
-                        item.name.span,
-                        "Column {} in SELECT * REPLACE list is ambiguous",
-                        literal()
-                    );
-                }
-            }
-            let replacement = SelectItem {
-                name,
-                resolved,
-                kind: SelectItemKind::Expr {
-                    ast: &item.expr,
-                    order: None,
-                    group_by_modifier_calls: None,
-                },
-            };
-            let name = CaseInsensitiveName(&item.name.name);
-            let replacement = Cell::new(Some(replacement));
-            if replacements.replaced.insert(name, replacement).is_some() {
-                reject!(
+                _ => reject!(
                     item.name.span,
-                    "Duplicate column {} in SELECT * REPLACE list",
+                    "Column {} in SELECT * REPLACE list is ambiguous",
                     literal()
-                );
+                ),
             }
         }
         Ok(replacements)
