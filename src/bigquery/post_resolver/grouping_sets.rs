@@ -9,7 +9,7 @@ const MOST_CUBE_ELEMENTS: usize = 31;
 /// Checks the limits that apply as BigQuery expands the lists of grouping sets, which it does if
 /// the statement has a ROLLUP or CUBE.
 pub(super) fn expansion_limits(stmt: &r::Statement) -> Result<()> {
-    let lists: Vec<_> = nodes_except_options(r::visit::Node::Statement(stmt))
+    let lists: Vec<_> = nodes_except_options(Node::Statement(stmt))
         .filter_map(|node| grouping_set_list(node.as_scan()?))
         .collect();
     let is_plain = |set: &r::GroupingSet| matches!(set, r::GroupingSet::Set(_));

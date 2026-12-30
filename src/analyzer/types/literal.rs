@@ -1,4 +1,4 @@
-use crate::function::{BuiltinFunction, Function};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -25,13 +25,7 @@ pub(crate) fn is_untyped_empty_array(e: &r::Expr) -> bool {
 }
 
 pub(crate) fn is_error_call(e: &r::Expr) -> bool {
-    matches!(
-        e,
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Error),
-            ..
-        }
-    )
+    matches!(e.as_builtin_call(), Some((BuiltinFunction::Error, _)))
 }
 
 pub(crate) fn is_untyped_parameter(e: &r::Expr) -> bool {

@@ -1,11 +1,7 @@
-use super::nodes_except_options;
-use crate::ascii::AsciiCase as _;
-use crate::error::Result;
-use crate::function::{BuiltinFunction as B, Function};
-use crate::resolved::{self as r, visit::Node};
+use super::*;
 
 pub(super) fn definitions(stmt: &r::Statement) -> Result<()> {
-    if !matches!(stmt, r::Statement::CreatePropertyGraph(_)) {
+    if !matches!(stmt, S::CreatePropertyGraph(_)) {
         return Ok(());
     }
     for node in nodes_except_options(Node::Statement(stmt)) {

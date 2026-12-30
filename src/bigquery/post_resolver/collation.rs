@@ -1,5 +1,4 @@
 use super::*;
-use crate::function::{BuiltinFunction, Function};
 use crate::types::{Collation, CollationName};
 
 /// Rejects a declared collation that BigQuery does not support.
@@ -33,11 +32,7 @@ fn unsupported_name(collation: &Collation) -> Option<&str> {
 /// Checks a call's collation before its arguments are checked, as BigQuery does: a COLLATE
 /// call's spec, then a function BigQuery does not call with a collation.
 pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()> {
-    if let r::Expr::FunctionCall {
-        function: Function::Builtin(BuiltinFunction::Collate),
-        args,
-        ..
-    } = expr
+    if let Some((B::Collate, args)) = expr.as_builtin_call()
         && !folded_script
         && let Some(spec) = unsupported_collate_spec(args)
     {
@@ -59,7 +54,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     if folded_script
         && matches!(
             builtin,
-            BuiltinFunction::InternalIsDistinctFrom | BuiltinFunction::InternalIsNotDistinctFrom
+            B::InternalIsDistinctFrom | B::InternalIsNotDistinctFrom
         )
     {
         return Ok(());
@@ -79,7 +74,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
 /// ARRAY_IS_DISTINCT of collated strings, which BigQuery rejects once it has read the argument.
 pub(super) fn collated_array_is_distinct(expr: &r::Expr) -> Result<()> {
     if let r::Expr::FunctionCall {
-        function: Function::Builtin(BuiltinFunction::ArrayIsDistinct),
+        function: Function::Builtin(B::ArrayIsDistinct),
         args,
         error_mode: r::ErrorMode::DefaultErrorMode,
         ..
@@ -112,13 +107,13 @@ fn collation_description(collation: &Collation) -> String {
 
 fn name_without_collation_support(builtin: BuiltinFunction) -> Option<&'static str> {
     match builtin {
-        BuiltinFunction::InternalIsDistinctFrom
-        | BuiltinFunction::InternalIsNotDistinctFrom
-        | BuiltinFunction::ApproxCountDistinct
-        | BuiltinFunction::ArrayIncludesAll
-        | BuiltinFunction::ArrayIncludesAny
-        | BuiltinFunction::RangeBucket => Some(builtin.name()),
-        BuiltinFunction::HllCountInit => Some("init"),
+        B::InternalIsDistinctFrom
+        | B::InternalIsNotDistinctFrom
+        | B::ApproxCountDistinct
+        | B::ArrayIncludesAll
+        | B::ArrayIncludesAny
+        | B::RangeBucket => Some(builtin.name()),
+        B::HllCountInit => Some("init"),
         _ => None,
     }
 }

@@ -73,8 +73,7 @@ pub(super) fn unsupported_form(call: &r::AggregateCall) -> Result<()> {
 }
 
 fn has_subquery(expr: &r::Expr) -> bool {
-    r::visit::Node::Expr(expr)
-        .descendants()
+    expr.descendants()
         .any(|node| matches!(node.as_expr(), Some(r::Expr::SubqueryExpr(_))))
 }
 
@@ -105,7 +104,7 @@ fn rewrite_restriction(call: &r::AggregateCall) -> Option<String> {
         }
     }
     if call.args.iter().any(|arg| {
-        r::visit::Node::Expr(arg).descendants().any(|node| {
+        arg.descendants().any(|node| {
             matches!(
                 node.as_expr(),
                 Some(

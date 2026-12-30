@@ -1,7 +1,7 @@
 //! How an incremental materialized view may be partitioned and clustered: BigQuery refreshes each
 //! partition of the view from the same partition of its table.
 
-use super::plan::{Place, Plan, computed_columns};
+use super::plan::{Place, computed_columns};
 use super::*;
 use crate::analyzer::ColumnIdSet;
 use crate::bigquery::post_resolver::partition_by::{PartitionBy, date_part, partition_by};
@@ -206,13 +206,8 @@ fn partitioning<'a>(
 
 /// The column that `expr` truncates, with the part and time zone by which it does.
 fn truncated_column(expr: &r::Expr) -> Option<(&r::ResolvedColumn, &[r::Expr])> {
-    use BuiltinFunction as B;
-    match expr {
-        r::Expr::FunctionCall {
-            function: Function::Builtin(B::DateTrunc | B::DatetimeTrunc | B::TimestampTrunc),
-            args,
-            ..
-        } => {
+    match expr.as_builtin_call()? {
+        (B::DateTrunc | B::DatetimeTrunc | B::TimestampTrunc, args) => {
             let (input, parts) = args.split_first()?;
             Some((copied_column(input)?, parts))
         }

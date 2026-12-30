@@ -1,7 +1,5 @@
 use super::*;
 use crate::descendants::Descendants;
-use crate::function::{BuiltinFunction, Function};
-use crate::resolved::visit::Node;
 
 /// The measures that BigQuery cannot rewrite in a statement that calls AGG.
 pub(super) fn unsupported_measure_use(stmt: &r::Statement) -> Result<()> {
@@ -80,7 +78,7 @@ fn push_children_in_rewriter_order<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) 
 }
 
 pub(super) fn is_agg(function: &Function) -> bool {
-    *function == Function::Builtin(BuiltinFunction::Agg)
+    *function == Function::Builtin(B::Agg)
 }
 
 fn repeats_a_column(columns: &[r::ResolvedColumn]) -> bool {

@@ -1,4 +1,3 @@
-use super::option_values::OptionValueChecker;
 use super::*;
 use crate::bigquery::resource::validate_labels;
 

@@ -2,14 +2,11 @@ use super::liveness::{Liveness, Location};
 use super::*;
 use crate::analyzer::FPE_KEY_TYPE;
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
-use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn wraps_a_keyset(builtin: BuiltinFunction) -> bool {
     matches!(
         builtin,
-        BuiltinFunction::KeysNewWrappedKeyset
-            | BuiltinFunction::KeysRotateWrappedKeyset
-            | BuiltinFunction::KeysRewrapKeyset
+        B::KeysNewWrappedKeyset | B::KeysRotateWrappedKeyset | B::KeysRewrapKeyset
     )
 }
 
@@ -17,14 +14,10 @@ pub(super) fn wraps_a_keyset(builtin: BuiltinFunction) -> bool {
 pub(super) fn wrapped_keysets(stmt: &r::Statement, context: &Context<'_>) -> Result<()> {
     let mut calls = Vec::new();
     let liveness = Liveness::of(stmt, &mut |node, ancestors| {
-        if let Some(r::Expr::FunctionCall {
-            function: Function::Builtin(builtin),
-            args,
-            ..
-        }) = node.as_expr()
-            && wraps_a_keyset(*builtin)
+        if let Some((builtin, args)) = node.as_expr().and_then(r::Expr::as_builtin_call)
+            && wraps_a_keyset(builtin)
         {
-            calls.push((*builtin, args, Location::of(ancestors)));
+            calls.push((builtin, args, Location::of(ancestors)));
         }
     });
     let mut malformed = None;
@@ -45,7 +38,6 @@ pub(super) fn wrapped_keysets(stmt: &r::Statement, context: &Context<'_>) -> Res
 
 /// Why BigQuery refuses the keyset that an encryption function gets as a STRUCT.
 pub(super) fn keyset_argument(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static str> {
-    use BuiltinFunction as B;
     let first = args.first()?;
     let (constructor, message) = match builtin {
         B::DlpDeterministicEncrypt | B::DlpDeterministicDecrypt => (
@@ -71,15 +63,12 @@ pub(super) fn keyset_argument(builtin: BuiltinFunction, args: &[r::Expr]) -> Opt
         }
         _ => return None,
     };
-    match first {
-        r::Expr::FunctionCall {
-            function: Function::Builtin(function),
-            args,
-            ..
-        } if *function == constructor => (constructor == B::KeysKeysetChain && args.len() != 2)
-            .then_some(
+    match first.as_builtin_call() {
+        Some((function, args)) if function == constructor => {
+            (constructor == B::KeysKeysetChain && args.len() != 2).then_some(
                 "KEYS.KEYSET_CHAIN as an argument to an encryption function must have 2 arguments.",
-            ),
+            )
+        }
         _ => Some(message),
     }
 }
@@ -92,7 +81,7 @@ fn malformed_destination(
     context: &Context<'_>,
 ) -> Result<Option<String>> {
     let checked = match builtin {
-        BuiltinFunction::KeysRotateWrappedKeyset => 2,
+        B::KeysRotateWrappedKeyset => 2,
         _ => args.len(),
     };
     let mut destination = None;
@@ -126,7 +115,7 @@ fn malformed_destination(
         match value {
             r::Value::Null => return required("non null"),
             r::Value::String(name)
-                if builtin == BuiltinFunction::KeysRewrapKeyset
+                if builtin == B::KeysRewrapKeyset
                     && index == 1
                     && !is_kms_crypto_key_uri(&name) =>
             {
@@ -135,7 +124,7 @@ fn malformed_destination(
             _ => {}
         }
     }
-    if builtin == BuiltinFunction::KeysNewWrappedKeyset {
+    if builtin == B::KeysNewWrappedKeyset {
         if args.len() > 2 {
             // BigQuery builds the key to check its metadata, and limits the size of the key.
             return Err(Error::unsupported(

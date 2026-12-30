@@ -1,6 +1,5 @@
-use super::option_values::{OptionValueChecker, check_options};
+use super::option_values::check_options;
 use super::*;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::unevaluated_option;
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;

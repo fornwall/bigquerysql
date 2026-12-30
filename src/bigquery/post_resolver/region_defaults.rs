@@ -1,7 +1,7 @@
 //! The options of `ALTER PROJECT` and `ALTER ORGANIZATION`: the defaults of one region, such as
 //! `region-us.default_time_zone`, or of all regions.
 
-use super::option_values::{OptionValueChecker, OptionsClause};
+use super::option_values::OptionsClause;
 use super::schema_options::{TIME_TRAVEL_HOURS, TIME_TRAVEL_HOURS_STEP};
 use super::*;
 use crate::analyzer::is_untyped_null;

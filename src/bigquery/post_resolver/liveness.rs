@@ -4,7 +4,6 @@ use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
 use crate::function::UserDefinedFunction;
-use crate::resolved::visit::Node;
 use std::sync::Arc;
 
 /// Where an expression is computed.

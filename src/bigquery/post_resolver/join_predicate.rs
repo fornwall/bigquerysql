@@ -2,7 +2,6 @@ use super::walk::{CalledFunctions, called_body, entry_read};
 use super::*;
 use crate::analyzer::free_columns;
 use crate::descendants::Descendants;
-use crate::resolved::visit::Node;
 
 /// The columns of the two inputs of a join.
 pub(super) type Sides<'a> = [&'a [r::ResolvedColumn]; 2];

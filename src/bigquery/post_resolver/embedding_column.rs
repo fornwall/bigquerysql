@@ -1,4 +1,4 @@
-use super::option_values::{OptionValueChecker, OptionsClause};
+use super::option_values::OptionsClause;
 use super::*;
 use crate::types::StructField;
 

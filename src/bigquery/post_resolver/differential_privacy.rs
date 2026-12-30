@@ -1,6 +1,5 @@
 use super::*;
 use crate::bigquery::privacy_option::{option_value_error, reads_privacy_policy, unset_option};
-use crate::resolved::visit::Node;
 
 /// Checks the options of one of the statement's differential privacy queries that BigQuery reads
 /// only to run it.

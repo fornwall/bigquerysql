@@ -4,9 +4,8 @@ pub(super) fn stored_body_variable(stmt: &r::Statement) -> Result<()> {
     let Some(body) = stored_body(stmt) else {
         return Ok(());
     };
-    let nodes = std::iter::once(body.node)
-        .chain(body.aggregates.iter().map(r::visit::Node::ComputedColumn));
-    for node in nodes.flat_map(r::visit::Node::descendants) {
+    let nodes = std::iter::once(body.node).chain(body.aggregates.iter().map(Node::ComputedColumn));
+    for node in nodes.flat_map(Node::descendants) {
         let (variable, is_script_variable) = match node.as_expr() {
             Some(r::Expr::SystemVariable { name, .. }) => {
                 (format!("system variable @@{name}"), false)
@@ -34,25 +33,25 @@ pub(super) fn stored_body_variable(stmt: &r::Statement) -> Result<()> {
 }
 
 struct StoredBody<'a> {
-    node: r::visit::Node<'a>,
+    node: Node<'a>,
     aggregates: &'a [r::ComputedColumn],
     in_function: Option<&'a str>,
 }
 
 fn stored_body(stmt: &r::Statement) -> Option<StoredBody<'_>> {
     match stmt {
-        r::Statement::CreateView(view) => Some(StoredBody {
-            node: r::visit::Node::Scan(view.base.query.as_ref()?),
+        S::CreateView(view) => Some(StoredBody {
+            node: Node::Scan(view.base.query.as_ref()?),
             aggregates: &[],
             in_function: None,
         }),
-        r::Statement::CreateTableFunction(function) => Some(StoredBody {
-            node: r::visit::Node::Scan(function.query.as_ref()?),
+        S::CreateTableFunction(function) => Some(StoredBody {
+            node: Node::Scan(function.query.as_ref()?),
             aggregates: &[],
             in_function: None,
         }),
-        r::Statement::CreateFunction(function) => Some(StoredBody {
-            node: r::visit::Node::Expr(function.function_expression.as_ref()?),
+        S::CreateFunction(function) => Some(StoredBody {
+            node: Node::Expr(function.function_expression.as_ref()?),
             aggregates: &function.aggregate_expression_list,
             in_function: function
                 .name_path

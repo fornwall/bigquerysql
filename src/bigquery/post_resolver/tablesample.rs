@@ -1,6 +1,4 @@
 use super::*;
-use crate::ascii::AsciiCase as _;
-use crate::resolved::visit::Node;
 use std::sync::Arc;
 
 /// BigQuery checks for this method before the rules on the query.
@@ -91,7 +89,7 @@ pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
                 continue;
             }
             Node::Scan(r::Scan::Table(table)) => read.push(table),
-            Node::TableScan(target) if !matches!(stmt, r::Statement::Insert(_)) => {
+            Node::TableScan(target) if !matches!(stmt, S::Insert(_)) => {
                 read.push(target);
             }
             _ => {

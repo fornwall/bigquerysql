@@ -1,12 +1,9 @@
 use super::liveness::{Liveness, Location};
 use super::walk::{CalledFunctions, called_body};
 use super::*;
-use crate::function::{BuiltinFunction, Function};
-use crate::resolved::visit::Node;
 
 /// DISTINCT on an analytic function that does not support it.
 pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
-    use BuiltinFunction as B;
     let takes_distinct = matches!(
         call.function,
         Function::Builtin(B::AnyValue | B::Avg | B::Count | B::Max | B::Min | B::Sum)
@@ -26,7 +23,7 @@ pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     if call.null_handling == r::NullHandlingModifier::DefaultNullHandling
         || !matches!(
             call.function,
-            Function::Builtin(BuiltinFunction::ArrayAgg | BuiltinFunction::ApproxQuantiles)
+            Function::Builtin(B::ArrayAgg | B::ApproxQuantiles)
         )
     {
         return Ok(());
@@ -73,7 +70,7 @@ pub(super) fn is_first_count_is_valid(
     call: &r::AnalyticCall,
     options: &crate::AnalyzeOptions,
 ) -> Option<bool> {
-    if call.function != Function::Builtin(BuiltinFunction::IsFirst) {
+    if call.function != Function::Builtin(B::IsFirst) {
         return Some(true);
     }
     let value = match call.args.first()? {

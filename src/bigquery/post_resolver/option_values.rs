@@ -1,7 +1,5 @@
-use std::borrow::Cow;
-
 use super::*;
-use crate::bigquery::ddl_option::{DdlOption, OptionTarget, lookup};
+use crate::bigquery::ddl_option::{DdlOption, lookup};
 use crate::bigquery::option_setting::{
     PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set, not_constant,
     options_for_field, specified_more_than_once, unevaluated_option,
@@ -9,7 +7,7 @@ use crate::bigquery::option_setting::{
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::routine_language::{SQL, library_type_error};
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
-use crate::error::{AnalysisKind, ErrorKind};
+use crate::error::ErrorKind;
 
 pub(super) struct OptionValueChecker<'c> {
     request_catalog: Option<&'c dyn crate::Catalog>,

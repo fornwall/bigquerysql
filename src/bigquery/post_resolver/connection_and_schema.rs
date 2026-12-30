@@ -1,8 +1,7 @@
 //! The rules of the statements about connections, external schemas and `UNDROP SCHEMA`.
 
-use super::option_values::{OptionValueChecker, plain_options};
+use super::option_values::plain_options;
 use super::*;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::time_travel::check_snapshot_expression;
 
 pub(super) fn created_connection(

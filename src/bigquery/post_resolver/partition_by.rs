@@ -1,9 +1,7 @@
 use super::cluster_by::column_entry;
-use super::option_values::OptionValueChecker;
 use super::*;
 use crate::analyzer::is_constant_expression;
 use crate::bigquery::option_setting::{option_of_unpartitioned_table, partition_options};
-use crate::function::{BuiltinFunction, Function};
 use crate::types::DateTimestampPart;
 
 const SCHEMA_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), \
@@ -73,20 +71,12 @@ pub(super) fn partition_by(
     expr: &r::Expr,
     names: impl Fn(&r::ResolvedColumn, &str) -> bool,
 ) -> Option<(&r::ResolvedColumn, PartitionBy<'_>)> {
-    use BuiltinFunction as B;
     use DateTimestampPart as P;
     if let Some(column) = column_entry(expr) {
         let is_a_partition = column.ty == Type::Date && names(column, "_partitiondate");
         return is_a_partition.then_some((column, PartitionBy::Time(P::Day)));
     }
-    let r::Expr::FunctionCall {
-        function: Function::Builtin(function),
-        args,
-        ..
-    } = expr
-    else {
-        return None;
-    };
+    let (function, args) = expr.as_builtin_call()?;
     let (column, args) = args.split_first()?;
     let column = column_entry(column).filter(|column| names(column, "_partitiontime"))?;
     let by = match (function, &column.ty, args) {
@@ -108,27 +98,19 @@ pub(super) fn partition_by(
 }
 
 pub(super) fn partitions_by_integer_range(entries: &[r::Expr]) -> bool {
-    matches!(
-        entries,
-        [r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::RangeBucket),
-            ..
-        }]
-    )
+    matches!(entries, [entry]
+        if matches!(entry.as_builtin_call(), Some((B::RangeBucket, _))))
 }
 
 fn generate_array_of_constant_bounds(expr: &r::Expr) -> Option<&[r::Expr]> {
-    let r::Expr::FunctionCall { function, args, .. } = expr else {
-        return None;
-    };
+    let (function, args) = expr.as_builtin_call()?;
     let is_constant = |bound: &r::Expr| {
         let is_refused = |called: &Function| {
             matches!(called, Function::UserDefined(_)) || is_session_user(called)
         };
         is_constant_expression(bound) && !calls(bound, is_refused)
     };
-    (*function == Function::Builtin(BuiltinFunction::GenerateArray) && args.iter().all(is_constant))
-        .then_some(args)
+    (function == B::GenerateArray && args.iter().all(is_constant)).then_some(args)
 }
 
 pub(super) fn date_part(expr: &r::Expr) -> Option<DateTimestampPart> {

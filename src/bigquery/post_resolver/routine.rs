@@ -1,7 +1,5 @@
 //! The rules of `CREATE FUNCTION` and `CREATE TABLE FUNCTION`.
 
-use std::borrow::Cow;
-
 use super::*;
 use crate::ascii::{NameSet, has_identifier_spelling};
 use crate::bigquery::nesting_depth::routine_error;
@@ -227,9 +225,7 @@ pub(super) fn data_masking(
         Some(input) if input != result => "Input and output argument type must be the same",
         _ => {
             let body = function.function_expression.as_ref();
-            let mut nodes = body
-                .into_iter()
-                .flat_map(|body| r::visit::Node::Expr(body).descendants());
+            let mut nodes = body.into_iter().flat_map(r::Expr::descendants);
             match nodes.find_map(|node| unsupported_when_masking(node.as_expr()?)) {
                 Some(problem) => return masking_error(&problem),
                 None => return Ok(()),
@@ -246,7 +242,6 @@ fn masking_error(problem: &str) -> Result<()> {
 }
 
 fn unsupported_when_masking(expr: &r::Expr) -> Option<String> {
-    use r::BuiltinFunction as B;
     let function = match expr {
         r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_) => {
             return Some("Subquery is unsupported".to_string());

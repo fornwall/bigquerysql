@@ -1,7 +1,6 @@
 use super::column_default::added_column_default;
-use super::option_values::{OptionValueChecker, OptionsClause, check_options};
+use super::option_values::{OptionsClause, check_options};
 use super::*;
-use crate::bigquery::ddl_option::OptionTarget;
 
 /// A `GENERATED ALWAYS` column that the query or the files of a new table would write.
 pub(super) fn written_identity_column(table: &r::CreateTableBase) -> Result<()> {

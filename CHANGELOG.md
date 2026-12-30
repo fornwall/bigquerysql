@@ -30,6 +30,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 - `encoding::geography` holds every kind of `GEOGRAPHY`, reads and writes its formats, and computes
   with it.
+- `resolved::Expr::as_builtin_call` gives the function and the arguments of a builtin scalar call.
 
 ### Removed
 

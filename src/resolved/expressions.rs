@@ -587,6 +587,18 @@ impl Expr {
         }
     }
 
+    /// The builtin scalar function this expression calls, with the arguments, if it is such a call.
+    pub fn as_builtin_call(&self) -> Option<(BuiltinFunction, &[Expr])> {
+        match self {
+            Expr::FunctionCall {
+                function: Function::Builtin(function),
+                args,
+                ..
+            } => Some((*function, args)),
+            _ => None,
+        }
+    }
+
     fn called_function(&self) -> Option<&Function> {
         match self {
             Expr::FunctionCall { function, .. } => Some(function),

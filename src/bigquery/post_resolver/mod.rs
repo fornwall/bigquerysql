@@ -53,7 +53,8 @@ use std::borrow::Cow;
 use crate::ascii::AsciiCase as _;
 use crate::ast::{self, SchemaObjectKind};
 use crate::error::{AnalysisKind, Error, Result};
-use crate::function::{BuiltinFunction, Function};
+use crate::function::{BuiltinFunction, BuiltinFunction as B, Function};
+use crate::resolved::visit::{Node, Visitable as _};
 use crate::resolved::{self as r, Statement as S};
 use crate::types::{Type, TypeParameterTree, TypeParameters};
 
@@ -449,15 +450,15 @@ fn defers_body(stmt: &r::Statement, is_stored_definition: bool) -> bool {
 
 fn view_base(stmt: &r::Statement) -> Option<&r::CreateViewBase> {
     match stmt {
-        r::Statement::CreateView(view) => Some(&view.base),
-        r::Statement::CreateMaterializedView(view) => Some(&view.base),
+        S::CreateView(view) => Some(&view.base),
+        S::CreateMaterializedView(view) => Some(&view.base),
         _ => None,
     }
 }
 
 fn declared_columns(stmt: &r::Statement) -> Option<&[r::ColumnDefinition]> {
     match stmt {
-        r::Statement::CreateExternalTable(create) => Some(&create.base.column_definition_list),
+        S::CreateExternalTable(create) => Some(&create.base.column_definition_list),
         _ => match view_base(stmt) {
             Some(view) => Some(&view.column_definition_list),
             None => Some(&created_table(stmt)?.column_definition_list),
@@ -561,14 +562,14 @@ fn reject_value_if(message: Option<impl Into<String>>) -> Result<()> {
 
 /// Whether `expr` calls a scalar function that `is_meant`.
 fn calls(expr: &r::Expr, is_meant: impl Fn(&Function) -> bool) -> bool {
-    r::visit::Node::Expr(expr).descendants().any(|node| {
+    expr.descendants().any(|node| {
         matches!(node.as_expr(), Some(r::Expr::FunctionCall { function, .. })
             if is_meant(function))
     })
 }
 
 fn is_session_user(function: &Function) -> bool {
-    *function == Function::Builtin(BuiltinFunction::SessionUser)
+    *function == Function::Builtin(B::SessionUser)
 }
 
 fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {

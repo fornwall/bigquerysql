@@ -7,7 +7,7 @@ use crate::catalog::{
 };
 use crate::encoding::interval;
 use crate::error::Result;
-use crate::function::{BuiltinFunction, Function};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 
@@ -221,12 +221,10 @@ pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {
             value: r::Value::Interval(interval),
             ..
         } => Some(*interval),
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::InternalInterval),
-            args,
-            ..
-        } => interval_of_parts(args),
-        _ => None,
+        _ => match expr.as_builtin_call()? {
+            (BuiltinFunction::InternalInterval, args) => interval_of_parts(args),
+            _ => None,
+        },
     }
 }
 

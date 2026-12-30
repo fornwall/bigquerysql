@@ -17,8 +17,6 @@
 use super::walk::{CalledFunctions, called_body};
 use super::*;
 use crate::encoding::json;
-use crate::function::Function;
-use crate::resolved::visit::Node;
 
 /// What the walk found for checks BigQuery makes after its join predicates and samples.
 #[derive(Default)]
@@ -312,15 +310,10 @@ impl<'a> Walk<'a, '_> {
         later.simplified |= refused.is_some()
             || (expr.as_analytic_call())
                 .is_some_and(|call| simplified::constant_arguments(call).next().is_some());
-        if let r::Expr::FunctionCall {
-            function: Function::Builtin(builtin),
-            args,
-            ..
-        } = expr
-        {
-            later.wrapped_keyset |= encryption::wraps_a_keyset(*builtin);
+        if let Some((builtin, args)) = expr.as_builtin_call() {
+            later.wrapped_keyset |= encryption::wraps_a_keyset(builtin);
             later.keyset_argument =
-                (later.keyset_argument).or_else(|| encryption::keyset_argument(*builtin, args));
+                (later.keyset_argument).or_else(|| encryption::keyset_argument(builtin, args));
         }
     }
 }

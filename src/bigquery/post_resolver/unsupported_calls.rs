@@ -1,7 +1,4 @@
 use super::*;
-use crate::ascii::AsciiCase as _;
-use crate::function::{BuiltinFunction, Function};
-use crate::resolved::visit::Node;
 
 /// The `SAFE.` prefix of a call, which BigQuery checks before reading the arguments.
 pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
@@ -42,7 +39,6 @@ pub(super) fn planned_builtin_table_functions(
 
 /// The builtin calls BigQuery does not support, which it checks once it has read the arguments.
 pub(super) fn unsupported_call(builtin: BuiltinFunction, args: &[r::Expr]) -> Result<()> {
-    use BuiltinFunction as B;
     match builtin {
         B::AeadEnvelopeEncrypt | B::AeadEnvelopeDecryptString | B::AeadEnvelopeDecryptBytes => {
             Err(invalid!("Unsupported {} function.", builtin.sql_name()))
@@ -79,7 +75,6 @@ pub(super) fn unsupported_call(builtin: BuiltinFunction, args: &[r::Expr]) -> Re
 /// argument type, though it supports it on another one. An untyped `NULL` selects the `STRING`
 /// overload of a JSON function (dry runs 2026-08-13 and 2026-08-19).
 fn overload_does_not_support_safe(builtin: BuiltinFunction, first_argument: &Type) -> bool {
-    use BuiltinFunction as B;
     match builtin {
         B::Ascii => *first_argument == Type::Bytes,
         B::Date => matches!(first_argument, Type::Date | Type::String),

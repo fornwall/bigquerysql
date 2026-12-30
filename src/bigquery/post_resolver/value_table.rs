@@ -4,10 +4,8 @@ use super::*;
 /// they are a value table.
 pub(super) fn result_columns(stmt: &r::Statement) -> Option<(&[r::OutputColumn], bool)> {
     match stmt {
-        r::Statement::Query(query) => Some((&query.output_columns, query.is_value_table)),
-        r::Statement::ExportData(export) => {
-            Some((&export.output_column_list, export.is_value_table))
-        }
+        S::Query(query) => Some((&query.output_columns, query.is_value_table)),
+        S::ExportData(export) => Some((&export.output_column_list, export.is_value_table)),
         _ => None,
     }
 }
@@ -22,7 +20,7 @@ pub(super) fn value_table_of_a_non_struct(stmt: &r::Statement) -> Result<()> {
     };
     Err(invalid!(
         "{}",
-        if matches!(stmt, r::Statement::ExportData(_)) {
+        if matches!(stmt, S::ExportData(_)) {
             format!("No support for value tables that are not of type struct. Type is {ty}")
         } else {
             format!("Only value tables of type struct are supported but result type is {ty}")

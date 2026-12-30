@@ -4,7 +4,6 @@ use crate::bigquery::option_setting::{NOT_A_CONSTANT_EXPRESSION, unsupported_fun
 use crate::bigquery::table_schema::{value_out_of_precision, value_over_maximum_length};
 use crate::catalog::ConstantEvaluation;
 use crate::encoding::decimal;
-use crate::function::{BuiltinFunction, Function};
 
 /// Checks the default value of a declared column against the type of the column.
 pub(super) fn declared_column_default(
@@ -170,7 +169,7 @@ fn unknown_name(default: &r::ColumnDefaultValue) -> Option<String> {
     use crate::ast::visit::{Node, Visitable as _};
     let mut variables = Vec::new();
     let mut names_another = false;
-    for node in r::visit::Node::Expr(&default.checked_expression).descendants() {
+    for node in default.checked_expression.descendants() {
         match node.as_expr() {
             Some(r::Expr::Constant { constant }) => variables.push(&constant.name),
             Some(r::Expr::SystemVariable { .. }) => names_another = true,
@@ -238,7 +237,6 @@ fn refused_part(expr: &r::Expr) -> Option<String> {
 }
 
 fn refused_call(builtin: BuiltinFunction) -> String {
-    use BuiltinFunction as B;
     match builtin {
         B::Typeof => unsupported_function_call("IF"),
         B::ArrayFirst

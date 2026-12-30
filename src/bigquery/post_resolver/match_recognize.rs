@@ -1,5 +1,4 @@
 use super::*;
-use crate::resolved::visit::Node;
 
 /// A MATCH_RECOGNIZE that reads another one, except through a `WITH` entry.
 pub(super) fn nested(stmt: &r::Statement) -> Result<()> {

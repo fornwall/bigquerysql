@@ -1,5 +1,4 @@
 use super::*;
-use crate::resolved::visit::Node;
 
 /// BigQuery checks each scan before its children, in resolved entry order. The
 /// restriction on nested WITH applies only inside the entries.

@@ -2,12 +2,10 @@ mod layout;
 mod plan;
 
 use super::*;
-use crate::ascii::AsciiCase as _;
 use crate::bigquery::materialized_view_sources::read_resolved;
 use crate::bigquery::option_setting::failed_to_evaluate;
 use crate::encoding::interval::Interval;
-use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
-use crate::resolved::visit::{Node, Visitable as _};
+use crate::function::UserDefinedFunction;
 use crate::stable_sort;
 use plan::{Plan, Step};
 
@@ -126,13 +124,8 @@ pub(super) fn query(
         if plan.has(|scan| matches!(scan, r::Scan::Sample(_))) {
             reject!("{TABLESAMPLE_OPERATOR}");
         }
-        return first_refusal(&mut plan.exprs.iter().filter_map(|expr| match expr {
-            r::Expr::FunctionCall {
-                function: Function::Builtin(function),
-                ..
-            } => refused_in_any_view(*function, false),
-            _ => None,
-        }));
+        let calls = plan.exprs.iter().filter_map(|expr| expr.as_builtin_call());
+        return first_refusal(&mut calls.filter_map(|(it, _)| refused_in_any_view(it, false)));
     }
     let aggregates = plan.has(|scan| {
         use r::Scan::{Aggregate, Pivot, SetOperation};
@@ -242,7 +235,6 @@ fn unsupported_grouping(base: &r::AggregateBase) -> Option<Refusal> {
 
 /// Refuses a function that BigQuery refuses in the views that it does not refresh incrementally too.
 fn refused_in_any_view(function: BuiltinFunction, aggregates: bool) -> Option<Refusal> {
-    use BuiltinFunction as B;
     let first_of_functions = if aggregates { 0 } else { 12 };
     let (place, message) = match function {
         B::AiClassify
@@ -275,7 +267,6 @@ fn refused_in_any_view(function: BuiltinFunction, aggregates: bool) -> Option<Re
 /// `aggregates` is whether the query may compute something of several rows, for which BigQuery
 /// checks the functions first.
 fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
-    use BuiltinFunction as B;
     let (place, message) = match expr {
         r::Expr::SubqueryExpr(subquery) => match subquery.subquery_type {
             r::SubqueryType::Array => (
@@ -388,7 +379,6 @@ fn copied_column(mut expr: &r::Expr) -> Option<&r::ResolvedColumn> {
 }
 
 fn unsupported_aggregation(call: &r::AggregateCall) -> Option<Refusal> {
-    use BuiltinFunction as B;
     let name = || call.function.called_name(call.alias).to_lower();
     if matches!(call.function, Function::Builtin(B::AiAgg)) {
         return Some((1, NON_DETERMINISTIC_FUNCTION.into()));

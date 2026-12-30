@@ -207,7 +207,7 @@ fn published_column(name: &str, at: usize) -> Cow<'_, str> {
 /// Rejects a query that returns two columns under the same internal name, such as `$col1`. Columns
 /// with a name of their own may repeat it.
 pub(super) fn repeated_internal_names(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::Query(query) = stmt else {
+    let S::Query(query) = stmt else {
         return Ok(());
     };
     let names = query.output_columns.iter().map(|output| &*output.name);
@@ -233,7 +233,7 @@ pub(super) fn repeated_internal_names(stmt: &r::Statement) -> Result<()> {
 
 /// Refuses published names that are equal in upper case, with which BigQuery fails.
 pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::Query(query) = stmt else {
+    let S::Query(query) = stmt else {
         return Ok(());
     };
     let columns = &query.output_columns;

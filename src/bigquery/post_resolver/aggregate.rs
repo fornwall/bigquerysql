@@ -1,5 +1,4 @@
 use super::*;
-use crate::function::{BuiltinFunction, Function};
 
 fn safe_error_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
     if matches!(function, Function::Builtin(builtin) if builtin.has_sql_group()) {
@@ -42,8 +41,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         ..
     } = call;
     bitwise_mode(function, args)?;
-    let is_percentile =
-        Function::Builtin(BuiltinFunction::InternalDifferentialPrivacyPercentileCont);
+    let is_percentile = Function::Builtin(B::InternalDifferentialPrivacyPercentileCont);
     if *function == is_percentile
         && (args.get(2)).is_none_or(|bounds| bounds.as_literal() == Some(&r::Value::Null))
     {
@@ -69,18 +67,14 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     }
     null_order(order_by_item_list, "aggregate functions")?;
     if *null_handling != r::NullHandlingModifier::DefaultNullHandling
-        && let Function::Builtin(
-            percentile @ (BuiltinFunction::PercentileCont | BuiltinFunction::PercentileDisc),
-        ) = function
+        && let Function::Builtin(percentile @ (B::PercentileCont | B::PercentileDisc)) = function
     {
         reject!(
             "Function {} does not support IGNORE NULLS or RESPECT NULLS.",
             percentile.name()
         );
     }
-    if having_modifier.is_some()
-        && !matches!(function, Function::Builtin(BuiltinFunction::AnyValue))
-    {
+    if having_modifier.is_some() && !matches!(function, Function::Builtin(B::AnyValue)) {
         reject!(
             "Unsupported having modifier in the aggregate function {}.",
             function.called_name(*alias)
@@ -113,12 +107,12 @@ pub(super) fn null_order(items: &[r::OrderByItem], clause: &str) -> Result<()> {
 /// the default one spelled out.
 fn bitwise_mode(function: &Function, args: &[r::Expr]) -> Result<()> {
     match function {
-        Function::Builtin(
-            builtin @ (BuiltinFunction::BitAnd | BuiltinFunction::BitOr | BuiltinFunction::BitXor),
-        ) if args.len() > 1 => Err(invalid!(
-            "mode argument is not supported for {} function with BYTES type",
-            builtin.name()
-        )),
+        Function::Builtin(builtin @ (B::BitAnd | B::BitOr | B::BitXor)) if args.len() > 1 => {
+            Err(invalid!(
+                "mode argument is not supported for {} function with BYTES type",
+                builtin.name()
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -136,7 +130,6 @@ pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
 }
 
 pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<String> {
-    use crate::function::BuiltinFunction as B;
     let Function::Builtin(builtin) = call.function else {
         return None;
     };
@@ -188,7 +181,6 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
 
 /// Whether `builtin` makes or merges sketches of quantiles.
 fn is_kll_sketch(builtin: BuiltinFunction) -> bool {
-    use crate::function::BuiltinFunction as B;
     matches!(
         builtin,
         B::KllQuantilesInitInt64
@@ -223,7 +215,6 @@ fn unsupported_sketch_argument<'a>(
     alias: Option<u8>,
     args: &'a [r::Expr],
 ) -> Option<(Cow<'a, str>, &'static str)> {
-    use crate::function::BuiltinFunction as B;
     let Function::Builtin(builtin) = function else {
         return None;
     };

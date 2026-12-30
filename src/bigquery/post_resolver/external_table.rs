@@ -1,14 +1,11 @@
 //! The `CREATE EXTERNAL TABLE` rules beyond the checks every option list and created column
 //! gets: its collation, its file options, and the schema its format allows.
 
-use super::option_values::{OptionValueChecker, check_options};
+use super::option_values::check_options;
 use super::*;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::field_name::reserved_column_name_error;
 use crate::bigquery::file_options::{FileOptions, OBJECT_TABLE_FORMAT};
 use crate::bigquery::file_uri::external_table_error;
-use std::borrow::Cow;
-
 /// The formats whose files carry their own schema, so a table in them declares no columns.
 const SELF_DESCRIBING_FORMATS: [&str; 3] = ["DATASTORE_BACKUP", "DELTA_LAKE", "ICEBERG"];
 

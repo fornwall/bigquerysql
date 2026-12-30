@@ -1,4 +1,4 @@
-use super::option_values::{OptionValueChecker, OptionsClause};
+use super::option_values::OptionsClause;
 use super::*;
 use crate::bigquery::table_schema::schema_type_name;
 

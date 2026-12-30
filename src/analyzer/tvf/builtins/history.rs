@@ -9,7 +9,7 @@ use crate::catalog::{
 };
 use crate::encoding::{interval, temporal};
 use crate::error::{AnalysisKind, Error, Result};
-use crate::function::{BuiltinFunction as F, Function};
+use crate::function::BuiltinFunction as F;
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
 use crate::resolved::visit::{Node, Visitable};
@@ -172,15 +172,8 @@ fn timestamp(mut expr: &r::Expr, options: &AnalyzeOptions) -> Option<KnownTimest
             };
             break Some(value);
         }
-        let r::Expr::FunctionCall {
-            function: Function::Builtin(function),
-            args,
-            ..
-        } = expr
-        else {
-            return None;
-        };
-        let (source, width) = match (function, &args[..]) {
+        let (function, args) = expr.as_builtin_call()?;
+        let (source, width) = match (function, args) {
             (F::CurrentTimestamp, _) => break None,
             (F::Timestamp, [literal @ r::Expr::Literal { .. }]) => {
                 let zone = &options.default_time_zone;

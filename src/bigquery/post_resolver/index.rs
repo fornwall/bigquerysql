@@ -1,7 +1,6 @@
-use super::option_values::{OptionValueChecker, OptionsClause, check_options, plain_options};
+use super::option_values::{OptionsClause, check_options, plain_options};
 use super::partition_by::partition_by;
 use super::*;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::index_columns::{
     NO_COLUMN_TO_INDEX, holds_a_type_to_index, holds_a_vector, refused_column,
 };

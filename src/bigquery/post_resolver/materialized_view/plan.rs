@@ -5,7 +5,6 @@ use crate::Catalog;
 use crate::analyzer::ColumnIdSet;
 use crate::bigquery::materialized_view_sources::{Sources, source_name};
 use crate::catalog::{MaterializedViewPredicate, evaluated_predicate};
-use crate::resolved::visit::Node;
 use std::iter;
 
 /// A scan of the query, or of a view or `WITH` entry that it reads.
@@ -114,7 +113,7 @@ impl<'a> Plan<'a> {
                         r::Scan::Table(table) => {
                             let name = source_name(catalog, &*table.table);
                             if let Some((at, body)) = sources.view(&name) {
-                                let r::Statement::Query(view) = body.statement() else {
+                                let S::Query(view) = body.statement() else {
                                     return Err(Error::unsupported(
                                         "a stored view body that is not a resolved query",
                                     ));
@@ -326,12 +325,8 @@ impl<'a> Plan<'a> {
                 _ => None,
             });
             while let Some(part) = parts.pop() {
-                match part {
-                    r::Expr::FunctionCall {
-                        function: Function::Builtin(BuiltinFunction::InternalAnd),
-                        args,
-                        ..
-                    } => parts.extend(args),
+                match part.as_builtin_call() {
+                    Some((B::InternalAnd, args)) => parts.extend(args),
                     _ => conjuncts.push(predicate(part, catalog)?),
                 }
             }

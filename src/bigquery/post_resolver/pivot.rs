@@ -1,11 +1,10 @@
 use super::*;
 use crate::error::Span;
-use crate::function::BuiltinFunction as B;
 
 const CLAUSE_COLLATION: &str = "Collation is not supported in a PIVOT clause yet";
 
 pub(super) fn pivot_expression_restrictions(stmt: &r::Statement) -> Result<()> {
-    for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
+    for node in nodes_except_options(Node::Statement(stmt)) {
         let Some(r::Scan::Pivot(pivot)) = node.as_scan() else {
             continue;
         };

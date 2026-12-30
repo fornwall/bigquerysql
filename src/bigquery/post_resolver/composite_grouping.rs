@@ -1,6 +1,4 @@
 use super::*;
-use crate::function::{BuiltinFunction, Function};
-use crate::resolved::visit::Node;
 
 /// A STRUCT that the grouping key `key` makes, also in a function that it calls.
 pub(super) fn made_struct_key(key: &r::Expr) -> Result<()> {
@@ -55,15 +53,13 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
 /// `IS [NOT] DISTINCT FROM` between composite values, which BigQuery rejects once it has read
 /// the arguments.
 pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
-    let r::Expr::FunctionCall { function, args, .. } = expr else {
-        return Ok(());
-    };
-    let operator = match function {
-        Function::Builtin(BuiltinFunction::InternalIsDistinctFrom) => "IS DISTINCT FROM",
-        Function::Builtin(BuiltinFunction::InternalIsNotDistinctFrom) => "IS NOT DISTINCT FROM",
-        _ => return Ok(()),
-    };
-    compared_composite(operator, args)
+    match expr.as_builtin_call() {
+        Some((B::InternalIsDistinctFrom, args)) => compared_composite("IS DISTINCT FROM", args),
+        Some((B::InternalIsNotDistinctFrom, args)) => {
+            compared_composite("IS NOT DISTINCT FROM", args)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A PIVOT over a composite value, which BigQuery compares with `IS NOT DISTINCT FROM`.

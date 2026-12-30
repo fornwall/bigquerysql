@@ -15,8 +15,6 @@ use super::liveness::{Liveness, Location, RowCounts};
 use super::walk::entry_read;
 use super::*;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
-use crate::function::BuiltinFunction as B;
-use crate::resolved::visit::{Node, Visitable as _};
 
 /// The arguments of `call` that must be constant and are not literals, with their positions.
 pub(super) fn constant_arguments(
@@ -650,14 +648,8 @@ impl<'a> Simplifier<'a> {
 
 /// The arguments of `expr` if it is a call of `function`.
 fn arguments(expr: &r::Expr, function: B) -> Option<&[r::Expr]> {
-    match expr {
-        r::Expr::FunctionCall {
-            function: Function::Builtin(called),
-            args,
-            ..
-        } if *called == function => Some(args),
-        _ => None,
-    }
+    let (called, args) = expr.as_builtin_call()?;
+    (called == function).then_some(args)
 }
 
 /// Whether `expr` is `a IS NULL AND b IS NULL` for columns that one of `disjuncts` compares, as in
