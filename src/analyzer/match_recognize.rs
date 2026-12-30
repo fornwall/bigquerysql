@@ -354,8 +354,12 @@ impl Analyzer<'_> {
         self.match_measures = enclosing;
         let measures = measures?;
         let ranged_over = std::mem::take(&mut self.aggregation_mut().pattern_variables);
+        // The input may itself be an aggregation, as that of a DISTINCT is.
+        let aggregates = self.aggregates();
         let (input, aggregate_list) = match self.finish_aggregation(input)? {
-            r::Scan::Aggregate(aggregate) => (aggregate.input, aggregate.base.aggregate_list),
+            r::Scan::Aggregate(aggregate) if aggregates => {
+                (aggregate.input, aggregate.base.aggregate_list)
+            }
             input => (r::Spine::new(input), Vec::new()),
         };
         let measure_groups = measure_groups(aggregate_list, &ranged_over, &defined);

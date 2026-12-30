@@ -331,3 +331,9 @@ SELECT m FROM (SELECT [1] AS arr, 3 AS y) AS t MATCH_RECOGNIZE(ORDER BY y MEASUR
   Correlated access to MATCH_RECOGNIZE columns in the DEFINE clause is not allowed at [1:137]
 SELECT m FROM (SELECT [1] AS arr, 3 AS y) AS t MATCH_RECOGNIZE(ORDER BY y MEASURES SUM((SELECT 1 FROM a.arr)) AS m PATTERN (a) DEFINE a AS TRUE)
   Correlated access to MATCH_RECOGNIZE columns in the MEASURES clause is not allowed at [1:103]
+
+# The input keeps an aggregation of its own if the measures aggregate nothing
+SELECT m FROM (SELECT DISTINCT x FROM (SELECT 1 AS x)) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE)
+  tree: input: AggregateScan column_list=[$distinct.x#2]
+SELECT m FROM (FROM UNNEST([1, 1]) AS x |> AGGREGATE COUNT(*) AS n GROUP BY x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS n > 1)
+  tree: input: AggregateScan column_list=[$groupby.x#3, $aggregate.n#2]
