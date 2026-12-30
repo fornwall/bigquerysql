@@ -118,7 +118,7 @@ impl Analyzer<'_> {
         self.defer_value_table_error(object_type, is_value_table);
         if self.analyze_options.follows_temporary_function {
             self.deferred_errors.defer(
-                Before::Declaration,
+                Before::Rules,
                 invalid!("Creating views with temporary user-defined functions is not supported"),
             );
         }

@@ -8,6 +8,8 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::Before;
+use crate::bigquery::post_resolver::TemporaryObjects;
 use crate::bigquery::routine_language::{
     SQL, UNDECLARED, checks_library_while_resolving, is_spark_language,
 };
@@ -285,6 +287,12 @@ impl Analyzer<'_> {
             OptionTarget::Function
         };
         let option_list = self.resolve_options_list(stmt.options.as_ref(), target)?;
+        if let Some(sql) = sql_body
+            && templated
+            && !is_temp
+        {
+            self.defer_temporary_objects(Node::Expr(&sql.expression), "function");
+        }
 
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             name_path: identifier_vector(&stmt.declaration.name),
@@ -389,9 +397,13 @@ impl Analyzer<'_> {
             }
             _ => (None, Vec::new(), declared_schema),
         };
-
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
+        if let Some(query) = query
+            && is_templated(&arguments)
+        {
+            self.defer_temporary_objects(query.as_node(), "table function");
+        }
 
         let is_value_table = return_schema
             .as_ref()
@@ -422,6 +434,29 @@ impl Analyzer<'_> {
                 sql_security: stmt.sql_security,
             },
         ))
+    }
+
+    /// Defers the error for the temporary objects that the `body` of `object` names, which is
+    /// resolved only where it is called.
+    fn defer_temporary_objects(&mut self, body: Node<'_>, object: &str) {
+        let mut named = TemporaryObjects::default();
+        for path in body.catalog_paths() {
+            if self.find_table(path).is_ok_and(|table| table.is_temporary) {
+                named.tables.insert(path.name_strs().join("."));
+            }
+        }
+        let calls = body.descendants().filter_map(|node| match node.as_expr() {
+            Some(ast::Expr::FunctionCall { name, .. }) => Some(name.name_strs()),
+            _ => None,
+        });
+        for name in calls {
+            let function = self.catalog.find_function(&name);
+            if function.is_ok_and(|function| function.is_temporary()) {
+                named.functions.insert(name.join("."));
+            }
+        }
+        self.deferred_errors
+            .defer(Before::Query, named.error(object));
     }
 
     /// The code of a function in the language it is written in.

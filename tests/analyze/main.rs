@@ -59,6 +59,7 @@ mod subscript_array_struct;
 mod table_valued_function;
 mod tablesample;
 mod templated_table_function;
+mod temporary_object;
 mod time_travel;
 mod type_spelling;
 mod user_defined_call;
@@ -114,6 +115,7 @@ fn case_files_have_their_recorded_outcomes() {
             "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
             "table_valued_function" => table_valued_function::catalog(),
             "templated_table_function" => templated_table_function::catalog(),
+            "temporary_object" => temporary_object::catalog(),
             "time_travel" => time_travel::catalog(),
             "type_spelling" => type_spelling::catalog(),
             "user_defined_call" => user_defined_call::catalog(),

@@ -1,0 +1,42 @@
+# A view and a function that stay name no temporary object
+# Dry runs in a session in smallquery-billing on 2026-12-30.
+CREATE VIEW d.v AS SELECT f() a, G() b, f() c
+  Standard SQL view cannot reference temporary functions/procedures: "G", "f"
+CREATE MATERIALIZED VIEW d.v AS SELECT f() a, COUNT(*) b FROM t
+  Standard SQL materialized view cannot reference temporary functions/procedures: "f"
+CREATE FUNCTION d.f() AS (f())
+  Standard SQL function cannot reference temporary functions/procedures: "f"
+CREATE AGGREGATE FUNCTION d.f(x INT64) AS (total(x))
+  Standard SQL function cannot reference temporary functions/procedures: "total"
+CREATE TABLE FUNCTION d.f() AS SELECT f() a
+  Standard SQL table function cannot reference temporary functions/procedures: "f"
+CREATE VIEW d.v AS SELECT temp2.x FROM temp2, temp1
+  Standard SQL view cannot reference temporary tables/views: "temp1", "temp2"
+CREATE VIEW d.v AS SELECT f() a FROM temp1
+  Standard SQL view cannot reference temporary tables/views: "temp1"
+
+# A body with an ANY TYPE argument is not resolved, and names none either
+CREATE FUNCTION d.f(x ANY TYPE) AS (x + nope() + f())
+  Standard SQL function cannot reference temporary functions/procedures: "f"
+CREATE FUNCTION d.f(x ANY TYPE) AS ((SELECT MAX(temp2.x) + x + f() FROM temp2 JOIN temp1 USING (x)))
+  Standard SQL function cannot reference temporary tables/views: "temp1", "temp2"
+CREATE TABLE FUNCTION d.f(x ANY TYPE) AS SELECT f() a, x b
+  Standard SQL table function cannot reference temporary functions/procedures: "f"
+CREATE TABLE FUNCTION d.f(y ANY TYPE) AS SELECT x, y b FROM temp1
+  Standard SQL table function cannot reference temporary tables/views: "temp1"
+
+# Other errors come first
+CREATE VIEW d.v AS SELECT f() a, 1 a
+  CREATE VIEW has columns with duplicate name a at [1:20]
+CREATE VIEW d.v OPTIONS (nope = 1) AS SELECT f() a
+  Unknown option: nope at [1:26]
+CREATE VIEW d.v OPTIONS (labels = [('A', 'b')]) AS SELECT f() a
+  Standard SQL view cannot reference temporary functions/procedures: "f"
+CREATE FUNCTION d.f(x ANY TYPE) OPTIONS (nope = 1) AS (x + f())
+  Unknown option: nope at [1:42]
+CREATE FUNCTION d.f() OPTIONS (nope = 1) AS (f())
+  Unknown option: nope at [1:32]
+CREATE FUNCTION d.f() OPTIONS (description = 'a', description = 'b') AS (f())
+  'description' is specified more than once in function OPTIONS
+CREATE TABLE FUNCTION d.f(x ANY TYPE) OPTIONS (nope = 1) AS SELECT f() a
+  Unknown option: nope at [1:48]

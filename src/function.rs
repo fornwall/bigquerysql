@@ -150,6 +150,12 @@ pub trait UserDefinedFunction: std::any::Any + Send + Sync {
         self.resolved_body().is_some() || self.templated_body().is_some()
     }
 
+    /// Whether the function was made by `CREATE TEMP FUNCTION`; `false` is the default. No view and
+    /// no function that stays may call one.
+    fn is_temporary(&self) -> bool {
+        false
+    }
+
     /// The function's name, one element per dotted part.
     fn name_path(&self) -> &[String];
     /// Whether the function is scalar, aggregate or analytic.

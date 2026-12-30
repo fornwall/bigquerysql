@@ -39,13 +39,14 @@ mod set_operation;
 mod simplified;
 mod stored_body;
 mod tablesample;
-mod temporary_table;
+mod temporary_object;
 mod unsupported_calls;
 mod value_table;
 mod walk;
 mod with_recursive;
 
 pub(crate) use fields::result_name_with_slash;
+pub(crate) use temporary_object::TemporaryObjects;
 
 use std::borrow::Cow;
 
@@ -124,7 +125,10 @@ fn rules(
     if contents.grouping_sets {
         grouping_sets::expansion_limits(stmt)?;
     }
-    temporary_table::stored_body_temporary_table(stmt)?;
+    let is_view = view_base(stmt).is_some();
+    if is_view {
+        temporary_object::stored_body(stmt)?;
+    }
     if let S::CreateFunction(function) = stmt {
         if function.is_temp {
             deferred.report(Before::Declaration)?;
@@ -142,6 +146,9 @@ fn rules(
         measure_rewriter::unsupported_measure_use(stmt)?;
     }
     declaration(stmt, context, deferred, values)?;
+    if !is_view {
+        temporary_object::stored_body(stmt)?;
+    }
     if (contents.builtin_table_function || contents.user_defined_call) && checks_body {
         unsupported_calls::planned_builtin_table_functions(stmt, context.options)?;
     }
