@@ -263,7 +263,7 @@ impl Parser<'_> {
 
     /// Fails with an error held back until the rest of a construct had parsed, so that a syntax
     /// error in it comes first.
-    fn raise_deferred(&mut self, deferred: Option<Error>) {
+    pub(super) fn raise_deferred(&mut self, deferred: Option<Error>) {
         if let Some(error) = deferred {
             self.fail_with(error);
         }

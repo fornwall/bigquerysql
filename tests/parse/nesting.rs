@@ -22,7 +22,7 @@ graph/subquery.rs parse_braced_graph_subquery graph_array
 graph/subquery.rs parse_exists_graph_subquery graph_exists_block
 graph/subquery.rs parse_exists_graph_subquery graph_exists_linear
 graph/subquery.rs parse_exists_graph_subquery graph_exists_pattern
-join.rs transform_join_chain consecutive_on
+join.rs match_conditions consecutive_on
 match_recognize.rs parse_match_recognize_clause row_pattern
 match_recognize.rs parse_row_pattern_factor row_pattern
 pipe.rs parse_subpipeline subpipeline

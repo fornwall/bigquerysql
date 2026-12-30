@@ -20,22 +20,6 @@ impl JoinOp {
         !self.natural && self.join_type != JoinType::Cross
     }
 
-    fn build_with_next(
-        self,
-        start: usize,
-        left: TableExpr,
-        items: &mut std::iter::Peekable<std::vec::IntoIter<JoinItem>>,
-    ) -> TableExpr {
-        let Some(JoinItem::Operand(right)) = items.next() else {
-            unreachable!("an operator is followed by its operand")
-        };
-        let condition = match items.next_if(|item| matches!(item, JoinItem::Condition(_))) {
-            Some(JoinItem::Condition(c)) => Some(c),
-            _ => None,
-        };
-        TableExpr::Join(Box::new(self.build(start, left, right, condition)))
-    }
-
     fn build(
         self,
         start: usize,
@@ -63,18 +47,19 @@ fn end_of_join(right: &TableExpr, condition: Option<&JoinCondition>) -> usize {
         .end
 }
 
-enum JoinItem {
-    Operand(TableExpr),
-    Op(JoinOp),
-    Condition(JoinCondition),
+/// A join without its left operand, which is what stands before it.
+struct ChainedJoin {
+    op: JoinOp,
+    right: TableExpr,
+    conditions: Vec<JoinCondition>,
 }
 
 pub(super) struct JoinChain {
     first: TableExpr,
-    /// The operators after `first`, each with its operand and conditions.
-    rest: Vec<JoinItem>,
+    rest: Vec<ChainedJoin>,
     span: Span,
-    unmatched: i64,
+    /// How many joins still need a condition.
+    unmatched: usize,
     contains_comma: bool,
     rewrite_needed: bool,
     /// The error of a condition too many, which counts only once a join has several conditions.
@@ -100,21 +85,11 @@ impl JoinChain {
 
     fn fold_left_deep(self) -> TableExpr {
         let start = self.span.start;
-        let mut left = self.first;
-        let mut items = self.rest.into_iter().peekable();
-        while let Some(item) = items.next() {
-            let JoinItem::Op(op) = item else {
-                unreachable!("an operand is followed by an operator")
-            };
-            left = op.build_with_next(start, left, &mut items);
-        }
-        left
+        self.rest.into_iter().fold(self.first, |left, mut join| {
+            let condition = join.conditions.pop();
+            TableExpr::Join(Box::new(join.op.build(start, left, join.right, condition)))
+        })
     }
-}
-
-enum Frame {
-    Expr(TableExpr, usize),
-    Op(JoinOp),
 }
 
 impl Parser<'_> {
@@ -144,14 +119,40 @@ impl Parser<'_> {
             self.span()
         };
         let op = self.parse_join_operator();
-        let join_type = op.join_type;
         let right = self.parse_table_primary();
-        let mut clauses = Vec::new();
-        while let Some(clause) = self.parse_join_condition() {
-            clauses.push(clause);
+        let mut conditions = Vec::new();
+        while let Some(condition) = self.parse_join_condition() {
+            conditions.push(condition);
         }
-        self.reject_right_or_full_after_comma(chain, join_type, type_start);
-        self.push_qualified_join(chain, op, right, clauses);
+        if chain.contains_comma {
+            self.reject_after_comma(op.join_type, type_start, &conditions);
+        }
+
+        let unmatched = chain.unmatched + usize::from(op.needs_condition());
+        let surplus = conditions.get(unmatched).map(|condition| {
+            let message = format_args!(
+                "The number of join conditions is {} but the number of joins that require a join \
+                 condition is only {unmatched}. {}",
+                conditions.len(),
+                unexpected(condition)
+            );
+            self.error(condition.span(), message)
+        });
+        chain.deferred = chain.deferred.take().or(surplus);
+        if conditions.len() >= 2 {
+            chain.rewrite_needed = true;
+            self.raise_deferred(chain.deferred.take());
+        }
+        chain.unmatched = unmatched.saturating_sub(conditions.len());
+        chain.span = chain
+            .span
+            .to(right.span())
+            .to_opt(conditions.last().map(JoinCondition::span));
+        chain.rest.push(ChainedJoin {
+            op,
+            right,
+            conditions,
+        });
     }
 
     fn parse_join_operator(&mut self) -> JoinOp {
@@ -180,25 +181,27 @@ impl Parser<'_> {
         }
     }
 
-    fn reject_right_or_full_after_comma(
+    fn reject_after_comma(
         &mut self,
-        chain: &JoinChain,
         join_type: JoinType,
         type_start: Span,
+        conditions: &[JoinCondition],
     ) {
-        if !matches!(join_type, JoinType::Right | JoinType::Full) || !chain.contains_comma {
-            return;
+        if matches!(join_type, JoinType::Right | JoinType::Full) {
+            self.fail(
+                type_start,
+                format_args!(
+                    "{} JOIN must be parenthesized when following a comma join.  \
+                     Also, if the preceding comma join is a correlated CROSS JOIN \
+                     that unnests an array, then CROSS JOIN syntax must be used in \
+                     place of the comma join",
+                    join_type.sql_name()
+                ),
+            );
         }
-        self.fail(
-            type_start,
-            format!(
-                "{} JOIN must be parenthesized when following a comma join.  \
-                 Also, if the preceding comma join is a correlated CROSS JOIN \
-                 that unnests an array, then CROSS JOIN syntax must be used in \
-                 place of the comma join",
-                join_type.sql_name()
-            ),
-        );
+        if let [_, second, ..] = conditions {
+            self.fail(second.span(), unexpected(second));
+        }
     }
 
     fn parse_join_condition(&mut self) -> Option<JoinCondition> {
@@ -227,70 +230,20 @@ impl Parser<'_> {
             );
         }
         chain.span = chain.span.to(right.span());
-        chain.rest.push(JoinItem::Op(JoinOp {
-            join_type: JoinType::Comma,
-            natural: false,
-            join_hint: None,
-            hint: None,
-            op_loc: comma,
-        }));
-        chain.rest.push(JoinItem::Operand(right));
+        chain.rest.push(ChainedJoin {
+            op: JoinOp {
+                join_type: JoinType::Comma,
+                natural: false,
+                join_hint: None,
+                hint: None,
+                op_loc: comma,
+            },
+            right,
+            conditions: Vec::new(),
+        });
         chain.unmatched = 0;
         chain.contains_comma = true;
         chain.deferred = None;
-    }
-
-    fn push_qualified_join(
-        &mut self,
-        chain: &mut JoinChain,
-        op: JoinOp,
-        right: TableExpr,
-        clauses: Vec<JoinCondition>,
-    ) {
-        let clause_count = clauses.len() as i64;
-
-        if let [_, second, ..] = clauses.as_slice()
-            && chain.contains_comma
-        {
-            self.fail(second.span(), unexpected(second));
-        }
-
-        let unmatched = chain.unmatched + i64::from(op.needs_condition());
-        let surplus = if chain.deferred.is_none() && clause_count > unmatched {
-            usize::try_from(unmatched)
-                .ok()
-                .and_then(|i| clauses.get(i))
-                .map(|clause| {
-                    let message = format_args!(
-                        "The number of join conditions is {clause_count} but the number of joins \
-                         that require a join condition is only {unmatched}. {}",
-                        unexpected(clause)
-                    );
-                    self.error(clause.span(), message)
-                })
-        } else {
-            None
-        };
-
-        chain.span = chain
-            .span
-            .to(right.span())
-            .to_opt(clauses.last().map(JoinCondition::span));
-        chain.rest.push(JoinItem::Op(op));
-        chain.rest.push(JoinItem::Operand(right));
-        chain
-            .rest
-            .extend(clauses.into_iter().map(JoinItem::Condition));
-        chain.unmatched = unmatched - clause_count;
-        chain.rewrite_needed |= clause_count >= 2;
-
-        if let Some(pending) = chain.deferred.take().or(surplus) {
-            if clause_count >= 2 {
-                self.fail_with(pending);
-            } else {
-                chain.deferred = Some(pending);
-            }
-        }
     }
 
     /// Parses the join after a `|>`.
@@ -316,74 +269,58 @@ impl Parser<'_> {
         if self.failure.is_some() {
             chain.first
         } else if chain.rewrite_needed {
-            self.transform_join_chain(chain)
+            self.match_conditions(chain)
         } else {
             chain.fold_left_deep()
         }
     }
 
-    fn transform_join_chain(&mut self, chain: JoinChain) -> TableExpr {
+    /// Gives each condition to the nearest join before it that has none.
+    fn match_conditions(&mut self, chain: JoinChain) -> TableExpr {
         let start = chain.span.start;
-        let mut stack = vec![Frame::Expr(chain.first, 0)];
-        let mut joins = 0i64;
-        let mut conditions = 0i64;
-        let mut items = chain.rest.into_iter().peekable();
-        while let Some(item) = items.next() {
-            match item {
-                JoinItem::Op(op) if !op.is_qualified() => {
-                    let (left, _) = pop_expr(&mut stack);
-                    stack.push(Frame::Expr(op.build_with_next(start, left, &mut items), 0));
+        let mut joined = chain.first;
+        let mut open = Vec::new();
+        // Both start again where every join has its condition.
+        let mut join_count = 0;
+        let mut condition_count = 0;
+        for ChainedJoin {
+            op,
+            right,
+            conditions,
+        } in chain.rest
+        {
+            let mut conditions = conditions.into_iter();
+            let mut depth = 0;
+            if op.is_qualified() {
+                join_count += 1;
+                open.push((joined, op));
+                joined = right;
+            } else {
+                joined =
+                    TableExpr::Join(Box::new(op.build(start, joined, right, conditions.next())));
+            }
+            for condition in conditions {
+                condition_count += 1;
+                if condition_count == join_count {
+                    join_count = 0;
+                    condition_count = 0;
                 }
-                JoinItem::Condition(cond) => {
-                    conditions += 1;
-                    if conditions == joins {
-                        joins = 0;
-                        conditions = 0;
-                    }
-                    let (right, depth) = pop_expr(&mut stack);
-                    let Some(Frame::Op(op)) = stack.pop() else {
-                        unreachable!("a condition always closes an operator")
-                    };
-                    let (left, _) = pop_expr(&mut stack);
-                    self.require_nesting_room(depth + 1);
-                    let join = op.build(start, left, right, Some(cond));
-                    stack.push(Frame::Expr(TableExpr::Join(Box::new(join)), depth + 1));
-                }
-                JoinItem::Op(op) => {
-                    joins += 1;
-                    stack.push(Frame::Op(op));
-                }
-                JoinItem::Operand(t) => stack.push(Frame::Expr(t, 0)),
+                let (left, op) = open.pop().expect("a surplus condition is refused");
+                depth += 1;
+                self.require_nesting_room(depth);
+                joined = TableExpr::Join(Box::new(op.build(start, left, joined, Some(condition))));
             }
         }
-
-        if stack.len() == 1 {
-            return pop_expr(&mut stack).0;
-        }
-        let op = stack
-            .iter()
-            .find_map(|f| match f {
-                Frame::Op(op) if op.is_qualified() => Some(op),
-                _ => None,
-            })
-            .expect("an unbalanced chain leaves an unmatched qualified join");
-        self.fail(
-            op.op_loc,
-            format!(
-                "The number of join conditions is {conditions} but the number of joins that \
-                 require a join condition is {joins}. {} JOIN must have an ON or USING clause",
+        if let Some((_, op)) = open.first() {
+            let message = format_args!(
+                "The number of join conditions is {condition_count} but the number of joins that \
+                 require a join condition is {join_count}. {} JOIN must have an ON or USING clause",
                 op.join_type.sql_name()
-            ),
-        );
-        pop_expr(&mut stack).0
+            );
+            self.fail(op.op_loc, message);
+        }
+        joined
     }
-}
-
-fn pop_expr(stack: &mut Vec<Frame>) -> (TableExpr, usize) {
-    let Some(Frame::Expr(t, depth)) = stack.pop() else {
-        unreachable!("the rewrite's stack holds an operand here")
-    };
-    (t, depth)
 }
 
 fn unexpected(clause: &JoinCondition) -> &'static str {
