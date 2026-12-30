@@ -123,6 +123,8 @@ pub(super) struct NamedColumn {
     /// Whether an alias hides what a name would find here: the fields of a value table, or another
     /// column itself.
     pub(super) hidden: bool,
+    /// Whether this value table is a column of the rows also where no other column is left.
+    pub(super) stays_column: bool,
     pub(super) excluded_field_names: Vec<Arc<str>>,
 }
 
@@ -134,6 +136,7 @@ impl NamedColumn {
             is_explicit: true,
             is_value_table_column: false,
             hidden: false,
+            stays_column: false,
             excluded_field_names: Vec::new(),
         }
     }
@@ -176,6 +179,7 @@ impl NamedColumn {
     pub(super) fn listed_anew(&self) -> Self {
         NamedColumn {
             hidden: self.hidden && !self.is_value_table_column,
+            stays_column: true,
             ..self.clone()
         }
     }
@@ -260,7 +264,7 @@ impl NameList {
 
     /// Whether the columns are one value table.
     pub(super) fn is_value_table(&self) -> bool {
-        self.len() == 1 && self.value_tables.len() == 1
+        self.len() == 1 && self.value_tables.len() == 1 && !self.names[0].stays_column
     }
 
     pub(super) fn value_tables(&self) -> impl Iterator<Item = &NamedColumn> {

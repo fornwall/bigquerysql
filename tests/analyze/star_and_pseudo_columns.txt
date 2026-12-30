@@ -14,6 +14,12 @@ SELECT b FROM PassthroughTableWithPseudoColumn GROUP BY b HAVING _PSEUDO > 1
 SELECT _PSEUD FROM PassthroughTableWithPseudoColumn
   Unrecognized name: _PSEUD; Did you mean _PSEUDO? at [1:8]
 
+# A FROM query in parentheses keeps the pseudo-columns, by its alias too (as _TABLE_SUFFIX of a wildcard table)
+SELECT _PSEUDO FROM (FROM PassthroughTableWithPseudoColumn |> WHERE TRUE)
+SELECT z._PSEUDO FROM (FROM PassthroughTableWithPseudoColumn) AS z
+SELECT _PSEUDO FROM (SELECT * FROM PassthroughTableWithPseudoColumn)
+  Unrecognized name: _PSEUDO at [1:8]
+
 # A using key hides the pseudo column it names on both sides of the join
 # A pseudo-column named as a USING key survives on neither side, and the key's own output column
 # is an ordinary one that leads the star list, as `_PARTITIONTIME` does at BigQuery.

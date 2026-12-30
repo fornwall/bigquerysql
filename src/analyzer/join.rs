@@ -156,12 +156,10 @@ impl Analyzer<'_> {
     fn resolve_table_subquery(&mut self, ts: &ast::TableSubquery) -> Result<(r::Scan, Scope)> {
         let Some(alias) = &ts.alias else {
             let producer = self.new_subquery_producer();
-            let (scan, scope) = self.resolve_query(&ts.query, &producer)?;
-            return Ok((scan, self.scope_of(scope.columns)));
+            return self.resolve_query(&ts.query, &producer);
         };
         let alias = &alias.name.name;
-        let (scan, mut scope) = self.resolve_query(&ts.query, alias)?;
-        scope.pseudo_columns = no_columns();
+        let (scan, scope) = self.resolve_query(&ts.query, alias)?;
         Ok((scan, self.aliased_scope(alias, scope)))
     }
 

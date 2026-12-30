@@ -17172,7 +17172,7 @@ pipe_from_query.test :: SELECT KeyValue.key\nFROM\n  (FROM KeyValue, UNNEST([1,2
 pipe_from_query.test :: SELECT KeyValue\nFROM\n  (FROM KeyValue, UNNEST([1,2]) AS elem) AS row\n :: {{KeyValue}}	passing	
 pipe_from_query.test :: SELECT elem\nFROM\n  (FROM UNNEST([1,2]) AS elem) AS row\n :: {{elem}}	passing	
 pipe_from_query.test :: SELECT filename\nFROM (FROM EnumTable t1, EnumTable t2) row\n :: {{filename}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
-pipe_from_query.test :: SELECT key, kv.key FROM (FROM KeyValue kv)\n	failing	tree expected, we errored: got ERROR: Unrecognized name: kv [at 1:13] (want QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Key#1 AS key [INT64] ⏎ | +-KeyValue.Key#1 AS key [INT64] ⏎ +-query= ⏎   +-P…
+pipe_from_query.test :: SELECT key, kv.key FROM (FROM KeyValue kv)\n	passing	
 pipe_from_query.test :: SELECT key, kv2.key, kv2 FROM (FROM KeyValue kv) kv2\n :: {{key, kv2.key, kv2}}	passing	
 pipe_from_query.test :: SELECT key, row.key, elem, row.elem, row\nFROM\n  (FROM KeyValue, UNNEST([1,2]) AS elem) AS row\n	passing	
 pipe_from_query.test :: SELECT key\nFROM (FROM EnumTable t1, EnumTable t2) row\n :: {{key}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
@@ -17180,7 +17180,7 @@ pipe_from_query.test :: SELECT kv FROM (FROM KeyValue kv) kv2\n :: {{kv}}	passin
 pipe_from_query.test :: SELECT kv.key FROM (FROM KeyValue kv) kv2\n :: {{kv.key}}	passing	
 pipe_from_query.test :: SELECT kv.key FROM (SELECT * FROM KeyValue kv)\n	passing	
 pipe_from_query.test :: SELECT kv.value\nFROM (FROM EnumTable t1, KeyValue kv) row\n :: {{kv.value}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
-pipe_from_query.test :: SELECT kv1.key, kv2.key\nFROM (FROM KeyValue kv1, KeyValue kv2)\n	failing	tree expected, we errored: got ERROR: Unrecognized name: kv1 [at 1:8] (want QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Key#1 AS key [INT64] ⏎ | +-KeyValue.Key#3 AS key [INT64] ⏎ +-query= ⏎   +-P…
+pipe_from_query.test :: SELECT kv1.key, kv2.key\nFROM (FROM KeyValue kv1, KeyValue kv2)\n	passing	
 pipe_from_query.test :: SELECT kv2.key, kv2.kv FROM (FROM KeyValue kv) kv2\n :: {{kv2.kv}}	passing	
 pipe_from_query.test :: SELECT kv2.key, kv2.kv.key FROM (FROM KeyValue kv) kv2\n :: {{kv2.kv.key}}	passing	
 pipe_from_query.test :: SELECT row.KeyValue.key\nFROM\n  (FROM KeyValue, UNNEST([1,2]) AS elem) AS row\n :: {{row.KeyValue.key}}	passing	

@@ -431,3 +431,12 @@ WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS a) SELECT a FROM w
 WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) SELECT p FROM w
   Unrecognized name: p at [1:87]
 WITH w AS (FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e) SELECT e.p FROM w
+
+# A FROM query without an alias brings its table aliases into the FROM clause around it
+SELECT t.a FROM (FROM (SELECT 1 AS a, 'x' AS s) AS t |> WHERE TRUE)
+SELECT a.a FROM (FROM (SELECT 1 AS a, 'x' AS s) AS a)
+SELECT t.a FROM ((FROM (SELECT 1 AS a, 'x' AS s)) AS t)
+SELECT t.a FROM (FROM (SELECT 1 AS a, 'x' AS s) AS t |> SELECT *)
+  Unrecognized name: t at [1:8]
+SELECT * FROM (FROM (SELECT 1 AS a, 'x' AS s) AS t) JOIN (SELECT 1 AS a, 'x' AS s) AS t USING (a)
+  Duplicate table alias t in the same FROM clause at [1:89]

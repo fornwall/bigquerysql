@@ -362,3 +362,11 @@ FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> SE
 FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> RENAME s AS k |> SELECT p
 FROM (SELECT 1 AS a, 'x' AS s) AS t, UNNEST([STRUCT(1 AS p)]) AS e |> AS z |> DROP s |> SELECT z.p
   Name p not found inside z at [1:98]
+
+# A value table that DROP leaves as the only column is still a column, and not the rows themselves
+FROM UNNEST([5]) AS e WITH OFFSET AS o |> DROP o
+FROM UNNEST([STRUCT(1 AS p)]) AS e WITH OFFSET AS o |> DROP o |> AS z |> SELECT z.p
+  Name p not found inside z at [1:83]
+FROM UNNEST([STRUCT(1 AS p)]) AS e WITH OFFSET AS o |> DROP o |> AS z |> SELECT z.e
+WITH w AS (FROM UNNEST([STRUCT(1 AS p)]) AS e WITH OFFSET AS o |> DROP o) SELECT p FROM w
+  Unrecognized name: p at [1:82]
