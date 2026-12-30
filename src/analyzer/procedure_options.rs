@@ -24,14 +24,27 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateProcedureStatement,
     ) -> Result<Vec<Option<r::Expr>>> {
-        let runs_sql = stmt.body.is_some();
-        option_entries(stmt.options.as_ref())
-            .iter()
-            .map(|entry| {
-                let is_strict_mode = entry.name.name.eq_ignore_case(STRICT_MODE);
-                (is_strict_mode.then(|| self.resolve_strict_mode(entry, runs_sql))).transpose()
-            })
-            .collect()
+        let mut not_literal = strict_mode_that_is_no_literal(stmt);
+        let mut values = Vec::new();
+        for entry in option_entries(stmt.options.as_ref()) {
+            if !entry.name.name.eq_ignore_case(STRICT_MODE) {
+                values.push(None);
+                continue;
+            }
+            let option = ddl_option::lookup(OptionTarget::Procedure, STRICT_MODE)
+                .expect("a procedure has strict_mode");
+            let (value, _) = self.set_option(entry, &option)?;
+            if entry.name.as_str() == STRICT_MODE
+                && let Some(error) = not_literal.take()
+            {
+                return Err(error);
+            }
+            if stmt.body.is_some() {
+                reject_call_or_parameter(entry.value.unparenthesized())?;
+            }
+            values.push(Some(value));
+        }
+        Ok(values)
     }
 
     /// Resolves a procedure's option values, with those of
@@ -60,34 +73,6 @@ impl Analyzer<'_> {
                 })
             })
             .collect()
-    }
-
-    /// Only a SQL procedure, `runs_sql`, requires its lower-case `strict_mode` to be written as a
-    /// literal: a script asks for that before the type of the value, and a lone statement after it.
-    fn resolve_strict_mode(
-        &mut self,
-        entry: &ast::OptionsEntry,
-        runs_sql: bool,
-    ) -> Result<r::Expr> {
-        let written = entry.value.unparenthesized();
-        let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });
-        let not_literal = (runs_sql && entry.name.as_str() == STRICT_MODE && !is_literal)
-            .then(|| invalid!(written.span(), "strict_mode must be literal true or false"));
-        if let Some(error) = &not_literal
-            && self.analyze_options.in_script_or_session
-        {
-            return Err(error.clone());
-        }
-        let option = ddl_option::lookup(OptionTarget::Procedure, STRICT_MODE)
-            .expect("a procedure has strict_mode");
-        let (value, _) = self.set_option(entry, &option)?;
-        if let Some(error) = not_literal {
-            return Err(error);
-        }
-        if runs_sql {
-            reject_call_or_parameter(written)?;
-        }
-        Ok(value)
     }
 
     /// Rejects `stmt`'s name and options as BigQuery does once it has checked its body: it checks
@@ -236,6 +221,29 @@ fn option_value_error(
         value => ddl_option::lookup(OptionTarget::Procedure, name)
             .and_then(|option| option.value_error(value, name, PROCEDURE_OPTIONS)),
     })
+}
+
+/// The error of a SQL procedure whose first lower-case `strict_mode` is not written as `TRUE` or
+/// `FALSE`.
+fn strict_mode_that_is_no_literal(stmt: &ast::CreateProcedureStatement) -> Option<Error> {
+    stmt.body.as_ref()?;
+    let mut entries = option_entries(stmt.options.as_ref()).iter();
+    let written = (entries
+        .find(|entry| entry.name.as_str() == STRICT_MODE)?
+        .value)
+        .unparenthesized();
+    let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });
+    (!is_literal).then(|| invalid!(written.span(), "strict_mode must be literal true or false"))
+}
+
+/// Checks a statement of a script before it is analyzed, as BigQuery does for the `strict_mode` of
+/// a procedure. It does not for a request that is one `CREATE PROCEDURE`, with or without temporary
+/// functions before it.
+pub fn check_script_step(statement: &ast::Statement, sql: &str) -> Result<()> {
+    let ast::StatementKind::CreateProcedure(create) = &statement.unhinted().kind else {
+        return Ok(());
+    };
+    strict_mode_that_is_no_literal(create).map_or(Ok(()), |error| Err(error.with_source(sql)))
 }
 
 /// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case BigQuery does

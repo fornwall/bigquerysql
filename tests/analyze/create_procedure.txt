@@ -9,6 +9,13 @@ CREATE PROCEDURE ds.p() OPTIONS(strict_mode=1) BEGIN BREAK; END
   Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:45]
 CREATE PROCEDURE ds.p() OPTIONS(nosuch=CONCAT('a','b'), strict_mode=NULL) BEGIN SELECT nope; END
   strict_mode must be literal true or false at [1:69]
+CREATE PROCEDURE ds.p() OPTIONS(STRICT_MODE=1, strict_mode=NOT TRUE) BEGIN SELECT 1; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:45]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=TRUE, strict_mode=1) BEGIN SELECT 1; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:63]
+# Only the first of two has to be a literal
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=TRUE, strict_mode=NOT TRUE) BEGIN SELECT 1; END
+  Function not found: `$not` at [1:63]
 
 # The body comes before the options and the name
 CREATE PROCEDURE ds.p(x INT64) BEGIN SELECT nope; END
