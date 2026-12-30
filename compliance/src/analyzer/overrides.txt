@@ -176,6 +176,7 @@ file: multi_level_aggregation_not_yet_supported.test
 [product mode]
 PRODUCT_EXTERNAL has none of these type names (simple_type.cc:111-120), and BigQuery answers the same.
 + Type not found: int32 [at *]
++ Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Type not found: int32 [at *]
 + Type not found: uint32 [at *]
 + Type not found: uint64 [at *]
 + Type not found: float [at *]

@@ -36,6 +36,23 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   as do `Star` its `modifiers` and the items of a list their `order`.
 - The variables of a script are `AnalyzeOptions::variables`, with their types' parameters and their
   values, in place of `Catalog::find_constant`, `Constant` and `SimpleCatalog::with_constant`.
+- Analysis checks the body of a procedure in strict mode, unless `Catalog::check_procedure_body`,
+  which returns an `Option`, does. `ProcedureBody::steps` replaces `span`.
+- `service::script::lone_statement` replaces `query_after_temporary_functions`.
+
+### Added
+
+- `service::analyze_script` analyzes a script as BigQuery's dry run does, and the module
+  `service::script` lets a program that runs scripts take part: `StepEvaluator`, `StepAnalyzer`,
+  `analyze_steps`, `analyze_procedure_body`, `assign_variables`, `dynamic_statement` and
+  `remove_temporary_function`.
+- `AnalyzeOptions::temporary_functions` and `in_procedure_body`, and
+  `service::object_name::reads_session_table`.
+
+### Removed
+
+- `statement_check`, `variable_type_error`, `analyze_variable_type` and
+  `unsupported_dynamic_statement` of `service::script`, which the functions above apply.
 
 ### Added
 

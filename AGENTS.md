@@ -65,7 +65,7 @@ scripts/fuzz.sh [seconds]
   pre-empt resolver errors; test the priority.
 - Keep query-block ordering local; combine competing rules in one traversal.
   Implement multi-instance rules as tree passes.
-- Put script validation in `src/script.rs`, the encodings of values that analysis reads or prints in
+- Put what a dry run checks of a script in `src/script/`, the encodings of values that analysis reads or prints in
   `src/encoding/`, and stored columns as data in `src/column_schema.rs`. Values that only execution
   computes, such as geographies, belong in smallquery.
 - Borrow SQL, carry byte spans, and never invent positions for synthesized nodes.

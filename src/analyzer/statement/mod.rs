@@ -24,13 +24,6 @@ pub(crate) fn analyze(
 ) -> Result<Analysis> {
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     let resolved = resolve(&mut analyzer, stmt).map_err(|error| {
-        let error = match stmt.kind {
-            // BigQuery runs the statement as a script.
-            S::Call(_) | S::CreateProcedure(_) if !analyze_options.in_script_or_session => {
-                error.of_script_step(stmt.span)
-            }
-            _ => error,
-        };
         let request = Request {
             statement: stmt,
             sql: src,

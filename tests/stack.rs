@@ -151,6 +151,26 @@ fn queries_and_graph_patterns_resolve_on_the_required_stack() {
 
 /// Eight times the stack allows eight times the levels, of which each may still take as much.
 #[test]
+fn the_body_of_a_procedure_resolves_on_the_required_stack() {
+    with_stack(REQUIRED_KIB, || {
+        for (template, levels) in [
+            (
+                "CREATE PROCEDURE ds.p() BEGIN SELECT «CONCAT('x', 'y', »'a'«)»; END",
+                125,
+            ),
+            (
+                "CREATE PROCEDURE ds.p() BEGIN SELECT «IF(TRUE, (SELECT CAST(»1« AS INT64)), 0)»; END",
+                24,
+            ),
+        ] {
+            check_analysis(template, levels);
+        }
+        let blocks = "CREATE PROCEDURE ds.p() BEGIN «BEGIN »SELECT 1 + (SELECT 1);« END;» END";
+        check_tree(analyze(&nest(blocks, 48), &catalog()).unwrap());
+    });
+}
+
+#[test]
 fn nestings_need_no_more_stack_per_level_on_a_larger_stack() {
     const TIMES: usize = 8;
     with_stack(TIMES * REQUIRED_KIB, || {

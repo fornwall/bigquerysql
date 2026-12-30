@@ -101,9 +101,8 @@ analysis. This crate leaves that to the consumer.
 - Analysis does not evaluate what needs data, storage or a clock, such as the
   values of options computed at run time. The catalog can supply them; without
   them, the checks that depend on them are skipped.
-- Each statement is analyzed on its own: a `CREATE` earlier in a script does
-  not make its object visible to later statements unless the catalog provides
-  it.
+- `service::analyze_script` checks a script as far as BigQuery's dry run does: it
+  stops at an `IF` or a loop, and after a statement that creates or drops a table.
 
 ## Contributing
 

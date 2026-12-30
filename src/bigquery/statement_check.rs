@@ -5,7 +5,7 @@ use crate::bigquery::statement_type::StatementType;
 /// creation of a strict-mode procedure with it as its body, check statement by statement until
 /// one ends the check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StatementCheck {
+pub(crate) enum StatementCheck {
     /// The check ends before this statement.
     Skip,
     /// This statement is checked and the check moves on to the next.
@@ -16,7 +16,7 @@ pub enum StatementCheck {
 
 /// How the check of a script treats `statement`: it ends at one that may change what the later
 /// statements read.
-pub fn statement_check(statement: &ast::Statement) -> StatementCheck {
+pub(crate) fn statement_check(statement: &ast::Statement) -> StatementCheck {
     use StatementCheck::{Continue, Skip, Stop};
     match &statement.kind {
         S::Hinted(hint) => statement_check(&hint.statement),

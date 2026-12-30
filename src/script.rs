@@ -3,6 +3,10 @@ use crate::ast::{self, StatementKind as S};
 use crate::bigquery::statement_type::StatementType;
 use crate::error::{AnalysisKind, Error, Result, Span};
 
+pub(crate) mod analysis;
+pub(crate) mod dynamic;
+pub(crate) mod steps;
+mod temporary_function;
 pub(crate) mod variables;
 
 /// Checks the rules BigQuery applies to a script as a whole before running any of it:
@@ -40,13 +44,8 @@ pub fn validate<'a>(
 pub fn request_statement_type(sql: &str) -> Option<StatementType> {
     let script = crate::parse_script(sql).ok()?;
     validate(&script, sql, &[]).ok()?;
-    let statements: Vec<&ast::Statement> = script.statements.iter().collect();
-    let runs_alone = match statements[..] {
-        [statement] if !is_script_step(statement) => Some(statement),
-        _ => query_after_temporary_functions(&statements),
-    };
-    match runs_alone {
-        Some(statement) => statement.kind.statement_type(),
+    match lone_statement(&script.statements) {
+        Some((_, statement)) => statement.kind.statement_type(),
         None => Some(StatementType::Script),
     }
 }
@@ -60,21 +59,16 @@ fn is_script_step(statement: &ast::Statement) -> bool {
         )
 }
 
-/// The final statement of `statements` when every statement before it, at least one,
-/// declares a temporary function and the final one is neither such a declaration nor a
-/// script step; BigQuery runs such a request as that one statement.
-pub fn query_after_temporary_functions<'a>(
-    statements: &[&'a ast::Statement],
-) -> Option<&'a ast::Statement> {
-    let [declarations @ .., query] = statements else {
-        return None;
-    };
-    let all_declarations = !declarations.is_empty()
-        && declarations
-            .iter()
-            .all(|statement| declares_temporary_function(statement));
-    (all_declarations && !declares_temporary_function(query) && !is_script_step(query))
-        .then_some(*query)
+/// The temporary functions and the statement after them that a request consists of, which BigQuery
+/// runs as that one statement; `None` for a script.
+pub fn lone_statement(
+    request: &ast::StatementList,
+) -> Option<(&[ast::Statement], &ast::Statement)> {
+    let (statement, declarations) = request.split_last()?;
+    let is_lone = declarations.iter().all(declares_temporary_function)
+        && (declarations.is_empty() || !declares_temporary_function(statement))
+        && !is_script_step(statement);
+    is_lone.then_some((declarations, statement))
 }
 
 /// Whether `statement` is `CREATE TEMP FUNCTION`.
@@ -99,8 +93,7 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
 
 /// The node name BigQuery reports for a statement kind `EXECUTE IMMEDIATE` may not run,
 /// such as `IfStatement`; `None` for a kind it runs.
-#[must_use]
-pub fn unsupported_dynamic_statement(kind: &ast::StatementKind) -> Option<&'static str> {
+fn unsupported_dynamic_statement(kind: &ast::StatementKind) -> Option<&'static str> {
     match kind {
         S::Hinted(hinted) => unsupported_dynamic_statement(&hinted.statement.kind),
         S::BeginEndBlock(_) => Some("BeginEndBlock"),

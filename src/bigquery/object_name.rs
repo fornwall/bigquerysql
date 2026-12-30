@@ -2,7 +2,10 @@
 //! reports for a name that no object can have, before it looks any object up.
 
 use super::clauses::{clause_error, missing_connection};
-use super::path::{is_empty_path, is_temporary_table_path, path_pieces, path_segments};
+use super::path::{
+    SESSION_NOT_ALLOWED, SessionPath, is_empty_path, is_temporary_table_path, path_pieces,
+    path_segments, session_path,
+};
 use super::statement_type::granted_object;
 use super::unicode::valid_table_id_char;
 use crate::ascii::{AsciiCase as _, has_identifier_spelling, is_identifier_byte};
@@ -83,6 +86,31 @@ pub fn object_paths(node: Node<'_>) -> impl Iterator<Item = ObjectPath<'_>> {
     let copied = copied.map(|path| (path, ObjectKind::Table, PathRole::Read));
     let paths = [named_object(node), copied].into_iter().flatten();
     paths.map(|(path, kind, role)| ObjectPath { path, kind, role })
+}
+
+/// Whether `statement` names a table in `_SESSION` that it does not create. The dry run of a script
+/// neither analyzes such a statement nor ends at it.
+pub fn reads_session_table(statement: &Statement) -> bool {
+    session_paths(statement).any(|path| matches!(path, SessionPath::Table(_)))
+}
+
+/// The paths in `_SESSION` of what `statement` names and does not create, without those in the body
+/// of a procedure.
+fn session_paths(statement: &Statement) -> impl Iterator<Item = SessionPath<'_>> {
+    let mut nodes = Node::Statement(statement).descendants();
+    std::iter::from_fn(move || {
+        let node = nodes.next()?;
+        if let Node::Statement(statement) = node
+            && let StatementKind::CreateProcedure(_) = statement.kind
+        {
+            nodes.skip_children();
+        }
+        Some(object_paths(node).filter_map(|named| {
+            let is_created = matches!(named.role, PathRole::Created | PathRole::CreatedTemporary);
+            session_path(&path_segments(&named.path.name_strs())).filter(|_| !is_created)
+        }))
+    })
+    .flatten()
 }
 
 /// The object that `statement` creates, changes, drops, grants a role on or writes rows to.
@@ -200,6 +228,11 @@ fn granted<'a>(
 /// statement, as it does for a procedure, which analysis reports.
 pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
     if let Node::Statement(statement) = node {
+        let is_project_qualified = |path| path == SessionPath::ProjectQualified;
+        if in_script_or_session && session_paths(statement).any(is_project_qualified) {
+            let kind = AnalysisKind::InvalidValue;
+            return Some(Error::analysis(kind, SESSION_NOT_ALLOWED));
+        }
         if let Some(error) = target_error(statement, in_script_or_session) {
             return Some(error);
         }
@@ -466,6 +499,16 @@ pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
             dataset.join(".")
         )
     })
+}
+
+/// BigQuery's error for the project in the path `names` of a routine, if it cannot exist.
+pub(crate) fn routine_project_error(names: &[&str]) -> Option<String> {
+    let segments = path_segments(names);
+    if segments.len() < 3 {
+        return None;
+    }
+    let (project, _) = qualifiers(ObjectKind::Routine, &segments);
+    project_id_error(&project.join("."))
 }
 
 /// The error for the name of a table or model that a statement creates or changes, whose

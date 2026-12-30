@@ -19,23 +19,23 @@ CREATE PROCEDURE ds.p() OPTIONS(strict_mode=TRUE, strict_mode=NOT TRUE) BEGIN SE
 
 # The body comes before the options and the name
 CREATE PROCEDURE ds.p(x INT64) BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
+  Error validating procedure body … Unrecognized name: nope at [1:45]
 CREATE PROCEDURE ds.p() OPTIONS(nosuch=1) BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
+  Error validating procedure body … Unrecognized name: nope at [1:56]
 CREATE PROCEDURE ds.p() OPTIONS(description=(SELECT 'a')) BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
+  Error validating procedure body … Unrecognized name: nope at [1:72]
 CREATE PROCEDURE ds.p() OPTIONS(engine='SPARK') BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
+  Error validating procedure body … Unrecognized name: nope at [1:62]
 CREATE PROCEDURE ds.`p$1`() BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
+  Error validating procedure body … Unrecognized name: nope at [1:42]
 CREATE PROCEDURE `bad*ds`.p() BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
+  Error validating procedure body … Unrecognized name: nope at [1:44]
 
 # The first strict mode decides whether the body is checked
 CREATE PROCEDURE ds.p() OPTIONS(strict_mode=TRUE, strict_mode=FALSE) BEGIN SELECT nope; END
-  CatalogFailure: the body reads nope
+  Error validating procedure body … Unrecognized name: nope at [1:83]
 CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE, strict_mode=TRUE) BEGIN SELECT nope; END
-  'strict_mode' is specified more than once in procedure OPTIONS at [1:1]
+  Query error: 'strict_mode' is specified more than once in procedure OPTIONS at [1:1]
 
 # The dataset comes before the options and the name of the procedure
 CREATE PROCEDURE nope_ds.`p$1`() OPTIONS(nosuch=1) BEGIN SELECT 1; END

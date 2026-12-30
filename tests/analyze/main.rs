@@ -134,7 +134,9 @@ fn case_files_have_their_recorded_outcomes() {
             "called_body" => called_body::tree(sql),
             "create_procedure" => create_procedure::tree(sql),
             "create_procedure_in_a_script" => create_procedure::tree_in_a_script(sql),
+            "create_procedure_body" => script::dry_run(sql),
             "default_time_zone" => default_time_zone::tree(sql),
+            "dry_run_of_a_script" => script::dry_run(sql),
             "in_a_dry_run" => cluster_by::dry_run_tree(sql),
             "in_a_request" => cluster_by::request_tree(sql, &AnalyzeOptions::default()),
             "in_a_script" => cluster_by::tree_in_a_script(sql),
@@ -149,7 +151,7 @@ fn case_files_have_their_recorded_outcomes() {
             "script_nesting" => script::validated(&nested(sql)),
             "script_validation" => script::validated(sql),
             "script_variable" => script::variables(sql),
-            "script_variable_depth" => script::variables(&nested(sql)),
+            "script_variable_depth" => script::dry_run(&nested(sql)),
             _ => tree(&catalog, sql),
         }
     });

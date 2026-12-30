@@ -1,0 +1,36 @@
+# Measured by dry runs in December 2026. A strict body is checked as a script whose first positions
+# are those of its queries.
+CREATE PROCEDURE ds.p(x INT64) BEGIN SELECT x; SELECT nosuch; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Query error: Unrecognized name: nosuch at [1:55]
+CREATE PROCEDURE ds.p() BEGIN DECLARE x INT64 DEFAULT 'a'; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Query error: Cannot coerce expression 'a' to type INT64 at [1:55]
+CREATE PROCEDURE ds.p() BEGIN SET x = 1; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Undeclared variable: x at [1:35]
+CREATE PROCEDURE ds.p() BEGIN CALL ds.p(); END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Procedure is not found: ds.p at [1:36]
+CREATE PROCEDURE ds.p() BEGIN CALL BQ.JOBS.CANCEL(nope); END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Query error: Unrecognized name: nope at [1:51]
+CREATE PROCEDURE ds.p() BEGIN SELECT * FROM `bad*ds.t`; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Invalid value: Invalid dataset ID "bad*ds". Dataset IDs must be alphanumeric (plus underscores and dashes) and must be at most 1024 characters long. at [1:31]
+CREATE PROCEDURE ds.p() BEGIN IF TRUE THEN SELECT nosuch; END IF; END
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE) BEGIN SELECT nosuch; END
+
+# The body does not see the variables of the script, and the bodies in it are not checked
+DECLARE x INT64; CREATE PROCEDURE ds.p() BEGIN SET x = 1; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Undeclared variable: x at [1:52]
+CREATE PROCEDURE ds.p() BEGIN CREATE PROCEDURE ds.q() BEGIN SELECT nosuch; END; END
+
+# After a line break, which only this message has, comes the position in the text of the body,
+# and then where that begins
+CREATE PROCEDURE ds.p() BEGIN EXECUTE IMMEDIATE ''; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Empty EXECUTE IMMEDIATE sql string cannot be executed at [1:49]
+CREATE PROCEDURE ds.p()⏎BEGIN⏎  EXECUTE IMMEDIATE 'SELECT ('; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Invalid EXECUTE IMMEDIATE sql string `SELECT (`, Syntax error: Unexpected end of script⏎ at [2:21] at [2:1]
+
+# A query runs in the project of the procedure, and what folds is no query
+CREATE PROCEDURE `Bad_Project.a.b`() BEGIN SELECT nosuch; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Invalid value: Invalid project ID 'Bad_Project'. … at [1:44]
+CREATE PROCEDURE `Bad_Project.a.b`() BEGIN DECLARE x INT64 DEFAULT (SELECT 1); END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Invalid value: Invalid project ID 'Bad_Project'. … at [1:68]
+CREATE PROCEDURE `Bad_Project.a.b`() BEGIN DECLARE x INT64 DEFAULT 1; END
+  Invalid value: Invalid project ID 'Bad_Project'. … at [1:1]

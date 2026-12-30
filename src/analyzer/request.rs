@@ -5,9 +5,9 @@ use super::table_prefetch::sort_in_path_order;
 use super::{Analyzer, known_value, statement};
 use crate::analysis::Analysis;
 use crate::ascii::AsciiCase as _;
-use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
+use crate::ast::{self, StatementKind as S};
 use crate::bigquery::clauses::{
     clause_error, connection_found_before_analysis, missing_connection, unnamed_connection,
 };
@@ -65,7 +65,8 @@ impl<'a> Request<'a> {
     /// sets some options, and checks the clauses and the names. The analysis rejects each of
     /// these too, so only a failing statement can have one of these errors.
     pub(crate) fn error_before_analysis_or(&self, failure: Error) -> Error {
-        self.unsupported_table()
+        let error = self
+            .unsupported_table()
             .or_else(|| {
                 let refused = unnamed_connection(self.statement)
                     .or_else(|| self.set_options().err())
@@ -78,14 +79,21 @@ impl<'a> Request<'a> {
                 Some(self.evaluate_snapshot_times().err().unwrap_or(refused))
             })
             .or_else(|| match &self.statement.unhinted().kind {
-                ast::StatementKind::CreateTable(create) => {
+                S::CreateTable(create) => {
                     missing_connection(create)?;
                     self.evaluate_snapshot_times().err()
                 }
                 _ => None,
             })
-            .unwrap_or(failure)
-            .with_source(self.sql)
+            .unwrap_or(failure);
+        let error = match &self.statement.kind {
+            // BigQuery runs the statement as a script.
+            S::Call(_) | S::CreateProcedure(_) if !self.options.in_script_or_session => {
+                error.of_script_step(self.statement.span)
+            }
+            _ => error,
+        };
+        error.with_source(self.sql)
     }
 
     /// Sets the options that BigQuery sets before it analyzes the statement.
@@ -162,14 +170,14 @@ impl<'a> Request<'a> {
     /// reads first.
     fn evaluate_snapshot_times(&self) -> Result<()> {
         match &self.statement.kind {
-            ast::StatementKind::CreateProcedure(_) => return Ok(()),
-            ast::StatementKind::CreateTable(create) => {
+            S::CreateProcedure(_) => return Ok(()),
+            S::CreateTable(create) => {
                 super::ddl::reject_malformed_created_name("table", &create.name, create.scope)?;
             }
-            ast::StatementKind::CreateModel(create) => {
+            S::CreateModel(create) => {
                 super::ddl::reject_malformed_model(create)?;
             }
-            ast::StatementKind::CreateSnapshotTable(create) => {
+            S::CreateSnapshotTable(create) => {
                 super::ddl::reject_replacing_a_snapshot(create)?;
             }
             _ => {}
@@ -189,7 +197,7 @@ impl<'a> Request<'a> {
         analyzer
             .look_up_tables(reads)
             .map_err(|error| error.with_source(self.sql))?;
-        if let ast::StatementKind::CreateView(create) = &self.statement.unhinted().kind
+        if let S::CreateView(create) = &self.statement.unhinted().kind
             && create.kind == ast::ViewKind::Materialized
             && let Some(query) = &create.query
         {
@@ -225,9 +233,8 @@ impl<'a> Request<'a> {
         if let Some(error) = clause_error(self.statement) {
             return Err(error.with_source(self.sql));
         }
-        if let ast::StatementKind::CreateFunction(_)
-        | ast::StatementKind::CreateTableFunction(_)
-        | ast::StatementKind::CreateProcedure(_) = self.statement.unhinted().kind
+        if let S::CreateFunction(_) | S::CreateTableFunction(_) | S::CreateProcedure(_) =
+            self.statement.unhinted().kind
         {
             if let Some(reads) = tables_looked_up_before_analysis(self.statement) {
                 self.look_up_tables(&reads)?;
@@ -257,7 +264,7 @@ impl<'a> Request<'a> {
     /// calls, ahead of the statement's own names.
     fn read_called_routines(&self) -> Result<()> {
         match self.statement.kind {
-            ast::StatementKind::CreateProcedure(_) | ast::StatementKind::Call(_) => Ok(()),
+            S::CreateProcedure(_) | S::Call(_) => Ok(()),
             _ => self
                 .analyzer()
                 .read_stored_bodies(Vec::new(), Node::Statement(self.statement)),
@@ -398,8 +405,8 @@ fn validate_kms_keys(statement: &ast::Statement, values: &[r::Value]) -> Result<
         _ => return Ok(()),
     };
     let job = match &statement.unhinted().kind {
-        ast::StatementKind::CreateTable(_) => "CREATE TABLE AS SELECT",
-        ast::StatementKind::LoadData(load) if !load.is_temp => "LOAD DATA",
+        S::CreateTable(_) => "CREATE TABLE AS SELECT",
+        S::LoadData(load) if !load.is_temp => "LOAD DATA",
         _ => return Ok(()),
     };
     validate_kms_key_name(name)

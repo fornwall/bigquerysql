@@ -391,7 +391,7 @@ impl Analyzer<'_> {
             (Some(project), [dataset, name]) => {
                 self.catalog.find_function(&[project, dataset, name])
             }
-            _ => self.catalog.find_function(names),
+            _ => self.find_function(names),
         };
         let Some(function) = crate::analyzer::catalog_hit(function, None)? else {
             return Ok(None);

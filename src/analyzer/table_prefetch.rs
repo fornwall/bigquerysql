@@ -138,7 +138,7 @@ impl Analyzer<'_> {
                 .read_stored_body(StoredBodyRead::CalledTableFunction(&*function));
         }
         let builtin = BuiltinFunction::lookup(&names);
-        match self.catalog.find_function(&names) {
+        match self.find_function(&names) {
             Ok(function) if builtin.is_none() => self
                 .catalog
                 .read_stored_body(StoredBodyRead::CalledFunction(&*function)),

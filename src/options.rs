@@ -1,4 +1,5 @@
 use crate::ascii::AsciiCase as _;
+use crate::catalog::UserDefinedFunction;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::hash::HashMap;
 use crate::resolved::{ParameterBinding, Value};
@@ -41,6 +42,9 @@ pub struct AnalyzeOptions {
     /// The script variables that the statement can read, which the first name of a path that names no
     /// column may be.
     pub variables: Variables,
+    /// The functions that the script has created with `CREATE TEMP FUNCTION`, which a call finds
+    /// before those of the catalog.
+    pub temporary_functions: Vec<Arc<dyn UserDefinedFunction>>,
     /// Whether the statement runs in a multi-statement script or in a session, where
     /// `CREATE TEMP TABLE` and `CREATE TEMP FUNCTION` are allowed.
     pub in_script_or_session: bool,
@@ -48,6 +52,9 @@ pub struct AnalyzeOptions {
     /// BigQuery then creates neither a view nor a function that stays, whether it calls the
     /// temporary one or not.
     pub follows_temporary_function: bool,
+    /// Whether the statement is in the body of a procedure that is created in strict mode. BigQuery
+    /// does not check the body of a procedure that such a statement creates.
+    pub in_procedure_body: bool,
     /// Whether the statement is the stored definition of a view, function or property graph that
     /// another statement reads or calls, rather than a statement that creates one.
     ///
@@ -58,6 +65,14 @@ pub struct AnalyzeOptions {
     /// may then have keys of other types than its nodes' keys, as when a table has changed since; it
     /// connects no nodes.
     pub is_stored_definition: bool,
+}
+
+impl AnalyzeOptions {
+    pub(crate) fn temporary_function(&self, name: &str) -> Option<&Arc<dyn UserDefinedFunction>> {
+        let mut functions = self.temporary_functions.iter();
+        functions
+            .find(|function| matches!(&function.name_path[..], [it] if it.eq_ignore_case(name)))
+    }
 }
 
 /// A time zone.

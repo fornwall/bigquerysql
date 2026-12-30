@@ -15,6 +15,7 @@ use crate::{Analysis, AnalyzeOptions, Catalog, Result};
 
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::bigquery::statement_type::{StatementCategory, StatementType};
+pub use crate::script::analysis::analyze_script;
 pub use crate::script::request_statement_type;
 
 /// Analyzes a parsed statement as BigQuery does when a request runs it: as
@@ -160,18 +161,18 @@ pub mod stored_body {
 /// functions.
 pub mod script {
     use crate::{
-        AnalyzeOptions, AnalyzedType, Catalog, ExpressionAnalysis, Result, Type, analyzer, ast,
-        resolved,
+        AnalyzeOptions, Catalog, ExpressionAnalysis, Result, Type, analyzer, ast, resolved,
     };
 
     pub use crate::analyzer::ddl::procedure::check_script_step;
-    pub use crate::bigquery::nesting_depth::{procedure_type_error, variable_type_error};
+    pub use crate::bigquery::nesting_depth::procedure_type_error;
     pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
-    pub use crate::bigquery::statement_check::{StatementCheck, statement_check};
-    pub use crate::script::{
-        declares_temporary_function, query_after_temporary_functions,
-        unsupported_dynamic_statement, validate,
+    pub use crate::script::dynamic::dynamic_statement;
+    pub use crate::script::steps::{
+        StepAnalyzer, StepContext, StepEvaluator, analyze_procedure_body, analyze_steps,
+        assign_variables, drops_temporary_function, remove_temporary_function,
     };
+    pub use crate::script::{declares_temporary_function, lone_statement, validate};
 
     /// Analyzes an expression a script statement evaluates, such as the value a `SET`
     /// assigns, coercing it to `assigned_to` when that is given, and passes the resolved
@@ -197,11 +198,6 @@ pub mod script {
             Some(&mut fold),
         )
     }
-
-    /// Resolves a parsed type with the restrictions of a script variable declaration.
-    pub fn analyze_variable_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType> {
-        analyzer::types::resolve_variable_type(ty, sql).map_err(|error| error.with_source(sql))
-    }
 }
 
 /// The paths by which a statement names tables and other objects, and the errors for a name that
@@ -210,7 +206,7 @@ pub mod script {
 pub mod object_name {
     pub use crate::bigquery::object_name::{
         ObjectKind, ObjectPath, PathRole, job_id_error, name_error, object_paths, project_id_error,
-        qualifier_error, table_id_error, target_error, target_path,
+        qualifier_error, reads_session_table, table_id_error, target_error, target_path,
     };
 }
 

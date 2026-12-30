@@ -47,31 +47,6 @@ DECLARE x STRING DEFAULT @@last_job_id
 DECLARE x STRING DEFAULT @@script.job_id
   tree: Deferred QueryStmt
 
-# A refusal of a variable's type is positioned at the whole type
-DECLARE x STRUCT<x STRING(0)>
-  STRING length must be greater than 0 at [1:11]
-DECLARE x STRUCT<x STRING(MAX)>
-  Unsupported variable type: STRUCT<x STRING(MAX)> at [1:11]
-DECLARE x BOOLEAN; DECLARE y DECIMAL; DECLARE z BIGDECIMAL
-DECLARE x TINYINT
-  Type not found: TINYINT at [1:11]
-DECLARE x ARRAY<UUID>
-  Type not found: UUID at [1:11]
-DECLARE x STRUCT<a UUID>
-  Type not found: UUID at [1:11]
-DECLARE x INT32
-  Type not found: INT32 at [1:11]
-DECLARE x FLOAT
-  Type not found: FLOAT at [1:11]
-DECLARE x ARRAY<a.b>
-  Type not found: a.b at [1:11]
-# dry runs of a MAP or FUNCTION variable answer HTTP 500 internalError, 2026-12-09, so there is
-# no behavior to follow
-DECLARE x FUNCTION<INT64->INT64>
-  unsupported: a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal error)
-DECLARE x ARRAY<MAP<STRING, INT64>>
-  unsupported: a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal error)
-
 # A dry run folds some calls and defers others
 DECLARE x DEFAULT RAND()
   tree: Fold QueryStmt
@@ -113,38 +88,3 @@ DECLARE x DEFAULT [INTERVAL 1 DAY]
   tree: Deferred QueryStmt
 DECLARE x DEFAULT [COLLATE('x', 'und:ci')]
   tree: Deferred QueryStmt
-
-# EXECUTE IMMEDIATE refuses the statements a script runs itself, by their GoogleSQL node name
-# A LOOP is a WhileStatement.
-BEGIN SELECT 1; END
-  tree: BeginEndBlock
-IF TRUE THEN SELECT 1; END IF
-  tree: IfStatement
-CASE WHEN TRUE THEN SELECT 1; END CASE
-  tree: CaseStatement
-WHILE TRUE DO SELECT 1; END WHILE
-  tree: WhileStatement
-LOOP SELECT 1; END LOOP
-  tree: WhileStatement
-REPEAT SELECT 1; UNTIL TRUE END REPEAT
-  tree: RepeatStatement
-FOR r IN (SELECT 1) DO SELECT r; END FOR
-  tree: ForInStatement
-CALL sq_scratch.nosuch()
-  tree: CallStatement
-EXECUTE IMMEDIATE 'SELECT 1'
-  tree: ExecuteImmediateStatement
-RAISE USING MESSAGE = 'boom'
-  tree: RaiseStatement
-RETURN
-  tree: ReturnStatement
-SELECT 1
-  tree: dynamic
-SET @@dataset_id = 'd'
-  tree: dynamic
-CREATE TEMP FUNCTION f() AS (1)
-  tree: dynamic
-ASSERT TRUE
-  tree: dynamic
-CREATE TABLE sq_scratch.t (a INT64)
-  tree: dynamic

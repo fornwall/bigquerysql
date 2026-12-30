@@ -18,4 +18,4 @@
 15 DECLARE v «STRUCT<f »INT64«>»; SET v = «STRUCT(»CAST(RAND() AS INT64)« AS f)»
 14 DECLARE v «STRUCT<f »INT64«>»; SET v = (SELECT «STRUCT(»1« AS f)»)
 15 DECLARE v «STRUCT<f »INT64«>»; SET v = (SELECT «STRUCT(»1« AS f)»)
-  InvalidValue: Schema nested too deeply for field f0_.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15.
+  Invalid value: Schema nested too deeply for field f0_.f.f.f.f.f.f.f.f.f.f.f.f.f.f, maximum allowed depth is 15. at [1:176]

@@ -1,7 +1,7 @@
 use crate::ast;
 use crate::bigquery::deferred_errors;
 use crate::bigquery::post_resolver::StatementUses;
-use crate::catalog::{Catalog, CatalogError};
+use crate::catalog::{Catalog, CatalogError, UserDefinedFunction, path_segments};
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
 use crate::options::AnalyzeOptions;
@@ -211,6 +211,20 @@ struct Analyzer<'a> {
 }
 
 impl<'a> Analyzer<'a> {
+    /// The function that a call of `path` finds: a temporary one of the script, or one of the
+    /// catalog.
+    fn find_function(
+        &self,
+        path: &[&str],
+    ) -> std::result::Result<Arc<dyn UserDefinedFunction>, CatalogError> {
+        match *path_segments(path) {
+            [name] if let Some(found) = self.analyze_options.temporary_function(name) => {
+                Ok(Arc::clone(found))
+            }
+            _ => self.catalog.find_function(path),
+        }
+    }
+
     /// An analyzer of `root`, the statement or expression written in `src`.
     fn new(
         catalog: &'a dyn Catalog,

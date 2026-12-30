@@ -18,7 +18,7 @@ It is written for AI coding agents, but its rules apply to every change.
 | `src/types/` | Types, type parameters and collations |
 | `src/bigquery/` | BigQuery's own rules on top of GoogleSQL, and the checks that run after resolution (`post_resolver/`) |
 | `src/catalog.rs`, `src/catalog/` | The `Catalog` trait, the objects of a catalog and `SimpleCatalog` |
-| `src/service.rs`, `src/script.rs` | Rules BigQuery applies around analysis when it runs requests and scripts |
+| `src/service.rs`, `src/script/` | Rules BigQuery applies around analysis when it runs requests and scripts |
 | `src/encoding/` | BigQuery's text and binary encodings of values |
 | `tests/` | Tests by topic, most of them statements with their error or tree in `.txt` files, in the format `tests/support/cases.rs` describes |
 | `compliance/` | The crate that replays GoogleSQL's test corpora and pins every case's status; see [its README](compliance/README.md) |

@@ -18,7 +18,7 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::script::validate_procedure_body;
+use crate::script::{analysis::check_procedure_body, validate_procedure_body};
 
 const STRICT_MODE: &str = "strict_mode";
 
@@ -93,6 +93,7 @@ impl Analyzer<'_> {
             self.resolve_procedure_options(stmt.options.as_ref(), strict_modes)?;
         if let Some(body) = &stmt.body
             && !strict_mode_is_off(&option_list)
+            && !self.analyze_options.in_procedure_body
         {
             let mut parameters = arguments.iter().zip(&stmt.parameters.parameters);
             if let Some((untyped, parameter)) = parameters.find(|(it, _)| it.ty.is_none()) {
@@ -103,12 +104,16 @@ impl Analyzer<'_> {
                     untyped.name
                 );
             }
-            checked(self.catalog.check_procedure_body(&ProcedureBody {
+            let body = ProcedureBody {
                 name_path: &stmt.name.name_strs(),
                 arguments: &arguments,
-                span: body.span,
+                steps: &body.statements,
                 sql: self.src,
-            }))?;
+            };
+            match self.catalog.check_procedure_body(&body) {
+                Some(result) => checked(result),
+                None => check_procedure_body(&body, self.catalog, self.analyze_options),
+            }?;
         }
         self.reject_procedure_options(stmt, &mut option_list)?;
 

@@ -1,13 +1,11 @@
 use super::{assert_cases, assert_well_formed, catalog, options};
-use bigquerysql::ast::{Expr, StatementKind};
+use bigquerysql::ast::Expr;
+use bigquerysql::resolved::Value;
+use bigquerysql::service::analyze_script;
 use bigquerysql::service::script::{
-    StatementCheck, analyze_expression, analyze_variable_type, expression_evaluation,
-    statement_check, unsupported_dynamic_statement, validate,
+    StepEvaluator, analyze_expression, assign_variables, expression_evaluation, validate,
 };
-use bigquerysql::types::StructField;
-use bigquerysql::{AnalyzeOptions, Error, Type, parse_expression, parse_script};
-use std::collections::HashMap;
-use std::sync::Arc;
+use bigquerysql::{AnalyzeOptions, Error, Type, Variables, parse_expression, parse_script};
 
 /// Checks the rules on a script as a whole.
 pub(crate) fn validated(sql: &str) -> Result<String, Error> {
@@ -15,62 +13,60 @@ pub(crate) fn validated(sql: &str) -> Result<String, Error> {
     Ok(String::new())
 }
 
-/// Analyzes the types and values of a script's `DECLARE` and `SET` statements. The tree of a
-/// value follows whether a dry run folds it; another statement gives the name under which
-/// `EXECUTE IMMEDIATE` refuses it.
-pub(crate) fn variables(sql: &str) -> Result<String, Error> {
+/// The tree of the statement whose result a dry run of a script returns.
+pub(crate) fn dry_run(sql: &str) -> Result<String, Error> {
     let script = parse_script(sql)?;
-    let mut declared = HashMap::new();
-    let mut found = String::new();
-    let value = |found: &mut String, value: &Expr, ty: Option<&Type>| -> Result<Type, Error> {
+    let answer = analyze_script(&script, sql, &catalog(), &AnalyzeOptions::default())?;
+    let Some(answer) = answer else {
+        return Ok("-".to_owned());
+    };
+    assert_well_formed(sql, answer.statement());
+    Ok(answer.statement().debug_string())
+}
+
+/// Finds the values of variables, and writes the tree of each after whether a dry run folds it.
+struct Values<'a> {
+    sql: &'a str,
+    options: AnalyzeOptions,
+    found: String,
+}
+
+impl StepEvaluator for Values<'_> {
+    type Error = Error;
+
+    fn variables(&mut self) -> &mut Variables {
+        &mut self.options.variables
+    }
+
+    fn expression(
+        &mut self,
+        value: &Expr,
+        ty: Option<&Type>,
+    ) -> Result<(Type, Option<Value>), Error> {
         let fold = |value: &_| {
-            *found += &format!("{:?} ", expression_evaluation(value));
+            self.found += &format!("{:?} ", expression_evaluation(value));
             false
         };
-        let value = analyze_expression(value, sql, &catalog(), &options(), ty, fold)?;
+        let value = analyze_expression(value, self.sql, &catalog(), &self.options, ty, fold)?;
         let ty = value.expression().ty().clone();
         let statement = value.into_query().into_statement();
-        assert_well_formed(sql, &statement);
-        *found += &statement.debug_string();
-        Ok(ty)
-    };
-    for statement in &script.statements {
-        match &statement.kind {
-            StatementKind::VariableDeclaration(declaration) => {
-                let ty = declaration.ty.as_ref();
-                let mut ty = ty
-                    .map(|ty| analyze_variable_type(ty, sql))
-                    .transpose()?
-                    .map(|ty| ty.ty);
-                if let Some(default) = &declaration.default {
-                    ty = Some(value(&mut found, default, ty.as_ref())?);
-                }
-                let ty = ty.expect("a type or a default");
-                declared.extend(
-                    declaration
-                        .names
-                        .iter()
-                        .map(|name| (name.name.clone(), ty.clone())),
-                );
-            }
-            StatementKind::SingleAssignment(set) => {
-                value(&mut found, &set.value, Some(&declared[&set.variable.name]))?;
-            }
-            StatementKind::AssignmentFromStruct(set) => {
-                let fields = set
-                    .variables
-                    .iter()
-                    .map(|name| declared[&name.name].clone());
-                let ty = Type::Struct(Arc::new(fields.map(StructField::unnamed).collect()));
-                value(&mut found, &set.value, Some(&ty))?;
-            }
-            other => {
-                let name = unsupported_dynamic_statement(other);
-                found += &format!("{}\n", name.unwrap_or("dynamic"));
-            }
-        }
+        assert_well_formed(self.sql, &statement);
+        self.found += &statement.debug_string();
+        Ok((ty, None))
     }
-    Ok(found)
+}
+
+/// Analyzes the types and values of a script's `DECLARE` and `SET` statements.
+pub(crate) fn variables(sql: &str) -> Result<String, Error> {
+    let mut values = Values {
+        sql,
+        options: options(),
+        found: String::new(),
+    };
+    for statement in &parse_script(sql)?.statements {
+        assign_variables(statement, sql, &mut values)?;
+    }
+    Ok(values.found)
 }
 
 #[test]
@@ -123,30 +119,5 @@ fn a_script_value_is_folded_once_after_its_coercion() {
     ] {
         assert!(analyze(sql, None, true).0, "{sql}");
         assert!(!analyze(sql, None, false).0, "{sql}");
-    }
-}
-
-/// Measured by dry runs of each statement, with and without an error in it, before a statement
-/// that has one.
-#[test]
-fn a_check_of_a_script_ends_at_a_statement_that_changes_what_later_ones_read() {
-    use StatementCheck::{Continue, Skip, Stop};
-    for (sql, expected) in [
-        ("CREATE TEMP TABLE t (a INT64)", Skip),
-        ("CREATE TEMP FUNCTION f() AS (1)", Continue),
-        ("CREATE MATERIALIZED VIEW v AS SELECT 1 AS a", Skip),
-        ("CREATE SEARCH INDEX i ON t(ALL COLUMNS)", Skip),
-        ("ALTER TABLE t ADD COLUMN b INT64", Stop),
-        ("ALTER TABLE t ALTER COLUMN a SET DATA TYPE NUMERIC", Stop),
-        ("ALTER TABLE t ALTER COLUMN a SET DEFAULT 1", Continue),
-        ("ALTER TABLE t SET OPTIONS (description = 'd')", Continue),
-        ("ALTER SCHEMA d SET OPTIONS (description = 'd')", Skip),
-        ("DROP TABLE t", Stop),
-        ("DROP MATERIALIZED VIEW v", Skip),
-        ("DROP INDEX i", Stop),
-        ("EXECUTE IMMEDIATE 'SELECT 1'", Stop),
-    ] {
-        let script = parse_script(sql).expect(sql);
-        assert_eq!(statement_check(&script.statements[0]), expected, "{sql}");
     }
 }

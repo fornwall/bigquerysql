@@ -11,7 +11,7 @@ use crate::ascii::AsciiCase as _;
 use crate::column_schema::{DatasetId, PartitionKind};
 use crate::resolved::{Expr, ProcedureSignatureArgument, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
-use crate::{AnalysisKind, Error, Span};
+use crate::{AnalysisKind, Error};
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
@@ -258,10 +258,11 @@ pub trait Catalog {
         None
     }
 
-    /// Checks the statements in the body of a procedure in strict mode, which BigQuery does before
-    /// it looks at the procedure's name and options. The default checks nothing.
-    fn check_procedure_body(&self, _body: &ProcedureBody<'_>) -> Result<(), CatalogError> {
-        Ok(())
+    /// Checks the steps in the body of a procedure in strict mode, which BigQuery does before it
+    /// looks at the procedure's name and options. With `None`, the default, analysis checks them
+    /// against this catalog.
+    fn check_procedure_body(&self, _body: &ProcedureBody<'_>) -> Option<Result<(), CatalogError>> {
+        None
     }
 
     /// Checks that the dataset exists in which a statement creates `name_path`, where BigQuery
@@ -307,8 +308,8 @@ pub enum ConstantEvaluator {
     /// Evaluates what the analysis of a statement reads.
     Statement,
     /// Evaluates what a request needs before its statement is analyzed, such as the encryption
-    /// key of a `CREATE TABLE AS SELECT` or the location of a `CREATE SCHEMA`, and the options
-    /// of a materialized view.
+    /// key of a `CREATE TABLE AS SELECT` or the location of a `CREATE SCHEMA`, the options of a
+    /// materialized view, and what the steps of a script assign to variables.
     Request,
 }
 
@@ -319,8 +320,8 @@ pub struct ProcedureBody<'a> {
     pub name_path: &'a [&'a str],
     /// The procedure's parameters, which the body reads as variables.
     pub arguments: &'a [ProcedureSignatureArgument],
-    /// Where [`sql`](Self::sql) has the statements between `BEGIN` and `END`.
-    pub span: Span,
+    /// The body, as a list of the one `BEGIN` block that it is.
+    pub steps: &'a crate::ast::StatementList,
     /// The request that creates the procedure.
     pub sql: &'a str,
 }

@@ -527,6 +527,60 @@ impl Error {
         Error::new(ErrorKind::Analysis(kind), message.into(), span.into(), None)
     }
 
+    /// This error of a query or an expression at `at` of a script.
+    pub(crate) fn of_query_in_script(mut self, at: Span) -> Error {
+        use AnalysisKind as K;
+        let prefix = match self.0.kind {
+            ErrorKind::Unsupported | ErrorKind::Analysis(K::CatalogFailure) => return self,
+            ErrorKind::Analysis(K::InvalidValue) => "Invalid value: ",
+            ErrorKind::Analysis(
+                K::AlreadyExists
+                | K::TableNotFound
+                | K::ModelNotFound
+                | K::ConnectionNotFound
+                | K::PropertyGraphNotFound
+                | K::ConstraintTableNotFound,
+            ) => "",
+            _ => "Query error: ",
+        };
+        self.0.span.get_or_insert(at);
+        self.prefixed(prefix)
+    }
+
+    /// This error of a step in the body of a procedure as creating the procedure reports it.
+    /// `begin` is where `sql` has the body.
+    pub(crate) fn of_procedure_body(self, sql: &str, begin: usize) -> Error {
+        let mut error = self.with_source(sql);
+        if let ErrorKind::Analysis(kind) = &mut error.0.kind
+            && let AnalysisKind::InvalidValue | AnalysisKind::ScriptStepRestriction = kind
+        {
+            *kind = AnalysisKind::Invalid;
+        }
+        // BigQuery finds no position after a line break in a message, where it would change it from
+        // one in the text of the body to one in the request.
+        if error.0.message.contains('\n')
+            && let Some(span) = error.0.span
+        {
+            let position = Position::in_source(&sql[begin..], span.start - begin);
+            error.0.message += &format!(" at [{position}]");
+            error.0.position = Some(Position::in_source(sql, begin));
+        }
+        error.prefixed(
+            "Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): ",
+        )
+    }
+
+    pub(crate) fn prefixed(mut self, prefix: &str) -> Error {
+        let is_verdict = !matches!(
+            self.0.kind,
+            ErrorKind::Unsupported | ErrorKind::Analysis(AnalysisKind::CatalogFailure)
+        );
+        if is_verdict {
+            self.0.message.insert_str(0, prefix);
+        }
+        self
+    }
+
     /// The error of `statement` as BigQuery words it once it runs the statement as a script.
     pub(crate) fn of_script_step(mut self, statement: Span) -> Error {
         let prefix = match self.0.kind {

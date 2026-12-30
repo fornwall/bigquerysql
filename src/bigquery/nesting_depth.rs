@@ -44,9 +44,8 @@ pub(crate) fn path_to_struct(
     }
 }
 
-/// The error for a variable whose type `ty` nests too deeply. Analysis reports it for a type that a
-/// `DECLARE` names; this is for one that a value determines, or the parameter of a procedure.
-pub fn variable_type_error(ty: &Type) -> Option<String> {
+/// The error for a variable whose type `ty` nests too deeply.
+pub(crate) fn variable_type_error(ty: &Type) -> Option<String> {
     path_to_struct(ty, 1, |level, _| level > DEEPEST, |_, _| String::new()).map(|_| {
         format!("Unsupported variable type: STRUCT exceeds maximum nesting depth of {DEEPEST}")
     })
