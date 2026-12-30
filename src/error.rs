@@ -206,6 +206,20 @@ pub enum AnalysisKind {
     ScriptStepRestriction,
 }
 
+impl AnalysisKind {
+    fn is_missing_object(self) -> bool {
+        use AnalysisKind as K;
+        matches!(
+            self,
+            K::TableNotFound
+                | K::ModelNotFound
+                | K::ConnectionNotFound
+                | K::PropertyGraphNotFound
+                | K::ConstraintTableNotFound
+        )
+    }
+}
+
 /// What an [`Error`] reports: invalid SQL, SQL that does not analyze, or SQL this crate does
 /// not support.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -443,24 +457,30 @@ impl Error {
         error
     }
 
-    /// This error of an expression that a script step evaluates, at `at` when it has no position
-    /// of its own. An object that is missing stays one.
+    /// This error of what a script step evaluates at `at`. An object that is missing stays one, and
+    /// an invalid value.
     #[must_use]
     pub(crate) fn in_a_script_step_at(mut self, at: Span) -> Self {
-        if let ErrorKind::Analysis(kind) = &mut self.0.kind
-            && !matches!(
-                kind,
-                AnalysisKind::CatalogFailure
-                    | AnalysisKind::TableNotFound
-                    | AnalysisKind::ModelNotFound
-                    | AnalysisKind::ConnectionNotFound
-                    | AnalysisKind::PropertyGraphNotFound
-            )
-        {
-            *kind = AnalysisKind::ScriptStepRestriction;
-            if self.0.position.is_none() && self.0.span.is_none() {
-                self.0.span = Some(at);
+        match &mut self.0.kind {
+            ErrorKind::Analysis(AnalysisKind::CatalogFailure | AnalysisKind::InvalidValue) => {
+                return self;
             }
+            ErrorKind::Analysis(kind) if !kind.is_missing_object() => {
+                *kind = AnalysisKind::ScriptStepRestriction;
+            }
+            _ => {}
+        }
+        self.in_script_at(at)
+    }
+
+    /// This error where BigQuery reports it for what a script evaluates at `at`: there if it has no
+    /// position, or is of an object that is missing.
+    fn in_script_at(mut self, at: Span) -> Self {
+        let is_missing =
+            matches!(self.0.kind, ErrorKind::Analysis(kind) if kind.is_missing_object());
+        if is_missing || self.0.span.is_none() && self.0.position.is_none() {
+            self.0.span = Some(at);
+            self.0.position = None;
         }
         self
     }
@@ -528,23 +548,15 @@ impl Error {
     }
 
     /// This error of a query or an expression at `at` of a script.
-    pub(crate) fn of_query_in_script(mut self, at: Span) -> Error {
+    pub(crate) fn of_query_in_script(self, at: Span) -> Error {
         use AnalysisKind as K;
         let prefix = match self.0.kind {
             ErrorKind::Unsupported | ErrorKind::Analysis(K::CatalogFailure) => return self,
             ErrorKind::Analysis(K::InvalidValue) => "Invalid value: ",
-            ErrorKind::Analysis(
-                K::AlreadyExists
-                | K::TableNotFound
-                | K::ModelNotFound
-                | K::ConnectionNotFound
-                | K::PropertyGraphNotFound
-                | K::ConstraintTableNotFound,
-            ) => "",
+            ErrorKind::Analysis(kind) if kind == K::AlreadyExists || kind.is_missing_object() => "",
             _ => "Query error: ",
         };
-        self.0.span.get_or_insert(at);
-        self.prefixed(prefix)
+        self.in_script_at(at).prefixed(prefix)
     }
 
     /// This error of a step in the body of a procedure as creating the procedure reports it.

@@ -66,7 +66,7 @@ pub fn analyze_script(
     if let [statement] = &statements[..]
         && matches!(statement.kind, S::Call(_) | S::CreateProcedure(_))
     {
-        return analyzer.analyze(statement).map(Some);
+        return analyzer.analyze_lone(statement);
     }
     if statements.is_empty() {
         crate::parse(sql)?;
@@ -79,7 +79,7 @@ pub fn analyze_script(
                 analyzer.declare_function(declaration, create)?;
             }
         }
-        return analyzer.analyze(statement).map(Some);
+        return analyzer.analyze_lone(statement);
     }
     if statements.iter().all(declares_temporary_function) {
         reject!("CREATE TEMPORARY FUNCTION statements must be followed by an actual query.");
@@ -190,7 +190,12 @@ impl StepAnalyzer for CatalogAnalyzer<'_> {
             }
             _ if reads_session_table(statement) => *answer = None,
             _ => {
-                let analysis = check_script_step(statement, self.sql)
+                let checked = if self.options.in_procedure_body {
+                    Ok(())
+                } else {
+                    check_script_step(statement, self.sql)
+                };
+                let analysis = checked
                     .and_then(|()| self.check_project())
                     .and_then(|()| self.analyze(statement))
                     .map_err(|error| match statement.kind {
@@ -209,6 +214,18 @@ impl CatalogAnalyzer<'_> {
         let analysis = analyze_request(statement, self.sql, self.catalog, &self.options)?;
         result_name_with_slash(analysis.statement())?;
         Ok(analysis)
+    }
+
+    fn analyze_lone(&self, statement: &ast::Statement) -> Result<Option<Analysis>> {
+        let analysis = self
+            .analyze(statement)
+            .map_err(|error| match statement.kind {
+                S::Call(_) | S::CreateProcedure(_) => {
+                    self.routine_error(error, statement).with_source(self.sql)
+                }
+                _ => error,
+            });
+        analysis.map(Some)
     }
 
     fn check_project(&self) -> Result<()> {
@@ -243,20 +260,14 @@ impl CatalogAnalyzer<'_> {
 
     /// The error of a `CALL` or a `CREATE PROCEDURE`.
     fn routine_error(&self, error: Error, statement: &ast::Statement) -> Error {
-        use AnalysisKind::{ScriptStepRestriction, TableNotFound};
-        if self.options.in_script_or_session {
-            return error.of_script_step(statement.span);
+        let error = error.of_script_step(statement.span);
+        if !self.options.in_procedure_body {
+            return error;
         }
-        // Outside of a script the analysis has worded the error as that of a step.
-        let is_of_a_query = !matches!(statement.kind, S::Call(_))
-            || matches!(
-                error.analysis_kind(),
-                Some(ScriptStepRestriction | TableNotFound)
-            );
-        if is_of_a_query {
-            error.prefixed("Query error: ")
-        } else {
-            error
+        match error.analysis_kind() {
+            // No query is at fault if there is no such procedure, or none in the language.
+            Some(AnalysisKind::Invalid | AnalysisKind::NameNotFound) => error,
+            _ => error.prefixed("Query error: "),
         }
     }
 

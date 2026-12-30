@@ -34,3 +34,17 @@ CREATE PROCEDURE `Bad_Project.a.b`() BEGIN DECLARE x INT64 DEFAULT (SELECT 1); E
   Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Invalid value: Invalid project ID 'Bad_Project'. … at [1:68]
 CREATE PROCEDURE `Bad_Project.a.b`() BEGIN DECLARE x INT64 DEFAULT 1; END
   Invalid value: Invalid project ID 'Bad_Project'. … at [1:1]
+
+# What is wrong with a procedure or a call in the body is an error of its step
+CREATE PROCEDURE ds.p() BEGIN CREATE PROCEDURE ds.q(x INT64, x INT64) BEGIN SELECT 1; END; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Query error: Duplicate argument name x at [1:62]
+CREATE PROCEDURE ds.p() BEGIN CREATE PROCEDURE ds.q() BEGIN BREAK; END; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Query error: BREAK without label is only allowed inside of a loop body at [1:61]
+CREATE PROCEDURE ds.p() BEGIN CREATE PROCEDURE ds.q() OPTIONS(strict_mode=1) BEGIN SELECT 1; END; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Query error: Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:75]
+CREATE PROCEDURE ds.p() BEGIN CREATE PROCEDURE ds.q() LANGUAGE js AS 'x'; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): CREATE PROCEDURE does not support js at [1:55]
+CREATE PROCEDURE ds.p() BEGIN CREATE PROCEDURE ds.q() BEGIN SELECT 1; DECLARE a INT64; END; END
+  Variable declarations are allowed only at the start of a block or script at [1:71]
+CREATE PROCEDURE ds.p() BEGIN CALL BQ.JOBS.CANCEL(); END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Procedure BQ.JOBS.CANCEL expects 1 argument(s), 0 provided at [1:36]

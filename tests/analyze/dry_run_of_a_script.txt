@@ -188,3 +188,17 @@ EXECUTE IMMEDIATE "SET @@dataset_id = 'd'"
 EXECUTE IMMEDIATE 'CREATE TEMP FUNCTION f() AS (1)'
 EXECUTE IMMEDIATE 'CREATE TABLE ds.x (a INT64)'
 EXECUTE IMMEDIATE 'ASSERT TRUE'
+
+# A procedure that is not strict is checked only as a step
+SELECT 1; CREATE PROCEDURE ds.p() BEGIN BREAK; END
+  BREAK without label is only allowed inside of a loop body at [1:41]
+SELECT 1; CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false) BEGIN BREAK; END
+  Query error: BREAK without label is only allowed inside of a loop body at [1:68]
+
+# A missing table is reported where the step or its expression begins
+DECLARE x INT64; SELECT * FROM ds.nosuch
+  Table not found: ds.nosuch at [1:18]
+DECLARE x INT64 DEFAULT (SELECT COUNT(*) FROM ds.nosuch)
+  Table not found: ds.nosuch at [1:25]
+SELECT 1; CALL BQ.JOBS.CANCEL((SELECT 'a' FROM ds.nosuch))
+  Table not found: ds.nosuch at [1:31]

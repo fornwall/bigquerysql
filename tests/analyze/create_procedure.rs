@@ -1,7 +1,8 @@
 use super::cluster_by::{request_tree_against, script_options};
+use super::script::dry_run_against;
 use bigquerysql::catalog::CatalogError;
 use bigquerysql::service::script::check_script_step;
-use bigquerysql::{AnalyzeOptions, Catalog, Error, parse};
+use bigquerysql::{Catalog, Error, parse};
 
 /// Has no dataset but `ds`.
 struct Procedures;
@@ -18,7 +19,7 @@ impl Catalog for Procedures {
 }
 
 pub(crate) fn tree(sql: &str) -> Result<String, Error> {
-    request_tree_against(&Procedures, sql, &AnalyzeOptions::default())
+    dry_run_against(&Procedures, sql)
 }
 
 /// As [`tree`] for a step of a script.

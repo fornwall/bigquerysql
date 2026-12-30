@@ -40,3 +40,47 @@ CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE, strict_mode=TRUE) BEGIN SELEC
 # The dataset comes before the options and the name of the procedure
 CREATE PROCEDURE nope_ds.`p$1`() OPTIONS(nosuch=1) BEGIN SELECT 1; END
   CatalogFailure: the dataset does not exist
+
+# Measured by dry runs in December 2026: what a procedure that is not strict breaks is an error of
+# the statement as a step, as that of a procedure in another language is
+CREATE PROCEDURE ds.p(x INT64, x INT64) BEGIN SELECT 1; END
+  Duplicate argument name x at [1:32]
+CREATE PROCEDURE ds.p(x INT64, x INT64) LANGUAGE sql AS 'x'
+  Duplicate argument name x at [1:32]
+CREATE PROCEDURE ds.p(x INT64, x INT64) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  Query error: Duplicate argument name x at [1:32]
+CREATE PROCEDURE ds.p(x INT64, x INT64) OPTIONS(strict_mode=false) LANGUAGE sql AS 'x'
+  Query error: Duplicate argument name x at [1:32]
+CREATE PROCEDURE ds.p(x NOPE) LANGUAGE python AS 'x'
+  Query error: Type not found: NOPE at [1:25]
+CREATE OR REPLACE PROCEDURE IF NOT EXISTS ds.p() OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  Query error: CREATE PROCEDURE cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false) BEGIN RAISE; END
+  Query error: Cannot re-raise an existing exception outside of an exception handler at [1:58]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false) BEGIN SELECT @p; END
+  Query error: Query parameter is not allowed in the body of procedure 'ds.p': @p at [1:65]
+CREATE TEMP PROCEDURE p() OPTIONS(strict_mode=false) BEGIN SELECT 1; END
+  CREATE TEMP PROCEDURE is not supported at [1:1]
+
+# Its declarations come first, and then the strict mode, the language and the rest
+CREATE OR REPLACE PROCEDURE IF NOT EXISTS ds.p(x INT64, x INT64) OPTIONS(strict_mode=1) BEGIN SELECT 1; DECLARE a INT64; END
+  Variable declarations are allowed only at the start of a block or script at [1:105]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false) BEGIN DECLARE a INT64; DECLARE a INT64; END
+  Variable 'a' redeclaration at [1:83]
+CREATE PROCEDURE ds.p(x INT64, x INT64) OPTIONS(strict_mode=false, strict_mode=1) BEGIN SELECT 1; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:80]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=1) LANGUAGE js AS 'x'
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:45]
+CREATE OR REPLACE PROCEDURE IF NOT EXISTS ds.p(x INT64, x INT64) LANGUAGE js AS 'x'
+  CREATE PROCEDURE does not support js at [1:66]
+
+# Only the options of a strict procedure are resolved without functions
+CREATE PROCEDURE ds.p() OPTIONS(description=CONCAT('a','b')) BEGIN SELECT 1; END
+  Function not found: CONCAT at [1:45]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=CONCAT('a','b')) BEGIN SELECT 1; END
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=1+1) BEGIN SELECT 1; END
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:64]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=CAST(RAND() AS STRING)) BEGIN SELECT 1; END
+  Query error: Found unsupported function call 'RAND'; failed to evaluate 'description' in procedure OPTIONS at [1:1]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=(SELECT 'a')) BEGIN SELECT 1; END
+  Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in procedure OPTIONS at [1:1]

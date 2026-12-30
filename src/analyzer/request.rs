@@ -79,8 +79,7 @@ impl<'a> Request<'a> {
     /// sets some options, and checks the clauses and the names. The analysis rejects each of
     /// these too, so only a failing statement can have one of these errors.
     pub(crate) fn error_before_analysis_or(&self, failure: Error) -> Error {
-        let error = self
-            .unsupported_table()
+        self.unsupported_table()
             .or_else(|| {
                 let refused = unnamed_connection(self.statement)
                     .or_else(|| self.set_options().err())
@@ -99,15 +98,8 @@ impl<'a> Request<'a> {
                 }
                 _ => None,
             })
-            .unwrap_or(failure);
-        let error = match &self.statement.kind {
-            // BigQuery runs the statement as a script.
-            S::Call(_) | S::CreateProcedure(_) if !self.options.in_script_or_session => {
-                error.of_script_step(self.statement.span)
-            }
-            _ => error,
-        };
-        error.with_source(self.sql)
+            .unwrap_or(failure)
+            .with_source(self.sql)
     }
 
     /// Sets the options that BigQuery sets before it analyzes the statement.
@@ -223,7 +215,6 @@ impl<'a> Request<'a> {
     /// BigQuery creates no function that stays after a temporary one, and says so before anything
     /// else.
     fn refuse_to_follow_a_temporary_function(&self) -> Result<()> {
-        use ast::StatementKind as S;
         let created = match &self.statement.unhinted().kind {
             S::CreateFunction(create) if create.scope != ast::CreateScope::Temporary => {
                 "CREATE FUNCTION"
@@ -296,7 +287,6 @@ impl<'a> Request<'a> {
     }
 
     fn check_location(&self) -> Result<()> {
-        use ast::StatementKind as S;
         let creates_a_dataset = matches!(
             self.statement.kind,
             S::CreateSchema(_) | S::CreateExternalSchema(_) | S::Undrop(_)
@@ -339,7 +329,6 @@ fn lists_set_before_analysis(
     statement: &ast::Statement,
 ) -> Vec<(OptionTarget, &[ast::OptionsEntry])> {
     use OptionTarget as O;
-    use ast::StatementKind as S;
     let (target, list) = match &statement.kind {
         S::CreateTable(create) => (O::Table, create.options.as_ref()),
         S::CreateSnapshotTable(create) if !create.is_or_replace => {

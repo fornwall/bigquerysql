@@ -5,7 +5,9 @@ use bigquerysql::service::analyze_script;
 use bigquerysql::service::script::{
     StepEvaluator, analyze_expression, assign_variables, expression_evaluation, validate,
 };
-use bigquerysql::{AnalyzeOptions, Error, Type, Variables, parse_expression, parse_script};
+use bigquerysql::{
+    AnalyzeOptions, Catalog, Error, Type, Variables, parse_expression, parse_script,
+};
 
 /// Checks the rules on a script as a whole.
 pub(crate) fn validated(sql: &str) -> Result<String, Error> {
@@ -15,8 +17,12 @@ pub(crate) fn validated(sql: &str) -> Result<String, Error> {
 
 /// The tree of the statement whose result a dry run of a script returns.
 pub(crate) fn dry_run(sql: &str) -> Result<String, Error> {
+    dry_run_against(&catalog(), sql)
+}
+
+pub(crate) fn dry_run_against(catalog: &dyn Catalog, sql: &str) -> Result<String, Error> {
     let script = parse_script(sql)?;
-    let answer = analyze_script(&script, sql, &catalog(), &AnalyzeOptions::default())?;
+    let answer = analyze_script(&script, sql, catalog, &AnalyzeOptions::default())?;
     let Some(answer) = answer else {
         return Ok("-".to_owned());
     };

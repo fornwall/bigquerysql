@@ -234,7 +234,7 @@ CREATE PROCEDURE sq_scratch.zz_p(x INT64) LANGUAGE foo AS 'x'
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'
   Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x INT64, x INT64) OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'
-  Duplicate argument name x at [1:43]
+  Query error: Duplicate argument name x at [1:43]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO') LANGUAGE scala
   Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = FOO) LANGUAGE python AS 'x'

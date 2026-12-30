@@ -113,6 +113,11 @@ fn unsupported_dynamic_statement(kind: &ast::StatementKind) -> Option<&'static s
     }
 }
 
+/// Checks what BigQuery checks when it parses the body of a procedure.
+pub(crate) fn check_declarations_in_procedure(body: &ast::Script) -> Result<()> {
+    check_declarations(&body.statements, false, &mut DeclaredVariables::default())
+}
+
 pub(crate) fn validate_procedure_body<'a>(
     procedure: &'a ast::CreateProcedureStatement,
     body: &'a ast::Script,
