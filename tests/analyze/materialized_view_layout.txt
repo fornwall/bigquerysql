@@ -145,6 +145,10 @@ CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64, (SELECT x + 1 FROM (SEL
   The query contains an feature that is not supported in incremental materialized views (possibly a subquery or UDF).
 CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64 FROM sq_scratch.sweep WHERE EXISTS (SELECT MAX(x) + 1 FROM (SELECT 1 AS x))
   Incremental materialized views do not support the Limit operation.
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64, (SELECT SUM(x) FROM UNNEST(c_arr_int64) AS x) AS n FROM sq_scratch.sweep
+  BigQuery does not support incremental materialized views with this query shape. …
+CREATE MATERIALIZED VIEW sq_scratch.m AS SELECT c_int64, (SELECT x FROM UNNEST(c_arr_int64) AS x LIMIT 1) AS n FROM sq_scratch.sweep
+  Incremental materialized views do not support the Limit operation.
 
 # That a view reads no table is told after what is wrong with its aggregation, and before the rest
 # (dry runs of 2026-12-30)

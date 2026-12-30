@@ -280,6 +280,12 @@ fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
                 )
             }
             r::SubqueryType::Exists => (8, LIMIT_OPERATION),
+            r::SubqueryType::Scalar
+                if (subquery.subquery.descendants())
+                    .any(|node| matches!(node, Node::Scan(r::Scan::Array(_)))) =>
+            {
+                (11, TRANSFORMED_AGGREGATE_OUTPUT)
+            }
             r::SubqueryType::Scalar => (9, SUBQUERY_OR_UDF),
         },
         r::Expr::FunctionCall {
