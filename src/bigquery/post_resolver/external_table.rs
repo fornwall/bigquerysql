@@ -50,7 +50,7 @@ pub(super) fn source_uris(
 }
 
 /// Declared columns where the format reads its own schema, then names that differ in case, the
-/// first identity column or collated field, a reserved name and a default value.
+/// first identity column or collated field, a reserved name, and type parameters or a default value.
 pub(super) fn declared_schema(
     create: &r::CreateExternalTableStmt,
     files: &FileOptions<'_>,
@@ -83,11 +83,18 @@ pub(super) fn declared_schema(
     for column in columns {
         reject_value_if(reserved_column_name_error(&column.name, &column.ty))?;
     }
-    let default = columns.iter().find(|column| column.default_value.is_some());
-    reject_if(default.map(|column| {
-        format!(
-            "Field {} has default value expression, but it is not allowed in external table.",
-            column.name
-        )
-    }))
+    for column in columns {
+        for field in declared_fields(column) {
+            let clause = if field.annotations.type_parameters.is_specified() {
+                "type parameters"
+            } else if column.default_value.is_some() {
+                "default value expression"
+            } else {
+                continue;
+            };
+            let name = field.name;
+            reject!("Field {name} has {clause}, but it is not allowed in external table.");
+        }
+    }
+    Ok(())
 }

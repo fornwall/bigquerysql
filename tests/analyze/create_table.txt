@@ -268,11 +268,17 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', b STRUCT<c 
   InvalidValue: Field b.C already exists in schema
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', `_FILE_x` INT64) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Field a has collation, but it is not allowed to be specified.
-# Last, a default value.
+# Last, type parameters or a default value.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 DEFAULT 5, `_FILE_x` INT64) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   InvalidValue: Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 DEFAULT LENGTH('a')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Field a has default value expression, but it is not allowed in external table.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING(5) DEFAULT 'x') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Field a has type parameters, but it is not allowed in external table.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 DEFAULT 1, b STRING(5)) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Field a has default value expression, but it is not allowed in external table.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRUCT<x ARRAY<STRUCT<z INT64, y NUMERIC(3)>>>, b INT64 DEFAULT 1) OPTIONS (format = 'JSON', uris = ['gs://sq-probe-bucket/b.csv'])
+  Field y has type parameters, but it is not allowed in external table.
 
 # An external table column takes only a description from its tables options
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = CONCAT('a', 'b'))) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
