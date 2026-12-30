@@ -199,6 +199,8 @@ pub(super) struct Signature {
 }
 
 impl Signature {
+    /// A signature with a `NUMERIC` or `BIGNUMERIC` parameter takes only calls with an argument of
+    /// that type, unless [`constrained`](Self::constrained) says otherwise.
     pub(super) const fn new(params: &'static [Param], ret: BuiltinArgumentType) -> Self {
         let mut signature = Signature {
             params,
@@ -213,6 +215,15 @@ impl Signature {
         while at < params.len() {
             let param = &params[at];
             signature.templates |= param.ty.templates();
+            match param.ty {
+                BuiltinArgumentType::Numeric => {
+                    signature.constraint = Some(SignatureConstraint::Numeric);
+                }
+                BuiltinArgumentType::BigNumeric => {
+                    signature.constraint = Some(SignatureConstraint::BigNumeric);
+                }
+                _ => {}
+            }
             let in_order = match param.cardinality {
                 ArgumentCardinality::Required => {
                     signature.required += 1;

@@ -598,8 +598,8 @@ const AI_GENERATE_SCALAR: &[Param] = &[
 
 const DECIMAL_UNARY: &[Signature] = signatures!(
     [Float64] -> Float64;
-    [Numeric] -> Numeric, Numeric;
-    [BigNumeric] -> BigNumeric, BigNumeric
+    [Numeric] -> Numeric;
+    [BigNumeric] -> BigNumeric
 );
 
 const TRIM_LIKE: &[Signature] = signatures!(
@@ -621,22 +621,22 @@ const DIGEST: &[Signature] = signatures!([Bytes] -> Bytes; [String] -> Bytes);
 
 const DIV_MOD: &[Signature] = signatures!(
     [Int64, Int64] -> Int64;
-    [Numeric, Numeric] -> Numeric, Numeric;
-    [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric
+    [Numeric, Numeric] -> Numeric;
+    [BigNumeric, BigNumeric] -> BigNumeric
 );
 
 const BY_EXTREME: &[Signature] =
     signatures!([Any1, req(Any2).constrained(&SUPPORTS_ORDERING)] -> Any1);
 
 const BIVARIATE_STATISTIC: &[Signature] = signatures!(
-    [Numeric, Numeric] -> Float64, Numeric;
-    [BigNumeric, BigNumeric] -> Float64, BigNumeric;
+    [Numeric, Numeric] -> Float64;
+    [BigNumeric, BigNumeric] -> Float64;
     [Float64, Float64] -> Float64
 );
 
 const UNARY_STATISTIC: &[Signature] = signatures!(
-    [Numeric] -> Float64, Numeric;
-    [BigNumeric] -> Float64, BigNumeric;
+    [Numeric] -> Float64;
+    [BigNumeric] -> Float64;
     [Float64] -> Float64
 );
 
@@ -739,8 +739,8 @@ const TEXT_TO_SAME_TYPE: &[Signature] = signatures!([String] -> String; [Bytes] 
 
 const DECIMAL_BINARY: &[Signature] = signatures!(
     [Float64, Float64] -> Float64;
-    [Numeric, Numeric] -> Numeric, Numeric;
-    [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric
+    [Numeric, Numeric] -> Numeric;
+    [BigNumeric, BigNumeric] -> BigNumeric
 );
 
 const TEXT_TRIPLE_TO_SAME_TYPE: &[Signature] = signatures!(
@@ -751,8 +751,8 @@ const TEXT_TRIPLE_TO_SAME_TYPE: &[Signature] = signatures!(
 const ARITHMETIC_BINARY: &[Signature] = signatures!(
     [Int64, Int64] -> Int64;
     [Float64, Float64] -> Float64, FloatingPoint;
-    [Numeric, Numeric] -> Numeric, Numeric;
-    [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric
+    [Numeric, Numeric] -> Numeric;
+    [BigNumeric, BigNumeric] -> BigNumeric
 );
 
 const TEMPORAL_SHIFT_TIMESTAMP_FIRST: &[Signature] = signatures!(
@@ -832,12 +832,12 @@ builtin_functions! {
             req(Any1).constrained(&SUPPORTS_GROUPING),
             Numeric,
             req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> TopSums, Numeric;
+        ] -> TopSums;
         [
             req(Any1).constrained(&SUPPORTS_GROUPING),
             BigNumeric,
             req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> TopSums, BigNumeric
+        ] -> TopSums
     ) { collation: Rejects },
     ArrayAgg => "array_agg" = AGGREGATE([Any1] -> ArrayAny1) {
         window: Some(WindowSupport { null_handling: true, ..AGGREGATE_WINDOW }),
@@ -905,8 +905,8 @@ builtin_functions! {
     Avg => "avg" = AGGREGATE(
         [Int64] -> Float64;
         [Float64] -> Float64;
-        [Numeric] -> Numeric, Numeric;
-        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric;
         [Interval] -> Interval
     ),
     BagOfWords => "bag_of_words" = REMOTE_SCALAR([ArrayString] -> ArrayTermCount),
@@ -1113,19 +1113,15 @@ builtin_functions! {
         [String, Timestamp, opt(String)] -> String;
         [String, Datetime] -> String, NoStringCoercion
     ) { null_for_null: Known },
-    FpeDecrypt => "fpe_decrypt" = SAFE_SCALAR(FPE) {
-        script_evaluation: Some(Deferred),
-    },
-    FpeEncrypt => "fpe_encrypt" = SAFE_SCALAR(FPE) {
-        script_evaluation: Some(Deferred),
-    },
+    FpeDecrypt => "fpe_decrypt" = SAFE_SCALAR(FPE) { script_evaluation: Some(Deferred) },
+    FpeEncrypt => "fpe_encrypt" = SAFE_SCALAR(FPE) { script_evaluation: Some(Deferred) },
     FromBase32 => "from_base32" = SAFE_SCALAR([String] -> Bytes) { null_for_null: Known },
     FromBase64 => "from_base64" = SAFE_SCALAR([String] -> Bytes) { null_for_null: Known },
     FromHex => "from_hex" = SAFE_SCALAR([String] -> Bytes) { null_for_null: Known },
     GenerateArray => "generate_array" = RUNTIME_SCALAR(
         [Int64, Int64, opt(Int64)] -> ArrayInt64;
-        [Numeric, Numeric, opt(Numeric)] -> ArrayNumeric, Numeric;
-        [BigNumeric, BigNumeric, opt(BigNumeric)] -> ArrayBigNumeric, BigNumeric;
+        [Numeric, Numeric, opt(Numeric)] -> ArrayNumeric;
+        [BigNumeric, BigNumeric, opt(BigNumeric)] -> ArrayBigNumeric;
         [Float64, Float64, opt(Float64)] -> ArrayFloat64
     ),
     GenerateDateArray => "generate_date_array" = RUNTIME_SCALAR(
@@ -1294,8 +1290,8 @@ builtin_functions! {
     Ln => "ln" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
     Log => "log" = SAFE_SCALAR(
         [Float64, opt(Float64)] -> Float64;
-        [Numeric, opt(Numeric)] -> Numeric, Numeric;
-        [BigNumeric, opt(BigNumeric)] -> BigNumeric, BigNumeric
+        [Numeric, opt(Numeric)] -> Numeric;
+        [BigNumeric, opt(BigNumeric)] -> BigNumeric
     ),
     Log10 => "log10" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
     LogicalAnd => "logical_and" = AGGREGATE([Bool] -> Bool),
@@ -1472,13 +1468,13 @@ builtin_functions! {
     Right => "right" = SAFE_SCALAR(VALUE_AND_COUNT) { null_for_null: Known },
     Round => "round" = SAFE_SCALAR(
         [Float64] -> Float64;
-        [Numeric] -> Numeric, Numeric;
-        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric;
         [Float64, Int64] -> Float64;
-        [Numeric, Int64] -> Numeric, Numeric;
-        [BigNumeric, Int64] -> BigNumeric, BigNumeric;
-        [Numeric, Int64, RoundingMode] -> Numeric, Numeric;
-        [BigNumeric, Int64, RoundingMode] -> BigNumeric, BigNumeric
+        [Numeric, Int64] -> Numeric;
+        [BigNumeric, Int64] -> BigNumeric;
+        [Numeric, Int64, RoundingMode] -> Numeric;
+        [BigNumeric, Int64, RoundingMode] -> BigNumeric
     ) { null_for_null: Known },
     RowNumber => "row_number" = ANALYTIC([] -> Int64) { window: Some(OPTIONALLY_ORDERED_WINDOW) },
     Rpad => "rpad" = SAFE_RUNTIME_SCALAR(PAD) { null_for_null: Known },
@@ -1502,13 +1498,13 @@ builtin_functions! {
     SafeNegate => "safe_negate" = SCALAR(
         [Int64] -> Int64;
         [Float64] -> Float64;
-        [Numeric] -> Numeric, Numeric;
-        [BigNumeric] -> BigNumeric, BigNumeric
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric
     ) { null_for_null: Known },
     SafeSubtract => "safe_subtract" = SCALAR(
         [Int64, Int64] -> Int64;
-        [Numeric, Numeric] -> Numeric, Numeric;
-        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric, Numeric] -> Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric;
         [Float64, Float64] -> Float64, FloatingPoint
     ) { null_for_null: Known },
     Same => "same" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
@@ -1533,8 +1529,8 @@ builtin_functions! {
     Sign => "sign" = SCALAR(
         [Int64] -> Int64;
         [Float64] -> Float64;
-        [Numeric] -> Numeric, Numeric;
-        [BigNumeric] -> BigNumeric, BigNumeric
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric
     ) { null_for_null: Known },
     Sin => "sin" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     Sinh => "sinh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
@@ -1772,8 +1768,8 @@ builtin_functions! {
     Sum => "sum" = AGGREGATE(
         [Int64] -> Int64;
         [Float64] -> Float64;
-        [Numeric] -> Numeric, Numeric;
-        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric;
         [Interval] -> Interval
     ),
     Tan => "tan" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
@@ -1867,18 +1863,16 @@ builtin_functions! {
         Any1,
         named_opt(Bool, "stringify_wide_numbers").default(&DefaultArgument::Bool(false)),
     ] -> Json),
-    ToJsonString => "to_json_string" = SCALAR([Any1, opt(Bool)] -> String) {
-        collation: Ignores,
-    },
+    ToJsonString => "to_json_string" = SCALAR([Any1, opt(Bool)] -> String) { collation: Ignores },
     Translate => "translate" = SAFE_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) { collation: Rejects },
     Trim => "trim" = SAFE_SCALAR(TRIM_LIKE) { null_for_null: Known },
     Trunc => "trunc" = SAFE_SCALAR(
         [Float64] -> Float64;
-        [Numeric] -> Numeric, Numeric;
-        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric;
         [Float64, Int64] -> Float64;
-        [Numeric, Int64] -> Numeric, Numeric;
-        [BigNumeric, Int64] -> BigNumeric, BigNumeric
+        [Numeric, Int64] -> Numeric;
+        [BigNumeric, Int64] -> BigNumeric
     ) { null_for_null: Known },
     Typeof => "typeof" = SAFE_SCALAR([Arbitrary] -> String) { collation: Ignores },
     Unicode => "unicode" = SAFE_SCALAR([String] -> Int64) { null_for_null: Known },
@@ -2045,8 +2039,8 @@ builtin_functions! {
     HllCountExtract => "hll_count.extract" = SAFE_SCALAR([Bytes] -> Int64),
     HllCountInit => "hll_count.init" = AGGREGATE(
         [Int64, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes;
-        [Numeric, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes, Numeric;
-        [BigNumeric, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes, BigNumeric;
+        [Numeric, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes;
+        [BigNumeric, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes;
         [String, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes;
         [Bytes, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes
     ) { collation: Operates },
@@ -2252,8 +2246,8 @@ builtin_functions! {
     InternalAdd => "$add" = OPERATOR(
         [Int64, Int64] -> Int64;
         [Float64, Float64] -> Float64, FloatingPoint;
-        [Numeric, Numeric] -> Numeric, Numeric;
-        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric, Numeric] -> Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric;
         [Date, Int64] -> Date;
         [Int64, Date] -> Date;
         [Timestamp, Interval] -> Timestamp;
@@ -2331,10 +2325,7 @@ builtin_functions! {
     ] -> ArrayFloat64) { sql: Some(&DIFFERENTIAL_PRIVACY.named("approx_quantiles")) },
     InternalDifferentialPrivacyAvg => "$differential_privacy_avg" = PRIVATE_AGGREGATE(
         [Float64, named_literal(StructFloat64Pair, "contribution_bounds_per_group")] -> Float64;
-        [
-            Numeric,
-            named_literal(StructNumericPair, "contribution_bounds_per_group"),
-        ] -> Numeric, Numeric;
+        [Numeric, named_literal(StructNumericPair, "contribution_bounds_per_group")] -> Numeric;
         [
             Float64,
             report_format(),
@@ -2364,10 +2355,7 @@ builtin_functions! {
     InternalDifferentialPrivacySum => "$differential_privacy_sum" = PRIVATE_AGGREGATE(
         [Int64, named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Int64;
         [Float64, named_literal(StructFloat64Pair, "contribution_bounds_per_group")] -> Float64;
-        [
-            Numeric,
-            named_literal(StructNumericPair, "contribution_bounds_per_group"),
-        ] -> Numeric, Numeric;
+        [Numeric, named_literal(StructNumericPair, "contribution_bounds_per_group")] -> Numeric;
         [
             Int64,
             report_format(),
@@ -2379,8 +2367,8 @@ builtin_functions! {
     },
     InternalDivide => "$divide" = OPERATOR(
         [Float64, Float64] -> Float64;
-        [Numeric, Numeric] -> Numeric, Numeric;
-        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric, Numeric] -> Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric;
         [Interval, Int64] -> Interval
     ) { sql: Some(&INFIX.named("/")), null_for_null: Known },
     InternalEqual => "$equal" = COMPARISON([Any1, Any1] -> Bool) {
@@ -2488,8 +2476,8 @@ builtin_functions! {
     InternalMultiply => "$multiply" = OPERATOR(
         [Int64, Int64] -> Int64;
         [Float64, Float64] -> Float64, FloatingPoint;
-        [Numeric, Numeric] -> Numeric, Numeric;
-        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric, Numeric] -> Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric;
         [Interval, Int64] -> Interval;
         [Int64, Interval] -> Interval
     ) { sql: Some(&INFIX.named("*")), null_for_null: Known },
@@ -2533,8 +2521,8 @@ builtin_functions! {
     },
     InternalSubtract => "$subtract" = OPERATOR(
         [Int64, Int64] -> Int64;
-        [Numeric, Numeric] -> Numeric, Numeric;
-        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric, Numeric] -> Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric;
         [Float64, Float64] -> Float64, FloatingPoint;
         [Date, Int64] -> Date;
         [Date, Date] -> Interval;
@@ -2549,8 +2537,8 @@ builtin_functions! {
     InternalUnaryMinus => "$unary_minus" = OPERATOR(
         [Int64] -> Int64;
         [Float64] -> Float64;
-        [Numeric] -> Numeric, Numeric;
-        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric;
         [Interval] -> Interval, Interval
     ) { sql: Some(&OPERATOR.named("-").render(Render::PreUnary("-"))), null_for_null: Known },
 }
