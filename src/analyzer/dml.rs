@@ -1,6 +1,6 @@
 use super::aggregate::same_field_path;
 use super::ddl::AssignedColumn;
-use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, types};
+use super::{Analyzer, NamedColumn, Scope, columns_of, types};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
@@ -71,10 +71,10 @@ fn element_update_error(ty: &Type, at: Span) -> Error {
 impl Analyzer<'_> {
     pub(super) fn resolve_insert(&mut self, stmt: &ast::InsertStatement) -> Result<r::Statement> {
         let path = non_nested_target(&stmt.target, "INSERT")?;
-        let (mut table_scan, names) = self.scan_table(path, None)?;
+        let (mut table_scan, scope) = self.scan_table_operand(path, None)?;
         table_scan.hint_list = self.resolve_hint(stmt.hint.as_ref())?;
 
-        let insert_column_list = insert_columns(stmt, path, &table_scan, &names)?;
+        let insert_column_list = insert_columns(stmt, path, &table_scan, &scope)?;
         self.reject_version("INSERT", stmt.span, &stmt.version_aware)?;
         self.defer_inserted_partition_column(&table_scan, &insert_column_list, "statement");
 
@@ -89,11 +89,9 @@ impl Analyzer<'_> {
             Some(ast::InsertSource::Values(rows)) => {
                 let mut row_list = Vec::with_capacity(rows.len());
                 for row in rows {
-                    row_list.push(self.resolve_insert_row(
-                        row,
-                        &insert_column_list,
-                        &Scope::default(),
-                    )?);
+                    let row =
+                        self.resolve_insert_row(row, &insert_column_list, &Scope::default())?;
+                    row_list.push(row);
                 }
                 r::InsertSource::Rows(row_list)
             }
@@ -128,21 +126,16 @@ impl Analyzer<'_> {
         insert_columns: &[r::ResolvedColumn],
         scope: &Scope,
     ) -> Result<r::InsertRow> {
-        if row.values.len() != insert_columns.len() {
-            return Err(wrong_column_count(
-                row.span,
-                row.values.len(),
-                insert_columns.len(),
-            ));
-        }
-        let mut value_list = Vec::with_capacity(row.values.len());
+        check_column_count(row.span, row.values.len(), insert_columns.len())?;
+        let mut value_list = Vec::with_capacity(insert_columns.len());
         for (value, column) in row.values.iter().zip(insert_columns) {
+            let message = cannot_insert_into_column(&column.name);
             value_list.push(self.resolve_dml_value(
                 value,
                 &column.ty,
                 scope,
                 "INSERT VALUES",
-                &cannot_insert_into_column(&column.name),
+                &message,
             )?);
         }
         Ok(r::InsertRow { value_list })
@@ -155,21 +148,12 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Vec<r::ResolvedColumn>)> {
         let (scan, scope) = self.resolve_query(query, INSERT_PRODUCER)?;
         let output = columns_of(&scope.columns);
-        if output.len() != insert_columns.len() {
-            return Err(wrong_column_count(
-                query.span,
-                output.len(),
-                insert_columns.len(),
-            ));
-        }
+        check_column_count(query.span, output.len(), insert_columns.len())?;
         self.recorded_column_access
             .extend(output.iter().map(|column| column.id));
-        let mut needs_cast = false;
         for (i, (from, to)) in output.iter().zip(insert_columns).enumerate() {
-            if from.ty.equals(&to.ty) {
-                continue;
-            }
-            if !types::type_is_assignable(&from.ty, &to.ty)
+            if !from.ty.equals(&to.ty)
+                && !types::type_is_assignable(&from.ty, &to.ty)
                 && !super::produces_untyped_literal(&scan, from)
             {
                 return Err(Error::type_mismatch(
@@ -184,10 +168,6 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            needs_cast = true;
-        }
-        if !needs_cast {
-            return Ok((scan, output));
         }
         let assignments = output
             .iter()
@@ -412,93 +392,15 @@ impl Analyzer<'_> {
         let merge_expr = self.coerce_to_bool(merge_expr, "merge condition", stmt.on.span())?;
 
         let mut when_clause_list = Vec::with_capacity(stmt.when_clauses.len());
-
         for clause in &stmt.when_clauses {
-            let match_type = clause.match_type;
-            let visible_scope = match match_type {
-                ast::MergeMatchType::Matched => &all_scope,
-                ast::MergeMatchType::NotMatchedBySource => &target_scope,
-                ast::MergeMatchType::NotMatchedByTarget => &source_scope,
-            };
-
-            let match_expr = clause
-                .condition
-                .as_ref()
-                .map(|condition| {
-                    let resolved =
-                        self.resolve_expr_in("match condition", condition, visible_scope)?;
-                    self.coerce_to_bool(resolved, "match condition", condition.span())
-                })
-                .transpose()?;
-            if let Some(expr) = &match_expr {
-                self.defer_correlated_subquery(Node::Expr(expr), "WHEN");
-            }
-
-            let by_target = match_type == ast::MergeMatchType::NotMatchedByTarget;
-            let misplaced = match &clause.action.kind {
-                ast::MergeActionKind::Update(_) if by_target => Some("UPDATE is not allowed"),
-                ast::MergeActionKind::Delete if by_target => Some("DELETE is not allowed"),
-                ast::MergeActionKind::Insert { .. } if !by_target => Some("INSERT is only allowed"),
-                _ => None,
-            };
-            if let Some(misplaced) = misplaced {
-                reject!(
-                    clause.action.span,
-                    "{misplaced} for NOT MATCHED BY TARGET clause"
-                );
-            }
-
-            let mut insert_column_list = Vec::new();
-            let mut insert_row = None;
-            let mut update_item_list = Vec::new();
-            let action_type = match &clause.action.kind {
-                ast::MergeActionKind::Update(items) => {
-                    update_item_list = self.resolve_update_items(
-                        items,
-                        &table_scan,
-                        &target_scope,
-                        visible_scope,
-                        false,
-                    )?;
-                    for item in &update_item_list {
-                        self.defer_correlated_subquery(Node::DmlValue(&item.set_value), "UPDATE");
-                    }
-                    r::MergeActionType::Update
-                }
-                ast::MergeActionKind::Insert { columns, row } => {
-                    insert_column_list = match columns {
-                        None => writable_columns(
-                            &table_scan,
-                            &target_scope.columns,
-                            clause.action.span,
-                        )?,
-                        Some(list) => listed_columns(
-                            list.iter(),
-                            None,
-                            &table_scan,
-                            &target_scope.columns,
-                            &target_scope.pseudo_columns,
-                        )?,
-                    };
-                    let row =
-                        self.resolve_merge_insert_row(row, &insert_column_list, &source_scope)?;
-                    self.defer_correlated_subquery(Node::InsertRow(&row), "INSERT");
-                    insert_row = Some(row);
-                    r::MergeActionType::Insert
-                }
-                ast::MergeActionKind::Delete => r::MergeActionType::Delete,
-            };
-
-            when_clause_list.push(r::MergeWhen {
-                match_type,
-                match_expr,
-                action_type,
-                insert_column_list,
-                insert_row,
-                update_item_list,
-            });
+            when_clause_list.push(self.resolve_merge_when(
+                clause,
+                &table_scan,
+                &all_scope,
+                &target_scope,
+                &source_scope,
+            )?);
         }
-
         // BigQuery reads the columns that the clauses update before those that they insert.
         for clause in &when_clause_list {
             self.defer_inserted_partition_column(&table_scan, &clause.insert_column_list, "clause");
@@ -509,6 +411,81 @@ impl Analyzer<'_> {
             merge_expr,
             when_clause_list,
         }))
+    }
+
+    fn resolve_merge_when(
+        &mut self,
+        clause: &ast::MergeWhenClause,
+        table_scan: &r::TableScan,
+        all_scope: &Scope,
+        target_scope: &Scope,
+        source_scope: &Scope,
+    ) -> Result<r::MergeWhen> {
+        let match_type = clause.match_type;
+        let visible_scope = match match_type {
+            ast::MergeMatchType::Matched => all_scope,
+            ast::MergeMatchType::NotMatchedBySource => target_scope,
+            ast::MergeMatchType::NotMatchedByTarget => source_scope,
+        };
+        let match_expr = if let Some(condition) = &clause.condition {
+            let resolved = self.resolve_expr_in("match condition", condition, visible_scope)?;
+            let resolved = self.coerce_to_bool(resolved, "match condition", condition.span())?;
+            self.defer_correlated_subquery(Node::Expr(&resolved), "WHEN");
+            Some(resolved)
+        } else {
+            None
+        };
+
+        let by_target = match_type == ast::MergeMatchType::NotMatchedByTarget;
+        let misplaced = match &clause.action.kind {
+            ast::MergeActionKind::Update(_) if by_target => Some("UPDATE is not allowed"),
+            ast::MergeActionKind::Delete if by_target => Some("DELETE is not allowed"),
+            ast::MergeActionKind::Insert { .. } if !by_target => Some("INSERT is only allowed"),
+            _ => None,
+        };
+        if let Some(misplaced) = misplaced {
+            reject!(
+                clause.action.span,
+                "{misplaced} for NOT MATCHED BY TARGET clause"
+            );
+        }
+
+        let mut when = r::MergeWhen {
+            match_type,
+            match_expr,
+            action_type: r::MergeActionType::Delete,
+            insert_column_list: Vec::new(),
+            insert_row: None,
+            update_item_list: Vec::new(),
+        };
+        match &clause.action.kind {
+            ast::MergeActionKind::Update(items) => {
+                when.action_type = r::MergeActionType::Update;
+                when.update_item_list = self.resolve_update_items(
+                    items,
+                    table_scan,
+                    target_scope,
+                    visible_scope,
+                    false,
+                )?;
+                for item in &when.update_item_list {
+                    self.defer_correlated_subquery(Node::DmlValue(&item.set_value), "UPDATE");
+                }
+            }
+            ast::MergeActionKind::Insert { columns, row } => {
+                when.action_type = r::MergeActionType::Insert;
+                let inserted = match columns {
+                    None => writable_columns(table_scan, target_scope, clause.action.span)?,
+                    Some(list) => listed_columns(list.iter(), None, table_scan, target_scope)?,
+                };
+                let row = self.resolve_merge_insert_row(row, &inserted, source_scope)?;
+                self.defer_correlated_subquery(Node::InsertRow(&row), "INSERT");
+                when.insert_column_list = inserted;
+                when.insert_row = Some(row);
+            }
+            ast::MergeActionKind::Delete => {}
+        }
+        Ok(when)
     }
 
     fn defer_inserted_partition_column(
@@ -545,28 +522,17 @@ impl Analyzer<'_> {
         insert_columns: &[r::ResolvedColumn],
         source_scope: &Scope,
     ) -> Result<r::InsertRow> {
-        if row.values.is_empty() {
-            if source_scope.columns.len() != insert_columns.len() {
-                return Err(wrong_column_count(
-                    row.span,
-                    source_scope.columns.len(),
-                    insert_columns.len(),
-                ));
-            }
-            let mut value_list = Vec::with_capacity(insert_columns.len());
-            for (source, target) in source_scope.columns.iter().zip(insert_columns) {
-                let value = r::Expr::local_column_ref(source.column.clone());
-                value_list.push(self.coerce_dml_value(
-                    value,
-                    &target.ty,
-                    row.span,
-                    &cannot_insert_into_column(&target.name),
-                )?);
-            }
-            return Ok(r::InsertRow { value_list });
+        if !row.values.is_empty() {
+            return self.resolve_insert_row(row, insert_columns, source_scope);
         }
-
-        self.resolve_insert_row(row, insert_columns, source_scope)
+        check_column_count(row.span, source_scope.columns.len(), insert_columns.len())?;
+        let mut value_list = Vec::with_capacity(insert_columns.len());
+        for (source, target) in source_scope.columns.iter().zip(insert_columns) {
+            let value = r::Expr::local_column_ref(source.column.clone());
+            let message = cannot_insert_into_column(&target.name);
+            value_list.push(self.coerce_dml_value(value, &target.ty, row.span, &message)?);
+        }
+        Ok(r::InsertRow { value_list })
     }
 
     fn resolve_dml_target(
@@ -631,12 +597,8 @@ impl Analyzer<'_> {
         span: Span,
         message: &dyn Fn(&str, &str) -> String,
     ) -> Result<r::DmlValue> {
-        Ok(r::DmlValue::Value(self.coerce_expr_to_type(
-            resolved,
-            target,
-            Some(span),
-            message,
-        )?))
+        self.coerce_expr_to_type(resolved, target, Some(span), message)
+            .map(r::DmlValue::Value)
     }
 
     /// Resolves the `ASSERT_ROWS_MODIFIED` clause, which BigQuery rejects after resolution, and
@@ -665,25 +627,19 @@ fn insert_columns(
     stmt: &ast::InsertStatement,
     path: &ast::PathExpression,
     table_scan: &r::TableScan,
-    names: &TableNames,
+    scope: &Scope,
 ) -> Result<Vec<r::ResolvedColumn>> {
     let Some(list) = &stmt.columns else {
-        if let Some(column) = names.columns.iter().find(|column| {
-            columns_named(&names.columns, &names.pseudo_columns, &column.name)
-                .nth(1)
-                .is_some()
-        }) {
+        let mut columns = scope.columns.iter();
+        if let Some(column) =
+            columns.find(|column| columns_named(scope, &column.name).nth(1).is_some())
+        {
             return Err(ambiguous_column(&column.name, stmt.span));
         }
-        return writable_columns(table_scan, &names.columns, stmt.span);
+        return writable_columns(table_scan, scope, stmt.span);
     };
-    let columns = listed_columns(
-        list.items.iter().map(|item| &item.identifier),
-        Some(path),
-        table_scan,
-        &names.columns,
-        &names.pseudo_columns,
-    )?;
+    let names = list.items.iter().map(|item| &item.identifier);
+    let columns = listed_columns(names, Some(path), table_scan, scope)?;
     if let Some(using) = list.iter().find_map(|item| item.using.as_ref()) {
         reject!(
             using.span,
@@ -693,15 +649,9 @@ fn insert_columns(
     Ok(columns)
 }
 
-fn columns_named<'a>(
-    columns: &'a [NamedColumn],
-    pseudo_columns: &'a [NamedColumn],
-    name: &'a str,
-) -> impl Iterator<Item = &'a NamedColumn> {
-    columns
-        .iter()
-        .chain(pseudo_columns)
-        .filter(move |column| column.name.eq_ignore_case(name))
+fn columns_named<'a>(scope: &'a Scope, name: &'a str) -> impl Iterator<Item = &'a NamedColumn> {
+    let columns = scope.columns.iter().chain(scope.pseudo_columns.iter());
+    columns.filter(move |column| column.name.eq_ignore_case(name))
 }
 
 /// The columns an INSERT lists: those of an INSERT statement into `path`, or of an INSERT action
@@ -710,8 +660,7 @@ fn listed_columns<'a>(
     names: impl Iterator<Item = &'a ast::Identifier>,
     path: Option<&ast::PathExpression>,
     table_scan: &r::TableScan,
-    columns: &[NamedColumn],
-    pseudo_columns: &[NamedColumn],
+    scope: &Scope,
 ) -> Result<Vec<r::ResolvedColumn>> {
     let mut listed = Vec::with_capacity(names.size_hint().0);
     let mut seen = NameSet::default();
@@ -723,7 +672,7 @@ fn listed_columns<'a>(
             };
             reject!(name.span, "{duplicate}: {}", name.name);
         }
-        let mut matches = columns_named(columns, pseudo_columns, &name.name);
+        let mut matches = columns_named(scope, &name.name);
         let Some(named) = matches.next() else {
             let table = match path {
                 Some(path) => format!("table {path}"),
@@ -850,10 +799,11 @@ fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<
 
 fn writable_columns(
     table_scan: &r::TableScan,
-    columns: &[NamedColumn],
+    scope: &Scope,
     at: Span,
 ) -> Result<Vec<r::ResolvedColumn>> {
-    let columns: Vec<_> = columns
+    let columns: Vec<_> = scope
+        .columns
         .iter()
         .filter(|named| insert_column(table_scan, &named.column).is_writable)
         .map(|named| named.column.clone())
@@ -896,11 +846,14 @@ fn cannot_insert_into_column(name: &str) -> impl Fn(&str, &str) -> String + '_ {
     }
 }
 
-fn wrong_column_count(span: Span, has: usize, expected: usize) -> Error {
-    invalid!(
-        span,
-        "Inserted row has wrong column count; Has {has}, expected {expected}"
-    )
+fn check_column_count(span: Span, has: usize, expected: usize) -> Result<()> {
+    if has != expected {
+        reject!(
+            span,
+            "Inserted row has wrong column count; Has {has}, expected {expected}"
+        );
+    }
+    Ok(())
 }
 
 /// The names of `scope`, the `source` of a `statement`, followed by those of its target.
@@ -922,8 +875,6 @@ fn scope_with_target(
     }
     Rc::make_mut(&mut scope.range_vars).extend(target.range_vars.iter().cloned());
     Rc::make_mut(&mut scope.columns).extend(target.columns.iter().cloned());
-    if !target.pseudo_columns.is_empty() {
-        Rc::make_mut(&mut scope.pseudo_columns).extend(target.pseudo_columns.iter().cloned());
-    }
+    Rc::make_mut(&mut scope.pseudo_columns).extend(target.pseudo_columns.iter().cloned());
     Ok(scope)
 }

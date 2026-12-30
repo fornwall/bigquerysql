@@ -1,8 +1,6 @@
 use super::columns::column_annotations_collation;
 use crate::analyzer::with::SubqueryName;
-use crate::analyzer::{
-    Analyzer, NamedColumn, columns_of, is_internal_alias, output_columns, types,
-};
+use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, output_columns, types};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -218,13 +216,6 @@ impl Analyzer<'_> {
         namelist: &[NamedColumn],
         definitions: &[r::ColumnDefinition],
     ) -> Result<(r::Scan, Vec<r::ResolvedColumn>)> {
-        if namelist
-            .iter()
-            .zip(definitions)
-            .all(|(nc, definition)| nc.column.ty.equals(&definition.ty))
-        {
-            return Ok((scan, columns_of(namelist)));
-        }
         let assignments = namelist
             .iter()
             .zip(definitions)
@@ -239,12 +230,19 @@ impl Analyzer<'_> {
         self.cast_query_output_to_assigned_types(scan, CREATE_AS_CAST_PRODUCER, assignments)
     }
 
+    /// Casts the columns of `scan` that need it to the types that they are assigned to, unless all
+    /// have them but for collations.
     pub(crate) fn cast_query_output_to_assigned_types<'a>(
         &mut self,
         scan: r::Scan,
         producer: &'static str,
-        assignments: impl IntoIterator<Item = AssignedColumn<'a>>,
+        assignments: impl Iterator<Item = AssignedColumn<'a>> + Clone,
     ) -> Result<(r::Scan, Vec<r::ResolvedColumn>)> {
+        let mut assigned = assignments.clone();
+        if assigned.all(|column| column.source.ty.equals(column.ty)) {
+            let sources = assignments.map(|column| column.source.clone());
+            return Ok((scan, sources.collect()));
+        }
         let mut column_list = Vec::new();
         let mut exprs = Vec::new();
         for AssignedColumn {
@@ -288,6 +286,7 @@ impl Analyzer<'_> {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct AssignedColumn<'a> {
     pub(crate) source: &'a r::ResolvedColumn,
     pub(crate) ty: &'a Type,

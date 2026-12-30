@@ -523,7 +523,7 @@ impl Analyzer<'_> {
         };
         let producer = "$in_subquery_cast";
         let (subquery, _) =
-            self.cast_query_output_to_assigned_types(subquery, producer, [assignment])?;
+            self.cast_query_output_to_assigned_types(subquery, producer, [assignment].into_iter())?;
         Ok((lhs, subquery))
     }
 }
