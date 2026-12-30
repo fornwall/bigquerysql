@@ -1,7 +1,6 @@
 use super::deep_chains::{DEEP, deep_chain};
 use super::*;
 use crate::catalog::GraphPropertyValue;
-use crate::encoding::geography;
 use crate::function::BuiltinFunction;
 use crate::resolved::validate::validate;
 use crate::types::TypeParameters;
@@ -208,7 +207,7 @@ violations! {
             ["ArrayAggregate: $horizontal_aggregate.x#2 of type INT64 is not an element of INT64"];
         "SELECT CAST(NULL AS STRUCT<g ARRAY<GEOGRAPHY>>)",
             NodeMut::Expr(Expr::Literal { value, .. }) => {
-                let point = Value::Geography(geography::point(1.0, 2.0).unwrap());
+                let point = Value::Geography(vec![1]);
                 *value = Value::Struct(vec![Value::Array(vec![Value::Null, point])]);
             },
             [];

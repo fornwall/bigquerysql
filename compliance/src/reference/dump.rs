@@ -1732,7 +1732,7 @@ pub fn value_string(value: &r::Value, ty: &Type) -> String {
         r::Value::Decimal(image) => image.clone(),
         r::Value::Bool(b) => b.to_string(),
         r::Value::String(s) => to_string_literal(s),
-        r::Value::Bytes(b) => to_bytes_literal(b),
+        r::Value::Bytes(b) | r::Value::Geography(b) => to_bytes_literal(b),
         r::Value::Null => "NULL".to_string(),
         r::Value::Date(days) => temporal::render_date(*days),
         r::Value::Timestamp(micros) => temporal::render_timestamp(*micros, 0),
@@ -1741,7 +1741,6 @@ pub fn value_string(value: &r::Value, ty: &Type) -> String {
         r::Value::Json(image) => image.clone(),
         r::Value::Interval(interval) => interval.to_string(),
         r::Value::Range(range) => range.sql_text(0, 0),
-        r::Value::Geography(value) => value.to_text(),
         r::Value::DatePart(part) => part.name().to_string(),
         r::Value::Enum(number) => match ty {
             Type::Enum(enum_type) => enum_type

@@ -653,7 +653,8 @@ pub enum Value {
     Datetime(i64),
     /// JSON text.
     Json(String),
-    Geography(crate::encoding::geography::Geography),
+    /// A `GEOGRAPHY` value in the encoding of the caller, which analysis does not read.
+    Geography(Vec<u8>),
     Interval(crate::encoding::interval::Interval),
     Range(crate::encoding::range::RangeValue),
     /// A date or time part argument such as `DAY` in `DATE_TRUNC(d, DAY)`.

@@ -16,7 +16,7 @@ pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
         V::Decimal(value) | V::Json(value) => value.clone(),
         V::Bool(value) => value.to_string(),
         V::String(value) => crate::encoding::literal::to_string_literal(value),
-        V::Bytes(value) => crate::encoding::literal::to_bytes_literal(value),
+        V::Bytes(value) | V::Geography(value) => crate::encoding::literal::to_bytes_literal(value),
         V::Null => "NULL".to_owned(),
         V::Array(values) => {
             let Type::Array(element) = ty else {
@@ -50,7 +50,6 @@ pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
         V::Time(micros) => render_time(*micros),
         V::Interval(interval) => interval.to_string(),
         V::Range(range) => range.sql_text(0, 0),
-        V::Geography(value) => value.to_text(),
         V::DatePart(part) => part.name().to_owned(),
         V::Enum(value) => match ty {
             Type::Enum(ty) => ty

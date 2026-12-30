@@ -37,8 +37,6 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 ### Added
 
-- `encoding::geography` holds every kind of `GEOGRAPHY`, reads and writes its formats, and computes
-  with it.
 - `resolved::Expr::as_builtin_call` gives the function and the arguments of a builtin scalar call.
 
 ### Removed
@@ -49,6 +47,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `analyze_statements`, `SimpleTableValuedFunction::unsupported_call_reason`,
   `SimpleCatalog::with_shared_function`, `encoding::unicode_version`,
   `encoding::interval::parse_range_from_string` and `encoding::temporal::seconds_of_day`.
+- `encoding::geography`, which analysis did not use. `resolved::Value::Geography` holds the bytes in
+  which the caller encodes the value.
 
 ## 0.4.0 - 2026-12-29
 

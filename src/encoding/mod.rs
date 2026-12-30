@@ -9,7 +9,6 @@
 pub mod civil;
 pub mod decimal;
 pub mod double;
-pub mod geography;
 pub mod int64;
 pub mod interval;
 pub mod json;
