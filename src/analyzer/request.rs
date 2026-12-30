@@ -17,7 +17,7 @@ use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::tables_before_analysis::{
     TableLookup, invalid_location, kms_keys_read_before_analysis, tables_looked_up_before_analysis,
 };
-use crate::catalog::{Catalog, SnapshotChecks, evaluated_request_option};
+use crate::catalog::{Catalog, evaluated_request_option};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
@@ -233,8 +233,8 @@ impl<'a> Request<'a> {
         }
     }
 
-    /// Resolves the snapshot times of a query's tables, which checks them against the tables'
-    /// time travel windows.
+    /// Finds a query's tables as they were at their snapshot times, which checks those against the
+    /// tables' time travel windows.
     fn check_snapshot_windows(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
         let mut tables = reads.reader.catalog_table_paths();
@@ -377,11 +377,11 @@ fn evaluate_snapshot_times(
             _ => continue,
         };
         if let Some(clause) = clause {
-            analyzer.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
+            analyzer.read_snapshot_time(path, clause)?;
         }
     }
     for (path, clause) in snapshots_in_source_order(tables) {
-        analyzer.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
+        analyzer.read_snapshot_time(path, clause)?;
     }
     Ok(())
 }

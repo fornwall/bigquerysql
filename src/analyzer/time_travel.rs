@@ -1,29 +1,19 @@
-use super::{Analyzer, Scope, types, value};
+use super::{Analyzer, Scope, catalog_hit, types, value};
 use crate::ast;
 use crate::ast::visit::Visitable;
 use crate::bigquery::tables_before_analysis::unsupported_version;
 use crate::bigquery::time_travel;
-use crate::catalog::{CatalogError, SnapshotChecks, TableSnapshot};
+use crate::catalog::{CatalogError, Table, TableSnapshot};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
+use std::sync::Arc;
 
 /// A `FOR SYSTEM_TIME AS OF` expression that the catalog has accepted for its table.
 pub(super) struct AcceptedSnapshot {
     pub(super) expression: r::Expr,
-    as_timestamp: r::Expr,
-}
-
-impl AcceptedSnapshot {
-    /// What the catalog accepted, for the table that it finds at `table_path`.
-    pub(super) fn of_table<'a>(&'a self, table_path: &'a [&'a str]) -> TableSnapshot<'a> {
-        TableSnapshot {
-            table_path,
-            expression: &self.expression,
-            as_timestamp: Some(&self.as_timestamp),
-            checks: SnapshotChecks::TimeAndTable,
-        }
-    }
+    /// The definition that the table had then, if the catalog finds it.
+    pub(super) table: Option<Arc<dyn Table>>,
 }
 
 impl Analyzer<'_> {
@@ -71,18 +61,35 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         clause: &ast::ForVersionClause,
     ) -> Result<Box<AcceptedSnapshot>> {
-        let snapshot =
-            self.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeAndTable)?;
+        let snapshot = self.find_snapshot_before_type(path, clause)?;
         check_snapshot_type(&snapshot.expression, clause.expr.span())?;
         Ok(Box::new(snapshot))
     }
 
-    pub(super) fn read_table_snapshot_before_type(
+    /// Finds the table at `source` as it was at the time of `clause`, whose type the caller checks
+    /// next.
+    pub(super) fn find_snapshot_before_type(
         &mut self,
         source: &ast::PathExpression,
         clause: &ast::ForVersionClause,
-        checks: SnapshotChecks,
     ) -> Result<AcceptedSnapshot> {
+        let (expression, as_timestamp) = self.read_snapshot_time(source, clause)?;
+        let found = self.catalog.find_table_at(&TableSnapshot {
+            table_path: &self.table_lookup_path(source)?,
+            expression: &expression,
+            as_timestamp: Some(&as_timestamp),
+        });
+        let table = catalog_hit(found, None)?;
+        Ok(AcceptedSnapshot { expression, table })
+    }
+
+    /// Has the catalog evaluate the time of `clause`, and returns its expression and that as a
+    /// TIMESTAMP.
+    pub(super) fn read_snapshot_time(
+        &mut self,
+        source: &ast::PathExpression,
+        clause: &ast::ForVersionClause,
+    ) -> Result<(r::Expr, r::Expr)> {
         let expression = self.resolve_snapshot_expression(clause)?;
         let table_name = source.to_string();
         time_travel::check_snapshot_expression(&expression, |reason| {
@@ -93,7 +100,6 @@ impl Analyzer<'_> {
             table_path: &self.table_lookup_path(source)?,
             expression: &expression,
             as_timestamp: as_timestamp.as_ref(),
-            checks,
         });
         if let Err(CatalogError::Failed(failure)) = checked {
             return Err(Error::from_catalog_failure(None, failure));
@@ -107,10 +113,7 @@ impl Analyzer<'_> {
             let error = time_travel::table_snapshot_invalid_timestamp(&failure, &table_name);
             reject!("{error}");
         };
-        Ok(AcceptedSnapshot {
-            expression,
-            as_timestamp,
-        })
+        Ok((expression, as_timestamp))
     }
 
     /// The time of `snapshot`, whose type [`check_snapshot_type`] accepts, as a TIMESTAMP.

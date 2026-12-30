@@ -5,7 +5,7 @@ use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::path::path_pieces;
 use crate::bigquery::tables_before_analysis::TableLookup;
-use crate::catalog::{SnapshotChecks, StoredBodyRead, Table};
+use crate::catalog::{StoredBodyRead, Table};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction;
 use crate::stable_sort;
@@ -19,7 +19,7 @@ impl Analyzer<'_> {
             snapshots_in_source_order(&tables),
         ];
         for (path, clause) in snapshots.into_iter().flatten() {
-            self.read_table_snapshot_before_type(path, clause, SnapshotChecks::TimeOnly)?;
+            self.read_snapshot_time(path, clause)?;
         }
         let views = (self.find_views_among(tables, &reads.named))
             .map_err(|error| self.unqualified_table(reads).unwrap_or(error))?;

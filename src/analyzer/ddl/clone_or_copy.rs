@@ -1,7 +1,6 @@
 use crate::analyzer::time_travel::{AcceptedSnapshot, check_snapshot_type};
 use crate::analyzer::{Analyzer, range_variable_name, wrap_in_filter};
 use crate::ast;
-use crate::catalog::SnapshotChecks;
 use crate::error::Result;
 use crate::resolved as r;
 
@@ -44,11 +43,10 @@ impl Analyzer<'_> {
         &mut self,
         source: CloneOrCopySource<'_>,
     ) -> Result<Option<AcceptedSnapshot>> {
-        let Some(clause) = source.for_system_time else {
-            return Ok(None);
-        };
-        self.read_table_snapshot_before_type(source.path, clause, SnapshotChecks::TimeAndTable)
-            .map(Some)
+        source
+            .for_system_time
+            .map(|clause| self.find_snapshot_before_type(source.path, clause))
+            .transpose()
     }
 
     /// Resolves the scan of `source`, whose [`source_snapshot`](Self::source_snapshot) is

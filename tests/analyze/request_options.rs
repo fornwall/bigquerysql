@@ -3,27 +3,24 @@ use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
     Catalog, SimpleCatalog, Type,
-    catalog::{
-        CatalogError, ConstantEvaluation, ConstantEvaluator, SnapshotChecks, Table, TableSnapshot,
-    },
+    catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot},
     resolved as r,
 };
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+/// A catalog whose tables did not exist at any snapshot time.
 struct RequestCatalog {
     values: RefCell<VecDeque<Result<r::Value, CatalogError>>>,
     events: RefCell<Vec<String>>,
-    reject_windows: bool,
 }
 
 impl RequestCatalog {
-    fn answering(values: Vec<Result<r::Value, CatalogError>>, reject_windows: bool) -> Self {
+    fn answering(values: Vec<Result<r::Value, CatalogError>>) -> Self {
         Self {
             values: RefCell::new(values.into()),
             events: RefCell::new(Vec::new()),
-            reject_windows,
         }
     }
 }
@@ -41,13 +38,14 @@ impl Catalog for RequestCatalog {
 
     fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
         let table = snapshot.table_path.join(".");
-        self.events
-            .borrow_mut()
-            .push(format!("{:?}:{table}", snapshot.checks));
-        if self.reject_windows && snapshot.checks == SnapshotChecks::TimeAndTable {
-            return Err(CatalogError::Failed(format!("window:{table}").into()));
-        }
+        self.events.borrow_mut().push(format!("time:{table}"));
         Ok(())
+    }
+
+    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
+        let window = format!("window:{}", snapshot.table_path.join("."));
+        self.events.borrow_mut().push(window.clone());
+        Err(CatalogError::Failed(window.into()))
     }
 
     fn evaluate_constant(
@@ -71,7 +69,7 @@ pub(crate) fn unevaluated_key(expression: &str) -> bigquerysql::Result<String> {
     let sql = format!(
         "CREATE TABLE d.t OPTIONS(kms_key_name=IF({expression} IS NULL,'','bad')) AS SELECT nope"
     );
-    let catalog = RequestCatalog::answering(Vec::new(), false);
+    let catalog = RequestCatalog::answering(Vec::new());
     let analysis = request(&sql, &catalog);
     assert!(catalog.events.borrow().is_empty());
     Ok(analysis?.statement().debug_string())
@@ -89,7 +87,7 @@ fn only_request_analysis_needs_a_key_evaluator() {
 
 #[test]
 fn successful_request_keeps_the_evaluated_key_as_a_literal() {
-    let catalog = RequestCatalog::answering(vec![Ok(r::Value::Null)], false);
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::Null)]);
     let result = request(
         "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('')) AS SELECT 1 x",
         &catalog,
@@ -115,7 +113,7 @@ fn a_location_that_is_no_literal_is_evaluated_before_analysis() {
     let sql = "CREATE SCHEMA s OPTIONS(location=LOWER('NOWHERE'), description=1)";
     // A failing request evaluates it once more, to tell which of its errors comes first.
     let locations = vec![Ok(r::Value::String("nowhere".to_owned())); 2];
-    let error = request(sql, &RequestCatalog::answering(locations, false)).unwrap_err();
+    let error = request(sql, &RequestCatalog::answering(locations)).unwrap_err();
     assert_eq!(error.to_string(), "Invalid location 'nowhere' at [1:1]");
     let error = request(sql, &SimpleCatalog::new()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
@@ -123,7 +121,7 @@ fn a_location_that_is_no_literal_is_evaluated_before_analysis() {
 
 #[test]
 fn a_malformed_key_is_reported_before_the_query_is_analyzed() {
-    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], false);
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))]);
     let error = request(
         "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('dab')) AS SELECT missing_column",
         &catalog,
@@ -137,7 +135,7 @@ fn a_malformed_key_is_reported_before_the_query_is_analyzed() {
 fn a_load_evaluates_the_key_even_when_the_destination_will_be_refused() {
     let sql =
         "LOAD DATA INTO TEMP TABLE t OPTIONS(kms_key_name=REVERSE('dab')) FROM FILES(format='CSV')";
-    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], false);
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))]);
     let error = request(sql, &catalog).unwrap_err();
     assert_eq!(
         error.message(),
@@ -149,7 +147,7 @@ fn a_load_evaluates_the_key_even_when_the_destination_will_be_refused() {
 #[test]
 fn a_load_checks_the_key_before_requiring_a_source_uri() {
     let sql = "LOAD DATA INTO d.t OPTIONS(kms_key_name=REVERSE('dab')) FROM FILES(format='CSV')";
-    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], false);
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))]);
     let error = request(sql, &catalog).unwrap_err();
     let expected = "KMS key should be in the following format: projects/[project]/";
     assert!(error.message().starts_with(expected), "{error}");
@@ -157,10 +155,10 @@ fn a_load_checks_the_key_before_requiring_a_source_uri() {
 
 #[test]
 fn duplicate_keys_evaluate_in_written_order_before_the_duplicate_check() {
-    let catalog = RequestCatalog::answering(
-        vec![Ok(r::Value::String("bad".to_owned())), Ok(r::Value::Null)],
-        false,
-    );
+    let catalog = RequestCatalog::answering(vec![
+        Ok(r::Value::String("bad".to_owned())),
+        Ok(r::Value::Null),
+    ]);
     let error = request(
         "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE(''), kms_key_name=LOWER('')) AS SELECT 1 x",
         &catalog,
@@ -177,10 +175,9 @@ fn duplicate_keys_evaluate_in_written_order_before_the_duplicate_check() {
 
 #[test]
 fn a_key_failure_precedes_source_lookup_as_a_catalog_failure() {
-    let catalog = RequestCatalog::answering(
-        vec![Err(CatalogError::Failed("key runtime failure".into()))],
-        false,
-    );
+    let catalog = RequestCatalog::answering(vec![Err(CatalogError::Failed(
+        "key runtime failure".into(),
+    ))]);
     let error = request(
         "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('')) AS SELECT nope FROM missing",
         &catalog,
@@ -196,16 +193,13 @@ fn a_key_failure_precedes_source_lookup_as_a_catalog_failure() {
 
 #[test]
 fn request_evaluation_orders_times_keys_tables_then_windows() {
-    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], true);
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))]);
     let error = request("CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('dab')) AS SELECT nope FROM z AS z FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() CROSS JOIN a AS a FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()", &catalog).unwrap_err();
     assert_eq!(error.message(), "window:a");
     let events = catalog.events.borrow();
-    assert_eq!(&events[..2], ["TimeOnly:z", "TimeOnly:a"]);
+    assert_eq!(&events[..2], ["time:z", "time:a"]);
     assert!(events[2].starts_with("key:"), "{events:?}");
-    let window = events
-        .iter()
-        .position(|event| event == "TimeAndTable:a")
-        .unwrap();
+    let window = events.iter().position(|event| event == "window:a").unwrap();
     for table in ["table:a", "table:z"] {
         assert!(
             events.iter().position(|event| event == table).unwrap() < window,
@@ -216,7 +210,7 @@ fn request_evaluation_orders_times_keys_tables_then_windows() {
 
 #[test]
 fn missing_source_precedes_existing_snapshot_window() {
-    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], true);
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))]);
     let error = request("CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('dab')) AS SELECT nope FROM a AS a FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() CROSS JOIN missing", &catalog).unwrap_err();
     assert!(error.to_string().contains("missing"), "{error}");
     assert!(
@@ -224,16 +218,14 @@ fn missing_source_precedes_existing_snapshot_window() {
             .events
             .borrow()
             .iter()
-            .any(|event| event.starts_with("TimeAndTable:"))
+            .any(|event| event.starts_with("window:"))
     );
 }
 
 #[test]
 fn a_hinted_ctas_evaluates_the_key_before_hint_validation() {
-    let catalog = RequestCatalog::answering(
-        vec![Err(CatalogError::Failed("hinted key failure".into()))],
-        false,
-    );
+    let catalog =
+        RequestCatalog::answering(vec![Err(CatalogError::Failed("hinted key failure".into()))]);
     let error = request(
         "@{foo=1} CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('')) AS SELECT 1 x",
         &catalog,
@@ -245,7 +237,7 @@ fn a_hinted_ctas_evaluates_the_key_before_hint_validation() {
 
 #[test]
 fn a_request_evaluator_cannot_return_the_wrong_option_type() {
-    let catalog = RequestCatalog::answering(vec![Ok(r::Value::Int64(1))], false);
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::Int64(1))]);
     let error = request(
         "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('')) AS SELECT 1 x",
         &catalog,

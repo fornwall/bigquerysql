@@ -111,7 +111,7 @@ impl Analyzer<'_> {
         self.reject_hidden_table(path)?;
         let lookup = self.table_lookup_path(path)?;
         let found = match snapshot {
-            Some(snapshot) => self.catalog.find_table_at(&snapshot.of_table(&lookup)),
+            Some(snapshot) => snapshot.table.clone().ok_or(CatalogError::NotFound),
             None => self.catalog.find_table(&lookup),
         };
         catalog_hit(found, Some(path.span))

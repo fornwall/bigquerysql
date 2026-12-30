@@ -182,10 +182,9 @@ pub trait Catalog {
     /// Looks up the definition that a table had at the time of a `FOR SYSTEM_TIME AS OF` clause,
     /// with the columns that it had then.
     ///
-    /// Analysis resolves a table that has the clause to this definition, once
-    /// [`read_table_snapshot`](Self::read_table_snapshot) has accepted the same `snapshot`. It may
-    /// also ask [`find_table`](Self::find_table) whether the table still exists and whether it is
-    /// a view. The default returns the present definition.
+    /// Analysis asks for it once [`read_table_snapshot`](Self::read_table_snapshot) has accepted
+    /// the same `snapshot`. Return a failure to refuse a time at which the table did not exist; it
+    /// has no position. The default returns the present definition.
     fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
         self.find_table(snapshot.table_path)
     }
@@ -218,11 +217,10 @@ pub trait Catalog {
         Err(CatalogError::NotFound)
     }
 
-    /// Evaluates a `FOR SYSTEM_TIME AS OF` expression and, when
-    /// [`SnapshotChecks::TimeAndTable`] asks for it, checks that the table existed then.
+    /// Evaluates a `FOR SYSTEM_TIME AS OF` expression, whether or not the table exists.
     ///
-    /// Analysis has no clock or storage, so these checks belong to the caller; return `Err` to
-    /// reject the read. The default checks nothing.
+    /// Analysis has no clock, so the check of the time belongs to the caller; return a failure to
+    /// refuse it. The default checks nothing.
     fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
         Ok(())
     }
@@ -466,17 +464,6 @@ pub struct TableSnapshot<'a> {
     pub expression: &'a Expr,
     /// The expression cast to `TIMESTAMP`, or `None` when no explicit cast allows it.
     pub as_timestamp: Option<&'a Expr>,
-    /// Which checks the analyzer asks for.
-    pub checks: SnapshotChecks,
-}
-
-/// The checks [`Catalog::read_table_snapshot`] is asked to perform.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotChecks {
-    /// Evaluate the snapshot time only.
-    TimeOnly,
-    /// Evaluate the snapshot time and check that the table existed at that time.
-    TimeAndTable,
 }
 
 /// The error a [`Catalog`] lookup or hook returns.

@@ -143,10 +143,8 @@ fn a_table_is_looked_up_by_the_snapshot_that_the_catalog_accepted() {
         assert_eq!(snapshots(sql), (accepted.clone(), accepted), "for `{sql}`");
     }
     let of_a_wrong_type = "SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()";
-    assert_eq!(
-        snapshots(of_a_wrong_type),
-        (vec![of("t", Type::Date)], vec![])
-    );
+    let accepted = vec![of("t", Type::Date)];
+    assert_eq!(snapshots(of_a_wrong_type), (accepted.clone(), accepted));
 }
 
 #[test]
