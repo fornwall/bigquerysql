@@ -250,21 +250,10 @@ impl Parser<'_> {
                 span,
             })
         };
-        if self.eat(TokenKind::Star) {
-            return quantifier(
-                QuantifierKind::Symbol {
-                    symbol: QuantifierSymbol::Star,
-                },
-                start,
-            );
-        }
-        if self.eat(TokenKind::Plus) {
-            return quantifier(
-                QuantifierKind::Symbol {
-                    symbol: QuantifierSymbol::Plus,
-                },
-                start,
-            );
+        if !self.at(TokenKind::PositionalParameter)
+            && let Some(symbol) = self.eat_quantifier_symbol()
+        {
+            return quantifier(QuantifierKind::Symbol { symbol }, start);
         }
         if !self.eat(TokenKind::LBrace) {
             return None;

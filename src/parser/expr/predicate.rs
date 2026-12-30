@@ -196,9 +196,7 @@ impl Parser<'_> {
                 "Expression in BETWEEN must be parenthesized",
             );
         }
-        if !self.eat(kw::AND) {
-            self.fail_unexpected();
-        }
+        self.expect_unnamed(kw::AND);
         let high = self.parse_expr(binding_power::COMPARISON + 1);
         let reduction = deferred.or_else(|| {
             (!is_allowed_in_comparison(&low)).then(|| {

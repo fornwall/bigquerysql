@@ -225,8 +225,7 @@ impl Parser<'_> {
             alias,
             version_aware,
             with_offset,
-            using: self.at(kw::USING).then(|| {
-                let start = self.bump();
+            using: self.eat_span(kw::USING).map(|start| {
                 let table = self.parse_from_contents();
                 if self.at(kw::USING) {
                     self.fail_expected(&["JOIN"]);
@@ -351,8 +350,7 @@ impl Parser<'_> {
         &mut self,
         parse_alias: impl FnOnce(&mut Self) -> Option<Alias>,
     ) -> Option<WithOffset> {
-        self.at(kw::WITH).then(|| {
-            let start = self.bump();
+        self.eat_span(kw::WITH).map(|start| {
             self.expect(kw::OFFSET);
             WithOffset {
                 alias: parse_alias(self),

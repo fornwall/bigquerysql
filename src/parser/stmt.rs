@@ -130,8 +130,7 @@ impl Parser<'_> {
         self.expect(kw::IMMEDIATE);
         let statement = ExecuteImmediateStatement {
             sql: self.parse_expr(0),
-            into_clause: self.at(kw::INTO).then(|| {
-                let start = self.bump();
+            into_clause: self.eat_span(kw::INTO).map(|start| {
                 let identifiers = self.parse_identifier_list();
                 ExecuteIntoClause {
                     span: start.to(identifiers.span),

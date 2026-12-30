@@ -207,9 +207,7 @@ impl Parser<'_> {
         let start = self.expect(kw::CLAMPED);
         self.expect(kw::BETWEEN);
         let low = self.parse_expr(binding_power::COMPARISON);
-        if !self.eat(kw::AND) {
-            self.fail_unexpected();
-        }
+        self.expect_unnamed(kw::AND);
         ClampedBetweenModifier {
             low,
             high: self.parse_expr(0),

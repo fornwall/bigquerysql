@@ -151,9 +151,7 @@ impl Parser<'_> {
         self.bump();
         let for_expr =
             self.parse_expr_in(ExprContext::SuppressTopLevelIn, binding_power::COMPARISON);
-        if !self.eat(kw::IN) {
-            self.fail_unexpected();
-        }
+        self.expect_unnamed(kw::IN);
         self.require_or(TokenKind::LParen, &["@ for hint", "UNNEST"]);
         let (values, _) = self.comma_list_in_parens(|p| p.parse_aliased_expr("PivotValue", false));
         self.expect(TokenKind::RParen);

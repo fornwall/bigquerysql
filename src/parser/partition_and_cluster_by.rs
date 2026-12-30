@@ -5,8 +5,7 @@ use crate::lexer::keyword::kw;
 
 impl Parser<'_> {
     pub(super) fn parse_optional_partition_by(&mut self, takes_hint: bool) -> Option<PartitionBy> {
-        self.at(kw::PARTITION).then(|| {
-            let start = self.bump();
+        self.eat_span(kw::PARTITION).map(|start| {
             let hint = if takes_hint {
                 self.parse_optional_hint_before_by()
             } else {
@@ -18,8 +17,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_optional_cluster_by(&mut self) -> Option<ClusterBy> {
-        self.at(kw::CLUSTER).then(|| {
-            let start = self.bump();
+        self.eat_span(kw::CLUSTER).map(|start| {
             let (exprs, span) = self.parse_by_expressions(start);
             ClusterBy { exprs, span }
         })

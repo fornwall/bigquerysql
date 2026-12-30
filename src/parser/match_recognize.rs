@@ -128,19 +128,13 @@ impl Parser<'_> {
 
     fn parse_row_pattern_factor(&mut self) -> RowPattern {
         let start = self.span();
-        if self.eat(TokenKind::Caret) {
-            let kind = RowPatternKind::Anchor {
-                anchor: RowPatternAnchor::Start,
-            };
-            return row_pattern(kind, start);
-        }
-        if self.eat(TokenKind::Dollar) {
-            return row_pattern(
-                RowPatternKind::Anchor {
-                    anchor: RowPatternAnchor::End,
-                },
-                start,
-            );
+        let anchor = match self.kind() {
+            TokenKind::Caret => Some(RowPatternAnchor::Start),
+            TokenKind::Dollar => Some(RowPatternAnchor::End),
+            _ => None,
+        };
+        if let Some(anchor) = anchor {
+            return row_pattern(RowPatternKind::Anchor { anchor }, self.bump());
         }
         let operand = if self.at_identifier() {
             row_pattern(RowPatternKind::Variable(self.parse_identifier()), start)
@@ -162,26 +156,27 @@ impl Parser<'_> {
     }
 
     fn parse_row_pattern_quantifier(&mut self) -> Option<Quantifier> {
+        if self.at(TokenKind::LBrace) {
+            return Some(self.parse_braced_quantifier());
+        }
         let start = self.span();
-        let kind = match self.kind() {
-            TokenKind::PositionalParameter => QuantifierKind::Symbol {
-                symbol: QuantifierSymbol::QuestionMark,
-            },
-            TokenKind::Plus => QuantifierKind::Symbol {
-                symbol: QuantifierSymbol::Plus,
-            },
-            TokenKind::Star => QuantifierKind::Symbol {
-                symbol: QuantifierSymbol::Star,
-            },
-            TokenKind::LBrace => return Some(self.parse_braced_quantifier()),
-            _ => return None,
-        };
-        self.bump();
+        let symbol = self.eat_quantifier_symbol()?;
         Some(Quantifier {
-            kind,
+            kind: QuantifierKind::Symbol { symbol },
             is_reluctant: self.eat(TokenKind::PositionalParameter),
             span: start.to(self.prev_span()),
         })
+    }
+
+    pub(super) fn eat_quantifier_symbol(&mut self) -> Option<QuantifierSymbol> {
+        let symbol = match self.kind() {
+            TokenKind::PositionalParameter => QuantifierSymbol::QuestionMark,
+            TokenKind::Plus => QuantifierSymbol::Plus,
+            TokenKind::Star => QuantifierSymbol::Star,
+            _ => return None,
+        };
+        self.bump();
+        Some(symbol)
     }
 
     fn parse_braced_quantifier(&mut self) -> Quantifier {

@@ -34,10 +34,7 @@ impl Parser<'_> {
             }
             may_start_field = self.eat(TokenKind::Comma);
         }
-        if !self.at(TokenKind::RBrace) {
-            self.fail_unexpected();
-        }
-        (values, open.to(self.bump()))
+        (values, open.to(self.expect_unnamed(TokenKind::RBrace)))
     }
 
     fn parse_braced_field_after_omitted_comma(&mut self, values: &mut Vec<Expr>) {

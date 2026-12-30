@@ -354,8 +354,7 @@ impl Parser<'_> {
                 None => break,
             }
         }
-        let else_subpipeline = self.at(kw::ELSE).then(|| {
-            let start = self.bump();
+        let else_subpipeline = self.eat_span(kw::ELSE).map(|start| {
             if self.at(kw::IF) {
                 self.fail(start, "Unexpected ELSE IF; Expected ELSEIF");
             }

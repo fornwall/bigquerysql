@@ -26,9 +26,7 @@ impl Parser<'_> {
             }
             .into();
         }
-        if !self.eat(TokenKind::LParen) {
-            self.fail_unexpected();
-        }
+        self.expect_unnamed(TokenKind::LParen);
         if self.at(TokenKind::RParen) {
             self.fail_unprefixed(
                 self.span(),

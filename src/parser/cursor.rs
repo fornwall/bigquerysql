@@ -251,6 +251,15 @@ impl Parser<'_> {
         self.bump()
     }
 
+    /// [`Self::expect`], whose error does not name `want`, as where BigQuery finds too many
+    /// tokens valid to name them.
+    pub(super) fn expect_unnamed(&mut self, want: impl Terminal) -> Span {
+        if !self.at(want) {
+            self.fail_unexpected();
+        }
+        self.bump()
+    }
+
     /// Fails unless the current token is `want`, which it leaves to be consumed.
     pub(super) fn require(&mut self, want: impl Terminal) {
         self.require_or(want, &[]);

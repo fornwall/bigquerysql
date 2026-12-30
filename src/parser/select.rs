@@ -60,10 +60,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_select_clause(&mut self) -> Box<Select> {
-        let start = self.span();
-        if !self.eat(kw::SELECT) {
-            self.fail_unexpected();
-        }
+        let start = self.expect_unnamed(kw::SELECT);
         let mut select = Box::new(Select::over_list(
             SelectList {
                 items: Vec::new(),
@@ -175,14 +172,11 @@ impl Parser<'_> {
     fn parse_star_modifiers(&mut self) -> StarModifiers {
         let start = self.span();
         StarModifiers {
-            except: self.at(kw::EXCEPT).then(|| {
-                let start = self.bump();
-                StarExceptList {
-                    columns: self
-                        .parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))
-                        .into(),
-                    span: start.to(self.prev_span()),
-                }
+            except: self.eat_span(kw::EXCEPT).map(|start| StarExceptList {
+                columns: self
+                    .parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))
+                    .into(),
+                span: start.to(self.prev_span()),
             }),
             replace_items: self
                 .eat(kw::REPLACE)

@@ -445,8 +445,7 @@ impl Parser<'_> {
     ) -> Expr {
         self.expect(kw::AS);
         let type_name = self.parse_type();
-        let format = self.at(kw::FORMAT).then(|| {
-            let start = self.bump();
+        let format = self.eat_span(kw::FORMAT).map(|start| {
             Box::new(FormatClause {
                 format: self.parse_expr(0),
                 time_zone: self.parse_optional_at_time_zone(),

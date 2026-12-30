@@ -33,10 +33,8 @@ impl Parser<'_> {
 
     /// An optional `AS alias`, where a name without `AS` is not an alias.
     pub(super) fn parse_optional_alias_with_required_as(&mut self) -> Option<Alias> {
-        self.at(kw::AS).then(|| {
-            let as_span = self.bump();
-            Alias::after_as(as_span, self.parse_identifier())
-        })
+        self.eat_span(kw::AS)
+            .map(|as_span| Alias::after_as(as_span, self.parse_identifier()))
     }
 
     /// Parses the node that GoogleSQL calls `name`.
