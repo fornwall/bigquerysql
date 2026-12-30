@@ -313,12 +313,13 @@ impl Parser<'_> {
 
     pub(super) fn parse_limit_offset(&mut self) -> LimitOffset {
         let start = self.expect(kw::LIMIT);
-        let all = self.eat_span(kw::ALL).map(|span| LimitAll { span });
-        let expr = all.is_none().then(|| self.parse_expr(0));
+        let count = match self.eat_span(kw::ALL) {
+            Some(span) => LimitCount::All(LimitAll { span }),
+            None => LimitCount::Expr(self.parse_expr(0)),
+        };
         LimitOffset {
             limit: Limit {
-                expr,
-                all,
+                count,
                 span: start.to(self.prev_span()),
             },
             offset: self.eat(kw::OFFSET).then(|| self.parse_expr(0)),

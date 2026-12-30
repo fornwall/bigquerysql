@@ -183,22 +183,15 @@ impl Analyzer<'_> {
         if let Some(offset) = &limit_offset.offset {
             return Err(aggregate.modifier_in_arguments("OFFSET", offset.span()));
         }
-        if let Some(all) = &limit_offset.limit.all {
-            reject!(
+        let expr = match &limit_offset.limit.count {
+            ast::LimitCount::Expr(expr) => expr,
+            ast::LimitCount::All(all) => reject!(
                 all.span,
                 "LIMIT ALL in aggregate function arguments is not supported"
-            );
-        }
-        let expr = limit_offset
-            .limit
-            .expr
-            .as_ref()
-            .expect("LIMIT has either an expression or ALL");
-        Ok(Box::new(self.resolve_limit_operand(
-            expr,
-            &Scope::default(),
-            "LIMIT",
-        )?))
+            ),
+        };
+        let limit = self.resolve_limit_operand(expr, &Scope::default(), "LIMIT")?;
+        Ok(Box::new(limit))
     }
 }
 

@@ -11,7 +11,7 @@ impl Analyzer<'_> {
         limit_offset: &ast::LimitOffset,
     ) -> Result<r::Scan> {
         let scope = &self.scope_of(no_columns());
-        let Some(limit) = &limit_offset.limit.expr else {
+        let ast::LimitCount::Expr(limit) = &limit_offset.limit.count else {
             reject!(limit_offset.limit.span, "LIMIT ALL is not supported");
         };
         let limit = self.resolve_limit_operand(limit, scope, "LIMIT")?;

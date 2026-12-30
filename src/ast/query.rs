@@ -216,9 +216,16 @@ labelled_enum! {
 node! {
     /// `LIMIT count [OFFSET skip]`.
     LimitOffset { limit: Limit, offset: Option<Expr> },
-    /// The count of a `LIMIT`, or `ALL`.
-    Limit { expr: Option<Expr>, all: Option<LimitAll> },
-    /// `LIMIT ALL`.
+    /// `LIMIT count`.
+    Limit { count: LimitCount },
+    /// How many rows a [`Limit`] keeps.
+    kind LimitCount {
+        /// A number of rows.
+        Expr(Expr),
+        /// `ALL`
+        All(LimitAll),
+    },
+    /// The `ALL` of `LIMIT ALL`.
     LimitAll {},
     /// `ORDER BY item, ...`.
     OrderBy { hint: Option<Hint>, items: Vec<OrderingExpression> },
