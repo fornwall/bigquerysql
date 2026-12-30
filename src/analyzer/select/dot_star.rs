@@ -1,10 +1,14 @@
+use crate::analyzer::select::ResolutionTrace;
 use crate::analyzer::*;
-use std::cell::OnceCell;
+use std::cell::Cell;
 
+/// A struct whose fields a dot-star selects and that calls an aggregate or a window function.
 pub(crate) struct DotStarSource<'a> {
-    ast: &'a ast::Expr,
-    column: r::ResolvedColumn,
-    resolved_column: OnceCell<r::ResolvedColumn>,
+    pub(crate) ast: &'a ast::Expr,
+    pub(crate) trace: ResolutionTrace,
+    calls: CallKinds,
+    /// What computes it, until the first item that reads it takes this.
+    computed: Cell<Option<r::ComputedColumn>>,
 }
 
 impl Analyzer<'_> {
@@ -33,7 +37,8 @@ impl Analyzer<'_> {
             return self.expand_star(star, Some(&columns), scope, kind, items);
         }
 
-        let resolved = self.resolve_expr_in(kind.expr_context(), expr, scope)?;
+        let calls_before = self.analytic_calls();
+        let (resolved, trace) = self.resolve_traced(kind.expr_context(), expr, scope)?;
         let span = star.span;
         if group_by_modifier_calls(expr, self.src).is_some() {
             reject!(
@@ -72,17 +77,18 @@ impl Analyzer<'_> {
         let names = || StarNames::of_fields(&fields);
         let replacements = self.resolve_star_modifiers(modifiers, &names, scope, kind)?;
         self.note_column_calls(&column, calls);
-        if !calls.any()
-            && let Some(computed) = computed
-        {
-            self.recorded_column_access.insert(computed.column.id);
-            self.block.before_aggregation.push(computed);
-        }
-        let source = Rc::new(DotStarSource {
-            ast: expr,
-            column: column.clone(),
-            resolved_column: OnceCell::new(),
-        });
+        let source = if calls.any() {
+            Some(Rc::new(DotStarSource {
+                ast: expr,
+                trace,
+                calls,
+                computed: Cell::new(computed),
+            }))
+        } else {
+            self.recorded_column_access.insert(column.id);
+            self.block.before_aggregation.extend(computed);
+            None
+        };
         let before = items.len();
         replacements.expand_struct_fields(
             span,
@@ -97,78 +103,46 @@ impl Analyzer<'_> {
                 "SELECT .* expands to zero columns after applying EXCEPT"
             );
         }
+        if items[before..].iter().all(|item| item.ast().is_some()) {
+            self.forget_analytic_calls_since(calls_before);
+        }
         for item in &mut items[before..] {
             if let SelectItemKind::Star {
                 dot_star_source, ..
             } = &mut item.kind
             {
-                *dot_star_source = Some(Rc::clone(&source));
+                dot_star_source.clone_from(&source);
             }
         }
         Ok(())
     }
 
-    pub(crate) fn resolve_dot_star_second_pass(
-        &mut self,
-        item: &SelectItem<'_>,
-        scope: &Scope,
-    ) -> Result<Option<r::Expr>> {
-        let SelectItemKind::Star {
+    /// Computes the struct that `item` is a field of, where the calls in it are computed.
+    pub(crate) fn compute_dot_star_source(&mut self, item: &SelectItem<'_>) {
+        if let SelectItemKind::Star {
             dot_star_source: Some(source),
             ..
         } = &item.kind
-        else {
-            return Ok(None);
-        };
-        let calls = self.column_calls(&source.column);
-        // Outside an aggregation the source resolves again whatever it calls, as in GoogleSQL,
-        // which the ids of the columns in its subqueries show.
-        if !calls.any() && self.aggregates() {
-            return Ok(None);
+        {
+            let after_calls = if source.calls.analytic {
+                &mut self.block.after_analytic
+            } else {
+                &mut self.block.after_aggregation
+            };
+            after_calls.extend(source.computed.take());
         }
-        let column = if let Some(column) = source.resolved_column.get() {
-            column.clone()
-        } else {
-            let context = ExprContext {
-                select_item: Some((source.ast.span(), Arc::clone(&source.column.name))),
-                ..self.expr_context.clone()
-            };
-            let expr = self.resolve_expr_in(context, source.ast, scope)?;
-            let column = match expr {
-                r::Expr::ColumnRef {
-                    column,
-                    is_correlated: false,
-                } => column,
-                expr => {
-                    let computed = r::ComputedColumn {
-                        column: source.column.clone(),
-                        expr,
-                    };
-                    let before_aggregation = &mut self.block.before_aggregation;
-                    if calls.analytic {
-                        self.block.after_analytic.push(computed);
-                    } else if calls.aggregate {
-                        self.block.after_aggregation.push(computed);
-                    } else if let Some(previous) = before_aggregation
-                        .iter_mut()
-                        .find(|previous| previous.column.id == source.column.id)
-                    {
-                        *previous = computed;
-                    } else {
-                        before_aggregation.push(computed);
-                    }
-                    source.column.clone()
-                }
-            };
-            source.resolved_column.get_or_init(|| column).clone()
-        };
-        let r::Expr::GetStructField { ty, field_idx, .. } = &item.resolved else {
-            unreachable!("a deferred dot-star expands to struct field getters");
-        };
-        Ok(Some(r::Expr::GetStructField {
-            ty: ty.clone(),
-            field_idx: *field_idx,
-            expr: Box::new(r::Expr::local_column_ref(column)),
-        }))
+    }
+
+    /// Makes what is computed for the select list, after the grouping, read its keys.
+    pub(crate) fn make_calls_read_keys(&mut self) {
+        let block = &mut self.block;
+        let grouping = block.aggregation.as_deref().expect("an open aggregation");
+        let computed = block.after_aggregation.iter_mut();
+        for computed in computed.chain(&mut block.after_analytic) {
+            grouping.read_keys(&mut computed.expr);
+        }
+        block
+            .analytic
+            .for_each_expr_mut(&mut |expr| grouping.read_keys(expr));
     }
 }

@@ -4,7 +4,6 @@ pub(super) mod star;
 
 use super::aggregate::PrivacyMode;
 use super::expr::name::implicit_field_name;
-use super::expr::subquery::SelectSubqueries;
 use super::index::Named;
 use super::order_by::{OrderByOrdinals, OrderByPlan};
 use super::pipe::pipe_aggregate_ordering;
@@ -18,11 +17,11 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, FunctionKind};
 use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -64,30 +63,11 @@ struct SelectOutput<'a> {
     /// The column of each item, after the columns that stay ahead of the list's own.
     columns: Vec<NamedColumn>,
     computed: Vec<r::ComputedColumn>,
-    /// The first pass's expressions, if an ORDER BY after DISTINCT may repeat them.
+    /// The expressions over the rows, if an ORDER BY after DISTINCT may repeat them.
     distinct_sources: Vec<r::Expr>,
-}
-
-/// What the pass over QUALIFY ahead of the select list's second one leaves for the pass after it.
-struct QualifyPrePass {
-    subqueries: SelectSubqueries,
-    /// The items whose alias stood for another column in this pass, and the ids of these columns.
-    provisional: Vec<(usize, usize)>,
-}
-
-impl QualifyPrePass {
-    /// The subqueries to reuse where the items of the select list have become `columns`.
-    fn replay(self, columns: &[NamedColumn]) -> SelectSubqueries {
-        let provisional = self.provisional.iter();
-        let replaced = provisional.map(|&(at, id)| (id, columns[at].column.clone()));
-        let replaced: Vec<_> = replaced.collect();
-        let mut subqueries = self.subqueries;
-        subqueries.replay(std::iter::empty(), &mut |subquery, variables| {
-            subquery.read_selected(variables, &replaced);
-            true
-        });
-        subqueries
-    }
+    /// If QUALIFY resolves over the rows, as it does without GROUP BY and without an aggregate in
+    /// the list, the list's error over the groups, which comes after QUALIFY's own.
+    before_qualify: Option<Result<()>>,
 }
 
 /// The query or operator a select list belongs to.
@@ -119,7 +99,7 @@ impl SelectKind {
         }
     }
 
-    const fn second_pass_clause(self) -> &'static str {
+    pub(super) const fn clause_after_grouping(self) -> &'static str {
         match self {
             Self::PipeAggregate => "AGGREGATE list",
             Self::GraphReturn | Self::GraphWith => self.clause(),
@@ -205,13 +185,18 @@ impl SelectKind {
             } else {
                 AnalyticContext::Forbidden
             },
+            stage: if self.allows_aggregation() {
+                Stage::SelectList
+            } else {
+                Stage::BeforeGrouping
+            },
             ..ExprContext::default()
         }
     }
 
-    fn item_context(self, name: &Arc<str>, top_level: Option<&ast::Expr>) -> ExprContext {
+    fn item_context(self, name: &Arc<str>, expr: &ast::Expr) -> ExprContext {
         ExprContext {
-            select_item: top_level.map(|expr| (expr.span(), Arc::clone(name))),
+            select_item: Some((expr.span(), Arc::clone(name))),
             ..self.expr_context()
         }
     }
@@ -232,12 +217,23 @@ pub(super) enum SelectItemKind<'a> {
         /// For an expression that calls an aggregate with GROUP BY modifiers, which resolves
         /// only after the query's GROUP BY: what it calls, read from its syntax.
         group_by_modifier_calls: Option<CallKinds>,
+        trace: ResolutionTrace,
     },
     Star {
         span: crate::Span,
         is_explicit: bool,
+        /// The struct whose field it is, if that calls an aggregate or a window function.
         dot_star_source: Option<Rc<DotStarSource<'a>>>,
     },
+}
+
+/// What the analyzer noted while an expression of a select list resolved over the rows.
+#[derive(Default)]
+pub(super) struct ResolutionTrace {
+    /// Its part of the row reads.
+    pub(super) reads: Range<usize>,
+    /// The columns made.
+    pub(super) column_ids: Range<usize>,
 }
 
 impl Named for SelectItem<'_> {
@@ -253,6 +249,22 @@ impl<'a> SelectItem<'a> {
             SelectItemKind::Expr { ast, .. } => Some(ast),
             SelectItemKind::Star { .. } => None,
         }
+    }
+
+    /// The expression that decides whether the item can follow a grouping; `None` for one that a
+    /// star expands to.
+    pub(super) fn written(&self) -> Option<(&'a ast::Expr, &ResolutionTrace)> {
+        match &self.kind {
+            SelectItemKind::Expr { ast, trace, .. } => Some((ast, trace)),
+            SelectItemKind::Star {
+                dot_star_source, ..
+            } => (dot_star_source.as_deref()).map(|source| (source.ast, &source.trace)),
+        }
+    }
+
+    pub(super) fn take_resolved(&mut self) -> r::Expr {
+        let null = r::Expr::literal(r::Value::Null, Type::Int64);
+        std::mem::replace(&mut self.resolved, null)
     }
 
     pub(super) fn order(&self) -> Option<&'a ast::GroupingItemOrder> {
@@ -317,43 +329,6 @@ fn is_star_or_path(column: &ast::SelectColumn) -> bool {
         ast::SelectColumn::Star(star) => star.expr.is_none() && star.modifiers.is_none(),
         ast::SelectColumn::Expr { expr, .. } => matches!(expr, ast::Expr::Path(_)),
     }
-}
-
-/// Whether the SELECT list may resolve twice: an aggregating list resolves again after grouping,
-/// and a list with analytic calls resolves again for its analytic scan. What a FROM or WHERE
-/// clause calls belongs to a subquery there.
-fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
-    if !kind.allows_aggregation() && !kind.allows_analytic() {
-        return false;
-    }
-    if kind.allows_aggregation() && select.group_by.is_some() {
-        return true;
-    }
-    if select.qualify.is_none() && select.select_list.iter().all(is_star_or_path) {
-        return false;
-    }
-    let mut descendants = select.descendants();
-    while let Some(node) = descendants.next() {
-        let resolves_twice = match node {
-            Node::FromClause(_) | Node::WhereClause(_) => {
-                descendants.skip_children();
-                false
-            }
-            Node::FunctionCall(call) if kind.allows_aggregation() => {
-                let [name] = call.name.names.as_slice() else {
-                    return true;
-                };
-                BuiltinFunction::lookup(&[name.as_str()])
-                    .is_none_or(|function| function.kind() == FunctionKind::Aggregate)
-            }
-            Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => kind.allows_analytic(),
-            _ => false,
-        };
-        if resolves_twice {
-            return true;
-        }
-    }
-    false
 }
 
 fn reject_no_from_clauses(select: &ast::Select, order_by: Option<&ast::OrderBy>) -> Result<()> {
@@ -599,15 +574,12 @@ impl Analyzer<'_> {
         project_scan(scan, below, column_list)
     }
 
-    /// The first pass over the select list, which resolves its items over the rows of the input.
+    /// Resolves the select list over the rows of the input.
     fn resolve_select_items<'s>(
         &mut self,
         select: &'s ast::Select,
         input: &SelectInput<'_>,
     ) -> Result<Vec<SelectItem<'s>>> {
-        if select_may_resolve_twice(select, input.kind) {
-            self.block.subqueries = SelectSubqueries::recording();
-        }
         let mut items = Vec::with_capacity(select.select_list.len());
         // The items before the last one that may hold a subquery.
         let earlier_columns = match input.kind {
@@ -632,8 +604,22 @@ impl Analyzer<'_> {
             }
         }
         self.block.earlier_items = Vec::new();
-        self.block.subqueries.pause();
         Ok(items)
+    }
+
+    pub(super) fn resolve_traced(
+        &mut self,
+        context: ExprContext,
+        expr: &ast::Expr,
+        scope: &Scope,
+    ) -> Result<(r::Expr, ResolutionTrace)> {
+        let (reads, column_ids) = (self.row_reads.len(), self.next_column_id);
+        let resolved = self.resolve_expr_in(context, expr, scope)?;
+        let trace = ResolutionTrace {
+            reads: reads..self.row_reads.len(),
+            column_ids: column_ids..self.next_column_id,
+        };
+        Ok((resolved, trace))
     }
 
     fn resolve_select_column<'a>(
@@ -663,11 +649,12 @@ impl Analyzer<'_> {
                 let group_by_modifier_calls = (select.group_by.is_some() || kind.is_graph())
                     .then(|| group_by_modifier_calls(expr, self.src))
                     .flatten();
-                let resolved = if group_by_modifier_calls.is_some() {
+                let (resolved, trace) = if group_by_modifier_calls.is_some() {
                     self.mark_deferred_aggregation();
-                    r::Expr::literal(r::Value::Null, Type::Int64)
+                    let null = r::Expr::literal(r::Value::Null, Type::Int64);
+                    (null, ResolutionTrace::default())
                 } else {
-                    self.resolve_expr_in(kind.item_context(&name, Some(expr)), expr, scope)?
+                    self.resolve_traced(kind.item_context(&name, expr), expr, scope)?
                 };
                 let item = SelectItem {
                     name,
@@ -676,6 +663,7 @@ impl Analyzer<'_> {
                         ast: expr,
                         order: order.as_ref(),
                         group_by_modifier_calls,
+                        trace,
                     },
                 };
                 self.reject_missing_call(kind, &item)?;
@@ -685,7 +673,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves GROUP BY and, over its groups or for its analytic calls, the select list again.
+    /// Resolves GROUP BY and makes the select list read its groups.
     fn resolve_select_list<'s>(
         &mut self,
         select: &ast::Select,
@@ -700,12 +688,16 @@ impl Analyzer<'_> {
             force_output_columns,
             ..
         } = input;
-        let pre_pass = match &select.qualify {
-            Some(qualify) if select.group_by.is_none() && !self.aggregates() => {
-                Some(self.qualify_pre_pass(qualify, scope, &items, query_alias)?)
+        let mut before_qualify = None;
+        if let Some(qualify) = &select.qualify
+            && select.group_by.is_none()
+            && !self.aggregates()
+        {
+            before_qualify = Some(Ok(()));
+            if self.calls_an_aggregate(&qualify.expr) {
+                self.mark_deferred_aggregation();
             }
-            _ => None,
-        };
+        }
 
         let distinct_sources = if select.distinct && order_by.is_some() {
             items.iter().map(|item| item.resolved.clone()).collect()
@@ -733,72 +725,53 @@ impl Analyzer<'_> {
             if let SelectItemKind::Expr {
                 ast,
                 group_by_modifier_calls: Some(_),
+                trace,
                 ..
-            } = item.kind
+            } = &mut item.kind
             {
-                let context = kind.item_context(&item.name, Some(ast));
-                self.block.subqueries.resume();
-                item.resolved = self.resolve_expr_in(context, ast, scope)?;
-                self.block.subqueries.pause();
+                let context = kind.item_context(&item.name, ast);
+                (item.resolved, *trace) = self.resolve_traced(context, ast, scope)?;
             }
         }
 
         let aggregating = self.aggregates();
-        let resolve_again = aggregating || self.has_analytic();
-        if resolve_again {
-            // As in GoogleSQL, the analytic scan computes the calls of the second pass.
-            self.reset_analytic();
-            // Without a grouping, the second pass also resolves again what the scan below computes.
-            let grouping = self.block.aggregation.as_deref().filter(|_| aggregating);
-            let computed = grouping.map(|_| &self.block.before_aggregation);
-            let computed = computed
-                .into_iter()
-                .flatten()
-                .map(|computed| &computed.expr);
-            let retained = grouping.into_iter();
-            let retained = retained.flat_map(super::aggregate::Aggregation::retained_expressions);
-            let fields = &self.fields_read_from_an_expression;
-            let subqueries = &mut self.block.subqueries;
-            subqueries.replay(retained.chain(computed), &mut |subquery, variables| {
-                grouping.is_none_or(|grouping| subquery.read_grouped(variables, grouping, fields))
-            });
+        let argument_scope = aggregating.then(|| self.aggregate_argument_scope(&items));
+        if aggregating {
+            self.finish_provisional_grouping_calls();
         }
+        let force_output_column = force_output_columns && !aggregating && !self.has_analytic();
         columns.reserve_exact(items.len());
         let mut computed = Vec::with_capacity(items.len());
         for (index, item) in items.iter_mut().enumerate() {
-            let expr = if resolve_again {
-                let mut context = kind.item_context(&item.name, item.ast());
-                if aggregating {
-                    context.clause = kind.second_pass_clause();
-                    context.stage = Stage::AfterGrouping;
+            let expr = if aggregating {
+                let expr = self.select_item_after_grouping(index, item, kind, scope);
+                match (expr, &mut before_qualify) {
+                    (Err(error), Some(list)) => {
+                        *list = std::mem::replace(list, Ok(())).and(Err(error));
+                        item.take_resolved()
+                    }
+                    (expr, _) => expr?,
                 }
-                self.in_context(context, |a| a.second_pass_item(index, item, scope))?
             } else {
-                std::mem::replace(
-                    &mut item.resolved,
-                    r::Expr::literal(r::Value::Null, Type::Int64),
-                )
+                item.take_resolved()
             };
-            let force_output_column = force_output_columns && !resolve_again;
+            self.compute_dot_star_source(item);
             let (named, computation) =
                 self.finalize_select_item(item, expr, query_alias, force_output_column);
             columns.push(named);
             computed.extend(computation);
         }
-        if aggregating {
-            self.aggregate_argument_scope(&items);
-        } else {
-            self.retain_select_analytics(&columns, &computed);
+        if let Some(scope) = argument_scope {
+            self.aggregation_mut().pre_scope = scope;
+            self.make_calls_read_keys();
         }
         self.reject_window_without_surviving_calls(kind)?;
-        self.block.subqueries = pre_pass.map_or_else(SelectSubqueries::default, |pre_pass| {
-            pre_pass.replay(&columns[columns.len() - items.len()..])
-        });
         Ok(SelectOutput {
             items,
             columns,
             computed,
             distinct_sources,
+            before_qualify,
         })
     }
 
@@ -822,60 +795,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves QUALIFY ahead of the select list's second pass, only to learn whether it
-    /// aggregates.
-    fn qualify_pre_pass(
-        &mut self,
-        qualify: &ast::Qualify,
-        scope: &Scope,
-        items: &[SelectItem<'_>],
-        query_alias: &str,
-    ) -> Result<Box<QualifyPrePass>> {
-        let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
-        let mut provisional = Vec::new();
-        for (at, item) in items.iter().enumerate() {
-            if is_internal_alias(&item.name) {
-                continue;
-            }
-            let name = Arc::clone(&item.name);
-            let (column, is_provisional) = match &item.resolved {
-                r::Expr::ColumnRef { column, .. } => {
-                    (column.clone(), self.column_calls(column).analytic)
-                }
-                expr => {
-                    let (ty, collation) = (expr.ty().clone(), expr.value_collation());
-                    let name = Arc::clone(&name);
-                    let column = self.new_column_with_collation(query_alias, name, ty, collation);
-                    (column, true)
-                }
-            };
-            if is_provisional {
-                provisional.push((at, column.id));
-            }
-            aliases.push(NamedColumn::explicit(name, column));
-        }
-        let qualify_scope = scope.with_select_aliases(&shared_names(aliases));
-        let context = ExprContext {
-            clause: "SELECT",
-            allows_aggregation: true,
-            analytic: AnalyticContext::Allowed,
-            ..ExprContext::default()
-        };
-        let analytic = self.block.analytic.clone();
-        let analytic_columns = std::mem::take(&mut self.block.analytic_columns);
-        let recording = SelectSubqueries::recording();
-        let of_the_list = std::mem::replace(&mut self.block.subqueries, recording);
-        self.resolve_expr_in(context, &qualify.expr, &qualify_scope)?;
-        let subqueries = std::mem::replace(&mut self.block.subqueries, of_the_list);
-        self.block.analytic = analytic;
-        self.block.analytic_columns = analytic_columns;
-        self.clear_after_qualify_pre_pass();
-        Ok(Box::new(QualifyPrePass {
-            subqueries,
-            provisional,
-        }))
-    }
-
     /// Adds the scans of the clauses after the select list, which resolved to `output`.
     fn finish_select(
         &mut self,
@@ -892,6 +811,7 @@ impl Analyzer<'_> {
             columns,
             computed: mut exprs,
             distinct_sources,
+            before_qualify,
         } = output;
         self.recorded_column_access
             .extend(columns.iter().map(|named| &named.column));
@@ -903,6 +823,7 @@ impl Analyzer<'_> {
             kind,
             scope,
             &columns,
+            before_qualify,
         )?;
 
         let scan = self.finish_aggregation(scan)?;
@@ -962,15 +883,20 @@ impl Analyzer<'_> {
         kind: SelectKind,
         scope: &Scope,
         columns: &SharedNames,
+        before_qualify: Option<Result<()>>,
     ) -> Result<(Option<r::Expr>, Option<r::Expr>, Option<OrderByPlan>)> {
+        let over_list = || scope.with_select_aliases(columns);
+        let mut over_rows = None;
+        if let (Some(qualify), Some(select_list)) = (&select.qualify, before_qualify) {
+            over_rows = Some(self.resolve_qualify_over_rows(qualify, &over_list())?);
+            select_list?;
+        }
         let having = match &select.having {
-            Some(having) => Some(self.resolve_having(having, &scope.with_select_aliases(columns))?),
+            Some(having) => Some(self.resolve_having(having, &over_list())?),
             None => None,
         };
         let qualify = match &select.qualify {
-            Some(qualify) => {
-                Some(self.resolve_qualify(qualify, &scope.with_select_aliases(columns))?)
-            }
+            Some(qualify) => Some(self.resolve_qualify(qualify, &over_list(), over_rows)?),
             None => None,
         };
         let Some(order_by) = order_by else {

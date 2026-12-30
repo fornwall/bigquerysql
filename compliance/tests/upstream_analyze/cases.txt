@@ -7,8 +7,8 @@
 # Reasons must not contain the `: ` delimiter. Matching rejections are reported
 # separately from matching trees. A statement that only BigQuery refuses has no
 # tree to compare, so it belongs in the root crate's tests.
-# `IDS-DIFFER` predicts trees that become equal once each side's column ids are
-# renumbered in order of first appearance; any other difference is `TREE-DIFFERS`.
+# Trees are the same if they become equal once each side's columns are renumbered in
+# order of first appearance; any other difference is `TREE-DIFFERS`.
 #
 # Comparison is byte-for-byte after removing upstream's `float_literal_id`.
 # Normalization must leave this implementation's output unchanged.

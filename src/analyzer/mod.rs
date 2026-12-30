@@ -62,9 +62,9 @@ pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
 pub(crate) use tvf::check_planned_builtin_tvf;
 pub(crate) use types::is_untyped_null;
 
+use aggregate::RowRead;
 use aggregate::{Aggregation, PrivacyMode};
 use analytic::AnalyticState;
-use expr::subquery::SelectSubqueries;
 use match_recognize::Navigation;
 use order_by::{
     ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
@@ -138,7 +138,6 @@ struct QueryBlock<'a> {
     after_aggregation: Vec<r::ComputedColumn>,
     /// The columns that a scan over the analytic calls computes.
     after_analytic: Vec<r::ComputedColumn>,
-    subqueries: SelectSubqueries,
     /// The columns whose expressions call an aggregate, themselves or through a column they read.
     aggregate_columns: ColumnIdSet,
     /// The same of analytic calls.
@@ -160,7 +159,7 @@ impl EnclosingQuery<'_> {
     /// The query's aggregation, for a subquery after its GROUP BY.
     fn grouping(&self) -> Option<&Aggregation> {
         let aggregation = self.block.aggregation.as_deref();
-        aggregation.filter(|_| self.stage != Stage::BeforeGrouping)
+        aggregation.filter(|_| self.stage.follows_grouping())
     }
 }
 
@@ -182,9 +181,8 @@ struct Analyzer<'a> {
     num_subquery_producers: usize,
     num_unnest_aliases: usize,
     recorded_column_access: prune::ColumnIdSet,
-    /// The columns of which an expression such as `(s).a` reads a field. In a subquery that is no
-    /// grouping key, as the path `s.a` is.
-    fields_read_from_an_expression: ColumnIdSet,
+    /// What the items of the select lists around the resolver, the innermost last, read of rows.
+    row_reads: Vec<RowRead>,
     with_clauses: WithClauses,
     recursion: Recursion,
     expr_context: ExprContext,
@@ -194,9 +192,6 @@ struct Analyzer<'a> {
     match_measures: Option<match_recognize::Measures>,
     deferred_errors: deferred_errors::DeferredErrors,
     correlation: Option<Rc<CorrelationScope>>,
-    /// Whether an ungrouped column reference fails without a message, which nobody would read.
-    /// Writing it takes a seventh of the time of a long list of grouped expressions.
-    discards_ungrouped_reference_error: bool,
     graph_measure: Option<ddl::property_graph::GraphMeasureContext>,
     graph: graph::GraphQuery,
     enclosing: EnclosingConstruct,
@@ -236,7 +231,7 @@ impl<'a> Analyzer<'a> {
             num_subquery_producers: 0,
             num_unnest_aliases: 0,
             recorded_column_access: prune::ColumnIdSet::default(),
-            fields_read_from_an_expression: ColumnIdSet::default(),
+            row_reads: Vec::new(),
             with_clauses: WithClauses::default(),
             recursion: Recursion::on_this_thread(),
             expr_context: ExprContext::default(),
@@ -245,7 +240,6 @@ impl<'a> Analyzer<'a> {
             match_measures: None,
             deferred_errors: deferred_errors::DeferredErrors::default(),
             correlation: None,
-            discards_ungrouped_reference_error: false,
             graph_measure: None,
             graph: graph::GraphQuery::default(),
             enclosing: EnclosingConstruct::default(),
@@ -281,8 +275,16 @@ enum HorizontalAggregationContext {
 enum Stage {
     #[default]
     BeforeGrouping,
+    /// After a grouping, if there turns out to be one. Until then, the select list reads the rows.
+    SelectList,
     AfterGrouping,
     AfterDistinct,
+}
+
+impl Stage {
+    fn follows_grouping(self) -> bool {
+        matches!(self, Stage::AfterGrouping | Stage::AfterDistinct)
+    }
 }
 
 #[derive(Clone, Default)]

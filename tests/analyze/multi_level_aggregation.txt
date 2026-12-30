@@ -54,13 +54,13 @@ CREATE AGGREGATE FUNCTION sq_scratch.ml_subquery_mla(key INT64, arr1 ARRAY<INT64
 CREATE TABLE FUNCTION sq_scratch.ml_complex_tvf(TwoIntsTable TABLE<first INT64, second INT64>, int64_arg INT64) AS SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64
   tree: CreateTableFunctionStmt name_path=[sq_scratch, ml_complex_tvf] signature=(TwoIntsTable => TABLE<first INT64, second INT64>, int64_arg => INT64) -> TABLE<result_1 INT64, result_2 FLOAT64> language=SQL code="SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64"
     output_column_list: name=result_1 column=$aggregate.result_1#10 INT64
-    output_column_list: name=result_2 column=$query.result_2#16 FLOAT64
-    query: ProjectScan column_list=[$aggregate.result_1#10, $query.result_2#16]
-      exprs: column=$query.result_2#16 FLOAT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.int64#7 INT64)], FLOAT64)
-        subquery: ProjectScan column_list=[$aggregate.$agg1#15]
-          input: AggregateScan column_list=[$aggregate.$agg1#15]
-            aggregate_list: column=$aggregate.$agg1#15 FLOAT64 expr=AggregateFunctionCall(sum, args=[FunctionCall($add, args=[FunctionCall($add, args=[ColumnRef($aggregate.$agg1#14 FLOAT64), Cast(ColumnRef($group_by_list.$groupbymod#13 INT64), FLOAT64)], FLOAT64), Cast(ColumnRef($groupby.int64#7 INT64, is_correlated), FLOAT64)], FLOAT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#13 INT64, ColumnRef(TwoIntsTable.second#12 INT64))], aggregate_list=[($aggregate.$agg1#14 FLOAT64, AggregateFunctionCall(avg, args=[ColumnRef(TwoIntsTable.first#11 INT64)], FLOAT64))]), FLOAT64)
-            input: RelationArgumentScan name=TwoIntsTable column_list=[TwoIntsTable.first#11, TwoIntsTable.second#12]
+    output_column_list: name=result_2 column=$query.result_2#11 FLOAT64
+    query: ProjectScan column_list=[$aggregate.result_1#10, $query.result_2#11]
+      exprs: column=$query.result_2#11 FLOAT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.int64#7 INT64)], FLOAT64)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#6]
+          input: AggregateScan column_list=[$aggregate.$agg1#6]
+            aggregate_list: column=$aggregate.$agg1#6 FLOAT64 expr=AggregateFunctionCall(sum, args=[FunctionCall($add, args=[FunctionCall($add, args=[ColumnRef($aggregate.$agg1#5 FLOAT64), Cast(ColumnRef($group_by_list.$groupbymod#4 INT64), FLOAT64)], FLOAT64), Cast(ColumnRef($groupby.int64#7 INT64, is_correlated), FLOAT64)], FLOAT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#4 INT64, ColumnRef(TwoIntsTable.second#3 INT64))], aggregate_list=[($aggregate.$agg1#5 FLOAT64, AggregateFunctionCall(avg, args=[ColumnRef(TwoIntsTable.first#2 INT64)], FLOAT64))]), FLOAT64)
+            input: RelationArgumentScan name=TwoIntsTable column_list=[TwoIntsTable.first#2, TwoIntsTable.second#3]
       input: AggregateScan column_list=[$groupby.int64#7, $aggregate.result_1#10]
         group_by_list: column=$groupby.int64#7 INT64 expr=ColumnRef(S.int64#1 INT64)
         aggregate_list: column=$aggregate.result_1#10 INT64 expr=AggregateFunctionCall(sum, args=[FunctionCall($add, args=[ArgumentRef(name=int64_arg, INT64), ColumnRef($group_by_list.$groupbymod#8 INT64)], INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#8 INT64, ColumnRef(S.int64#1 INT64)), ($group_by_list.$groupbymod#9 INT64, ArgumentRef(name=int64_arg, INT64))]), INT64)

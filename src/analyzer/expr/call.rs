@@ -7,6 +7,7 @@ use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to}
 use crate::analyzer::{Analyzer, Navigation, Scope, functions};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
+use crate::ast::visit::{Node, Visitable as _};
 use crate::bigquery::table_function;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
@@ -246,6 +247,27 @@ impl Analyzer<'_> {
             function => self.resolve_scalar_call(function, unresolved, scope),
         }
         .map_err(|error| self.suggest_parentheses_on_safe(call, error))
+    }
+
+    /// Whether `expr` calls an aggregate over the rows of its query, read from its syntax.
+    pub(crate) fn calls_an_aggregate(&mut self, expr: &ast::Expr) -> bool {
+        let mut nodes = expr.descendants();
+        while let Some(node) = nodes.next() {
+            match node {
+                Node::Query(_) => nodes.skip_children(),
+                Node::Expr(ast::Expr::FunctionCall(call)) => {
+                    let is_safe = Self::safe_qualifier(&call.name).is_some();
+                    let names = &call.name.name_strs()[usize::from(is_safe)..];
+                    if let Ok(Some(function)) = self.look_up_function(names, is_safe)
+                        && self.calls_as_aggregate(&function)
+                    {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Whether a call of `function` without OVER aggregates, as one of an analytic function can

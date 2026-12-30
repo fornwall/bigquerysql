@@ -412,11 +412,11 @@ SELECT STRUCT(1 AS a) = STRUCT(1.5 AS b)
 SELECT Key, (SELECT Key) FROM KeyValue kv GROUP BY Key
   tree: QueryStmt
     output_columns: name=Key column=$groupby.Key#4 INT64
-    output_columns: name=$col2 column=$query.$col2#6 INT64
-    query: ProjectScan column_list=[$groupby.Key#4, $query.$col2#6]
-      exprs: column=$query.$col2#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.Key#4 INT64)], INT64)
-        subquery: ProjectScan column_list=[$expr_subquery.Key#5]
-          exprs: column=$expr_subquery.Key#5 INT64 expr=ColumnRef($groupby.Key#4 INT64, is_correlated)
+    output_columns: name=$col2 column=$query.$col2#5 INT64
+    query: ProjectScan column_list=[$groupby.Key#4, $query.$col2#5]
+      exprs: column=$query.$col2#5 INT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.Key#4 INT64)], INT64)
+        subquery: ProjectScan column_list=[$expr_subquery.Key#3]
+          exprs: column=$expr_subquery.Key#3 INT64 expr=ColumnRef($groupby.Key#4 INT64, is_correlated)
           input: SingleRowScan
       input: AggregateScan column_list=[$groupby.Key#4]
         group_by_list: column=$groupby.Key#4 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
@@ -426,13 +426,13 @@ SELECT Key, (SELECT Key) FROM KeyValue kv GROUP BY Key
 SELECT SUM(x), (SELECT COUNT(*) FROM UNNEST([1, 2])) FROM UNNEST([1, 2]) AS x
   tree: QueryStmt
     output_columns: name=$col1 column=$aggregate.$agg1#2 INT64
-    output_columns: name=$col2 column=$query.$col2#7 INT64
-    query: ProjectScan column_list=[$aggregate.$agg1#2, $query.$col2#7]
-      exprs: column=$query.$col2#7 INT64 expr=SubqueryExpr(Scalar, INT64)
-        subquery: ProjectScan column_list=[$aggregate.$agg1#6]
-          input: AggregateScan column_list=[$aggregate.$agg1#6]
-            aggregate_list: column=$aggregate.$agg1#6 INT64 expr=AggregateFunctionCall($count_star, INT64)
-            input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest2#5 INT64
+    output_columns: name=$col2 column=$query.$col2#5 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#2, $query.$col2#5]
+      exprs: column=$query.$col2#5 INT64 expr=SubqueryExpr(Scalar, INT64)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#4]
+          input: AggregateScan column_list=[$aggregate.$agg1#4]
+            aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall($count_star, INT64)
+            input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest1#3 INT64
       input: AggregateScan column_list=[$aggregate.$agg1#2]
         aggregate_list: column=$aggregate.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)
         input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
@@ -440,15 +440,15 @@ SELECT SUM(x), (SELECT COUNT(*) FROM UNNEST([1, 2])) FROM UNNEST([1, 2]) AS x
 # A subquery group by over a correlated column groups by the correlated reference
 SELECT ARRAY(SELECT MAX(k.Key) FROM KeyValue k GROUP BY k.Key, kv.Key) FROM KeyValue kv GROUP BY Key
   tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#14 ARRAY<INT64>
-    query: ProjectScan column_list=[$query.$col1#14]
-      exprs: column=$query.$col1#14 ARRAY<INT64> expr=SubqueryExpr(Array, parameter_list=[($groupby.Key#8 INT64)], ARRAY<INT64>)
-        subquery: ProjectScan column_list=[$aggregate.$agg1#11]
-          input: AggregateScan column_list=[$aggregate.$agg1#11]
-            group_by_list: column=$groupby.Key#12 INT64 expr=ColumnRef(KeyValue.Key#9 INT64)
-            group_by_list: column=$groupby.Key#13 INT64 expr=ColumnRef($groupby.Key#8 INT64, is_correlated)
-            aggregate_list: column=$aggregate.$agg1#11 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(KeyValue.Key#9 INT64)], INT64)
-            input: TableScan table=KeyValue path=KeyValue alias=k column_list=[KeyValue.Key#9] column_index_list=[0]
+    output_columns: name=$col1 column=$query.$col1#9 ARRAY<INT64>
+    query: ProjectScan column_list=[$query.$col1#9]
+      exprs: column=$query.$col1#9 ARRAY<INT64> expr=SubqueryExpr(Array, parameter_list=[($groupby.Key#8 INT64)], ARRAY<INT64>)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#5]
+          input: AggregateScan column_list=[$aggregate.$agg1#5]
+            group_by_list: column=$groupby.Key#6 INT64 expr=ColumnRef(KeyValue.Key#3 INT64)
+            group_by_list: column=$groupby.Key#7 INT64 expr=ColumnRef($groupby.Key#8 INT64, is_correlated)
+            aggregate_list: column=$aggregate.$agg1#5 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(KeyValue.Key#3 INT64)], INT64)
+            input: TableScan table=KeyValue path=KeyValue alias=k column_list=[KeyValue.Key#3] column_index_list=[0]
       input: AggregateScan column_list=[$groupby.Key#8]
         group_by_list: column=$groupby.Key#8 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
         input: TableScan table=KeyValue path=KeyValue alias=kv column_list=[KeyValue.Key#1] column_index_list=[0]

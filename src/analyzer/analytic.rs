@@ -3,7 +3,7 @@ use super::expr::call::UnresolvedCall;
 use super::expr::name::implicit_field_name;
 use super::types;
 use super::{
-    AnalyticContext, Analyzer, CallKinds, ExprContext, NamedColumn, Scope, numbered_name,
+    AnalyticContext, Analyzer, CallKinds, ColumnIdSet, ExprContext, Scope, Stage, numbered_name,
     order_by_item,
 };
 use crate::ascii::AsciiCase as _;
@@ -19,7 +19,7 @@ pub(super) const ANALYTIC_PRODUCER: &str = "$analytic";
 
 pub(super) const PARTITION_BY_PRODUCER: &str = "$partitionby";
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct AnalyticState<'a> {
     groups: Vec<Group>,
     /// The windows of the WINDOW clause by name.
@@ -31,7 +31,6 @@ pub(super) struct AnalyticState<'a> {
 }
 
 /// The analytic calls over one window; its clauses are indexes into [`AnalyticState::clauses`].
-#[derive(Clone)]
 struct Group {
     grouping: Option<Span>,
     partition_by: Option<usize>,
@@ -40,7 +39,6 @@ struct Group {
 }
 
 /// A resolved `PARTITION BY` or `ORDER BY` of a window, shared by the windows inheriting it.
-#[derive(Clone)]
 struct WindowClause {
     span: Span,
     hints: Vec<r::ResolvedOption>,
@@ -49,7 +47,6 @@ struct WindowClause {
     items: Vec<r::OrderByItem>,
 }
 
-#[derive(Clone)]
 struct WindowKey {
     expr: r::Expr,
     alias: Option<Arc<str>>,
@@ -67,6 +64,27 @@ struct Window<'a> {
 }
 
 impl AnalyticState<'_> {
+    /// Calls `change` with each call and each key of a window.
+    pub(super) fn for_each_expr_mut(&mut self, change: &mut dyn FnMut(&mut r::Expr)) {
+        let calls = self.groups.iter_mut().flat_map(|group| &mut group.calls);
+        calls.for_each(|call| change(&mut call.expr));
+        let keys = self.clauses.iter_mut().flat_map(|clause| &mut clause.keys);
+        keys.for_each(|key| change(&mut key.expr));
+    }
+
+    /// Whether a call or a key of a window reads one of `columns`.
+    fn reads_any(&self, columns: &ColumnIdSet) -> bool {
+        let calls = self.groups.iter().flat_map(|group| &group.calls);
+        let keys = self.clauses.iter().flat_map(|clause| &clause.keys);
+        let mut exprs = calls
+            .map(|call| &call.expr)
+            .chain(keys.map(|key| &key.expr));
+        exprs.any(|expr| {
+            let read = r::visit::Node::Expr(expr).columns_read(|_| {});
+            read.iter().any(|column| columns.contains(column.id))
+        })
+    }
+
     fn keys(&self, clause: Option<usize>) -> &[WindowKey] {
         clause.map_or(&[], |clause| &self.clauses[clause].keys)
     }
@@ -96,39 +114,33 @@ impl<'a> Analyzer<'a> {
         self.in_context(context, |a| resolve(a, scope))
     }
 
-    /// Drops the calls that neither the `columns` of the select list read nor what computes them.
-    pub(super) fn retain_select_analytics(
-        &mut self,
-        columns: &[NamedColumn],
-        computed: &[r::ComputedColumn],
-    ) {
-        if !self.has_analytic() {
-            return;
-        }
-        let mut referenced: super::prune::ColumnIdSet =
-            columns.iter().map(|named| &named.column).collect();
-        for computed in computed.iter().chain(&self.block.after_analytic) {
-            super::prune::referenced_column_ids(
-                r::visit::Node::Expr(&computed.expr),
-                &mut referenced,
-            );
-        }
-        for group in &mut self.block.analytic.groups {
-            group
-                .calls
-                .retain(|call| referenced.contains(call.column.id));
-        }
-        self.block
-            .analytic
-            .groups
-            .retain(|group| !group.calls.is_empty());
-    }
-
     pub(super) fn reset_analytic(&mut self) {
         self.block.analytic = AnalyticState {
             named_windows: std::mem::take(&mut self.block.analytic.named_windows),
             ..AnalyticState::default()
         };
+    }
+
+    /// The next column, and how many calls and window clauses have resolved.
+    pub(super) fn analytic_calls(&self) -> (usize, usize, usize) {
+        let analytic = &self.block.analytic;
+        (
+            self.next_column_id,
+            analytic.num_analytic,
+            analytic.clauses.len(),
+        )
+    }
+
+    /// Drops the calls that resolved after [`Self::analytic_calls`] returned `since`.
+    pub(super) fn forget_analytic_calls_since(&mut self, since: (usize, usize, usize)) {
+        let (first_id, num_analytic, clauses) = since;
+        let analytic = &mut self.block.analytic;
+        analytic.num_analytic = num_analytic;
+        analytic.clauses.truncate(clauses);
+        for group in &mut analytic.groups {
+            group.calls.retain(|call| call.column.id < first_id);
+        }
+        analytic.groups.retain(|group| !group.calls.is_empty());
     }
 
     pub(super) fn has_analytic(&self) -> bool {
@@ -775,19 +787,42 @@ impl<'a> Analyzer<'a> {
         Ok(framed(coerced))
     }
 
+    /// Resolves QUALIFY over the rows. `None` stands for an error that comes after those of the
+    /// clauses before it: a read of a row without a key, or a window that reads an alias of a
+    /// window function.
+    pub(super) fn resolve_qualify_over_rows(
+        &mut self,
+        qualify: &ast::Qualify,
+        scope: &Scope,
+    ) -> Result<Option<r::Expr>> {
+        let aggregating = self.aggregates();
+        let stage = if aggregating {
+            Stage::SelectList
+        } else {
+            Stage::BeforeGrouping
+        };
+        let context = qualify_context(stage);
+        let of_the_list = std::mem::take(&mut self.block.analytic_columns);
+        let (resolved, trace) = self.resolve_traced(context, &qualify.expr, scope)?;
+        let is_refused = aggregating && !self.reads_only_keys(&trace)
+            || !of_the_list.is_empty() && self.block.analytic.reads_any(&of_the_list);
+        self.block.analytic_columns = of_the_list;
+        Ok((!is_refused).then_some(resolved))
+    }
+
+    /// Resolves QUALIFY, unless [`Self::resolve_qualify_over_rows`] did.
     pub(super) fn resolve_qualify(
         &mut self,
         qualify: &ast::Qualify,
         scope: &Scope,
+        over_rows: Option<Option<r::Expr>>,
     ) -> Result<r::Expr> {
-        let context = ExprContext {
-            clause: "QUALIFY clause",
-            allows_aggregation: true,
-            analytic: AnalyticContext::Allowed,
-            stage: self.stage_after_select_list(),
-            ..ExprContext::default()
+        let context = qualify_context(self.stage_after_select_list());
+        let resolved = match over_rows {
+            Some(Some(resolved)) => resolved,
+            Some(None) => return Err(self.refused_read_error(context, &qualify.expr, scope)),
+            None => self.resolve_expr_in(context, &qualify.expr, scope)?,
         };
-        let resolved = self.resolve_expr_in(context, &qualify.expr, scope)?;
         let predicate = self.coerce_to_bool(resolved, "QUALIFY clause", qualify.expr.span())?;
         if !self.has_analytic() {
             reject!(
@@ -889,6 +924,16 @@ struct WindowedCall<'a> {
     call: UnresolvedCall<'a>,
     support: WindowSupport,
     resolved: r::AnalyticCall,
+}
+
+fn qualify_context(stage: Stage) -> ExprContext {
+    ExprContext {
+        clause: "QUALIFY clause",
+        allows_aggregation: true,
+        analytic: AnalyticContext::Allowed,
+        stage,
+        ..ExprContext::default()
+    }
 }
 
 fn check_window_support(

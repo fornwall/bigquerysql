@@ -531,7 +531,7 @@ SELECT MIN(u) AS x, ARRAY_AGG(u) AS y FROM mixed
   tree: name=x column=$aggregate.x#4 STRING collation=und:ci
   tree: name=y column=$aggregate.y#5 ARRAY<STRING> collation=[und:ci]
 SELECT MIN(u) OVER () AS x FROM mixed
-  tree: name=x column=$analytic.x#5 STRING collation=und:ci
+  tree: name=x column=$analytic.x#4 STRING collation=und:ci
 SELECT u = 'X', u IN (SELECT 'x') FROM mixed
   tree: FunctionCall($equal, args=[ColumnRef(mixed.u#1 STRING, collation=und:ci), Literal(String("X"), STRING)], collation_list=und:ci->_, BOOL)
   tree: in_collation=und:ci

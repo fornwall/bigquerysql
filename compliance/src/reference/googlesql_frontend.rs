@@ -224,11 +224,8 @@ pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<St
 pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str {
     match (ours, theirs) {
         (Ok(ours), Expected::Tree(theirs)) => {
-            let ours = ours.trim_end();
-            if ours == theirs {
+            if renumbered(ours.trim_end()) == renumbered(theirs) {
                 "SAME-TREE"
-            } else if renumbered_columns(ours) == renumbered_columns(theirs) {
-                "IDS-DIFFER"
             } else {
                 "TREE-DIFFERS"
             }
@@ -244,22 +241,28 @@ pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str 
     }
 }
 
-/// `tree` with its columns numbered in the order they appear.
-fn renumbered_columns(tree: &str) -> String {
-    let mut numbers = BTreeMap::new();
-    let mut parts = tree.split('#');
-    let mut out = parts.next().unwrap_or_default().to_owned();
-    for part in parts {
-        let rest = part.trim_start_matches(|c: char| c.is_ascii_digit());
-        let next = numbers.len();
-        let number = numbers.entry(&part[..part.len() - rest.len()]);
-        out.push_str(&format!("#{}{rest}", number.or_insert(next)));
+/// `tree` with its columns, unnamed subqueries and unnamed arrays numbered in the order they
+/// appear. GoogleSQL numbers them as it makes them, and makes those of a select list again when it
+/// resolves the list again after a GROUP BY or for window functions, which bigquerysql does not.
+pub fn renumbered(tree: &str) -> String {
+    let mut out = tree.to_owned();
+    for prefix in ["#", "$subquery", "$unnest"] {
+        let mut numbers = BTreeMap::new();
+        let mut parts = out.split(prefix);
+        let mut renumbered = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let rest = part.trim_start_matches(|c: char| c.is_ascii_digit());
+            let next = numbers.len();
+            let number = numbers.entry(&part[..part.len() - rest.len()]);
+            renumbered.push_str(&format!("{prefix}{}{rest}", number.or_insert(next)));
+        }
+        out = renumbered;
     }
     out
 }
 
 #[test]
-fn only_trees_with_the_same_columns_under_other_numbers_have_other_ids() {
+fn trees_with_the_same_columns_under_other_numbers_are_the_same() {
     let ours = "\
 QueryStmt
 +-output_column_list=
@@ -273,8 +276,7 @@ QueryStmt
 ";
     let theirs = ours.trim_end().replace("#3", "#4");
     for (from, to, comparison) in [
-        ("#4", "#3", "SAME-TREE"),
-        ("", "", "IDS-DIFFER"),
+        ("", "", "SAME-TREE"),
         (
             "    +-partition_by=\n    | +-ColumnRef(type=INT64, column=KeyValue.Key#1)\n",
             "",

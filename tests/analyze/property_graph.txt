@@ -600,20 +600,20 @@ GRAPH g LET k=1 RETURN DISTINCT k, k+1 AS next
 # Distinct over a window has no identity projection
 GRAPH g LET k=1 RETURN DISTINCT k, ROW_NUMBER() OVER() AS rn
   tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#4 INT64
-    output_columns: name=rn column=$graph_table.rn#5 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#4, $graph_table.rn#5]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.rn#5]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#4, $graph_table.rn#5]
+    output_columns: name=k column=$graph_table.k#3 INT64
+    output_columns: name=rn column=$graph_table.rn#4 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.k#3, $graph_table.rn#4]
+      input_scan: GraphLinearScan column_list=[$graph_table.k#3, $graph_table.rn#4]
+        scan_list: GraphLinearScan column_list=[$graph_table.k#3, $graph_table.rn#4]
           scan_list: ProjectScan column_list=[$graph_table.k#1]
             exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
-          scan_list: AggregateScan column_list=[$graph_table.k#4, $graph_table.rn#5]
-            group_by_list: column=$graph_table.k#4 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            group_by_list: column=$graph_table.rn#5 INT64 expr=ColumnRef($analytic.rn#3 INT64)
-            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#3]
+          scan_list: AggregateScan column_list=[$graph_table.k#3, $graph_table.rn#4]
+            group_by_list: column=$graph_table.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
+            group_by_list: column=$graph_table.rn#4 INT64 expr=ColumnRef($analytic.rn#2 INT64)
+            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
               function_group_list:
-                analytic_function_list: column=$analytic.rn#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+                analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
               input: GraphRefScan column_list=[$graph_table.k#1]
 
 # Distinct after grouping keeps the graph producer
@@ -637,25 +637,25 @@ GRAPH g LET k=1 RETURN DISTINCT SUM(k)+1 AS total
 # With distinct uses the same projection pipeline
 GRAPH g LET k=1 WITH DISTINCT k, ROW_NUMBER() OVER() AS rn RETURN k, rn
   tree: QueryStmt
-    output_columns: name=k column=$graph_table.k#6 INT64
-    output_columns: name=rn column=$graph_table.rn#7 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#6, $graph_table.rn#7]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#6, $graph_table.rn#7]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#6, $graph_table.rn#7]
+    output_columns: name=k column=$graph_table.k#5 INT64
+    output_columns: name=rn column=$graph_table.rn#6 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.k#5, $graph_table.rn#6]
+      input_scan: GraphLinearScan column_list=[$graph_table.k#5, $graph_table.rn#6]
+        scan_list: GraphLinearScan column_list=[$graph_table.k#5, $graph_table.rn#6]
           scan_list: ProjectScan column_list=[$graph_table.k#1]
             exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
-          scan_list: AggregateScan column_list=[$distinct.k#4, $distinct.rn#5]
-            group_by_list: column=$distinct.k#4 INT64 expr=ColumnRef($graph_table.k#1 INT64)
-            group_by_list: column=$distinct.rn#5 INT64 expr=ColumnRef($analytic.rn#3 INT64)
-            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#3]
+          scan_list: AggregateScan column_list=[$distinct.k#3, $distinct.rn#4]
+            group_by_list: column=$distinct.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
+            group_by_list: column=$distinct.rn#4 INT64 expr=ColumnRef($analytic.rn#2 INT64)
+            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
               function_group_list:
-                analytic_function_list: column=$analytic.rn#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+                analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
               input: GraphRefScan column_list=[$graph_table.k#1]
-          scan_list: ProjectScan column_list=[$graph_table.k#6, $graph_table.rn#7]
-            exprs: column=$graph_table.k#6 INT64 expr=ColumnRef($distinct.k#4 INT64)
-            exprs: column=$graph_table.rn#7 INT64 expr=ColumnRef($distinct.rn#5 INT64)
-            input: GraphRefScan column_list=[$distinct.k#4, $distinct.rn#5]
+          scan_list: ProjectScan column_list=[$graph_table.k#5, $graph_table.rn#6]
+            exprs: column=$graph_table.k#5 INT64 expr=ColumnRef($distinct.k#3 INT64)
+            exprs: column=$graph_table.rn#6 INT64 expr=ColumnRef($distinct.rn#4 INT64)
+            input: GraphRefScan column_list=[$distinct.k#3, $distinct.rn#4]
 
 # Nested return aggregates are created with the graph producer
 GRAPH g LET k = 1 RETURN SUM(k) + COUNT(*) AS total
@@ -697,19 +697,19 @@ GRAPH g LET k = 1 WITH k, SUM(k) + 1 AS total GROUP BY k RETURN total
 # Sql subquery aggregates keep their own producer inside a graph return
 GRAPH g LET k = 1 RETURN SUM(k) + (SELECT SUM(x) FROM UNNEST([1,2]) AS x) AS total
   tree: QueryStmt
-    output_columns: name=total column=$graph_table.total#7 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.total#7]
-      input_scan: GraphLinearScan column_list=[$graph_table.total#7]
-        scan_list: GraphLinearScan column_list=[$graph_table.total#7]
+    output_columns: name=total column=$graph_table.total#5 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.total#5]
+      input_scan: GraphLinearScan column_list=[$graph_table.total#5]
+        scan_list: GraphLinearScan column_list=[$graph_table.total#5]
           scan_list: ProjectScan column_list=[$graph_table.k#1]
             exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.total#7]
-            exprs: column=$graph_table.total#7 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), SubqueryExpr(Scalar, INT64)], INT64)
-              subquery: ProjectScan column_list=[$aggregate.$agg1#6]
-                input: AggregateScan column_list=[$aggregate.$agg1#6]
-                  aggregate_list: column=$aggregate.$agg1#6 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#5 INT64)], INT64)
-                  input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#5 INT64 column_list=[$array.x#5]
+          scan_list: ProjectScan column_list=[$graph_table.total#5]
+            exprs: column=$graph_table.total#5 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.$agg1#2 INT64), SubqueryExpr(Scalar, INT64)], INT64)
+              subquery: ProjectScan column_list=[$aggregate.$agg1#4]
+                input: AggregateScan column_list=[$aggregate.$agg1#4]
+                  aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#3 INT64)], INT64)
+                  input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#3 INT64 column_list=[$array.x#3]
             input: AggregateScan column_list=[$graph_table.$agg1#2]
               aggregate_list: column=$graph_table.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64)
               input: GraphRefScan column_list=[$graph_table.k#1]
@@ -1430,17 +1430,17 @@ GRAPH g LET k = 1 RETURN k, k + 1 AS j
 GRAPH g LET k = 1 RETURN k, ROW_NUMBER() OVER () AS rn
   tree: QueryStmt
     output_columns: name=k column=$graph_table.k#1 INT64
-    output_columns: name=rn column=$analytic.rn#3 INT64
-    query: GraphTableScan property_graph=g column_list=[$graph_table.k#1, $analytic.rn#3]
-      input_scan: GraphLinearScan column_list=[$graph_table.k#1, $analytic.rn#3]
-        scan_list: GraphLinearScan column_list=[$graph_table.k#1, $analytic.rn#3]
+    output_columns: name=rn column=$analytic.rn#2 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.k#1, $analytic.rn#2]
+      input_scan: GraphLinearScan column_list=[$graph_table.k#1, $analytic.rn#2]
+        scan_list: GraphLinearScan column_list=[$graph_table.k#1, $analytic.rn#2]
           scan_list: ProjectScan column_list=[$graph_table.k#1]
             exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
-          scan_list: ProjectScan column_list=[$graph_table.k#1, $analytic.rn#3]
-            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#3]
+          scan_list: ProjectScan column_list=[$graph_table.k#1, $analytic.rn#2]
+            input: AnalyticScan column_list=[$graph_table.k#1, $analytic.rn#2]
               function_group_list:
-                analytic_function_list: column=$analytic.rn#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+                analytic_function_list: column=$analytic.rn#2 INT64 expr=AnalyticFunctionCall(row_number, INT64)
               input: GraphRefScan column_list=[$graph_table.k#1]
 
 # An optional match keeps the working tables declaration of a redeclared variable

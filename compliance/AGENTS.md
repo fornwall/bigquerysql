@@ -25,7 +25,8 @@ Scores the parser and analyzer against GoogleSQL corpora; reports track measured
   `src/parser/corpus.rs`, whose content bigquerysql does not keep. Parser `ignored` rows cover
   only absent recorded output; growth is a regression.
 - Compare analyzer trees/errors byte-for-byte with `src/reference/`'s catalog, except for
-  the `OMITTED_FIELDS` of `src/reference/dump.rs`, which only GoogleSQL's rewriters read.
+  the `OMITTED_FIELDS` of `src/reference/dump.rs`, which only GoogleSQL's rewriters read, and
+  the numbers that `renumbered` makes equal, which show how often GoogleSQL resolved a part.
   Explain a recording BigQuery contradicts by a rule in `src/analyzer/overrides.txt`
   with its dry-run or upstream evidence, or by a feature's errors in `src/features.txt`.
   Fixture gaps fail; syntax evidence is not resolved-tree evidence.

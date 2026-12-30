@@ -745,7 +745,7 @@ mod tests {
     #[test]
     fn object_fields_keep_last_duplicate_and_normalize_nested_values() {
         let fields = object_fields(r#"{"z":0,"a":{"b":2,"a":1},"z":[true,"é"]}"#).unwrap();
-        assert!(fields.iter().eq(&[
+        assert!(fields.into_iter().eq([
             ("z".to_string(), r#"[true,"é"]"#.to_string()),
             ("a".to_string(), r#"{"a":1,"b":2}"#.to_string()),
         ]));

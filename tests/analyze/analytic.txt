@@ -761,53 +761,53 @@ SELECT SUM(SUM(x)) OVER () AS r FROM (SELECT 1 AS x) HAVING SUM(r) > 0
 # An analytic scan dumps its groups and frames
 SELECT SUM(x) OVER (PARTITION BY label ORDER BY x DESC ROWS 1 PRECEDING) FROM t
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#4 INT64
-    query: ProjectScan column_list=[$analytic.$analytic1#4]
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#4]
+    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
         function_group_list: partition_by=(partition_by_list=[(t.label#2 STRING)]) order_by=(order_by_item_list=[(t.x#1 INT64, is_descending)])
-          analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, OffsetPreceding(Literal(Int64(1), INT64)), CurrentRow), INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, OffsetPreceding(Literal(Int64(1), INT64)), CurrentRow), INT64)
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 SELECT SUM(x) OVER w, COUNT(*) OVER w FROM t WINDOW w AS (PARTITION BY label)
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#5 INT64
-    output_columns: name=$col2 column=$analytic.$analytic2#6 INT64
-    query: ProjectScan column_list=[$analytic.$analytic1#5, $analytic.$analytic2#6]
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
+    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
+    output_columns: name=$col2 column=$analytic.$analytic2#4 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#3, $analytic.$analytic2#4]
+      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3, $analytic.$analytic2#4]
         function_group_list: partition_by=(partition_by_list=[(t.label#2 STRING)])
-          analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
-          analytic_function_list: column=$analytic.$analytic2#6 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+          analytic_function_list: column=$analytic.$analytic2#4 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # The analytic free select items are projected below the analytic scan
 SELECT x + 1 AS a, ROW_NUMBER() OVER () + 1 AS r1, x + 2 AS b, RANK() OVER (ORDER BY x) + 3 AS r2, x + 4 AS c FROM t
   tree: QueryStmt
     output_columns: name=a column=$query.a#5 INT64
-    output_columns: name=r1 column=$query.r1#7 INT64
-    output_columns: name=b column=$query.b#8 INT64
-    output_columns: name=r2 column=$query.r2#10 INT64
-    output_columns: name=c column=$query.c#11 INT64
-    query: ProjectScan column_list=[$query.a#5, $query.r1#7, $query.b#8, $query.r2#10, $query.c#11]
-      exprs: column=$query.r1#7 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#6 INT64), Literal(Int64(1), INT64)], INT64)
-      exprs: column=$query.r2#10 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic2#9 INT64), Literal(Int64(3), INT64)], INT64)
-      input: AnalyticScan column_list=[t.x#1, $query.a#5, $query.b#8, $query.c#11, $analytic.$analytic1#6, $analytic.$analytic2#9]
+    output_columns: name=r1 column=$query.r1#6 INT64
+    output_columns: name=b column=$query.b#7 INT64
+    output_columns: name=r2 column=$query.r2#8 INT64
+    output_columns: name=c column=$query.c#9 INT64
+    query: ProjectScan column_list=[$query.a#5, $query.r1#6, $query.b#7, $query.r2#8, $query.c#9]
+      exprs: column=$query.r1#6 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#3 INT64), Literal(Int64(1), INT64)], INT64)
+      exprs: column=$query.r2#8 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic2#4 INT64), Literal(Int64(3), INT64)], INT64)
+      input: AnalyticScan column_list=[t.x#1, $query.a#5, $query.b#7, $query.c#9, $analytic.$analytic1#3, $analytic.$analytic2#4]
         function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#6 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
         function_group_list: order_by=(order_by_item_list=[(t.x#1 INT64)])
-          analytic_function_list: column=$analytic.$analytic2#9 INT64 expr=AnalyticFunctionCall(rank, INT64)
-        input: ProjectScan column_list=[t.x#1, $query.a#5, $query.b#8, $query.c#11]
+          analytic_function_list: column=$analytic.$analytic2#4 INT64 expr=AnalyticFunctionCall(rank, INT64)
+        input: ProjectScan column_list=[t.x#1, $query.a#5, $query.b#7, $query.c#9]
           exprs: column=$query.a#5 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], INT64)
-          exprs: column=$query.b#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], INT64)
-          exprs: column=$query.c#11 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(4), INT64)], INT64)
+          exprs: column=$query.b#7 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], INT64)
+          exprs: column=$query.c#9 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(4), INT64)], INT64)
           input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT ROW_NUMBER() OVER () + 1 AS rn, x FROM t GROUP BY x HAVING TRUE
   tree: QueryStmt
-    output_columns: name=rn column=$query.rn#6 INT64
+    output_columns: name=rn column=$query.rn#5 INT64
     output_columns: name=x column=$groupby.x#4 INT64
-    query: ProjectScan column_list=[$query.rn#6, $groupby.x#4]
-      exprs: column=$query.rn#6 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#5 INT64), Literal(Int64(1), INT64)], INT64)
-      input: AnalyticScan column_list=[$groupby.x#4, $analytic.$analytic1#5]
+    query: ProjectScan column_list=[$query.rn#5, $groupby.x#4]
+      exprs: column=$query.rn#5 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#3 INT64), Literal(Int64(1), INT64)], INT64)
+      input: AnalyticScan column_list=[$groupby.x#4, $analytic.$analytic1#3]
         function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
         input: FilterScan predicate=Literal(Bool(true), BOOL) column_list=[$groupby.x#4]
           input: AggregateScan column_list=[$groupby.x#4]
             group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef(t.x#1 INT64)
@@ -816,13 +816,13 @@ SELECT ROW_NUMBER() OVER () + 1 AS rn, x FROM t GROUP BY x HAVING TRUE
 # A materialized window column is named after its expression
 SELECT COUNT(*) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
-    query: ProjectScan column_list=[$analytic.$analytic1#3]
-      input: AnalyticScan column_list=[$subquery1.s#1, $analytic.$analytic1#3]
-        function_group_list: partition_by=(partition_by_list=[($partitionby.a#4 INT64)])
-          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
-        input: ProjectScan column_list=[$subquery1.s#1, $partitionby.a#4]
-          exprs: column=$partitionby.a#4 INT64 expr=GetStructField(ColumnRef($subquery1.s#1 STRUCT<a INT64>), 0, INT64)
+    output_columns: name=$col1 column=$analytic.$analytic1#2 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#2]
+      input: AnalyticScan column_list=[$subquery1.s#1, $analytic.$analytic1#2]
+        function_group_list: partition_by=(partition_by_list=[($partitionby.a#3 INT64)])
+          analytic_function_list: column=$analytic.$analytic1#2 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+        input: ProjectScan column_list=[$subquery1.s#1, $partitionby.a#3]
+          exprs: column=$partitionby.a#3 INT64 expr=GetStructField(ColumnRef($subquery1.s#1 STRUCT<a INT64>), 0, INT64)
           input: ProjectScan column_list=[$subquery1.s#1]
             exprs: column=$subquery1.s#1 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
             input: SingleRowScan
@@ -862,21 +862,21 @@ SELECT STRING_AGG(x, CAST(SAFE_CAST('abc' AS INTERVAL) AS STRING)) FROM UNNEST([
 # The analytic positions this port does not reach stay unsupported
 SELECT ROW_NUMBER() OVER () FROM t GROUP BY x
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#5 INT64
-    query: ProjectScan column_list=[$analytic.$analytic1#5]
-      input: AnalyticScan column_list=[$analytic.$analytic1#5]
+    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[$analytic.$analytic1#3]
         function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
         input: AggregateScan
           group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef(t.x#1 INT64)
           input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT SUM(x) OVER () FROM t GROUP BY x
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#5 INT64
-    query: ProjectScan column_list=[$analytic.$analytic1#5]
-      input: AnalyticScan column_list=[$groupby.x#4, $analytic.$analytic1#5]
+    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[$groupby.x#4, $analytic.$analytic1#3]
         function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($groupby.x#4 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($groupby.x#4 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
         input: AggregateScan column_list=[$groupby.x#4]
           group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef(t.x#1 INT64)
           input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
@@ -890,46 +890,46 @@ SELECT LAG(x, TestConstantInt64 + 1) OVER (ORDER BY x) FROM t
 # Is first and is last resolve over a constant int64 and an optional window order by
 SELECT IS_FIRST(2) OVER (PARTITION BY label ORDER BY x) FROM t
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#4 BOOL
-    query: ProjectScan column_list=[$analytic.$analytic1#4]
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#4]
+    output_columns: name=$col1 column=$analytic.$analytic1#3 BOOL
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
         function_group_list: partition_by=(partition_by_list=[(t.label#2 STRING)]) order_by=(order_by_item_list=[(t.x#1 INT64)])
-          analytic_function_list: column=$analytic.$analytic1#4 BOOL expr=AnalyticFunctionCall(is_first, args=[Literal(Int64(2), INT64)], BOOL)
+          analytic_function_list: column=$analytic.$analytic1#3 BOOL expr=AnalyticFunctionCall(is_first, args=[Literal(Int64(2), INT64)], BOOL)
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 SELECT IS_LAST(2) OVER () FROM t
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#4 BOOL
-    query: ProjectScan column_list=[$analytic.$analytic1#4]
-      input: AnalyticScan column_list=[$analytic.$analytic1#4]
+    output_columns: name=$col1 column=$analytic.$analytic1#3 BOOL
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[$analytic.$analytic1#3]
         function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#4 BOOL expr=AnalyticFunctionCall(is_last, args=[Literal(Int64(2), INT64)], BOOL)
+          analytic_function_list: column=$analytic.$analytic1#3 BOOL expr=AnalyticFunctionCall(is_last, args=[Literal(Int64(2), INT64)], BOOL)
         input: TableScan table=t path=t
 
 # A window key naming an outer column stays a correlated reference
 SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
   tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#6 INT64
-    query: ProjectScan column_list=[$query.$col1#6]
-      exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
-        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#5]
-          input: ProjectScan column_list=[$analytic.$analytic1#5]
-            input: AnalyticScan column_list=[$analytic.$analytic1#5]
+    output_columns: name=$col1 column=$query.$col1#5 INT64
+    query: ProjectScan column_list=[$query.$col1#5]
+      exprs: column=$query.$col1#5 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
+        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#4]
+          input: ProjectScan column_list=[$analytic.$analytic1#4]
+            input: AnalyticScan column_list=[$analytic.$analytic1#4]
               function_group_list: partition_by=(partition_by_list=[(o.x#1 INT64, is_correlated)])
-                analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+                analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
               input: TableScan table=KeyValue path=KeyValue
       input: ProjectScan column_list=[o.x#1]
         exprs: column=o.x#1 INT64 expr=Literal(Int64(1), INT64)
         input: SingleRowScan
 SELECT (SELECT COUNT(*) OVER (ORDER BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
   tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#6 INT64
-    query: ProjectScan column_list=[$query.$col1#6]
-      exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
-        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#5]
-          input: ProjectScan column_list=[$analytic.$analytic1#5]
-            input: AnalyticScan column_list=[$analytic.$analytic1#5]
+    output_columns: name=$col1 column=$query.$col1#5 INT64
+    query: ProjectScan column_list=[$query.$col1#5]
+      exprs: column=$query.$col1#5 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
+        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#4]
+          input: ProjectScan column_list=[$analytic.$analytic1#4]
+            input: AnalyticScan column_list=[$analytic.$analytic1#4]
               function_group_list: order_by=(order_by_item_list=[(o.x#1 INT64, is_correlated)])
-                analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
+                analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
               input: TableScan table=KeyValue path=KeyValue
       input: ProjectScan column_list=[o.x#1]
         exprs: column=o.x#1 INT64 expr=Literal(Int64(1), INT64)
@@ -939,11 +939,11 @@ SELECT (SELECT COUNT(*) OVER (ORDER BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 
 SELECT x, RANK() OVER (ORDER BY SUM(x)) FROM UNNEST([1, 2]) AS x GROUP BY x
   tree: QueryStmt
     output_columns: name=x column=$groupby.x#4 INT64
-    output_columns: name=$col2 column=$analytic.$analytic1#5 INT64
-    query: ProjectScan column_list=[$groupby.x#4, $analytic.$analytic1#5]
-      input: AnalyticScan column_list=[$groupby.x#4, $aggregate.$agg1#2, $analytic.$analytic1#5]
+    output_columns: name=$col2 column=$analytic.$analytic1#3 INT64
+    query: ProjectScan column_list=[$groupby.x#4, $analytic.$analytic1#3]
+      input: AnalyticScan column_list=[$groupby.x#4, $aggregate.$agg1#2, $analytic.$analytic1#3]
         function_group_list: order_by=(order_by_item_list=[($aggregate.$agg1#2 INT64)])
-          analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall(rank, INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(rank, INT64)
         input: AggregateScan column_list=[$groupby.x#4, $aggregate.$agg1#2]
           group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef($array.x#1 INT64)
           aggregate_list: column=$aggregate.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)
@@ -978,19 +978,19 @@ SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DES
 # Analytic free select items project below the analytic scan
 SELECT ROW_NUMBER() OVER () + 1 AS rn FROM t
   tree: QueryStmt
-    output_columns: name=rn column=$query.rn#5 INT64
-    query: ProjectScan column_list=[$query.rn#5]
-      exprs: column=$query.rn#5 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#4 INT64), Literal(Int64(1), INT64)], INT64)
-      input: AnalyticScan column_list=[$analytic.$analytic1#4]
+    output_columns: name=rn column=$query.rn#4 INT64
+    query: ProjectScan column_list=[$query.rn#4]
+      exprs: column=$query.rn#4 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#3 INT64), Literal(Int64(1), INT64)], INT64)
+      input: AnalyticScan column_list=[$analytic.$analytic1#3]
         function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
         input: TableScan table=t path=t
 
 # A materialized window column is named after its expression
 SELECT COUNT(*) OVER (ORDER BY s.a DESC) FROM (SELECT STRUCT(1 AS a) AS s)
-  tree: a#4 INT64 expr=GetStructField(ColumnRef($subquery1.s#1 STRUCT<a INT64>), 0, INT64)
+  tree: a#3 INT64 expr=GetStructField(ColumnRef($subquery1.s#1 STRUCT<a INT64>), 0, INT64)
 SELECT COUNT(*) OVER (ORDER BY x, MOD(x, 2)) FROM t
-  tree: $orderbycol2#5 INT64 expr=FunctionCall(mod, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], INT64)
+  tree: $orderbycol2#4 INT64 expr=FunctionCall(mod, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], INT64)
 
 # An aggregate in a window clause aggregates the query
 SELECT ROW_NUMBER() OVER (ORDER BY SUM(x)) FROM (SELECT 1 AS x, 2 AS y) GROUP BY y
@@ -1003,23 +1003,23 @@ SELECT ROW_NUMBER() OVER (PARTITION BY COUNT(*)) FROM (SELECT 1 AS x, 2 AS y)
 # An ordinal in the ORDER BY of a window is a constant
 select row_number() over ( ORDER BY 2)⏎from KeyValue⏎
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#4 INT64
-    query: ProjectScan column_list=[$analytic.$analytic1#4]
-      input: AnalyticScan column_list=[$analytic.$analytic1#4]
-        function_group_list: order_by=(order_by_item_list=[($orderby.$orderbycol1#5 INT64)])
-          analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall(row_number, INT64)
-        input: ProjectScan column_list=[$orderby.$orderbycol1#5]
-          exprs: column=$orderby.$orderbycol1#5 INT64 expr=Literal(Int64(2), INT64)
+    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[$analytic.$analytic1#3]
+        function_group_list: order_by=(order_by_item_list=[($orderby.$orderbycol1#4 INT64)])
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+        input: ProjectScan column_list=[$orderby.$orderbycol1#4]
+          exprs: column=$orderby.$orderbycol1#4 INT64 expr=Literal(Int64(2), INT64)
           input: TableScan table=KeyValue path=KeyValue
 select row_number() over (ORDER BY CAST(2 AS INT64)) from KeyValue
   tree: QueryStmt
-    output_columns: name=$col1 column=$analytic.$analytic1#4 INT64
-    query: ProjectScan column_list=[$analytic.$analytic1#4]
-      input: AnalyticScan column_list=[$analytic.$analytic1#4]
-        function_group_list: order_by=(order_by_item_list=[($orderby.$orderbycol1#5 INT64)])
-          analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall(row_number, INT64)
-        input: ProjectScan column_list=[$orderby.$orderbycol1#5]
-          exprs: column=$orderby.$orderbycol1#5 INT64 expr=Literal(Int64(2), INT64, has_explicit_type)
+    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[$analytic.$analytic1#3]
+        function_group_list: order_by=(order_by_item_list=[($orderby.$orderbycol1#4 INT64)])
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+        input: ProjectScan column_list=[$orderby.$orderbycol1#4]
+          exprs: column=$orderby.$orderbycol1#4 INT64 expr=Literal(Int64(2), INT64, has_explicit_type)
           input: TableScan table=KeyValue path=KeyValue
 
 # Some aggregate functions take DISTINCT over a window
@@ -1083,15 +1083,53 @@ SELECT ML.MAX_ABS_SCALER(x) OVER (PARTITION BY 1) AS c FROM UNNEST([2.5]) AS x
 SELECT ML.LABEL_ENCODER(s) OVER w AS c FROM UNNEST(['a']) AS s WINDOW w AS (PARTITION BY s)
   non-empty OVER() clause is disallowed for function 'ml.label_encoder'
 
-# QUALIFY resolves twice, and a subquery with several lists of that kind keeps its first tree only
-# if it reads the same columns
+# Where only QUALIFY aggregates, its own errors over the rows come before those of the select list
+SELECT x AS a FROM UNNEST([1]) AS x QUALIFY SUM(nosuch) = 1
+  Unrecognized name: nosuch at [1:49]
+SELECT x AS a FROM UNNEST([1]) AS x QUALIFY SUM(a) = 1
+  SELECT list expression references table alias x which is neither grouped nor aggregated at [1:8]
+SELECT 1 FROM (SELECT 1 AS x) QUALIFY NTILE(x) OVER (ORDER BY COUNT(*)) IS NOT NULL
+  The argument to NTILE must be a literal or query parameter at [1:45]
+
+# Without GROUP BY and without an aggregate in the select list, QUALIFY resolves before the errors of
+# the select list, of HAVING, and of a window that reads an alias of a window function
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) QUALIFY RANK() OVER (ORDER BY r) = d
+  No matching signature for operator = for argument types: INT64, DATE
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, DATE} at [1:87]
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) QUALIFY SUM(r) OVER () = nope
+  Unrecognized name: nope at [1:104]
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) QUALIFY RANK() OVER (ORDER BY (SELECT r)) = d
+  No matching signature for operator = for argument types: INT64, DATE
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, DATE} at [1:87]
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) QUALIFY RANK() OVER (ORDER BY r) = 1 AND a
+  No matching signature for operator AND
+    Argument types: BOOL, INT64
+    Signature: BOOL AND ([BOOL, ...])
+      Argument 2: Unable to coerce type INT64 to expected type BOOL at [1:87]
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) HAVING a > 1 QUALIFY RANK() OVER (ORDER BY a) = d
+  No matching signature for operator = for argument types: INT64, DATE
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, DATE} at [1:100]
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) HAVING a > 1 QUALIFY RANK() OVER (ORDER BY r) = 1
+  The HAVING clause requires GROUP BY or aggregation to be present at [1:86]
+SELECT a, ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) QUALIFY RANK() OVER (ORDER BY r) = 1 AND COUNT(*) = 1
+  SELECT list expression references column a which is neither grouped nor aggregated at [1:8]
+SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS a, DATE '2024-01-01' AS d) QUALIFY RANK() OVER (ORDER BY r) = 1
+  Column r contains an analytic function, which is not allowed in Window ORDER BY at [1:109]
+
+# A subquery in QUALIFY reads the rows, the select list and window results
 SELECT x + 1 AS k, ROW_NUMBER() OVER () AS r FROM UNNEST([1]) AS x QUALIFY r = (SELECT k + r + x + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))
-  tree: parameter_list=[($array.x#1 INT64), ($query.k#8 INT64), ($analytic.r#9 INT64)]
+  tree: parameter_list=[($array.x#1 INT64), ($analytic.r#2 INT64), ($query.k#3 INT64)]
 SELECT x + 1 AS k FROM UNNEST([1]) AS x QUALIFY 1 = (SELECT MAX(q) FROM UNNEST([1]) AS q WHERE EXISTS(SELECT k + q) QUALIFY ROW_NUMBER() OVER () = 1) AND ROW_NUMBER() OVER () = 1
-  tree: SubqueryExpr(Exists, parameter_list=[($array.q#3 INT64), ($query.k#8 INT64, is_correlated)], BOOL)
+  tree: SubqueryExpr(Exists, parameter_list=[($query.k#2 INT64, is_correlated), ($array.q#3 INT64)], BOOL)
 SELECT 1 FROM (SELECT 1 AS x, 3 AS y) QUALIFY SUM(3) = (SELECT 5 AS y FROM UNNEST([1, 2]) AS x QUALIFY MAX(y) = y AND ROW_NUMBER() OVER () = 1) AND ROW_NUMBER() OVER () = 1
 SELECT 5 AS x FROM UNNEST([1]) AS x QUALIFY SUM((SELECT x + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))) = 1 AND ROW_NUMBER() OVER () = 1
-  tree: AggregateFunctionCall(sum, args=[SubqueryExpr(Scalar, parameter_list=[($pre_groupby.x#9 INT64)], INT64)], INT64)
+  tree: AggregateFunctionCall(sum, args=[SubqueryExpr(Scalar, parameter_list=[($pre_groupby.x#2 INT64)], INT64)], INT64)
 SELECT 1 AS k FROM UNNEST([1]) AS x QUALIFY SUM(x) = (SELECT x + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1)) AND ROW_NUMBER() OVER () = 1
   SELECT without FROM clause expression references table alias x which is neither grouped nor aggregated at [1:62]
 SELECT ROW_NUMBER() OVER () AS k FROM UNNEST([1]) AS x QUALIFY SUM((SELECT k + (SELECT MAX(q) FROM UNNEST([1]) AS q QUALIFY ROW_NUMBER() OVER () = 1))) OVER () = 1

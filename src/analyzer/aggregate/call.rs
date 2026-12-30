@@ -11,12 +11,6 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let (span, modifiers) = (call.span, call.modifiers);
-        if let Some(argument) = self.take_provisional_grouping_call(&function, span) {
-            return self.finish_grouping_call(span, argument);
-        }
-        if let Some(hoisted) = self.already_hoisted_call(span) {
-            return Ok(hoisted);
-        }
         if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::Forbidden {
             return self.resolve_horizontal_aggregate(function, call, scope);
         }
@@ -117,7 +111,9 @@ impl Analyzer<'_> {
                     );
                 }
                 if self.open_aggregation().is_some_and(|agg| agg.has_group_by) {
-                    return self.finish_grouping_call(call.span, grouping_argument(*resolved));
+                    let argument = resolved.args.last();
+                    let argument = argument.expect("GROUPING requires one argument");
+                    return self.finish_grouping_call(call.span, argument);
                 }
             }
             if self.privacy_mode() == Some(PrivacyMode::DifferentialPrivacy)
@@ -344,12 +340,18 @@ impl Analyzer<'_> {
             .expr_context
             .column_alias_for_top_level(span, || numbered_name("$agg", ordinal));
         let producer = self.aggregation_column_producer(AGGREGATE_PRODUCER);
+        let is_grouping = is_grouping_call(&call);
         let computed = self.compute_column(producer, alias, call);
         let column = computed.column.clone();
         self.note_aggregate_column(&column);
+        if is_grouping {
+            self.note_row_read(self.enclosing_queries.len(), Some(&column), &[]);
+        }
         let agg = self.aggregation_mut();
         agg.has_aggregation = true;
-        agg.resolved_calls.insert(span, column.clone());
+        if is_grouping {
+            agg.provisional_grouping_calls.push((column.id, span));
+        }
         // The aggregates nested in a multi-level one range over the same rows.
         if !agg.is_multi_level
             && let Some(Some(variable)) = agg.row_range.take()
@@ -369,46 +371,53 @@ impl Analyzer<'_> {
         self.aggregation_mut().column_ids.insert(column.id);
     }
 
-    /// The argument of a GROUPING call that resolved as an aggregate before the GROUP BY did,
-    /// whose key it can name now.
-    fn take_provisional_grouping_call(
-        &mut self,
-        function: &Function,
-        span: Span,
-    ) -> Option<r::Expr> {
-        let agg = self.block.aggregation.as_mut()?;
-        if *function != Function::Builtin(BuiltinFunction::Grouping) || !agg.has_group_by {
-            return None;
+    /// Makes the GROUPING calls that resolved before the GROUP BY did name its keys. One that names
+    /// none stays as it is, as do all where there is no GROUP BY.
+    pub(crate) fn finish_provisional_grouping_calls(&mut self) {
+        let agg = self.aggregation_mut();
+        if !agg.has_group_by {
+            return;
         }
-        let id = agg.resolved_calls.get(&span)?.id;
-        let mut calls = agg.aggregate_list.iter();
-        let at = calls
-            .position(|computed| computed.column.id == id)
-            .expect("a provisional GROUPING call is in aggregate_list");
-        match agg.aggregate_list.remove(at).expr {
-            r::Expr::AggregateFunctionCall(call) => Some(grouping_argument(*call)),
-            _ => unreachable!("GROUPING resolves to an aggregate function call"),
+        let calls = std::mem::take(&mut agg.provisional_grouping_calls);
+        for (id, span) in calls {
+            let agg = self.aggregation();
+            let mut aggregates = agg.aggregate_list.iter();
+            let at = aggregates.position(|computed| computed.column.id == id);
+            let at = at.expect("a provisional GROUPING call is in aggregate_list");
+            let call = agg.aggregate_list[at].expr.as_aggregate_call();
+            let argument = call.and_then(|call| call.args.last());
+            let key = argument.and_then(|argument| agg.key_of_grouping_call(argument));
+            if let Some(key) = key.cloned() {
+                let output = self.add_grouping_call(key);
+                let agg = self.aggregation_mut();
+                agg.aggregate_list.remove(at);
+                agg.grouped.insert(id, output);
+            } else {
+                self.aggregation_mut()
+                    .provisional_grouping_calls
+                    .push((id, span));
+            }
         }
     }
 
-    fn finish_grouping_call(&mut self, span: Span, argument: r::Expr) -> Result<r::Expr> {
-        let agg = self.aggregation();
-        let key = agg
-            .expression_key(&argument)
-            .or_else(|| agg.definition_key(&argument));
-        let Some(group_by_column) = key.cloned() else {
+    fn finish_grouping_call(&mut self, span: Span, argument: &r::Expr) -> Result<r::Expr> {
+        let Some(key) = self.aggregation().key_of_grouping_call(argument).cloned() else {
             reject!(span, "{GROUPING_NEEDS_A_GROUP_BY_KEY}");
         };
-        let name = numbered_name("$grouping_call", agg.grouping_call_list.len() + 1);
+        Ok(r::Expr::local_column_ref(self.add_grouping_call(key)))
+    }
+
+    fn add_grouping_call(&mut self, group_by_column: r::ResolvedColumn) -> r::ResolvedColumn {
+        let ordinal = self.aggregation().grouping_call_list.len() + 1;
+        let name = numbered_name("$grouping_call", ordinal);
         let output_column = self.new_column("$grouping_call", name, Type::Int64);
-        let agg = self.aggregation_mut();
-        agg.grouping_call_list.push(r::GroupingCall {
+        let calls = &mut self.aggregation_mut().grouping_call_list;
+        calls.push(r::GroupingCall {
             group_by_column,
             output_column: output_column.clone(),
         });
-        agg.resolved_calls.insert(span, output_column.clone());
         self.note_aggregate_column(&output_column);
-        Ok(r::Expr::local_column_ref(output_column))
+        output_column
     }
 
     /// The scope for the arguments of an aggregate call in `scope`.
@@ -428,7 +437,7 @@ impl Analyzer<'_> {
             },
             stage: match self.expr_context.stage {
                 Stage::AfterDistinct => Stage::AfterDistinct,
-                Stage::BeforeGrouping | Stage::AfterGrouping => Stage::BeforeGrouping,
+                _ => Stage::BeforeGrouping,
             },
             select_item: None,
             ..self.expr_context
@@ -456,8 +465,10 @@ impl Analyzer<'_> {
     }
 }
 
-fn grouping_argument(mut call: r::AggregateCall) -> r::Expr {
-    call.args.pop().expect("GROUPING requires one argument")
+impl Aggregation {
+    fn key_of_grouping_call(&self, argument: &r::Expr) -> Option<&r::ResolvedColumn> {
+        (self.expression_key(argument)).or_else(|| self.definition_key(argument))
+    }
 }
 
 /// The modifiers of a call that has none.

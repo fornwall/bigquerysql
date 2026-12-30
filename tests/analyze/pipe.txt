@@ -273,21 +273,21 @@ FROM t |> WINDOW SUM(x) OVER (ORDER BY label) AS running
   tree: QueryStmt
     output_columns: name=x column=t.x#1 INT64
     output_columns: name=label column=t.label#2 STRING
-    output_columns: name=running column=$analytic.running#4 INT64
-    query: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.running#4]
+    output_columns: name=running column=$analytic.running#3 INT64
+    query: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.running#3]
       function_group_list: order_by=(order_by_item_list=[(t.label#2 STRING)])
-        analytic_function_list: column=$analytic.running#4 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
+        analytic_function_list: column=$analytic.running#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
       input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 FROM t |> WINDOW SUM(x) OVER () + 1 AS s
   tree: QueryStmt
     output_columns: name=x column=t.x#1 INT64
     output_columns: name=label column=t.label#2 STRING
-    output_columns: name=s column=$pipe_window.s#5 INT64
-    query: ProjectScan column_list=[t.x#1, t.label#2, $pipe_window.s#5]
-      exprs: column=$pipe_window.s#5 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#4 INT64), Literal(Int64(1), INT64)], INT64)
-      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#4]
+    output_columns: name=s column=$pipe_window.s#4 INT64
+    query: ProjectScan column_list=[t.x#1, t.label#2, $pipe_window.s#4]
+      exprs: column=$pipe_window.s#4 INT64 expr=FunctionCall($add, args=[ColumnRef($analytic.$analytic1#3 INT64), Literal(Int64(1), INT64)], INT64)
+      input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
         function_group_list:
-          analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # Pipe drop rename and as rewrite the namelist and add no scan
@@ -435,8 +435,8 @@ FROM t |> UNION ALL BY NAME (SELECT 'b' AS label, 2 AS x), (SELECT 3 AS x, 'c' A
 
 # Pipe window appends analytic columns to the input table
 FROM t |> EXTEND SUM(x) OVER (ORDER BY label) AS running
-  tree: name=running column=$analytic.running#4 INT64
-  tree: running#4 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
+  tree: name=running column=$analytic.running#3 INT64
+  tree: running#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], window_frame=(Range, UnboundedPreceding, CurrentRow), INT64)
 
 # Pipe aggregate resolves group aliases ordering and rollup
 FROM t |> AGGREGATE COUNT(*) AS c GROUP BY MOD(x, 2) AS parity

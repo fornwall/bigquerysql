@@ -1,3 +1,4 @@
+use crate::analyzer::aggregate::Rows;
 use crate::analyzer::expr::flatten::FlattenedArrays;
 use crate::analyzer::expr::suggestion::closest_name;
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
@@ -38,7 +39,7 @@ impl Analyzer<'_> {
         let (mut expr, consumed) = match scope.lookup(first) {
             Lookup::Range(range_var) if let Some(value_table) = range_var.value_table() => {
                 if let Some(field) = path.names.get(1)
-                    && self.grouping_rewrite_of(&value_table.column).is_none()
+                    && !matches!(self.rows_of(&value_table.column), Rows::Grouped(_))
                     && matches!(value_table.lookup_field(&field.name), Lookup::Ambiguous)
                 {
                     reject!(

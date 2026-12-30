@@ -71,9 +71,9 @@ fn a_json_literal_nests_at_most_500_deep_in_a_query() {
     );
 }
 
-/// GoogleSQL resolves some clauses twice, which doubles its work with each level.
+/// Resolving a clause twice, as GoogleSQL does with some, would double the work with each level.
 #[test]
-fn nested_queries_look_up_the_innermost_table_a_bounded_number_of_times() {
+fn nested_queries_look_up_the_innermost_table_once() {
     const LEVELS: usize = 14;
     // `{k}` is a column of the level and `{outer}` one of the level around it.
     let lists = [
@@ -96,6 +96,7 @@ fn nested_queries_look_up_the_innermost_table_a_bounded_number_of_times() {
         "{k} + 1 AS a FROM UNNEST([0]) AS {k} QUALIFY ROW_NUMBER() OVER () = (SELECT a + {})",
         "ROW_NUMBER() OVER () AS a FROM UNNEST([0]) QUALIFY a = (SELECT a + {})",
         "1 FROM UNNEST([0]) AS {k} QUALIFY SUM((SELECT {k} + {})) = ROW_NUMBER() OVER ()",
+        "5 AS {k} FROM UNNEST([0]) AS {k} QUALIFY SUM((SELECT {k} + {})) = ROW_NUMBER() OVER ()",
         "1 AS a FROM UNNEST([0]) AS {k} QUALIFY SUM({k}) = ROW_NUMBER() OVER (ORDER BY (SELECT a + {}))",
     ];
     let failing = [
@@ -119,7 +120,7 @@ fn nested_queries_look_up_the_innermost_table_a_bounded_number_of_times() {
             let sql = format!("SELECT {sql} FROM UNNEST([0]) AS k0");
             let (is_accepted, lookups) = table_lookups(&sql);
             assert_eq!(is_accepted, is_valid, "{select}");
-            assert!(lookups <= 4, "{lookups} lookups: {select}");
+            assert_eq!(lookups, 1, "{select}");
         }
     });
 }

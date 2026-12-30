@@ -1,7 +1,110 @@
 use super::*;
-use crate::analyzer::NamedColumn;
+use crate::analyzer::expr::subquery::{for_each_column_reference, parameter_list, sort_parameters};
+use crate::analyzer::prune::referenced_column_ids;
 use crate::analyzer::scope::{RangeVariable, shared_names};
+use crate::analyzer::select::ResolutionTrace;
+use crate::analyzer::{NamedColumn, SelectKind};
 use crate::ast::visit::Node;
+use crate::resolved::visit::{NodeMut, Visitable as _, VisitableMut as _};
+use std::ops::Range;
+
+/// A read of the rows of a query by its select list, for which a grouping has to have a key.
+pub(crate) struct RowRead {
+    /// How many queries are around the one whose rows it reads.
+    level: usize,
+    /// The column, or that of a GROUPING call, which has to name a key; `None` for a table alias,
+    /// which is no key.
+    column: Option<usize>,
+    /// The names after that of the column.
+    fields: Vec<ast::Identifier>,
+}
+
+/// The rows of the query that has a column, at the stage at which an expression reads it.
+pub(crate) enum Rows<'a> {
+    Ungrouped,
+    /// Read by the select list of the query that has `level` queries around it, before it is known
+    /// whether that groups them.
+    Undecided {
+        level: usize,
+    },
+    Grouped(&'a Aggregation),
+}
+
+impl Aggregation {
+    fn has_key_for(&self, read: &RowRead) -> bool {
+        read.column.is_some_and(|id| {
+            self.grouped.contains_key(&id)
+                || self.grouped_path_prefix(id, &read.fields).is_some()
+                || !self.has_group_by && self.produces(id)
+        })
+    }
+
+    /// The key that takes the place of `expr`, a field of a column that is no key.
+    fn grouped_field(&self, expr: &r::Expr) -> Option<&r::ResolvedColumn> {
+        if self.grouped_paths.is_empty() {
+            return None;
+        }
+        let (column, names) = field_path(expr)?;
+        let mut paths = self.grouped_paths.iter();
+        let (.., key) = paths.find(|(base, path, _)| {
+            *base == column.id && path.len() == names.len() && starts_with_names(&names, path)
+        })?;
+        (!self.grouped.contains_key(&column.id)).then_some(key)
+    }
+
+    /// Makes `expr` read the keys in place of the rows, of which it reads nothing else.
+    pub(crate) fn read_keys(&self, expr: &mut r::Expr) {
+        let mut replaces_a_field = false;
+        // `s.a.b` comes before the `s.a` in it, so that the longest path is replaced.
+        expr.for_each_node_mut(|node| {
+            if let NodeMut::Expr(expr) = node
+                && let Some(key) = self.grouped_field(expr)
+                && let Some(&r::Expr::ColumnRef { is_correlated, .. }) = field_path_root(expr)
+            {
+                let column = key.clone();
+                **expr = r::Expr::ColumnRef {
+                    column,
+                    is_correlated,
+                };
+                replaces_a_field = true;
+            }
+            for_each_column_reference(node, &mut |column, _| {
+                if let Some(key) = self.grouped.get(&column.id) {
+                    column.clone_from(key);
+                }
+            });
+            if let Some((parameters, _)) = parameter_list(node) {
+                sort_parameters(parameters);
+            }
+        });
+        if !replaces_a_field {
+            return;
+        }
+        // The parameters still name the columns whose fields the keys replaced.
+        expr.for_each_node_mut(|node| {
+            let Some((parameters, subquery)) = parameter_list(node) else {
+                return;
+            };
+            let paths = &self.grouped_paths;
+            let has_grouped_field =
+                |read: &r::KeyColumnRef| paths.iter().any(|(base, ..)| *base == read.column.id);
+            let Some(at) = parameters.iter().position(has_grouped_field) else {
+                return;
+            };
+            let is_correlated = parameters[at].is_correlated;
+            parameters.retain(|read| !has_grouped_field(read));
+            let mut read = ColumnIdSet::default();
+            referenced_column_ids(subquery.as_node(), &mut read);
+            let keys = paths.iter().map(|(.., key)| key);
+            let keys = keys.filter(|key| read.contains(key.id));
+            parameters.extend(keys.map(|key| r::KeyColumnRef {
+                column: key.clone(),
+                is_correlated,
+            }));
+            sort_parameters(parameters);
+        });
+    }
+}
 
 impl Analyzer<'_> {
     pub(crate) fn select_item_calls(&self, item: &SelectItem<'_>) -> CallKinds {
@@ -66,51 +169,93 @@ impl Analyzer<'_> {
         validate_aggregate_and_analytic_support(calls, false, name, &self.expr_context, at)
     }
 
-    /// Resolves again an item of a list that aggregates or that calls window functions.
-    pub(crate) fn second_pass_item(
+    /// `item`, which read the rows, as it reads the groups.
+    pub(crate) fn select_item_after_grouping(
         &mut self,
         index: usize,
-        item: &SelectItem<'_>,
+        item: &mut SelectItem<'_>,
+        kind: SelectKind,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if let Some(expr) = self.resolve_dot_star_second_pass(item, scope)? {
-            return Ok(expr);
+        let grouping = self.aggregation();
+        if let Some(key) = grouping.select_item_keys.get(&index) {
+            return Ok(r::Expr::local_column_ref(key.clone()));
         }
-        if let Some(agg) = &self.block.aggregation
-            && let Some(column) = agg.select_item_keys.get(&index)
-        {
-            return Ok(r::Expr::local_column_ref(column.clone()));
-        }
-        let Some(ast) = item.ast() else {
-            if !self.aggregates() {
-                return Ok(item.resolved.clone());
-            }
-            let not_grouped = |name: &str| {
-                Err(invalid!(
+        let Some((written, trace)) = item.written() else {
+            let (column, name) = match &item.resolved {
+                r::Expr::ColumnRef { column, .. } => (Some(column), &column.name),
+                _ => (None, &item.name),
+            };
+            let Some(key) = column.and_then(|column| grouping.grouped.get(&column.id)) else {
+                reject!(
                     item.span(),
                     "Star expansion expression references column {name} which is neither grouped \
                      nor aggregated"
-                ))
+                );
             };
-            let r::Expr::ColumnRef { column, .. } = &item.resolved else {
-                return not_grouped(&item.name);
-            };
-            return match self.aggregation().grouped.get(&column.id) {
-                Some(post) => Ok(r::Expr::local_column_ref(post.clone())),
-                None => not_grouped(&column.name),
-            };
+            return Ok(r::Expr::local_column_ref(key.clone()));
         };
-        let aggregation = self.open_aggregation();
-        let key = aggregation.and_then(|agg| agg.expression_key(&item.resolved));
-        let Some(key) = key.cloned() else {
-            return self.resolve_expr(ast, scope);
+        if !self.reads_only_keys(trace) {
+            // The column of the GROUP BY expression stands in for an item that does not resolve on
+            // its own.
+            if let Some(key) = grouping.expression_key(&item.resolved) {
+                return Ok(r::Expr::local_column_ref(key.clone()));
+            }
+            let context = ExprContext {
+                clause: kind.clause_after_grouping(),
+                ..kind.expr_context()
+            };
+            return Err(self.refused_read_error(context, written, scope));
+        }
+        let mut expr = match grouping.precomputed_definition(&item.resolved) {
+            Some(definition) => {
+                let definition = definition.clone();
+                self.with_columns_of_its_own(definition, trace.column_ids.clone())
+            }
+            None => item.take_resolved(),
         };
-        // The column of the GROUP BY expression stands in for an item that does not resolve on
-        // its own.
-        let outer = std::mem::replace(&mut self.discards_ungrouped_reference_error, true);
-        let item = self.resolve_expr(ast, scope);
-        self.discards_ungrouped_reference_error = outer;
-        Ok(item.unwrap_or_else(|_| r::Expr::local_column_ref(key)))
+        self.aggregation().read_keys(&mut expr);
+        Ok(expr)
+    }
+
+    /// Whether each row read of `trace` has a key.
+    pub(crate) fn reads_only_keys(&self, trace: &ResolutionTrace) -> bool {
+        let (level, grouping) = (self.enclosing_queries.len(), self.aggregation());
+        let mut reads = self.row_reads[trace.reads.clone()].iter();
+        reads.all(|read| read.level != level || grouping.has_key_for(read))
+    }
+
+    /// The error of `expr`, which reads what it may not: resolving it after the select list gives
+    /// it.
+    pub(crate) fn refused_read_error(
+        &mut self,
+        mut context: ExprContext,
+        expr: &ast::Expr,
+        scope: &Scope,
+    ) -> Error {
+        context.stage = self.stage_after_select_list();
+        self.reset_analytic();
+        // `expect_err` would link the `Debug` of the resolved tree.
+        let Err(error) = self.resolve_expr_in(context, expr, scope) else {
+            panic!("a read that was refused is an error");
+        };
+        error
+    }
+
+    /// `copy` of an expression that made the columns `ids`, with new ones in their place.
+    fn with_columns_of_its_own(&mut self, mut copy: r::Expr, ids: Range<usize>) -> r::Expr {
+        if ids.is_empty() {
+            return copy;
+        }
+        let offset = self.next_column_id - ids.start;
+        self.next_column_id += ids.len();
+        for id in ids.clone() {
+            if self.recorded_column_access.contains(id) {
+                self.recorded_column_access.insert(id + offset);
+            }
+        }
+        copy.map_column_ids(|id| if ids.contains(&id) { id + offset } else { id });
+        copy
     }
 
     pub(crate) fn resolve_ordering_expr(
@@ -182,17 +327,16 @@ impl Analyzer<'_> {
                 continue;
             }
             let name = Arc::clone(&item.name);
-            let null = r::Expr::literal(r::Value::Null, Type::Int64);
-            let expr = std::mem::replace(&mut item.resolved, null);
-            let computed = self.compute_column(PRE_GROUP_BY_PRODUCER, name, expr);
+            let computed = self.compute_column(PRE_GROUP_BY_PRODUCER, name, item.take_resolved());
             item.resolved = r::Expr::local_column_ref(computed.column.clone());
             self.recorded_column_access.insert(computed.column.id);
             self.aggregation_mut().pre_aggregate_list.push(computed);
         }
     }
 
-    /// Lets the aggregate arguments in the clauses after the select list read its aliases.
-    pub(crate) fn aggregate_argument_scope(&mut self, items: &[SelectItem<'_>]) {
+    /// The scope of the aggregate arguments in the clauses after the select list, which may read
+    /// its aliases.
+    pub(crate) fn aggregate_argument_scope(&self, items: &[SelectItem<'_>]) -> Scope {
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
         let mut name_errors = Vec::new();
         let names = Names::new(items);
@@ -213,9 +357,11 @@ impl Analyzer<'_> {
                 name_errors.push((name.to_string(), message.into()));
             }
         }
-        let scope = &mut self.aggregation_mut().pre_scope;
-        scope.select_aliases = shared_names(aliases);
-        scope.name_errors = Rc::new(name_errors);
+        Scope {
+            select_aliases: shared_names(aliases),
+            name_errors: Rc::new(name_errors),
+            ..self.aggregation().pre_scope.clone()
+        }
     }
 
     pub(crate) fn resolve_having(
@@ -250,45 +396,83 @@ impl Analyzer<'_> {
         Ok(predicate)
     }
 
-    pub(crate) fn grouping_rewrite_of(&self, column: &r::ResolvedColumn) -> Option<&Aggregation> {
-        if self.is_correlated_column(column) {
-            return self.enclosing_grouping_rewrite_of(column);
+    /// What the expression being resolved reads of `column`.
+    pub(crate) fn rows_of(&self, column: &r::ResolvedColumn) -> Rows<'_> {
+        let level = self.enclosing_queries.len();
+        let (level, stage, aggregation) = if self.is_correlated_column(column) {
+            let mut queries = self.enclosing_queries.iter();
+            let Some(level) = queries.rposition(|query| query.scope.holds(column)) else {
+                return Rows::Ungrouped;
+            };
+            let query = &self.enclosing_queries[level];
+            (level, query.stage, query.block.aggregation.as_deref())
+        } else {
+            (level, self.expr_context.stage, self.open_aggregation())
+        };
+        match (stage, aggregation) {
+            (Stage::SelectList, _) => Rows::Undecided { level },
+            (Stage::AfterGrouping | Stage::AfterDistinct, Some(grouping)) => {
+                Rows::Grouped(grouping)
+            }
+            _ => Rows::Ungrouped,
         }
-        let aggregation = self.open_aggregation();
-        aggregation.filter(|_| self.expr_context.stage != Stage::BeforeGrouping)
+    }
+
+    pub(super) fn note_row_read(
+        &mut self,
+        level: usize,
+        column: Option<&r::ResolvedColumn>,
+        fields: &[ast::Identifier],
+    ) {
+        self.row_reads.push(RowRead {
+            level,
+            column: column.map(|column| column.id),
+            fields: fields.to_vec(),
+        });
     }
 
     /// Whether `range_var` is a table alias whose columns a grouping replaced.
-    pub(crate) fn is_grouped_table_alias(&self, range_var: &RangeVariable) -> bool {
-        range_var.value_table().is_none()
-            && range_var
-                .all_columns()
-                .any(|named| self.grouping_rewrite_of(&named.column).is_some())
+    pub(crate) fn is_grouped_table_alias(&mut self, range_var: &RangeVariable) -> bool {
+        let Some(named) = range_var.all_columns().next() else {
+            return false;
+        };
+        if range_var.value_table().is_some() {
+            return false;
+        }
+        match self.rows_of(&named.column) {
+            Rows::Ungrouped => false,
+            Rows::Undecided { level } => {
+                self.note_row_read(level, None, &[]);
+                false
+            }
+            Rows::Grouped(_) => true,
+        }
     }
 
     /// What the first `read` names of `path` stand for, and how many names that takes: `column`
     /// or, after a grouping, the key that is the column or a field of it that `path` reads. An
     /// error puts `noun` before a path of one name.
     pub(crate) fn column_or_group_key(
-        &self,
+        &mut self,
         column: &r::ResolvedColumn,
         path: &ast::PathExpression,
         read: usize,
         noun: &str,
         at: Span,
     ) -> Result<(r::Expr, usize)> {
-        let grouping = self.grouping_rewrite_of(column);
-        let Some(grouping) = grouping.filter(|grouping| !grouping.produces(column.id)) else {
-            return Ok((self.column_ref(column), read));
+        let grouping = match self.rows_of(column) {
+            Rows::Grouped(grouping) if !grouping.produces(column.id) => grouping,
+            Rows::Undecided { level } => {
+                self.note_row_read(level, Some(column), &path.names[read..]);
+                return Ok((self.column_ref(column), read));
+            }
+            _ => return Ok((self.column_ref(column), read)),
         };
         if let Some(key) = grouping.grouped.get(&column.id) {
             return Ok((self.column_ref(key), read));
         }
         if let Some((key, fields)) = grouping.grouped_path_prefix(column.id, &path.names[read..]) {
             return Ok((self.column_ref(key), read + fields));
-        }
-        if self.discards_ungrouped_reference_error {
-            reject!(at, "");
         }
         Err(invalid!(
             at,

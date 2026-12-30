@@ -107,7 +107,7 @@ impl Analyzer<'_> {
         };
         let enclosing = self.block.aggregation.replace(Box::new(local));
         for expr in inherited {
-            if field_path_root(&expr).is_some() && !reads_correlated_column(&expr) {
+            if is_local_path(&expr) {
                 self.add_aggregate_group_key(expr);
             } else {
                 self.new_column_id();
@@ -249,7 +249,7 @@ impl Analyzer<'_> {
     /// The multi-level aggregation past whose GROUP BY the expression being resolved is.
     pub(crate) fn own_multi_level_grouping(&self) -> Option<&Aggregation> {
         let local = self.open_aggregation();
-        local.filter(|agg| self.expr_context.stage != Stage::BeforeGrouping && agg.is_multi_level)
+        local.filter(|agg| self.expr_context.stage.follows_grouping() && agg.is_multi_level)
     }
 
     pub(crate) fn multi_level_argument_grouping(&self) -> Option<&Aggregation> {

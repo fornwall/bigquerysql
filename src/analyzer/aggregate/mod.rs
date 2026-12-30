@@ -38,6 +38,7 @@ pub(super) use group_key::{group_key_hash, same_expression_for_group_by, same_fi
 pub(super) use horizontal::HorizontalAggregateInput;
 pub(super) use measure::{aggregate_measures, measured_field};
 use modifiers::grouping_or_filter_modifier;
+pub(super) use post_grouping::{RowRead, Rows};
 
 pub(super) const GROUP_BY_PRODUCER: &str = "$groupby";
 
@@ -95,7 +96,7 @@ pub(super) struct Aggregation {
     is_multi_level: bool,
     privacy_options: Vec<r::ResolvedOption>,
     /// What aggregate arguments resolve in.
-    pre_scope: Scope,
+    pub(crate) pre_scope: Scope,
     group_by_list: Vec<r::ComputedColumn>,
     /// The keys by the hash of their expression and of their definition.
     group_key_index: HashIndex,
@@ -104,7 +105,10 @@ pub(super) struct Aggregation {
     grouping_set_list: Vec<r::GroupingSet>,
     /// The columns of the three lists, or the partitioning columns of MATCH_RECOGNIZE.
     column_ids: ColumnIdSet,
-    resolved_calls: HashMap<Span, r::ResolvedColumn>,
+    /// The GROUPING calls in `aggregate_list`, by the ids of their columns. A GROUP BY makes one of
+    /// `grouping_call_list` of each that names a key.
+    provisional_grouping_calls: Vec<(usize, Span)>,
+    /// What takes the place of a column after the grouping, by id.
     grouped: HashMap<usize, r::ResolvedColumn>,
     grouped_paths: Vec<(usize, Vec<String>, r::ResolvedColumn)>,
     /// The keys that are select list items, by the index of the item.
@@ -122,14 +126,6 @@ pub(super) struct Aggregation {
 }
 
 impl Aggregation {
-    pub(super) fn retained_expressions(&self) -> impl Iterator<Item = &r::Expr> {
-        self.group_by_list
-            .iter()
-            .chain(&self.aggregate_list)
-            .chain(&self.pre_aggregate_list)
-            .map(|computed| &computed.expr)
-    }
-
     pub(super) fn aggregates(&self) -> bool {
         self.has_group_by || self.has_aggregation
     }
@@ -202,24 +198,6 @@ impl Aggregation {
         self.column_ids.contains(id)
     }
 
-    /// The grouping key that takes the place of the column `id`.
-    pub(super) fn grouped_column(&self, id: usize) -> Option<&r::ResolvedColumn> {
-        self.grouped.get(&id)
-    }
-
-    /// Whether a field of the column `id` is a grouping key.
-    pub(super) fn groups_by_field_of(&self, id: usize) -> bool {
-        self.grouped_paths.iter().any(|(base, ..)| *base == id)
-    }
-
-    /// The grouping key that takes the place of `expr`, a field of a column.
-    pub(super) fn grouped_field(&self, expr: &r::Expr) -> Option<&r::ResolvedColumn> {
-        let (column, names) = field_path(expr)?;
-        let mut paths = self.grouped_paths.iter();
-        let (.., key) = paths.find(|(base, path, _)| *base == column.id && *path == names)?;
-        Some(key)
-    }
-
     fn grouped_path_prefix(
         &self,
         id: usize,
@@ -234,8 +212,10 @@ impl Aggregation {
             .map(|(_, path, post)| (post, path.len()))
     }
 
+    /// Notes that `column` takes the place of `key`, if that is a column of the rows or a field of
+    /// one.
     fn record_grouped_path(&mut self, key: &r::Expr, column: r::ResolvedColumn) {
-        let Some((base, names)) = field_path(key) else {
+        let Some((base, names)) = field_path(key).filter(|_| is_local_path(key)) else {
             return;
         };
         let base = base.id;
@@ -250,19 +230,9 @@ impl Aggregation {
         }
     }
 
-    /// Where the aggregate call that computes `column` was written.
-    fn call_span(&self, column: &r::ResolvedColumn) -> Option<Span> {
-        let mut calls = self.resolved_calls.iter();
-        calls.find_map(|(span, resolved)| (resolved.id == column.id).then_some(*span))
-    }
-
     fn into_scan(mut self, input: r::Scan) -> Result<r::Scan> {
-        let mut aggregates = self.aggregate_list.iter();
-        if let Some(grouping) = aggregates.find(|computed| is_grouping_call(&computed.expr)) {
-            reject!(
-                self.call_span(&grouping.column),
-                "{GROUPING_NEEDS_A_GROUP_BY_KEY}"
-            );
+        if let Some((_, span)) = self.provisional_grouping_calls.first() {
+            reject!(*span, "{GROUPING_NEEDS_A_GROUP_BY_KEY}");
         }
         let hint_list = std::mem::take(&mut self.hints);
         let input = super::wrap_in_project(input, self.pre_aggregate_list);
@@ -371,7 +341,7 @@ impl Analyzer<'_> {
         for column in columns {
             aggregation.column_ids.insert(column.id);
             let source = super::column_producing_expr_through_projects(input, column);
-            if let Some(source) = source.filter(|source| !reads_correlated_column(source)) {
+            if let Some(source) = source {
                 aggregation.record_grouped_path(source, column.clone());
             }
         }
@@ -393,11 +363,6 @@ impl Analyzer<'_> {
     fn has_grouping_call(&self) -> bool {
         let aggregation = self.open_aggregation();
         aggregation.is_some_and(|agg| !agg.grouping_call_list.is_empty())
-    }
-
-    fn already_hoisted_call(&self, span: Span) -> Option<r::Expr> {
-        let column = self.open_aggregation()?.resolved_calls.get(&span)?;
-        Some(r::Expr::local_column_ref(column.clone()))
     }
 
     pub(super) fn mark_deferred_aggregation(&mut self) {
@@ -518,19 +483,6 @@ impl Analyzer<'_> {
             expr,
         })
     }
-
-    /// Forgets what the pre-pass over QUALIFY resolved, except that the query aggregates.
-    pub(super) fn clear_after_qualify_pre_pass(&mut self) {
-        let aggregation = self.aggregation_mut();
-        *aggregation = Aggregation {
-            graph_operator: aggregation.graph_operator,
-            privacy_mode: aggregation.privacy_mode,
-            privacy_options: std::mem::take(&mut aggregation.privacy_options),
-            pre_scope: aggregation.pre_scope.clone(),
-            has_aggregation: aggregation.has_aggregation,
-            ..Aggregation::default()
-        };
-    }
 }
 
 fn validate_aggregate_and_analytic_support(
@@ -561,15 +513,15 @@ fn validate_aggregate_and_analytic_support(
     ))
 }
 
-fn reads_correlated_column(expr: &r::Expr) -> bool {
-    use crate::resolved::visit::{Node, Visitable as _};
-    expr.descendants().any(|node| {
-        matches!(
-            node,
-            Node::Expr(r::Expr::ColumnRef {
+/// Whether `expr` is a column or argument, or a field of one, that no enclosing query produces.
+fn is_local_path(expr: &r::Expr) -> bool {
+    field_path_root(expr).is_some_and(|root| {
+        !matches!(
+            root,
+            r::Expr::ColumnRef {
                 is_correlated: true,
                 ..
-            })
+            }
         )
     })
 }

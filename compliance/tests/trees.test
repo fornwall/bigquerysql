@@ -16,13 +16,13 @@ SELECT LAG(Key) OVER (ORDER BY Key) FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         +-function_group_list=
@@ -34,7 +34,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:lag(INT64, optional(0) INT64, optional(0) INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
 ==
@@ -43,37 +43,37 @@ SELECT ROW_NUMBER() OVER () FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[$analytic.$analytic1#4]
+        +-column_list=[$analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(table=KeyValue)
         +-function_group_list=
           +-AnalyticFunctionGroup
             +-analytic_function_list=
-              +-$analytic1#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+              +-$analytic1#3 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
 ==
 SELECT SUM(Key) OVER () FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         +-function_group_list=
           +-AnalyticFunctionGroup
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -87,13 +87,13 @@ SELECT SUM(Key) OVER (ORDER BY Value) FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -105,7 +105,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -119,13 +119,13 @@ SELECT SUM(Key) OVER (PARTITION BY Value ORDER BY Key ROWS BETWEEN 1 PRECEDING A
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -141,7 +141,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -156,14 +156,14 @@ SELECT SUM(Key) OVER w, COUNT(*) OVER w FROM KeyValue WINDOW w AS (PARTITION BY 
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#5 AS `$col1` [INT64]
-| +-$analytic.$analytic2#6 AS `$col2` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic2#4 AS `$col2` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=$analytic.[$analytic1#5, $analytic2#6]
+    +-column_list=$analytic.[$analytic1#3, $analytic2#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3, $analytic.$analytic2#4]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -173,7 +173,7 @@ QueryStmt
             |   +-partition_by_list=
             |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#5 :=
+              +-$analytic1#3 :=
               | +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
               |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
               |   +-window_frame=
@@ -182,7 +182,7 @@ QueryStmt
               |       | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
               |       +-end_expr=
               |         +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
-              +-$analytic2#6 :=
+              +-$analytic2#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:$count_star() -> INT64)
                   +-window_frame=
                     +-WindowFrame(frame_unit=ROWS)
@@ -195,14 +195,14 @@ SELECT SUM(Key) OVER (PARTITION BY Value), SUM(Key) OVER (ORDER BY Value) FROM K
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#5 AS `$col1` [INT64]
-| +-$analytic.$analytic2#6 AS `$col2` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic2#4 AS `$col2` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=$analytic.[$analytic1#5, $analytic2#6]
+    +-column_list=$analytic.[$analytic1#3, $analytic2#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3, $analytic.$analytic2#4]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -212,7 +212,7 @@ QueryStmt
           | |   +-partition_by_list=
           | |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
           | +-analytic_function_list=
-          |   +-$analytic1#5 :=
+          |   +-$analytic1#3 :=
           |     +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
           |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
           |       +-window_frame=
@@ -229,7 +229,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic2#6 :=
+              +-$analytic2#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -249,10 +249,10 @@ QueryStmt
     +-column_list=[KeyValue.Key#1]
     +-input_scan=
       +-FilterScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
         +-input_scan=
         | +-AnalyticScan
-        |   +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        |   +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
         |   +-input_scan=
         |   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         |   +-function_group_list=
@@ -264,32 +264,32 @@ QueryStmt
         |       |       +-column_ref=
         |       |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
         |       +-analytic_function_list=
-        |         +-$analytic1#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+        |         +-$analytic1#3 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
         +-filter_expr=
           +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-            +-ColumnRef(type=INT64, column=$analytic.$analytic1#4)
+            +-ColumnRef(type=INT64, column=$analytic.$analytic1#3)
             +-Literal(type=INT64, value=1)
 ==
 SELECT SUM(Key) OVER (PARTITION BY Key + 1 ORDER BY Key * 2) FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
         +-input_scan=
         | +-ProjectScan
-        |   +-column_list=[KeyValue.Key#1, $partitionby.$partitionbycol1#5, $orderby.$orderbycol1#6]
+        |   +-column_list=[KeyValue.Key#1, $partitionby.$partitionbycol1#4, $orderby.$orderbycol1#5]
         |   +-expr_list=
-        |   | +-$partitionbycol1#5 :=
+        |   | +-$partitionbycol1#4 :=
         |   | | +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
         |   | |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
         |   | |   +-Literal(type=INT64, value=1)
-        |   | +-$orderbycol1#6 :=
+        |   | +-$orderbycol1#5 :=
         |   |   +-FunctionCall(GoogleSQL:$multiply(INT64, INT64) -> INT64)
         |   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
         |   |     +-Literal(type=INT64, value=2)
@@ -300,15 +300,15 @@ QueryStmt
             +-partition_by=
             | +-WindowPartitioning
             |   +-partition_by_list=
-            |     +-ColumnRef(type=INT64, column=$partitionby.$partitionbycol1#5)
+            |     +-ColumnRef(type=INT64, column=$partitionby.$partitionbycol1#4)
             +-order_by=
             | +-WindowOrdering
             |   +-order_by_item_list=
             |     +-OrderByItem
             |       +-column_ref=
-            |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#6)
+            |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#5)
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -322,13 +322,13 @@ SELECT FIRST_VALUE(Key IGNORE NULLS) OVER (ORDER BY Value) FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -340,7 +340,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:first_value(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-null_handling_modifier=IGNORE_NULLS
@@ -355,13 +355,13 @@ SELECT COUNT(DISTINCT Key) OVER (PARTITION BY Value) FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -371,7 +371,7 @@ QueryStmt
             |   +-partition_by_list=
             |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:count(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-distinct=TRUE
@@ -386,24 +386,24 @@ SELECT SUM(Key) OVER () + 1 FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$query.$col1#5 AS `$col1` [INT64]
+| +-$query.$col1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$query.$col1#5]
+    +-column_list=[$query.$col1#4]
     +-expr_list=
-    | +-$col1#5 :=
+    | +-$col1#4 :=
     |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
-    |     +-ColumnRef(type=INT64, column=$analytic.$analytic1#4)
+    |     +-ColumnRef(type=INT64, column=$analytic.$analytic1#3)
     |     +-Literal(type=INT64, value=1)
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         +-function_group_list=
           +-AnalyticFunctionGroup
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -2477,16 +2477,16 @@ SELECT Key, ROW_NUMBER() OVER (ORDER BY Value) AS r FROM KeyValue QUALIFY r = 1
 QueryStmt
 +-output_column_list=
 | +-KeyValue.Key#1 AS Key [INT64]
-| +-$analytic.r#4 AS r [INT64]
+| +-$analytic.r#3 AS r [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[KeyValue.Key#1, $analytic.r#4]
+    +-column_list=[KeyValue.Key#1, $analytic.r#3]
     +-input_scan=
       +-FilterScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.r#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.r#3]
         +-input_scan=
         | +-AnalyticScan
-        |   +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.r#4]
+        |   +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.r#3]
         |   +-input_scan=
         |   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         |   +-function_group_list=
@@ -2498,29 +2498,29 @@ QueryStmt
         |       |       +-column_ref=
         |       |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
         |       +-analytic_function_list=
-        |         +-r#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+        |         +-r#3 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
         +-filter_expr=
           +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-            +-ColumnRef(type=INT64, column=$analytic.r#4)
+            +-ColumnRef(type=INT64, column=$analytic.r#3)
             +-Literal(type=INT64, value=1)
 ==
 SELECT PERCENTILE_CONT(Key, 0.5) OVER () FROM KeyValue
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [DOUBLE]
+| +-$analytic.$analytic1#3 AS `$col1` [DOUBLE]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
         +-input_scan=
         | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         +-function_group_list=
           +-AnalyticFunctionGroup
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:percentile_cont(DOUBLE, DOUBLE) -> DOUBLE)
                   +-Cast(INT64 -> DOUBLE)
                   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
@@ -2662,13 +2662,13 @@ SELECT COUNT(*) OVER (PARTITION BY n, s) FROM (SELECT 1 AS n, COLLATE('a', 'und:
 --
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#4 AS `$col1` [INT64]
+| +-$analytic.$analytic1#3 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#4]
+    +-column_list=[$analytic.$analytic1#3]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[$subquery1.n#1, $subquery1.s#2{Collation:"und:ci"}, $analytic.$analytic1#4]
+        +-column_list=[$subquery1.n#1, $subquery1.s#2{Collation:"und:ci"}, $analytic.$analytic1#3]
         +-input_scan=
         | +-ProjectScan
         |   +-column_list=$subquery1.[n#1, s#2]
@@ -2690,7 +2690,7 @@ QueryStmt
             |   | +-ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=$subquery1.s#2{Collation:"und:ci"})
             |   +-collation_list=[_,und:ci]
             +-analytic_function_list=
-              +-$analytic1#4 :=
+              +-$analytic1#3 :=
                 +-AnalyticFunctionCall(GoogleSQL:$count_star() -> INT64)
                   +-window_frame=
                     +-WindowFrame(frame_unit=ROWS)
@@ -3504,13 +3504,13 @@ CREATE VIEW v AS SELECT SUM(x) OVER (PARTITION @123 @{a=1, b=2} BY label ORDER @
 CreateViewStmt
 +-name_path=v
 +-output_column_list=
-| +-$analytic.y#4 AS y [INT64]
+| +-$analytic.y#3 AS y [INT64]
 +-query=
 | +-ProjectScan
-|   +-column_list=[$analytic.y#4]
+|   +-column_list=[$analytic.y#3]
 |   +-input_scan=
 |     +-AnalyticScan
-|       +-column_list=[t.x#1, t.label#2, $analytic.y#4]
+|       +-column_list=[t.x#1, t.label#2, $analytic.y#3]
 |       +-input_scan=
 |       | +-TableScan(column_list=t.[x#1, label#2], table=t, column_index_list=[0, 1])
 |       +-function_group_list=
@@ -3534,7 +3534,7 @@ CreateViewStmt
 |           |     +-c := Literal(type=INT64, value=3)
 |           |     +-d := Literal(type=INT64, value=4)
 |           +-analytic_function_list=
-|             +-y#4 :=
+|             +-y#3 :=
 |               +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
 |                 +-ColumnRef(type=INT64, column=t.x#1)
 |                 +-window_frame=
@@ -3545,7 +3545,7 @@ CreateViewStmt
 |                       +-WindowFrameExpr(boundary_type=CURRENT ROW)
 +-sql="SELECT SUM(x) OVER (PARTITION @123 @{a=1, b=2} BY label ORDER @567 @{c=3, d=4} BY x) AS y FROM t"
 +-column_definition_list=
-  +-ColumnDefinition(name="y", type=INT64, column=v.y#5)
+  +-ColumnDefinition(name="y", type=INT64, column=v.y#4)
 ==
 SELECT 1 IN @{a=1} (SELECT 1)
 --

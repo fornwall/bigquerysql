@@ -34,15 +34,7 @@ impl Analyzer<'_> {
                 };
                 let alias = alias.name.as_str();
                 let expr = analyzer.resolve_expr(value, &visible)?;
-                let computed = match analyzer.block.subqueries.take_variable(value) {
-                    Some(column) => r::ComputedColumn { column, expr },
-                    None => {
-                        let computed = analyzer.compute_column(WITH_EXPR_TABLE, alias.into(), expr);
-                        let subqueries = &mut analyzer.block.subqueries;
-                        subqueries.record_variable(value, &computed.column);
-                        computed
-                    }
-                };
+                let computed = analyzer.compute_column(WITH_EXPR_TABLE, alias.into(), expr);
                 let variables = Rc::make_mut(&mut visible.variables);
                 let variables = variables.last_mut().expect("pushed above");
                 Rc::make_mut(variables).push(NamedColumn::explicit_of(computed.column.clone()));

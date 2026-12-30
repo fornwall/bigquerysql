@@ -445,14 +445,14 @@ SELECT (SELECT o.x AS c FROM KeyValue GROUP BY c ORDER BY o.x LIMIT 1) FROM (SEL
         input: SingleRowScan
 SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
   tree: QueryStmt
-    output_columns: name=$col1 column=$query.$col1#6 INT64
-    query: ProjectScan column_list=[$query.$col1#6]
-      exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
-        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#5]
-          input: ProjectScan column_list=[$analytic.$analytic1#5]
-            input: AnalyticScan column_list=[$analytic.$analytic1#5]
+    output_columns: name=$col1 column=$query.$col1#5 INT64
+    query: ProjectScan column_list=[$query.$col1#5]
+      exprs: column=$query.$col1#5 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
+        subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$analytic.$analytic1#4]
+          input: ProjectScan column_list=[$analytic.$analytic1#4]
+            input: AnalyticScan column_list=[$analytic.$analytic1#4]
               function_group_list: partition_by=(partition_by_list=[(o.x#1 INT64, is_correlated)])
-                analytic_function_list: column=$analytic.$analytic1#5 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+                analytic_function_list: column=$analytic.$analytic1#4 INT64 expr=AnalyticFunctionCall($count_star, window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
               input: TableScan table=KeyValue path=KeyValue
       input: ProjectScan column_list=[o.x#1]
         exprs: column=o.x#1 INT64 expr=Literal(Int64(1), INT64)

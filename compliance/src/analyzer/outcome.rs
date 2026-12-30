@@ -6,6 +6,7 @@ use crate::reference::catalog::{self, MissingObject, missing_object};
 use crate::reference::dump::{
     upstream_debug_string, upstream_error, upstream_expression_debug_string,
 };
+use crate::reference::googlesql_frontend::renumbered;
 use bigquerysql as fe;
 use bigquerysql::ast::{CreateScope, StatementKind, visit::Node};
 use bigquerysql::types::{
@@ -265,6 +266,11 @@ pub(super) fn evaluate_against_recording(case: &Case, catalog: &dyn Catalog) -> 
     let recorded = catalog::with_declared_names(typed);
     let resolved = (Reason::NoError, RESOLVED_SUCCESSFULLY);
     let mut evaluation = Evaluation::new(analyze_case(case, catalog), &recorded, resolved);
+    if evaluation.reason == Some(Reason::WrongTree)
+        && renumbered(&evaluation.actual) == renumbered(recorded.text())
+    {
+        evaluation.reason = None;
+    }
     let turns_on_width = match evaluation.reason {
         Some(Reason::WrongTree) => casts_a_type_to_itself(recorded.text()),
         // The type of a graph element names the types of all its properties.

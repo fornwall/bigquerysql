@@ -311,13 +311,14 @@ pub trait VisitableMut {
     where
         Self: Sized,
     {
-        let mut nodes = Vec::with_capacity(16);
-        nodes.push(self.as_node_mut());
-        while let Some(mut node) = nodes.pop() {
+        let mut nodes = Vec::new();
+        let mut next = Some(self.as_node_mut());
+        while let Some(mut node) = next {
             f(&mut node);
             let first_child = nodes.len();
             node.children(&mut nodes);
             nodes[first_child..].reverse();
+            next = nodes.pop();
         }
     }
 

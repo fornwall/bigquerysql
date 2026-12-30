@@ -227,7 +227,7 @@ impl Analyzer<'_> {
                 select_item: Some((item.expr.span(), Arc::clone(&name))),
                 ..kind.expr_context()
             };
-            let resolved = self.resolve_expr_in(context, &item.expr, scope)?;
+            let (resolved, trace) = self.resolve_traced(context, &item.expr, scope)?;
             if self.expr_calls(&resolved).analytic {
                 reject!(
                     item.expr.span(),
@@ -248,6 +248,7 @@ impl Analyzer<'_> {
                     ast: &item.expr,
                     order: None,
                     group_by_modifier_calls: None,
+                    trace,
                 },
             };
             let name = CaseInsensitiveName(&item.name.name);

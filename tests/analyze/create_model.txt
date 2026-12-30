@@ -144,14 +144,14 @@ CREATE MODEL m TRANSFORM (* EXCEPT (a), ML.STANDARD_SCALER(a) OVER () AS scaled,
   tree: CreateModelStmt name_path=[m]
     option_list: name=model_type value=Literal(String("linear_reg"), STRING)
     output_column_list: name=label column=$create_as.label#2 INT64
-    output_column_list: name=scaled column=$analytic.scaled#4 FLOAT64
-    output_column_list: name=log column=$model.log#5 FLOAT64
-    query: ProjectScan column_list=[$create_as.label#2, $analytic.scaled#4, $model.log#5]
-      input: AnalyticScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#5, $analytic.scaled#4]
+    output_column_list: name=scaled column=$analytic.scaled#3 FLOAT64
+    output_column_list: name=log column=$model.log#4 FLOAT64
+    query: ProjectScan column_list=[$create_as.label#2, $analytic.scaled#3, $model.log#4]
+      input: AnalyticScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#4, $analytic.scaled#3]
         function_group_list:
-          analytic_function_list: column=$analytic.scaled#4 FLOAT64 expr=AnalyticFunctionCall(ml.standard_scaler, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64)
-        input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#5]
-          exprs: column=$model.log#5 FLOAT64 expr=FunctionCall(ln, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64, error_mode=SafeErrorMode)
+          analytic_function_list: column=$analytic.scaled#3 FLOAT64 expr=AnalyticFunctionCall(ml.standard_scaler, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64)
+        input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2, $model.log#4]
+          exprs: column=$model.log#4 FLOAT64 expr=FunctionCall(ln, args=[Cast(ColumnRef($create_as.a#1 INT64), FLOAT64)], FLOAT64, error_mode=SafeErrorMode)
           input: ProjectScan column_list=[$create_as.a#1, $create_as.label#2]
             exprs: column=$create_as.a#1 INT64 expr=Literal(Int64(1), INT64)
             exprs: column=$create_as.label#2 INT64 expr=Literal(Int64(2), INT64)
