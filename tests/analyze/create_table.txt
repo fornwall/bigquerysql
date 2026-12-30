@@ -386,3 +386,5 @@ CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL OPTIONS(rounding_mode='ROUND_H
 # A created table may not name the session dataset
 CREATE TABLE _SESSION.t1 (x INT64)
   Use of _SESSION is not allowed here at [1:14]
+CREATE TABLE _SESSION.`table` AS SELECT 1 AS a
+  Use of _SESSION is not allowed here at [1:14]

@@ -3,8 +3,8 @@
 
 use super::clauses::{clause_error, missing_connection};
 use super::path::{
-    SESSION_NOT_ALLOWED, SessionPath, is_empty_path, is_temporary_table_path, path_pieces,
-    path_segments, session_path,
+    SESSION_NOT_ALLOWED, SessionPath, is_empty_path, is_session_path, is_temporary_table_path,
+    path_pieces, path_segments, session_path,
 };
 use super::statement_type::granted_object;
 use super::unicode::valid_table_id_char;
@@ -337,7 +337,9 @@ fn precedes_names(statement: &Statement, in_script_or_session: bool) -> bool {
         StatementKind::CreateSchema(create) => create.is_or_replace,
         StatementKind::CreateExternalSchema(create) => create.is_or_replace,
         StatementKind::CreateTable(create) => {
-            created(&create.name, create.scope) || clause_error(statement).is_some()
+            created(&create.name, create.scope)
+                || create.scope != CreateScope::Temporary && is_session_path(&create.name)
+                || clause_error(statement).is_some()
         }
         StatementKind::CreateModel(create) => {
             created(&create.name, create.scope) || clause_error(statement).is_some()
