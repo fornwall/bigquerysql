@@ -28,20 +28,23 @@ pub(crate) enum OptionConstantExpressionSupport {
     ArrayLiteralOnly,
 }
 
-/// The options that a list sets, by their declared names. `NULL` and an empty array leave an option
-/// unset.
+/// Whether an option with this value is not set.
+pub(crate) fn is_unset(value: &r::Value) -> bool {
+    match value {
+        r::Value::Null => true,
+        r::Value::Array(elements) => elements.is_empty(),
+        _ => false,
+    }
+}
+
+/// The options that a list sets, by their declared names.
 #[derive(Default)]
 pub(crate) struct OptionValues<'o>(Vec<(&'static str, Option<Cow<'o, r::Value>>)>);
 
 impl<'o> OptionValues<'o> {
     /// Adds the value of the option `name`, or `None` if the catalog did not evaluate it.
     pub(crate) fn push(&mut self, name: &'static str, value: Option<Cow<'o, r::Value>>) {
-        let is_unset = match value.as_deref() {
-            Some(r::Value::Null) => true,
-            Some(r::Value::Array(elements)) => elements.is_empty(),
-            _ => false,
-        };
-        if !is_unset {
+        if !value.as_deref().is_some_and(is_unset) {
             self.0.push((name, value));
         }
     }

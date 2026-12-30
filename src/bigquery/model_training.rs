@@ -1,6 +1,7 @@
 //! What BigQuery requires of the options and of the columns that it trains a model with.
 
 use super::model::Hyperparameter;
+use super::option_setting::is_unset;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::encoding::double;
@@ -179,7 +180,7 @@ pub(crate) struct Training<'a> {
 
 impl<'a> Training<'a> {
     pub(crate) fn of(options: &'a [r::ResolvedOption]) -> Self {
-        let set = options.iter().filter(|it| !it.value.is_null_literal());
+        let set = (options.iter()).filter(|it| !it.value.as_literal().is_some_and(is_unset));
         let mut training = Self {
             model_type: String::new(),
             options: set.map(|it| (known_name(it), &it.value)).collect(),

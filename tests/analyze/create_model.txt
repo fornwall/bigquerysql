@@ -329,6 +329,7 @@ CREATE OR REPLACE MODEL IF NOT EXISTS sq_scratch.m OPTIONS(model_type='LINEAR_RE
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', num_clusters=2) AS SELECT * FROM NoSuchTable
   Table not found: NoSuchTable at [1:93]
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', num_clusters=NULL, model_registry='vertex_ai') AS SELECT 1 AS x, 2 AS label
+CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', hidden_units=[], vertex_ai_model_version_aliases=[]) AS SELECT 1 AS x, 2 AS label
 CREATE MODEL sq_scratch.m OPTIONS(model_type='LINEAR_REG', num_clusters=2, model_type='KMEANS') AS SELECT 1 AS x
 
 # Hyperparameter tuning needs trials, and an option of the model
