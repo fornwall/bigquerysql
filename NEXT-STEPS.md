@@ -2,7 +2,8 @@
 
 Work that is agreed on but not started, written on 2026-12-31 at `a6783bdf`. BigQuery's answers below are dry runs
 of 2026-12-21 to 2026-12-31. Check each claim against the current main first, remove an item when it lands, and
-delete this file with the last one. The items do not depend on each other. smallquery changes with the API.
+delete this file with the last one. The items do not depend on each other, but
+item 5 touches nearly every file of `src/analyzer`: do it first or last. smallquery changes with the API.
 
 ## 1. Spark procedures: Python, Java and Scala
 
@@ -117,6 +118,21 @@ The rule is in `src/bigquery/post_resolver/simplified.rs`, whose `Simplified::Ca
   validator and two `Error::Malformed` of smallquery. Callers: `compliance/src/reference/dump.rs`, and in smallquery's
   engine `plan/dml.rs`, `db/identity_column.rs`, `bytes_processed.rs` and `db/dml/`. In the replay of the recorded dry
   runs only the trees of `MERGE` statements may change.
+
+## 5. One set of imports for `src/analyzer`
+
+`src/analyzer` has 1,477 lines of `use` in 142 files, and most files open with the same ones. `src/parser` (143 lines in 65
+files) and `src/ast` had the same and were cleaned up in `f2bfbf14` and `ba52dde4`, the rules of `src/bigquery/post_resolver`
+in `e1595d4c`: the parent module imports what all of its parts use, and each part opens with `use super::*;`. At the parser's
+2.2 lines a file, about 1,150 lines go.
+
+- Files that import each name now: `error::Result` 118, `resolved as r` 114, `types::Type` 91, `ast` 85, `error::Error` 83,
+  `Analyzer` 72, `error::Span` 59, `ascii::AsciiCase as _` 59, `Arc` 47, `Scope` 46, `BuiltinFunction` 31.
+- Keep `ast` and `r` as the names of modules. The parser takes `crate::ast::*`, but here both trees have an `Expr`.
+- The parts of a part (`functions/`, `ddl/`, `tvf/`, `types/`, `select/`) need `use super::*;` in their `mod.rs` as well. Give
+  a name that only one such directory uses to its `mod.rs`, not to `analyzer/mod.rs`.
+- Change nothing but imports, in one commit, when no other worktree has changes in `src/analyzer` (`git worktree list`): it
+  conflicts with everything. The replay and the trees in `tests/` must show no difference.
 
 ## Where the evidence is
 
