@@ -6,9 +6,9 @@ SELECT * FROM (SELECT 1 a, 2 b, 3 c, 4 d, 'x' keep) UNPIVOT INCLUDE NULLS ((v1, 
     output_columns: name=v2 column=$unpivot.v2#7 INT64
     output_columns: name=k column=$unpivot.k#8 INT64
     query: ProjectScan column_list=[$unpivot.keep#9, $unpivot.v1#6, $unpivot.v2#7, $unpivot.k#8]
-      input: UnpivotScan value_column_list=[$unpivot.v1#6, $unpivot.v2#7] label_column=$unpivot.k#8 INT64 label_list=[Literal(Int64(1), INT64), Literal(Int64(2), INT64)] include_nulls column_list=[$unpivot.keep#9, $unpivot.v1#6, $unpivot.v2#7, $unpivot.k#8]
-        unpivot_arg_list: column_list=[ColumnRef($subquery1.a#1 INT64), ColumnRef($subquery1.b#2 INT64)]
-        unpivot_arg_list: column_list=[ColumnRef($subquery1.c#3 INT64), ColumnRef($subquery1.d#4 INT64)]
+      input: UnpivotScan value_column_list=[$unpivot.v1#6, $unpivot.v2#7] label_column=$unpivot.k#8 INT64 include_nulls column_list=[$unpivot.keep#9, $unpivot.v1#6, $unpivot.v2#7, $unpivot.k#8]
+        unpivot_arg_list: label=Literal(Int64(1), INT64) column_list=[ColumnRef($subquery1.a#1 INT64), ColumnRef($subquery1.b#2 INT64)]
+        unpivot_arg_list: label=Literal(Int64(2), INT64) column_list=[ColumnRef($subquery1.c#3 INT64), ColumnRef($subquery1.d#4 INT64)]
         projected_input_column_list: column=$unpivot.keep#9 STRING expr=ColumnRef($subquery1.keep#5 STRING)
         input: ProjectScan column_list=[$subquery1.a#1, $subquery1.b#2, $subquery1.c#3, $subquery1.d#4, $subquery1.keep#5]
           exprs: column=$subquery1.a#1 INT64 expr=Literal(Int64(1), INT64)
@@ -236,8 +236,8 @@ SELECT * FROM t UNPIVOT(v FOR c IN (x AS 'x'))
     output_columns: name=v column=$unpivot.v#3 INT64
     output_columns: name=c column=$unpivot.c#4 STRING
     query: ProjectScan column_list=[$unpivot.label#5, $unpivot.v#3, $unpivot.c#4]
-      input: UnpivotScan value_column_list=[$unpivot.v#3] label_column=$unpivot.c#4 STRING label_list=[Literal(String("x"), STRING)] column_list=[$unpivot.label#5, $unpivot.v#3, $unpivot.c#4]
-        unpivot_arg_list: column_list=[ColumnRef(t.x#1 INT64)]
+      input: UnpivotScan value_column_list=[$unpivot.v#3] label_column=$unpivot.c#4 STRING column_list=[$unpivot.label#5, $unpivot.v#3, $unpivot.c#4]
+        unpivot_arg_list: label=Literal(String("x"), STRING) column_list=[ColumnRef(t.x#1 INT64)]
         projected_input_column_list: column=$unpivot.label#5 STRING expr=ColumnRef(t.label#2 STRING)
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 

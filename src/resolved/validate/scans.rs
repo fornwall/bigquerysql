@@ -413,11 +413,8 @@ impl Validator<'_> {
     }
 
     fn check_unpivot_scan(&mut self, s: &UnpivotScan) {
-        check_len! { self, "label_list": s.label_list, "unpivot_arg_list": s.unpivot_arg_list }
-        for label in &s.label_list {
-            self.check_expr_type("label", label, &s.label_column.ty);
-        }
         for arg in &s.unpivot_arg_list {
+            self.check_expr_type("label", &arg.label, &s.label_column.ty);
             check_len! { self,
                 "column_list": arg.column_list,
                 "value_column_list": s.value_column_list

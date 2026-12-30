@@ -160,7 +160,6 @@ impl Analyzer<'_> {
         let mut referenced = ColumnIdSet::default();
         let group_width = unpivot.in_items[0].columns.len();
         let mut unpivot_arg_list = Vec::<r::UnpivotArg>::with_capacity(unpivot.in_items.len());
-        let mut label_list = Vec::<r::Expr>::with_capacity(unpivot.in_items.len());
 
         for item in &unpivot.in_items {
             if item.columns.len() != group_width {
@@ -229,9 +228,9 @@ impl Analyzer<'_> {
                 Some(label) => resolve_unpivot_label(&label.value)?,
                 None => r::Expr::literal(r::Value::String(column_names.join("_")), Type::String),
             };
-            if label_list
+            if unpivot_arg_list
                 .first()
-                .is_some_and(|first| first.ty() != label.ty())
+                .is_some_and(|first| first.label.ty() != label.ty())
             {
                 return Err(Error::type_mismatch(
                     item.span,
@@ -239,8 +238,7 @@ impl Analyzer<'_> {
                      then all labels must be explicitly provided",
                 ));
             }
-            label_list.push(label);
-            unpivot_arg_list.push(r::UnpivotArg { column_list });
+            unpivot_arg_list.push(r::UnpivotArg { label, column_list });
         }
 
         let value_names = unpivot
@@ -267,7 +265,7 @@ impl Analyzer<'_> {
             "Only name of the new column is accepted as label column in UNPIVOT. Qualified names \
              are not allowed",
         )?;
-        let label_type = label_list[0].ty().clone();
+        let label_type = unpivot_arg_list[0].label.ty().clone();
         let label_column = self.new_column(UNPIVOT_PRODUCER, label_name, label_type);
 
         let projected_input_column_list =
@@ -285,7 +283,6 @@ impl Analyzer<'_> {
                 input: r::Spine::new(input),
                 value_column_list,
                 label_column,
-                label_list,
                 unpivot_arg_list,
                 projected_input_column_list,
                 include_nulls: matches!(unpivot.null_filter, ast::UnpivotNullFilter::Include),

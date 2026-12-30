@@ -227,8 +227,8 @@ WITH o AS (SELECT 1 AS x) SELECT (FROM t |> UNPIVOT(v FOR c IN (x)) |> WHERE v =
         exprs: column=$query.$col1#8 STRING expr=SubqueryExpr(Scalar, parameter_list=[(o.x#2 INT64)], STRING)
           subquery: ProjectScan column_list=[$unpivot.label#7]
             input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($unpivot.v#5 INT64), ColumnRef(o.x#2 INT64, is_correlated)], BOOL) column_list=[$unpivot.label#7, $unpivot.v#5]
-              input: UnpivotScan value_column_list=[$unpivot.v#5] label_column=$unpivot.c#6 STRING label_list=[Literal(String("x"), STRING)] column_list=[$unpivot.label#7, $unpivot.v#5]
-                unpivot_arg_list: column_list=[ColumnRef(t.x#3 INT64)]
+              input: UnpivotScan value_column_list=[$unpivot.v#5] label_column=$unpivot.c#6 STRING column_list=[$unpivot.label#7, $unpivot.v#5]
+                unpivot_arg_list: label=Literal(String("x"), STRING) column_list=[ColumnRef(t.x#3 INT64)]
                 projected_input_column_list: column=$unpivot.label#7 STRING expr=ColumnRef(t.label#4 STRING)
                 input: TableScan table=t path=t column_list=[t.x#3, t.label#4] column_index_list=[0, 1]
         input: WithRefScan with_query_name=o column_list=[o.x#2]

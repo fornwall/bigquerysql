@@ -1082,7 +1082,7 @@ impl Tree for r::Scan {
                 input_scan = &s.input,
                 value_column_list,
                 label_column,
-                label_list,
+                label_list = s.unpivot_arg_list.iter().map(|arg| arg.label.node()).collect::<Vec<_>>(),
                 unpivot_arg_list,
                 projected_input_column_list,
                 include_nulls,

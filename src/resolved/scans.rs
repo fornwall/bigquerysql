@@ -204,8 +204,6 @@ tree_types! {
         pub value_column_list: Vec<ResolvedColumn>,
         /// The column naming which group a row came from.
         pub label_column: ResolvedColumn,
-        /// The label of each group in `unpivot_arg_list`.
-        pub label_list: Vec<Expr>,
         pub unpivot_arg_list: Vec<UnpivotArg>,
         /// The input columns passed through unchanged.
         pub projected_input_column_list: Vec<ComputedColumn>,
@@ -216,6 +214,8 @@ tree_types! {
 
     /// One column group of an `UNPIVOT` clause's `IN` list.
     pub struct UnpivotArg {
+        /// What the label column holds in the rows of the group.
+        pub label: Expr,
         pub column_list: Vec<Expr>,
     }
 
