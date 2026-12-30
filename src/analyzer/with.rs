@@ -69,7 +69,7 @@ impl WithClauses {
 
 pub(super) struct RecursiveRefInfo {
     pub(super) first_column_id: usize,
-    pub(super) span: crate::Span,
+    pub(super) span: Span,
     pub(super) path: String,
     /// The place in [`WithClauses::subqueries`] of the query referred to.
     pub(super) subquery: usize,
@@ -94,7 +94,7 @@ impl Analyzer<'_> {
         &self,
         with: &'w ast::WithClause,
     ) -> Result<Vec<&'w ast::AliasedQuery>> {
-        let mut aliases = ascii::NameSet::default();
+        let mut aliases = NameSet::default();
         let mut queries = Vec::with_capacity(with.entries.len());
         let mut group_rows = None;
         for entry in &with.entries {
@@ -295,7 +295,7 @@ pub(super) fn reject_pipe_with_group_rows(with: &ast::WithClause) -> Result<()> 
 /// The entries with each after those it reads, and whether each reads itself.
 fn sort_recursive_entries<'a>(
     entries: &[&'a ast::AliasedQuery],
-    span: crate::Span,
+    span: Span,
 ) -> Result<Vec<(&'a ast::AliasedQuery, bool)>> {
     let references: Vec<Vec<usize>> = entries
         .iter()

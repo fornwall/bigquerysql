@@ -185,7 +185,7 @@ impl Analyzer<'_> {
                         annotations_allowed,
                         option_target,
                     )?;
-                    resolved.push(crate::types::StructField {
+                    resolved.push(StructField {
                         name: field.name.as_ref().map(|n| n.name.to_string()),
                         ty: field_ty,
                     });
@@ -216,7 +216,7 @@ impl Analyzer<'_> {
         let type_parameters = schema
             .parameters
             .as_ref()
-            .map(|list| crate::analyzer::type_parameters::resolve(list, &ty, self.src))
+            .map(|list| type_parameters::resolve(list, &ty, self.src))
             .transpose()?
             .unwrap_or_default();
         let collation_name = schema

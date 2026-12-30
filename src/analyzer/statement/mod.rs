@@ -61,7 +61,7 @@ pub(super) fn finish_analysis(
     let deferred = std::mem::take(&mut analyzer.deferred_errors);
     post_resolver::validate(&resolved, context, deferred).map_err(|e| e.with_source(src))?;
     if analyzer.uses.measure_aggregate {
-        super::aggregate::aggregate_measures(&mut resolved, analyzer.next_column_id);
+        aggregate::aggregate_measures(&mut resolved, analyzer.next_column_id);
     }
     r::validate::debug_assert_valid(&resolved, src);
     Ok(Analysis {

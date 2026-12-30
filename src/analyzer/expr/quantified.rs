@@ -50,8 +50,7 @@ impl Analyzer<'_> {
                 validate_unnest_single_expression(unnest, &format!("LIKE {op_type}"))?;
                 let array = &unnest.args[0].expr;
                 let args = self.resolve_operand_and_array(left, array, scope)?;
-                if !matches!(args[1].ty(), Type::Array(_))
-                    && !crate::analyzer::types::is_untyped_parameter(&args[1])
+                if !matches!(args[1].ty(), Type::Array(_)) && !types::is_untyped_parameter(&args[1])
                 {
                     return Err(Error::type_mismatch(
                         like_loc,

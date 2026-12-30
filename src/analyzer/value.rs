@@ -82,17 +82,17 @@ fn literal_double_debug_string(value: f64) -> String {
 pub(super) struct FoldEnv<'a> {
     default_time_zone: &'a crate::TimeZone,
     time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
-    undeclared: Option<&'a super::undeclared::UndeclaredParameterLog>,
-    float_literals: Option<(&'a str, &'a super::float_literals::FloatLiterals)>,
-    struct_field_spans: Option<&'a crate::hash::HashMap<usize, Vec<crate::Span>>>,
+    undeclared: Option<&'a undeclared::UndeclaredParameterLog>,
+    float_literals: Option<(&'a str, &'a float_literals::FloatLiterals)>,
+    struct_field_spans: Option<&'a HashMap<usize, Vec<Span>>>,
 }
 
 impl<'a> FoldEnv<'a> {
     pub(super) fn new(
         default_time_zone: &'a crate::TimeZone,
         time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
-        undeclared: Option<&'a super::undeclared::UndeclaredParameterLog>,
-        float_literals: Option<(&'a str, &'a super::float_literals::FloatLiterals)>,
+        undeclared: Option<&'a undeclared::UndeclaredParameterLog>,
+        float_literals: Option<(&'a str, &'a float_literals::FloatLiterals)>,
     ) -> Self {
         FoldEnv {
             default_time_zone,
@@ -103,10 +103,7 @@ impl<'a> FoldEnv<'a> {
         }
     }
 
-    pub(super) fn with_struct_field_spans(
-        self,
-        spans: &'a crate::hash::HashMap<usize, Vec<crate::Span>>,
-    ) -> Self {
+    pub(super) fn with_struct_field_spans(self, spans: &'a HashMap<usize, Vec<Span>>) -> Self {
         FoldEnv {
             struct_field_spans: Some(spans),
             ..self
@@ -120,11 +117,7 @@ impl<'a> FoldEnv<'a> {
         }
     }
 
-    pub(super) fn struct_field_span(
-        self,
-        at: Option<crate::Span>,
-        index: usize,
-    ) -> Option<crate::Span> {
+    pub(super) fn struct_field_span(self, at: Option<Span>, index: usize) -> Option<Span> {
         let at = at?;
         self.struct_field_spans
             .and_then(|spans| spans.get(&at.start)?.get(index).copied())
@@ -132,10 +125,7 @@ impl<'a> FoldEnv<'a> {
     }
 
     /// The source text of the float literal `id` names, with its sign.
-    pub(super) fn float_literal_text(
-        self,
-        id: r::FloatLiteralId,
-    ) -> Option<std::borrow::Cow<'a, str>> {
+    pub(super) fn float_literal_text(self, id: r::FloatLiteralId) -> Option<Cow<'a, str>> {
         let (sql, literals) = self.float_literals?;
         literals.text(sql, id)
     }
@@ -290,7 +280,7 @@ fn fold_value(
 fn fold_struct(
     values: &[r::Value],
     from: &Type,
-    to: &[crate::types::StructField],
+    to: &[StructField],
     env: FoldEnv<'_>,
 ) -> Result<r::Value, CastFailure> {
     let Type::Struct(from) = from else {
@@ -363,7 +353,7 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
         Type::Timestamp => Some(V::Timestamp(parse_timestamp(text, env)?)),
         Type::Interval => interval::parse(text).ok().map(V::Interval),
         Type::Range(element) => {
-            let element = super::types::range_element(element).ok_or(CastFailure::Unfoldable)?;
+            let element = types::range_element(element).ok_or(CastFailure::Unfoldable)?;
             Some(V::Range(parse_range(text, element, env)?))
         }
         _ => return Err(CastFailure::Unfoldable),

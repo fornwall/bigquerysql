@@ -125,7 +125,7 @@ fn converted_value(
 pub(crate) fn add_cast_or_convert_literal_with_collation(
     expr: r::Expr,
     target: &Type,
-    collation: crate::types::Collation,
+    collation: Collation,
     env: FoldEnv<'_>,
     at: Option<Span>,
 ) -> Result<r::Expr> {
@@ -187,7 +187,7 @@ fn cast_failure(at: Option<Span>, value: &r::Value, ty: &Type, target: &Type) ->
 /// `error` with the value of `enum_type` that `name` was perhaps meant to be.
 fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, mut error: Error) -> Error {
     // Every value is in upper case.
-    if let Some(suggestion) = crate::analyzer::expr::suggestion::closest_name(
+    if let Some(suggestion) = expr::suggestion::closest_name(
         &name.to_upper(),
         enum_type.values.iter().map(|(value, _)| *value),
     ) {

@@ -62,7 +62,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Scan> {
         if let Some(order_by) = &query.order_by {
             let context = ExprContext::with_inline_windows("ORDER BY clause after set operation");
-            let (names, ordinals) = (&scope.columns, super::OrderByOrdinals::Allowed);
+            let (names, ordinals) = (&scope.columns, OrderByOrdinals::Allowed);
             let keys = self.in_context(context, |a| {
                 a.resolve_order_by_keys(order_by, scope, ordinals)
             })?;

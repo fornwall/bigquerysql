@@ -529,18 +529,18 @@ impl Signature {
                 if let Some(declared) = declared
                     && by_name.is_some()
                 {
-                    return Err(explain
-                        .say(|| super::named::duplicates_positional_argument(declared, place)));
+                    return Err(explain.say(|| duplicates_positional_argument(declared, place)));
                 }
                 if let Some(name) = declared.filter(|_| param.named_only) {
-                    return Err(explain.say(|| super::named::requires_argument_name(name, place)));
+                    return Err(explain.say(|| named::requires_argument_name(name, place)));
                 }
                 places.push((index, Some(place)));
             } else if by_name.is_some() {
                 places.push((index, by_name));
             } else if param.cardinality == ArgumentCardinality::Required {
-                return Err(explain
-                    .say(|| super::named::required_argument_is_not_provided(param.name, place)));
+                return Err(
+                    explain.say(|| named::required_argument_is_not_provided(param.name, place))
+                );
             }
         }
         debug_assert_eq!(places.len(), n, "every argument has a place");

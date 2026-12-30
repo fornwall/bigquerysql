@@ -55,7 +55,7 @@ impl Analyzer<'_> {
                 name: "join_type".to_string(),
                 value: r::Expr::literal(
                     r::Value::String(format!("{}_JOIN", keyword.label())),
-                    crate::types::Type::String,
+                    Type::String,
                 ),
                 assignment_op: ast::AssignmentOp::Assign,
             });
@@ -194,8 +194,8 @@ impl Analyzer<'_> {
                     UsingRight::Scan(kind.resolved),
                     *span,
                 )?;
-                left_scan = super::wrap_in_project(left_scan, using.left_fields);
-                right_scan = super::wrap_in_project(right_scan, using.right_fields);
+                left_scan = wrap_in_project(left_scan, using.left_fields);
+                right_scan = wrap_in_project(right_scan, using.right_fields);
                 (using.scope, Some(using.join_expr), using.full_join_columns)
             } else {
                 let scope = merge_scopes(left_scope, &right_scope, alias_location(&join.right))?;
@@ -235,7 +235,7 @@ impl Analyzer<'_> {
             join_expr,
             column_list,
         }));
-        Ok((super::wrap_in_project(scan, full_join_columns), scope))
+        Ok((wrap_in_project(scan, full_join_columns), scope))
     }
 
     pub(super) fn resolve_using(
@@ -351,7 +351,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::ResolvedColumn, Option<r::ComputedColumn>)> {
         let found = match scope.range_vars.first(&name.name) {
             Some(range) => match range.value_table() {
-                Some(element) => scope::Lookup::Column(element),
+                Some(element) => Lookup::Column(element),
                 None => reject!(
                     name.span,
                     "Name {} in USING clause is a table alias, not a column name, on {side} side \
@@ -362,12 +362,10 @@ impl Analyzer<'_> {
             None => scope.lookup_column(&name.name),
         };
         match found {
-            scope::Lookup::Column(named) => Ok((named.column.clone(), None)),
-            scope::Lookup::FieldOf(base) => {
-                let expr = super::expr::name::get_struct_field(
-                    r::Expr::local_column_ref(base.clone()),
-                    name,
-                )?;
+            Lookup::Column(named) => Ok((named.column.clone(), None)),
+            Lookup::FieldOf(base) => {
+                let expr =
+                    expr::name::get_struct_field(r::Expr::local_column_ref(base.clone()), name)?;
                 let producer = if side == "left" {
                     "$join_left"
                 } else {
@@ -376,22 +374,21 @@ impl Analyzer<'_> {
                 let field = self.compute_column(producer, name.name.clone(), expr);
                 Ok((field.column.clone(), Some(field)))
             }
-            scope::Lookup::Ambiguous => Err(invalid!(
+            Lookup::Ambiguous => Err(invalid!(
                 name.span,
                 "Column {} in USING clause is ambiguous on {side} side of join",
                 name.name
             )),
-            scope::Lookup::NotFound => Err(Error::name_not_found(
+            Lookup::NotFound => Err(Error::name_not_found(
                 name.span,
                 format!(
                     "Column {} in USING clause not found on {side} side of join",
                     name.name
                 ),
             )),
-            scope::Lookup::Variable(_)
-            | scope::Lookup::Alias(_)
-            | scope::Lookup::Range(_)
-            | scope::Lookup::AccessError(_) => unreachable!("only columns were searched"),
+            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Range(_) | Lookup::AccessError(_) => {
+                unreachable!("only columns were searched")
+            }
         }
     }
 

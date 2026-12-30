@@ -226,7 +226,7 @@ pub(crate) fn service_literals(
             _ => {}
         }
     }
-    (connections.into_iter()).try_for_each(|name| crate::analyzer::connection::check_name(name))
+    (connections.into_iter()).try_for_each(|name| connection::check_name(name))
 }
 
 /// Checks which service answers the call.

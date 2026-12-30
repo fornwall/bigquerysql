@@ -3,7 +3,7 @@ use super::*;
 /// Checks the connection's name, where analysis knows it, before any argument is resolved.
 pub(super) fn check_connection(analyzer: &Analyzer<'_>, tvf: &ast::Tvf) -> Result<()> {
     match analyzer.constant_string_argument(tvf)? {
-        Some(connection) => crate::analyzer::connection::check_name(&connection),
+        Some(connection) => connection::check_name(&connection),
         None => Ok(()),
     }
 }
@@ -12,7 +12,7 @@ pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Call<'_>) -> Result<Vec<Col
     let (Some(connection), Some(query)) = (call.expr(0), call.expr(1)) else {
         unreachable!("the signature requires two strings")
     };
-    crate::analyzer::catalog_hit(
+    catalog_hit(
         analyzer
             .catalog
             .resolve_external_query(connection, query, call.expr(2)),

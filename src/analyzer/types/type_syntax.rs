@@ -49,15 +49,13 @@ impl TypeContext<'_> {
                 "Parameterized types are not supported in {context}"
             );
         }
-        crate::analyzer::type_parameters::resolve(parameters, ty, src)
+        type_parameters::resolve(parameters, ty, src)
     }
 
     fn collation(&self, collate: &ast::Collate, ty: &Type) -> Result<Collation> {
         let context = match self {
             TypeContext::Standalone => {
-                return Ok(
-                    crate::analyzer::ddl::resolve_column_collation(collate, ty)?.into_collation()
-                );
+                return Ok(ddl::resolve_column_collation(collate, ty)?.into_collation());
             }
             TypeContext::Variable => String::new(),
             TypeContext::Cast => " in cast".to_owned(),

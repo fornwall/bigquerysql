@@ -25,7 +25,7 @@ impl Analyzer<'_> {
         modifier: ast::SubqueryModifier,
         hint: Option<&ast::Hint>,
         query: &ast::Query,
-        span: crate::Span,
+        span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
         if let Some(message) = self.enclosing.subquery_error {
@@ -79,7 +79,7 @@ impl Analyzer<'_> {
         query: &ast::Query,
         hint: Option<&ast::Hint>,
         negated: bool,
-        in_loc: crate::Span,
+        in_loc: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let hint_list = self.resolve_hint(hint)?;
@@ -110,8 +110,8 @@ impl Analyzer<'_> {
                      different on input expr ({}) and subquery column ({})",
                     functions::scalar_collation_name(&accumulated),
                     functions::scalar_collation_name(&incoming),
-                    functions::collation_debug(&lhs_collation),
-                    functions::collation_debug(&column_collation),
+                    collation_debug(&lhs_collation),
+                    collation_debug(&column_collation),
                 ),
             ));
         }
@@ -221,7 +221,7 @@ impl Analyzer<'_> {
         lhs: r::Expr,
         subquery: r::Scan,
         column: &r::ResolvedColumn,
-        at: crate::Span,
+        at: Span,
     ) -> Result<(r::Expr, r::Scan)> {
         let (lhs_ty, column_ty) = (lhs.ty(), &column.ty);
         let is_comparable = types::supports_equality(lhs_ty)
@@ -331,7 +331,7 @@ pub(crate) fn for_each_column_reference(
     }
 }
 
-fn array_element_type(ty: Type, span: crate::Span) -> Result<Type> {
+fn array_element_type(ty: Type, span: Span) -> Result<Type> {
     if ty.contains_measure() {
         reject!(
             span,

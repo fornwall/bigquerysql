@@ -663,7 +663,7 @@ fn format_column_count(namelist: &NameList) -> String {
 }
 
 pub(super) fn table_statement_error(table: &ast::TableClause) -> Error {
-    super::tvf::unsupported_table_clause(table)
+    tvf::unsupported_table_clause(table)
         .unwrap_or_else(|| invalid!(table.span, "TABLE statements are not supported"))
 }
 

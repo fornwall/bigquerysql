@@ -89,7 +89,7 @@ impl Analyzer<'_> {
         let names = yield_names(call, names)?;
         let mut seen = NameSet::default();
         for named in names.iter() {
-            if super::super::is_internal_alias(&named.name) {
+            if is_internal_alias(&named.name) {
                 reject!(
                     call.tvf.span,
                     "Anonymous column name in CALL PER() TVF output"
@@ -133,7 +133,7 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
                     ),
                 ));
             }
-            [_, ..] => return Err(super::ambiguous_name(item.name.span, &item.name.name)),
+            [_, ..] => return Err(ambiguous_name(item.name.span, &item.name.name)),
         };
         let (name, location) = match &item.alias {
             Some(alias) => (alias.name.as_str(), alias.span),

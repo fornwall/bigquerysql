@@ -36,7 +36,7 @@ fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: &CallInput<'_>) -
                 "expected {expected}, found {found}: which is not allowed for {category} arguments"
             )
         }
-        ArgumentKind::Concrete(_) => super::message::unable_to_coerce(&found, &expected),
+        ArgumentKind::Concrete(_) => unable_to_coerce(&found, &expected),
         ArgumentKind::StructAny => format!("expected STRUCT but found {found}"),
         ArgumentKind::Templated(Templated::Range) => {
             format!("expected range type but found {found}")
@@ -49,7 +49,7 @@ fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: &CallInput<'_>) -
         }
         _ => format!("expected {expected}, found {found}"),
     };
-    super::named::at_argument(input.name(index).map(|name| name.name), index, &text)
+    at_argument(input.name(index).map(|name| name.name), index, &text)
 }
 
 /// Whether `arg` holds a `MEASURE`, which only a measure parameter takes.
@@ -127,7 +127,7 @@ fn try_signature(
     input: &CallInput<'_>,
 ) -> std::result::Result<Matched, String> {
     if let Some(name) = undeclared_name(signature.params, &input.names) {
-        return Err(explain.say(|| super::does_not_exist_in_signature(name)));
+        return Err(explain.say(|| does_not_exist_in_signature(name)));
     }
     let layout = signature.lay_out(args.len(), explain, input)?;
     let mut cost = MatchCost::default();
@@ -487,10 +487,7 @@ pub(super) fn apply(
         if matches!(param.ty, BuiltinArgumentType::RangeAny1) && !untyped {
             return Err(Error::type_mismatch(
                 at,
-                crate::analyzer::types::expected_type_found(
-                    &target.short_type_name(),
-                    &arg.ty().short_type_name(),
-                ),
+                types::expected_type_found(&target.short_type_name(), &arg.ty().short_type_name()),
             ));
         }
         let given = std::mem::replace(arg, r::Expr::literal(r::Value::Null, Type::Int64));

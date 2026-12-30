@@ -86,7 +86,7 @@ fn reads_any<'e>(exprs: impl IntoIterator<Item = &'e r::Expr>, columns: &ColumnI
 impl<'a> Analyzer<'a> {
     fn resolve_analytic_arguments(
         &mut self,
-        args: super::expr::CallArguments<'_>,
+        args: expr::CallArguments<'_>,
         span: Span,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
@@ -277,8 +277,8 @@ impl<'a> Analyzer<'a> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let call_span = super::expr::call_error_span(call, call.span);
-        let span = super::expr::call_error_span(call, span);
+        let call_span = expr::call_error_span(call, call.span);
+        let span = expr::call_error_span(call, span);
         if let Some(message) = self.enclosing.analytic_call_error {
             reject!(span, "{message}");
         }
@@ -331,7 +331,7 @@ impl<'a> Analyzer<'a> {
             reject!(
                 span,
                 "IGNORE NULLS and RESPECT NULLS are not allowed for analytic function {}",
-                super::functions::sql_name(&resolved.function, &call.name)
+                functions::sql_name(&resolved.function, &call.name)
             );
         }
         resolved.null_handling = null_handling;
@@ -377,7 +377,7 @@ impl<'a> Analyzer<'a> {
             Function::Builtin(builtin) => builtin,
             Function::UserDefined(function) => {
                 let Some(support) = function.window else {
-                    return Err(super::functions::over_clause_not_supported(
+                    return Err(functions::over_clause_not_supported(
                         &Function::UserDefined(function),
                         &call.name,
                         call.span,
@@ -398,12 +398,12 @@ impl<'a> Analyzer<'a> {
         }
         self.reject_unusable_name(&Function::Builtin(builtin), &call, scope)?;
         if call.error_mode == r::ErrorMode::SafeErrorMode && !builtin.supports_safe_error_mode() {
-            return Err(super::functions::safe_error_mode_not_supported(
+            return Err(functions::safe_error_mode_not_supported(
                 &call.name, call.span,
             ));
         }
-        let builtin = super::expr::special_args::rewrite_count_star(builtin, &mut call)?;
-        if self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy) {
+        let builtin = expr::special_args::rewrite_count_star(builtin, &mut call)?;
+        if self.privacy_mode() == Some(PrivacyMode::DifferentialPrivacy) {
             self.reject_differential_privacy_window(builtin, &call, scope)?;
         }
         let support = builtin.window();
@@ -423,17 +423,17 @@ impl<'a> Analyzer<'a> {
                     builtin.sql_name()
                 );
             }
-            return Err(super::functions::over_clause_not_supported(
+            return Err(functions::over_clause_not_supported(
                 &Function::Builtin(builtin),
                 &call.name,
                 call.span,
             ));
         };
         let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
-        let mut matched = super::functions::Call::written(builtin, &call, args, self.fold_env());
+        let mut matched = functions::Call::written(builtin, &call, args, self.fold_env());
         // BigQuery's errors leave out that an OVER call is chained.
         matched.input.chained = false;
-        let resolved = super::functions::resolve_call(matched, call.distinct)?;
+        let resolved = functions::resolve_call(matched, call.distinct)?;
         call.args.reject_alias(call.path)?;
         Ok(WindowedCall {
             support,
@@ -451,9 +451,8 @@ impl<'a> Analyzer<'a> {
         call: &UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<()> {
-        let counted = super::aggregate::counted_aggregate(function, call.args);
-        let Some(form) = super::aggregate::differential_privacy_function(counted, call.span)?
-        else {
+        let counted = aggregate::counted_aggregate(function, call.args);
+        let Some(form) = aggregate::differential_privacy_function(counted, call.span)? else {
             return Ok(());
         };
         // A COUNT(*) with named arguments after its star still writes the star.
@@ -463,7 +462,7 @@ impl<'a> Analyzer<'a> {
             call.args.without_first()
         };
         self.resolve_analytic_arguments(args, call.span, scope)?;
-        Err(super::functions::over_clause_not_supported(
+        Err(functions::over_clause_not_supported(
             &Function::Builtin(form),
             form.name(),
             call.span,
@@ -518,7 +517,7 @@ impl<'a> Analyzer<'a> {
                     ..key
                 })
             })?;
-        items.iter().try_for_each(super::reject_order_by_collate)?;
+        items.iter().try_for_each(reject_order_by_collate)?;
         Ok(resolved)
     }
 
@@ -819,7 +818,7 @@ impl<'a> Analyzer<'a> {
                     PARTITION_BY_PRODUCER,
                     &mut num_partitioning,
                 ),
-                (group.order_by, super::ORDER_BY_PRODUCER, &mut num_ordering),
+                (group.order_by, ORDER_BY_PRODUCER, &mut num_ordering),
             ] {
                 let Some(clause) = clause.map(|clause| &mut clauses[clause]) else {
                     continue;
@@ -865,7 +864,7 @@ impl<'a> Analyzer<'a> {
             analytic_function_list: group.calls,
         };
         (
-            super::wrap_in_project(input, computed),
+            wrap_in_project(input, computed),
             groups.into_iter().map(resolved).collect(),
         )
     }
@@ -926,7 +925,7 @@ fn check_window_support(
             "DISTINCT function call with no arguments not possible"
         );
     }
-    super::aggregate::reject_ungroupable_distinct_argument(
+    aggregate::reject_ungroupable_distinct_argument(
         &call.args,
         "Analytic aggregate functions",
         span,

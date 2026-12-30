@@ -47,7 +47,7 @@ pub(crate) fn expected_type_found(target: &str, actual: &str) -> String {
     format!("Expected type {target}; found {actual}")
 }
 
-impl crate::analyzer::Analyzer<'_> {
+impl Analyzer<'_> {
     pub(crate) fn coerce_to_bool(&self, expr: r::Expr, clause: &str, at: Span) -> Result<r::Expr> {
         self.coerce_expr_to_type(expr, &Type::Bool, Some(at), &|_, found| {
             format!("{clause} should return type BOOL, but returns {found}")
@@ -66,7 +66,7 @@ impl crate::analyzer::Analyzer<'_> {
                 at,
                 make_error(
                     &target.short_type_name(),
-                    &crate::analyzer::functions::argument_user_facing_name(&expr),
+                    &functions::argument_user_facing_name(&expr),
                 ),
             ));
         }

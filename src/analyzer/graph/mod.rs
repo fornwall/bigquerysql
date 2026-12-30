@@ -16,11 +16,7 @@ pub(super) struct GraphQuery {
 }
 
 pub(super) fn ambiguous_name(span: Span, name: &str) -> Error {
-    invalid!(
-        span,
-        "Ambiguous name: {}",
-        crate::lexer::keyword::to_identifier_literal(name)
-    )
+    invalid!(span, "Ambiguous name: {}", to_identifier_literal(name))
 }
 
 mod functions;
@@ -44,7 +40,7 @@ impl Analyzer<'_> {
             reject!(
                 span,
                 "Variable name: {} already exists",
-                crate::lexer::keyword::to_identifier_literal(name)
+                to_identifier_literal(name)
             );
         }
         Ok(())
@@ -141,7 +137,7 @@ impl Analyzer<'_> {
         names: &[&str],
         span: Option<Span>,
     ) -> Result<Arc<PropertyGraph>> {
-        let found = super::catalog_hit(self.catalog.find_property_graph(names), span)
+        let found = catalog_hit(self.catalog.find_property_graph(names), span)
             .map_err(|error| error.with_object_path(names.iter().copied()))?;
         found.ok_or_else(|| {
             Error::analysis(

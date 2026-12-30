@@ -130,7 +130,7 @@ pub(super) fn resolve_date_part_argument(part: &ast::Expr) -> Result<DateTimesta
                 || call.chained_base.is_some()
             {
                 reject!(
-                    super::call_error_span(call, call.span),
+                    call_error_span(call, call.span),
                     "Found invalid date part argument function call syntax for {}()",
                     name.to_sql()
                 );

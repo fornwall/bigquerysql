@@ -144,7 +144,7 @@ builtin_argument_types! {
         NearestNeighbors => Computed(|call| Ok(pairs(call, "neighbor", "distance", &Type::Float64)));
         /// What a graph function reads from the path or the elements that it takes.
         GraphResult => Computed(|call| Ok(graph::result_type(call.function, call.args)));
-        RegexpGroups => Computed(super::regexp_groups::result);
+        RegexpGroups => Computed(regexp_groups::result);
         MlExpansion => Computed(ml::expansion);
         MlNormalized => Computed(ml::normalized);
         AiAggregate => Computed(ai::aggregated);

@@ -240,8 +240,8 @@ impl Aggregation {
         };
         let first = self.pre_aggregate_list.iter().position(reads_an_item);
         let keys = first.map(|at| self.pre_aggregate_list.split_off(at));
-        let input = super::wrap_in_project(input, self.pre_aggregate_list);
-        let input = super::wrap_in_project(input, keys.unwrap_or_default());
+        let input = wrap_in_project(input, self.pre_aggregate_list);
+        let input = wrap_in_project(input, keys.unwrap_or_default());
         let column_list = self
             .group_by_list
             .iter()
@@ -319,7 +319,7 @@ impl Analyzer<'_> {
 
     fn aggregation_column_producer(&self, default: &'static str) -> &'static str {
         if self.aggregating_graph_operator().is_some() {
-            super::graph::GRAPH_TABLE_PRODUCER
+            graph::GRAPH_TABLE_PRODUCER
         } else {
             default
         }
@@ -346,7 +346,7 @@ impl Analyzer<'_> {
         let aggregation = self.aggregation_mut();
         for column in columns {
             aggregation.column_ids.insert(column.id);
-            let source = super::column_producing_expr_through_projects(input, column);
+            let source = column_producing_expr_through_projects(input, column);
             if let Some(source) = source {
                 aggregation.record_grouped_path(source, column.clone());
             }

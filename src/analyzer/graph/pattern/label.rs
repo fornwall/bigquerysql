@@ -30,7 +30,7 @@ impl<'a> NamedLabels<'a> {
             if let Some(filler) = filler
                 && let Some(name) = &filler.name
             {
-                let label = super::element::resolve_label_expr(graph, filler.label.as_ref(), kind)?;
+                let label = element::resolve_label_expr(graph, filler.label.as_ref(), kind)?;
                 labels.push((name.as_str(), label));
             }
         }
@@ -78,7 +78,7 @@ impl<'a> NamedLabels<'a> {
             }
             None => {
                 let label = filler.and_then(|filler| filler.label.as_ref());
-                super::element::resolve_label_expr(graph, label, kind)
+                element::resolve_label_expr(graph, label, kind)
             }
         }
     }

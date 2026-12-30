@@ -534,7 +534,7 @@ fn resolve_all_columns_properties(
         .map(|column| r::GraphPropertyDefinition {
             is_measure: false,
             expr: r::Expr::local_column_ref(column.clone()),
-            sql: crate::lexer::keyword::to_identifier_literal(&column.name),
+            sql: to_identifier_literal(&column.name),
             property_declaration_name: column.name.to_string(),
             option_list: Vec::new(),
         })

@@ -106,13 +106,13 @@ impl Analyzer<'_> {
         name: &str,
         input: Option<(r::Scan, SharedNames)>,
     ) -> Result<ResolvedTvfCall> {
-        let segments = crate::catalog::path_segments(path);
+        let segments = path_segments(path);
         let owned = match (self.templated_functions.default_project, segments.as_ref()) {
             (Some(project), [dataset, function]) => Some([project, *dataset, *function]),
             _ => None,
         };
         let lookup = owned.as_ref().map_or(path, |path| path.as_slice());
-        let found = super::catalog_hit(
+        let found = catalog_hit(
             self.catalog.find_table_valued_function(lookup),
             Some(tvf.name.span),
         )?;
@@ -180,7 +180,7 @@ impl Analyzer<'_> {
             Err(invalid!(
                 span,
                 "Collation {} on {of_column}argument of TVF call is not allowed",
-                super::functions::collation_debug(collation)
+                collation_debug(collation)
             ))
         };
         Ok(match argument.value {
@@ -282,7 +282,7 @@ impl Analyzer<'_> {
 
     pub(super) fn find_model(&self, path: &ast::PathExpression) -> Result<Arc<Model>> {
         let names = path.name_strs();
-        super::catalog_hit(self.catalog.find_model(&names), Some(path.span))?.ok_or_else(|| {
+        catalog_hit(self.catalog.find_model(&names), Some(path.span))?.ok_or_else(|| {
             Error::analysis_of(
                 AnalysisKind::ModelNotFound,
                 path.span,
@@ -350,7 +350,7 @@ impl Analyzer<'_> {
             }
             names.push(NamedColumn::explicit(name, column));
         }
-        let scan = super::project_scan(scan, exprs, columns_of(&names));
+        let scan = project_scan(scan, exprs, columns_of(&names));
         (scan, shared_names(names))
     }
 }

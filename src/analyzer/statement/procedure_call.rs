@@ -11,7 +11,7 @@ impl Analyzer<'_> {
             return self.resolve_system_call(ast, procedure);
         }
         let Some(parameter_list) =
-            crate::analyzer::catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
+            catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
         else {
             if is_empty_path(&ast.name) {
                 reject!(ast.name.span, "routine name cannot be empty");
@@ -27,11 +27,8 @@ impl Analyzer<'_> {
         }
         let arguments = bind_arguments(&ast.args, &parameter_list)?;
         for argument in &arguments {
-            self.read_stored_bodies(
-                Vec::new(),
-                ast::visit::Node::Expr(argument_value(argument.written)),
-            )
-            .map_err(|error| error.in_a_script_step_at(argument.span))?;
+            self.read_stored_bodies(Vec::new(), Node::Expr(argument_value(argument.written)))
+                .map_err(|error| error.in_a_script_step_at(argument.span))?;
         }
         let argument_list = self.resolve_procedure_arguments(arguments)?;
         Ok(r::Statement::Call(r::CallStmt {

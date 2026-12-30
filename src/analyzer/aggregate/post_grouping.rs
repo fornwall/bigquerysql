@@ -296,10 +296,10 @@ impl Analyzer<'_> {
         &mut self,
         order_by: &ast::OrderBy,
         scope: &Scope,
-        columns: &crate::analyzer::SharedNames,
+        columns: &SharedNames,
         sources: Vec<r::Expr>,
-        ordinals: crate::analyzer::OrderByOrdinals,
-    ) -> Result<crate::analyzer::order_by::OrderByPlan> {
+        ordinals: OrderByOrdinals,
+    ) -> Result<order_by::OrderByPlan> {
         assert_eq!(sources.len(), columns.len());
         let scope = scope.with_select_aliases(columns);
         let mut distinct = Aggregation {

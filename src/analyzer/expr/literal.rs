@@ -3,7 +3,7 @@ use crate::analyzer::types::range_element;
 use crate::encoding::decimal::{self, DecimalKind};
 use crate::encoding::{interval, temporal};
 
-fn prefixed_literal_type_name(src: &str, span: crate::Span) -> String {
+fn prefixed_literal_type_name(src: &str, span: Span) -> String {
     let bytes = src.as_bytes();
     let mut end = span.start.min(bytes.len());
     while end < bytes.len() && bytes[end].is_ascii_alphabetic() {
@@ -17,7 +17,7 @@ pub(crate) fn int_literal(
     value: Option<u64>,
     text: &str,
     negated: bool,
-    span: crate::Span,
+    span: Span,
 ) -> Result<i64> {
     let signed = |value| {
         if negated {
@@ -60,23 +60,23 @@ pub(super) fn float_literal_text<'s>(
     }
 }
 
-fn invalid_temporal_literal(spelling: &str, span: crate::Span) -> Error {
+fn invalid_temporal_literal(spelling: &str, span: Span) -> Error {
     invalid!(span, "Invalid {spelling} literal")
 }
 
-impl crate::analyzer::Analyzer<'_> {
+impl Analyzer<'_> {
     pub(super) fn resolve_interval_expr(
         &mut self,
         value: &ast::Expr,
         part: &ast::Identifier,
         part_to: Option<&ast::Identifier>,
-        span: crate::Span,
-        scope: &crate::analyzer::Scope,
+        span: Span,
+        scope: &Scope,
     ) -> Result<r::Expr> {
         let resolved_value = self.resolve_expr(value, scope)?;
-        let date_part = super::extract::resolve_date_part_identifier(part)?;
+        let date_part = extract::resolve_date_part_identifier(part)?;
         let date_part_to = part_to
-            .map(super::extract::resolve_date_part_identifier)
+            .map(extract::resolve_date_part_identifier)
             .transpose()?;
 
         if *resolved_value.ty() == Type::Int64 {
@@ -88,7 +88,7 @@ impl crate::analyzer::Analyzer<'_> {
                      for specifying multiple datetime fields."
                 );
             }
-            let date_part = super::extract::date_part_literal(date_part);
+            let date_part = extract::date_part_literal(date_part);
             return self.resolve_operator(
                 BuiltinFunction::InternalInterval,
                 vec![resolved_value, date_part],
@@ -133,7 +133,7 @@ impl crate::analyzer::Analyzer<'_> {
         &self,
         ty: &ast::Type,
         value: &ast::Expr,
-        span: crate::Span,
+        span: Span,
     ) -> Result<r::Expr> {
         let resolved_ty = resolve_constructor_type(ty, self.src)?;
         let Type::Range(element) = &resolved_ty else {
@@ -157,7 +157,7 @@ impl crate::analyzer::Analyzer<'_> {
         &self,
         kind: ast::TypedLiteralKind,
         value: &ast::Expr,
-        span: crate::Span,
+        span: Span,
     ) -> Result<r::Expr> {
         let text = value.string_literal_text();
         match kind {
@@ -211,14 +211,14 @@ impl crate::analyzer::Analyzer<'_> {
     }
 }
 
-impl crate::analyzer::Analyzer<'_> {
+impl Analyzer<'_> {
     /// Resolves an integer or float literal, or one after a minus sign; `None` for any other
     /// expression.
     pub(super) fn resolve_number_literal(
         &mut self,
         literal: &ast::Expr,
         negated: bool,
-        span: crate::Span,
+        span: Span,
     ) -> Result<Option<r::Expr>> {
         Ok(match literal {
             ast::Expr::IntLiteral {
@@ -269,7 +269,7 @@ impl crate::analyzer::Analyzer<'_> {
     pub(super) fn resolve_system_variable(
         &self,
         path: &ast::PathExpression,
-        span: crate::Span,
+        span: Span,
     ) -> Result<r::Expr> {
         let names = path.name_strs();
         if self.enclosing.evaluated_before_analysis {

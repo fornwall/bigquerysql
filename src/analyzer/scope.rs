@@ -635,7 +635,7 @@ mod tests {
     fn value_table_field_visibility_is_independent_of_star_expansion_and_column_replacement() {
         let ty = Type::Struct(
             ["x", "y"]
-                .map(|name| crate::types::StructField {
+                .map(|name| StructField {
                     name: Some(name.to_string()),
                     ty: Type::Int64,
                 })
@@ -659,7 +659,7 @@ mod tests {
 
     #[test]
     fn a_star_expands_the_fields_of_a_value_table_only_of_a_struct_with_fields() {
-        let field = |name: &str| crate::types::StructField {
+        let field = |name: &str| StructField {
             name: Some(name.to_string()),
             ty: Type::Int64,
         };
@@ -676,7 +676,7 @@ mod tests {
 
     #[test]
     fn using_hides_each_field_of_a_value_table_once() {
-        let fields = ["x", "y"].map(|name| crate::types::StructField::named(name, Type::Int64));
+        let fields = ["x", "y"].map(|name| StructField::named(name, Type::Int64));
         let ty = Type::Struct(fields.to_vec().into());
         let mut column = NamedColumn::value_table_of(r::ResolvedColumn::new(1, "t", "a", ty));
         for (using, hidden) in [

@@ -1052,7 +1052,7 @@ builtin_functions! {
     ] -> Float64) { null_for_null: Known },
     Floor => "floor" = SAFE_SCALAR(DECIMAL_UNARY) { null_for_null: Known },
     Format => "format" = SAFE_SCALAR([String, rep(Arbitrary)] -> String) {
-        coerced_argument_check: Some(super::format::check),
+        coerced_argument_check: Some(format::check),
         collation: PropagatesFirst,
     },
     FormatDate => "format_date" = SAFE_SCALAR(

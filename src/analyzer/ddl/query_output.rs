@@ -174,7 +174,7 @@ impl Analyzer<'_> {
         {
             let mut column = source.clone();
             if projects && !(source.ty.equals(ty) && source.collation == collation) {
-                let argument = match crate::analyzer::column_producing_expr(&query.query, source) {
+                let argument = match column_producing_expr(&query.query, source) {
                     Some(literal @ r::Expr::Literal { .. }) => literal.clone(),
                     _ => r::Expr::local_column_ref(source.clone()),
                 };
@@ -202,7 +202,7 @@ impl Analyzer<'_> {
         if projects {
             let columns = query.output_columns.iter();
             let columns = columns.map(|output| output.column.clone()).collect();
-            query.query = crate::analyzer::project_scan(query.query, exprs, columns);
+            query.query = project_scan(query.query, exprs, columns);
         }
         Ok(query)
     }

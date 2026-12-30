@@ -234,7 +234,7 @@ impl Analyzer<'_> {
         column_list.push(element.clone());
         column_list.extend(offset.as_ref().map(|(c, _)| c.clone()));
         column_list.extend(using_fields.iter().map(|field| field.column.clone()));
-        let input = input.map(|scan| r::Spine::new(super::wrap_in_project(scan, using_fields)));
+        let input = input.map(|scan| r::Spine::new(wrap_in_project(scan, using_fields)));
 
         let scan = r::Scan::Array(Box::new(r::ArrayScan {
             hint_list,
@@ -286,7 +286,7 @@ pub(super) fn add_value_table_column(
     }
     let named = NamedColumn::value_table_of(column.clone());
     Rc::make_mut(&mut scope.columns).push(named.clone());
-    if !super::is_internal_alias(name) {
+    if !is_internal_alias(name) {
         Rc::make_mut(&mut scope.range_vars).push(RangeVariable::of_value_table(named));
     }
     Ok(())

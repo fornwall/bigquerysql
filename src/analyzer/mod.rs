@@ -380,7 +380,7 @@ impl ExprContext {
     }
 
     fn ungrouped_table_alias(&self, name: &str, at: Span) -> Error {
-        let name = crate::lexer::keyword::to_identifier_literal(name);
+        let name = to_identifier_literal(name);
         invalid!(
             at,
             "{} expression references table alias {name} which is {}",

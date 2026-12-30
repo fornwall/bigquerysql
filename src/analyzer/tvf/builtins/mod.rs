@@ -86,10 +86,7 @@ impl Analyzer<'_> {
 
 /// Refuses what BigQuery refuses in a call of one of its own functions only once it plans the
 /// statement, which is after resolving it, and for a stored body when a statement reads it.
-pub(crate) fn check_planned_builtin_tvf(
-    tvf: &r::TvfScan,
-    options: &crate::AnalyzeOptions,
-) -> Result<()> {
+pub(crate) fn check_planned_builtin_tvf(tvf: &r::TvfScan, options: &AnalyzeOptions) -> Result<()> {
     let Some(name) = tvf.tvf.builtin_name() else {
         return Ok(());
     };

@@ -58,10 +58,7 @@ impl ArgConstraint {
         let (holds, requirement) = match self.form {
             ArgForm::Any => return Ok(()),
             ArgForm::Supporting(word, is_supported) => (is_supported(arg.ty()), word),
-            ArgForm::ConstantExpression => (
-                crate::analyzer::is_constant_expression(arg),
-                "a constant expression",
-            ),
+            ArgForm::ConstantExpression => (is_constant_expression(arg), "a constant expression"),
             ArgForm::AnalysisTimeConstant => (
                 matches!(value, r::Expr::Literal { .. }),
                 "an analysis time constant",

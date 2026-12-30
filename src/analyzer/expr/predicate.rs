@@ -9,7 +9,7 @@ impl Analyzer<'_> {
         low: &ast::Expr,
         high: &ast::Expr,
         negated: bool,
-        between_loc: crate::Span,
+        between_loc: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let operands = [operand, low, high];
@@ -31,7 +31,7 @@ impl Analyzer<'_> {
         operand: &ast::Expr,
         rhs: &ast::PredicateRhs,
         negated: bool,
-        in_loc: crate::Span,
+        in_loc: Span,
         scope: &Scope,
         hint: Option<&ast::Hint>,
     ) -> Result<r::Expr> {
@@ -56,7 +56,7 @@ impl Analyzer<'_> {
         operand: &ast::Expr,
         unnest: &ast::UnnestExpression,
         negated: bool,
-        in_loc: crate::Span,
+        in_loc: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
         validate_unnest_single_expression(unnest, "IN operator")?;
@@ -101,7 +101,7 @@ impl Analyzer<'_> {
         operand: Option<&ast::Expr>,
         when_thens: &[(ast::Expr, ast::Expr)],
         else_result: Option<&ast::Expr>,
-        span: crate::Span,
+        span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let arms = when_thens.iter().flat_map(|(when, then)| [when, then]);

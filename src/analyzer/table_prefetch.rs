@@ -122,7 +122,7 @@ impl Analyzer<'_> {
     /// Reports a graph that no longer resolves ahead of the statement's own names. A missing graph
     /// is reported where the statement names it.
     fn read_graph(&self, path: &ast::PathExpression) -> Result<()> {
-        super::catalog_hit(self.catalog.find_property_graph(&path.name_strs()), None).map(|_| ())
+        catalog_hit(self.catalog.find_property_graph(&path.name_strs()), None).map(|_| ())
     }
 
     fn read_routine(&self, name: &ast::PathExpression, is_table_function: bool) -> Result<()> {

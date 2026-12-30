@@ -7,11 +7,11 @@ mod extended;
 pub(crate) struct WorkingTable {
     pub(super) scan: r::Scan,
     pub(super) names: SharedNames,
-    pub(super) names_span: crate::Span,
+    pub(super) names_span: Span,
 }
 
 impl WorkingTable {
-    pub(super) fn single_row(span: crate::Span) -> Self {
+    pub(super) fn single_row(span: Span) -> Self {
         WorkingTable {
             scan: r::Scan::SingleRow,
             names: no_columns(),
@@ -160,7 +160,7 @@ impl Analyzer<'_> {
         kind: SelectKind,
         select: &ast::Select,
         suffix: Option<&ast::GqlOrderByAndPage>,
-        span: crate::Span,
+        span: Span,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
         if let Some(operator) = kind.graph_operator()
@@ -311,7 +311,7 @@ fn operator_context(clause: &'static str) -> ExprContext {
     }
 }
 
-pub(super) fn check_unambiguous(names: &[NamedColumn], span: crate::Span) -> Result<()> {
+pub(super) fn check_unambiguous(names: &[NamedColumn], span: Span) -> Result<()> {
     let mut seen = NameSet::default();
     if names.iter().all(|named| seen.insert(&named.name)) {
         return Ok(());
@@ -326,7 +326,7 @@ pub(super) fn check_unambiguous(names: &[NamedColumn], span: crate::Span) -> Res
     Err(ambiguous_name(span, &named.name))
 }
 
-fn advanced_grouping_span(select: &ast::Select) -> Option<crate::Span> {
+fn advanced_grouping_span(select: &ast::Select) -> Option<Span> {
     let group_by = select.group_by.as_ref()?;
     let ast::GroupByKind::Items(items) = &group_by.kind else {
         return None;

@@ -28,7 +28,7 @@ impl Analyzer<'_> {
                 parse_location: item.span,
             });
         }
-        input = super::wrap_in_project(input, pre_aggregate);
+        input = wrap_in_project(input, pre_aggregate);
 
         let for_expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, input_scope)?;
         if let Some(no_grouping_type) = types::ungroupable_description(for_expr.ty()) {
@@ -48,7 +48,7 @@ impl Analyzer<'_> {
         let mut pivot_value_list = Vec::with_capacity(pivot.values.len());
         for value in &pivot.values {
             let resolved = self.resolve_expr_in("IN clause", &value.expr, input_scope)?;
-            if !super::ddl::is_constant_expression(&resolved) {
+            if !is_constant_expression(&resolved) {
                 reject!(
                     value.expr.span(),
                     "IN expression in PIVOT clause must be constant"
@@ -80,7 +80,7 @@ impl Analyzer<'_> {
                 continue;
             }
             if let Some(no_grouping_type) = types::ungroupable_description(&named.column.ty) {
-                let column = if super::is_internal_alias(&named.name) {
+                let column = if is_internal_alias(&named.name) {
                     format!("{}", position + 1)
                 } else {
                     named.name.to_string()
@@ -204,7 +204,7 @@ impl Analyzer<'_> {
                     reject!(
                         expr.span(),
                         "Collation {} in UNPIVOT IN clause is not supported",
-                        functions::collation_debug(&column.collation)
+                        collation_debug(&column.collation)
                     );
                 }
                 column_list.push(r::Expr::local_column_ref(column));

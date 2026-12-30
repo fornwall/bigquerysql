@@ -81,16 +81,16 @@ impl Analyzer<'_> {
             ));
         };
         let resolved_value = self.resolve_expr(value, scope)?;
-        let date_part = super::extract::resolve_date_part_identifier(part)?;
+        let date_part = extract::resolve_date_part_identifier(part)?;
         if let Some(to) = part_to {
-            super::extract::resolve_date_part_identifier(to)?;
+            extract::resolve_date_part_identifier(to)?;
             return Err(Error::type_mismatch(
                 *span,
                 "INTERVAL argument only support single date part field.",
             ));
         }
         out.push(self.coerce_interval_value(resolved_value, value.span())?);
-        out.push(super::extract::date_part_literal(date_part));
+        out.push(extract::date_part_literal(date_part));
         Ok(())
     }
 
@@ -108,8 +108,8 @@ impl Analyzer<'_> {
 }
 
 fn date_part_argument(arg: &ast::Expr) -> Result<r::Expr> {
-    let part = super::extract::resolve_date_part_argument(arg)?;
-    Ok(super::extract::date_part_literal(part))
+    let part = extract::resolve_date_part_argument(arg)?;
+    Ok(extract::date_part_literal(part))
 }
 
 fn normalize_mode_argument(arg: &ast::Expr) -> Result<r::Expr> {

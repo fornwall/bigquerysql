@@ -302,7 +302,7 @@ impl Analyzer<'_> {
         if let Function::Builtin(builtin) = function {
             self.reject_misplaced_match_function(builtin, span)?;
             if builtin == BuiltinFunction::PropertyExists {
-                crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
+                graph::property_exists_arity(call.args, call.span)?;
             } else if !builtin.is_resolvable() {
                 if builtin == BuiltinFunction::Flatten {
                     reject_scalar_call_modifiers(&function, &call)?;
@@ -357,7 +357,7 @@ impl Analyzer<'_> {
         let name = match &function {
             Function::Builtin(function) => single.unwrap_or_else(|| function.name()).into(),
             Function::UserDefined(function) => {
-                let segments = crate::catalog::path_segments(names);
+                let segments = path_segments(names);
                 let mut name: Vec<_> = function.name_path.iter().map(String::as_str).collect();
                 if name.len() == 2 && segments.len() == 3 {
                     name.insert(0, segments[0]);
@@ -393,7 +393,7 @@ impl Analyzer<'_> {
         if before_analysis || is_safe && !matches!(names, [name] if !name.contains('.')) {
             return Ok(None);
         }
-        let segments = crate::catalog::path_segments(names);
+        let segments = path_segments(names);
         let function = match (self.templated_functions.default_project, segments.as_ref()) {
             (Some(_), [_]) => return Ok(None),
             (Some(project), [dataset, name]) => {
@@ -401,7 +401,7 @@ impl Analyzer<'_> {
             }
             _ => self.find_function(names),
         };
-        let Some(function) = crate::analyzer::catalog_hit(function, None)? else {
+        let Some(function) = catalog_hit(function, None)? else {
             return Ok(None);
         };
         self.uses.stored_body = true;
@@ -569,7 +569,7 @@ impl Analyzer<'_> {
         args: &[r::Expr],
     ) -> Result<Vec<r::Expr>> {
         let parameters = &function.signature.arguments;
-        let spans = functions::ArgumentSpans::Source(call.args);
+        let spans = ArgumentSpans::Source(call.args);
         functions::reject_measure_arguments(args, &spans, call.span)?;
         if args.iter().any(|arg| arg.ty().contains_measure()) {
             return Err(Error::unsupported(

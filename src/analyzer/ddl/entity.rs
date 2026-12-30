@@ -29,10 +29,9 @@ fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Res
         AlterActions::OnlySetAs => "only supports SET AS operation".to_string(),
         AlterActions::SetOptionsOrSetAs
         | AlterActions::DataPolicy
-        | AlterActions::ExactlyOneSetOptions => format!(
-            "does not support {}",
-            crate::analyzer::alter::action_name(action)
-        ),
+        | AlterActions::ExactlyOneSetOptions => {
+            format!("does not support {}", alter::action_name(action))
+        }
     };
     Err(invalid!(
         action.span(),

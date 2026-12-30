@@ -28,7 +28,7 @@ impl Analyzer<'_> {
         Rc::make_mut(&mut names).push(NamedColumn::explicit_of(element.clone()));
 
         let offset = if let Some(with_offset) = &for_op.with_offset {
-            let (name, span): (&str, crate::Span) = match &with_offset.alias {
+            let (name, span): (&str, Span) = match &with_offset.alias {
                 Some(alias) => (&alias.name.name, alias.name.span),
                 None => ("offset", with_offset.span),
             };
@@ -150,7 +150,7 @@ impl Analyzer<'_> {
 }
 
 /// Puts the columns of each branch in the order the first branch names them.
-fn align_graph_set_branches(branches: &mut [Branch], error_location: crate::Span) -> Result<()> {
+fn align_graph_set_branches(branches: &mut [Branch], error_location: Span) -> Result<()> {
     let first = Rc::clone(&branches[0].namelist);
     for (index, branch) in branches.iter_mut().enumerate().skip(1) {
         let find = |named: &NamedColumn| branch.namelist.first(&named.name).cloned();
@@ -184,11 +184,9 @@ fn attach_graph_projection(
     if !exprs.is_empty() {
         let last = linear.scan_list.pop();
         let last = last.expect("the grammar has no empty operator list");
-        linear.scan_list.push(crate::analyzer::project_scan(
-            last,
-            exprs,
-            column_list.clone(),
-        ));
+        linear
+            .scan_list
+            .push(project_scan(last, exprs, column_list.clone()));
     }
     linear.column_list = column_list;
 }

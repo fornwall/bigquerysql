@@ -174,13 +174,13 @@ impl<'a> Request<'a> {
         match &self.statement.kind {
             S::CreateProcedure(_) => return Ok(()),
             S::CreateTable(create) => {
-                super::ddl::reject_malformed_created_name("table", &create.name, create.scope)?;
+                ddl::reject_malformed_created_name("table", &create.name, create.scope)?;
             }
             S::CreateModel(create) => {
-                super::ddl::reject_malformed_model(create)?;
+                ddl::reject_malformed_model(create)?;
             }
             S::CreateSnapshotTable(create) => {
-                super::ddl::reject_replacing_a_snapshot(create)?;
+                ddl::reject_replacing_a_snapshot(create)?;
             }
             _ => {}
         }
@@ -350,7 +350,7 @@ fn lists_set_before_analysis(
                 (O::LoadDataTable, option_entries(load.options.as_ref())),
             ];
         }
-        S::Alter(alter) => return super::alter::option_lists(alter),
+        S::Alter(alter) => return alter::option_lists(alter),
         _ => return Vec::new(),
     };
     vec![(target, option_entries(list))]

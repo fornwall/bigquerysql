@@ -40,7 +40,7 @@ fn scalar_casts(from: &Type, to: &Type) -> bool {
         )
 }
 
-pub(crate) fn cast_resolution_error(span: crate::Span, from: &Type, to: &Type) -> Error {
+pub(crate) fn cast_resolution_error(span: Span, from: &Type, to: &Type) -> Error {
     let prefix = if matches!(from, Type::Array(_)) && matches!(to, Type::Array(_)) {
         "Casting between arrays with incompatible element types is not supported: "
     } else {

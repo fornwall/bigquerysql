@@ -27,7 +27,7 @@ use crate::bigquery::type_name::TypeNames;
 use cast::cast_operators_are_not_supported;
 
 impl Analyzer<'_> {
-    fn negate_if(&self, negated: bool, inner: r::Expr, at: crate::Span) -> Result<r::Expr> {
+    fn negate_if(&self, negated: bool, inner: r::Expr, at: Span) -> Result<r::Expr> {
         if !negated {
             return Ok(inner);
         }
@@ -45,7 +45,7 @@ impl Analyzer<'_> {
         function: BuiltinFunction,
         args: Vec<r::Expr>,
         arg_spans: ArgumentSpans<'_>,
-        span: crate::Span,
+        span: Span,
     ) -> Result<r::Expr> {
         let call = functions::Call::new(function, args, arg_spans, span, self.fold_env());
         let resolved = functions::resolve_call(call, false)?;
@@ -64,12 +64,8 @@ impl Analyzer<'_> {
         Ok(resolved)
     }
 
-    fn reject_typed_braced_constructor(
-        &self,
-        ty: &ast::Type,
-        span: crate::Span,
-    ) -> Result<r::Expr> {
-        let ty = crate::analyzer::types::resolve_signature_type(
+    fn reject_typed_braced_constructor(&self, ty: &ast::Type, span: Span) -> Result<r::Expr> {
+        let ty = types::resolve_signature_type(
             ty,
             self.src,
             "braced constructor",
@@ -110,7 +106,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    fn braced_extension_error(&self, expr: &ast::Expr, span: crate::Span) -> Error {
+    fn braced_extension_error(&self, expr: &ast::Expr, span: Span) -> Error {
         if let ast::Expr::Path(path) = expr.unparenthesized()
             && let [name] = path.names.as_slice()
             && name.name.eq_ignore_case("map")
@@ -305,7 +301,7 @@ impl Analyzer<'_> {
                 ..
             } => {
                 if self.expr_context.horizontal_aggregation
-                    == crate::analyzer::HorizontalAggregationContext::InAggregate
+                    == HorizontalAggregationContext::InAggregate
                 {
                     reject!(
                         *span,

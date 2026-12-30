@@ -141,7 +141,7 @@ impl Analyzer<'_> {
         let row_number = &self.match_measures.as_ref()?.match_row_number;
         let reads_it = |arg: &r::Expr| matches!(arg, r::Expr::ColumnRef { column, .. } if column.id == row_number.id);
         (!aggregate.call.distinct || args.iter().any(reads_it)).then(|| {
-            super::order_by_item(
+            order_by_item(
                 r::KeyColumnRef::local(row_number.clone()),
                 ast::OrderingDirection::Unspecified,
                 None,
@@ -247,7 +247,7 @@ impl Analyzer<'_> {
         let input = if computed.is_empty() {
             input
         } else {
-            super::wrap_in_project(input, computed)
+            wrap_in_project(input, computed)
         };
         let listed = Names::new(Vec::from_iter(names.iter().map(|name| &**name)));
         let overriding = names
@@ -258,7 +258,7 @@ impl Analyzer<'_> {
             .columns
             .iter()
             .filter(|named| listed.first(&named.name).is_none())
-            .map(|named| super::scope::exclude_using_fields(named, &listed));
+            .map(|named| scope::exclude_using_fields(named, &listed));
         let columns = shared_names(overriding.chain(kept));
         (input, scope.with_columns_shadowing(&listed, columns))
     }
@@ -394,7 +394,7 @@ impl Analyzer<'_> {
         let output = if measures.is_empty() {
             match_scan
         } else {
-            super::project_scan(match_scan, measures, column_list)
+            project_scan(match_scan, measures, column_list)
         };
 
         let alias = clause.alias.as_ref().map(|alias| alias.name.name.clone());

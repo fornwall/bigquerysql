@@ -439,7 +439,7 @@ pub(crate) fn set_operation_column_supertype(
             column(),
             op_type.sql(),
             args.iter()
-                .map(|e| crate::analyzer::functions::set_member_name(e))
+                .map(|e| functions::set_member_name(e))
                 .collect::<Vec<_>>()
                 .join(", "),
             no_supertype_of_measures(args.iter().map(|arg| arg.ty()))

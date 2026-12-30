@@ -1,7 +1,6 @@
 use super::signature::Param;
 use super::*;
 use crate::analyzer::expr::CallArguments;
-use crate::ascii;
 
 /// The name in `name => value`.
 #[derive(Clone, Copy)]
@@ -131,7 +130,7 @@ impl Misplaced<'_> {
 }
 
 pub(crate) fn misplaced_argument<'a>(names: &[Option<ArgumentName<'a>>]) -> Option<Misplaced<'a>> {
-    let mut seen = ascii::NameSet::default();
+    let mut seen = NameSet::default();
     let mut last_named = None;
     let mut positional_after_named = false;
     for &name in names {

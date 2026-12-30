@@ -60,7 +60,7 @@ impl Analyzer<'_> {
             return Ok(PrivacyOptions::default());
         };
         let mut resolved = Vec::with_capacity(entries.len());
-        let mut names = crate::ascii::NameSet::default();
+        let mut names = NameSet::default();
         for entry in entries {
             let name: &str = &entry.name.name;
             let key = name.to_lower();

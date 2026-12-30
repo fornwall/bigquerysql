@@ -5,7 +5,7 @@ use crate::analyzer::types::{
 };
 use crate::analyzer::value::CastFailure;
 
-pub(super) fn cast_operators_are_not_supported(span: crate::Span) -> Error {
+pub(super) fn cast_operators_are_not_supported(span: Span) -> Error {
     invalid!(span, "CAST operators are not supported")
 }
 

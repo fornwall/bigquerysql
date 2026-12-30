@@ -13,17 +13,17 @@ pub(crate) fn analyze_expression(
     fold: Option<&mut dyn FnMut(&r::Expr) -> bool>,
 ) -> Result<ExpressionAnalysis> {
     let node = ast::visit::Node::Expr(expr);
-    let mut analyzer = super::Analyzer::new(catalog, src, node, options);
+    let mut analyzer = Analyzer::new(catalog, src, node, options);
     analyzer.expr_context = "standalone expression".into();
     if fold.is_some() {
         analyzer.expr_context = "SELECT without FROM clause".into();
-        analyzer.function_name_errors = super::FunctionNameErrors::Deferred(None);
+        analyzer.function_name_errors = FunctionNameErrors::Deferred(None);
         analyzer
             .read_stored_bodies(Vec::new(), node)
             .map_err(|error| error.with_source(src))?;
     }
     let resolved = analyzer
-        .resolve_expr(expr, &super::Scope::default())
+        .resolve_expr(expr, &Scope::default())
         .and_then(|resolved| match assigned_to {
             Some(target) => analyzer.assign_written_expression(resolved, expr, target),
             None => Ok(resolved),
@@ -47,13 +47,12 @@ pub(crate) fn analyze_expression(
             column: column.clone(),
         }],
         is_value_table: false,
-        query: super::project_scan(r::Scan::SingleRow, vec![computed], vec![column]),
+        query: project_scan(r::Scan::SingleRow, vec![computed], vec![column]),
     }));
-    super::statement::finish_analysis(&mut analyzer, projected, src, root, None)
-        .map(ExpressionAnalysis)
+    statement::finish_analysis(&mut analyzer, projected, src, root, None).map(ExpressionAnalysis)
 }
 
-impl super::Analyzer<'_> {
+impl Analyzer<'_> {
     pub(super) fn assign_written_expression(
         &self,
         resolved: r::Expr,

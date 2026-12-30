@@ -119,7 +119,7 @@ impl Analyzer<'_> {
                 Ok((scan, self.operand_scope(alias, names.into())))
             }
             ast::PipeOperatorKind::With(with) => {
-                super::with::reject_pipe_with_group_rows(with)?;
+                with::reject_pipe_with_group_rows(with)?;
                 let entries = self.resolve_with_clause(Some(with))?;
                 pending_with.push((with, entries));
                 Ok((scan, scope))
@@ -149,10 +149,10 @@ impl Analyzer<'_> {
         scope: Scope,
         order_by: &ast::OrderBy,
     ) -> Result<(r::Scan, Scope)> {
-        let context = ExprContext::with_inline_windows(super::order_by::PIPE_ORDER_BY);
+        let context = ExprContext::with_inline_windows(order_by::PIPE_ORDER_BY);
         let names = Rc::clone(&scope.columns);
         let plan = self.in_context(context, |a| {
-            a.resolve_order_by(order_by, &scope, &names, super::OrderByOrdinals::Allowed)
+            a.resolve_order_by(order_by, &scope, &names, OrderByOrdinals::Allowed)
         })?;
         let column_list = scan.column_list().to_vec();
         let scan = self.finish_analytic(scan);
@@ -286,7 +286,7 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
     let mut dropped: Vec<&ast::Identifier> = Vec::with_capacity(list.items.len());
     let mut names = Names::<Vec<&str>>::default();
     for item in &list.items {
-        let name = super::select::star::listed_identifier(item)?;
+        let name = select::star::listed_identifier(item)?;
         reject_internal_alias(name, "DROP")?;
         push_pipe_column(&mut names, name, "DROP")?;
         dropped.push(name);
@@ -382,7 +382,7 @@ fn pipe_order_by_item(
     order: Option<&ast::GroupingItemOrder>,
     at: Span,
 ) -> Result<r::OrderByItem> {
-    super::types::reject_unorderable_order_by(&column.ty, at)?;
+    types::reject_unorderable_order_by(&column.ty, at)?;
     let (direction, null_order) = match order {
         Some(order) => (order.direction, order.null_order.as_ref()),
         None => (ast::OrderingDirection::Unspecified, None),

@@ -173,7 +173,7 @@ impl Analyzer<'_> {
         }
 
         let mut exprs: Vec<r::Expr> = Vec::with_capacity(args.len());
-        let mut inferred_fields: Vec<crate::types::StructField> = Vec::with_capacity(args.len());
+        let mut inferred_fields: Vec<StructField> = Vec::with_capacity(args.len());
         for (i, &(arg, alias)) in args.iter().enumerate() {
             let mut e = self.resolve_expr(arg, scope)?;
             match declared_fields.as_ref().map(|fields| &fields[i].ty) {
@@ -211,7 +211,7 @@ impl Analyzer<'_> {
                         );
                     }
                 }
-                None => inferred_fields.push(crate::types::StructField {
+                None => inferred_fields.push(StructField {
                     name: alias
                         .or_else(|| implicit_field_name(arg).filter(|_| named))
                         .map(|name| name.name.to_string()),
@@ -248,7 +248,7 @@ impl Analyzer<'_> {
             && let Some((element, args @ [_])) = subscript_call(position)
             && is_accessor(element)
         {
-            super::CallArguments::new(None, args).reject_alias(&call.name)?;
+            CallArguments::new(None, args).reject_alias(&call.name)?;
         }
         match base.ty() {
             Type::Struct(fields) => {
@@ -307,7 +307,7 @@ impl Analyzer<'_> {
     fn resolve_struct_subscript(
         &mut self,
         base: r::Expr,
-        fields: &[crate::types::StructField],
+        fields: &[StructField],
         position: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {

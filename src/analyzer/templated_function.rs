@@ -169,7 +169,7 @@ impl<'a> Analyzer<'a> {
                 span,
                 "{}\nCollation {} in return type of user-defined function body is not allowed",
                 named.invalid(),
-                functions::collation_debug(&body.value_collation())
+                collation_debug(&body.value_collation())
             );
         }
         let body = match &function.signature.result {
@@ -287,7 +287,7 @@ impl<'a> Analyzer<'a> {
     /// The first rule that a stored body, which this analyzer resolved, breaks where a statement
     /// reads it.
     fn stored_body_error(self, stored: &r::Statement) -> Option<Error> {
-        let options = crate::AnalyzeOptions {
+        let options = AnalyzeOptions {
             is_stored_definition: true,
             ..self.analyze_options.clone()
         };
@@ -349,7 +349,7 @@ fn reject_variables(body: r::visit::Node<'_>, function: &str) -> Result<()> {
 }
 
 /// The failure of a template that the body of another calls, whose lines come first.
-fn nested_function_failure(message: &str) -> std::borrow::Cow<'_, str> {
+fn nested_function_failure(message: &str) -> Cow<'_, str> {
     let is_invalid = |line: &str| {
         line.starts_with("Invalid function ") || line.starts_with("Invalid table-valued function ")
     };

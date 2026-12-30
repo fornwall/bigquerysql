@@ -273,7 +273,7 @@ impl Analyzer<'_> {
             reject!(
                 sql.span,
                 "Collation {} in return type of user-defined function body is not allowed",
-                functions::collation_debug(&collation)
+                collation_debug(&collation)
             );
         }
         let body = match declared {
@@ -709,7 +709,7 @@ impl Analyzer<'_> {
                 at,
                 "Function argument {} cannot be referenced outside aggregate function calls \
                  unless marked as NOT AGGREGATE",
-                crate::lexer::keyword::to_identifier_literal(name)
+                to_identifier_literal(name)
             );
         }
         Ok(body)
@@ -758,7 +758,7 @@ impl Analyzer<'_> {
                     at,
                     "Collation {} on {column_name} is not allowed when an explicit result schema \
                      is present",
-                    functions::collation_debug(&output.column.collation)
+                    collation_debug(&output.column.collation)
                 );
             }
             if !types::implicitly_coerces_to(

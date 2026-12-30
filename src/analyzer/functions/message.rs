@@ -373,6 +373,6 @@ pub(crate) fn safe_error_mode_not_supported(name: &str, span: Span) -> Error {
     invalid!(
         span,
         "Function {} does not support SAFE error mode",
-        crate::lexer::keyword::to_identifier_literal(name)
+        to_identifier_literal(name)
     )
 }

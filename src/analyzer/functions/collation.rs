@@ -61,7 +61,7 @@ pub(crate) fn merge_collation(
             right.len(),
             "a compatible annotation has one entry per type child"
         );
-        let left = std::sync::Arc::make_mut(left);
+        let left = Arc::make_mut(left);
         for (slot, value) in left.iter_mut().zip(right.iter()) {
             merge_collation(slot, value)?;
         }

@@ -26,7 +26,7 @@ pub(super) enum OrderByOrdinals {
 
 pub(super) fn classify_sort_key(
     expr: r::Expr,
-    span: crate::Span,
+    span: Span,
     ordinals: OrderByOrdinals,
 ) -> Result<SortKey> {
     let ordinal = match &expr {

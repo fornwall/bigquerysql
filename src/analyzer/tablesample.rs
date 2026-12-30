@@ -58,7 +58,7 @@ impl Analyzer<'_> {
                 };
                 let column = self.new_column(WEIGHT_PRODUCER, alias, Type::Float64);
                 column_list.push(column.clone());
-                super::array::add_value_table_column(&mut scope, &column, at)?;
+                array::add_value_table_column(&mut scope, &column, at)?;
                 Some(column)
             }
         };

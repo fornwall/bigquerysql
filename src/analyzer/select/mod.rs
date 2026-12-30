@@ -141,7 +141,7 @@ impl SelectKind {
     const fn distinct(self) -> (&'static str, &'static str) {
         match self {
             Self::GraphReturn => (
-                super::graph::GRAPH_TABLE_PRODUCER,
+                graph::GRAPH_TABLE_PRODUCER,
                 "cannot be used in RETURN DISTINCT",
             ),
             Self::GraphWith => ("$distinct", "cannot be used in WITH DISTINCT"),

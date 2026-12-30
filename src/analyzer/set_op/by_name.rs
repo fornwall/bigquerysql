@@ -85,7 +85,7 @@ fn matching_sql(metadata: &ast::SetOperationMetadata) -> String {
 pub(in crate::analyzer) fn column_names_to_string(columns: &NameList) -> String {
     let names: Vec<String> = columns
         .iter()
-        .map(|column| crate::lexer::keyword::to_identifier_literal(&column.name))
+        .map(|column| to_identifier_literal(&column.name))
         .collect();
     format!("[{}]", names.join(", "))
 }

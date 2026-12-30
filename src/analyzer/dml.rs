@@ -312,7 +312,7 @@ impl Analyzer<'_> {
             }
             ast::Expr::DotIdentifier { expr, name, .. } => {
                 let base = analyzer.resolve_update_target(expr, scope)?;
-                super::expr::name::get_struct_field(base, name)
+                expr::name::get_struct_field(base, name)
             }
             ast::Expr::DotGeneralizedField { path, .. } => Err(invalid!(
                 path.span,
