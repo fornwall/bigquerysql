@@ -162,12 +162,6 @@ impl Analyzer<'_> {
         let mut unpivot_arg_list = Vec::<r::UnpivotArg>::with_capacity(unpivot.in_items.len());
 
         for item in &unpivot.in_items {
-            if item.columns.len() != group_width {
-                reject!(
-                    item.columns.span,
-                    "All column groups in UNPIVOT IN clause must have the same number of columns"
-                );
-            }
             let mut column_list = Vec::with_capacity(group_width);
             let mut column_names = Vec::with_capacity(group_width);
             for expr in &item.columns {
@@ -193,6 +187,20 @@ impl Analyzer<'_> {
                         "Correlated column references in UNPIVOT IN clause are not allowed"
                     );
                 }
+                let first = unpivot_arg_list.first();
+                if let Some(wanted) = first.and_then(|arg| arg.column_list.get(column_list.len()))
+                    && column.ty != *wanted.ty()
+                {
+                    return Err(Error::type_mismatch(
+                        expr.span(),
+                        format!(
+                            "The datatype of column does not match other datatypes in the IN \
+                             clause. Expected {}, Found {}",
+                            wanted.ty().short_type_name(),
+                            column.ty.short_type_name(),
+                        ),
+                    ));
+                }
                 if !referenced.insert(column.id) {
                     reject!(
                         expr.span(),
@@ -208,20 +216,11 @@ impl Analyzer<'_> {
                 }
                 column_list.push(r::Expr::local_column_ref(column));
             }
-            if let Some(first) = unpivot_arg_list.first() {
-                for (found, wanted) in column_list.iter().zip(&first.column_list) {
-                    if found.ty() != wanted.ty() {
-                        return Err(Error::type_mismatch(
-                            item.columns.span,
-                            format!(
-                                "The datatype of column does not match other datatypes in the IN \
-                                 clause. Expected {}, Found {}",
-                                wanted.ty().short_type_name(),
-                                found.ty().short_type_name(),
-                            ),
-                        ));
-                    }
-                }
+            if column_list.len() != group_width {
+                reject!(
+                    item.columns.span,
+                    "All column groups in UNPIVOT IN clause must have the same number of columns"
+                );
             }
 
             let label = match &item.label {

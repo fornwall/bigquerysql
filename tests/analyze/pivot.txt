@@ -209,3 +209,13 @@ SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y, [1] IS DISTINCT FROM [2] AS w
 SELECT ELEMENTWISE_SUM([z]) FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))
   IS NOT DISTINCT FROM can't be used with arguments of type STRUCT
 CREATE VIEW sq_scratch.zz AS SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))
+
+# UNPIVOT checks each column of a group, its type before a repeat, and the size of the group last.
+SELECT * FROM (SELECT 1 AS a, 1.5 AS f, 'x' AS s, 2 AS b) UNPIVOT((v, w) FOR n IN ((a, f), (a)))
+  Column names in UNPIVOT IN clause cannot be repeated at [1:93]
+SELECT * FROM (SELECT 1 AS a, 1.5 AS f, 'x' AS s, 2 AS b) UNPIVOT((v, w) FOR n IN ((a, f), (f, z)))
+  The datatype of column does not match other datatypes in the IN clause. Expected INT64, Found FLOAT64 at [1:93]
+SELECT * FROM (SELECT 1 AS a, 1.5 AS f, 'x' AS s, 2 AS b) UNPIVOT((v, w) FOR n IN ((a, f), (b, s, z)))
+  The datatype of column does not match other datatypes in the IN clause. Expected FLOAT64, Found STRING at [1:96]
+SELECT * FROM (SELECT 1 AS a, 1.5 AS f, 'x' AS s, 2 AS b) UNPIVOT((v, w) FOR n IN ((a, f), (b)))
+  All column groups in UNPIVOT IN clause must have the same number of columns at [1:93]

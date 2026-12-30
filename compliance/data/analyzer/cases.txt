@@ -24284,8 +24284,8 @@ unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((**COLUM
 unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((a, **COLUMNS(['b'])) for c in ((int_a, int_b)))\n	failing	needs analyzer context we cannot set: got ERROR: Only names of the new columns are accepted as value columns in UNPIVOT. Qualified names are not allowed [at 1:43] ⏎  ⏎ (recorded under [use_constant_ev…
 unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((a, b) for c in ((**COLUMNS(['int_a', 'int_b'])), (int_c, int_d)))\n	passing(override)	
 unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((a, b) for c in ((int_a, **COLUMNS(['int_b']))))\n	passing(override)	
-unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((a, b) for c in ((int_a, int_b), (**COLUMNS(['int_c', 'int_d', 'string_a']))))\n	passing	
-unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((a, b) for c in ((int_a, int_b), (**COLUMNS([]))))\n	failing	needs analyzer context we cannot set: got ERROR: All column groups in UNPIVOT IN clause must have the same number of columns [at 1:73] ⏎  ⏎ (recorded under [use_constant_evaluator], a setting this cra…
+unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((a, b) for c in ((int_a, int_b), (**COLUMNS(['int_c', 'int_d', 'string_a']))))\n	passing(override)	
+unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT((a, b) for c in ((int_a, int_b), (**COLUMNS([]))))\n	passing(override)	
 unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT(a for b in (**COLUMNS(['int_a', 'int_b']), **COLUMNS(['int_c'])));\n	passing(override)	
 unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT(a for b in (**COLUMNS(['int_b']), **COLUMNS(['int_c'])))\n	passing(override)	
 unpack_expression_unpivot.test :: SELECT * FROM MultipleColumns UNPIVOT(a for b in (int_a, **COLUMNS(['int_b', 'int_c'])))\n	passing(override)	
