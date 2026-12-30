@@ -177,8 +177,6 @@ pub enum AnalysisKind {
     Invalid,
     /// The catalog has no table at the referenced path.
     TableNotFound,
-    /// The catalog has no table-valued function at the referenced path.
-    TableValuedFunctionNotFound,
     /// The catalog has no model at the referenced path.
     ModelNotFound,
     /// The catalog has no connection at the referenced path.

@@ -90,7 +90,7 @@ GRAPH ds.g MATCH (n) CALL twice(n.id) YIELD `a b` RETURN 1 AS x
   Ambiguous name: `a b` at [1:45]
 # BigQuery answers 400 invalidQuery for a missing function and 404 notFound for a missing table
 SELECT * FROM missing_tvf(no_such_column)
-  TableValuedFunctionNotFound: Table-valued function not found: missing_tvf at [1:15]
+  NameNotFound: Table-valued function not found: missing_tvf at [1:15]
 
 # A subquery in an argument of a graph call receives its variables as correlated columns
 GRAPH ds.g LET x = 1 CALL emit((SELECT (SELECT z + x) FROM UNNEST([1]) AS z)) YIELD value AS y RETURN y AS result
