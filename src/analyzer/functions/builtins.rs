@@ -27,6 +27,9 @@ pub(crate) enum SafeErrorMode {
     Allowed,
     /// Rejected after resolution: "SAFE with function ... not supported".
     RejectedAfterResolution,
+    /// Rejected where the function's SQL takes the place of the call: "SAFE mode calls to ... are
+    /// not supported".
+    RejectedByInliner,
     /// Rejected at the call: "Function ... does not support SAFE error mode".
     RejectedByResolver,
 }
@@ -134,6 +137,15 @@ impl Builtin {
     const SAFE_RUNTIME_SCALAR: Self = Builtin {
         safe: Allowed,
         ..Self::RUNTIME_SCALAR
+    };
+
+    /// A scalar function that BigQuery defines by SQL.
+    const INLINED_SCALAR: Self = Builtin {
+        constant_expression: StatementOrClause,
+        safe: SafeErrorMode::RejectedByInliner,
+        script_evaluation: Some(Deferred),
+        suggestible: false,
+        ..Self::SCALAR
     };
 
     /// A scalar function another service answers.
@@ -300,6 +312,11 @@ impl BuiltinFunction {
     /// Whether BigQuery accepts the function with a `SAFE.` prefix.
     pub const fn supports_safe_prefix(self) -> bool {
         matches!(self.definition().safe, Allowed)
+    }
+
+    /// Whether BigQuery puts the function's SQL in the place of a call.
+    pub(crate) const fn is_inlined(self) -> bool {
+        matches!(self.definition().safe, SafeErrorMode::RejectedByInliner)
     }
 
     /// Whether GoogleSQL accepts the function with a `SAFE.` prefix; BigQuery then rejects some.
@@ -738,6 +755,10 @@ builtin_functions! {
     ) { null_for_null: Known },
     Acos => "acos" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
     Acosh => "acosh" = SAFE_SCALAR([Float64] -> Float64) { null_for_null: Known },
+    AddMonths => "add_months" = INLINED_SCALAR(
+        [Date, Int64] -> Date;
+        [Datetime, Int64] -> Datetime
+    ),
     Agg => "agg" = PLAIN_AGGREGATE([MeasureAny1] -> Any1) { suggestible: false },
     AllDifferent => "all_different" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
         argument_check: Some(|call| check::minimum_arguments(call, 2)),
@@ -1275,7 +1296,15 @@ builtin_functions! {
         window: None,
     },
     Mod => "mod" = SAFE_SCALAR(DIV_MOD) { null_for_null: Known },
+    MonthsBetween => "months_between" = INLINED_SCALAR(
+        [Date, Date] -> Float64;
+        [Datetime, Datetime] -> Float64
+    ),
     Next => "next" = QUERY_SCALAR(OFFSET),
+    NextDay => "next_day" = INLINED_SCALAR(
+        [Date, String] -> Date;
+        [Datetime, String] -> Date
+    ),
     Nodes => "nodes" = GRAPH_SCALAR([GraphPath] -> GraphResult),
     Normalize => "normalize" = SCALAR([String, opt(NormalizeMode)] -> String),
     NormalizeAndCasefold => "normalize_and_casefold" = SCALAR(

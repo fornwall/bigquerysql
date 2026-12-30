@@ -13,6 +13,14 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
         return Ok(());
     };
     if let Function::Builtin(builtin) = function
+        && builtin.is_inlined()
+    {
+        reject!(
+            "SAFE mode calls to {} are not supported.",
+            builtin.sql_name()
+        );
+    }
+    if let Function::Builtin(builtin) = function
         && builtin.supports_safe_prefix()
         && !overload_does_not_support_safe(*builtin, args)
     {

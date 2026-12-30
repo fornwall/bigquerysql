@@ -12,6 +12,20 @@ SELECT TIMESTAMP_TRUNC(DATE '2020-01-01', HOUR)
 SELECT LAST_DAY(DATE '2020-01-01', DAY)
   LAST_DAY does not support the DAY date part at [1:8]
 
+# Functions that BigQuery defines by SQL take no SAFE prefix, and no option calls them
+SELECT ADD_MONTHS(DATETIME '2024-05-15 00:00:00', 1)
+  tree: add_months(DATETIME, INT64) -> DATETIME
+SELECT MONTHS_BETWEEN('2024-05-15', DATE '2024-05-14')
+  tree: months_between(DATE, DATE) -> FLOAT64
+SELECT NEXT_DAY('2024-05-15', 'mon')
+  tree: next_day(DATE, STRING) -> DATE
+SELECT SAFE.next_day(DATE '2024-05-15', 'mon'), SAFE.RAND()
+  SAFE mode calls to NEXT_DAY are not supported.
+SELECT NEXTDAY(DATE '2024-05-15', 'mon')
+  Function not found: NEXTDAY at [1:8]
+CREATE TABLE t (d DATE) OPTIONS (description = CAST(ADD_MONTHS(DATE '2024-05-15', 1) AS STRING))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+
 # The diff family reads its date part from the third argument
 SELECT DATE_DIFF(DATE '2020-01-01', DATE '2019-12-31', YEAR)
   tree: date_diff(DATE, DATE, DATE_TIME_PART) -> INT64

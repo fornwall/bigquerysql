@@ -35,6 +35,10 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `ast::Select` and `ast::CallModifiers` hold rare clauses such as `group_by` and `having` in a `Box`,
   as do `Star` its `modifiers` and the items of a list their `order`.
 
+### Added
+
+- `BuiltinFunction` has `AddMonths`, `MonthsBetween` and `NextDay`.
+
 ## 0.5.0 - 2026-12-30
 
 ### Changed
