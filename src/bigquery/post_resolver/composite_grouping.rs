@@ -1,5 +1,8 @@
 use super::*;
 
+pub(super) const NESTED_GRAPH_ELEMENT: &str =
+    "Nested graph element type in struct or array are not supported yet.";
+
 /// A STRUCT that the grouping key `key` makes, also in a function that it calls.
 pub(super) fn made_struct_key(key: &r::Expr) -> Result<()> {
     if !matches!(key.ty(), Type::Struct(_)) {
@@ -31,6 +34,13 @@ pub(super) fn made_struct_key(key: &r::Expr) -> Result<()> {
     )
 }
 
+/// A grouping key that holds a graph element and is not one itself.
+pub(super) fn nested_graph_element_key(key: &r::Expr) -> Result<()> {
+    let nests_one =
+        key.ty().find_graph_value().is_some() && !matches!(key.ty(), Type::GraphElement(_));
+    reject_if(nests_one.then_some(NESTED_GRAPH_ELEMENT))
+}
+
 pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Result<()> {
     let operation = match scan.op_type {
         r::SetOperationType::UnionDistinct => "UNION DISTINCT",
@@ -41,7 +51,11 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
         | r::SetOperationType::IntersectAll
         | r::SetOperationType::ExceptAll => return Ok(()),
     };
-    match composite(scan.column_list.iter().map(|column| &column.ty)) {
+    let composite = scan.column_list.iter().find_map(|column| match column.ty {
+        Type::GraphElement(_) => Some("GRAPH_ELEMENT"),
+        ref ty => aggregate::composite_name(ty),
+    });
+    match composite {
         Some(ty) => reject!("Type {ty} is not supported in {operation} operation"),
         None => Ok(()),
     }
@@ -68,8 +82,11 @@ pub(super) fn pivot_by_composite(pivot: &r::PivotScan) -> Result<()> {
 }
 
 fn compared_composite(operator: &str, args: &[r::Expr]) -> Result<()> {
-    match composite(args.iter().map(r::Expr::ty)) {
-        Some(ty) => reject!("{operator} can't be used with arguments of type {ty}"),
+    match args.iter().map(r::Expr::ty).find(|ty| ty.is_composite()) {
+        Some(ty) => reject!(
+            "{operator} can't be used with arguments of type {}",
+            ty.external_name()
+        ),
         None => Ok(()),
     }
 }
@@ -80,15 +97,9 @@ pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result
     let Some(partitioning) = &group.partition_by else {
         return Ok(());
     };
-    let keys = partitioning.partition_by_list.iter();
-    match composite(keys.map(|key| &key.column.ty)) {
+    let mut keys = partitioning.partition_by_list.iter();
+    match keys.find_map(|key| aggregate::composite_name(&key.column.ty)) {
         Some(ty) => reject!("Partitioning by expressions of type {ty} is unsupported"),
         None => Ok(()),
     }
-}
-
-/// The name of the first type whose values have parts.
-fn composite<'a>(mut types: impl Iterator<Item = &'a Type>) -> Option<&'static str> {
-    let ty = types.find(|ty| ty.is_composite())?;
-    Some(ty.external_name())
 }

@@ -120,7 +120,7 @@ impl Analyzer<'_> {
             names.len(),
             &|index| names[index].to_string(),
             op_type,
-            set_op.inputs[1].span,
+            first.op.span,
         )?;
         let columns = names.into_iter().zip(&supertypes);
         let column_list: Vec<_> = columns

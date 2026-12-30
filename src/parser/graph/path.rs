@@ -29,7 +29,8 @@ impl Parser<'_> {
             self.expect(TokenKind::Eq);
             name
         });
-        let has_search_prefix = self.at_graph_search_prefix();
+        let has_search_prefix =
+            self.at_graph_search_prefix() || (has_name && self.at([kw::SHORTEST, kw::CHEAPEST]));
         let search_prefix = has_search_prefix.then(|| self.parse_graph_search_prefix());
         let path_mode = self.parse_optional_graph_path_mode();
         if self.eat([kw::PATH, kw::PATHS]) && !self.at_graph_path_factor() {
@@ -77,7 +78,7 @@ impl Parser<'_> {
             !is_all
         };
         let count = has_count.then(|| {
-            let count = self.parse_int_literal_or_parameter();
+            let count = self.expect_int_literal_or_parameter();
             self.expr_clause("GraphPathSearchPrefixCount", start, count)
         });
         GraphPathSearchPrefix {

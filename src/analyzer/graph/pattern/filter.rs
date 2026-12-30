@@ -11,6 +11,7 @@ use crate::types::Type;
 use super::super::super::{
     Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope, shared_names,
 };
+use super::ELEMENT_PRODUCER;
 
 impl Analyzer<'_> {
     pub(super) fn graph_pattern_filter_scope(
@@ -107,14 +108,20 @@ impl Analyzer<'_> {
                 unique.push((named, is_correlated));
                 continue;
             };
-            if is_graph_group_variable(&first.column.ty)
-                && is_graph_group_variable(&named.column.ty)
-            {
-                reject!(
+            match [first, named].map(|named| is_graph_group_variable(&named.column)) {
+                _ if first_is_correlated => {}
+                [true, true] => reject!(
                     span,
                     "Variable name: {} is ambiguous group variable in the {ast_node_name}",
                     named.name
-                );
+                ),
+                [false, false] => {}
+                _ if captured.is_none() => {}
+                _ => reject!(
+                    span,
+                    "Variable name: {} cannot be used in both quantified and unquantified patterns",
+                    named.name
+                ),
             }
             let (Type::GraphElement(first_type), Type::GraphElement(next_type)) =
                 (&first.column.ty, &named.column.ty)
@@ -158,6 +165,9 @@ impl Analyzer<'_> {
     }
 }
 
-pub(crate) fn is_graph_group_variable(ty: &Type) -> bool {
-    matches!(ty, Type::Array(element) if matches!(&**element, Type::GraphElement(_)))
+/// Whether `column` holds the elements that a variable of a quantified pattern stands for. The column
+/// that a RETURN, WITH or LET makes of it is an array like any other.
+pub(super) fn is_graph_group_variable(column: &r::ResolvedColumn) -> bool {
+    *column.table_name == *ELEMENT_PRODUCER
+        && matches!(column.ty.array_element(), Some(Type::GraphElement(_)))
 }

@@ -666,6 +666,17 @@ impl Type {
         matches!(self, Type::Array(_) | Type::Struct(_))
     }
 
+    /// The first graph path or, without a path, the first graph element that this is or holds.
+    pub(crate) fn find_graph_value(&self) -> Option<&Type> {
+        match self {
+            Type::GraphPath(_) | Type::GraphElement(_) => Some(self),
+            _ if !self.is_composite() => None,
+            _ => self
+                .find_leaf(true, &mut |ty| matches!(ty, Type::GraphPath(_)))
+                .or_else(|| self.find_leaf(true, &mut |ty| matches!(ty, Type::GraphElement(_)))),
+        }
+    }
+
     /// Whether this is a `STRUCT`, or an `ARRAY` of one at any depth.
     pub(crate) fn nests_fields(&self) -> bool {
         match self {

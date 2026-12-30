@@ -30,11 +30,15 @@ impl Parser<'_> {
             return self.parse_int_literal_or_parameter();
         };
         self.expect(TokenKind::LParen);
+        let operand = self.expect_int_literal_or_parameter();
+        self.finish_cast(start, operand, false, &[")"])
+    }
+
+    pub(crate) fn expect_int_literal_or_parameter(&mut self) -> Expr {
         if !self.int_literal_or_parameter_at(0) {
             self.fail_expected(&["integer literal", "@", "@@", "?"]);
         }
-        let operand = self.parse_atom();
-        self.finish_cast(start, operand, false, &[")"])
+        self.parse_atom()
     }
 
     pub(crate) fn parse_int_literal_or_parameter(&mut self) -> Expr {

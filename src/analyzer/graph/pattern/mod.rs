@@ -22,6 +22,9 @@ mod path;
 use filter::is_graph_group_variable;
 use label::NamedLabels;
 
+/// The table name of the columns that a pattern declares.
+const ELEMENT_PRODUCER: &str = "$element_table";
+
 /// What the elements and the subpaths of a MATCH pattern resolve in.
 #[derive(Clone, Copy)]
 struct PatternContext<'a> {
@@ -395,8 +398,8 @@ fn reject_redeclared_group_variable(
     let redeclared = working_names.iter().find_map(|old| {
         pattern_names.iter().find(|new| {
             old.name.eq_ignore_case(&new.name)
-                && is_graph_group_variable(&old.column.ty)
-                && is_graph_group_variable(&new.column.ty)
+                && is_graph_group_variable(&old.column)
+                && is_graph_group_variable(&new.column)
         })
     });
     match redeclared {

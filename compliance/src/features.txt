@@ -406,7 +406,6 @@ off: Grouping by expressions of type STRUCT containing ARRAY is not allowed
 
 GROUP_BY_GRAPH_PATH on maximum
 Accepts `GRAPH g MATCH p=(n)-[e]->(m) RETURN p IS DISTINCT FROM p AS x`. `RETURN COUNT(*) AS c GROUP BY p` answers the unpositioned `Nested graph element type in struct or array are not supported yet.`, which comes after GoogleSQL's analysis (2026-12-30; graph_path_type.cc:103).
-off: Grouping by expressions of type GRAPH_PATH is not allowed
 
 GROUP_BY_ROLLUP on maximum
 Accepts `SELECT 1 FROM UNNEST([1]) x GROUP BY ROLLUP(x)` (resolver_query.cc:217).

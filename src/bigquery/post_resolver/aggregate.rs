@@ -226,10 +226,10 @@ fn is_kll_sketch(builtin: BuiltinFunction) -> bool {
     )
 }
 
-/// What an aggregate calls the type of a composite value. A graph path is one.
-fn composite_name(ty: &Type) -> Option<&'static str> {
+/// What an aggregate and a window call the type of a composite value. Those of a graph are ones.
+pub(super) fn composite_name(ty: &Type) -> Option<&'static str> {
     match ty {
-        Type::GraphPath(_) => Some("STRUCT"),
+        Type::GraphElement(_) | Type::GraphPath(_) => Some("STRUCT"),
         ty => ty.is_composite().then(|| ty.external_name()),
     }
 }

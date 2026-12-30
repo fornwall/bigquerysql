@@ -87,6 +87,18 @@ GRAPH g RETURN EXISTS { MATCH @{a=1} (n) } AS x
   Unexpected identifier "a"
 SELECT * FROM GRAPH_TABLE(g MATCH @{a=1} (n) COLUMNS (1 AS x))
 
+# The rules on composite values hold in a graph as in a query
+GRAPH g RETURN COUNT(*) OVER (PARTITION BY [1]) AS x
+  Partitioning by expressions of type ARRAY is unsupported
+GRAPH g FILTER [1] IS NOT DISTINCT FROM [2] RETURN 1 AS x
+  IS NOT DISTINCT FROM can't be used with arguments of type ARRAY
+SELECT x FROM GRAPH_TABLE(g RETURN [1] AS x UNION DISTINCT RETURN [2] AS x)
+  Type ARRAY is not supported in UNION DISTINCT operation
+GRAPH g MATCH (a) RETURN a UNION DISTINCT MATCH (a) RETURN a NEXT RETURN 1 AS x
+  Type GRAPH_ELEMENT is not supported in UNION DISTINCT operation
+GRAPH g MATCH p = (a) RETURN p EXCEPT DISTINCT MATCH p = (a) RETURN p NEXT RETURN PATH_LENGTH(p) AS x
+  Type STRUCT is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
+
 # Graph elements without a common supertype are listed by debug string
 GRAPH g MATCH (a)-[e]->(b) RETURN [a, e] AS x
   Array elements of types {GRAPH_EDGE(g)<>, GRAPH_NODE(g)<>} do not have a common supertype at [1:35]

@@ -15,8 +15,8 @@ use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
 use super::super::super::{
     Analyzer, HorizontalAggregationContext, NamedColumn, Scope, numbered_name,
 };
-use super::PatternContext;
 use super::expression::property_access;
+use super::{ELEMENT_PRODUCER, PatternContext};
 
 pub(super) struct BoundElement {
     pub(super) scan: r::Scan,
@@ -148,7 +148,7 @@ impl Analyzer<'_> {
             self.graph.anonymous_element_count += 1;
             numbered_name("$element", self.graph.anonymous_element_count)
         };
-        let column = self.new_column("$element_table", name, ty);
+        let column = self.new_column(ELEMENT_PRODUCER, name, ty);
         self.recorded_column_access.insert(column.id);
         NamedColumn::explicit_of(column)
     }
@@ -172,7 +172,7 @@ impl Analyzer<'_> {
             equalities.push(self.resolve_operator(
                 BuiltinFunction::InternalEqual,
                 vec![access, value],
-                ArgumentSpans::Each(vec![None, Some(property.value.span())]),
+                ArgumentSpans::Each(vec![None, Some(property.span)]),
                 property.span,
             )?);
         }

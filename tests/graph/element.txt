@@ -155,11 +155,24 @@ GRAPH g MATCH CHEAPEST 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
 GRAPH g MATCH ALL CHEAPEST (a:Person)-[e:Knows COST 1]->(b:Person) RETURN 1 AS x
   ALL CHEAPEST search is not supported at [1:15]
 
-# The name rules a graph pattern enforces keep upstream's words
+# A name is declared again only for the same element, and never once for a group of them
 GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1} MATCH (x:Person)-[e:Knows]->(y:Person) RETURN 1 AS x
-  `e` is not a graph element column and cannot be redeclared at [1:59]
+  Variable name: e cannot be used in both quantified and unquantified patterns at [1:59]
 GRAPH g MATCH (a:Person)-[e:Knows]->(b:Person) MATCH ((x:Person)-[e:Knows]->(y:Person)){1} RETURN 1 AS x
-  `e` is not a graph element column and cannot be redeclared at [1:54]
+  Variable name: e cannot be used in both quantified and unquantified patterns at [1:54]
+GRAPH g LET e = 1 MATCH ((x:Person)-[e:Knows]->(y:Person)){1} RETURN 1 AS x
+  Variable name: e cannot be used in both quantified and unquantified patterns at [1:25]
+# What RETURN, WITH, LET or a CALL passes on is no group, though it holds the same elements
+GRAPH g MATCH (a)-[e]->{1,3}(b) RETURN e NEXT MATCH (b)-[e]->(x) RETURN x.id AS i
+  `e` is not a graph element column and cannot be redeclared at [1:53]
+GRAPH g MATCH (a)-[e]->{1,3}(b) WITH e MATCH (b)-[e]->{1,3}(x) RETURN x.id AS i
+  Variable name: e cannot be used in both quantified and unquantified patterns at [1:46]
+GRAPH g MATCH (a)-[e]->{1,3}(b) CALL (e) { MATCH (b)-[e]->{1,3}(x) RETURN x.id AS i } RETURN i
+  `e` is not a graph element column and cannot be redeclared at [1:50]
+GRAPH g LET a = [1] MATCH (a) RETURN 1 AS x
+  `a` is not a graph element column and cannot be redeclared at [1:27]
+GRAPH g MATCH (a:Person)-[e:Knows]->(b:Person), ((x:Person)-[e:Knows]->(y:Person)){1} RETURN 1 AS x
+  `e` is not a graph element column and cannot be redeclared at [1:15]
 GRAPH g MATCH a = (a:Person) RETURN 1 AS x
   `a` is not a graph element column and cannot be redeclared at [1:15]
 GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1}, ((x:Person)-[e:Knows]->(y:Person)){2} RETURN 1 AS x
@@ -199,6 +212,78 @@ SELECT AS VALUE n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
   Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
 SELECT AS STRUCT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
   Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+
+# A graph element counts as a STRUCT where BigQuery compares values, except as a key of groups
+GRAPH g MATCH (n) RETURN COUNT(DISTINCT n) AS a
+  Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
+GRAPH g MATCH (n) RETURN COUNT(DISTINCT n) OVER () AS a
+  Analytic aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
+GRAPH g MATCH (n) RETURN APPROX_COUNT_DISTINCT(n) AS a
+  Unsupported type STRUCT for aggregate function APPROX_COUNT_DISTINCT
+GRAPH g MATCH (n) RETURN COUNT(*) OVER (PARTITION BY n) AS a
+  Partitioning by expressions of type STRUCT is unsupported
+GRAPH g MATCH p=(n) RETURN COUNT(*) OVER (PARTITION BY p) AS a
+  Partitioning by expressions of type STRUCT is unsupported
+GRAPH g MATCH (n) RETURN COUNT(*) AS a GROUP BY n
+GRAPH g MATCH (n) WITH DISTINCT n RETURN 1 AS a
+GRAPH g MATCH (n) WITH DISTINCT [n] AS m RETURN 1 AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH (n) WITH DISTINCT STRUCT(n) AS m RETURN 1 AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH p=(n) RETURN COUNT(*) AS a GROUP BY p
+  Nested graph element type in struct or array are not supported yet.
+
+# BigQuery makes no JSON of some values of a graph, if something reads it
+GRAPH g MATCH (n) RETURN TO_JSON_STRING(n) AS a
+  Function to_json_string with graph element input is not supported yet.
+GRAPH g MATCH (n) RETURN TO_JSON_STRING([n]) AS a
+  Function to_json_string with graph element input is not supported yet.
+GRAPH g MATCH (n) RETURN TO_JSON_STRING(STRUCT(n)) AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH p=(n) RETURN TO_JSON_STRING(n) AS a, TO_JSON_STRING(p) AS b
+  Function to_json_string with graph path input is not supported yet.
+GRAPH g MATCH p=(n) RETURN TO_JSON_STRING(STRUCT([n] AS a, p AS b)) AS a
+  Function to_json_string with nested graph path types is not supported yet.
+GRAPH g MATCH p=(n) RETURN TO_JSON([p]) AS a
+  Function to_json with nested graph path types is not supported yet.
+GRAPH g MATCH (n) RETURN TO_JSON(STRUCT(n)) AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH p=(n) RETURN TO_JSON(p) AS a, TO_JSON(n) AS b, TO_JSON([n]) AS c
+GRAPH g MATCH (n) LET s = TO_JSON_STRING(n) RETURN 1 AS a
+GRAPH g MATCH (n) RETURN TO_JSON_STRING(n) AS a, COUNT(*) OVER (PARTITION BY [1]) AS b
+  Partitioning by expressions of type ARRAY is unsupported
+
+# Nor does it compare a STRUCT that holds such a value, though it compares the value itself
+GRAPH g MATCH p = (n) RETURN n = n AS a, n IN (n) AS b, NULLIF(n, n) IS NULL AS c, p = p AS d, CASE p WHEN p THEN 1 END AS e
+GRAPH g MATCH (n) RETURN STRUCT(n) = STRUCT(n) AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH (n) RETURN 1 AS a ORDER BY STRUCT(n) != STRUCT(n)
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH (n) FILTER STRUCT(n) IN (STRUCT(n)) RETURN 1 AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH (n) RETURN STRUCT(n) IN (SELECT STRUCT(m) FROM GRAPH_TABLE(g MATCH (m) RETURN m)) AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH p = (n) RETURN STRUCT(p) IN UNNEST([STRUCT(p)]) AS a
+  Nested graph element type in struct or array are not supported yet.
+GRAPH g MATCH p = (n) RETURN STRUCT(p) IN (SELECT STRUCT(q) FROM GRAPH_TABLE(g MATCH q = (m) RETURN q)) AS a
+  Function $equal with nested graph path types is not supported yet.
+GRAPH g MATCH p = (n) RETURN NULLIF(STRUCT(p), STRUCT(p)) IS NULL AS a
+  Function nullif with nested graph path types is not supported yet.
+GRAPH g MATCH p = (n) RETURN CASE STRUCT(p) WHEN STRUCT(p) THEN 1 END AS a
+  Function $case_with_value with nested graph path types is not supported yet.
+GRAPH g MATCH (n) RETURN IF(FALSE, STRUCT(n) = STRUCT(n), TRUE) AS a
+
+# FORMAT prints no value of a graph
+GRAPH g MATCH (n:Person) RETURN FORMAT('%d%t', 1, n) AS a
+  Unsupported type for argument 3 to FORMAT: GRAPH_NODE(g)<id INT64> at [1:33]
+GRAPH g MATCH p=(n:Person) RETURN FORMAT('%T', STRUCT([p])) AS a
+  Unsupported type for argument 2 to FORMAT: GRAPH_NODE(g)<id INT64> at [1:35]
+
+# The value of a property in a pattern is compared at the position of the property
+GRAPH g MATCH (n:Person)-[e:Knows {since: 'x'}]->(m) RETURN 1 AS a
+  Could not cast literal "x" to type DATE at [1:36]
+GRAPH g MATCH (n:Person {id: nope}) RETURN 1 AS a
+  Unrecognized name: nope at [1:30]
 
 # A labeled path reads the tables with its labels and its hints stay where they are written
 CREATE VIEW v AS GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.key=left_side} -[@{key=edge} e:Knows COST 7]-> @{key=right_side} (b:Person), @{key=path} (c) RETURN 1 AS x

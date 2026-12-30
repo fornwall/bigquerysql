@@ -94,6 +94,20 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
         );
     }
     for (index, (value, types)) in values.iter().zip(expected).enumerate() {
+        if types.is_empty()
+            && let Some(graph_value) = value.ty().find_graph_value()
+        {
+            let element = match graph_value {
+                Type::GraphPath(path) => Type::GraphElement(path.node_type.clone()),
+                element => element.clone(),
+            };
+            reject!(
+                span,
+                "Unsupported type for argument {} to FORMAT: {}",
+                index + 2,
+                element.short_type_name()
+            );
+        }
         if let [named, ..] = types
             && let Some(got) = rejected_type(value.ty(), types)
         {

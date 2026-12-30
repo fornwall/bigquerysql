@@ -65,7 +65,6 @@ pub(super) fn first_query_violation(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Location {
     Statement,
-    GraphTable,
     CalledBody,
     /// A script expression that folds to a constant, whose calls the script checks.
     FoldedScript,
@@ -153,9 +152,7 @@ impl<'a> Walk<'a, '_> {
                 collation::before_arguments(expr, is_folded)?;
             }
             Node::AnalyticFunctionGroup(group) => {
-                if visit.location != Location::GraphTable {
-                    composite_grouping::partition_by_composite(group)?;
-                }
+                composite_grouping::partition_by_composite(group)?;
                 self.groups.push(group);
             }
             Node::Scan(r::Scan::SetOperation(scan)) => {
@@ -171,6 +168,7 @@ impl<'a> Walk<'a, '_> {
             }
             Node::ComputedColumn(key) if visit.is_grouping_key => {
                 composite_grouping::made_struct_key(&key.expr)?;
+                composite_grouping::nested_graph_element_key(&key.expr)?;
             }
             // BigQuery applies these rules to the query that reads a property.
             Node::GraphPropertyDefinition(_) => return Ok(()),
@@ -208,13 +206,9 @@ impl<'a> Walk<'a, '_> {
         for child in children.filter(|child| is_read(*child)) {
             let is_grouping_key = matches!(child, Node::ComputedColumn(column)
                 if keys.as_ptr_range().contains(&std::ptr::from_ref(column)));
-            let location = match (visit.location, child) {
-                (Location::Statement, Node::Scan(r::Scan::GraphTable(_))) => Location::GraphTable,
-                (location, _) => location,
-            };
             self.stack.push(Visit {
                 is_grouping_key,
-                ..Visit::new(child, location)
+                ..Visit::new(child, visit.location)
             });
         }
         Ok(())
@@ -240,7 +234,7 @@ impl<'a> Walk<'a, '_> {
                     }
                     r::Scan::Sample(sample) => tablesample::sample_of_a_base_table(sample)?,
                     r::Scan::Pivot(pivot) => composite_grouping::pivot_by_composite(pivot)?,
-                    r::Scan::SetOperation(set) if visit.location != Location::GraphTable => {
+                    r::Scan::SetOperation(set) => {
                         composite_grouping::set_operation_composite_column(set)?;
                     }
                     _ => {}
@@ -282,7 +276,7 @@ impl<'a> Walk<'a, '_> {
                     unsupported_calls::unsupported_call(*builtin, args)?;
                 }
                 collation::collated_array_is_distinct(expr)?;
-                if !is_folded && visit.location != Location::GraphTable {
+                if !is_folded {
                     composite_grouping::distinct_from_composite(expr)?;
                 }
             }

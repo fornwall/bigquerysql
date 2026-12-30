@@ -67,7 +67,9 @@ GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT TABLESAMPLE BERN
 GRAPH g RETURN 1 AS x UNION ALL RETURN 2 AS y
   GQL set operation requires all input queries to have identical column names, but the first query has [x] and query 2 has [y] at [1:23]
 GRAPH g RETURN 1 AS x UNION ALL RETURN 's' AS x
-  Column x in UNION ALL has incompatible types: INT64, STRING at [1:33]
+  Column x in UNION ALL has incompatible types: INT64, STRING at [1:23]
+GRAPH g RETURN 1 AS x UNION ALL RETURN 2 AS x UNION ALL RETURN 's' AS x
+  Column x in UNION ALL has incompatible types: INT64, INT64, STRING at [1:23]
 
 # WITH and FOR make a new working table
 GRAPH g LET xs = [COLLATE('a','und:ci')] WITH xs AS ys FOR y IN ys WITH OFFSET AS off RETURN y = 'A' AS same, off

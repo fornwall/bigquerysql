@@ -537,6 +537,21 @@ file: differential_privacy_set_operations_userid_presence.test
 + INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 
 [configuration]
+BigQuery compares no STRUCT and no ARRAY in a set operation, and says so after its analysis (dry runs
+of SELECT (1, 1) UNION DISTINCT SELECT (1, 1), with EXCEPT and INTERSECT, and of the same set
+operations of a graph, 2026-12-30).
++ Type * is not supported in * operation
+- tree
+- Column * in * has type that does not support set operation comparisons: * [at *]
+
+[configuration]
+BigQuery lets no graph path be a grouping key, and says so after its analysis (dry run of
+MATCH q = (a) RETURN 1 AS x GROUP BY q, 2026-12-30).
++ Nested graph element type in struct or array are not supported yet.
+- tree
+- Grouping by expressions of type GRAPH_PATH is not allowed [at *]
+
+[configuration]
 BigQuery has the DISTINCT forms alone (dry runs, 2026-11-08).
 + EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 + INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.

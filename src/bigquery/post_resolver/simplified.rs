@@ -1,7 +1,8 @@
 //! The rules BigQuery checks once it has simplified the query: the values of some arguments of the
-//! AI and search functions, the arguments that must be constant (the default of LAG and LEAD, and the point
-//! and count of ST_NEAREST_NEIGHBORS), that a FULL JOIN compares its sides for equality, also the
-//! one that a MERGE is, and the aggregate calls that BigQuery does not support.
+//! AI and search functions, the arguments that must be constant (the default of LAG and LEAD, and
+//! the point and count of ST_NEAREST_NEIGHBORS), that a FULL JOIN compares its sides for equality,
+//! also the one that a MERGE is, the aggregate calls that BigQuery does not support, and the calls
+//! that do not take a value of a graph.
 //!
 //! Simplifying replaces a column by the expression that an inner query computes it from, a scalar
 //! subquery by the expression that it selects if it surely returns one row, and a conditional by
@@ -45,11 +46,13 @@ pub(super) enum Rule {
     ConstantArgument,
     FullJoin,
     Aggregate,
+    GraphPath,
+    GraphElement,
 }
 
 /// Why BigQuery refuses a call, whatever simplifying leaves of its arguments: a value that an AI
-/// function does not take, or an aggregate function that BigQuery supports only as a scalar or
-/// analytic one, or only without DISTINCT.
+/// function does not take, an aggregate function that BigQuery supports only as a scalar or
+/// analytic one, or only without DISTINCT, or a value of a graph.
 pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
     let (function, signature, args) = match expr {
         r::Expr::AggregateFunctionCall(call) => {
@@ -89,6 +92,24 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
             args,
             ..
         } => (function, signature, args),
+        r::Expr::FunctionCall {
+            function:
+                Function::Builtin(
+                    function @ (B::ToJson
+                    | B::ToJsonString
+                    | B::InternalEqual
+                    | B::InternalNotEqual
+                    | B::InternalIn
+                    | B::InternalInArray
+                    | B::Nullif
+                    | B::InternalCaseWithValue),
+                ),
+            args,
+            ..
+        } => return read_graph_value(*function, args[0].ty()),
+        r::Expr::SubqueryExpr(subquery) => {
+            return read_graph_value(B::InternalEqual, subquery.in_expr.as_ref()?.ty());
+        }
         _ => return None,
     };
     let literal = |name| argument_named(signature, args, name)?.as_literal();
@@ -142,6 +163,29 @@ fn unsupported_endpoint(function: B, endpoint: &str) -> Option<String> {
         "The endpoint {endpoint} is not supported in {}. Only {supported} models are supported \
          currently.",
         function.name()
+    ))
+}
+
+/// Why `function`, which makes JSON of a value of the type `ty` or compares it, does not take one.
+fn read_graph_value(function: BuiltinFunction, ty: &Type) -> Option<(Rule, String)> {
+    let value = ty.find_graph_value()?;
+    let (rule, input) = match (ty, value) {
+        (Type::GraphPath(_), _) if function != B::ToJsonString => return None,
+        (Type::GraphPath(_), _) => (Rule::GraphPath, "graph path input"),
+        (_, Type::GraphPath(_)) if function != B::InternalInArray => {
+            (Rule::GraphPath, "nested graph path types")
+        }
+        _ if ty.nests_fields() => {
+            let error = composite_grouping::NESTED_GRAPH_ELEMENT.to_owned();
+            return Some((Rule::GraphElement, error));
+        }
+        _ if function != B::ToJsonString => return None,
+        _ => (Rule::GraphElement, "graph element input"),
+    };
+    let name = function.name();
+    Some((
+        rule,
+        format!("Function {name} with {input} is not supported yet."),
     ))
 }
 
@@ -228,7 +272,11 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
         let filters_constants = query.narrows && query.unites_constant_rows;
         let may_drop_rows = query.row_drops > finding.drops_before;
         let may_be_without_rows = match finding.rule {
-            Rule::EmbeddingModel | Rule::Endpoint | Rule::ErrorRatio => false,
+            Rule::EmbeddingModel
+            | Rule::Endpoint
+            | Rule::ErrorRatio
+            | Rule::GraphPath
+            | Rule::GraphElement => false,
             Rule::Prompt | Rule::Categories | Rule::Aggregate => may_drop_rows,
             Rule::ConstantArgument => may_drop_rows || filters_constants,
             Rule::FullJoin => {
