@@ -1,5 +1,5 @@
 use super::Analyzer;
-use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector};
+use super::ddl::{CreateTableClauses, identifier_vector};
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ast;
@@ -139,49 +139,35 @@ impl Analyzer<'_> {
         }
         reject_unsupported_load_data_clause(stmt)?;
 
-        let CreateTableParts {
-            base,
-            partition_by_list,
-            cluster_by_list,
-            ..
-        } = self
-            .resolve_create_table_base(CreateTableClauses {
-                statement: "LOAD DATA",
-                option_target: OptionTarget::LoadDataTable,
-                column_option_target: OptionTarget::LoadDataColumn,
-                span: stmt.span,
-                name: &stmt.name,
-                elements: stmt.elements.as_ref(),
-                options: stmt.options.as_ref(),
-                collate: stmt.collate.as_ref(),
-                partition_by: stmt.partition_by.as_ref(),
-                cluster_by: stmt.cluster_by.as_ref(),
-                with_connection: stmt.with_connection.as_ref(),
-                scope: ast::CreateScope::Default,
-                is_or_replace: false,
-                is_if_not_exists: false,
-                query: None,
-                like_path: None,
-            })
-            .map_err(|error| {
-                let names_a_column = error.analysis_kind() == Some(AnalysisKind::NameNotFound)
-                    && error.span().is_some_and(|name| {
-                        let mut clauses = [
-                            stmt.partition_by.as_ref().map(|clause| clause.span),
-                            stmt.cluster_by.as_ref().map(|clause| clause.span),
-                        ]
-                        .into_iter()
-                        .flatten();
-                        clauses.any(|clause| clause.start <= name.start && name.end <= clause.end)
-                    });
-                if names_a_column && stmt.elements.is_none() {
-                    Error::unsupported(
-                        "LOAD DATA that partitions or clusters by a column of the files, without a \
+        let (mut base, _) = self.resolve_create_table_base(CreateTableClauses {
+            statement: "LOAD DATA",
+            option_target: OptionTarget::LoadDataTable,
+            column_option_target: OptionTarget::LoadDataColumn,
+            span: stmt.span,
+            name: &stmt.name,
+            elements: stmt.elements.as_ref(),
+            options: stmt.options.as_ref(),
+            collate: stmt.collate.as_ref(),
+            scope: ast::CreateScope::Default,
+            is_or_replace: false,
+            is_if_not_exists: false,
+            query: None,
+            like_path: None,
+        })?;
+        let (partition_by_list, cluster_by_list) = self
+            .resolve_table_storage(
+                &mut base,
+                stmt.with_connection.as_ref(),
+                stmt.partition_by.as_ref(),
+                stmt.cluster_by.as_ref(),
+                false,
+            )
+            .map_err(|error| match error.analysis_kind() {
+                Some(AnalysisKind::NameNotFound) if stmt.elements.is_none() => Error::unsupported(
+                    "LOAD DATA that partitions or clusters by a column of the files, without a \
                      list of the columns",
-                    )
-                } else {
-                    error
-                }
+                ),
+                _ => error,
             })?;
 
         Ok(r::Statement::LoadData(r::LoadDataStmt {

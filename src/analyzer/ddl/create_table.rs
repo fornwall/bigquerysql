@@ -15,6 +15,7 @@ use crate::bigquery::path::{
     SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
 };
 use crate::error::{Result, Span};
+use crate::lexer::keyword::to_path_literal;
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
 use std::sync::Arc;
@@ -55,12 +56,7 @@ impl Analyzer<'_> {
             None => None,
         };
         reject_conflicting_sources(stmt)?;
-        let CreateTableParts {
-            base,
-            partition_by_list,
-            cluster_by_list,
-            query,
-        } = self.resolve_create_table_base(CreateTableClauses {
+        let (mut base, query) = self.resolve_create_table_base(CreateTableClauses {
             statement: if stmt.query.is_some() {
                 "CREATE TABLE AS SELECT"
             } else {
@@ -73,68 +69,63 @@ impl Analyzer<'_> {
             elements: stmt.elements.as_ref(),
             options: stmt.options.as_ref(),
             collate: stmt.collate.as_ref(),
-            partition_by: stmt.partition_by.as_ref(),
-            cluster_by: stmt.cluster_by.as_ref(),
-            with_connection: stmt.with_connection.as_ref(),
             scope: stmt.scope,
             is_or_replace: stmt.is_or_replace,
             is_if_not_exists: stmt.is_if_not_exists,
             query: stmt.query.as_ref(),
             like_path: stmt.like_path.as_ref(),
         })?;
+        let (partition_by_list, cluster_by_list) = self.resolve_table_storage(
+            &mut base,
+            stmt.with_connection.as_ref(),
+            stmt.partition_by.as_ref(),
+            stmt.cluster_by.as_ref(),
+            query.is_some(),
+        )?;
 
-        match query {
-            Some(QueryOutput {
-                scan,
-                output_column_list,
-                is_value_table,
-            }) => {
-                self.defer_value_table_error("TABLE", is_value_table);
-                Ok(r::Statement::CreateTableAsSelect(
-                    r::CreateTableAsSelectStmt {
-                        base,
-                        partition_by_list,
-                        cluster_by_list,
-                        output_column_list,
-                        query: scan,
-                    },
-                ))
-            }
-            None => {
-                let scan = match source {
-                    Some(source) => {
-                        if stmt.scope != ast::CreateScope::Temporary {
-                            self.report_lookup_failure(&stmt.name)?;
-                        }
-                        if !base.column_definition_list.is_empty() {
-                            reject!(
-                                stmt.elements.as_ref().map(|list| list.span),
-                                "CREATE TABLE {} cannot define column list",
-                                source.keyword
-                            );
-                        }
-                        Some(Box::new(
-                            self.resolve_clone_or_copy_source(source, snapshot)?,
-                        ))
-                    }
-                    None if base.like_table.is_none() && base.column_definition_list.is_empty() => {
-                        reject!(stmt.span, "No column definitions in CREATE TABLE");
-                    }
-                    None => None,
-                };
-                let (clone_from, copy_from) = match stmt.clone_from {
-                    Some(_) => (scan, None),
-                    None => (None, scan),
-                };
-                Ok(r::Statement::CreateTable(r::CreateTableStmt {
+        if let Some(output) = query {
+            self.defer_value_table_error("TABLE", output.is_value_table);
+            return Ok(r::Statement::CreateTableAsSelect(
+                r::CreateTableAsSelectStmt {
                     base,
-                    clone_from,
-                    copy_from,
                     partition_by_list,
                     cluster_by_list,
-                }))
-            }
+                    output_column_list: output.output_column_list,
+                    query: output.scan,
+                },
+            ));
         }
+        let scan = match source {
+            Some(source) => {
+                if stmt.scope != ast::CreateScope::Temporary {
+                    self.report_lookup_failure(&stmt.name)?;
+                }
+                if !base.column_definition_list.is_empty() {
+                    reject!(
+                        stmt.elements.as_ref().map(|list| list.span),
+                        "CREATE TABLE {} cannot define column list",
+                        source.keyword
+                    );
+                }
+                let scan = self.resolve_clone_or_copy_source(source, snapshot)?;
+                Some(Box::new(scan))
+            }
+            None if base.like_table.is_none() && base.column_definition_list.is_empty() => {
+                reject!(stmt.span, "No column definitions in CREATE TABLE");
+            }
+            None => None,
+        };
+        let (clone_from, copy_from) = match stmt.clone_from {
+            Some(_) => (scan, None),
+            None => (None, scan),
+        };
+        Ok(r::Statement::CreateTable(r::CreateTableStmt {
+            base,
+            clone_from,
+            copy_from,
+            partition_by_list,
+            cluster_by_list,
+        }))
     }
 
     pub(crate) fn resolve_create_external_table(
@@ -147,27 +138,21 @@ impl Analyzer<'_> {
         if let Some(like) = &stmt.like_path {
             reject!(like.span, "CREATE EXTERNAL TABLE LIKE is not supported");
         }
-        let mut base = self
-            .resolve_create_table_base(CreateTableClauses {
-                statement: CREATE_EXTERNAL_TABLE,
-                option_target: OptionTarget::ExternalTable,
-                column_option_target: OptionTarget::ExternalTableColumn,
-                span: stmt.span,
-                name: &stmt.name,
-                elements: stmt.elements.as_ref(),
-                options: Some(&stmt.options),
-                collate: stmt.collate.as_ref(),
-                partition_by: None,
-                cluster_by: None,
-                // It follows the partition columns.
-                with_connection: None,
-                scope: stmt.scope,
-                is_or_replace: stmt.is_or_replace,
-                is_if_not_exists: stmt.is_if_not_exists,
-                query: None,
-                like_path: None,
-            })?
-            .base;
+        let (mut base, _) = self.resolve_create_table_base(CreateTableClauses {
+            statement: CREATE_EXTERNAL_TABLE,
+            option_target: OptionTarget::ExternalTable,
+            column_option_target: OptionTarget::ExternalTableColumn,
+            span: stmt.span,
+            name: &stmt.name,
+            elements: stmt.elements.as_ref(),
+            options: Some(&stmt.options),
+            collate: stmt.collate.as_ref(),
+            scope: stmt.scope,
+            is_or_replace: stmt.is_or_replace,
+            is_if_not_exists: stmt.is_if_not_exists,
+            query: None,
+            like_path: None,
+        })?;
         let with_partition_columns = stmt
             .with_partition_columns
             .as_ref()
@@ -210,10 +195,12 @@ impl Analyzer<'_> {
         ))
     }
 
+    /// Resolves the table that a statement creates, up to its columns and its query. The caller
+    /// resolves the clauses after them.
     pub(crate) fn resolve_create_table_base(
         &mut self,
         ast: CreateTableClauses<'_>,
-    ) -> Result<CreateTableParts> {
+    ) -> Result<(r::CreateTableBase, Option<QueryOutput>)> {
         let table_name = ast.name.to_sql();
         let default_collation = ast
             .collate
@@ -305,40 +292,46 @@ impl Analyzer<'_> {
             reject!(check.span, "CHECK constraints are not supported");
         }
 
-        let connection = self.resolve_with_connection_clause(ast.with_connection)?;
+        let base = r::CreateTableBase {
+            name_path: identifier_vector(ast.name),
+            is_temp,
+            create_mode,
+            option_list,
+            column_definition_list,
+            pseudo_column_list: Vec::new(),
+            primary_key,
+            foreign_key_list,
+            collation_name: default_collation,
+            connection: None,
+            like_table,
+        };
+        Ok((base, query))
+    }
 
-        let mut pseudo_column_list = Vec::new();
-        if query.is_none() && (ast.partition_by.is_some() || ast.cluster_by.is_some()) {
-            let producer: Arc<str> = table_name.as_str().into();
-            for (name, ty) in PSEUDO_COLUMNS {
-                pseudo_column_list.push(self.new_column(Arc::clone(&producer), name, ty));
-            }
+    /// Resolves how the new `table` is stored: its connection, which it sets, and its partitions
+    /// and clusters, which it returns.
+    pub(crate) fn resolve_table_storage(
+        &mut self,
+        table: &mut r::CreateTableBase,
+        with_connection: Option<&ast::WithConnectionClause>,
+        partition_by: Option<&ast::PartitionBy>,
+        cluster_by: Option<&ast::ClusterBy>,
+        has_query: bool,
+    ) -> Result<(Vec<r::Expr>, Vec<r::Expr>)> {
+        table.connection = self.resolve_with_connection_clause(with_connection)?;
+        if !has_query && (partition_by.is_some() || cluster_by.is_some()) {
+            let producer: Arc<str> = to_path_literal(&table.name_path).into();
+            table.pseudo_column_list = PSEUDO_COLUMNS
+                .into_iter()
+                .map(|(name, ty)| self.new_column(Arc::clone(&producer), name, ty))
+                .collect();
         }
-
-        let (partition_by_list, cluster_by_list) = self.resolve_partition_and_cluster(
-            ast.partition_by,
-            ast.cluster_by,
-            &column_definition_list,
-            &pseudo_column_list,
-        )?;
-        Ok(CreateTableParts {
-            base: r::CreateTableBase {
-                name_path: identifier_vector(ast.name),
-                is_temp,
-                create_mode,
-                option_list,
-                column_definition_list,
-                pseudo_column_list,
-                primary_key,
-                foreign_key_list,
-                collation_name: default_collation,
-                connection,
-                like_table,
-            },
-            partition_by_list,
-            cluster_by_list,
-            query,
-        })
+        self.resolve_partition_and_cluster(
+            partition_by,
+            cluster_by,
+            &table.column_definition_list,
+            &table.pseudo_column_list,
+        )
     }
 
     fn column_definitions_of(
@@ -448,21 +441,11 @@ pub(crate) struct CreateTableClauses<'a> {
     pub(crate) elements: Option<&'a ast::TableElementList>,
     pub(crate) options: Option<&'a ast::OptionsList>,
     pub(crate) collate: Option<&'a ast::Collate>,
-    pub(crate) partition_by: Option<&'a ast::PartitionBy>,
-    pub(crate) cluster_by: Option<&'a ast::ClusterBy>,
-    pub(crate) with_connection: Option<&'a ast::WithConnectionClause>,
     pub(crate) scope: ast::CreateScope,
     pub(crate) is_or_replace: bool,
     pub(crate) is_if_not_exists: bool,
     pub(crate) query: Option<&'a ast::Query>,
     pub(crate) like_path: Option<&'a ast::PathExpression>,
-}
-
-pub(crate) struct CreateTableParts {
-    pub(crate) base: r::CreateTableBase,
-    pub(crate) partition_by_list: Vec<r::Expr>,
-    pub(crate) cluster_by_list: Vec<r::Expr>,
-    pub(crate) query: Option<QueryOutput>,
 }
 
 /// The kind of key among the constraints of a statement that defines no columns, a primary key
