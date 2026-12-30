@@ -390,15 +390,14 @@ fn check_matched_argument_constraints(
         Some(name) => constraint::BadArgument::Named(name),
         None => constraint::BadArgument::At(i),
     };
-    for (i, arg) in args.iter().enumerate() {
-        if let Some(constraint) = matched.param(i).and_then(|param| param.constraint) {
-            constraint.check_argument(arg, bad(i), args.len(), sql_name, at(i))?;
-        }
+    let constrained = (args.iter().enumerate())
+        .filter_map(|(i, arg)| Some((i, arg, matched.param(i)?.constraint?)));
+    let constrained = Vec::from_iter(constrained);
+    for (i, arg, constraint) in &constrained {
+        constraint.check_argument(arg, bad(*i), args.len(), sql_name, at(*i))?;
     }
-    for (i, arg) in args.iter().enumerate() {
-        if let Some(constraint) = matched.param(i).and_then(|param| param.constraint) {
-            constraint.check_value(arg, bad(i), args.len(), sql_name, at(i), env)?;
-        }
+    for (i, arg, constraint) in constrained {
+        constraint.check_value(arg, bad(i), args.len(), sql_name, at(i), env)?;
     }
     Ok(())
 }

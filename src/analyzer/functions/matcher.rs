@@ -310,12 +310,7 @@ impl TemplatedTypes {
             ArgumentKind::Templated(kind) => Some(kind),
             _ => None,
         };
-        let named = || {
-            Templated::ALL
-                .into_iter()
-                .filter(|kind| signature.names(*kind))
-        };
-        for kind in named() {
+        for kind in signature.templated_kinds() {
             let ty = match kind {
                 Templated::Array(_) => {
                     let arrays = args.clone().filter(|(param, _)| *param == kind);
@@ -351,7 +346,7 @@ impl TemplatedTypes {
                 )
             }));
         }
-        for kind in named() {
+        for kind in signature.templated_kinds() {
             if types.get(kind).is_none() {
                 let element = || {
                     let element = kind.element().and_then(|element| types.get(element));

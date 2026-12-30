@@ -255,10 +255,10 @@ impl Signature {
         self.params.len() - self.required() - self.repeated()
     }
 
-    /// Whether a parameter or the result names `kind`, itself or as an array, range or measure
-    /// of it.
-    pub(super) fn names(&self, kind: Templated) -> bool {
-        self.templates & kind.bit() != 0
+    /// The kinds that a parameter or the result names, itself or as an array, range or measure
+    /// of it, each after the element it is built from.
+    pub(super) fn templated_kinds(&self) -> impl Iterator<Item = Templated> {
+        Templated::of_bits(self.templates)
     }
 
     pub(super) fn is_templated(&self) -> bool {

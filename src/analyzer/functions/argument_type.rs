@@ -239,8 +239,16 @@ pub(super) enum Templated {
     GraphPath,
 }
 
+const _: () = {
+    let mut at = 0;
+    while at < Templated::ALL.len() {
+        assert!(Templated::ALL[at].bit() == 1 << at);
+        at += 1;
+    }
+};
+
 impl Templated {
-    /// Every kind, each after the element it is built from.
+    /// Every kind, each after the element it is built from and in the order of the bits.
     pub(super) const ALL: [Self; 14] = [
         Self::Any(1),
         Self::Any(2),
@@ -260,15 +268,24 @@ impl Templated {
 
     pub(super) const fn bit(self) -> u16 {
         1 << match self {
-            Self::Any(n) => n,
-            Self::Array(n) => 4 + n,
-            Self::Range => 9,
-            Self::Measure => 10,
-            Self::GraphElement(None) => 11,
-            Self::GraphElement(Some(GraphElementKind::Node)) => 12,
-            Self::GraphElement(Some(GraphElementKind::Edge)) => 13,
-            Self::GraphPath => 14,
+            Self::Any(n) => n - 1,
+            Self::Measure => 4,
+            Self::GraphElement(None) => 5,
+            Self::GraphElement(Some(GraphElementKind::Node)) => 6,
+            Self::GraphElement(Some(GraphElementKind::Edge)) => 7,
+            Self::GraphPath => 8,
+            Self::Array(n) => 8 + n,
+            Self::Range => 13,
         }
+    }
+
+    /// The kinds whose bits `bits` has.
+    pub(super) fn of_bits(mut bits: u16) -> impl Iterator<Item = Self> {
+        std::iter::from_fn(move || {
+            let kind = Self::ALL.get(bits.trailing_zeros() as usize)?;
+            bits &= bits - 1;
+            Some(*kind)
+        })
     }
 
     /// The kind an array, range or measure is built from.
