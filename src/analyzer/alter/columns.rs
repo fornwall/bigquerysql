@@ -1,4 +1,5 @@
 use super::{Alter, CatalogTable, column_action_name, column_named};
+use crate::analyzer::ddl::{column_annotations_collation, column_attributes};
 use crate::analyzer::{Analyzer, NamedColumn, Scope, column_default, range_variable_name, types};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
@@ -20,12 +21,9 @@ impl Analyzer<'_> {
         let table = alter.table_or_none()?;
         let name = &add.definition.name;
         let schema = &add.definition.schema;
+        let mut actions = alter.stmt.actions.iter();
         if matches!(schema.info.as_deref(), Some(ast::ColumnInfo::Generated(_)))
-            && alter
-                .stmt
-                .actions
-                .iter()
-                .any(|action| matches!(action, ast::AlterAction::DropColumn { .. }))
+            && actions.any(|action| matches!(action, ast::AlterAction::DropColumn { .. }))
         {
             reject!(
                 add.span,
@@ -46,22 +44,24 @@ impl Analyzer<'_> {
                 "ALTER TABLE ADD COLUMN with FILL USING is not supported yet"
             );
         }
-        let has = |wanted: fn(&ast::ColumnAttribute) -> bool| {
-            crate::analyzer::ddl::column_attributes(schema).any(wanted)
-        };
-        let key = if has(|a| matches!(a, ast::ColumnAttribute::PrimaryKey { .. })) {
-            Some("primary key")
-        } else if has(|a| matches!(a, ast::ColumnAttribute::ForeignKey { .. })) {
-            Some("foreign key")
-        } else {
-            None
-        };
-        if let Some(key) = key {
-            reject!(
-                name.span,
-                "ALTER TABLE ADD COLUMN does not support {key} attribute (column: {})",
-                name.name
-            );
+        let has = |wanted: fn(&_) -> bool| column_attributes(schema).any(wanted);
+        for (is_present, key) in [
+            (
+                has(|it| matches!(it, ast::ColumnAttribute::PrimaryKey { .. })),
+                "primary",
+            ),
+            (
+                has(|it| matches!(it, ast::ColumnAttribute::ForeignKey { .. })),
+                "foreign",
+            ),
+        ] {
+            if is_present {
+                reject!(
+                    name.span,
+                    "ALTER TABLE ADD COLUMN does not support {key} key attribute (column: {})",
+                    name.name
+                );
+            }
         }
         if let Some(position) = &add.position {
             reject!(
@@ -299,7 +299,7 @@ impl Analyzer<'_> {
                     .map_or_default(|column| column.collation_names.clone()),
                 existing_type_parameters: existing
                     .map_or_default(|column| column.type_parameters.clone()),
-                updated_collation: crate::analyzer::ddl::column_annotations_collation(
+                updated_collation: column_annotations_collation(
                     updated_annotations.as_ref(),
                     &updated_type,
                 ),

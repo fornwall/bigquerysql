@@ -220,12 +220,11 @@ impl Analyzer<'_> {
                 constraint,
                 span,
             } => {
-                if is_primary_key(constraint)
-                    && alter.earlier_actions.iter().any(|earlier| {
-                        matches!(earlier, ast::AlterAction::AddConstraint { constraint, .. }
-                            if is_primary_key(constraint))
-                    })
-                {
+                let adds_primary_key = |action: &_| {
+                    matches!(action, ast::AlterAction::AddConstraint { constraint, .. }
+                        if matches!(**constraint, ast::TableConstraint::PrimaryKey(_)))
+                };
+                if adds_primary_key(action) && alter.earlier_actions.iter().any(adds_primary_key) {
                     reject!(
                         *span,
                         "ALTER TABLE only supports one ADD PRIMARY KEY action"
@@ -262,11 +261,8 @@ impl Analyzer<'_> {
                 renamed
             }
             ast::AlterAction::RenameTo { name, span } => {
-                if alter
-                    .earlier_actions
-                    .iter()
-                    .any(|earlier| matches!(earlier, ast::AlterAction::RenameTo { .. }))
-                {
+                let mut earlier = alter.earlier_actions.iter();
+                if earlier.any(|action| matches!(action, ast::AlterAction::RenameTo { .. })) {
                     reject!(*span, "Multiple RENAME TO actions are not supported");
                 }
                 r::AlterAction::RenameTo {
@@ -429,18 +425,10 @@ impl Alter<'_> {
     }
 
     fn reject_drop_with_unknown_result(&self) -> Result<()> {
-        let actions = &self.stmt.actions;
-        let drops_a_constraint = actions.iter().any(|action| {
-            matches!(
-                action,
-                ast::AlterAction::DropConstraint { .. } | ast::AlterAction::DropPrimaryKey { .. }
-            )
-        });
-        let sets_options = actions
-            .iter()
-            .any(|action| matches!(action, ast::AlterAction::SetOptions { .. }));
-        if drops_a_constraint
-            && !sets_options
+        use ast::AlterAction::{DropConstraint, DropPrimaryKey, SetOptions};
+        let any = |wanted: fn(&_) -> bool| self.stmt.actions.iter().any(wanted);
+        if any(|action| matches!(action, DropConstraint { .. } | DropPrimaryKey { .. }))
+            && !any(|action| matches!(action, SetOptions { .. }))
             && self.stmt.is_if_exists
             && self.hides_table_from_constraints()
         {
@@ -472,10 +460,6 @@ impl Alter<'_> {
             action_name(action)
         ))
     }
-}
-
-fn is_primary_key(constraint: &ast::TableConstraint) -> bool {
-    matches!(constraint, ast::TableConstraint::PrimaryKey(_))
 }
 
 fn constraint_table_not_found(name: &ast::PathExpression) -> Error {
