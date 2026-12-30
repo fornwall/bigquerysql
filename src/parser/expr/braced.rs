@@ -104,7 +104,10 @@ impl Parser<'_> {
             return self.parse_braced_constructor("BracedNewConstructor", start);
         }
         self.expect_or(TokenKind::LParen, &["{"]);
-        let args = self.comma_separated_until(TokenKind::RParen, Self::parse_new_constructor_arg);
+        let args = self.comma_separated_until_naming_closer(
+            TokenKind::RParen,
+            Self::parse_new_constructor_arg,
+        );
         let close = self.expect_or(TokenKind::RParen, &[","]);
         Expr::NewConstructor {
             ty,

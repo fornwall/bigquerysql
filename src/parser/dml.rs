@@ -227,7 +227,9 @@ impl Parser<'_> {
             with_offset,
             using: self.eat_span(kw::USING).map(|start| {
                 let table = self.parse_from_contents();
-                if self.at(kw::USING) {
+                let ends = self.at([kw::WHERE, kw::ASSERT_ROWS_MODIFIED, kw::THEN])
+                    || self.at([TokenKind::RParen, TokenKind::Semicolon, TokenKind::Eof]);
+                if !ends {
                     self.fail_expected(&["JOIN"]);
                 }
                 DeleteUsingClause {

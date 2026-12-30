@@ -52,3 +52,7 @@ SELECT ARRAY(TABLE pivot(1))
   Syntax error: Unexpected keyword TABLE at [1:14]
 SELECT EXISTS(TABLE t |> WHERE x)
   Syntax error: Unexpected keyword TABLE at [1:15]
+
+# The arguments of NEW may be missing
+SELECT NEW int32(AS a)
+  Syntax error: Expected ")" but got keyword AS at [1:18]

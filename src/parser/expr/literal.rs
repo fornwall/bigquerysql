@@ -9,7 +9,7 @@ use crate::parser::Parser;
 impl Parser<'_> {
     pub(crate) fn parse_typed_literal(&mut self, kind: TypedLiteralKind) -> Expr {
         let start = self.bump();
-        let value = self.parse_string_literal();
+        let value = self.expect_string_literal();
         let span = start.to(value.span_with_parentheses());
         Expr::TypedLiteral {
             kind,

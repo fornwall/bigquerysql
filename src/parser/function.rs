@@ -96,7 +96,7 @@ impl Parser<'_> {
             }
         }
         let sql_security = self.parse_security_clause(kw::SQL);
-        let determinism = if self.eat_pair(kw::NOT, kw::DETERMINISTIC).is_some() {
+        let determinism = if self.eat_all(&[kw::NOT, kw::DETERMINISTIC]) {
             DeterminismLevel::NotDeterministic
         } else {
             self.eat_choice(&[

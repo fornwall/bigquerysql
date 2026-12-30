@@ -195,9 +195,14 @@ impl Parser<'_> {
                         | kw::NEW
                 )
         ) || self.at_parameter(0)
-            || self.at(FUNCTION_NAME_KEYWORDS)
+            || self.at_function_name_keyword()
             || self.peek_with_expression(0)
             || self.at(TokenKind::DoubleStar)
+    }
+
+    /// Whether a keyword that names a function comes next, and not the `LEFT` of `LEFT UNION`.
+    fn at_function_name_keyword(&self) -> bool {
+        self.at(FUNCTION_NAME_KEYWORDS) && !(self.at(kw::LEFT) && self.set_operation_starts_at(0))
     }
 
     pub(crate) fn at_with_outside_expression(&self) -> bool {
@@ -288,7 +293,7 @@ impl Parser<'_> {
             TokenKind::Keyword(kw::RANGE) if self.at_nth(1, TokenKind::Lt) => {
                 self.parse_range_literal()
             }
-            TokenKind::Keyword(_) if self.at(FUNCTION_NAME_KEYWORDS) => {
+            TokenKind::Keyword(_) if self.at_function_name_keyword() => {
                 self.bump();
                 self.require(TokenKind::LParen);
                 self.finish_call(self.path_from(start), None)

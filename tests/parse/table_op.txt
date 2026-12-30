@@ -82,3 +82,9 @@ select 1 from t as a at (version => 1)
   Syntax error: Expected end of input but got keyword AT at [1:22]
 select 1 from t pivot(sum(a) for b in (0)) for version as of 1
   Syntax error: PIVOT and FOR VERSION AS OF may not be combined at [1:44]
+
+# AT before TIME starts a time zone, and so no version of a table
+SELECT * FROM t AT TIME ZONE 'x'
+  Syntax error: Expected end of input but got keyword AT at [1:17]
+SELECT * FROM t AT x
+  Syntax error: Expected "(" but got identifier "x" at [1:20]

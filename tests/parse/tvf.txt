@@ -55,3 +55,8 @@ select f(proto.x)
   Syntax error: Expected => but got "." at [1:15]
 select proto
   Syntax error: Unexpected keyword PROTO at [1:8]
+
+# IF names a table function where TABLE is followed by it
+TABLE IF(1)
+TABLE IF EXISTS t
+  Syntax error: Expected "(" but got keyword EXISTS at [1:10]

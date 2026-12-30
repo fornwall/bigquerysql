@@ -198,6 +198,9 @@ impl Parser<'_> {
             let literal = self.parse_string_literal();
             return TableClauseSource::StringLiteral(Box::new(literal));
         }
+        if self.at(kw::IF) {
+            return TableClauseSource::Tvf(Box::new(self.parse_tvf(TvfSuffix::AliasAndPivot)));
+        }
         let path = self.parse_path_expression();
         if self.at(TokenKind::LParen) {
             let call = self.parse_tvf_call(path, TvfSuffix::AliasAndPivot);

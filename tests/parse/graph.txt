@@ -215,5 +215,7 @@ GRAPH g MATCH (n) DELETE n.x
   Syntax error: Expected end of input but got "." at [1:27]
 GRAPH g MATCH (n) SET n:Person:Other
   Syntax error: Expected end of input but got ":" at [1:31]
+GRAPH g MATCH (n) SET n = 1
+  Syntax error: Expected "{" but got integer literal "1" at [1:27]
 GRAPH g MATCH (n) RETURN 1 AS x UNION ALL MATCH (m) SET m.x = 1
   Syntax error: Expected keyword RETURN but got keyword SET at [1:53]

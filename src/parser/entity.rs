@@ -42,7 +42,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_generic_entity_body(&mut self) -> Expr {
-        if self.at_pair(kw::JSON, TokenKind::StringLiteral) {
+        if self.at(kw::JSON) {
             return self.parse_typed_literal(TypedLiteralKind::Json);
         }
         if self.at(TokenKind::StringLiteral) {

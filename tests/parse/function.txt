@@ -238,3 +238,7 @@ CREATE PROCEDURE p() OPTIONS(a=1) BEGIN TABLE t; END
   Syntax error: Unexpected keyword TABLE at [1:41]
 CREATE PROCEDURE p() BEGIN ((TABLE pivot(1))); END
   Syntax error: Unexpected keyword TABLE at [1:30]
+
+# NOT is followed by DETERMINISTIC
+CREATE FUNCTION f() RETURNS INT64 NOT NULL AS (1)
+  Syntax error: Expected keyword DETERMINISTIC but got keyword NULL at [1:39]

@@ -126,3 +126,11 @@ TRUNCATE t
 # A column lists closing paren opens no path component
 insert into t(a).5 values(1)
   Syntax error: Unexpected floating point literal ".5" at [1:17]
+
+# A source of DELETE that ends early may continue with JOIN
+DELETE FROM t USING t LIMIT 1
+  Syntax error: Expected keyword JOIN but got keyword LIMIT at [1:23]
+DELETE FROM t USING t )
+  Syntax error: Expected end of input but got ")" at [1:23]
+DELETE FROM t USING t WHERE true ]
+  Syntax error: Expected end of input but got "]" at [1:34]

@@ -164,3 +164,9 @@ ALTER DATA_POLICY a.b SET AS JSON '{}'
   Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword AS at [1:27]
 ALTER DATA_POLICY SET OPTIONS ()
   Syntax error: Unexpected keyword SET at [1:19]
+
+# JSON needs its string
+CREATE RESERVATION r AS JSON x
+  Syntax error: Expected string literal but got identifier "x" at [1:30]
+CREATE RESERVATION r AS 1
+  Syntax error: Expected keyword JSON or string literal but got integer literal "1" at [1:25]

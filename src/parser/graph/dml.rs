@@ -62,9 +62,7 @@ impl Parser<'_> {
         if self.eat_graph_label_item() {
             return;
         }
-        let sets_all_properties = self.at_identifier()
-            && self.at_nth(1, TokenKind::Eq)
-            && self.at_nth(2, TokenKind::LBrace);
+        let sets_all_properties = self.at_identifier() && self.at_nth(1, TokenKind::Eq);
         self.parse_path_expression();
         self.expect_or(TokenKind::Eq, &["."]);
         if !sets_all_properties {

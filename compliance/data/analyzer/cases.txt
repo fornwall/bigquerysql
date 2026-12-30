@@ -8405,7 +8405,7 @@ create_table_function.test :: create public table function myfunc (  )\n  return
 create_table_function.test :: create table function KeyValue() sql security invoker\nas select key as a, value as b from TwoIntegers\n :: {{KeyValue}}	passing	
 create_table_function.test :: create table function ScanTableView() sql security invoker\nas select key as a, value as b from TwoIntegers\n :: {{ScanTableView}}	passing	
 create_table_function.test :: create table function f() as select 42 as `$col1`;\n	passing	
-create_table_function.test :: create table function f() returns any table;\n	failing	wrong error message (position matches): got ERROR: Syntax error: Unexpected keyword ANY [at 1:35] (want ERROR: Syntax error: Templated types are not allowed in the RETURNS clause [at 1:35])
+create_table_function.test :: create table function f() returns any table;\n	passing	
 create_table_function.test :: create table function f(arg table<col bool>)\nas select * from tvf_one_relation_arg_with_fixed_output(table ag);\n	passing	
 create_table_function.test :: create table function f(t bool)\nas select * from tvf_one_relation_arg_with_fixed_output(table t);\n	passing	
 create_table_function.test :: create table function f(t table<col bool>)\nas select * from tvf_one_relation_arg_with_fixed_output(table t);\n	passing	

@@ -124,6 +124,9 @@ impl Parser<'_> {
 
     /// Parses an optional `AT (name => value, ...)`.
     pub(super) fn parse_at_version_clause(&mut self) -> Option<AtVersionClause> {
+        if self.at_pair(kw::AT, kw::TIME) {
+            return None;
+        }
         self.eat_span(kw::AT).map(|start| {
             let (_, parens) = self.comma_list_in_parens(|p| {
                 p.parse_identifier();
