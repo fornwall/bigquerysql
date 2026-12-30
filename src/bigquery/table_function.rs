@@ -7,13 +7,17 @@ use crate::catalog::{
 };
 use crate::parser::parse_type;
 use crate::types::{EnumType, Type};
+use std::sync::LazyLock;
 
 /// Each signature as BigQuery writes it where a call does not match, with what results have in
 /// the lines below: the types of a model or another key, and then columns, or parts such as
 /// `$input` for the code to fill in. The settings that a STRUCT argument may have are listed in
 /// the order in which BigQuery checks their values. A signature without arguments stands for a
-/// function that has two, which is not supported.
+/// function that has two, which is not supported. An empty line follows each function.
 const FUNCTIONS: &str = include_str!("table_function.txt");
+
+/// The entries of [`FUNCTIONS`], which any call of an unknown function is looked up in.
+static ENTRIES: LazyLock<Vec<&str>> = LazyLock::new(|| FUNCTIONS.split("\n\n").collect());
 
 static SESSIONIZE_MODE: EnumType = EnumType {
     name: "RANGE_SESSIONIZE_MODE",
@@ -27,25 +31,25 @@ pub(crate) fn signature(function: &str) -> Option<&'static str> {
     const PREFIXES: [&str; 4] = ["AI", "ML", "OBJ", "VECTOR_INDEX"];
     match function.split_once('.') {
         Some((prefix, _)) if !PREFIXES.iter().any(|own| own.eq_ignore_case(prefix)) => None,
-        _ => lines_from(function).next(),
+        _ => entry(function)?.lines().next(),
     }
 }
 
 /// The text for `key` below the signature of `function`, or the one for any key.
 pub(crate) fn result(function: &str, key: &str) -> Option<&'static str> {
-    lines_from(function)
-        .skip(1)
-        .map_while(|line| line.strip_prefix("  ")?.split_once(": "))
+    entry(function)?
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ")?.split_once(": "))
         .find(|(keys, _)| *keys == "*" || keys.split(' ').any(|known| known == key))
         .map(|(_, text)| text)
 }
 
-fn lines_from(function: &str) -> impl Iterator<Item = &'static str> {
-    FUNCTIONS.lines().skip_while(move |line| {
-        let is_signature = line.as_bytes().get(function.len()) == Some(&b'(')
-            && line[..function.len()].eq_ignore_case(function);
-        !is_signature
-    })
+fn entry(function: &str) -> Option<&'static str> {
+    let is_named = |entry: &&&str| {
+        entry.as_bytes().get(function.len()) == Some(&b'(')
+            && entry[..function.len()].eq_ignore_case(function)
+    };
+    ENTRIES.iter().find(is_named).copied()
 }
 
 pub(crate) fn name(signature: &'static str) -> &'static str {
