@@ -267,6 +267,23 @@ default: SELECT x FROM t WHERE x = ?
 @p STRING: SELECT * FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(CAST(@p AS INT64))
   REPEATABLE expects an integer literal or parameter at [1:73]
 
+# A bound of a window over a range takes a parameter of the type of the ordering key, also under a cast
+# to its type. BigQuery fails with an internal error where it has to convert one
+@p FLOAT64: SELECT SUM(x) OVER (ORDER BY x RANGE @p PRECEDING) FROM UNNEST([CAST(1 AS FLOAT64)]) AS x
+@p FLOAT64: SELECT SUM(x) OVER (ORDER BY x RANGE CAST(@p AS FLOAT64) PRECEDING) FROM UNNEST([CAST(1 AS FLOAT64)]) AS x
+@…: SELECT SUM(x) OVER (ORDER BY x RANGE @p PRECEDING) FROM UNNEST([CAST(1 AS NUMERIC)]) AS x
+  tree: inferred: p NUMERIC
+@…: SELECT SUM(x) OVER (ORDER BY x RANGE CAST(@p AS NUMERIC) PRECEDING) FROM UNNEST([CAST(1 AS NUMERIC)]) AS x
+  tree: inferred: p NUMERIC
+@p INT64: SELECT SUM(x) OVER (ORDER BY x RANGE @p PRECEDING) FROM UNNEST([CAST(1 AS FLOAT64)]) AS x
+  Window framing expression has type INT64 that cannot coerce to the type of the ORDER BY expression, which is FLOAT64 at [1:38]
+@p NUMERIC: SELECT SUM(x) OVER (ORDER BY x RANGE CAST(@p AS NUMERIC) PRECEDING) FROM UNNEST([CAST(1 AS BIGNUMERIC)]) AS x
+  Window framing expression has type NUMERIC that cannot coerce to the type of the ORDER BY expression, which is BIGNUMERIC at [1:38]
+@…: SELECT SUM(x) OVER (ORDER BY x RANGE CAST(@p AS NUMERIC) PRECEDING) FROM UNNEST([CAST(1 AS FLOAT64)]) AS x
+  Window framing expression has type NUMERIC that cannot coerce to the type of the ORDER BY expression, which is FLOAT64 at [1:38]
+@p INT64: SELECT SUM(x) OVER (ORDER BY x RANGE CAST(@p AS NUMERIC) PRECEDING) FROM UNNEST([CAST(1 AS NUMERIC)]) AS x
+  Window framing expression must be a literal or parameter at [1:38]
+
 # A parameter can be an ordering key
 @p STRING: SELECT ARRAY_AGG(x ORDER BY @p) FROM UNNEST([1,2]) AS x
 @p STRING: SELECT x FROM UNNEST([1,2]) AS x ORDER BY @p

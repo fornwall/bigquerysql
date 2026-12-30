@@ -755,7 +755,13 @@ impl<'a> Analyzer<'a> {
                  ORDER BY expression, which is {target}"
             ),
         };
+        let ty = resolved.ty().clone();
         let coerced = self.coerce_expr_to_type(resolved, target, Some(offset.span()), &mismatch)?;
+        if let r::Expr::Cast { .. } = &coerced {
+            // BigQuery fails with an internal error where it has to convert a parameter.
+            let message = mismatch(&target.short_type_name(), &ty.short_type_name());
+            return Err(Error::type_mismatch(offset.span(), message));
+        }
         if let r::Expr::Literal { value, .. } = &coerced {
             if matches!(value, r::Value::Null) {
                 reject!(at, "Window framing expression cannot be NULL");

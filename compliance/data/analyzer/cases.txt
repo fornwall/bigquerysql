@@ -1362,7 +1362,7 @@ analytic_function_window_frame.test :: select afn_agg() over (rows 1+1 preceding
 analytic_function_window_frame.test :: select afn_agg() over (rows 2 following) from keyvalue\n	passing	
 analytic_function_window_frame.test :: select afn_agg() over (rows 2 preceding) from keyvalue\n	passing	
 analytic_function_window_frame.test :: select afn_agg() over (rows 2.5 preceding) from keyvalue\n	passing(override)	
-analytic_function_window_frame.test :: select afn_agg() over (rows @test_param_uint32 preceding),\n       afn_agg() over (order by `int64` range @test_param_uint32 preceding),\n       afn_agg() over (order by `uint64` range 1 preceding),\n       afn_agg() over (order by `double` range @test_param_uint64 preceding),\n       afn_agg() over (order by `double` range 1 preceding)\nfrom SimpleTypes\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have
+analytic_function_window_frame.test :: select afn_agg() over (rows @test_param_uint32 preceding),\n       afn_agg() over (order by `int64` range @test_param_uint32 preceding),\n       afn_agg() over (order by `uint64` range 1 preceding),\n       afn_agg() over (order by `double` range @test_param_uint64 preceding),\n       afn_agg() over (order by `double` range 1 preceding)\nfrom SimpleTypes\n	passing(override)	
 analytic_function_window_frame.test :: select afn_agg() over (rows between 2 following and 2 preceding)\nfrom keyvalue\n	passing	
 analytic_function_window_frame.test :: select afn_agg() over (rows between 2 following and 3 following)\nfrom keyvalue\n	passing	
 analytic_function_window_frame.test :: select afn_agg() over (rows between 2 following and current row)\nfrom keyvalue\n	passing	

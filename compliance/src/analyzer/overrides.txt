@@ -29,6 +29,14 @@ CREATE ROW POLICY ON t TO '...' USING (...) and the like, 2026-12-30).
 + Missing policy id
 
 [configuration]
+BigQuery fails with an internal error where it has to convert a parameter to the type of the
+ordering key for a bound of a window over a range (30 dry runs of RANGE BETWEEN @p PRECEDING and the
+like, with every pair of numeric types that converts, 2026-12-30).
+file: analytic_function_window_frame.test
++ Window framing expression has type INT64 that cannot coerce to the type of the ORDER BY expression, *
+- tree
+
+[configuration]
 BigQuery has no minimum length for the suggestion of a function, where upstream's is three (dry run
 of SELECT mx(1), 2026-12-22).
 file: did_you_mean.test
