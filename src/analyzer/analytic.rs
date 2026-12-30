@@ -311,13 +311,16 @@ impl<'a> Analyzer<'a> {
         let window = self.flatten_window(window)?;
         check_window_support(&resolved, support, &window, span, window_span)?;
 
+        // The scan that computes the keys is below the WITH expression. BigQuery fails with an
+        // internal error where a key reads a variable of it.
+        let keys = &scope.arguments_scope(None);
         let partition_by = window
             .partition_by
-            .map(|clause| self.resolve_window_partition_by(clause, "PARTITION BY", true, scope))
+            .map(|clause| self.resolve_window_partition_by(clause, "PARTITION BY", true, keys))
             .transpose()?;
         let order_by = window
             .order_by
-            .map(|clause| self.resolve_window_order_by(clause, "Window ORDER BY", true, scope))
+            .map(|clause| self.resolve_window_order_by(clause, "Window ORDER BY", true, keys))
             .transpose()?;
         let window_frame = match window.frame {
             Some(frame) => Some(self.resolve_window_frame(frame, order_by, scope)?),

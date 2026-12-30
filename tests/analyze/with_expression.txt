@@ -82,6 +82,18 @@ SELECT WITH(m AS 1, SUM(WITH(m AS k, m)) OVER ()) FROM (SELECT 1 AS k)
 SELECT WITH(m AS 1, (SELECT SUM(m + u) FROM UNNEST([1]) AS u))
 SELECT WITH(m AS 1, (SELECT SUM(m) OVER () FROM UNNEST([1]) AS u))
 
+# A variable stays out of the keys of a window too, where BigQuery fails with an internal error
+SELECT WITH(w AS x, ROW_NUMBER() OVER (ORDER BY w)) FROM UNNEST([1, 2]) AS x
+  Column 'w' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:49]
+SELECT WITH(w AS 1, SUM(x) OVER (PARTITION BY x, w + 1)) FROM UNNEST([1, 2]) AS x
+  Column 'w' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:50]
+SELECT WITH(w AS x, SUM(x) OVER v) FROM UNNEST([1, 2]) AS x WINDOW v AS (ORDER BY (SELECT w))
+  Column 'w' is introduced by WITH. Columns introduced by WITH cannot be used in the arguments to aggregate or analytic functions. at [1:91]
+SELECT WITH(w AS x, ROW_NUMBER() OVER (ORDER BY WITH(v AS x, v))) FROM UNNEST([1, 2]) AS x
+SELECT WITH(w AS x, (SELECT ROW_NUMBER() OVER (PARTITION BY w, y) FROM UNNEST([3]) AS y)) FROM UNNEST([1, 2]) AS x
+SELECT WITH(w AS x, SUM(x) OVER (ORDER BY x ROWS BETWEEN w PRECEDING AND CURRENT ROW)) FROM UNNEST([1, 2]) AS x
+  Window framing expression must be a literal or parameter at [1:58]
+
 # Errors name the with expression as their clause
 SELECT x, WITH(z AS 1, y) FROM (SELECT 1 AS x, 2 AS y) GROUP BY x
   WITH expression expression references column y which is neither grouped nor aggregated at [1:24]
