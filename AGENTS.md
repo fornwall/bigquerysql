@@ -7,7 +7,8 @@ dependencies empty and execution semantics out.
 
 smallquery, the in-memory BigQuery emulator, depends on the root crate and on
 `compliance/` by path; change a public API together with its callers there.
-Read [compliance/AGENTS.md](compliance/AGENTS.md) before editing `compliance/`.
+Read [compliance/AGENTS.md](compliance/AGENTS.md) before editing `compliance/`,
+and [CONTRIBUTING.md](CONTRIBUTING.md) for the layout.
 
 ```sh
 scripts/gate.sh [--commit]
@@ -18,12 +19,11 @@ scripts/fuzz.sh [seconds]
 
 ## Implementation
 
-- Verify BigQuery support before enabling features; reject unsupported behavior
-  and prefer explicit, conservative rejection when uncertain. Follow documented,
-  observed BigQuery over upstream GoogleSQL. For unspecified or variable behavior,
-  choose simple, deterministic behavior and document differences.
-- Remove a feature that GoogleSQL has and BigQuery lacks, public API included; do not
-  keep it for completeness. Its syntax gets BigQuery's error, pinned in `tests/`.
+- Follow documented, observed BigQuery over upstream GoogleSQL. Verify BigQuery support before
+  enabling a feature, and reject conservatively when uncertain. For unspecified or variable
+  behavior, choose simple, deterministic behavior and document differences.
+- Remove a feature that GoogleSQL has and BigQuery lacks, public API included. Its syntax gets
+  BigQuery's error, pinned in `tests/`.
 - `Unsupported` means valid GoogleSQL not implemented yet; `Parse` and `Lex` mean
   invalid input.
 - Use BigQuery's exact error text. Give it up only where it has little value to a user and a
@@ -31,12 +31,11 @@ scripts/fuzz.sh [seconds]
   which position, always follows BigQuery.
 - Refuse with `reject!(span, "...")`, or make the error with `invalid!`; give another
   `AnalysisKind` only to an error that a program acts on.
-- Mark intentional shortcuts `SHORTCUT` with the required replacement; link
-  upstream workarounds to a repository issue. Remove obsolete APIs and aliases.
-- A shortcut is resolved once its required replacement is in place, validated and reviewed,
-  and the marker is gone; fixing a subcase or moving it does not count. Verify outdated
-  claims before changing code.
-- Clean up and simplify what you find, even if unrelated to the task at hand.
+- Mark intentional shortcuts `SHORTCUT` with the required replacement, and remove the marker only
+  once that replacement is in place, validated and reviewed; fixing a subcase or moving it does
+  not count. Verify outdated claims before changing code.
+- Clean up and simplify what you find, even if unrelated to the task at hand. Remove obsolete APIs
+  and aliases.
 - Express intent through names, types, assertions, and behavior tests; comments explain
   non-obvious rationale. Every public item has a brief contract doc without internal
   vocabulary, for readers who know BigQuery but not this repository; only fields and variants
@@ -58,12 +57,12 @@ scripts/fuzz.sh [seconds]
   `push_children_except_options`. Query rules must not read option or hint values.
 - Evaluate options through `ConstantEvaluator`; record builtin refusals in the
   registry's `constant_expression`.
-- Collect deferred rejections without pre-empting resolver errors; test priority.
 - Stored view/table-function creation defers some query rules. Analyze readers with
   `is_stored_definition` set, calling `Catalog::read_stored_body` before the rules in `src/bigquery/`.
 - Prune a statement once, after dispatch.
 - Add rejections only when measured, decidable from available state, closed over
-  their input domain, and ordered against interacting rules.
+  their input domain, and ordered against interacting rules. A deferred rejection must not
+  pre-empt resolver errors; test the priority.
 - Keep query-block ordering local; combine competing rules in one traversal.
   Implement multi-instance rules as tree passes.
 - Put script validation in `src/script.rs`, and what the crates of smallquery share in
@@ -72,17 +71,17 @@ scripts/fuzz.sh [seconds]
 - Use `src/hash.rs` and `src/stable_sort.rs`, compiled once for all types, where a standard map, set
   or sort takes 2 to 8 KB for each. Scan a list that a statement cannot make long.
 - Define parse nodes with `node!`, which derives their children and dump line from their
-  fields, and list them in `ast/visit.rs`'s `nodes!`. Never hand-write a node or its dump.
+  fields, and list them in `nodes!` of `src/ast/visit.rs`. Never hand-write a node or its dump.
 - Define resolved tree types with `tree_types!`, marking the columns a node reads `as read`,
-  and list them in `resolved/visit.rs` as a node or a part of its holder. List other field
-  types in `resolved/dump.rs`, which derives the debug string.
+  and list them in `src/resolved/visit.rs` as a node or a part of its holder. List other field
+  types in `src/resolved/dump.rs`, which derives the debug string.
 - Match resolved enums exhaustively; share arm bodies, never variant lists.
 - Give an enum with the same variants in the parse tree and the resolved tree one definition,
   in `src/ast/`.
 - Keep builtin identity, signatures, rendering, dispatch, window support, and
   `SAFE.` policy in one exhaustive registry; resolve operators through it.
 - Route undeclared parameters through shared coercion. Share named-argument
-  binding, spans, and errors in `analyzer/functions/named.rs` across call kinds.
+  binding, spans, and errors in `src/analyzer/functions/named.rs` across call kinds.
 
 ## Tests
 
@@ -94,23 +93,20 @@ scripts/fuzz.sh [seconds]
   rewrites whole trees; errors are BigQuery's words and are written by hand. Use Rust tests for
   custom catalogs, options and tree structure.
 - Do not pin the same path twice: cut a unit test whose behavior a statement or the corpus shows.
-- Record behavior in tests or `compliance/data`, not prose; keep this crate's `debug_string`
-  separate from upstream renderer tests. Perturb each new pin to prove it fails.
-- Keep parse modes as distinct start symbols and resolved validation exhaustive in
-  `src/resolved/validate/`.
+  Perturb each new pin to prove it fails.
 - Before enabling syntax, measure BigQuery and compare unrecorded variants with
-  upstream; add parser coverage, resolved validation/output, and reviewed
-  `compliance/data/<tier>/cases.txt` statuses.
+  upstream; add parser coverage, resolved validation (`src/resolved/validate/`, which is
+  exhaustive) and output, and reviewed `compliance/data/<tier>/cases.txt` statuses.
 - Never require an upstream checkout to build or test the root crate. Corpus and
   differential tooling belongs in `bigquerysql-compliance`.
-- Sweep signatures with the `sweep_functions` and `analyze_lines` examples of
-  `bigquerysql-compliance`, `scripts/bq_oracle.py` and `scripts/diff_signatures.py`.
+- Sweep signatures as `scripts/diff_signatures.py` describes.
 
 ## BigQuery evidence
 
 - Use `scripts/bq_oracle.py`, never `bq`: `bigquerytest-503519` by default,
-  `smallquery-billing` for DML and cross-project questions. smallquery's
-  spectests also use `smallquery-{primary,secondary}-{free,ondemand}`.
+  `smallquery-billing` for DML, whose semantics the default project cannot establish, and for
+  cross-project questions. smallquery's spectests also use
+  `smallquery-{primary,secondary}-{free,ondemand}`.
 - Verify documented guarantees and unclear semantics live; investigate
   disagreements without treating incidental behavior as a guarantee. Use dry runs
   unless measuring values. Positioned errors (`at [L:C]`) are analysis evidence;
@@ -118,7 +114,7 @@ scripts/fuzz.sh [seconds]
 - BigQuery dry runs settle verdicts, not trees; compare resolved trees with
   `googlesql-frontend` on `PATH`.
 - Account, billing, quota, permission, and availability failures are not semantic
-  evidence. The default project cannot establish DML semantics.
+  evidence.
 - Create fixtures only in `sq_scratch` or a run-created `sq_run_*` dataset in the
   six projects above, the oracle's `WRITE_PROJECTS`. Delete only datasets the run
   created, in their owning project.
@@ -127,7 +123,7 @@ scripts/fuzz.sh [seconds]
 - Reuse cached oracle replies; smallquery shares the cache at
   `~/.cache/smallquery-bq-oracle/replies.jsonl`. Re-executing a cached state
   change requires `--refresh` or a fresh name; a cache hit does not replay it.
-- Record live findings in offline tests; CI has no credentials.
+- Record live findings in offline tests or `compliance/data`, not prose; CI has no credentials.
 
 ## Parser safety
 
@@ -139,9 +135,8 @@ scripts/fuzz.sh [seconds]
 - Every parsing or analysis thread needs `REQUIRED_STACK_SIZE`.
 - Hold the child of an unbounded AST or resolved chain in a `Spine`, name it in the node's
   `SpineNode` implementation, and use byte scanning for indexed strings.
-- Measure at `opt-level = 0`; preserve deterministic nesting tests. The dev
-  profile builds this crate at `opt-level = 1`; `scripts/gate.sh --commit` runs
-  the unoptimized and release stack checks CI runs.
+- Measure at `opt-level = 0`, as `scripts/gate.sh --commit` does; the dev profile builds this
+  crate at `opt-level = 1`. Preserve deterministic nesting tests.
 - Fuzz with nightly `cargo-fuzz` through `scripts/fuzz.sh`; gates omit it. Add
   parser/analyzer crashers to `fuzz/corpus/` under descriptive names.
 
