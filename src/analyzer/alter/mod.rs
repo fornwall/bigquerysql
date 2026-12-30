@@ -8,7 +8,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::field_name::stored_field_name_error;
-use crate::bigquery::option_setting::option_of_unpartitioned_table;
+use crate::bigquery::option_setting::{option_of_another_entity, option_of_unpartitioned_table};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use std::borrow::Cow;
@@ -149,14 +149,12 @@ impl Analyzer<'_> {
             if alter.table.as_ref().is_ok_and(|table| table.is_temporary) {
                 reject!("ALTER TABLE on temporary tables is not supported");
             }
-            if let Ok(table) = &alter.table
-                && table.partitioning.is_none()
-            {
-                let options = option_list.iter().rev();
-                self.deferred_errors.defer(
-                    Before::Names,
-                    option_of_unpartitioned_table(options, &table.name),
-                );
+            if let Ok(table) = &alter.table {
+                let mut error = option_of_another_entity(option_list, &table.name);
+                if error.is_none() && table.partitioning.is_none() {
+                    error = option_of_unpartitioned_table(option_list.iter().rev(), &table.name);
+                }
+                self.deferred_errors.defer(Before::Names, error);
             }
         }
         Ok(r::Statement::AlterObject(r::AlterObjectStmt {

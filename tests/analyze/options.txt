@@ -145,7 +145,7 @@ ALTER TABLE IF EXISTS t SET OPTIONS(rounding_mode='x')
 ALTER TABLE IF EXISTS t SET OPTIONS(Default_Rounding_Mode='x')
   'x' is not a valid value; failed to set 'Default_Rounding_Mode' in table OPTIONS
 ALTER TABLE IF EXISTS t SET OPTIONS(default_rounding_mode=NULL)
-ALTER TABLE IF EXISTS t SET OPTIONS(rounding_mode='round_half_even')
+ALTER TABLE IF EXISTS t SET OPTIONS(default_rounding_mode='round_half_even')
 ALTER TABLE IF EXISTS t SET OPTIONS(default_rounding_mode='x', use_longest_match=true)
   'x' is not a valid value; failed to set 'default_rounding_mode' in table OPTIONS
 ALTER TABLE IF EXISTS t SET OPTIONS(use_longest_match=true, default_rounding_mode='x')

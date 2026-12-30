@@ -573,6 +573,20 @@ ALTER TABLE KeyValue SET OPTIONS(partition_expiration_days=1, labels=[('A', 'b')
   InvalidValue: Label key "A" has invalid characters.
 ALTER TABLE PartitionedTable SET OPTIONS(partition_expiration_days=1, require_partition_filter=TRUE)
 
+# Options that only a column or the creation of a table takes, after the labels
+ALTER TABLE KeyValue SET OPTIONS(partition_expiration_days=1, ROUNDING_MODE=NULL)
+  InvalidValue: Setting rounding_mode is not supported for entity KeyValue of type TABLE
+ALTER TABLE PartitionedTable SET OPTIONS(data_policies=['a'])
+  InvalidValue: Setting data_policies is not supported for entity PartitionedTable of type TABLE
+ALTER TABLE KeyValue SET OPTIONS(data_governance_tags=[('a', 'b')])
+  InvalidValue: Setting data_governance_tags is not supported for entity KeyValue of type TABLE
+ALTER TABLE KeyValue SET OPTIONS(storage_uri='gs://b/x')
+  InvalidValue: Setting storage_uri is not supported for entity KeyValue of type TABLE
+ALTER TABLE KeyValue SET OPTIONS(rounding_mode=NULL, table_format=NULL, file_format=NULL)
+  InvalidValue: Setting file_format is not supported for entity KeyValue of type TABLE
+ALTER TABLE KeyValue SET OPTIONS(rounding_mode=NULL, labels=[('A', 'b')])
+  InvalidValue: Label key "A" has invalid characters.
+
 # SET DEFAULT is held to the type of the column, like the default value of a new column
 ALTER TABLE params ALTER COLUMN s SET DEFAULT 'abcdefghij'
 ALTER TABLE params ALTER COLUMN b SET DEFAULT b'abcdefghijk'

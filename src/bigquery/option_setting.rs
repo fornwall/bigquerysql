@@ -119,6 +119,28 @@ pub(crate) fn option_of_unpartitioned_table<'o>(
     ))
 }
 
+/// The error of the first of `options` that only the creation of a table sets, or only a column of
+/// one, where `ALTER TABLE` sets it on `table`. Which of several BigQuery names varies.
+pub(crate) fn option_of_another_entity(
+    options: &[r::ResolvedOption],
+    table: &str,
+) -> Option<Error> {
+    const NAMES: [&str; 6] = [
+        "file_format",
+        "table_format",
+        "storage_uri",
+        "rounding_mode",
+        "data_policies",
+        "data_governance_tags",
+    ];
+    let is_set = |name: &&str| options.iter().any(|option| option.name.eq_ignore_case(name));
+    let name = NAMES.into_iter().find(is_set)?;
+    Some(Error::analysis(
+        AnalysisKind::InvalidValue,
+        format!("Setting {name} is not supported for entity {table} of type TABLE"),
+    ))
+}
+
 pub(crate) const NOT_A_CONSTANT_EXPRESSION: &str =
     "Expected constant expression but found unsupported statement or clause";
 
