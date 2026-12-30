@@ -1,7 +1,6 @@
 use bigquerysql::Span;
 use bigquerysql::ast::visit::{Node, Visitable};
 use bigquerysql::ast::{Expr, Statement};
-use bigquerysql::parse_script;
 
 fn parse(sql: &str) -> Statement {
     bigquerysql::parse(sql).unwrap_or_else(|e| panic!("{sql}\n{e}"))
@@ -98,39 +97,10 @@ fn skip_children_prunes_the_subtree() {
 }
 
 #[test]
-fn every_table_a_script_references() {
-    let sql = "\
-        CREATE TABLE out.t AS SELECT * FROM src.a;\n\
-        INSERT INTO out.t SELECT * FROM src.b WHERE id IN (SELECT id FROM src.c);\n\
-        UPDATE out.t SET v = 1 FROM src.d WHERE TRUE;\n\
-        DELETE FROM out.t WHERE TRUE;\n\
-        MERGE out.t USING src.e ON TRUE WHEN MATCHED THEN DELETE;\n\
-        SELECT * FROM src.f JOIN src.g USING (k);\n";
-    let script = parse_script(sql).unwrap_or_else(|e| panic!("{e}"));
-
-    let tables: Vec<String> = script
-        .descendants()
-        .filter_map(Node::as_table_path)
-        .map(ToString::to_string)
-        .collect();
-
-    assert_eq!(
-        tables,
-        [
-            "src.a", "out.t", "src.b", "src.c", "out.t", "src.d", "out.t", "out.t", "src.e",
-            "src.f", "src.g",
-        ]
-    );
-}
-
-#[test]
-fn a_node_found_on_a_walk_renders_as_it_does_in_its_statement() {
+fn a_part_of_a_tree_renders_as_it_does_in_its_statement() {
     let sql = "SELECT x FROM ds.t";
     let statement = parse(sql);
-    let path = statement
-        .descendants()
-        .find_map(Node::as_table_path)
-        .expect("a table path");
+    let path = statement.as_node().catalog_paths()[0];
     let lines = [
         "PathExpression [14-18] [ds.t]",
         "  Identifier(ds) [14-16] [ds]",

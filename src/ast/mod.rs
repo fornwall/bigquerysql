@@ -14,17 +14,13 @@
 //! [`Visitable::debug_string`](visit::Visitable::debug_string) prints one.
 //!
 //! ```
-//! use bigquerysql::ast::visit::{Node, Visitable as _};
+//! use bigquerysql::ast::visit::Visitable as _;
 //! use bigquerysql::parse;
 //!
 //! let sql = "SELECT a, b FROM dataset.t WHERE a > 1";
 //! let statement = parse(sql)?;
-//! let tables: Vec<&str> = statement
-//!     .descendants()
-//!     .filter_map(Node::as_table_path)
-//!     .map(|path| path.span.text(sql))
-//!     .collect();
-//! assert_eq!(tables, ["dataset.t"]);
+//! let tables = statement.as_node().catalog_paths();
+//! assert_eq!(tables[0].span.text(sql), "dataset.t");
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 

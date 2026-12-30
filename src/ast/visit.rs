@@ -169,21 +169,6 @@ impl<'a> Node<'a> {
             _ => None,
         }
     }
-
-    /// The table path of a `FROM` item or of a DML statement's target.
-    pub fn as_table_path(self) -> Option<&'a PathExpression> {
-        match self {
-            Node::TablePathExpression(table) => match &table.base {
-                TablePathBase::Path(path) => Some(path),
-                _ => None,
-            },
-            Node::InsertStatement(stmt) => super::catalog_paths::path(&stmt.target),
-            Node::DeleteStatement(stmt) => super::catalog_paths::path(&stmt.target),
-            Node::UpdateStatement(stmt) => super::catalog_paths::path(&stmt.target),
-            Node::MergeStatement(stmt) => Some(&stmt.target),
-            _ => None,
-        }
-    }
 }
 
 /// Provides common traversal and diagnostic rendering for parsed nodes.

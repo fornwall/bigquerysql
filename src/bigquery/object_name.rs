@@ -9,7 +9,7 @@ use crate::ascii::{AsciiCase as _, has_identifier_spelling, is_identifier_byte};
 use crate::ast::visit::Node;
 use crate::ast::{
     AlterObject, CreateScope, Expr, Identifier, IndexType, PathExpression, SchemaObjectKind,
-    Statement, StatementKind, TableClauseSource, ViewKind,
+    Statement, StatementKind, TableClauseSource, TablePathBase, ViewKind,
 };
 use crate::error::{AnalysisKind, Error};
 
@@ -99,7 +99,10 @@ fn named_object(node: Node<'_>) -> Option<(&PathExpression, ObjectKind, PathRole
     };
     let statement = match node {
         Node::Statement(statement) => statement,
-        Node::TablePathExpression(_) => return Some((node.as_table_path()?, Table, Read)),
+        Node::TablePathExpression(table) => match &table.base {
+            TablePathBase::Path(path) => return Some((path, Table, Read)),
+            _ => return None,
+        },
         Node::TableClause(table) => match &table.source {
             TableClauseSource::Path(path) => return Some((path, Table, Read)),
             _ => return None,
