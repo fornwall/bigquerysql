@@ -228,12 +228,11 @@ impl Name {
             alias => self.function.aliases()[alias as usize - 1],
         }
     }
+}
 
-    /// Shorter names come first, so that a search compares few texts.
-    const fn sorts_before(self, other: Self) -> bool {
-        let (name, other) = (self.text(), other.text());
-        name.len() < other.len() || name.len() == other.len() && str_lt(name, other)
-    }
+/// Shorter names come first, so that a search compares few texts.
+const fn sorts_before(name: &str, other: &str) -> bool {
+    name.len() < other.len() || name.len() == other.len() && str_lt(name, other)
 }
 
 const NAME_COUNT: usize = {
@@ -245,24 +244,29 @@ const NAME_COUNT: usize = {
     count
 };
 
-/// Every name and alias, in the order of [`Name::sorts_before`].
+/// Every name and alias, in the order of [`sorts_before`].
 static NAMES: [Name; NAME_COUNT] = {
     let mut name = Name {
         function: BuiltinFunction::ALL[0],
         alias: 0,
     };
     let mut names = [name; NAME_COUNT];
+    // The compiler takes long to read a variant of an enum with many.
+    let mut texts = [""; NAME_COUNT];
     let (mut count, mut at) = (0, 0);
     while at < BuiltinFunction::ALL.len() {
         name.function = BuiltinFunction::ALL[at];
         name.alias = 0;
         while name.alias as usize <= name.function.aliases().len() {
+            let text = name.text();
             let mut insertion = count;
-            while insertion > 0 && name.sorts_before(names[insertion - 1]) {
+            while insertion > 0 && sorts_before(text, texts[insertion - 1]) {
                 names[insertion] = names[insertion - 1];
+                texts[insertion] = texts[insertion - 1];
                 insertion -= 1;
             }
             names[insertion] = name;
+            texts[insertion] = text;
             count += 1;
             name.alias += 1;
         }
@@ -281,7 +285,7 @@ const _: () = {
             byte += 1;
         }
         assert!(
-            at == 0 || NAMES[at - 1].sorts_before(NAMES[at]),
+            at == 0 || sorts_before(NAMES[at - 1].text(), NAMES[at].text()),
             "a builtin name or alias is registered twice"
         );
         at += 1;
