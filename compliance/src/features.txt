@@ -8,6 +8,9 @@
 # statements whose names are shortened here, so an error's position may not fit. File references
 # are to the upstream code the feature decides.
 
+ADDITIONAL_DATE_TIME_FUNCTIONS on maximum
+Answers `SELECT ADD_MONTHS()`, `SELECT MONTHS_BETWEEN()` and `SELECT NEXT_DAY()` with the signatures of the three functions it registers (2026-12-30; builtin_function_internal_2.cc:775, :981, :1045).
+
 ADDITIONAL_STRING_FUNCTIONS on maximum
 Accepts `SELECT INSTR('abc','b')`, which only this feature registers (builtin_function_internal_3.cc:405).
 off: Function not found: LAST_DAY
@@ -330,6 +333,9 @@ Accepts `UPDATE t AS x SET x.a = 1 FROM s AS y WHERE x.a = y.a` (resolver_dml.cc
 ENABLE_ALTER_ARRAY_OPTIONS on
 Accepts `ALTER TABLE t SET OPTIONS(a += [1])`, and for `OPTIONS(a)` answers `Expected "+=" or "-=" or "=" but got ")"`, which lists the first two only with the feature (parser_internal.cc:311-316).
 
+ENABLE_CONSTANT_EXPRESSION_IN_JSON_PATH on maximum
+Accepts `SELECT JSON_VALUE(JSON '{"a": 1}', CONCAT('$', '.a'))` (2026-12-30; builtin_function_internal_3.cc:2085).
+
 ENABLE_EDIT_DISTANCE_BYTES on
 Accepts `SELECT EDIT_DISTANCE(b'ab', b'cd')`, whose signature only this feature registers (builtin_function_internal_3.cc:471-483).
 
@@ -357,6 +363,9 @@ EXTERNAL_SCHEMA_DDL on maximum
 
 FILTER_FIELDS off maximum
 `SELECT FILTER_FIELDS(c_struct, +x) FROM t` answers `Function not found: FILTER_FIELDS at [1:8]`; BigQuery has no PROTO type (2026-08-10; builtin_function_internal_3.cc:3945).
+
+FIRST_AND_LAST_N on maximum
+Accepts `SELECT ARRAY_FIRST_N([1, 2], 1)` (2026-12-30; builtin_function_array.cc:653).
 
 FOR_IN on maximum
 Accepts `FOR record IN (SELECT 1 AS x) DO SELECT record.x; END FOR;`.
@@ -482,6 +491,9 @@ JSON_MORE_VALUE_EXTRACTION_FUNCTIONS off maximum
 JSON_MUTATOR_FUNCTIONS on maximum
 Accepts JSON_SET, JSON_REMOVE, JSON_STRIP_NULLS, JSON_ARRAY_INSERT and JSON_ARRAY_APPEND, the five functions it registers (2026-08-10; builtin_function_internal_3.cc:2025-2316).
 
+JSON_QUERY_LAX on maximum
+Runs `SELECT JSON_QUERY(JSON '{"a":[{"b":1}]}', 'lax $.a.b')`, whose answer is `[1]` (2026-12-30; reference_impl/functions/json.cc:546).
+
 JSON_SUBFIELDS_WITH_SET off maximum
 `UPDATE t SET j.a = 1 WHERE true` answers `UPDATE ... SET does not support modifying a JSON field at [1:46]`, and `SET j['a'] = 1` `UPDATE ... SET does not support value modification with [] for type JSON at [1:48]` (resolver_dml.cc:1419, :1733).
 
@@ -501,6 +513,9 @@ Accepts `SELECT INT64(JSON '1')`, which this feature registers with STRING, BOOL
 
 KLL_QUANTILES_EXTRACT_RELATIVE_RANK off maximum
 `SELECT KLL_QUANTILES.EXTRACT_RELATIVE_RANK_INT64(KLL_QUANTILES.INIT_INT64(1), 1)` answers `Function not found: KLL_QUANTILES.EXTRACT_RELATIVE_RANK_INT64 at [1:8]`; INIT_INT64 exists (dry run of 2026-08-10).
+
+KLL_WEIGHTS on maximum
+Accepts `SELECT KLL_QUANTILES.INIT_INT64(x, weight => 2) FROM UNNEST([1, 2]) AS x` (2026-12-30; builtin_function_sketches.cc:181).
 
 LATERAL_COLUMN_REFERENCES off
 `SELECT 1 AS a, a + 1 AS b` answers `Unrecognized name: a at [1:16]` (2026-08-10; resolver_query.cc:4071).
