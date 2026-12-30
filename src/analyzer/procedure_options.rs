@@ -76,108 +76,118 @@ impl Analyzer<'_> {
     }
 
     /// Rejects `stmt`'s name and options as BigQuery does once it has checked its body: it checks
-    /// the name of the procedure's dataset, looks that up, reads each option's name and type in written
-    /// order, then the parameters, sets each option in written order, rejecting a repeat, a value
-    /// that is not a constant and a value its option does not take, and then checks the options
+    /// the name of the procedure's dataset, looks that up, sets the options, and then checks them
     /// against the procedure's language and code, and last the procedure's name.
     pub(super) fn reject_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
         options: &mut [r::ResolvedOption],
     ) -> Result<()> {
-        let reject = |message| {
-            let kind = AnalysisKind::ScriptStepRestriction;
-            Err(Error::analysis_of(kind, stmt.span, message))
-        };
         let name = stmt.name.name_strs();
         invalid_value(qualifier_error(ObjectKind::Routine, &name))?;
         checked(self.catalog.check_dataset_of_created(&name))?;
-        let entries = option_entries(stmt.options.as_ref());
-        for (entry, option) in entries.iter().zip(options.iter_mut()) {
-            let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
-            else {
-                return Err(Error::analysis_of(
-                    AnalysisKind::ScriptStepRestriction,
-                    entry.name.span,
-                    unknown_option_message(&entry.name),
-                ));
-            };
-            if declared.name == STRICT_MODE {
-                continue;
-            }
-            option.value = self
-                .coerce_option_value(option.value.clone(), &entry.name, &entry.value, &declared)
-                .map_err(as_script_step_restriction)?;
-        }
-        reject_unsupported_parameter(stmt)?;
-        let mut set = NameSet::default();
-        for (entry, option) in entries.iter().zip(options.iter()) {
-            let message = if !set.insert(&entry.name.name) {
-                specified_more_than_once(&entry.name.name, PROCEDURE_OPTIONS)
-            } else if reads_subquery(&option.value) {
-                format!(
-                    "{NOT_A_CONSTANT_EXPRESSION}; {}",
-                    failed_to_evaluate(&entry.name.name, PROCEDURE_OPTIONS)
-                )
-            } else {
-                match option_value_error(stmt, &entry.name.name, &option.value)? {
-                    Some(message) => message,
-                    None => continue,
-                }
-            };
-            return reject(message);
-        }
-        let is_set = |name: &str| {
-            options
-                .iter()
-                .any(|option| option.name.eq_ignore_case(name) && !option.value.is_null_literal())
-        };
+        self.set_procedure_options(stmt, options)
+            .map_err(|error| error.reclassified_as(AnalysisKind::ScriptStepRestriction))?;
         let Some(language) = &stmt.language else {
-            return match routine_language::spark_option_of_sql_procedure_error(is_set) {
-                Some(message) => reject(message),
-                None => invalid_value(created_routine_error(&name)),
-            };
+            return invalid_value(created_routine_error(&name));
         };
-        if !is_set(ENGINE) {
-            let language = language.name.to_upper();
-            return reject(format!("Missing engine option for language {language}"));
-        }
         // `resolve_create_procedure` rejects a connection as unsupported before this check.
         debug_assert!(stmt.connection.is_none());
         let code = stmt.code.as_ref().map(ast::Expr::string_literal_text);
         let has_body = code.is_some_and(|code| !code.is_empty());
-        match routine_language::missing_spark_connection_error(&language.name, has_body, is_set) {
-            Some(message) => Err(Error::analysis(AnalysisKind::InvalidValue, message)),
-            None => Err(Error::unsupported(
-                "a Spark procedure whose option values BigQuery checks in ways this analyzer does \
-                 not model",
+        let is_set = |name: &str| is_set(options, name);
+        invalid_value(routine_language::missing_spark_connection_error(
+            &language.name,
+            has_body,
+            is_set,
+        ))?;
+        Err(Error::unsupported(
+            "a Spark procedure whose option values BigQuery checks in ways this analyzer does not \
+             model",
+        ))
+    }
+
+    /// Reads each option's name and type in written order, then the parameters, sets each option in
+    /// written order, rejecting a repeat, a value that is not a constant and a value its option
+    /// does not take, and then checks which options are set for the procedure's language.
+    fn set_procedure_options(
+        &self,
+        stmt: &ast::CreateProcedureStatement,
+        options: &mut [r::ResolvedOption],
+    ) -> Result<()> {
+        let entries = option_entries(stmt.options.as_ref());
+        for (entry, option) in entries.iter().zip(options.iter_mut()) {
+            let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
+            else {
+                reject!(entry.name.span, "{}", unknown_option_message(&entry.name));
+            };
+            if declared.name != STRICT_MODE {
+                option.value = self.coerce_option_value(
+                    option.value.clone(),
+                    &entry.name,
+                    &entry.value,
+                    &declared,
+                )?;
+            }
+        }
+        reject_unsupported_parameter(stmt)?;
+        let mut set = NameSet::default();
+        for (entry, option) in entries.iter().zip(options.iter()) {
+            let name = &entry.name.name;
+            if !set.insert(name) {
+                let message = specified_more_than_once(name, PROCEDURE_OPTIONS);
+                reject!(stmt.span, "{message}");
+            }
+            if reads_subquery(&option.value) {
+                let failure = failed_to_evaluate(name, PROCEDURE_OPTIONS);
+                reject!(stmt.span, "{NOT_A_CONSTANT_EXPRESSION}; {failure}");
+            }
+            if let Some(message) = option_value_error(stmt, name, &option.value)? {
+                reject!(stmt.span, "{message}");
+            }
+        }
+        let is_set = |name: &str| is_set(options, name);
+        match &stmt.language {
+            None => match routine_language::spark_option_of_sql_procedure_error(is_set) {
+                Some(message) => Err(invalid!(stmt.span, "{message}")),
+                None => Ok(()),
+            },
+            Some(language) if !is_set(ENGINE) => Err(invalid!(
+                stmt.span,
+                "Missing engine option for language {}",
+                language.name.to_upper()
             )),
+            Some(_) => Ok(()),
         }
     }
 }
 
+fn is_set(options: &[r::ResolvedOption], name: &str) -> bool {
+    options
+        .iter()
+        .any(|option| option.name.eq_ignore_case(name) && !option.value.is_null_literal())
+}
+
 fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<()> {
-    use ast::{FunctionParameterType, TemplatedTypeKind};
+    use ast::{FunctionParameterType as P, TemplatedTypeKind as K};
     for parameter in &stmt.parameters.parameters {
-        let message = match &parameter.ty {
-            FunctionParameterType::Simple(_) => continue,
-            FunctionParameterType::Templated(ty) if ty.kind == TemplatedTypeKind::AnyType => {
-                continue;
-            }
-            FunctionParameterType::Templated(ty) if ty.kind == TemplatedTypeKind::AnyString => {
-                "ANY STRING argument type is not supported for SQL functions".to_owned()
-            }
-            FunctionParameterType::Templated(_) | FunctionParameterType::Table(_) => {
+        match &parameter.ty {
+            P::Simple(_) => {}
+            P::Templated(ty) if ty.kind == K::AnyType => {}
+            P::Templated(ty) if ty.kind == K::AnyString => reject!(
+                stmt.span,
+                "ANY STRING argument type is not supported for SQL functions"
+            ),
+            P::Templated(_) | P::Table(_) => {
                 let name = parameter.name.as_ref();
                 let name = name.expect("resolution requires the name of every parameter");
-                format!("Argument '{}' has an unsupported type", name.name)
+                reject!(
+                    stmt.span,
+                    "Argument '{}' has an unsupported type",
+                    name.name
+                );
             }
-        };
-        return Err(Error::analysis_of(
-            AnalysisKind::ScriptStepRestriction,
-            stmt.span,
-            message,
-        ));
+        }
     }
     Ok(())
 }
@@ -190,10 +200,6 @@ fn invalid_value(message: Option<String>) -> Result<()> {
     message.map_or(Ok(()), |message| {
         Err(Error::analysis(AnalysisKind::InvalidValue, message))
     })
-}
-
-fn as_script_step_restriction(error: Error) -> Error {
-    error.reclassified_as(AnalysisKind::ScriptStepRestriction)
 }
 
 /// BigQuery's error for setting option `name` to `value`, which is a constant. A SQL
@@ -319,9 +325,22 @@ fn calls_nothing(expr: &ast::Expr) -> bool {
         | E::In {
             rhs: ast::PredicateRhs::Subquery(_),
             ..
-        } => true,
+        }
+        | E::IntLiteral { .. }
+        | E::FloatLiteral { .. }
+        | E::StringLiteral { .. }
+        | E::BytesLiteral { .. }
+        | E::BoolLiteral { .. }
+        | E::NullLiteral { .. }
+        | E::TypedLiteral { .. }
+        | E::RangeLiteral { .. } => true,
+        E::Unary {
+            op: ast::UnaryOp::Minus,
+            operand,
+            ..
+        } => matches!(**operand, E::IntLiteral { .. } | E::FloatLiteral { .. }),
         E::IntervalExpr { value, .. } => matches!(**value, E::StringLiteral { .. }),
-        _ => is_literal_value(expr),
+        _ => false,
     }
 }
 
@@ -378,42 +397,13 @@ fn missing_function(expr: &ast::Expr) -> Option<(String, Span)> {
             let function = quantified_like_function(quantifier.op, *negated, is_array);
             (function, op_loc.span)
         }
-        E::Case { operand, span, .. } => {
-            let has_operand = operand.is_some();
-            let function = if has_operand {
-                B::InternalCaseWithValue
-            } else {
-                B::InternalCaseNoValue
-            };
-            (function, *span)
-        }
+        E::Case { operand, span, .. } => match operand {
+            Some(_) => (B::InternalCaseWithValue, *span),
+            None => (B::InternalCaseNoValue, *span),
+        },
         E::Extract { span, .. } => (B::InternalExtract, *span),
         E::IntervalExpr { span, .. } => (B::InternalInterval, *span),
         _ => return None,
     };
     Some((to_identifier_literal(function.name()), span))
-}
-
-fn is_literal_value(value: &ast::Expr) -> bool {
-    match value {
-        ast::Expr::Unary {
-            op: ast::UnaryOp::Minus,
-            operand,
-            ..
-        } => matches!(
-            **operand,
-            ast::Expr::IntLiteral { .. } | ast::Expr::FloatLiteral { .. }
-        ),
-        _ => matches!(
-            value,
-            ast::Expr::IntLiteral { .. }
-                | ast::Expr::FloatLiteral { .. }
-                | ast::Expr::StringLiteral { .. }
-                | ast::Expr::BytesLiteral { .. }
-                | ast::Expr::BoolLiteral { .. }
-                | ast::Expr::NullLiteral { .. }
-                | ast::Expr::TypedLiteral { .. }
-                | ast::Expr::RangeLiteral { .. }
-        ),
-    }
 }
