@@ -31,14 +31,7 @@ impl Analyzer<'_> {
                 reject!(path.span, "Dot-star would expand to zero columns");
             }
             let columns = Rc::clone(&range_var.columns);
-            let replacements = match modifiers {
-                Some(modifiers) => {
-                    let names = StarNames::of_columns(&columns);
-                    self.resolve_star_modifiers(modifiers, scope, &names, kind)?
-                }
-                None => StarReplacements::default(),
-            };
-            return self.expand_star(kind, span, ".*", &columns, replacements, items);
+            return self.expand_star(Some(&columns), modifiers, span, scope, kind, items);
         }
 
         let resolved = self.resolve_expr_in(kind.expr_context(), expr, scope)?;
@@ -75,13 +68,8 @@ impl Analyzer<'_> {
         );
         let (column, computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct".into());
-        let mut replacements = match modifiers {
-            Some(modifiers) => {
-                let names = StarNames::of_fields(&fields);
-                self.resolve_star_modifiers(modifiers, scope, &names, kind)?
-            }
-            None => StarReplacements::default(),
-        };
+        let names = || StarNames::of_fields(&fields);
+        let replacements = self.resolve_star_modifiers(modifiers, names, scope, kind)?;
         self.note_column_calls(&column, calls);
         if !calls.any()
             && let Some(computed) = computed

@@ -76,7 +76,7 @@ use scope::{
     columns_of, is_internal_alias, no_columns, shared_names,
 };
 use select::dot_star::DotStarSource;
-use select::star::{StarNames, StarReplacements};
+use select::star::StarNames;
 use select::{
     CallKinds, SelectInput, SelectItem, SelectItemKind, SelectKind, group_by_modifier_calls,
     names_itself, output_name, unnamed_column,

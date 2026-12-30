@@ -3,28 +3,29 @@ use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
     is_internal_alias,
 };
-use crate::ascii::{AsciiCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, CaseInsensitiveName, NameSet};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::HashMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::{StructField, Type};
+use std::cell::Cell;
 use std::sync::Arc;
 
 /// The validated EXCEPT and REPLACE lists of a star.
 #[derive(Default)]
 pub(crate) struct StarReplacements<'a> {
     excluded: NameSet<'a>,
-    /// The REPLACE items that no column has taken yet, by lowercased name.
-    replaced: HashMap<String, Option<SelectItem<'a>>>,
+    /// The REPLACE items that no column has taken yet.
+    replaced: HashMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
 }
 
 impl<'a> StarReplacements<'a> {
     /// Adds what the star gives for one column or field: nothing where EXCEPT lists it, its
     /// REPLACE item, or `resolved`.
     fn expand(
-        &mut self,
+        &self,
         name: Arc<str>,
         is_explicit: bool,
         resolved: impl FnOnce() -> r::Expr,
@@ -34,12 +35,8 @@ impl<'a> StarReplacements<'a> {
         if self.excluded.contains(&name) {
             return;
         }
-        let replacement = if self.replaced.is_empty() {
-            None
-        } else {
-            let replaced = self.replaced.get_mut(name.to_lower().as_str());
-            replaced.and_then(Option::take)
-        };
+        let replacement = self.replaced.get(&CaseInsensitiveName(&name));
+        let replacement = replacement.and_then(Cell::take);
         items.push(replacement.unwrap_or_else(|| SelectItem {
             name,
             resolved: resolved(),
@@ -52,7 +49,7 @@ impl<'a> StarReplacements<'a> {
     }
 
     pub(crate) fn expand_struct_fields(
-        &mut self,
+        &self,
         span: Span,
         fields: &[StructField],
         source: &r::Expr,
@@ -124,30 +121,29 @@ pub(crate) fn listed_identifier(item: &ast::IdentifierOrUnpack) -> Result<&ast::
     }
 }
 
-pub(crate) fn reject_star_without_columns(
-    kind: SelectKind,
-    scope: &Scope,
-    span: Span,
-) -> Result<()> {
-    if kind == SelectKind::QueryWithoutFrom {
-        reject!(span, "SELECT * must have a FROM clause");
-    }
-    if scope.columns.is_empty() {
-        reject!(span, "SELECT * would expand to zero columns");
-    }
-    Ok(())
-}
-
 impl Analyzer<'_> {
+    /// Adds the columns of `scope`, or for `alias.*` those of the `range` that the alias names.
     pub(crate) fn expand_star<'a>(
         &mut self,
-        kind: SelectKind,
+        range: Option<&NameList>,
+        modifiers: Option<&'a ast::StarModifiers>,
         span: Span,
-        star: &str,
-        columns: &NameList,
-        mut replacements: StarReplacements<'a>,
+        scope: &Scope,
+        kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
+        let (star, columns) = match range {
+            Some(columns) => (".*", columns),
+            None if kind == SelectKind::QueryWithoutFrom => {
+                reject!(span, "SELECT * must have a FROM clause");
+            }
+            None if scope.columns.is_empty() => {
+                reject!(span, "SELECT * would expand to zero columns");
+            }
+            None => ("*", &*scope.columns),
+        };
+        let names = || StarNames::of_columns(columns);
+        let replacements = self.resolve_star_modifiers(modifiers, names, scope, kind)?;
         let before = items.len();
         for nc in columns.iter() {
             if nc.is_value_table_column {
@@ -179,40 +175,52 @@ impl Analyzer<'_> {
         expanded.try_for_each(|item| self.reject_missing_call(kind, item))
     }
 
-    pub(crate) fn resolve_star_modifiers<'a>(
+    pub(crate) fn resolve_star_modifiers<'a, 'n>(
         &mut self,
-        modifiers: &'a ast::StarModifiers,
+        modifiers: Option<&'a ast::StarModifiers>,
+        names: impl FnOnce() -> StarNames<'n>,
         scope: &Scope,
-        names: &StarNames<'_>,
         kind: SelectKind,
     ) -> Result<StarReplacements<'a>> {
         let mut replacements = StarReplacements::default();
+        let Some(modifiers) = modifiers else {
+            return Ok(replacements);
+        };
+        let names = names();
         if let Some(except) = &modifiers.except {
             let excluded: Vec<_> = (except.columns.iter())
                 .map(listed_identifier)
                 .collect::<Result<_>>()?;
             for name in excluded {
-                let literal = to_identifier_literal(&name.name);
+                let literal = || to_identifier_literal(&name.name);
                 if is_internal_alias(&name.name) {
-                    reject!(name.span, "Cannot use EXCEPT with internal alias {literal}");
+                    reject!(
+                        name.span,
+                        "Cannot use EXCEPT with internal alias {}",
+                        literal()
+                    );
                 }
                 if names.count(&name.name) == 0 {
                     return Err(Error::name_not_found(
                         name.span,
-                        format!("Column {literal} in SELECT * EXCEPT list does not exist"),
+                        format!(
+                            "Column {} in SELECT * EXCEPT list does not exist",
+                            literal()
+                        ),
                     ));
                 }
                 if !replacements.excluded.insert(&name.name) {
                     reject!(
                         name.span,
-                        "Duplicate column {literal} in SELECT * EXCEPT list"
+                        "Duplicate column {} in SELECT * EXCEPT list",
+                        literal()
                     );
                 }
             }
         }
 
         for item in &modifiers.replace_items {
-            let literal = to_identifier_literal(&item.name.name);
+            let literal = || to_identifier_literal(&item.name.name);
             let name = Arc::clone(&item.name.name);
             let context = ExprContext {
                 select_item: Some((item.expr.span(), Arc::clone(&name))),
@@ -228,27 +236,33 @@ impl Analyzer<'_> {
             if is_internal_alias(&item.name.name) {
                 reject!(
                     item.span,
-                    "Cannot use REPLACE with internal alias {literal}"
+                    "Cannot use REPLACE with internal alias {}",
+                    literal()
                 );
             }
             if replacements.excluded.contains(&item.name.name) {
                 reject!(
                     item.name.span,
-                    "Column {literal} cannot occur in both SELECT * EXCEPT and REPLACE"
+                    "Column {} cannot occur in both SELECT * EXCEPT and REPLACE",
+                    literal()
                 );
             }
             match names.count(&item.name.name) {
                 0 => {
                     return Err(Error::name_not_found(
                         item.name.span,
-                        format!("Column {literal} in SELECT * REPLACE list does not exist"),
+                        format!(
+                            "Column {} in SELECT * REPLACE list does not exist",
+                            literal()
+                        ),
                     ));
                 }
                 1 => {}
                 _ => {
                     reject!(
                         item.name.span,
-                        "Column {literal} in SELECT * REPLACE list is ambiguous"
+                        "Column {} in SELECT * REPLACE list is ambiguous",
+                        literal()
                     );
                 }
             }
@@ -261,12 +275,13 @@ impl Analyzer<'_> {
                     group_by_modifier_calls: None,
                 },
             };
-            let key = item.name.name.to_lower();
-            let earlier = replacements.replaced.insert(key, Some(replacement));
-            if earlier.is_some() {
+            let name = CaseInsensitiveName(&item.name.name);
+            let replacement = Cell::new(Some(replacement));
+            if replacements.replaced.insert(name, replacement).is_some() {
                 reject!(
                     item.name.span,
-                    "Duplicate column {literal} in SELECT * REPLACE list"
+                    "Duplicate column {} in SELECT * REPLACE list",
+                    literal()
                 );
             }
         }

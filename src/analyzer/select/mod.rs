@@ -23,7 +23,6 @@ use crate::hash::HashMap;
 use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
-use star::{StarNames, StarReplacements, reject_star_without_columns};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -632,15 +631,10 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         match column {
             ast::SelectColumn::Star(ast::Star { span }) => {
-                reject_star_without_columns(kind, scope, *span)?;
-                let replacements = StarReplacements::default();
-                self.expand_star(kind, *span, "*", &scope.columns, replacements, items)
+                self.expand_star(None, None, *span, scope, kind, items)
             }
             ast::SelectColumn::StarWithModifiers(ast::StarWithModifiers { modifiers, span }) => {
-                reject_star_without_columns(kind, scope, *span)?;
-                let names = StarNames::of_columns(&scope.columns);
-                let replacements = self.resolve_star_modifiers(modifiers, scope, &names, kind)?;
-                self.expand_star(kind, *span, "*", &scope.columns, replacements, items)
+                self.expand_star(None, Some(modifiers), *span, scope, kind, items)
             }
             ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
                 self.resolve_dot_star(expr, None, *span, scope, kind, items)
