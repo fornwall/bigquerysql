@@ -18,22 +18,17 @@ CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key)
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (count(*) = 1)
   Aggregate function COUNT(*) not allowed in CREATE ROW ACCESS POLICY statement at [1:70]
 
-# An unnamed row access policy diverges from BigQuery
-# BigQuery answers `Missing policy id` to every unnamed policy, before it looks the table
-# up: an order no pass over a resolved tree can take.
+# An unnamed row access policy is refused before anything it names is looked up
 CREATE ROW ACCESS POLICY ON KeyValue FILTER USING (Key = 1)
-  Omitting the GRANT TO clause is not supported for unnamed row access policies at [1:1]
-  BigQuery: Missing policy id
+  Missing policy id
 CREATE OR REPLACE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
-  CREATE ROW ACCESS POLICY with CREATE_OR_REPLACE but policy name not specified at [1:1]
-  BigQuery: Missing policy id
+  Missing policy id
 CREATE ROW ACCESS POLICY IF NOT EXISTS ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
-  CREATE ROW ACCESS POLICY with CREATE_IF_NOT_EXISTS but policy name not specified at [1:1]
-  BigQuery: Missing policy id
-CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
-  BigQuery: Missing policy id
-CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
-  tree: CreateRowAccessPolicyStmt target_name_path=[KeyValue] grantee_expr_list=[Literal(String("a"), STRING)] predicate=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL) predicate_str="Key = 1"
+  Missing policy id
+CREATE ROW ACCESS POLICY ON no_such_table GRANT TO ('a') FILTER USING (nope)
+  Missing policy id
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
+  tree: CreateRowAccessPolicyStmt name=p1 target_name_path=[KeyValue] grantee_expr_list=[Literal(String("a"), STRING)] predicate=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL) predicate_str="Key = 1"
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # The predicate reads as BigQuery stores it in filterPredicate, but a CASE, a subquery, an array

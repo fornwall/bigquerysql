@@ -10,13 +10,16 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateRowAccessPolicyStatement,
     ) -> Result<r::Statement> {
+        let Some(name) = &stmt.name else {
+            reject!("Missing policy id");
+        };
         let statement = if stmt.has_access_keyword {
             "CREATE ROW ACCESS POLICY"
         } else {
             "CREATE ROW POLICY"
         };
         let create_mode = create_mode_of!(stmt, statement)?;
-        reject_policy_syntax_mismatch(stmt, create_mode)?;
+        reject_policy_syntax_mismatch(stmt)?;
 
         let predicate = &stmt.filter_using.predicate;
         let (table_scan, target_scope) = self.scan_table_operand(&stmt.target, None)?;
@@ -35,7 +38,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateRowAccessPolicy(
             r::CreateRowAccessPolicyStmt {
                 create_mode,
-                name: stmt.name.as_ref().map_or_default(policy_name),
+                name: policy_name(name),
                 target_name_path: identifier_vector(&stmt.target),
                 grantee_expr_list,
                 table_scan,
@@ -77,10 +80,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_policy_syntax_mismatch(
-    stmt: &ast::CreateRowAccessPolicyStatement,
-    create_mode: r::CreateMode,
-) -> Result<()> {
+fn reject_policy_syntax_mismatch(stmt: &ast::CreateRowAccessPolicyStatement) -> Result<()> {
     if !stmt.has_access_keyword {
         return Err(missing_access_keyword(stmt.span));
     }
@@ -93,19 +93,6 @@ fn reject_policy_syntax_mismatch(
         reject!(
             stmt.filter_using.span,
             "Expected keyword FILTER before USING"
-        );
-    }
-    if stmt.name.is_none() && stmt.grant_to.is_none() {
-        reject!(
-            stmt.span,
-            "Omitting the GRANT TO clause is not supported for unnamed row access policies"
-        );
-    }
-    if stmt.name.is_none() && create_mode != r::CreateMode::CreateDefault {
-        reject!(
-            stmt.span,
-            "CREATE ROW ACCESS POLICY with {} but policy name not specified",
-            create_mode.label()
         );
     }
     Ok(())

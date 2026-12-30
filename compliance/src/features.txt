@@ -60,7 +60,6 @@ ALLOW_LEGACY_ROW_ACCESS_POLICY_SYNTAX off maximum
 off: Expected keyword ACCESS between ROW and POLICY
 off: Expected keyword GRANT before TO
 off: Expected keyword FILTER before USING
-off: Omitting the GRANT TO clause is not supported for unnamed row access policies
 
 ALLOW_MISSING_PATH_EXPRESSION_IN_ALTER_DDL on maximum
 Accepts ``ALTER PROJECT SET OPTIONS(`region-us.default_time_zone`='America/Chicago')`` (2026-09-16; resolver_alter_stmt.cc:127).

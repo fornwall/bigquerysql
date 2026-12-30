@@ -22,6 +22,13 @@ file: approx_aggregate_functions.test
 + Function not found: * [at *]
 
 [configuration]
+BigQuery requires a name of every row access policy, and says so before anything else about the
+statement: with OR REPLACE, IF NOT EXISTS, a missing table, no grantees, a parameter among them, and
+under the older syntax (dry runs of CREATE ROW ACCESS POLICY ON t GRANT TO (...) FILTER USING (...),
+CREATE ROW POLICY ON t TO '...' USING (...) and the like, 2026-12-30).
++ Missing policy id
+
+[configuration]
 BigQuery has no minimum length for the suggestion of a function, where upstream's is three (dry run
 of SELECT mx(1), 2026-12-22).
 file: did_you_mean.test
@@ -106,10 +113,6 @@ BigQuery-verified as absent: `SELECT CAST(NULL AS VECTOR)` dry-runs to `Type not
 + Function not found: DECODE_VECTOR [at *]
 + Function not found: VECTOR_DIMENSION_COUNT [at *]
 + Function not found: VECTOR_ENCODING [at *]
-
-[ignored capability]
-table {sql}ValueTable as the target of CREATE ROW ACCESS POLICY: BigQuery looks that table up before anything else (`CREATE ROW ACCESS POLICY p ON sq_scratch.no_such_vt_target_review GRANT TO ("foo@google.com") FILTER USING (TRUE)` answers `Not found: Table bigquerytest-503519:sq_scratch.no_such_vt_target_review was not found in location US`; dry run on bigquerytest-503519, 2026-11-07), and BigQuery stores no value table (`CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported`); its value tables are WITH tables and stored table-function results, which no table path in this clause names
-sql: create row access policy on *ValueTable grant to *
 
 [ignored capability]
 table {recorded} as the source of CREATE TABLE CLONE: BigQuery looks that table up before anything else (`CREATE TABLE sq_scratch.vt_clone_dst CLONE sq_scratch.no_such_vt_source_review` answers `Not found: Table bigquerytest-503519:sq_scratch.no_such_vt_source_review was not found in location US`; dry run on bigquerytest-503519, 2026-11-07), and BigQuery stores no value table (`CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported`); its value tables are WITH tables and stored table-function results, which no table path in this clause names
