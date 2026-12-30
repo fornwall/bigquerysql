@@ -1,4 +1,5 @@
 use super::{create_mode_of, identifier_vector, is_temp};
+use crate::analyzer::procedure_options::strict_mode_is_off;
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
 };
@@ -9,12 +10,11 @@ use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::routine_language::{
     SQL, UNDECLARED, checks_library_while_resolving, is_spark_language,
-    procedure_strict_mode_is_off,
 };
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
-    Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
+    Column, ProcedureBody, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
+    TableValuedFunctionResult, TableValuedFunctionSignature, checked,
 };
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -131,6 +131,15 @@ impl FunctionArgument {
             other => unreachable!("an earlier check rejects a parameter that takes {other:?}"),
         }
     }
+}
+
+fn procedure_arguments(arguments: &[FunctionArgument]) -> Vec<r::ProcedureSignatureArgument> {
+    let argument = |argument: &FunctionArgument| r::ProcedureSignatureArgument {
+        name: argument.name.clone(),
+        mode: argument.mode,
+        ty: argument.signature_type(),
+    };
+    arguments.iter().map(argument).collect()
 }
 
 impl Analyzer<'_> {
@@ -472,6 +481,7 @@ impl Analyzer<'_> {
         if is_temp(stmt.span, stmt.scope, "CREATE PROCEDURE")? {
             reject!(stmt.span, "CREATE TEMP PROCEDURE is not supported");
         }
+        let strict_modes = self.resolve_strict_modes(stmt)?;
 
         let arguments =
             self.resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?;
@@ -514,8 +524,10 @@ impl Analyzer<'_> {
             }
         }
         let mut option_list =
-            self.resolve_procedure_options(stmt.options.as_ref(), stmt.body.is_some())?;
-        if stmt.body.is_some() && !procedure_strict_mode_is_off(&option_list) {
+            self.resolve_procedure_options(stmt.options.as_ref(), strict_modes)?;
+        if let Some(body) = &stmt.body
+            && !strict_mode_is_off(&option_list)
+        {
             let simple = |parameter: &&ast::FunctionParameter| {
                 matches!(parameter.ty, ast::FunctionParameterType::Simple(_))
             };
@@ -531,6 +543,12 @@ impl Analyzer<'_> {
                     name.name
                 );
             }
+            checked(self.catalog.check_procedure_body(&ProcedureBody {
+                name_path: &stmt.name.name_strs(),
+                arguments: &procedure_arguments(&arguments),
+                span: body.span,
+                sql: self.src,
+            }))?;
         }
         self.reject_procedure_options(stmt, &mut option_list)?;
 
@@ -538,14 +556,7 @@ impl Analyzer<'_> {
             name_path: identifier_vector(&stmt.name),
             create_mode,
             signature: r::ProcedureSignature {
-                arguments: arguments
-                    .iter()
-                    .map(|a| r::ProcedureSignatureArgument {
-                        name: a.name.clone(),
-                        mode: a.mode,
-                        ty: a.signature_type(),
-                    })
-                    .collect(),
+                arguments: procedure_arguments(&arguments),
             },
             option_list,
             procedure_body,

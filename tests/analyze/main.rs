@@ -11,6 +11,7 @@ mod cluster_by;
 mod collation;
 mod column_default;
 mod column_definitions;
+mod create_procedure;
 mod create_table;
 mod data_movement;
 mod default_time_zone;
@@ -126,6 +127,8 @@ fn case_files_have_their_recorded_outcomes() {
                 cluster_by::request_tree(sql, &options)
             }
             "called_body" => called_body::tree(sql),
+            "create_procedure" => create_procedure::tree(sql),
+            "create_procedure_in_a_script" => create_procedure::tree_in_a_script(sql),
             "default_time_zone" => default_time_zone::tree(sql),
             "in_a_dry_run" => cluster_by::dry_run_tree(sql),
             "in_a_request" => cluster_by::request_tree(sql, &AnalyzeOptions::default()),

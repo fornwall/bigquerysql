@@ -1,0 +1,5 @@
+# A script asks for a literal strict mode before the type of its value
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=1) BEGIN SELECT 1; END
+  strict_mode must be literal true or false at [1:45]
+CREATE PROCEDURE ds.p() OPTIONS(nosuch=CONCAT('a','b'), strict_mode=NULL) BEGIN SELECT 1; END
+  strict_mode must be literal true or false at [1:69]

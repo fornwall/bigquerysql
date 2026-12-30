@@ -9,6 +9,7 @@ use crate::bigquery::option_setting::{
     NOT_A_CONSTANT_EXPRESSION, failed_to_evaluate, specified_more_than_once,
 };
 use crate::bigquery::routine_language;
+use crate::catalog::checked;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
@@ -17,19 +18,36 @@ use crate::resolved as r;
 const STRICT_MODE: &str = "strict_mode";
 
 impl Analyzer<'_> {
-    /// Resolves a procedure's option values. Only a SQL procedure, `runs_sql`, requires its
-    /// lower-case `strict_mode` to be written as a literal.
+    /// The value of each option of a procedure that is its `strict_mode`, and `None` for the
+    /// others. BigQuery reads it before the rest of the statement.
+    pub(super) fn resolve_strict_modes(
+        &mut self,
+        stmt: &ast::CreateProcedureStatement,
+    ) -> Result<Vec<Option<r::Expr>>> {
+        let runs_sql = stmt.body.is_some();
+        option_entries(stmt.options.as_ref())
+            .iter()
+            .map(|entry| {
+                let is_strict_mode = entry.name.name.eq_ignore_case(STRICT_MODE);
+                (is_strict_mode.then(|| self.resolve_strict_mode(entry, runs_sql))).transpose()
+            })
+            .collect()
+    }
+
+    /// Resolves a procedure's option values, with those of
+    /// [`resolve_strict_modes`](Self::resolve_strict_modes).
     pub(super) fn resolve_procedure_options(
         &mut self,
         list: Option<&ast::OptionsList>,
-        runs_sql: bool,
+        strict_modes: Vec<Option<r::Expr>>,
     ) -> Result<Vec<r::ResolvedOption>> {
         let entries = option_entries(list);
         entries
             .iter()
-            .map(|entry| {
-                let value = if entry.name.name.eq_ignore_case(STRICT_MODE) {
-                    self.resolve_strict_mode(entry, runs_sql)?
+            .zip(strict_modes)
+            .map(|(entry, strict_mode)| {
+                let value = if let Some(value) = strict_mode {
+                    value
                 } else {
                     reject_call_or_parameter(&entry.value)?;
                     self.resolve_option_value(&entry.value, OPTION_CLAUSE)?
@@ -44,27 +62,36 @@ impl Analyzer<'_> {
             .collect()
     }
 
+    /// Only a SQL procedure, `runs_sql`, requires its lower-case `strict_mode` to be written as a
+    /// literal: a script asks for that before the type of the value, and a lone statement after it.
     fn resolve_strict_mode(
         &mut self,
         entry: &ast::OptionsEntry,
         runs_sql: bool,
     ) -> Result<r::Expr> {
+        let written = entry.value.unparenthesized();
+        let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });
+        let not_literal = (runs_sql && entry.name.as_str() == STRICT_MODE && !is_literal)
+            .then(|| invalid!(written.span(), "strict_mode must be literal true or false"));
+        if let Some(error) = &not_literal
+            && self.analyze_options.in_script_or_session
+        {
+            return Err(error.clone());
+        }
         let option = ddl_option::lookup(OptionTarget::Procedure, STRICT_MODE)
             .expect("a procedure has strict_mode");
         let (value, _) = self.set_option(entry, &option)?;
+        if let Some(error) = not_literal {
+            return Err(error);
+        }
         if runs_sql {
-            let written = entry.value.unparenthesized();
-            let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });
-            if entry.name.as_str() == STRICT_MODE && !is_literal {
-                reject!(written.span(), "strict_mode must be literal true or false");
-            }
             reject_call_or_parameter(written)?;
         }
         Ok(value)
     }
 
-    /// Rejects `stmt`'s name and options as BigQuery does once it has resolved the statement: it
-    /// checks the name of the procedure's dataset, reads each option's name and type in written
+    /// Rejects `stmt`'s name and options as BigQuery does once it has checked its body: it checks
+    /// the name of the procedure's dataset, looks that up, reads each option's name and type in written
     /// order, then the parameters, sets each option in written order, rejecting a repeat, a value
     /// that is not a constant and a value its option does not take, and then checks the options
     /// against the procedure's language and code, and last the procedure's name.
@@ -79,6 +106,7 @@ impl Analyzer<'_> {
         };
         let name = stmt.name.name_strs();
         invalid_value(qualifier_error(ObjectKind::Routine, &name))?;
+        checked(self.catalog.check_dataset_of_created(&name))?;
         let entries = option_entries(stmt.options.as_ref());
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
@@ -208,6 +236,13 @@ fn option_value_error(
         value => ddl_option::lookup(OptionTarget::Procedure, name)
             .and_then(|option| option.value_error(value, name, PROCEDURE_OPTIONS)),
     })
+}
+
+/// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case BigQuery does
+/// not check the body's statements when the procedure is created. The first of two counts.
+pub(super) fn strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
+    let strict_mode = options.iter().find(|option| option.name == STRICT_MODE);
+    strict_mode.is_some_and(|option| option.value.as_literal() == Some(&r::Value::Bool(false)))
 }
 
 fn reads_subquery(value: &r::Expr) -> bool {

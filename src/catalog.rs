@@ -9,9 +9,9 @@
 
 use crate::ascii::AsciiCase as _;
 use crate::column_schema::PartitionKind;
-use crate::resolved::{Expr, ProcedureSignature, Value};
+use crate::resolved::{Expr, ProcedureSignature, ProcedureSignatureArgument, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
-use crate::{AnalysisKind, Error};
+use crate::{AnalysisKind, Error, Span};
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
@@ -247,6 +247,18 @@ pub trait Catalog {
         Ok(ConstantEvaluation::NotEvaluated)
     }
 
+    /// Checks the statements in the body of a procedure in strict mode, which BigQuery does before
+    /// it looks at the procedure's name and options. The default checks nothing.
+    fn check_procedure_body(&self, _body: &ProcedureBody<'_>) -> Result<(), CatalogError> {
+        Ok(())
+    }
+
+    /// Checks that the dataset exists in which a statement creates `name_path`, where BigQuery
+    /// looks that up while it analyzes the statement. The default checks nothing.
+    fn check_dataset_of_created(&self, _name_path: &[&str]) -> Result<(), CatalogError> {
+        Ok(())
+    }
+
     /// Evaluates a filter predicate in a materialized view's query. `None` makes analysis read
     /// the predicate itself, which it can only if that is a literal.
     fn materialized_view_predicate(
@@ -313,6 +325,27 @@ pub enum ConstantEvaluator {
     /// key of a `CREATE TABLE AS SELECT` or the location of a `CREATE SCHEMA`, and the options
     /// of a materialized view.
     Request,
+}
+
+/// The body of a procedure, for [`Catalog::check_procedure_body`].
+#[derive(Debug, Clone, Copy)]
+pub struct ProcedureBody<'a> {
+    /// The identifier path of the procedure as written.
+    pub name_path: &'a [&'a str],
+    /// The procedure's parameters, which the body reads as variables.
+    pub arguments: &'a [ProcedureSignatureArgument],
+    /// Where [`sql`](Self::sql) has the statements between `BEGIN` and `END`.
+    pub span: Span,
+    /// The request that creates the procedure.
+    pub sql: &'a str,
+}
+
+/// What a hook that only checks has found.
+pub(crate) fn checked(result: Result<(), CatalogError>) -> crate::Result<()> {
+    match result {
+        Ok(()) | Err(CatalogError::NotFound) => Ok(()),
+        Err(CatalogError::Failed(failure)) => Err(Error::from_catalog_failure(None, failure)),
+    }
 }
 
 /// Outcome of [`Catalog::evaluate_constant`].

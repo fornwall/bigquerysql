@@ -1,0 +1,43 @@
+# The strict mode comes first
+CREATE PROCEDURE ds.p(x INT64, X INT64) OPTIONS(strict_mode=1) BEGIN SELECT 1; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:61]
+CREATE PROCEDURE ds.p(x NOPE) OPTIONS(strict_mode=1) BEGIN SELECT nope; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:51]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=1) BEGIN SELECT @p; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:45]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=1) BEGIN BREAK; END
+  Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:45]
+CREATE PROCEDURE ds.p() OPTIONS(nosuch=CONCAT('a','b'), strict_mode=NULL) BEGIN SELECT nope; END
+  strict_mode must be literal true or false at [1:69]
+
+# The body comes before the options and the name
+CREATE PROCEDURE ds.p(x INT64) BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE ds.p() OPTIONS(nosuch=1) BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE ds.p() OPTIONS(description=1) BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE ds.p() OPTIONS(description='a', description='b') BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE ds.p() OPTIONS(description=(SELECT 'a')) BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE ds.p() OPTIONS(engine='SPARK') BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE ds.`p$1`() BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE `bad*ds`.p() BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+
+# The first strict mode decides whether the body is checked
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=TRUE, strict_mode=FALSE) BEGIN SELECT nope; END
+  CatalogFailure: the body reads nope
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE, strict_mode=TRUE) BEGIN SELECT nope; END
+  'strict_mode' is specified more than once in procedure OPTIONS at [1:1]
+
+# The dataset comes before the options and the name of the procedure
+CREATE PROCEDURE nope_ds.p() OPTIONS(nosuch=1) BEGIN SELECT 1; END
+  CatalogFailure: the dataset does not exist
+CREATE PROCEDURE nope_ds.`p$1`() BEGIN SELECT 1; END
+  CatalogFailure: the dataset does not exist
+CREATE PROCEDURE nope_ds.`p$1`() OPTIONS(nosuch=1) BEGIN SELECT 1; END
+  CatalogFailure: the dataset does not exist
