@@ -405,7 +405,7 @@ impl Parser<'_> {
     fn parse_case(&mut self) -> Expr {
         let start = self.expect(kw::CASE);
 
-        let operand = (!self.at(kw::WHEN)).then(|| Box::new(self.parse_expr(0)));
+        let operand = (!self.at(kw::WHEN)).then(|| self.parse_expr(0));
         let mut when_thens = Vec::new();
         while when_thens.is_empty() || self.at(kw::WHEN) {
             self.expect(kw::WHEN);
@@ -414,13 +414,13 @@ impl Parser<'_> {
             when_thens.push((condition, self.parse_expr(0)));
         }
         self.require([kw::ELSE, kw::END]);
-        let else_result = self.eat(kw::ELSE).then(|| Box::new(self.parse_expr(0)));
-        Expr::Case {
+        let else_result = self.eat(kw::ELSE).then(|| self.parse_expr(0));
+        Expr::Case(Box::new(CaseExpression {
             operand,
             when_thens,
             else_result,
             span: start.to(self.expect(kw::END)),
-        }
+        }))
     }
 
     fn parse_cast(&mut self, is_safe: bool) -> Expr {
@@ -446,23 +446,21 @@ impl Parser<'_> {
     ) -> Expr {
         self.expect(kw::AS);
         let type_name = self.parse_type();
-        let format = self.eat_span(kw::FORMAT).map(|start| {
-            Box::new(FormatClause {
-                format: self.parse_expr(0),
-                time_zone: self.parse_optional_at_time_zone(),
-                span: start.to(self.prev_span()),
-            })
+        let format = self.eat_span(kw::FORMAT).map(|start| FormatClause {
+            format: self.parse_expr(0),
+            time_zone: self.parse_optional_at_time_zone(),
+            span: start.to(self.prev_span()),
         });
         if format.is_none() && !self.at(TokenKind::RParen) {
             self.fail_expected(after_type);
         }
-        Expr::Cast {
-            operand: Box::new(operand),
-            type_name: Box::new(type_name),
+        Expr::Cast(Box::new(CastExpression {
+            operand,
+            type_name,
             format,
             is_safe,
             span: start.to(self.expect(TokenKind::RParen)),
-        }
+        }))
     }
 
     fn parse_optional_at_time_zone(&mut self) -> Option<Expr> {
@@ -482,12 +480,12 @@ impl Parser<'_> {
         if time_zone.is_none() && !self.at(TokenKind::RParen) {
             self.fail_expected(&[")", "AT"]);
         }
-        Expr::Extract {
-            part: Box::new(part),
-            source: Box::new(source),
-            time_zone: time_zone.map(Box::new),
+        Expr::Extract(Box::new(ExtractExpression {
+            part,
+            source,
+            time_zone,
             span: start.to(self.expect(TokenKind::RParen)),
-        }
+        }))
     }
 
     fn parse_interval(&mut self) -> Expr {
@@ -495,11 +493,11 @@ impl Parser<'_> {
         let value = self.parse_expr(0);
         let part = self.parse_identifier();
         let part_to = self.eat(kw::TO).then(|| self.parse_identifier());
-        Expr::IntervalExpr {
+        Expr::IntervalExpr(Box::new(IntervalExpr {
             span: start.to(part.span).to_end_of(&part_to),
-            value: Box::new(value),
+            value,
             part,
             part_to,
-        }
+        }))
     }
 }

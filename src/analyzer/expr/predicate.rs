@@ -5,14 +5,10 @@ use crate::analyzer::types::{is_untyped_parameter, supports_equality};
 impl Analyzer<'_> {
     pub(super) fn resolve_between_expr(
         &mut self,
-        operand: &ast::Expr,
-        low: &ast::Expr,
-        high: &ast::Expr,
-        negated: bool,
-        between_loc: Span,
+        between: &ast::BetweenExpression,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let operands = [operand, low, high];
+        let operands = [&between.operand, &between.low, &between.high];
         let mut args = Vec::with_capacity(operands.len());
         for operand in operands {
             args.push(self.resolve_expr(operand, scope)?);
@@ -21,41 +17,37 @@ impl Analyzer<'_> {
             BuiltinFunction::InternalBetween,
             args,
             ArgumentSpans::Each(operands.map(|operand| Some(operand.span())).into()),
-            between_loc,
+            between.between_loc.span,
         )?;
-        self.negate_if(negated, inner, between_loc)
+        self.negate_if(between.negated, inner, between.between_loc.span)
     }
 
     pub(super) fn resolve_in_expr(
         &mut self,
-        operand: &ast::Expr,
-        rhs: &ast::PredicateRhs,
-        negated: bool,
-        in_loc: Span,
+        membership: &ast::InExpression,
         scope: &Scope,
-        hint: Option<&ast::Hint>,
     ) -> Result<r::Expr> {
-        let list = match rhs {
-            ast::PredicateRhs::List(list) => list,
+        let (operand, in_loc) = (&membership.operand, membership.in_loc.span);
+        let inner = match &membership.rhs {
+            ast::PredicateRhs::List(list) => {
+                let operands = CallArguments::new(Some(operand), list);
+                let args = self.resolve_arguments(operands, scope)?;
+                self.resolve_operator(BuiltinFunction::InternalIn, args, operands.into(), in_loc)?
+            }
             ast::PredicateRhs::Subquery(query) => {
-                return self.resolve_in_subquery(operand, query, hint, negated, in_loc, scope);
+                self.resolve_in_subquery(operand, query, membership.hint.as_ref(), scope)?
             }
             ast::PredicateRhs::Unnest(unnest) => {
-                return self.resolve_in_unnest(operand, unnest, negated, in_loc, scope);
+                self.resolve_in_unnest(operand, unnest, in_loc, scope)?
             }
         };
-        let operands = CallArguments::new(Some(operand), list);
-        let args = self.resolve_arguments(operands, scope)?;
-        let inner =
-            self.resolve_operator(BuiltinFunction::InternalIn, args, operands.into(), in_loc)?;
-        self.negate_if(negated, inner, in_loc)
+        self.negate_if(membership.negated, inner, in_loc)
     }
 
     fn resolve_in_unnest(
         &mut self,
         operand: &ast::Expr,
         unnest: &ast::UnnestExpression,
-        negated: bool,
         in_loc: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
@@ -89,33 +81,28 @@ impl Analyzer<'_> {
             );
         }
         let operands = CallArguments::pair(operand, array).into();
-        let inner =
-            self.resolve_operator(BuiltinFunction::InternalInArray, args, operands, in_loc)?;
-        self.negate_if(negated, inner, in_loc)
+        self.resolve_operator(BuiltinFunction::InternalInArray, args, operands, in_loc)
     }
 
     pub(super) fn resolve_case(
         &mut self,
-        operand: Option<&ast::Expr>,
-        when_thens: &[(ast::Expr, ast::Expr)],
-        else_result: Option<&ast::Expr>,
-        span: Span,
+        case: &ast::CaseExpression,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let arms = when_thens.iter().flat_map(|(when, then)| [when, then]);
-        let mut args = Vec::with_capacity(2 * when_thens.len() + 2);
+        let arms = case.when_thens.iter().flat_map(|(when, then)| [when, then]);
+        let mut args = Vec::with_capacity(2 * case.when_thens.len() + 2);
         let mut spans = Vec::with_capacity(args.capacity());
-        for part in operand.into_iter().chain(arms).chain(else_result) {
+        for part in case.operand.iter().chain(arms).chain(&case.else_result) {
             args.push(self.resolve_expr(part, scope)?);
             spans.push(Some(part.span()));
         }
-        if else_result.is_none() {
+        if case.else_result.is_none() {
             args.push(r::Expr::literal(r::Value::Null, Type::Int64));
         }
-        let function = match operand {
+        let function = match case.operand {
             Some(_) => BuiltinFunction::InternalCaseWithValue,
             None => BuiltinFunction::InternalCaseNoValue,
         };
-        self.resolve_operator(function, args, ArgumentSpans::Each(spans), span)
+        self.resolve_operator(function, args, ArgumentSpans::Each(spans), case.span)
     }
 }

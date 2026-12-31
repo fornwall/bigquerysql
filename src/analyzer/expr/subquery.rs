@@ -78,8 +78,6 @@ impl Analyzer<'_> {
         lhs: &ast::Expr,
         query: &ast::Query,
         hint: Option<&ast::Hint>,
-        negated: bool,
-        in_loc: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let hint_list = self.resolve_hint(hint)?;
@@ -114,7 +112,7 @@ impl Analyzer<'_> {
             ));
         }
 
-        let expr = r::Expr::SubqueryExpr(Box::new(r::SubqueryExpr {
+        Ok(r::Expr::SubqueryExpr(Box::new(r::SubqueryExpr {
             hint_list,
             subquery_type: r::SubqueryType::In,
             parameter_list: self.correlation_parameters(&subquery),
@@ -122,8 +120,7 @@ impl Analyzer<'_> {
             subquery: Box::new(subquery),
             ty: Type::Bool,
             in_collation,
-        }));
-        self.negate_if(negated, expr, in_loc)
+        })))
     }
 
     fn resolve_subquery(

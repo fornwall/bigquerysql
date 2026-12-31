@@ -145,41 +145,30 @@ impl Formatter<'_> {
                 op, left, right, ..
             } => self.separated([&**left, right], op.symbol()),
             Expr::Variadic { op, operands, .. } => self.separated(operands, op.symbol()),
-            Expr::Between {
-                operand,
-                low,
-                high,
-                negated,
-                ..
-            } => {
-                self.expr(operand);
-                self.print(if *negated { "NOT BETWEEN" } else { "BETWEEN" });
-                self.separated([&**low, high], "AND");
+            Expr::Between(between) => {
+                self.expr(&between.operand);
+                self.print(if between.negated {
+                    "NOT BETWEEN"
+                } else {
+                    "BETWEEN"
+                });
+                self.separated([&between.low, &between.high], "AND");
             }
-            Expr::In {
-                operand,
-                rhs: PredicateRhs::List(values),
-                negated,
-                ..
-            } => {
-                self.expr(operand);
-                self.print(if *negated { "NOT IN" } else { "IN" });
+            Expr::In(membership) if let PredicateRhs::List(values) = &membership.rhs => {
+                self.expr(&membership.operand);
+                self.print(if membership.negated { "NOT IN" } else { "IN" });
                 self.print("(");
                 self.separated(values.iter(), ",");
                 self.print(")");
             }
-            Expr::Cast {
-                operand,
-                type_name,
-                format: None,
-                is_safe,
-                ..
-            } if let TypeKind::Simple(name) = &type_name.kind
-                && type_name.span == name.span =>
+            Expr::Cast(cast)
+                if let TypeKind::Simple(name) = &cast.type_name.kind
+                    && cast.type_name.span == name.span
+                    && cast.format.is_none() =>
             {
-                self.print(if *is_safe { "SAFE_CAST" } else { "CAST" });
+                self.print(if cast.is_safe { "SAFE_CAST" } else { "CAST" });
                 self.print("(");
-                self.expr(operand);
+                self.expr(&cast.operand);
                 self.print("AS");
                 self.path(name);
                 self.print(")");

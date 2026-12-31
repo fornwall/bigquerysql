@@ -3,15 +3,13 @@ use super::*;
 impl Analyzer<'_> {
     pub(super) fn resolve_quantified(
         &mut self,
-        left: &ast::Expr,
-        op: ast::QuantifiedOp,
-        op_loc: Span,
-        quantifier: ast::AnySomeAll,
-        rhs: &ast::PredicateRhs,
+        quantified: &ast::QuantifiedExpression,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        let (left, op_loc) = (&quantified.left, quantified.op_loc.span);
+        let quantifier = quantified.quantifier.op;
         let op_type = quantifier.keyword();
-        let negated = match op {
+        let negated = match quantified.op {
             ast::QuantifiedOp::Like { negated } => negated,
             ast::QuantifiedOp::Compare(cmp) => reject!(
                 op_loc,
@@ -19,7 +17,7 @@ impl Analyzer<'_> {
                 cmp.symbol()
             ),
         };
-        match rhs {
+        match &quantified.rhs {
             ast::PredicateRhs::List(list) => {
                 let operands = CallArguments::new(Some(left), list);
                 let args = self.resolve_arguments(operands, scope)?;

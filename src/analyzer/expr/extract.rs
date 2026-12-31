@@ -4,16 +4,14 @@ use crate::types::DateTimestampPart;
 impl Analyzer<'_> {
     pub(super) fn resolve_extract(
         &mut self,
-        part: &ast::Expr,
-        source: &ast::Expr,
-        time_zone: Option<&ast::Expr>,
-        span: Span,
+        extract: &ast::ExtractExpression,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        let (source, span) = (&extract.source, extract.span);
         let source_expr = self.resolve_expr(source, scope)?;
         let source_ty = source_expr.ty().clone();
 
-        let date_part = match resolve_date_part_argument(part) {
+        let date_part = match resolve_date_part_argument(&extract.part) {
             Ok(p) => p,
             Err(date_part_error) => {
                 if !is_extractable_source(&source_ty) {
@@ -44,7 +42,7 @@ impl Analyzer<'_> {
             args.push(date_part_literal(date_part));
         }
 
-        if let Some(zone) = time_zone {
+        if let Some(zone) = &extract.time_zone {
             if matches!(source_ty, Type::Date | Type::Time | Type::Datetime) {
                 reject!(
                     span,

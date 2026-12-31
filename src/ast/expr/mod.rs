@@ -71,39 +71,12 @@ node! {
             BinaryOp::Or => "OrExpr",
             _ => "ConcatExpr",
         },
-        /// `operand [NOT] BETWEEN low AND high`; `between_loc` spans `BETWEEN`.
-        Between {
-            operand: Box<Expr>,
-            between_loc: Location,
-            low: Box<Expr>,
-            high: Box<Expr>,
-            -negated: bool,
-        } as if *negated {
-            "BetweenExpression(NOT BETWEEN)"
-        } else {
-            "BetweenExpression(BETWEEN)"
-        },
-        /// `operand [NOT] IN rhs`; `in_loc` spans `IN`.
-        In {
-            operand: Box<Expr>,
-            in_loc: Location,
-            hint: Option<Box<Hint>>,
-            rhs: PredicateRhs,
-            -negated: bool,
-        } as if *negated { "InExpression(NOT IN)" } else { "InExpression(IN)" },
+        /// `operand [NOT] BETWEEN low AND high`.
+        Between(Box<BetweenExpression>),
+        /// `operand [NOT] IN rhs`.
+        In(Box<InExpression>),
         /// `left op {ANY | SOME | ALL} rhs`, such as `x = ANY (1, 2)` or `x LIKE ALL UNNEST(a)`.
-        Quantified {
-            left: Box<Expr>,
-            -op: QuantifiedOp,
-            op_loc: Location,
-            quantifier: AnySomeAllOp,
-            hint: Option<Box<Hint>>,
-            rhs: PredicateRhs,
-        } as match op {
-            QuantifiedOp::Compare(op) => format!("QuantifiedComparisonExpression({})", op.symbol()),
-            QuantifiedOp::Like { negated: false } => "LikeExpression(LIKE)".to_string(),
-            QuantifiedOp::Like { negated: true } => "LikeExpression(NOT LIKE)".to_string(),
-        },
+        Quantified(Box<QuantifiedExpression>),
         /// `element IS [NOT] LABELED label_expression` in a graph query.
         GraphIsLabeled {
             expr: Spine<Expr>, -is_not: bool, label: GraphLabelExpr,
@@ -120,21 +93,9 @@ node! {
             SubqueryModifier::Value => "ExpressionSubquery(modifier=VALUE)",
         },
         /// `CASE [operand] WHEN ... THEN ... [ELSE ...] END`.
-        Case {
-            operand: Option<Box<Expr>>,
-            when_thens: Vec<(Expr, Expr)>,
-            else_result: Option<Box<Expr>>,
-        } as match operand {
-            Some(_) => "CaseValueExpression",
-            None => "CaseNoValueExpression",
-        },
+        Case(Box<CaseExpression>),
         /// `CAST(operand AS type [FORMAT ...])`, or `SAFE_CAST` when `is_safe`.
-        Cast {
-            operand: Box<Expr>,
-            type_name: Box<Type>,
-            format: Option<Box<FormatClause>>,
-            -is_safe: bool,
-        } as cast_label(*is_safe),
+        Cast(Box<CastExpression>),
         /// `WITH(name AS value, ..., result)`.
         WithExpression { select_list: SelectList, expr: Box<Expr> },
         /// `array[position]`; `bracket_loc` spans `[`.
@@ -148,11 +109,9 @@ node! {
         /// `expression.(path)`, a field or extension access by parenthesized path.
         DotGeneralizedField { expr: Spine<Expr>, path: PathExpression },
         /// `EXTRACT(part FROM source [AT TIME ZONE time_zone])`.
-        Extract {
-            part: Box<Expr>, source: Box<Expr>, time_zone: Option<Box<Expr>>,
-        } as "ExtractExpression",
+        Extract(Box<ExtractExpression>),
         /// `INTERVAL value part [TO part_to]`.
-        IntervalExpr { value: Box<Expr>, part: Identifier, part_to: Option<Identifier> },
+        IntervalExpr(Box<IntervalExpr>),
         /// `[element, ...]` or `ARRAY[<type>][element, ...]`.
         ArrayConstructor { ty: Option<Box<Type>>, elements: Vec<Expr> },
         /// `(a, b, ...)`, a struct of two or more fields.
@@ -180,6 +139,42 @@ node! {
         /// `STRUCT[<type>]` or `UPDATE(expression)`.
         NotSupported(NotSupported),
     },
+    /// The operands of [`Expr::Between`]; `between_loc` spans `BETWEEN`.
+    BetweenExpression {
+        operand: Expr, between_loc: Location, low: Expr, high: Expr, -negated: bool,
+    } as if *negated { "BetweenExpression(NOT BETWEEN)" } else { "BetweenExpression(BETWEEN)" },
+    /// The operands of [`Expr::In`]; `in_loc` spans `IN`.
+    InExpression {
+        operand: Expr, in_loc: Location, hint: Option<Hint>, rhs: PredicateRhs, -negated: bool,
+    } as if *negated { "InExpression(NOT IN)" } else { "InExpression(IN)" },
+    /// The operands of [`Expr::Quantified`]; `op_loc` spans the operator.
+    QuantifiedExpression {
+        left: Expr,
+        -op: QuantifiedOp,
+        op_loc: Location,
+        quantifier: AnySomeAllOp,
+        hint: Option<Hint>,
+        rhs: PredicateRhs,
+    } as match op {
+        QuantifiedOp::Compare(op) => format!("QuantifiedComparisonExpression({})", op.symbol()),
+        QuantifiedOp::Like { negated: false } => "LikeExpression(LIKE)".to_string(),
+        QuantifiedOp::Like { negated: true } => "LikeExpression(NOT LIKE)".to_string(),
+    },
+    /// The parts of [`Expr::Case`].
+    CaseExpression {
+        operand: Option<Expr>, when_thens: Vec<(Expr, Expr)>, else_result: Option<Expr>,
+    } as match operand {
+        Some(_) => "CaseValueExpression",
+        None => "CaseNoValueExpression",
+    },
+    /// The parts of [`Expr::Cast`].
+    CastExpression {
+        operand: Expr, type_name: Type, format: Option<FormatClause>, -is_safe: bool,
+    } as cast_label(*is_safe),
+    /// The parts of [`Expr::Extract`].
+    ExtractExpression { part: Expr, source: Expr, time_zone: Option<Expr> },
+    /// The parts of [`Expr::IntervalExpr`].
+    IntervalExpr { value: Expr, part: Identifier, part_to: Option<Identifier> },
     /// The byte range of an operator or punctuation token that errors point to.
     Location {},
 }
@@ -221,19 +216,12 @@ impl Expr {
     pub(crate) fn operator_span(&self) -> Span {
         match self {
             Expr::Binary {
-                shift_loc: Some(operator),
+                shift_loc: Some(shift),
                 ..
-            }
-            | Expr::Between {
-                between_loc: operator,
-                ..
-            }
-            | Expr::In {
-                in_loc: operator, ..
-            }
-            | Expr::Quantified {
-                op_loc: operator, ..
-            } => operator.span,
+            } => shift.span,
+            Expr::Between(between) => between.between_loc.span,
+            Expr::In(membership) => membership.in_loc.span,
+            Expr::Quantified(quantified) => quantified.op_loc.span,
             _ => self.span_with_parentheses(),
         }
     }

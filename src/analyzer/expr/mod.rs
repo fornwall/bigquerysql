@@ -146,56 +146,11 @@ impl Analyzer<'_> {
             E::Variadic { op, operands, span } => {
                 self.resolve_variadic_expr(*op, operands, *span, scope)
             }
-            E::Between {
-                operand,
-                low,
-                high,
-                negated,
-                between_loc,
-                ..
-            } => self.resolve_between_expr(operand, low, high, *negated, between_loc.span, scope),
-            E::In {
-                operand,
-                rhs,
-                negated,
-                in_loc,
-                hint,
-                ..
-            } => self.resolve_in_expr(operand, rhs, *negated, in_loc.span, scope, hint.as_deref()),
-            E::Case {
-                operand,
-                when_thens,
-                else_result,
-                span,
-            } => self.resolve_case(
-                operand.as_deref(),
-                when_thens,
-                else_result.as_deref(),
-                *span,
-                scope,
-            ),
-            E::Cast {
-                operand,
-                type_name,
-                format,
-                is_safe,
-                ..
-            } => self.resolve_cast(operand, type_name, format.as_deref(), *is_safe, scope),
-            E::Quantified {
-                left,
-                op,
-                op_loc,
-                quantifier,
-                hint,
-                rhs,
-                ..
-            } => {
-                debug_assert!(
-                    hint.is_none() || matches!(rhs, ast::PredicateRhs::Subquery(_)),
-                    "only a quantified subquery carries a hint",
-                );
-                self.resolve_quantified(left, *op, op_loc.span, quantifier.op, rhs, scope)
-            }
+            E::Between(between) => self.resolve_between_expr(between, scope),
+            E::In(membership) => self.resolve_in_expr(membership, scope),
+            E::Case(case) => self.resolve_case(case, scope),
+            E::Cast(cast) => self.resolve_cast(cast, scope),
+            E::Quantified(quantified) => self.resolve_quantified(quantified, scope),
             E::ArrayElement {
                 array,
                 position,
@@ -213,21 +168,11 @@ impl Analyzer<'_> {
             E::DotGeneralizedField { expr, path, .. } => {
                 self.reject_generalized_field_access(expr, path, scope)
             }
-            E::Extract {
-                part,
-                source,
-                time_zone,
-                span,
-            } => self.resolve_extract(part, source, time_zone.as_deref(), *span, scope),
+            E::Extract(extract) => self.resolve_extract(extract, scope),
             E::ArrayConstructor { ty, elements, span } => {
                 self.resolve_array_constructor(ty.as_deref(), elements, *span, scope)
             }
-            E::IntervalExpr {
-                value,
-                part,
-                part_to,
-                span,
-            } => self.resolve_interval_expr(value, part, part_to.as_ref(), *span, scope),
+            E::IntervalExpr(interval) => self.resolve_interval_expr(interval, scope),
             E::StructConstructorWithParens { fields, span } => {
                 self.resolve_struct_constructor_with_parens(fields, *span, scope)
             }

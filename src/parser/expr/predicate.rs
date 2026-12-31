@@ -31,9 +31,9 @@ enum PredicateKind {
 fn is_allowed_in_comparison(expr: &Expr) -> bool {
     match expr {
         Expr::Parenthesized { .. } => true,
-        Expr::In { .. }
-        | Expr::Between { .. }
-        | Expr::Quantified { .. }
+        Expr::In(_)
+        | Expr::Between(_)
+        | Expr::Quantified(_)
         | Expr::Unary {
             op: UnaryOp::Not, ..
         } => false,
@@ -214,16 +214,16 @@ impl Parser<'_> {
             state.pending_reduction = reduction;
         }
         state.left = NonassocLeft::Open;
-        Expr::Between {
+        Expr::Between(Box::new(BetweenExpression {
             span: left
                 .span_with_parentheses()
                 .to(high.span_with_parentheses()),
-            operand: Box::new(left),
-            low: Box::new(low),
-            high: Box::new(high),
+            operand: left,
+            low,
+            high,
             negated,
             between_loc: Location { span: between_loc },
-        }
+        }))
     }
 
     fn parse_in(&mut self, left: Expr, deferred: Option<Error>) -> Expr {
@@ -235,14 +235,14 @@ impl Parser<'_> {
             self.raise_deferred(deferred);
         }
         self.reject_predicate_hint(&hint, &rhs, "IN clause");
-        Expr::In {
+        Expr::In(Box::new(InExpression {
             span: left.span_with_parentheses().to(self.prev_span()),
-            operand: Box::new(left),
-            hint: hint.map(Box::new),
+            operand: left,
+            hint,
             rhs,
             negated,
             in_loc: Location { span: in_loc },
-        }
+        }))
     }
 
     /// Fails if there is a hint before an operand that takes none.
@@ -362,15 +362,15 @@ impl Parser<'_> {
             QuantifiedOp::Like { .. } => "LIKE clause",
         };
         self.reject_predicate_hint(&hint, &rhs, clause);
-        Expr::Quantified {
+        Expr::Quantified(Box::new(QuantifiedExpression {
             span: left.span_with_parentheses().to(self.prev_span()),
-            left: Box::new(left),
+            left,
             op,
             op_loc: Location { span: op_loc },
             quantifier,
-            hint: hint.map(Box::new),
+            hint,
             rhs,
-        }
+        }))
     }
 
     pub(crate) fn parse_unnest_expression(&mut self) -> UnnestExpression {

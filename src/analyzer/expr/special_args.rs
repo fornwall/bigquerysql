@@ -68,25 +68,19 @@ impl Analyzer<'_> {
         scope: &Scope,
         out: &mut Vec<r::Expr>,
     ) -> Result<()> {
-        let ast::Expr::IntervalExpr {
-            value,
-            part,
-            part_to,
-            span,
-        } = arg.unparenthesized()
-        else {
+        let ast::Expr::IntervalExpr(interval) = arg.unparenthesized() else {
             return Err(mismatch!(arg.span(), "Expected INTERVAL expression"));
         };
-        let resolved_value = self.resolve_expr(value, scope)?;
-        let date_part = extract::resolve_date_part_identifier(part)?;
-        if let Some(to) = part_to {
+        let resolved_value = self.resolve_expr(&interval.value, scope)?;
+        let date_part = extract::resolve_date_part_identifier(&interval.part)?;
+        if let Some(to) = &interval.part_to {
             extract::resolve_date_part_identifier(to)?;
             return Err(mismatch!(
-                *span,
+                interval.span,
                 "INTERVAL argument only support single date part field."
             ));
         }
-        out.push(self.coerce_interval_value(resolved_value, value.span())?);
+        out.push(self.coerce_interval_value(resolved_value, interval.value.span())?);
         out.push(extract::date_part_literal(date_part));
         Ok(())
     }

@@ -452,8 +452,8 @@ fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
             chained_base: Some(operand),
             ..
         }) => reject_call_or_parameter(operand)?,
-        E::Extract { source, .. } => reject_call_or_parameter(source)?,
-        E::IntervalExpr { value, .. } => reject_call_or_parameter(value)?,
+        E::Extract(extract) => reject_call_or_parameter(&extract.source)?,
+        E::IntervalExpr(interval) => reject_call_or_parameter(&interval.value)?,
         _ => {}
     }
     Err(match expr {
@@ -480,7 +480,7 @@ fn calls_nothing(expr: &ast::Expr) -> bool {
     match expr {
         E::Path(_)
         | E::Parenthesized { .. }
-        | E::Cast { .. }
+        | E::Cast(_)
         | E::ArrayConstructor { .. }
         | E::StructConstructorWithParens { .. }
         | E::StructConstructorWithKeyword { .. }
@@ -491,10 +491,6 @@ fn calls_nothing(expr: &ast::Expr) -> bool {
         | E::WithExpression { .. }
         | E::Unary {
             op: ast::UnaryOp::Plus,
-            ..
-        }
-        | E::In {
-            rhs: ast::PredicateRhs::Subquery(_),
             ..
         }
         | E::IntLiteral { .. }
@@ -510,7 +506,8 @@ fn calls_nothing(expr: &ast::Expr) -> bool {
             operand,
             ..
         } => matches!(**operand, E::IntLiteral { .. } | E::FloatLiteral { .. }),
-        E::IntervalExpr { value, .. } => matches!(**value, E::StringLiteral { .. }),
+        E::In(membership) => matches!(membership.rhs, ast::PredicateRhs::Subquery(_)),
+        E::IntervalExpr(interval) => matches!(interval.value, E::StringLiteral { .. }),
         _ => false,
     }
 }
@@ -537,31 +534,26 @@ fn missing_function(expr: &ast::Expr) -> Option<(String, Span)> {
         E::Unary { op, .. } => unary_operator_function(*op)?,
         E::Binary { op, right, .. } => binary_operator_function(*op, right),
         E::Variadic { op, operands, .. } => binary_operator_function(*op, &operands[1]),
-        E::Between { .. } => B::InternalBetween,
-        E::In { rhs, .. } => match rhs {
+        E::Between(_) => B::InternalBetween,
+        E::In(membership) => match membership.rhs {
             ast::PredicateRhs::List(_) => B::InternalIn,
             ast::PredicateRhs::Unnest(_) => B::InternalInArray,
             ast::PredicateRhs::Subquery(_) => return None,
         },
-        E::Quantified {
-            op: ast::QuantifiedOp::Like { negated },
-            quantifier,
-            rhs,
-            ..
-        } => {
-            let is_array = match rhs {
+        E::Quantified(quantified) if let ast::QuantifiedOp::Like { negated } = quantified.op => {
+            let is_array = match quantified.rhs {
                 ast::PredicateRhs::List(_) => false,
                 ast::PredicateRhs::Unnest(_) => true,
                 ast::PredicateRhs::Subquery(_) => return None,
             };
-            quantified_like_function(quantifier.op, *negated, is_array)
+            quantified_like_function(quantified.quantifier.op, negated, is_array)
         }
-        E::Case { operand, .. } => match operand {
+        E::Case(case) => match case.operand {
             Some(_) => B::InternalCaseWithValue,
             None => B::InternalCaseNoValue,
         },
-        E::Extract { .. } => B::InternalExtract,
-        E::IntervalExpr { .. } => B::InternalInterval,
+        E::Extract(_) => B::InternalExtract,
+        E::IntervalExpr(_) => B::InternalInterval,
         _ => return None,
     };
     Some((to_identifier_literal(function.name()), expr.operator_span()))

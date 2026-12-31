@@ -63,15 +63,18 @@ pub(super) fn float_literal_text<'s>(
 impl Analyzer<'_> {
     pub(super) fn resolve_interval_expr(
         &mut self,
-        value: &ast::Expr,
-        part: &ast::Identifier,
-        part_to: Option<&ast::Identifier>,
-        span: Span,
+        interval: &ast::IntervalExpr,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        let ast::IntervalExpr {
+            value,
+            part,
+            part_to,
+            span,
+        } = interval;
         let resolved_value = self.resolve_expr(value, scope)?;
         let date_part = extract::resolve_date_part_identifier(part)?;
-        let date_part_to = part_to
+        let date_part_to = (part_to.as_ref())
             .map(extract::resolve_date_part_identifier)
             .transpose()?;
 
@@ -89,7 +92,7 @@ impl Analyzer<'_> {
                 BuiltinFunction::InternalInterval,
                 vec![resolved_value, date_part],
                 ArgumentSpans::UNKNOWN,
-                span,
+                *span,
             );
         }
 
@@ -121,7 +124,7 @@ impl Analyzer<'_> {
                 r::Value::Interval(interval),
                 Type::Interval,
             )),
-            Err(message) => Err(invalid!(span, "{message}")),
+            Err(message) => Err(invalid!(*span, "{message}")),
         }
     }
 

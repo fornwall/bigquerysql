@@ -42,21 +42,18 @@ fn format_is_defined(from: &Type, target: &Type) -> bool {
 impl Analyzer<'_> {
     pub(super) fn resolve_cast(
         &mut self,
-        operand: &ast::Expr,
-        type_name: &ast::Type,
-        format_clause: Option<&ast::FormatClause>,
-        is_safe: bool,
+        cast: &ast::CastExpression,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let crate::types::AnalyzedType {
             ty: target,
             type_parameters,
             ..
-        } = resolve_cast_type(type_name, self.src)?;
+        } = resolve_cast_type(&cast.type_name, self.src)?;
         let type_parameters =
             (!type_parameters.is_unparameterized()).then(|| Box::new(type_parameters));
-        let inner = self.resolve_expr(operand, scope)?;
-        let format = match format_clause {
+        let inner = self.resolve_expr(&cast.operand, scope)?;
+        let format = match &cast.format {
             None => None,
             Some(clause) => Some(Box::new(self.resolve_format_clause(
                 clause,
@@ -65,7 +62,13 @@ impl Analyzer<'_> {
                 scope,
             )?)),
         };
-        match self.cast_resolved_operand(inner, operand, target.clone(), is_safe, format)? {
+        match self.cast_resolved_operand(
+            inner,
+            &cast.operand,
+            target.clone(),
+            cast.is_safe,
+            format,
+        )? {
             Cast::ConvertedUntyped(e) => Ok(e),
             Cast::Converted(e) if type_parameters.is_none() => Ok(e),
             Cast::Converted(operand) | Cast::Failed(operand) => Ok(r::Expr::Cast {
@@ -73,7 +76,7 @@ impl Analyzer<'_> {
                 collation: Default::default(),
                 expr: Box::new(operand),
                 ty: target,
-                return_null_on_error: is_safe,
+                return_null_on_error: cast.is_safe,
                 format: None,
             }),
         }
@@ -289,8 +292,8 @@ fn explicit_where_type_agrees(mut e: r::Expr, target: &Type) -> r::Expr {
 
 fn struct_constructor_field_expressions(source: &ast::Expr) -> Option<Vec<&ast::Expr>> {
     let mut source = source.unparenthesized();
-    while let ast::Expr::Cast { operand, .. } = source {
-        source = operand.unparenthesized();
+    while let ast::Expr::Cast(cast) = source {
+        source = cast.operand.unparenthesized();
     }
     match source {
         ast::Expr::StructConstructorWithParens { fields, .. } => Some(fields.iter().collect()),
