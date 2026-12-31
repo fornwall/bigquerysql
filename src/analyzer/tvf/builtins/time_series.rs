@@ -12,6 +12,10 @@ const SERIES: [&str; 3] = [
     "future_covariate_cols",
 ];
 
+/// The column that a result has for each of the `target_cols`.
+const FORECAST: &str = "target STRUCT<value FLOAT64, prediction_interval_lower_bound FLOAT64, \
+                        prediction_interval_upper_bound FLOAT64>";
+
 pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
     let name = call.name;
     check_arguments(call)?;
@@ -37,24 +41,18 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
     let named = |part: &str| match part {
         "$targets" => {
             let time = call.string("timestamp_col").expect("a checked literal");
+            let forecast = &columns(FORECAST)[0].ty;
             let mut columns = vec![Column::new(time, Type::Timestamp)];
-            columns.extend(targets.iter().map(|name| Column::new(*name, forecast())));
+            columns.extend(
+                targets
+                    .iter()
+                    .map(|name| Column::new(*name, forecast.clone())),
+            );
             columns
         }
         _ => ids.clone(),
     };
     call.result(key, named).ok_or_else(|| unsupported(name))
-}
-
-/// The type of the column that a result has for each of the `target_cols`.
-fn forecast() -> Type {
-    let fields = [
-        "value",
-        "prediction_interval_lower_bound",
-        "prediction_interval_upper_bound",
-    ];
-    let fields = fields.map(|name| StructField::named(name, Type::Float64));
-    Type::Struct(fields.to_vec().into())
 }
 
 /// Checks the arguments that are not about the columns of the tables, in BigQuery's order.
@@ -254,13 +252,12 @@ fn check_series(call: Call<'_>) -> Result<()> {
 
 fn check_context_window(call: Call<'_>) -> Result<()> {
     let name = call.name;
-    let Some(size) = call.argument("context_window") else {
-        return Ok(());
-    };
-    let Some(r::Value::Int64(size)) = size.as_literal() else {
-        reject!(
+    let size = match call.argument("context_window").map(r::Expr::as_literal) {
+        None => return Ok(()),
+        Some(Some(r::Value::Int64(size))) => size,
+        Some(_) => reject!(
             "context_window of {name} is expected to be a Int64 literal, but INT64 was passed."
-        );
+        ),
     };
     let model = model(call);
     let sizes = match model {

@@ -95,15 +95,11 @@ pub(super) fn check(call: Call<'_>, options: &AnalyzeOptions) -> Result<()> {
     }
     let given = |index| call.expr(index).filter(|bound| !bound.is_null_literal());
     let (start, end) = (given(1), given(2));
-    let now = KnownTimestamp {
-        is_relative: true,
-        micros: 0,
-    };
-    let known_end = end.map_or(Some(now), |end| timestamp(end, options));
-    if let Some(start) = start.and_then(|start| timestamp(start, options))
-        && let Some(end) = known_end
-        && start.is_relative == end.is_relative
-        && start.micros >= end.micros
+    let known_end = end.map_or(Some((Origin::Statement, 0)), |end| timestamp(end, options));
+    if let Some((start_origin, start)) = start.and_then(|start| timestamp(start, options))
+        && let Some((end_origin, end)) = known_end
+        && start_origin == end_origin
+        && start >= end
     {
         reject!(
             "{} TVF requires that start timestamp value be less than end timestamp value",
@@ -111,33 +107,29 @@ pub(super) fn check(call: Call<'_>, options: &AnalyzeOptions) -> Result<()> {
         );
     }
     for (name, bound) in [("start", start), ("end", end)] {
-        let subquery = bound.and_then(|bound| {
-            bound.descendants().find_map(|node| match node {
-                Node::Expr(r::Expr::SubqueryExpr(subquery)) => Some(subquery.subquery_type.label()),
-                _ => None,
-            })
-        });
-        if let Some(subquery) = subquery {
-            reject!(
-                "EvaluateExpressionWithConstantArguments expects the expression to contain only \
-                 functions, field accessors, struct/proto constructors, and constants. The actual \
-                 expression of the {name} timestamp contains node {subquery} subquery which is \
-                 neither."
-            );
+        for node in bound.into_iter().flat_map(Visitable::descendants) {
+            if let Node::Expr(r::Expr::SubqueryExpr(subquery)) = node {
+                reject!(
+                    "EvaluateExpressionWithConstantArguments expects the expression to contain \
+                     only functions, field accessors, struct/proto constructors, and constants. \
+                     The actual expression of the {name} timestamp contains node {} subquery \
+                     which is neither.",
+                    subquery.subquery_type.label()
+                );
+            }
         }
     }
     Ok(())
 }
 
-/// A timestamp whose value, or whose distance from the statement's start, is known before
-/// execution.
-struct KnownTimestamp {
-    /// Whether `micros` counts from the statement's start instead of from the epoch.
-    is_relative: bool,
-    micros: i64,
+/// What the microseconds of a timestamp that is known before execution count from.
+#[derive(PartialEq)]
+enum Origin {
+    Epoch,
+    Statement,
 }
 
-fn timestamp(mut expr: &r::Expr, options: &AnalyzeOptions) -> Option<KnownTimestamp> {
+fn timestamp(mut expr: &r::Expr, options: &AnalyzeOptions) -> Option<(Origin, i64)> {
     let mut shifts = Vec::new();
     let literal = loop {
         if let Some(constant) = known_value(expr, options) {
@@ -180,18 +172,14 @@ fn timestamp(mut expr: &r::Expr, options: &AnalyzeOptions) -> Option<KnownTimest
         });
         expr = source;
     };
-    let range = match literal {
-        Some(_) => temporal::MICROS,
-        None => *temporal::MICROS.start()..=0,
+    let (origin, mut micros, range) = match literal {
+        Some(value) => (Origin::Epoch, value, temporal::MICROS),
+        None => (Origin::Statement, 0, *temporal::MICROS.start()..=0),
     };
-    let mut micros = literal.unwrap_or(0);
     for shift in shifts.into_iter().rev() {
         micros = micros.checked_add(shift).filter(|at| range.contains(at))?;
     }
-    Some(KnownTimestamp {
-        is_relative: literal.is_none(),
-        micros,
-    })
+    Some((origin, micros))
 }
 
 fn interval_micros(width: interval::Interval) -> Option<i64> {

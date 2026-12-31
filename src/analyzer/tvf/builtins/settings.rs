@@ -3,46 +3,35 @@
 use super::*;
 
 impl<'a> Call<'a> {
-    fn settings(self) -> Option<(&'a r::Expr, &'a [StructField])> {
-        self.arguments.iter().find_map(|argument| {
-            let settings = argument.as_expr()?;
-            match settings.ty() {
-                Type::Struct(fields) => Some((settings, &fields[..])),
-                _ => None,
-            }
-        })
-    }
-
-    pub(super) fn setting(self, name: &str) -> Option<&'a r::Value> {
-        let (settings, fields) = self.settings()?;
-        let index = setting_named(fields, name)?;
-        match settings {
+    /// The fields of the settings, each with its value if that is a literal.
+    fn settings(self) -> Option<Vec<(&'a StructField, Option<&'a r::Value>)>> {
+        let mut arguments = self.arguments.iter().filter_map(r::TvfArgument::as_expr);
+        let (settings, fields) =
+            arguments.find_map(|expr| Some((expr, expr.ty().struct_fields()?)))?;
+        let value = |index: usize| match settings {
             r::Expr::MakeStruct { fields, .. } => fields[index].as_literal(),
             _ => match settings.as_literal()? {
                 r::Value::Struct(values) => values.get(index),
                 _ => None,
             },
-        }
+        };
+        let fields = fields.iter().enumerate();
+        Some(fields.map(|(index, field)| (field, value(index))).collect())
+    }
+
+    pub(super) fn setting(self, name: &str) -> Option<&'a r::Value> {
+        let settings = self.settings()?;
+        settings.iter().find(|(field, _)| is_named(field, name))?.1
     }
 
     /// Checks the settings against those that the function has below `key`. The model of the
     /// function, if it has one, has a type and tells apart a number of classes.
     pub(super) fn check_settings(self, key: &str, model_type: &str, classes: usize) -> Result<()> {
-        let Some((settings, fields)) = self.settings() else {
+        let Some(settings) = self.settings() else {
             return Ok(());
         };
-        let is_constant = |setting: &r::Expr| {
-            let value = setting.as_literal();
-            value.is_some_and(|value| *value != r::Value::Null)
-        };
-        let are_constant = match settings {
-            r::Expr::MakeStruct { fields, .. } => fields.iter().all(is_constant),
-            _ => match settings.as_literal() {
-                Some(r::Value::Struct(values)) => !values.contains(&r::Value::Null),
-                _ => false,
-            },
-        };
-        if !are_constant {
+        let mut values = settings.iter().map(|(_, value)| value);
+        if values.any(|value| value.is_none_or(|value| *value == r::Value::Null)) {
             reject!(
                 "Table Valued Function expects the settings struct to have literal constant values"
             );
@@ -56,12 +45,15 @@ impl<'a> Call<'a> {
             "ML.EXPLAIN_FORECAST" | "ML.FORECAST" => self.name,
             _ => self.short_name(),
         };
-        for (index, StructField { name, ty, .. }) in fields.iter().enumerate() {
+        for (index, (StructField { name, ty, .. }, _)) in settings.iter().enumerate() {
             let name = name.as_deref().unwrap_or_default().to_lower();
             let Some(known) = column_named(&known, &name) else {
                 reject!("Found unsupported setting field `{name}` in function {function}.");
             };
-            if setting_named(&fields[..index], &name).is_some() {
+            if settings[..index]
+                .iter()
+                .any(|(earlier, _)| is_named(earlier, &name))
+            {
                 reject!("Found duplicated setting field `{name}` in function {function}.");
             }
             let fits = match (&known.ty, ty) {
@@ -96,10 +88,8 @@ impl<'a> Call<'a> {
                         }
                         _ => ("choice is", "jensen_shannon_divergence"),
                     };
-                    if !choices
-                        .split(", ")
-                        .any(|known| known.eq_ignore_case(metric))
-                    {
+                    let mut known = choices.split(", ");
+                    if !known.any(|known| known.eq_ignore_case(metric)) {
                         reject!("Invalid {name}: {metric}. Valid {valid}: {choices}");
                     }
                     continue;
@@ -195,10 +185,6 @@ impl<'a> Call<'a> {
     }
 }
 
-fn setting_named(fields: &[StructField], name: &str) -> Option<usize> {
-    let is_named = |field: &StructField| {
-        let known = field.name.as_deref();
-        known.is_some_and(|known| known.eq_ignore_case(name))
-    };
-    fields.iter().position(is_named)
+fn is_named(field: &StructField, name: &str) -> bool {
+    (field.name.as_deref()).is_some_and(|known| known.eq_ignore_case(name))
 }

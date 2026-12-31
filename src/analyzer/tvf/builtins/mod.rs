@@ -2,9 +2,8 @@
 //! they refuse.
 
 use super::*;
-use crate::ascii::repeated_name;
 use crate::bigquery::table_function::columns;
-use crate::catalog::{PropertyGraph, column_named};
+use crate::catalog::PropertyGraph;
 use crate::resolved::TableValuedFunctionIdentity as Identity;
 
 mod external_object_transform;

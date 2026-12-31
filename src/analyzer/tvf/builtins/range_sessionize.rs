@@ -54,12 +54,10 @@ pub(super) fn resolve(call: Call<'_>) -> Result<(Identity, Vec<Column>)> {
 }
 
 pub(super) fn column_index(columns: &[Column], name: &str) -> Result<usize> {
-    let mut matches = columns
-        .iter()
-        .enumerate()
-        .filter(|(_, column)| column.name.eq_ignore_case(name));
+    let is_named = |index: &usize| columns[*index].name.eq_ignore_case(name);
+    let mut matches = (0..columns.len()).filter(is_named);
     match (matches.next(), matches.next()) {
-        (Some((index, _)), None) => Ok(index),
+        (Some(index), None) => Ok(index),
         (None, _) => reject!("Unrecognized column {name}"),
         (Some(_), Some(_)) => reject!("Column name {name} is ambiguous"),
     }

@@ -56,19 +56,17 @@ fn partitions(call: Call<'_>, input: &[Column], used: &mut Vec<usize>) -> Result
         .map(|value| match value {
             r::Value::String(name) => Ok(name.as_str()),
             _ => reject!("Unexpected NULL element"),
-        })
-        .collect::<Result<Vec<_>>>()?;
+        });
+    let names = names.collect::<Result<Vec<_>>>()?;
     check_duplicates(&names, "partitioning")?;
-    names
-        .into_iter()
-        .map(|name| {
-            let index = column_index(input, name)?;
-            if let Some(description) = types::unpartitionable_description(&input[index].ty) {
-                reject!("Column {name} ({description}) is not allowed for partitioning");
-            }
-            use_once(index, name, used)
-        })
-        .collect()
+    let position = |name| {
+        let index = column_index(input, name)?;
+        if let Some(description) = types::unpartitionable_description(&input[index].ty) {
+            reject!("Column {name} ({description}) is not allowed for partitioning");
+        }
+        use_once(index, name, used)
+    };
+    names.into_iter().map(position).collect()
 }
 
 fn values(call: Call<'_>, input: &[Column], used: &mut Vec<usize>) -> Result<Vec<r::GapFillValue>> {
@@ -79,28 +77,24 @@ fn values(call: Call<'_>, input: &[Column], used: &mut Vec<usize>) -> Result<Vec
             .map(|column| r::GapFillValue { column, method })
             .collect());
     }
-    let values = array(call, "value_columns")
-        .iter()
-        .map(value_method)
-        .collect::<Result<Vec<_>>>()?;
+    let values = array(call, "value_columns").iter().map(value_method);
+    let values = values.collect::<Result<Vec<_>>>()?;
     let names: Vec<_> = values.iter().map(|(name, _)| *name).collect();
     check_duplicates(&names, "value")?;
-    values
-        .into_iter()
-        .map(|(name, method)| {
-            let index = column_index(input, name)?;
-            let ty = &input[index].ty;
-            if method == r::GapFillMethod::Linear && !ty.is_numeric() {
-                reject!(
-                    "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
-                     numeric types are allowed",
-                    ty.external_name()
-                );
-            }
-            let column = use_once(index, name, used)?;
-            Ok(r::GapFillValue { column, method })
-        })
-        .collect()
+    let value = |(name, method)| {
+        let index = column_index(input, name)?;
+        let ty = &input[index].ty;
+        if method == r::GapFillMethod::Linear && !ty.is_numeric() {
+            reject!(
+                "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
+                 numeric types are allowed",
+                ty.external_name()
+            );
+        }
+        let column = use_once(index, name, used)?;
+        Ok(r::GapFillValue { column, method })
+    };
+    values.into_iter().map(value).collect()
 }
 
 pub(super) fn check(columns: &r::GapFillCall, call: Call<'_>) -> Result<()> {

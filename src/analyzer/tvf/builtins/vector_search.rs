@@ -1,4 +1,5 @@
 use super::*;
+use crate::analyzer::functions::ai::is_object_ref;
 use crate::catalog::TableKind;
 
 const QUERY_COLUMN: &str = "query_column_to_search";
@@ -31,16 +32,9 @@ pub(super) fn resolve(call: Call<'_>) -> Result<Vec<Column>> {
 }
 
 fn struct_column(name: &str, columns: &[Column]) -> Column {
-    Column::new(
-        name,
-        Type::Struct(
-            columns
-                .iter()
-                .map(|column| StructField::named(&*column.name, column.ty.clone()))
-                .collect::<Vec<_>>()
-                .into(),
-        ),
-    )
+    let fields = columns.iter();
+    let fields = fields.map(|column| StructField::named(&*column.name, column.ty.clone()));
+    Column::new(name, Type::Struct(Vec::from_iter(fields).into()))
 }
 
 fn is_vector(ty: &Type) -> bool {
@@ -49,10 +43,8 @@ fn is_vector(ty: &Type) -> bool {
 
 /// Whether this is the type of a generated embedding with its status.
 fn is_vector_with_status(ty: &Type) -> bool {
-    let Type::Struct(fields) = ty else {
-        return false;
-    };
-    matches!(&fields[..], [vector, status] if is_vector(&vector.ty) && status.ty == Type::String)
+    matches!(ty.struct_fields(), Some([vector, status])
+        if is_vector(&vector.ty) && status.ty == Type::String)
 }
 
 /// Whether a query of this type can search a column, which generates its embeddings from the
@@ -64,35 +56,13 @@ fn is_query_input(ty: &Type, generated: bool) -> bool {
 /// Whether the query column is known without `query_column_to_search`: a usable column with the
 /// name of the searched one, or else the only usable column.
 fn has_default_query_column(query: &[Column], searched: &str, generated: bool) -> bool {
-    let mut usable = query
-        .iter()
-        .filter(|column| is_query_input(&column.ty, generated));
+    let usable = query.iter();
+    let mut usable = usable.filter(|column| is_query_input(&column.ty, generated));
     usable.clone().count() == 1 || usable.any(|column| column.name.eq_ignore_case(searched))
 }
 
 fn is_generated_embedding(ty: &Type) -> bool {
-    if ty == &Type::String {
-        return true;
-    }
-    let Type::Struct(fields) = ty else {
-        return false;
-    };
-    fields.len() == 4
-        && fields
-            .iter()
-            .zip([
-                ("uri", Type::String),
-                ("version", Type::String),
-                ("authorizer", Type::String),
-                ("details", Type::Json),
-            ])
-            .all(|(field, (name, ty))| {
-                field
-                    .name
-                    .as_ref()
-                    .is_some_and(|actual| actual.eq_ignore_case(name))
-                    && field.ty == ty
-            })
+    *ty == Type::String || is_object_ref(ty)
 }
 
 pub(super) fn check(call: Call<'_>) -> Result<()> {
@@ -202,30 +172,25 @@ pub(super) fn check(call: Call<'_>) -> Result<()> {
     }
 
     let query_value = call.argument("query_value");
-    let has_query_value = query_value.is_some();
-    match (query, has_query_value) {
-        (Some(_), true) => {
-            reject!("Exactly one of query_value and query data subquery should be specified.");
+    match (query, query_value) {
+        (Some(_), Some(_)) => {
+            reject!("Exactly one of query_value and query data subquery should be specified.")
         }
-        (None, false) => reject!(
+        (None, None) => reject!(
             "One of the query data subquery or query_value of VECTOR_SEARCH must be specified."
         ),
-        _ => {}
-    }
-    if has_query_value {
-        if call.argument(QUERY_COLUMN).is_some() {
-            reject!("query_column_to_search is not allowed when query_value is specified.");
+        (None, Some(_)) if call.argument(QUERY_COLUMN).is_some() => {
+            reject!("query_column_to_search is not allowed when query_value is specified.")
         }
-        if query_value.is_some_and(|value| !is_query_input(value.ty(), generated)) {
+        (None, Some(value)) if !is_query_input(value.ty(), generated) => {
             let error = invalid!("query_value must be of type ARRAY<FLOAT64>");
             return Err(unusable_query(error));
         }
+        _ => {}
     }
-    match (
-        has_query_value,
-        call.argument(LEXICAL_COLUMNS).is_some(),
-        call.argument(LEXICAL_VALUE).is_some(),
-    ) {
+    let has_columns = call.argument(LEXICAL_COLUMNS).is_some();
+    let has_value = call.argument(LEXICAL_VALUE).is_some();
+    match (query_value.is_some(), has_columns, has_value) {
         (false, true, _) => {
             reject!("lexical_search_columns is not supported when query_value is not specified.")
         }
@@ -333,8 +298,8 @@ fn check_options(options: &str) -> Result<()> {
             ("use_brute_force" | "useBruteForce", "false" | "null")
             | ("fraction_lists_to_search" | "fractionListsToSearch", "null") => {}
             ("fraction_lists_to_search" | "fractionListsToSearch", value) => {
-                let number = value
-                    .strip_prefix('"')
+                let quoted = value.strip_prefix('"');
+                let number = quoted
                     .and_then(|value| value.strip_suffix('"'))
                     .unwrap_or(value);
                 fraction = Some(number.parse::<f64>().map_err(|_| malformed())?);

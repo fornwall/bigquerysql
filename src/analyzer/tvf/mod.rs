@@ -8,10 +8,14 @@ use super::functions::named::{
 };
 use super::functions::{ArgumentName, misplaced_argument};
 use super::*;
+use crate::ascii::repeated_name;
 use crate::ast::visit::Node;
 use crate::bigquery::table_function;
 use crate::bigquery::tables_before_analysis::unsupported_table;
-use crate::catalog::{Column, Model, TableValuedFunctionArgument, TableValuedFunctionArgumentKind};
+use crate::catalog::{
+    Column, Model, StoredBodyRead, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
+    column_named,
+};
 use crate::error::plural;
 use crate::types::TypeParameterTree;
 
@@ -53,9 +57,7 @@ pub(crate) fn declared_arguments(
         return function.signature.arguments[..].into();
     }
     let signature = function.builtin_name().and_then(table_function::signature);
-    signature
-        .map_or_else(Vec::new, table_function::declared)
-        .into()
+    (signature.map_or_else(Vec::new, table_function::declared)).into()
 }
 
 fn table_function_not_found(name: &ast::PathExpression) -> Error {
@@ -85,19 +87,17 @@ impl Analyzer<'_> {
             None => self.resolve_catalog_tvf(tvf, scope, &path, &name, input)?,
         };
         let (column_list, names) = self.tvf_output_columns(&name, &call.result_schema);
-        Ok((
-            r::Scan::Tvf(Box::new(r::TvfScan {
-                hint_list,
-                tvf: call.identity,
-                argument_list: call.arguments,
-                result_schema: call.result_schema,
-                column_index_list: (0..column_list.len()).collect(),
-                alias: tvf.alias.as_ref().map(|alias| alias.name.name.clone()),
-                node_source: None,
-                column_list,
-            })),
-            names,
-        ))
+        let scan = r::Scan::Tvf(Box::new(r::TvfScan {
+            hint_list,
+            tvf: call.identity,
+            argument_list: call.arguments,
+            result_schema: call.result_schema,
+            column_index_list: (0..column_list.len()).collect(),
+            alias: tvf.alias.as_ref().map(|alias| alias.name.name.clone()),
+            node_source: None,
+            column_list,
+        }));
+        Ok((scan, names))
     }
 
     fn resolve_catalog_tvf(
@@ -114,15 +114,13 @@ impl Analyzer<'_> {
             _ => None,
         };
         let lookup = owned.as_ref().map_or(path, |path| path.as_slice());
-        let function = (self.catalog.find_table_valued_function(lookup))
-            .map_err(|error| error.or_at(Some(tvf.name.span)))?
-            .ok_or_else(|| table_function_not_found(&tvf.name))?;
+        let found = self.catalog.find_table_valued_function(lookup);
+        let found = found.map_err(|error| error.or_at(Some(tvf.name.span)))?;
+        let function = found.ok_or_else(|| table_function_not_found(&tvf.name))?;
         let declared = &function.signature.arguments;
         let arguments = self.resolve_tvf_arguments(tvf, scope, declared, name, input)?;
-        self.catalog
-            .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
-                &*function,
-            ))?;
+        let read = StoredBodyRead::CalledTableFunction(&*function);
+        self.catalog.read_stored_body(read)?;
         let function = match function.templated_body() {
             Some(body) => self.specialize_table_function(&*function, &body, tvf, &arguments)?,
             None => function,
@@ -143,26 +141,28 @@ impl Analyzer<'_> {
         producer: &str,
         schema: &[Column],
     ) -> (Vec<r::ResolvedColumn>, SharedNames) {
-        let is_value_table = is_value_table_schema(schema);
-        let column_list: Vec<_> = schema
-            .iter()
-            .map(|column| {
-                let name = if is_value_table {
-                    "$col0".into()
-                } else {
-                    Arc::clone(&column.name)
-                };
-                let collation = column.collation.clone();
-                self.new_column_with_collation(producer, name, column.ty.clone(), collation)
-            })
-            .collect();
-        let named = if is_value_table {
-            NamedColumn::value_table_of
-        } else {
-            NamedColumn::explicit_of
-        };
-        let names = shared_names(column_list.iter().cloned().map(named));
-        (column_list, names)
+        let mut column_list = Vec::with_capacity(schema.len());
+        let mut names = Vec::with_capacity(schema.len());
+        for Column {
+            name,
+            ty,
+            collation,
+            ..
+        } in schema
+        {
+            let (ty, collation) = (ty.clone(), collation.clone());
+            if is_value_table_schema(schema) {
+                let row = self.new_column_with_collation(producer, "$col0".into(), ty, collation);
+                names.push(NamedColumn::value_table_of(row.clone()));
+                column_list.push(row);
+            } else {
+                let name = Arc::clone(name);
+                let column = self.new_column_with_collation(producer, name, ty, collation);
+                names.push(NamedColumn::explicit_of(column.clone()));
+                column_list.push(column);
+            }
+        }
+        (column_list, shared_names(names))
     }
 
     /// Turns an argument that matches `expected` into the one of the resolved call.
@@ -173,34 +173,34 @@ impl Analyzer<'_> {
         matches: Option<Vec<RelationColumnMatch>>,
     ) -> Result<r::TvfArgument> {
         let span = argument.span;
-        let reject_collation = |collation: &Collation, of_column: &dyn std::fmt::Display| {
-            if !collation.is_specified() {
-                return Ok(());
+        let reject_collation = |collation: &Collation, of_column: std::fmt::Arguments<'_>| {
+            if collation.is_specified() {
+                let collation = collation_debug(collation);
+                reject!(
+                    span,
+                    "Collation {collation} on {of_column}argument of TVF call is not allowed"
+                );
             }
-            Err(invalid!(
-                span,
-                "Collation {} on {of_column}argument of TVF call is not allowed",
-                collation_debug(collation)
-            ))
+            Ok(())
         };
         Ok(match argument.value {
             PassedValue::Omitted => r::TvfArgument::Omitted,
             PassedValue::Expr(expr) => {
-                reject_collation(&expr.value_collation(), &"")?;
-                let ty = expected.kind.scalar_type().unwrap_or_else(|| expr.ty());
-                let ty = ty.clone();
-                r::TvfArgument::Expr(types::add_cast_or_convert_literal(
-                    expr,
-                    &ty,
-                    self.fold_env(),
-                    Some(span),
-                )?)
+                reject_collation(&expr.value_collation(), format_args!(""))?;
+                let ty = expected
+                    .kind
+                    .scalar_type()
+                    .unwrap_or_else(|| expr.ty())
+                    .clone();
+                let env = self.fold_env();
+                let expr = types::add_cast_or_convert_literal(expr, &ty, env, Some(span))?;
+                r::TvfArgument::Expr(expr)
             }
             PassedValue::Model(model) => r::TvfArgument::Model(model),
             PassedValue::Relation(scan, names) => {
                 for named in names.iter() {
                     let of_column = format_args!("column {} of ", named.name);
-                    reject_collation(&named.column.collation, &of_column)?;
+                    reject_collation(&named.column.collation, of_column)?;
                 }
                 let (scan, names) = match matches {
                     Some(matches) => self.fit_relation_to_schema(scan, names, &matches),
@@ -406,56 +406,55 @@ fn pipe_input_slot(
     declared: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
 ) -> Result<usize> {
-    let supported = || signature_text(sql_name, declared, true);
-    let Some(table) = declared
-        .iter()
-        .position(|argument| argument.kind.is_relation())
-    else {
-        reject!(
+    let refuse = |at: Span, reason: std::fmt::Arguments<'_>| {
+        let supported = signature_text(sql_name, declared, true);
+        let message = "Table-valued function";
+        Err(invalid!(
+            at,
+            "{message} {reason}; Supported signature: {supported}"
+        ))
+    };
+    let mut kinds = declared.iter().map(|argument| &argument.kind);
+    let Some(table) = kinds.position(TableValuedFunctionArgumentKind::is_relation) else {
+        return refuse(
             tvf.span,
-            "Table-valued function cannot be called with pipe CALL syntax because its signature \
-             does not include a table-typed argument; Supported signature: {}",
-            supported()
+            format_args!(
+                "cannot be called with pipe CALL syntax because its signature does not include a \
+                 table-typed argument"
+            ),
         );
     };
     if declared[..table].iter().any(|argument| argument.optional) {
-        reject!(
+        return refuse(
             tvf.span,
-            "Table-valued function cannot be called with pipe CALL syntax because it has an \
-             optional argument before its first table-typed argument; Supported signature: {}",
-            supported()
+            format_args!(
+                "cannot be called with pipe CALL syntax because it has an optional argument \
+                 before its first table-typed argument"
+            ),
         );
     }
+    let (s, number) = (plural(table), table + 1);
     if names.len() < table {
         let has = match names.len() {
             0 => "no arguments".to_string(),
             1 => "only 1 argument".to_string(),
             found => format!("only {found} arguments"),
         };
-        reject!(
+        return refuse(
             tvf.span,
-            "Table-valued function call in pipe CALL requires at least {table} positional \
-             argument{} because its first table argument is in position {}, but the call has \
-             {has}; Supported signature: {}",
-            plural(table),
-            table + 1,
-            supported()
+            format_args!(
+                "call in pipe CALL requires at least {table} positional argument{s} because its \
+                 first table argument is in position {number}, but the call has {has}"
+            ),
         );
     }
-    let positional_prefix = names
-        .iter()
-        .position(Option::is_some)
-        .unwrap_or(names.len());
-    if positional_prefix < table {
-        let at = names[positional_prefix].expect("`position` found a named argument at this index");
-        reject!(
-            at.span,
-            "Table-valued function call in pipe CALL requires at least {table} positional \
-             argument{} before any named arguments because its first table argument is in \
-             position {}; Supported signature: {}",
-            plural(table),
-            table + 1,
-            supported()
+    if let Some(named) = names[..table].iter().flatten().next() {
+        return refuse(
+            named.span,
+            format_args!(
+                "call in pipe CALL requires at least {table} positional argument{s} before any \
+                 named arguments because its first table argument is in position {number}"
+            ),
         );
     }
     Ok(table)
@@ -473,11 +472,8 @@ fn match_relation_schema(
 ) -> Result<Vec<RelationColumnMatch>> {
     let argument = index + 1;
     let mismatch = |message: String| {
-        Err(invalid!(
-            span,
-            "{message} of {}",
-            signature_text(call.sql_name, call.declared, false)
-        ))
+        let signature = signature_text(call.sql_name, call.declared, false);
+        Err(invalid!(span, "{message} of {signature}"))
     };
     if required.iter().any(|wanted| {
         wanted.collation != Collation::Unspecified
@@ -488,51 +484,30 @@ fn match_relation_schema(
              collation or type parameters",
         ));
     }
-    let mut supplying: Vec<(&str, usize)> = Vec::with_capacity(required.len());
-    for (provided_index, column) in provided.iter().enumerate() {
-        if !required
-            .iter()
-            .any(|wanted| wanted.name.eq_ignore_case(&column.name))
-        {
-            continue;
-        }
-        if supplying
-            .iter()
-            .any(|(seen, _)| seen.eq_ignore_case(&column.name))
-        {
-            return mismatch(format!(
-                "Table-valued function does not allow duplicate input columns named \"{}\" for \
-                 argument {argument}",
-                column.name
-            ));
-        }
-        supplying.push((&column.name, provided_index));
+    let names = provided.iter().map(|column| &*column.name);
+    let supplying = names.filter(|name| column_named(required, name).is_some());
+    if let Some(name) = repeated_name(supplying) {
+        return mismatch(format!(
+            "Table-valued function does not allow duplicate input columns named \"{name}\" for \
+             argument {argument}"
+        ));
     }
     let mut matches = Vec::with_capacity(required.len());
-    for wanted in required {
-        let Some(&(_, provided_index)) = supplying
-            .iter()
-            .find(|(name, _)| name.eq_ignore_case(&wanted.name))
-        else {
+    for Column { name, ty, .. } in required {
+        let Some(at) = provided.position(name) else {
             return mismatch(format!(
-                "Required column \"{}\" not found in table passed as argument {argument}",
-                wanted.name
+                "Required column \"{name}\" not found in table passed as argument {argument}"
             ));
         };
-        let supplied = &provided[provided_index].column.ty;
-        let cast_to = if supplied.equals(&wanted.ty) {
-            None
-        } else if types::coerces_implicitly(supplied, &wanted.ty) {
-            Some(wanted.ty.clone())
-        } else {
+        let supplied = &provided[at].column.ty;
+        let is_equal = supplied.equals(ty);
+        if !is_equal && !types::coerces_implicitly(supplied, ty) {
+            let (supplied, ty) = (supplied.short_type_name(), ty.short_type_name());
             return mismatch(format!(
-                "Invalid type {} for column \"{} {}\" of argument {argument}",
-                supplied.short_type_name(),
-                wanted.name,
-                wanted.ty.short_type_name()
+                "Invalid type {supplied} for column \"{name} {ty}\" of argument {argument}"
             ));
-        };
-        matches.push((provided_index, cast_to));
+        }
+        matches.push((at, (!is_equal).then(|| ty.clone())));
     }
     Ok(matches)
 }

@@ -242,27 +242,23 @@ fn part_columns(part: &str, model: &Model, input: Option<&[Column]>) -> Vec<Colu
             match input {
                 Some(_) if is_boolean => ["FALSE", "TRUE"].map(count).into(),
                 None if is_boolean => ["false", "true"].map(count).into(),
-                _ => model
-                    .class_labels
-                    .iter()
-                    .map(|label| count(label))
-                    .collect(),
+                _ => {
+                    let labels = model.class_labels.iter();
+                    labels.map(|label| count(label)).collect()
+                }
             }
         }
         "$components" => (1..=model.num_principal_components)
             .map(|number| float(format!("principal_component_{number}")))
             .collect(),
-        "$estimate" => labels
-            .iter()
-            .map(|label| float(label.name.to_string()))
-            .collect(),
+        "$estimate" => {
+            let labels = labels.iter();
+            labels.map(|label| float(label.name.to_string())).collect()
+        }
         "$expected_label" => {
-            let label = labels
-                .first()
-                .and_then(|label| label.name.strip_prefix("predicted_"));
-            let given = input
-                .zip(label)
-                .and_then(|(input, name)| column_named(input, name));
+            let label = labels.first();
+            let label = label.and_then(|label| label.name.strip_prefix("predicted_"));
+            let given = label.and_then(|name| column_named(input?, name));
             let ty = given.map_or(Type::String, |column| column.ty.clone());
             vec![Column::new("expected_label", ty)]
         }
@@ -285,11 +281,9 @@ fn part_columns(part: &str, model: &Model, input: Option<&[Column]>) -> Vec<Colu
             let is_label = |column: &Column| {
                 column_named(labels, &format!("predicted_{}", column.name)).is_some()
             };
-            let computed = model.transform_columns.iter();
+            let mut computed = model.transform_columns.clone();
+            computed.retain(|column| !is_label(column));
             computed
-                .filter(|column| !is_label(column))
-                .cloned()
-                .collect()
         }
         _ => unreachable!("no part of a result is called {part}"),
     }
@@ -325,15 +319,10 @@ fn check_input(call: Call<'_>, model: &Model, ty: &str, input: &[Column]) -> Res
         _ => {}
     }
     let time = &*model.time_series_timestamp_column;
-    let forecast_time = match name {
-        "ML.FORECAST" => match column_named(input, time) {
-            None => {
-                reject!("Column `{time}` is not found in the input data to the {name} function.")
-            }
-            column => column,
-        },
-        _ => None,
-    };
+    let forecast_time = column_named(input, time).filter(|_| name == "ML.FORECAST");
+    if name == "ML.FORECAST" && forecast_time.is_none() {
+        reject!("Column `{time}` is not found in the input data to the {name} function.");
+    }
     if ty == "MATRIX_FACTORIZATION" {
         check_user_and_item(call, model, input)?;
     } else {
@@ -402,21 +391,16 @@ fn check_user_and_item(call: Call<'_>, model: &Model, input: &[Column]) -> Resul
         let column = column_named(input, &feature.name)?;
         Some((feature, column))
     });
-    let names = || {
-        features
-            .iter()
-            .map(|feature| &*feature.name)
-            .collect::<Vec<_>>()
-    };
+    let names = Vec::from_iter(features.iter().map(|feature| &*feature.name));
     match given.clone().count() {
-        0 if call.name == "ML.RECOMMEND" => reject!(
-            "Missing both user and item columns, {} in input data.",
-            names().join(" and ")
-        ),
-        count if count < features.len() && call.name != "ML.RECOMMEND" => reject!(
-            "Missing user and/or item column, {} in input data.",
-            names().join(" or ")
-        ),
+        0 if call.name == "ML.RECOMMEND" => {
+            let names = names.join(" and ");
+            reject!("Missing both user and item columns, {names} in input data.")
+        }
+        count if count < features.len() && call.name != "ML.RECOMMEND" => {
+            let names = names.join(" or ");
+            reject!("Missing user and/or item column, {names} in input data.")
+        }
         _ => {}
     }
     for (feature, column) in given {
